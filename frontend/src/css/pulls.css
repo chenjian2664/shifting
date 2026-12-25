@@ -585,7 +585,9 @@
 .pr-reaction-picker__trigger { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; padding: 0; cursor: pointer; }
 :is(.pr-card-actions__trigger, .pr-reaction-picker__trigger):hover,
 :is(.pr-card-actions, .pr-reaction-picker).is-open > :is(.pr-card-actions__trigger, .pr-reaction-picker__trigger) { background-image: linear-gradient(var(--hover) 0 0); }
-.pr-card-actions__menu, .pr-reaction-picker__menu { position: absolute; z-index: 10; top: calc(100% + 5px); right: 0; }
+:is(.pr-card-actions, .pr-reaction-picker) { anchor-name: --card-menu; anchor-scope: --card-menu; }
+/* Without room under its button, as at the foot of the window, it opens over it. */
+.pr-card-actions__menu, .pr-reaction-picker__menu { position: fixed; z-index: 10; position-anchor: --card-menu; inset: calc(anchor(bottom) + 5px) anchor(right) auto auto; position-try-fallbacks: flip-block; position-visibility: anchors-visible; }
 .pr-card-actions__menu { width: 190px; }
 .pr-review-event .pr-card__header { border-bottom: 0; }
 .pr-bot { color: var(--muted-foreground); font-size: var(--font-size-sm); }
@@ -698,7 +700,7 @@
 .pr-reaction-picker__menu > .slate-menu__item[aria-checked="true"] { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--foreground); }
 .pr-reaction-picker__menu > .slate-menu__item:disabled { cursor: wait; opacity: 0.55; }
 .pr-reaction-picker__error { align-self: center; max-width: 240px; padding: var(--space-1) var(--space-2); color: var(--destructive); font-size: var(--ui-font-size); line-height: 1.3; white-space: normal; }
-.pr-reactions .pr-reaction-picker__menu { top: auto; right: auto; bottom: calc(100% + 5px); left: 0; }
+.pr-reactions .pr-reaction-picker__menu { inset: auto auto calc(anchor(top) + 5px) anchor(left); }
 .md-reference { color: var(--brand-text); }
 .md-reference svg { margin-right: var(--space-1); color: var(--muted-foreground); vertical-align: -2px; }
 .md-reference.is-issue svg { color: var(--success-text); }

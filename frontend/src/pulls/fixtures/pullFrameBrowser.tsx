@@ -699,6 +699,23 @@ export const details = () => runScenarios([
     press(toggleDetails()); await until(() => panel() !== null, 'Back'); await settle(); await settle();
     assert(Math.abs(top() - before) <= 1, `it is there as well: ${top()} against ${before}`);
   }],
+  ['What opens at the foot of the window stands over its button, where all of it shows', async () => {
+    start(); await openList(); page.host.style.position = 'relative';
+    press(toggleDetails()); await until(() => panel() !== null, 'The details are open');
+    const foot = async (button: HTMLElement, menu: string, how: string) => {
+      button.scrollIntoView({ block: 'end' }); await settle();
+      page.host.style.top = `${window.innerHeight - button.getBoundingClientRect().bottom - 4}px`;
+      press(button);
+      await until(() => [...page.host.querySelectorAll(menu)].some(each => each.checkVisibility()), `${how} opens`); await arrived(shown(menu));
+      const { top, bottom } = shown(menu).getBoundingClientRect(), its = button.getBoundingClientRect().top;
+      assert(top >= 0 && bottom <= its, `${how} ends over its button at ${Math.round(its)}: ${Math.round(top)} to ${Math.round(bottom)}`);
+      closeMenu(); await settle();
+      page.host.style.top = '';
+    };
+    await foot(shown('.pr-card-actions__trigger'), '.pr-card-actions__menu', 'A comment’s menu');
+    await foot(shown('.pr-reaction-picker__trigger'), '.pr-reaction-picker__menu', 'Its reactions');
+    await foot(shown('dd .pull-details__value'), '.pr-people-picker', 'A list of people');
+  }],
   ['A new width draws the page again only where they gain or lose their room', async () => {
     const drawn: boolean[] = [];
     function Page() {
