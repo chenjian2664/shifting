@@ -45,7 +45,7 @@ export default function HoldToasts({ onPage }: { /** Opens a page of the app wit
 }
 
 function HoldToast({ held, onPage }: { held: Held; onPage: (route: string) => void }) {
-  const { key, phase, doneAt, verdict, itemKey, error, stopped } = held;
+  const { key, phase, doneAt, verdict, itemKey, error, stopped, link } = held;
   const toast = useRef<HTMLDivElement>(null);
   const failed = phase === 'failed';
   useLayoutEffect(() => { if (toast.current !== null) place(toast.current); }, [failed]);
@@ -59,7 +59,7 @@ function HoldToast({ held, onPage }: { held: Held; onPage: (route: string) => vo
   const show = () => {
     const work = key.startsWith(WORK_HOLD);
     if (!work) showDecide(key);
-    onPage(work ? '#/work' : '#/home');
+    onPage(link ?? (work ? '#/work' : '#/home'));
   };
   return createPortal(acting !== undefined
     ? <div ref={toast} data-soft="toast" className="sh-toast hold-toast" role="status" title={verdict}><HoldSign acting={acting} item={item} /></div>

@@ -32,6 +32,7 @@ import { useTodayAgenda } from './useTodayAgenda';
 import { WORK_GROUPS, pullPlace, repoName, workRow, workRows, type WorkGroup, type WorkRow, type WorkTab } from './work';
 import { DateFilter, EVERYTHING, RepositoryFilter, StatusFilter, changedWithin, type Narrow } from './WorkFilters';
 import WorkPanel from './WorkPanel';
+import { DetailsLink } from './WorkReply';
 import { GROUPS, PullMark, WorkGroups } from './WorkRows';
 import { idleStep, useWorkSteps, type RowStep } from './workSteps';
 import { StepButton, StepSays } from './WorkStep';
@@ -42,6 +43,8 @@ const TABS: { id: WorkTab; name: string }[] = [
 
 /** What the page keeps while the app shows another, so coming back finds it as it was left. */
 const PAGE = 'my-work-page';
+
+const isTab = (tab: string | null): tab is WorkTab => TABS.some(({ id }) => id === tab);
 
 /** The group a link asks for, as Home's line of counts does. */
 export function askedGroup(hash: string): WorkGroup | null {
@@ -114,6 +117,13 @@ function Work({ github }: { github: boolean }) {
         setTab('jira'); setOnly(null); setFind(null); select(null);
         const ticket = jiraLocation(window.location.hash);
         if (ticket !== null) zoomReference({ kind: 'jira', ...ticket });
+        return;
+      }
+      const link = new URLSearchParams(window.location.hash.split('?')[1]), from = link.get('tab');
+      if (isTab(from)) {
+        setTab(from); select(link.get('row'));
+        // Once followed it leaves the address, so the same link leads here again after another row was picked.
+        window.history.replaceState(window.history.state, '', '#/work');
         return;
       }
       const show = askedGroup(window.location.hash);
@@ -268,7 +278,7 @@ function Work({ github }: { github: boolean }) {
             : <WorkGroups list={list} view={view} rows={still} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={selected}
               onSelect={row => select(row.key === selected ? null : row.key)} stepOf={stepOf} />}
         </div>
-        {open !== null && <WorkPanel row={open} step={stepOf(open)} fix={fixOf(open)} today={today} viewer={profile?.login ?? null} answering={answering} ticket={open.item.ticket === null ? null : panelTicket(open.item.ticket)} onClose={close} />}
+        {open !== null && <DetailsLink.Provider value={`#/work?${new URLSearchParams({ tab, row: open.key })}`}><WorkPanel row={open} step={stepOf(open)} fix={fixOf(open)} today={today} viewer={profile?.login ?? null} answering={answering} ticket={open.item.ticket === null ? null : panelTicket(open.item.ticket)} onClose={close} /></DetailsLink.Provider>}
       </div></>}
       {dialog}
       {note !== null && !covered && <Toast key={note.id} text={note.text} onUndo={() => { note.undo(); setNote(null); }} onDismiss={() => { note.keep(); setNote(null); }} />}

@@ -29,11 +29,12 @@ const READY: WorkItemDto = {
   closing: CLOSING,
 };
 
+const hold = () => {};
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 describe('CloseDecideCard', () => {
   it('names the work, its repository and the merge that finished it, asks to close the issue, and offers Close or Not now', () => {
-    const html = renderToStaticMarkup(<CloseDecideCard work={READY} />);
+    const html = renderToStaticMarkup(<CloseDecideCard work={READY} hold={hold} />);
     expect(words(html)).toContain('Cache parsed manifests between builds O owner/project #479 merged 1 hour ago Close issue #6311? All linked work is done.');
     expect(html).toContain('aria-label="Open the work"');
     expect(html).toMatch(/is-primary[^>]*>.*?Close #6311<\/button>/);
@@ -43,7 +44,7 @@ describe('CloseDecideCard', () => {
 
   it('says a failed close failed, why, and offers Try again', () => {
     const failed = { ...READY, closing: { ...CLOSING, stage: 'FAILED' as const, detail: 'Resource not accessible by personal access token.' } };
-    const html = renderToStaticMarkup(<CloseDecideCard work={failed} />);
+    const html = renderToStaticMarkup(<CloseDecideCard work={failed} hold={hold} />);
     expect(words(html)).toContain('Closing issue #6311 failed.');
     expect(html).not.toContain('Needs you');
     expect(html).toMatch(/role="alert">.*Resource not accessible by personal access token\./);
@@ -54,6 +55,6 @@ describe('CloseDecideCard', () => {
     const jira = { ...READY, links: [{ ...READY.links[0], kind: 'JIRA' as const, key: 'c:cloud:1', label: 'ENG-412' }],
       closing: { ...CLOSING, source: 'ENG-412', rule: { ...CLOSING.rule, status: 'Closed' } } };
     expect(closeVerb(jira)).toBe('Move ENG-412 to Closed');
-    expect(words(renderToStaticMarkup(<CloseDecideCard work={jira} />))).toContain('Move ENG-412 to Closed? All linked work is done.');
+    expect(words(renderToStaticMarkup(<CloseDecideCard work={jira} hold={hold} />))).toContain('Move ENG-412 to Closed? All linked work is done.');
   });
 });

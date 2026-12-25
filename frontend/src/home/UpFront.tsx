@@ -61,7 +61,7 @@ import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
 import { useHandOver } from './handOver';
 import { HoldSign, spaced } from './HoldSign';
-import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdState, isActing, shownHolds, toggle, undo, useHomeShows, useKept, usePageHolds, useShowsHold, type Acting, type Held,
+import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdState, isActing, shownHolds, toggle, undo, useHoldPage, useHomeShows, useKept, useShowsHold, type Acting, type Held,
   type Hold, type HoldScope, type HoldSubject, type HoldWords, type PartHold } from './hold';
 import WeekCard from './WeekCard';
 import UpdatesCard, { happened } from './Updates';
@@ -75,6 +75,7 @@ import { StartItemDialog } from '../agents/StartItemDialog';
 import { ItemFacts, RefChips, StoredMergeFacts, noticeRefs, openRef, pickRefs, repoKey, type RefItem } from './RefChips';
 import { EventBody, PullParts, RequestLine, RequestThreads, type ThreadDesks } from './PullActivity';
 import type { PullEvent } from './pullTimeline';
+import { HISTORY_CHANGED } from './timelineEvent';
 import { dayText, pickKey } from './today';
 import { SlackDecideCard, slackKind, slackVerdict } from './SlackDecideCard';
 import { handoffBack, handoffChip, handoffLive } from './SlackHandoffTalk';
@@ -514,7 +515,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   tabsHost?: HTMLElement | null;
 }) {
   const { cards, tasks, ready } = useDecisionCards(notices);
-  const holds = usePageHolds('home');
+  const holds = useHoldPage('home');
   useHomeShows();
   /** A pick's own action while it waits: the pick stays in Today's card and says so. */
   const heldOf = useCallback((key: string) => holds.find(held => held.key === key && held.phase === 'held') ?? null, [holds]);
@@ -1036,7 +1037,7 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
     return settling ? <div className="upfront-note" role="status"><Check size={14} aria-hidden="true" />All decided. Today is next.</div>
       : <CaughtUp openPicks={openPicks} onTab={onTab} />;
   }
-  if (isCloseCard(first)) return <CloseDecideCard key={first.key} work={first.close} />;
+  if (isCloseCard(first)) return <CloseDecideCard key={first.key} work={first.close} hold={onHoldItem} failed={failedOf(first.key)} acting={acting(first.key)} />;
   if (isStepsCard(first)) {
     const { repository, number, title } = first.planned;
     const part = onPart(first.key, { verdict: title, itemKey: repository === null ? '' : `${repository}#${number}`, by: title });
@@ -1389,9 +1390,10 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
     setHow(next);
     enter(`${deskPrefix}${start}`);
   };
-  // A thread that changed since it was read sends nothing; the card shows what changed, so the reply can be sent over it.
+  // A thread that changed since it was read sends nothing; the card and its history show what changed, so the reply can be sent over it.
   const changed = (cause: unknown): never => {
     reread();
+    if (card.event !== undefined) window.dispatchEvent(new CustomEvent(HISTORY_CHANGED, { detail: new Set([card.event.work]) }));
     throw cause;
   };
   const sendReply = () => {

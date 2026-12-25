@@ -32,6 +32,7 @@ import type { Issue } from '../../workspaces/IssueRow';
 import { ZoomAsPage } from '../../Zoom';
 import { resetFolds } from '../foldState';
 import { HOLD_MS, forgetHolds, forgetKept } from '../hold';
+import HoldToasts from '../HoldToasts';
 import { forgetShown } from '../lastShown';
 import WorkPage from '../WorkPage';
 
@@ -135,7 +136,7 @@ async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) 
   const onOpen = () => { opens++; };
   window.addEventListener(ZOOM_REFERENCE, onOpen);
   // With `beside`, the tasks those notices are about show in the window's corner too.
-  flushSync(() => view.root.render(<SmallCards><div className="app-content" style={{ height: '100%', minWidth: 0 }}><WorkPage github /></div>
+  flushSync(() => view.root.render(<SmallCards><div className="app-content" style={{ height: '100%', minWidth: 0 }}><WorkPage github /></div><HoldToasts onPage={route => { window.location.hash = route; }} />
     {beside !== undefined && <div className="ask-dock"><TaskPills notices={beside} onActive={() => {}} /></div>}</SmallCards>));
   await until(() => view.host.querySelector('.mw-row, .mw-none:not(:empty), .jira-news__row, .jira-news__none, .jira-start') !== null, 'The page draws');
   await settle();
@@ -509,25 +510,134 @@ async function keepsEachPullsAccountAndRevision(): Promise<void> {
 const THREAD = () => timelineActivity({ actor: 'riley', timestamp: ago(40) }, { path: 'src/client/RetryPolicy.java', line: 42, resolved: false,
   comments: [timelineComment({ remoteId: 99, actor: 'riley', body: 'Can the wait stop at 30 seconds?', timestamp: ago(40) })] });
 
+/** What the reply box, or a question in the details, says of a reply on its way or sent. */
+const replies = (host: HTMLElement) => host.querySelector('.mw-panel .comment-box .card-acting')?.textContent ?? [...host.querySelectorAll('.mw-panel .mw-ask__head > [role="status"]')].map(each => each.textContent).join();
+/** What waits or ended while nothing on the page shows it. */
+const away = () => document.querySelector('.hold-toast:not([data-leaving])')?.textContent ?? null;
+
+/** A reply waits with Undo and keeps its words. Then its question says that it was sent, and the box goes on to the next one. */
 async function repliesWhereItWasAsked(): Promise<void> {
-  const calls = installBridge([row(46, { latestActivity: said('riley', 'Can the wait stop at 30 seconds?', 40, 'review_thread') })], { detail: () => ({ recentActivity: [THREAD()] }) });
+  const first = THREAD(), other = timelineActivity({ actor: 'sam', eventType: 'commented', remoteId: 7, timestamp: ago(90), body: 'Does this need a config flag?' });
+  const rows = [row(46, { latestActivity: said('riley', 'Can the wait stop at 30 seconds?', 40, 'review_thread') })];
+  let activity = [first, other];
+  const calls = installBridge(rows, { detail: () => ({ recentActivity: activity }),
+    bridge: { replyToReviewComment: async (...args) => {
+      calls.push({ operation: 'reply', args });
+      if (calls.filter(call => call.operation === 'reply').length === 1) throw new Error('GitHub did not answer in time');
+      return prDetail({ repo: args[0], number: args[1], recentActivity: [other] });
+    } } });
   const view = await mount();
+  const { host } = view;
+  const field = () => element<HTMLTextAreaElement>('.mw-panel textarea', host);
+  const sent = () => calls.filter(call => call.operation === 'reply').map(call => call.args);
+  const send = () => { [...host.querySelectorAll<HTMLButtonElement>('.mw-panel .comment-box__actions > button')].find(each => each.textContent === 'Reply')?.click(); };
   try {
     act(view.row(46)).click();
-    await until(() => view.host.querySelector('.mw-panel textarea') !== null, 'Reply opens the details with the question');
+    await until(() => host.querySelector('.mw-panel textarea') !== null, 'Reply opens the details with the question');
     await settle();
-    const box = element<HTMLTextAreaElement>('.mw-panel textarea', view.host);
-    assert(document.activeElement === box, 'The caret waits in the reply box');
-    assert(view.host.querySelector('.mw-ask__text')?.textContent?.includes('Can the wait stop at 30 seconds?') === true, 'The question shows above it');
-    assert(view.host.querySelector('.mw-posts')?.textContent === 'Posts on GitHub as morgan', 'It says where the words go');
-    changeInput(box, 'Yes, it stops at 30 seconds now.');
+    assert(document.activeElement === field() && field().getAttribute('aria-label') === 'Reply to riley', 'The caret waits in the reply box');
+    act(view.row(46)).focus();
+    act(view.row(46)).click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert(document.activeElement === field(), `Pressed again, it is back there: ${document.activeElement?.tagName}`);
+    assert(host.querySelector('.mw-ask__text')?.textContent?.includes('Can the wait stop at 30 seconds?') === true, 'The question shows above it');
+    assert(host.querySelector('.mw-posts')?.textContent === 'Posts on GitHub as morgan', 'It says where the words go');
+    changeInput(field(), 'Yes, it stops at 30 seconds now.');
     await settle();
-    [...view.host.querySelectorAll<HTMLButtonElement>('.mw-panel .comment-box button, .mw-panel button')].findLast(each => each.textContent === 'Reply' && !each.disabled)?.click();
-    await until(() => calls.some(call => call.operation === 'reply'), 'The reply is posted');
-    assert(JSON.stringify(calls.find(call => call.operation === 'reply')?.args) === '["owner/repository",46,99,"Yes, it stops at 30 seconds now.","workspace-1"]', `It answers that comment: ${JSON.stringify(calls.find(call => call.operation === 'reply'))}`);
+    send();
+    send();
+    await settle();
+    assert(replies(host) === 'Sending reply5sUndo' && field().disabled && field().value === 'Yes, it stops at 30 seconds now.' && sent().length === 0, `It waits with its words in the box: ${replies(host)}`);
+    await takeBack(button('Undo', host));
+    assert(replies(host) === '' && !field().disabled && field().value === 'Yes, it stops at 30 seconds now.' && document.activeElement === field(), 'Undo gives the words back, with the caret after them');
+
+    send();
+    await view.pass();
+    await until(() => host.querySelector('.mw-panel .mw-error')?.textContent === 'GitHub did not answer in time', 'One that failed says why');
+    assert(field().value === 'Yes, it stops at 30 seconds now.' && !field().disabled && away() === null, 'And keeps the words, to send again');
+    send();
+    await view.pass();
+    await until(() => replies(host) === 'Reply sent', `Its question says that the reply was sent: ${replies(host)}`);
+    assert(JSON.stringify(sent().at(-1)) === '["owner/repository",46,99,"Yes, it stops at 30 seconds now.","workspace-1"]' && sent().length === 2, `It answers that comment, once: ${JSON.stringify(sent())}`);
+    assert([...host.querySelectorAll('.mw-panel .mw-ask__head > span:first-child')].map(each => each.textContent).join() === 'riley,sam', 'The question keeps its place');
+    assert(field().getAttribute('aria-label') === 'Reply to sam' && field().value === '' && host.querySelector('.mw-panel .mw-error') === null, `The box goes on to the next one: ${field().getAttribute('aria-label')}`);
+
+    const box = field();
+    box.focus();
+    // A window that is hidden has no system focus, so it says nothing of it.
+    box.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    changeInput(box, 'No, the new limit is');
+    await settle();
+    activity = [other, timelineActivity({ actor: 'kim', timestamp: ago(1) }, { path: 'src/client/RetryPolicy.java', line: 60, resolved: false, comments: [timelineComment({ remoteId: 120, actor: 'kim', body: 'And this one?', timestamp: ago(1) })] })];
+    rows[0] = row(46, { updatedAt: ago(0) });
+    window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: [...rows] }));
+    await until(() => host.querySelector('.mw-panel .mw-ask__text')?.textContent?.includes('And this one?') === true, 'Someone asks something else meanwhile');
+    assert(field() === box && document.activeElement === box && box.value === 'No, the new limit is' && box.getAttribute('aria-label') === 'Reply to sam', `The box stays with whom the user writes to: ${field().getAttribute('aria-label')}, ${document.activeElement?.tagName}`);
+  }
+  finally { view.dispose(); }
+}
+
+/** With the details closed, or on another row, a reply that waits is a toast with Undo, and it is sent all the same. */
+async function sendsAReplyWhileTheDetailsAreAway(): Promise<void> {
+  let thread = THREAD();
+  const calls = installBridge([row(46, { latestActivity: said('riley', 'Can the wait stop at 30 seconds?', 40, 'review_thread') })], { detail: () => ({ recentActivity: [thread] }) });
+  const view = await mount();
+  const { host } = view;
+  try {
+    act(view.row(46)).click();
+    await until(() => host.querySelector('.mw-panel textarea') !== null, 'The details open');
+    changeInput(element<HTMLTextAreaElement>('.mw-panel textarea', host), 'Yes, now it does.');
+    await settle();
+    [...host.querySelectorAll<HTMLButtonElement>('.mw-panel .comment-box__actions > button')].at(-1)?.click();
+    await settle();
+    assert(away() === null, 'The box says it while it shows');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await until(() => host.querySelector('.mw-panel') === null && away() === 'Sending replyrepository #465sUndo', `Escape closes the details, and Undo comes along: ${away()}`);
+    await view.pass();
+    await until(() => away()?.startsWith('Reply sent') === true, 'The toast says that it was sent');
+    assert(calls.filter(call => call.operation === 'reply').length === 1, 'It was, once');
+    element<HTMLButtonElement>('.mw-row__hit', view.row(46)).click();
+    await until(() => replies(host) === 'Reply sent', 'Its question says so too');
+    assert(host.querySelector('.mw-panel textarea') === null, 'And asks for nothing more');
+
+    // Someone writes in the thread before the next one goes, so it stops, and the toast leads back to its box.
+    const first = thread.payload.comments;
+    const wrote = (id: number, body: string, minutes: number) => { thread = timelineActivity({ actor: 'riley', timestamp: ago(40) }, { ...thread.payload, comments: [...first, timelineComment({ remoteId: id, actor: 'riley', body, timestamp: ago(minutes) })] }); };
+    wrote(100, 'And after a restart?', 20);
+    forgetShown();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await settle();
-    assert(view.host.querySelector('.mw-panel') === null, 'Escape closes the details');
+    element<HTMLButtonElement>('.mw-row__hit', view.row(46)).click();
+    await until(() => host.querySelector('.mw-panel textarea') !== null, 'Asked again in the same thread, it can be answered again');
+    changeInput(element<HTMLTextAreaElement>('.mw-panel textarea', host), 'Then too.');
+    await settle();
+    [...host.querySelectorAll<HTMLButtonElement>('.mw-panel .comment-box__actions > button')].at(-1)?.click();
+    await settle();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await until(() => away() !== null, 'It waits with the details closed');
+    wrote(101, 'Never mind.', 1);
+    await view.pass();
+    await until(() => away()?.includes('changed after you read it. Nothing was sent') === true, `The toast says why it stopped: ${away()}`);
+    button('Show it', document.body).click();
+    await until(() => host.querySelector<HTMLTextAreaElement>('.mw-panel textarea')?.value === 'Then too.' && away() === null, 'Show it opens its details, with the words in the box');
+    assert(window.location.hash === '#/work', `The link is followed once, so it leads there again: ${window.location.hash}`);
+    assert(calls.filter(call => call.operation === 'reply').length === 1, 'It was not sent');
+
+    const asked = () => host.querySelector('.mw-panel .mw-ask__text')?.textContent ?? '';
+    const words = () => host.querySelector<HTMLTextAreaElement>('.mw-panel textarea')?.value;
+    const again = async () => { [...host.querySelectorAll<HTMLButtonElement>('.mw-panel .comment-box__actions > button')].at(-1)?.click(); await settle(); await view.pass(); };
+    await until(() => asked().includes('Never mind.'), `What changed shows over the box: ${asked()}`);
+    wrote(102, 'Or do tell me.', 0);
+    await again();
+    await until(() => asked().includes('Or do tell me.'), `With the details open too: ${asked()}`);
+    assert(words() === 'Then too.' && host.querySelector('.mw-panel .mw-error') !== null, 'Under it are the words and why they were not sent');
+    thread = { ...thread, payload: { ...thread.payload, resolved: true } };
+    await again();
+    await until(() => host.querySelector('.mw-panel .mw-ask__head')?.textContent?.includes('Resolved') === true, 'It stops once more, and says that someone closed the thread');
+    assert(words() === 'Then too.' && asked().includes('Or do tell me.') && replies(host) === '', 'The question stays with the words written for it');
+    await again();
+    await until(() => replies(host) === 'Reply sent', 'Read as it stands, it can be answered');
+    assert(calls.filter(call => call.operation === 'reply').length === 2 && host.querySelector('.mw-panel .mw-error') === null, 'Which is sent once');
   }
   finally { view.dispose(); }
 }
@@ -1362,9 +1472,18 @@ async function readsAndAnswersAnIssue(): Promise<void> {
     changeInput(box, 'Yes, it is in the next release.');
     await settle();
     button('Comment', newest).click();
-    await until(() => part(host, 'Newest comment').querySelector('.mw-ask__head > span')?.textContent === 'morgan', 'The comment shows as the newest');
+    await settle();
+    assert(replies(host) === 'Sending reply5sUndo' && made(calls, 'comment') === '[]', `It waits first: ${replies(host)}`);
+    await view.pass();
+    await until(() => replies(host) === 'Reply sent', 'What it answers stays, and says that it was sent');
+    assert(part(host, 'Newest comment').querySelector('.mw-ask__head > span')?.textContent === 'lee', 'It is still lee’s question');
     assert(made(calls, 'comment') === '[["workspace-1",12,"Yes, it is in the next release."]]', `It is posted once: ${made(calls, 'comment')}`);
-    assert(part(host, 'Newest comment').querySelector<HTMLTextAreaElement>('textarea')?.value === '', 'Words that were sent leave the box');
+    changeInput(element<HTMLTextAreaElement>('textarea[aria-label="Write a comment"]', part(host, 'Newest comment'), 'Words that were sent leave the box, for more'), 'It ships on Monday.');
+    await settle();
+    button('Comment', part(host, 'Newest comment')).click();
+    await settle();
+    assert(replies(host) === 'Sending comment5sUndo', `More words wait the same way: ${replies(host)}`);
+    await takeBack(button('Undo', part(host, 'Newest comment')));
 
     button('Activity', host).click();
     await until(() => host.querySelectorAll('.mw-panel .issue-comment').length === 4, 'What happened opens in place');
@@ -1700,6 +1819,7 @@ export function run() {
     ['refuses what changed and retries', refusesWhatChangedAndRetries],
     ['keeps each pull request’s account and commit', keepsEachPullsAccountAndRevision],
     ['replies where it was asked', repliesWhereItWasAsked],
+    ['sends a reply while the details are away', sendsAReplyWhileTheDetailsAreAway],
   ]);
 }
 

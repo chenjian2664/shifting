@@ -60,6 +60,8 @@ export type HoldSubject = {
   button?: string;
   /** The updates it marks as read or puts off, by their keys. */
   updates?: readonly string[];
+  /** The route that shows where it was clicked, when that is more than its page. */
+  link?: string;
 };
 
 export type Held = HoldWords & HoldSubject & {
@@ -226,8 +228,13 @@ export const useHolds = (): readonly Held[] => useSyncExternalStore(subscribe, r
 /** One page's own actions: what waits or runs, and what has ended since the page was last left. */
 export function usePageHolds(page: HoldPage): readonly Held[] {
   const holds = useHolds();
-  useEffect(() => () => set(list.map(held => pageOf(held.key) === page && held.told === true ? { ...held, past: true } : held)), [page]);
   return useMemo(() => holds.filter(({ key, past }) => pageOf(key) === page && !past), [holds, page]);
+}
+
+/** The same for the page itself, once: what ended while it showed is over when it is left. */
+export function useHoldPage(page: HoldPage): readonly Held[] {
+  useEffect(() => () => set(list.map(held => pageOf(held.key) === page && held.told === true ? { ...held, past: true } : held)), [page]);
+  return usePageHolds(page);
 }
 
 /** Whether the app's page is in view: the Assistant's bar and a task's card lie over it, and leave what is beside them in sight. */

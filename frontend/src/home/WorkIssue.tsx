@@ -26,12 +26,14 @@ import type { Issue } from '../workspaces/IssueRow';
 import { CLOSED_STATUS, IssueStatus, statusCloses, storedStatus } from '../workspaces/IssueStatus';
 import { detailIsBehind, issueActivities, IssueEvents, loadWorkspaceIssueDetail, previewedIssue } from '../workspaces/WorkspaceIssuesScreen';
 import { issueAttentionKey } from './attention';
+import { usePageHolds } from './hold';
+import { repoKey } from './RefChips';
 import { Fold, Folds } from './Folds';
 import { useLastShown } from './lastShown';
 import { Scoped } from './pullFiles';
 import { recordAttentionAction } from './useAttentionVisit';
 import { AboutText, DetailsGhost, EVENTS_SHOWN } from './WorkPull';
-import { Said, WorkReply } from './WorkReply';
+import { ReplySent, Said, WorkReply, replyHold } from './WorkReply';
 import '../css/pulls.css';
 import '../css/issues.css';
 import '../css/home-cards.css';
@@ -209,13 +211,21 @@ function Comment({ repo, number, workspaceId, viewer, issue, activities, onPoste
   onPosted: (event: WorkspaceIssueTimelineEventDto) => void;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
-  const last = activities.findLast(each => each.eventType === 'commented' && !each.payload.actorBot && (each.body?.trim() ?? '') !== '');
-  const who = last === undefined || last.actor.toLowerCase() === viewer?.toLowerCase() ? null : displayActor(last.actor);
+  const holds = usePageHolds('work');
+  const id = `reply:my-work:issue:${repo}#${number}`;
+  const newest = activities.findLast(each => each.eventType === 'commented' && !each.payload.actorBot && (each.body?.trim() ?? '') !== '');
+  const own = newest?.actor.toLowerCase() === viewer?.toLowerCase();
+  // The user's reply is the newest once it is posted; what it answers stays here all the same, and says so.
+  const asked = useRef<Activities[number]>(undefined);
+  if (!own) asked.current = newest;
+  const phase = asked.current && holds.find(({ key }) => key === replyHold(id, `${asked.current?.remoteId}`))?.phase;
+  const last = own && (phase === 'running' || phase === 'done') ? asked.current : newest;
+  const who = last === undefined || own ? null : displayActor(last.actor);
   const target: AgendaTargetDto = { kind: 'ISSUE', repo, number, workspaceId, accountId: null, id: null, connectionId: null, cloudId: null };
   return <DetailSection title={last === undefined ? 'Comment' : 'Newest comment'}>
-    {last !== undefined && <Said who={displayActor(last.actor)} avatarUrl={last.payload.actorAvatarUrl} at={last.timestamp} text={last.body?.trim() ?? ''} repo={repo} />}
-    <WorkReply id={`reply:my-work:issue:${repo}#${number}`} label={who === null ? 'Write a comment' : `Reply to ${who}`} placeholder={who === null ? 'Write a comment' : `Reply to ${who}`} submit="Comment"
-      target={target} place={issue.htmlUrl.includes('github.com') ? 'GitHub' : 'the issue'} viewer={viewer} inputRef={box} post={async text => {
+    {last !== undefined && <Said who={displayActor(last.actor)} avatarUrl={last.payload.actorAvatarUrl} at={last.timestamp} text={last.body?.trim() ?? ''} repo={repo}>{own && phase === 'done' && <ReplySent />}</Said>}
+    <WorkReply id={id} to={`${newest?.remoteId}`} what={who === null ? 'comment' : 'reply'} label={who === null ? 'Write a comment' : `Reply to ${who}`} placeholder={who === null ? 'Write a comment' : `Reply to ${who}`} submit="Comment"
+      subject={{ verdict: issue.title, itemKey: repoKey(repo, number) }} target={target} place={issue.htmlUrl.includes('github.com') ? 'GitHub' : 'the issue'} viewer={viewer} inputRef={box} post={async text => {
         const created = await window.bridge.commentWorkspaceIssue(workspaceId, number, text);
         recordAttentionAction(issueAttentionKey(repo, number, workspaceId), 'comment');
         onPosted(created);

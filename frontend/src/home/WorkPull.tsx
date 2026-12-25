@@ -115,7 +115,7 @@ type Props = {
   /** What an agent asks about it. */
   agentAsks: ReactNode;
   /** What people asked, with the box that answers. */
-  asked: (detail: PullRequestDetailDto, onSent: (detail: PullRequestDetailDto) => void) => ReactNode;
+  asked: (detail: PullRequestDetailDto, onSent: (detail: PullRequestDetailDto) => void, reread: () => Promise<void>) => ReactNode;
   /** What else the work is made of, without the issues its description closes. */
   links: (body: string | null) => ReactNode;
 };
@@ -130,7 +130,7 @@ function Pull(props: Props) {
   const { pr, title, viewer, step, running, agentAsks } = props;
   const { detail, error, retry, ...changes } = useDetail(pr);
   const reading = useWaiting(detail === null && error === null);
-  const loaded = detail === null ? null : { ...props, ...changes, detail, ...standing(pr, detail, viewer) };
+  const loaded = detail === null ? null : { ...props, ...changes, retry, detail, ...standing(pr, detail, viewer) };
   // An agent's question keeps its place while the rest loads, so words being typed there stay.
   return <>
     {loaded !== null ? <Head {...loaded} /> : title !== null && <Known pr={pr} title={title} />}
@@ -176,7 +176,7 @@ function standing(pr: WorkPr, detail: PullRequestDetailDto, viewer: string | nul
   };
 }
 
-type LoadedProps = Props & { detail: PullRequestDetailDto } & Pick<ReturnType<typeof useDetail>, 'replace' | 'update' | 'refresh'> & ReturnType<typeof standing>;
+type LoadedProps = Props & { detail: PullRequestDetailDto } & Pick<ReturnType<typeof useDetail>, 'retry' | 'replace' | 'update' | 'refresh'> & ReturnType<typeof standing>;
 
 /** What it is called and where it stands, both changed where they show. */
 function Head({ pr, title, pull, detail, state, canChange, update, refresh }: LoadedProps) {
@@ -196,7 +196,7 @@ function Head({ pr, title, pull, detail, state, canChange, update, refresh }: Lo
   </>;
 }
 
-function Parts({ pr, title, viewer, fix, asked, links, pull, detail, authored, canChange, live, conflicts, failing, replace, update, refresh }: LoadedProps) {
+function Parts({ pr, title, viewer, fix, asked, links, pull, detail, authored, canChange, live, conflicts, failing, retry, replace, update, refresh }: LoadedProps) {
   const whole = title !== null;
   const { repo, number } = pr;
   const where = { workspaceId: pr.workspaceId ?? undefined, accountId: pr.accountId ?? undefined };
@@ -205,7 +205,7 @@ function Parts({ pr, title, viewer, fix, asked, links, pull, detail, authored, c
   const checks = detail.checkRuns.length > 0 && <Checks pull={pull} detail={detail} fixes={failing && !conflicts} fix={fix} target={target} onRefresh={refresh} />;
   const item = `pr:${repo}#${number}`;
   return <>
-    {live && asked(detail, replace)}
+    {live && asked(detail, replace, retry)}
     {conflicts && <Conflicts key={`${detail.baseRef}:${detail.headSha}`} pr={pr} base={detail.baseRef ?? 'its base branch'} fix={fix} target={target} />}
     <div className="pull-details is-inline">
       {failing && checks}

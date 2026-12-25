@@ -14,7 +14,7 @@
 import { expect, it } from 'vitest';
 import { EMPTY_TIMELINE_PAYLOAD } from '../pulls/model';
 import type { PullRequestDetailDto, PullTimelineCommentDto, PullTimelinePayloadDto } from '../types';
-import { pullAsks } from './pullAsks';
+import { pullAsks, withAnswered } from './pullAsks';
 
 const at = (hour: number) => `2026-01-02T${String(hour).padStart(2, '0')}:00:00Z`;
 const event = (eventType: string, actor: string, hour: number, body: string, payload: Partial<PullTimelinePayloadDto> = {}): PullRequestDetailDto['recentActivity'][number] =>
@@ -39,4 +39,17 @@ it('lists what others asked and the viewer has not answered, newest first', () =
     ['other', 'One more question on the log', null, null, null],
     ['reviewer', 'Can the wait stop at 30 seconds?', 'src/Backoff.java', 42, 10],
   ]);
+});
+
+it('keeps what the viewer just answered in its place, until it is asked anew', () => {
+  const later = event('commented', 'other', 2, 'Does this need a flag?');
+  const before = pullAsks([thread([comment(10, 'reviewer', 3, 'Can the wait stop at 30 seconds?')]), later], 'author');
+  const answered = [comment(10, 'reviewer', 3, 'Can the wait stop at 30 seconds?'), comment(11, 'author', 4, 'It does now')];
+  const still = (activity: PullRequestDetailDto['recentActivity'], keys: string[]) => withAnswered(pullAsks(activity, 'author'), before, activity, ({ key }) => keys.includes(key));
+  const here = (activity: PullRequestDetailDto['recentActivity'], keys: string[]) => still(activity, keys).map(each => each.text);
+  expect(here([thread(answered), later], ['thread:10'])).toEqual(['Can the wait stop at 30 seconds?', 'Does this need a flag?']);
+  expect(here([thread(answered), later], [])).toEqual(['Does this need a flag?']);
+  expect(here([thread([...answered, comment(12, 'reviewer', 5, 'And after a restart?')]), later], ['thread:10'])).toEqual(['And after a restart?', 'Does this need a flag?']);
+  // A reply to one that someone closed is held against the thread as it is now, not as it was when it was asked.
+  expect(still([thread(answered, { resolved: true }), later], ['thread:10']).map(each => each.thread?.payload.resolved)).toEqual([true, undefined]);
 });

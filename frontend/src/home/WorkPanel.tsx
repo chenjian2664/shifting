@@ -24,7 +24,9 @@ import { APPROVAL_NOTICE, type AppNotice } from '../notices/contracts';
 import { closedIssues } from '../pulls/PullDetails';
 import type { AgendaTargetDto, PullRequestDetailDto } from '../types';
 import { LayerCovered } from '../Zoom';
-import { pullAsks, type PullAsk } from './pullAsks';
+import { usePageHolds } from './hold';
+import { pullAsks, withAnswered, type PullAsk } from './pullAsks';
+import { repoKey } from './RefChips';
 import { caretAtEnd } from './ReplyBox';
 import { requireThreadSeen, threadSeen } from './storedThreads';
 import { openTarget } from './TodayList';
@@ -32,7 +34,7 @@ import type { TodayAgenda } from './useTodayAgenda';
 import WorkIssue from './WorkIssue';
 import { PullMark, RowMark } from './WorkRows';
 import WorkPull from './WorkPull';
-import { Said, WorkReply } from './WorkReply';
+import { ReplySent, Said, WorkReply, replyHold } from './WorkReply';
 import { pullRouteOf, pullTarget, type RowStep } from './workSteps';
 import { Step } from './WorkStep';
 import { pullPlace, repoName, type WorkPr, type WorkRow } from './work';
@@ -76,7 +78,7 @@ export default function WorkPanel({ row, step, fix, today, viewer, answering, ti
     {step?.error != null && <p className="mw-error" role="alert">{step.error}</p>}
     {shown !== null && <WorkPull key={`${shown.repo}#${shown.number}`} pr={shown} title={named ? row.title : null} viewer={viewer} step={stuck && step?.reads !== true ? step : null} fix={fix}
       running={named && <>{running}{next}</>} agentAsks={ownTicket === null && asks} links={body => linkLines(row, others, closedIssues(body))}
-      asked={(detail, onSent) => <Asked pr={shown} detail={detail} viewer={viewer} today={today} answering={row.action === 'reply' ? answering : 0} onSent={onSent} />} />}
+      asked={(detail, onSent, reread) => <Asked pr={shown} detail={detail} viewer={viewer} today={today} answering={row.action === 'reply' ? answering : 0} onSent={onSent} reread={reread} />} />}
     {ownTicket !== null ? <div className="mw-panel__links">{linkLines(openTask === null ? row : { ...row, item: { ...item, task: null } }, others, [])}</div> : !named && issue === null && <Linked row={row} others={others} />}
   </>;
   return (
@@ -125,51 +127,63 @@ function AgentAsks({ notice }: { notice: AppNotice }) {
 
 const SHOWN_ASKS = 3;
 
-/** What people asked, newest first, and one box that answers the comment picked. */
-function Asked({ detail, ...props }: Omit<Parameters<typeof Asks>[0], 'head' | 'asks'> & { detail: PullRequestDetailDto }) {
-  const asks = pullAsks(detail.recentActivity, props.viewer);
-  return asks.length === 0 ? null : <Asks head={detail.headSha} asks={asks} {...props} />;
-}
-
-function Asks({ pr, head, asks, viewer, today, answering, onSent }: {
+/** What people asked, newest first, and one box that answers the comment picked. One answered here stays, and says that the reply was sent. */
+function Asked({ pr, detail, viewer, today, answering, onSent, reread }: {
   pr: WorkPr;
-  head: string | null;
-  asks: PullAsk[];
+  detail: PullRequestDetailDto;
   viewer: string | null;
   today: TodayAgenda;
   answering: number;
   onSent: (detail: PullRequestDetailDto) => void;
+  reread: () => Promise<void>;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [whole, setWhole] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const ask = asks.find(each => each.key === picked) ?? asks[0];
+  const holds = usePageHolds('work');
+  const idOf = ({ comment }: PullAsk) => `reply:my-work:${pr.repo}#${pr.number}:${comment ?? 'pull'}`;
+  // With its time: someone can ask again in a thread that was answered here.
+  const toOf = ({ key, at }: PullAsk) => `${key}:${at}`;
+  const phaseOf = (each: PullAsk) => holds.find(({ key }) => key === replyHold(idOf(each), toOf(each)))?.phase;
+  const before = useRef<PullAsk[]>([]);
+  const asks = withAnswered(pullAsks(detail.recentActivity, viewer), before.current, detail.recentActivity, each => phaseOf(each) !== undefined);
+  useEffect(() => { before.current = asks; });
+  const open = asks.filter(each => phaseOf(each) !== 'done');
+  const ask = open.find(each => each.key === picked) ?? open.at(0);
   const target = pullTarget(pr);
-  useEffect(() => { if (answering > 0) caretAtEnd(box); }, [answering]);
+  // Asked for in the row, the reply is to the one that names the row, which is the newest.
+  useEffect(() => { if (answering > 0) { setPicked(null); caretAtEnd(box); } }, [answering]);
+  if (asks.length === 0) return null;
   const waits = today.agenda?.waiting?.find(({ item }) => item.target.number === pr.number && item.target.repo?.toLowerCase() === pr.repo.toLowerCase());
-  const prepared = waits === undefined ? undefined : today.agenda?.reads[waits.item.ref]?.actions.find(action => action.kind === 'REPLY' && action.text !== null && (action.thread ?? null) === ask.comment);
-  const post = async (text: string) => {
+  const prepared = waits === undefined ? undefined : today.agenda?.reads[waits.item.ref]?.actions.find(action => action.kind === 'REPLY' && action.text !== null && (action.thread ?? null) === ask?.comment);
+  const post = ({ thread, comment }: PullAsk) => async (text: string) => {
     const route = pullRouteOf(pr);
-    if (ask.thread !== null && ask.comment !== null) await requireThreadSeen(target, ask.comment, threadSeen(ask.thread, head));
-    const detail = ask.comment === null ? await window.bridge.commentPr(pr.repo, pr.number, text, route)
-      : await window.bridge.replyToReviewComment(pr.repo, pr.number, ask.comment, text, route);
-    setPicked(null);
-    onSent(detail);
+    if (thread !== null && comment !== null) {
+      // What changed shows over the box, so the reply can be sent over it.
+      await requireThreadSeen(target, comment, threadSeen(thread, detail.headSha)).catch((cause: unknown) => { void reread(); throw cause; });
+    }
+    onSent(comment === null ? await window.bridge.commentPr(pr.repo, pr.number, text, route) : await window.bridge.replyToReviewComment(pr.repo, pr.number, comment, text, route));
     window.dispatchEvent(new Event('shifting:pr-attention-updated'));
     today.reload();
   };
   const shown = whole ? asks : asks.slice(0, SHOWN_ASKS);
   return (
-    <Section title="Asked of you" count={asks.length > 1 ? asks.length : undefined}>
+    <Section title="Asked of you" count={open.length > 1 ? open.length : undefined}>
       {shown.map(each => (
-        <Said key={each.key} who={each.who} avatarUrl={each.avatarUrl} at={each.at} text={each.text} repo={pr.repo} on={asks.length > 1 && each.key === ask.key}>
+        <Said key={each.key} who={each.who} avatarUrl={each.avatarUrl} at={each.at} text={each.text} repo={pr.repo} on={asks.length > 1 && each.key === ask?.key}>
           {each.path !== null && <code title={each.path}>{each.path.slice(each.path.lastIndexOf('/') + 1)}{each.line === null ? '' : `:${each.line}`}</code>}
-          {asks.length > 1 && <Button variant="ghost" size="sm" type="button" aria-pressed={each.key === ask.key} onClick={() => { setPicked(each.key); caretAtEnd(box); }}>Reply</Button>}
+          {each.thread?.payload.resolved === true && phaseOf(each) !== 'done' && <span>Resolved</span>}
+          {phaseOf(each) === 'done' ? <ReplySent />
+            : asks.length > 1 && <Button variant="ghost" size="sm" type="button" aria-pressed={each.key === ask?.key} onClick={() => { setPicked(each.key); caretAtEnd(box); }}>Reply</Button>}
         </Said>
       ))}
       {shown.length < asks.length && <Button variant="ghost" size="sm" type="button" onClick={() => setWhole(true)}>Show {asks.length - shown.length} more</Button>}
-      <WorkReply id={`reply:my-work:${pr.repo}#${pr.number}:${ask.comment ?? 'pull'}`} label={`Reply to ${ask.who}`} placeholder={asks.length > 1 ? `Reply to ${ask.who}` : 'Reply'} submit="Reply"
-        target={target} place={pr.row?.htmlUrl?.includes('github.com') === false ? 'the pull request' : 'GitHub'} viewer={viewer} draft={prepared?.text ?? null} inputRef={box} post={post} />
+      {/* Whom the user writes to keeps the box, also when someone else asks meanwhile. */}
+      {ask !== undefined && <div onFocus={() => setPicked(ask.key)}>
+        <WorkReply key={idOf(ask)} id={idOf(ask)} to={toOf(ask)} what="reply" label={`Reply to ${ask.who}`} placeholder={asks.length > 1 ? `Reply to ${ask.who}` : 'Reply'} submit="Reply"
+          subject={{ verdict: pr.title, itemKey: repoKey(pr.repo, pr.number) }} target={target} place={pr.row?.htmlUrl?.includes('github.com') === false ? 'the pull request' : 'GitHub'} viewer={viewer}
+          draft={prepared?.text ?? null} inputRef={box} post={post(ask)} />
+      </div>}
     </Section>
   );
 }

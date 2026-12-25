@@ -17,7 +17,7 @@ import { StartItemDialog } from '../agents/StartItemDialog';
 import { mergePull } from '../assistant/pullActions';
 import { jiraIssueLocation, notifyJiraChanged, type JiraIssue, type JiraIssueDetail } from '../jira/contracts';
 import type { AgendaTargetDto } from '../types';
-import { WORK_HOLD, actingOf, failedWords, hold, holdOver, isActing, usePageHolds, type Acting, type Held, type HeldRun, type HoldWords } from './hold';
+import { WORK_HOLD, actingOf, failedWords, hold, holdOver, isActing, useHoldPage, type Acting, type Held, type HeldRun, type HoldWords } from './hold';
 import { fixStep, nextStep, type OwnStep } from './ownSteps';
 import { routeOf } from './storedThreads';
 import { openTarget } from './TodayList';
@@ -89,7 +89,7 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   telling: boolean;
   dialog: ReactNode;
 } {
-  const holds = usePageHolds('work');
+  const holds = useHoldPage('work');
   const [turn, draw] = useReducer((turns: number) => turns + 1, 0);
   const until = Math.max(0, ...holds.map(({ phase, doneAt }) => phase === 'done' ? (doneAt ?? 0) + TOLD_MS : 0));
   const saying = Date.now() < until;

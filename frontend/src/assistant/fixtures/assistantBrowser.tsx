@@ -4799,6 +4799,51 @@ async function takesActionsBackNewestFirst(): Promise<void> {
 /** The window's own words of what waits, ran or failed while nothing on screen shows it. */
 const toasts = () => [...document.querySelectorAll<HTMLElement>('.hold-toast:not([data-leaving])')];
 
+const CLOSE: WorkItemDto = {
+  id: 'work-1', workspaceId: 'ws1', isEpic: false, title: 'Cache parsed manifests between builds', kind: 'DEVELOP', acceptanceCriteria: '', completionRule: 'MERGED_DELIVERY', state: 'DONE', revision: 3, contextLinks: [],
+  history: [], createdAt: '2026-10-10T08:00:00Z', updatedAt: '2026-10-10T09:00:00Z', priority: 'NORMAL', blockedBy: [],
+  links: [{ kind: 'ISSUE', key: 'owner/repository#6311', label: '#6311', title: 'Manifests parse twice', state: 'IDLE', status: 'Open', blocked: false, url: null, activity: null, addedAt: null }],
+  closing: { rule: { mode: 'ASK', status: null, comment: true, includeUnmerged: false }, source: '#6311', stage: 'READY', detail: 'All linked work is done.', dismissed: false },
+};
+
+/** A close waits with Undo as every answer does. One that was refused comes back with the reason, and one that ran leaves Decide. */
+async function closesAnIssueFromDecide(): Promise<void> {
+  const timers = controlTimers(HOLD_MS), before = window.bridge;
+  let waiting = [CLOSE], refuse = true;
+  window.bridge = { ...before, workItemsReadyToClose: async () => waiting, closeWorkItemSource: async () => {
+    waiting = refuse && CLOSE.closing != null ? [{ ...CLOSE, closing: { ...CLOSE.closing, stage: 'FAILED', detail: 'Could not close #6311: no access' } }] : [];
+    if (refuse) throw new Error('no access');
+    return CLOSE;
+  }, dismissWorkItemClose: async () => { throw new Error('no access'); } } as unknown as Bridge;
+  const view = upFrontFixture({ question: false });
+  const card = () => element<HTMLElement>('.close-decide', view.host, 'Decide shows the close');
+  try {
+    await until(() => view.host.querySelector('.close-decide') !== null, 'Work that is done waits in Decide');
+    buttonIn(card(), 'Close #6311')?.click();
+    await settle();
+    assert(acting(card()) === 'Closing #63115sUndo' && buttonsOff(card()) && barNote(view.host) === 'Closing #6311', `It waits, and the bar says so: ${acting(card())} ${barNote(view.host)}`);
+    timers.tick();
+    await until(() => card().querySelector('[role="alert"]')?.textContent === 'Couldn’t finish “Closing #6311”: no access', 'A refusal says why');
+    await until(() => buttonIn(card(), 'Try again') !== undefined && card().textContent?.includes('Closing issue #6311 failed.') === true, 'And the work keeps that it failed');
+    buttonIn(card(), 'Not now')?.click();
+    await settle();
+    timers.tick();
+    await until(() => card().querySelector('[role="alert"]')?.textContent === 'Couldn’t finish “Leaving #6311 open”: no access', 'Not now can be refused too');
+    assert(buttonIn(card(), 'Try again') === undefined && buttonIn(card(), 'Close #6311') !== undefined, `Under that, no Try again closes it: ${card().textContent}`);
+    refuse = false;
+    buttonIn(card(), 'Close #6311')?.click();
+    await settle();
+    view.leave();
+    await until(() => toasts().length === 1, 'Elsewhere a toast says it');
+    timers.tick();
+    await until(() => toasts()[0]?.textContent?.startsWith('Closed #6311') === true, 'It closes at its time');
+    view.redraw();
+    await settle();
+    assert(view.host.querySelector('.close-decide') === null, 'Decide asks for it no more');
+  }
+  finally { view.dispose(); timers.restore(); window.bridge = before; }
+}
+
 /**
  * What the user clicked on Home comes along to another page, as a toast with the time left and Undo, and is on its card again once they are back.
  * It runs at its time wherever they are. A failure stays until it is tried again or closed, or its card says it.
@@ -5678,7 +5723,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['keeps a private talk private', keepsAPrivateTalkPrivate], ['submits the review with its note', submitsTheReviewWithItsNote],
     ['answers an approval on Home', answersAnApprovalOnHome],
     ['talks a thread over', talksAThreadOver], ['asks either agent about a thread', asksEitherAgentAboutAThread], ['sends a reply only over what was seen', sendsAReplyOnlyOverWhatWasSeen], ['replies in a thread of the activity', repliesInAThreadOfTheActivity],
-    ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['hands one decision over to the next', handsOneDecisionOver], ['brings back a pick that was not saved', bringsBackAPickThatWasNotSaved], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
+    ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['closes an issue from Decide', closesAnIssueFromDecide], ['hands one decision over to the next', handsOneDecisionOver], ['brings back a pick that was not saved', bringsBackAPickThatWasNotSaved], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
     ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome], ['asks where the user just did it', asksWhereTheUserJustDidIt],
     ['checks an answer before it is sent', checksAnAnswerBeforeItIsSent], ['asks again from Finished', asksAgainFromFinished], ['holds agent cards in Decide', holdsAgentCardsInDecide],
     ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['leads with what can help failing checks', leadsWithWhatCanHelpFailingChecks], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],

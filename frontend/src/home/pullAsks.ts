@@ -31,6 +31,7 @@ export type PullAsk = {
 };
 
 const time = (at: string | null) => at === null ? 0 : Date.parse(at);
+const newest = (left: PullAsk, right: PullAsk) => time(right.at) - time(left.at);
 
 /** Open threads where someone else spoke last, and comments newer than the viewer's own last one; newest first. */
 export function pullAsks(activity: PullRequestDetailDto['recentActivity'], viewer: string | null): PullAsk[] {
@@ -48,5 +49,15 @@ export function pullAsks(activity: PullRequestDetailDto['recentActivity'], viewe
     return [{ key: `thread:${comment}`, who: displayActor(last.actor), avatarUrl: last.actorAvatarUrl, at: last.timestamp, text: last.body?.trim() ?? '',
       path: thread.payload.path, line: thread.payload.line ?? thread.payload.originalLine, thread, comment }];
   });
-  return [...threads, ...comments].filter(each => each.text !== '').sort((left, right) => time(right.at) - time(left.at));
+  return [...threads, ...comments].filter(each => each.text !== '').sort(newest);
 }
+
+/**
+ * What is asked now, with the ones that were there before and that the user answers here, each in its place, also once the pull request asks them no
+ * more. Their threads are as they are in `activity` now, so a reply that stopped over one that someone closed can still be sent.
+ */
+export const withAnswered = (asks: PullAsk[], before: readonly PullAsk[], activity: PullRequestDetailDto['recentActivity'], answers: (ask: PullAsk) => boolean): PullAsk[] => [
+  ...asks,
+  ...before.filter(was => answers(was) && !asks.some(({ key }) => key === was.key))
+    .map(was => was.thread === null ? was : { ...was, thread: activity.find(each => each.eventType === 'review_thread' && threadStart(each) === was.comment) ?? was.thread }),
+].sort(newest);

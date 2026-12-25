@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AgendaTargetDto, PullRequestDetailDto, PullRequestRoute, PullTimelineCommentDto } from '../types';
+import { Stopped } from './hold';
 
 /** Where a pull request's reads go: its account, or its workspace. */
 export const routeOf = (workspaceId?: string, accountId?: number): PullRequestRoute | undefined => accountId !== undefined ? { accountId } : workspaceId;
@@ -108,7 +109,7 @@ export async function requireThreadSeen(target: PullTarget, comment: number, see
   const { activity, head } = await readActivity(target);
   const now = threadOfComment(threadsOf(activity), comment);
   if (now === null || !stillSeen(seen, threadSeen(now, head))) {
-    throw new Error('This thread or its code changed after you read it. Nothing was sent, and your reply is kept. Read what changed, then send it again.');
+    throw new Stopped('This thread or its code changed after you read it. Nothing was sent, and your reply is kept. Read what changed, then send it again.');
   }
 }
 

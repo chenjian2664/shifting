@@ -13,11 +13,12 @@
  */
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, controlTimers, runScenarios, settle, takeBack, until } from '../../fixtures/harness';
 import type { Bridge } from '../../types';
 import { GOALS_CHANGED } from '../../workitems/changes';
 import type { WorkItemDto } from '../../workitems/contracts';
 import { CloseDecideCard } from '../CloseDecideCard';
+import { HOLD_MS, actingOf, forgetHolds, hold, useHolds } from '../hold';
 
 const WORK: WorkItemDto = {
   id: 'work-1', workspaceId: 'ws1', isEpic: false, title: 'Cache parsed manifests between builds', kind: 'DEVELOP', acceptanceCriteria: '', completionRule: 'MERGED_DELIVERY',
@@ -26,45 +27,71 @@ const WORK: WorkItemDto = {
   closing: { rule: { mode: 'ASK', status: null, comment: true, includeUnmerged: false }, source: '#6311', stage: 'READY', detail: 'All linked work is done.', dismissed: false },
 };
 
+/** The card with the window's own list of what waits, as Decide gives it. */
+function Card() {
+  const held = useHolds().find(({ key }) => key === `close:${WORK.id}`);
+  return <CloseDecideCard work={WORK} hold={hold} acting={held && actingOf(held)} failed={held?.phase === 'failed' ? held.error ?? undefined : undefined} />;
+}
+
 function show(stubs: Partial<Bridge>) {
+  forgetHolds();
   window.bridge = { ...window.bridge, ...stubs } as Bridge;
-  const fixture = createFixtureRoot();
-  flushSync(() => fixture.root.render(<CloseDecideCard work={WORK} />));
-  return fixture;
+  const timers = controlTimers(HOLD_MS), fixture = createFixtureRoot(), { host } = fixture;
+  flushSync(() => fixture.root.render(<section className="upfront"><Card /></section>));
+  return {
+    host,
+    /** What the card says in place of its buttons. */
+    says: () => host.querySelector('.card-acting')?.textContent ?? null,
+    pass: async () => { assert(timers.tick() === 1, 'One action waits'); await settle(); },
+    dispose: () => { timers.restore(); fixture.dispose(); },
+  };
 }
 
 export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
-    ['Close closes the issue and Not now puts the card off, each reading the work again after', async () => {
+    ['Close closes the issue and Not now puts the card off, each after its wait and reading the work again', async () => {
       const calls: string[] = [];
       const changed: unknown[] = [];
       const listen = (event: Event) => changed.push((event as CustomEvent).detail);
       window.addEventListener(GOALS_CHANGED, listen);
-      const fixture = show({
+      const { host, says, pass, dispose } = show({
         closeWorkItemSource: async (workspaceId: string, id: string) => { calls.push(`close ${workspaceId} ${id}`); return WORK; },
         dismissWorkItemClose: async (workspaceId: string, id: string) => { calls.push(`dismiss ${workspaceId} ${id}`); return WORK; },
       });
       try {
-        button('Close #6311', fixture.host).click();
-        await until(() => changed.length === 1, 'Close reads the work again');
-        button('Not now', fixture.host).click();
-        await until(() => changed.length === 2, 'Not now reads the work again');
+        button('Close #6311', host).click();
+        await settle();
+        assert(says() === 'Closing #63115sUndo' && button('Close #6311', host).matches(':disabled'), `It waits, with its buttons off: ${says()}`);
+        await takeBack(button('Undo', host));
+        assert(says() === null && calls.join() === '' && !button('Close #6311', host).matches(':disabled'), `Undo takes it back: ${says()} ${calls.join()}`);
+        button('Close #6311', host).click();
+        await settle();
+        await pass();
+        await until(() => changed.length === 1 && says()?.startsWith('Closed #6311') === true, 'It closes, and the work is read again');
+        forgetHolds();
+        await settle();
+        button('Not now', host).click();
+        await settle();
+        assert(says() === 'Leaving #6311 open5sUndo' && calls.join() === 'close ws1 work-1', `Not now waits too: ${says()}`);
+        await pass();
+        await until(() => changed.length === 2 && says()?.startsWith('#6311 stays open') === true, 'Then the work is read again');
         assert(calls.join(', ') === 'close ws1 work-1, dismiss ws1 work-1' && changed.every(detail => detail === 'ws1'), `What each did: ${calls.join(', ')}`);
       }
       finally {
         window.removeEventListener(GOALS_CHANGED, listen);
-        fixture.dispose();
+        dispose();
       }
     }],
     ['says why a close was refused, over buttons that work again', async () => {
-      const fixture = show({ closeWorkItemSource: async () => { throw new Error('Resource not accessible by personal access token.'); } });
+      const { host, pass, dispose } = show({ closeWorkItemSource: async () => { throw new Error('Resource not accessible by personal access token.'); } });
       try {
-        button('Close #6311', fixture.host).click();
-        await until(() => fixture.host.querySelector('[role="alert"]')?.textContent === 'Resource not accessible by personal access token.', 'The refusal shows');
+        button('Close #6311', host).click();
         await settle();
-        assert(!button('Close #6311', fixture.host).disabled && !button('Not now', fixture.host).disabled, 'Both buttons work again');
+        await pass();
+        await until(() => host.querySelector('[role="alert"]')?.textContent === 'Resource not accessible by personal access token.', 'The refusal shows');
+        assert(!button('Close #6311', host).matches(':disabled') && !button('Not now', host).matches(':disabled'), 'Both buttons work again');
       }
-      finally { fixture.dispose(); }
+      finally { dispose(); }
     }],
   ]);
 }
