@@ -281,7 +281,7 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
         }}
       />
     )}
-    {section === 'resources' ? <ResourcesPage /> : <div className="setw-scroll">
+    {section === 'resources' ? <ResourcesPage /> : <div key={section} className="setw-scroll">
           {section === 'profile' && <ProfilePage />}
           {section === 'usage' && <UsagePage />}
           {section === 'general' && page('General', 'your settings', preferences, preferences.value && (

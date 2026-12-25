@@ -86,6 +86,24 @@ const branch = (name: string): WorkspaceSettingsDto => ({ agents: [], reviewer: 
 
 export async function run() {
   return runScenarios([
+    ['Open every page at its top, wherever the last one was scrolled to', async () => {
+      const { dispose } = await openGeneral();
+      dispose();
+      // What the next page reads is still on its way, so it is as tall as its first lines.
+      Object.defineProperty(window, 'bridge', { configurable: true, value: new Proxy(window.bridge, { get: (known, name: string) => name in known ? known[name as keyof typeof known]
+        : name.startsWith('on') ? () => () => {} : () => new Promise(() => {}) }) });
+      const view = createFixtureRoot(), scroll = () => element('.setw-scroll', view.host);
+      view.host.style.cssText = 'display: flex; height: 400px';
+      const show = (section: 'general' | 'browser') => flushSync(() => view.root.render(<FocusBreakProvider><SettingsWindow section={section} workspace={null} onWorkspacesChanged={() => {}} /></FocusBreakProvider>));
+      try {
+        show('general');
+        await until(() => scroll().scrollHeight > 900, 'General is read');
+        scroll().scrollTop = 300; await settle();
+        show('browser'); await settle();
+        assert(scroll().scrollHeight > 700 && scroll().scrollTop === 0, `Browser opens at its top: ${scroll().scrollTop} of ${scroll().scrollHeight}`);
+      }
+      finally { view.dispose(); }
+    }],
     ['Try a page again from its own button, and leave no old reason on it', async () => {
       const models: ModelSettingsDto = { agents: [], providers: [], apiKeys: [], keyProviders: [], checkedAt: null };
       let answer: Promise<unknown> = Promise.resolve();
