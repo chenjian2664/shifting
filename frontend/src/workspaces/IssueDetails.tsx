@@ -91,6 +91,8 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
   const [labels, setLabels] = useState<RepoLabelDto[] | null>(null);
   const [failed, setFailed] = useState<{ assignees?: string; labels?: string }>({});
   const [updating, setUpdating] = useState(false);
+  /** Why what was picked was not kept. */
+  const [refused, setRefused] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const colors = Object.fromEntries((metadata?.labels ?? []).map(label => [label.name, label.color]));
   const load = async (kind: 'assignees' | 'labels') => {
@@ -104,20 +106,23 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
   const toggle = (kind: 'assignees' | 'labels') => {
     setQuery('');
     setFailed({});
+    setRefused(null);
     setOpen(current => current === kind ? null : kind);
     if ((kind === 'labels' ? labels : users) === null) void load(kind);
   };
   const save = async (nextAssignees: string[], nextLabels: string[]) => {
     setUpdating(true);
+    setRefused(null);
     try { await onChange(nextAssignees, nextLabels); setOpen(null); }
-    catch { /* The page shows the server's permission or validation message. */ }
+    catch (failure) { setRefused(errorMessage(failure)); }
     finally { setUpdating(false); }
   };
   const opener = (kind: 'assignees' | 'labels') => ({ disabled: updating, 'aria-expanded': open === kind, 'aria-haspopup': 'listbox' as const, onClick: () => toggle(kind) });
   const search = query.trim().toLowerCase();
   const chosen = new Set(issue.labels.map(label => label.toLowerCase()));
   const error = open === null ? undefined : failed[open];
-  const picker = { query, setQuery, loading: (open === 'labels' ? labels : users) === null && error === undefined, updating, onClose: () => setOpen(null) };
+  const picker = { query, setQuery, loading: (open === 'labels' ? labels : users) === null && error === undefined, updating, onClose: () => !updating && setOpen(null) };
+  const said = refused !== null && <div className="pr-people-picker__error" role="alert">{refused}</div>;
   const people = issueAssigneeOptions(issue.assignees, users ?? []).filter(user => user.login.toLowerCase().includes(search));
   const unread = (className?: string) => error !== undefined && open !== null
     && <Failure line className={className} title={open === 'labels' ? 'Couldn’t load the labels' : 'Couldn’t load the people'} why={error} onRetry={() => load(open)} />;
@@ -128,14 +133,14 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
         {issue.assignees.map(login => <div key={login} className="pull-details__row"><Avatar login={login} size={20} /><span className="pull-details__name">{login}</span></div>)}
       </DetailSection>
       {open === 'assignees' && <MetadataPicker {...picker} ariaLabel="assignees" placeholder="Search users..." loadingText="Loading repository users…" emptyText={unread('p-0') || 'No users found'}
-        options={people} footer={people.length > 0 && unread()}
+        options={people} footer={said || people.length > 0 && unread()}
         onToggle={option => { void save(toggleSelection(issue.assignees, option.key), issue.labels); }} />}
     </div>,
     labels: <div className="pull-details__picker">
       <DetailSection title="Labels" tools={!readOnly && <DetailTool label="Add labels" icon={Plus} {...opener('labels')} />}>
         {issue.labels.length === 0 ? <DetailNone /> : <div className="pull-details__labels">{issue.labels.map(label => <LabelChip key={label} size="sm" color={nearestLabelColor(colors[label])}>{label}</LabelChip>)}</div>}
       </DetailSection>
-      {open === 'labels' && <MetadataPicker {...picker} ariaLabel="labels" placeholder="Search labels..." loadingText="Loading repository labels…" emptyText={unread('p-0') || 'No labels found'}
+      {open === 'labels' && <MetadataPicker {...picker} ariaLabel="labels" placeholder="Search labels..." loadingText="Loading repository labels…" emptyText={unread('p-0') || 'No labels found'} footer={said}
         options={(labels ?? []).filter(label => label.name.toLowerCase().includes(search)).map(label => ({ key: label.name, label: label.name, color: colorOf(label.color), selected: chosen.has(label.name.toLowerCase()) }))}
         onToggle={option => { void save(issue.assignees, toggleSelection(issue.labels, option.key)); }} />}
     </div>,

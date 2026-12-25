@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { arrived, assert, button, changeInput, closeMenu, element, headerChoice, press, runScenarios, settle, until } from '../../fixtures/harness';
+import { arrived, assert, button, changeInput, element, headerChoice, press, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import Said from '../../said';
 import type { Bridge } from '../../types';
@@ -119,6 +119,7 @@ export async function run() {
       const { asked, ask } = slowAnswers();
       const reads = issueReads(() => [issue], { owner: 'owner', repo: 'repo' }), open = { name: 'Open', category: 'open' };
       const view = page(new Set(), { fetchRepoUsers: async () => { await ask('people'); return [{ login: 'ari-lane', avatarUrl: null, bot: false }]; }, fetchRepoLabels: async () => { await ask('labels'); return [{ id: 1, name: 'docs', color: '0055ff' }]; },
+        updateWorkspaceIssueMetadata: async (_workspace, _number, assignees, labels) => { await ask('labels to keep'); return { assignees, labels }; },
         updateWorkspaceIssueType: async (_workspace, _number, type) => { await ask(`type ${type}`); return { current: type, available: ['Bug', 'Task'] }; },
         fetchWorkspaceIssueDetail: async (workspace: string, number: number) => { await ask('details'); return { ...await reads.fetchWorkspaceIssueDetail(workspace, number), availableTypes: ['Bug', 'Task'], standing: { status: open, choices: [open], milestone: null, parent: null, children: [], pullRequests: [] } }; } } as Partial<Bridge>);
       const picker = () => element('.pr-people-picker:not([data-leaving])').textContent, status = () => element('.status-menu__button').offsetWidth;
@@ -133,15 +134,23 @@ export async function run() {
         asked[1].answer.resolve(); await settle();
         assert(picker() === 'Loading repository labels…', `and are not called missing once those came: ${picker()}`);
         asked[2].answer.resolve(); await until(() => picker() === 'docs', 'but come themselves');
-        closeMenu(); await settle();
+
+        const label = () => element<HTMLButtonElement>('.pr-people-picker:not([data-leaving]) [role="option"]'), top = () => element('.issues-detail .pull-detail__body').getBoundingClientRect().top, before = top();
+        press(label()); await until(() => asked.length === 4, 'A label is saved as it is picked');
+        asked[3].answer.reject(new Error('You cannot label this.')); await settle();
+        assert(picker() === 'docsYou cannot label this.' && top() === before, `One that was refused says why in the list, and the page stays where it was: ${picker()}, ${before} px, then ${top()} px`);
+        assert(document.activeElement?.closest('.pr-people-picker') != null, 'with the keyboard in the list');
+        press(label()); await until(() => asked.length === 5, 'It can be picked once more');
+        asked[4].answer.resolve(); await until(() => document.querySelector('.pr-people-picker:not([data-leaving])') === null, 'and the list closes once it was kept');
+        assert(document.activeElement === button('Add labels'), `with the keyboard back on its button, not ${document.activeElement?.tagName}`);
 
         const type = element<HTMLSelectElement>('[aria-label="Issue type"]'), chosen = () => type.selectedOptions[0].text;
         const choose = async (value: string) => { type.value = value; type.dispatchEvent(new Event('change', { bubbles: true })); await settle(); };
         type.focus(); await choose('Bug');
         assert(chosen() === 'Bug' && !type.disabled && type.ariaBusy === 'true' && document.activeElement === type, 'A type shows as it is picked, and its list keeps its strength and the keyboard');
         await choose('Task');
-        assert(Number(asked.length) === 4 && chosen() === 'Bug', 'It takes no other until there is an answer');
-        asked[3].answer.reject(new Error('No such type')); await until(() => chosen() === 'None', 'One that was refused gives way to what holds');
+        assert(Number(asked.length) === 6 && chosen() === 'Bug', 'It takes no other until there is an answer');
+        asked[5].answer.reject(new Error('No such type')); await until(() => chosen() === 'None', 'One that was refused gives way to what holds');
         assert(element('.pull-detail__error').textContent?.includes('No such type') === true && document.activeElement === type, 'and the page says why');
       }
       finally { view.dispose(); }

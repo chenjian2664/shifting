@@ -220,27 +220,20 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     assignees: string[],
     labels: string[],
   ) => {
-    setMutationError(null);
-    try {
-      const updated = await window.bridge.updateWorkspaceIssueMetadata(
-        workspaceId,
-        issueNumber,
-        assignees,
-        labels,
-      );
-      recordAttentionAction(issueAttentionKey(repository, issueNumber, workspaceId), 'update');
-      setSnapshot(current => current ? {
-        ...current,
-        issues: current.issues.map(issue => issue.number === issueNumber
-          ? { ...issue, assignees: updated.assignees, labels: updated.labels }
-          : issue),
-      } : current);
-      await refreshIssueRow(issueNumber);
-    }
-    catch (failure) {
-      setMutationError(errorMessage(failure));
-      throw failure;
-    }
+    const updated = await window.bridge.updateWorkspaceIssueMetadata(
+      workspaceId,
+      issueNumber,
+      assignees,
+      labels,
+    );
+    recordAttentionAction(issueAttentionKey(repository, issueNumber, workspaceId), 'update');
+    setSnapshot(current => current ? {
+      ...current,
+      issues: current.issues.map(issue => issue.number === issueNumber
+        ? { ...issue, assignees: updated.assignees, labels: updated.labels }
+        : issue),
+    } : current);
+    await refreshIssueRow(issueNumber);
   };
 
   const unmarkEpic = useUnmarkEpic();

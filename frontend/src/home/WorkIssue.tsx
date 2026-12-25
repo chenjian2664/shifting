@@ -147,7 +147,7 @@ function IssueParts({ repo, number, workspaceId, version, viewer, start, links, 
     {refused !== null && <p className="mw-error" role="alert">Could not update the issue. {refused}</p>}
     {error !== null ? <Failure line title={read === null ? 'Couldn’t load the issue' : 'Couldn’t load all of it'} why={error} onRetry={() => reload(false)} /> : read === null && reading && <DetailsGhost />}
     {children}
-    {read !== null && <Parts {...{ repo, number, workspaceId, viewer, links, listed, onSent, detail, change, reload, setRefused }} {...read} />}
+    {read !== null && <Parts {...{ repo, number, workspaceId, viewer, links, listed, onSent, detail, change, reload }} {...read} />}
   </>;
 }
 
@@ -163,18 +163,14 @@ function useMetadata(workspaceId: string | null): RepositoryMetadataDto | null {
   return metadata;
 }
 
-function Parts({ repo, number, workspaceId, viewer, links, listed, onSent, issue, readOnly, detail, change, reload, setRefused }: Omit<Props, 'version' | 'start' | 'children'> & Read
-  & Pick<ReturnType<typeof useIssue>, 'detail' | 'change' | 'reload'> & { setRefused: (reason: string | null) => void }) {
+function Parts({ repo, number, workspaceId, viewer, links, listed, onSent, issue, readOnly, detail, change, reload }: Omit<Props, 'version' | 'start' | 'children'> & Read
+  & Pick<ReturnType<typeof useIssue>, 'detail' | 'change' | 'reload'>) {
   const metadata = useMetadata(workspaceId);
   const people = useIssueMetadata({ issue, repository: repo, workspaceId: workspaceId ?? '', readOnly, metadata, onChange: async (assignees, labels) => {
     if (workspaceId === null) return;
-    setRefused(null);
-    try {
-      const saved = await window.bridge.updateWorkspaceIssueMetadata(workspaceId, number, assignees, labels);
-      recordAttentionAction(issueAttentionKey(repo, number, workspaceId), 'update');
-      change({ issue: { assignees: saved.assignees, labels: saved.labels } });
-    }
-    catch (cause) { setRefused(errorMessage(cause)); throw cause; }
+    const saved = await window.bridge.updateWorkspaceIssueMetadata(workspaceId, number, assignees, labels);
+    recordAttentionAction(issueAttentionKey(repo, number, workspaceId), 'update');
+    change({ issue: { assignees: saved.assignees, labels: saved.labels } });
   } });
   const activities = issueActivities(detail?.timeline ?? [], metadata);
   const item = `issue:${repo}#${number}`;

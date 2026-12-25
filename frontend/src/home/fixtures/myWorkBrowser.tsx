@@ -1636,8 +1636,9 @@ async function changesAnIssueInTheDetails(): Promise<void> {
     assert(made(calls, 'metadata') === '[["workspace-1",12,["morgan"],["bug","client","performance"]],["workspace-1",12,["morgan","kim"],["bug","client","performance"]]]', `Each keeps the others: ${made(calls, 'metadata')}`);
     refuse = true;
     await pick('Add labels', 'bug');
-    await until(() => host.querySelector('.mw-panel .mw-error')?.textContent === 'Could not update the issue. You cannot change this issue.', 'A refused change says why');
-    assert(part(host, 'Labels').textContent?.includes('bug') === true, 'It leaves the labels as they were');
+    await until(() => host.querySelector('.pr-people-picker__error')?.textContent === 'You cannot change this issue.', 'A refused change says why in the list');
+    assert(part(host, 'Labels').textContent?.includes('bug') === true && host.querySelector('.mw-panel .mw-error') === null, 'It leaves the labels as they were, and says so once');
+    button('Add labels', host).click();
 
     await status('In progress', 'Todo');
     assert(listed(), 'Another step keeps it in the list');

@@ -401,7 +401,7 @@ export function MetadataPicker({
         {displayedOptions.map(option => (
           <button className="slate-menu__item" type="button"
             disabled={updating || option.disabled} aria-label={option.label} aria-selected={option.selected} role="option" key={option.key}
-            title={option.disabledReason} onClick={() => { onToggle(option); if (footer) search.current?.focus(); }}>
+            title={option.disabledReason} onClick={() => { onToggle(option); search.current?.focus(); }}>
             {!option.icon && <span className="slate-menu__check">{option.selected && <Check aria-hidden="true" />}</span>}
             {option.login
               ? <Avatar login={option.login} avatarUrl={option.avatarUrl} size={20} allowGitHubFallback={false} />
