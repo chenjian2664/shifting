@@ -395,6 +395,15 @@ async function asynchronousSubmission(): Promise<void> {
     await settle();
     assert(host.querySelector('.is-review-composer') === null, 'Accepted private feedback must remove the sending status');
     assert(document.activeElement?.getAttribute('aria-label') === 'Select old line 3', 'Accepted feedback must restore focus to its gutter');
+    await selectLine(host, 'new', 2);
+    await writeComment(host, 'And this one?');
+    textButton('Send to agent', host).click();
+    await settle();
+    const elsewhere = host.appendChild(document.createElement('textarea'));
+    elsewhere.focus();
+    completions[2]();
+    await settle();
+    assert(document.activeElement === elsewhere, 'But whoever writes elsewhere by then must keep it');
   }
   finally { dispose(); }
 }

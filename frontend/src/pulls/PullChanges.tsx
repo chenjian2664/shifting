@@ -1476,8 +1476,8 @@ function DiffFileCard({
   // Suggestions change the head file, so deleted (LEFT) lines cannot be suggested.
   const suggestionLines = selection?.side === 'RIGHT' ? sideLines('RIGHT', selection.start, selection.end) : null;
 
-  const closeComposer = () => {
-    words.close();
+  const closeComposer = (sent?: string) => {
+    words.close(sent);
     setPreview(false);
   };
 
@@ -1486,7 +1486,7 @@ function DiffFileCard({
     if (value === null || !review?.canReview || reviewBlocker !== null || submissionInFlight.current) return;
     const codeLines = value.commitId === null ? [] : captureReviewCodeLines(writtenOn, value);
     await review.onPendingCommentsChange({ kind: 'add', comment: codeLines.length > 0 ? { ...value, codeLines } : value });
-    closeComposer();
+    closeComposer(reviewBody);
   };
 
   const postNow = () => {
@@ -1521,8 +1521,9 @@ function DiffFileCard({
     setReviewError(null);
     try {
       await onAskAgent({ comment: value, baseSha: baseSha ?? null, code: lines?.join('\n') ?? '' });
-      closeComposer();
-      requestAnimationFrame(() => gutter?.focus());
+      closeComposer(reviewBody);
+      // The lines were off while it was sent. Whoever went on elsewhere meanwhile keeps the keyboard.
+      requestAnimationFrame(() => { if (document.activeElement === document.body) gutter?.focus(); });
     }
     catch (error) {
       setReviewError(errorMessage(error));
@@ -1555,7 +1556,7 @@ function DiffFileCard({
       onSend: text => { void askAgent(text); },
     }}
     autoFocus={words.opened && adrift === null}
-    onCancel={closeComposer}
+    onCancel={() => closeComposer()}
     onAddPending={addPending}
     onPostNow={postNow} />;
 
