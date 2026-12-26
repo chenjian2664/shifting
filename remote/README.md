@@ -3,14 +3,12 @@
 Shifting Remote takes Shifting past your own Mac, when you choose to. A server
 you run passes messages between your iPhone and your computers in well under a
 second, and it can run agent tasks itself, so work goes on while your Mac
-sleeps. A company can run the same parts on its own infrastructure, with its
-own sign-in and its own rules for who may do what.
+sleeps. A company can run the same parts on its own infrastructure.
 
 It's optional. Without it, Shifting works entirely on your Mac, with iCloud
 between your Mac and your iPhone.
 
-**Work in progress.** Shifting Remote hasn't run in production yet, and only
-the personal setup below exists; the company parts are planned. If something
+**Work in progress.** Shifting Remote hasn't run in production yet. If something
 breaks, [open an issue](https://github.com/shifting-labs/shifting/issues).
 
 ## Why
@@ -23,8 +21,6 @@ Keeping everything on your Mac has limits:
 - **Nothing runs while the Mac sleeps** or is off the network.
 - **Shifting runs only on a Mac.** Linux and Windows computers are left out,
   and so are Macs that shouldn't hold code, such as a company laptop.
-- **Teams have no shared place to run agents** under the company's own
-  sign-in and rules.
 
 ## What it is
 
@@ -99,21 +95,20 @@ reported, or the server's admin removes your account.
 
 - **Tasks on a server are turned on one repository at a time.** A public
   repository needs one tap. A private or internal one shows what goes to the
-  server and who runs it, and asks you to confirm for that repository. On a
-  company deployment, the company's policy decides.
+  server and who runs it, and asks you to confirm for that repository.
 - **The server copies code from GitHub or GitLab,** with a token limited to the
   repositories you picked. It never copies your Mac's folders, so changes you
   haven't pushed stay on your Mac.
 
-## Ways to run it
+## How it's run
 
-| | Personal | Company |
-| --- | --- | --- |
-| Who runs it | you, on one small server with your own domain | the company, in its own cloud or data center |
-| How you join | you, with the line the server prints; anyone else, with your invite; phones follow their Mac | the company's sign-in (SSO) |
-| Where tasks run | your Mac, or your own task host | each person's own task host, or a shared cluster as the company grows |
-| Who may do what | you | roles the company sets: which repositories, agents and models each team may use, who approves and merges, and spending limits |
-| Audit log | none | every start, approval, merge and data move, kept as long as the company needs |
+- **On one small server,** yours or your company's, with a domain or on a
+  private network.
+- **You join** with the line the server prints, which makes you its admin.
+  Anyone else joins with an invite from an admin. Phones follow their Mac.
+- **Tasks run** on each person's Mac, or on a task host.
+- **There are admins and members.** Admins invite and remove people. Company
+  sign-in, roles beyond these two and an audit log aren't part of it.
 
 ## Set it up
 
@@ -314,9 +309,6 @@ setup line and the address carry the key's fingerprint, as in
   can't see each other.
 - **Its own module.** Remote lives in `remote/` and adds to Shifting without
   changing it. If you don't use Remote, Shifting is exactly the same.
-- **It grows with the company.** One container serves one person. A company
-  deployment spreads over several servers and keeps accounts, roles and the
-  audit log in Postgres.
 
 ## What it can't do
 
