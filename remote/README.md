@@ -179,7 +179,10 @@ says who may write to you, what notifies you, and turns chat off.
   less room, put it in megabytes in `.env` as
   `SHIFTING_SERVER_MEGABYTES_PER_PERSON`, or 0 for no files at all; then run
   `docker compose up -d` again. The server takes no more once its disk has less
-  than 1 GB left.
+  than 1 GB left. They're in the folder `files` beside its database. As it
+  starts, those that database doesn't know move to `files-unknown`, and after 7
+  days there they're deleted; started with the right database before that, it
+  takes them back.
 - **Memo**, the first row in **Chats**, is for you alone: notes, pictures and
   files, on every device of yours. Each is sealed on your device before it
   leaves, with keys the server never gets. A new device gets the keys from one

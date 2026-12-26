@@ -135,6 +135,7 @@ class TestChatFiles
         jdbc.queryForList("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'", String.class)
                 .forEach(table -> jdbc.update("DELETE FROM " + table));
         files.sweep();
+        aside().forEach(name -> assertThat(DATA.resolve("files-unknown").resolve(name).toFile().delete()).isTrue());
         assertThat(onDisk()).isEmpty();
     }
 
@@ -524,12 +525,43 @@ class TestChatFiles
         chats.handle(jane.id, new ChatFrame.RemovePerson(group, jane.github.id()));
         assertThat(onDisk()).isEmpty();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_file", Integer.class)).isZero();
+    }
 
-        // What a stop left on the disk goes with the next start, and nothing else.
-        File kept = jane.sends("kept.zip", random(500));
-        Files.write(DATA.resolve("files").resolve(UUID.randomUUID().toString()), PNG);
+    @Test
+    void whatTheDatabaseKnowsNothingOfWaitsBeforeItGoes()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        // A picture, and its small one.
+        jane.sends("kept.png", PNG);
+        List<String> kept = onDisk();
+        jdbc.update("UPDATE chat_file SET started_at = started_at + ?", 30 * 24 * 3_600_000L);
+        // What a stop left on the disk, and what isn't the server's at all.
+        String left = UUID.randomUUID().toString();
+        String theirs = "Copy of " + left;
+        for (String name : ImmutableList.of(left, left + ".small", theirs)) {
+            Files.write(DATA.resolve("files").resolve(name), PNG);
+        }
         files.sweep();
-        assertThat(onDisk()).containsExactly(kept.id().toString());
+        assertThat(onDisk()).hasSize(3).contains(theirs).containsAll(kept);
+        assertThat(aside()).containsExactlyInAnyOrder(left, left + ".small");
+
+        // Started with an older copy of the database, it loses nothing: with the right one all of it is back.
+        jdbc.update("UPDATE chat_file SET id = '-' || id");
+        files.sweep();
+        assertThat(onDisk()).containsExactly(theirs);
+        jdbc.update("UPDATE chat_file SET id = SUBSTR(id, 2)");
+        clock.ahead.set(6 * 24 * 3_600_000L);
+        chats.tidy();
+        files.sweep();
+        assertThat(onDisk()).hasSize(3).contains(theirs).containsAll(kept);
+        assertThat(aside()).containsExactlyInAnyOrder(left, left + ".small");
+
+        clock.ahead.set(8 * 24 * 3_600_000L);
+        chats.tidy();
+        assertThat(aside()).isEmpty();
+        assertThat(onDisk()).hasSize(3).contains(theirs).containsAll(kept);
+        Files.delete(DATA.resolve("files").resolve(theirs));
     }
 
     @Test
@@ -827,7 +859,17 @@ class TestChatFiles
 
     private static List<String> onDisk()
     {
-        try (Stream<Path> there = Files.list(DATA.resolve("files"))) {
+        return names("files");
+    }
+
+    private static List<String> aside()
+    {
+        return names("files-unknown");
+    }
+
+    private static List<String> names(String folder)
+    {
+        try (Stream<Path> there = Files.list(DATA.resolve(folder))) {
             return there.map(path -> path.getFileName().toString()).sorted().collect(toImmutableList());
         }
         catch (IOException failed) {

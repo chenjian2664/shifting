@@ -56,6 +56,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.util.Collection;
 import java.util.List;
@@ -64,6 +65,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.Lock;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -72,6 +75,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.CREATE;
 import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.TRUNCATE_EXISTING;
@@ -104,7 +108,11 @@ public class ChatFiles
     static final long LEFT_FREE = 1024L * 1024 * 1024;
     /** A file that no message names goes after this long. */
     static final long UNNAMED = 24 * 3_600_000L;
+    /** What the database knows nothing of goes after this long: until then it may be the database that's wrong, such as an older copy. */
+    static final long UNKNOWN = 7 * 24 * 3_600_000L;
     private static final String SMALL = ".small";
+    /** How this server names a file: its ID, and for its small picture {@link #SMALL} behind it. */
+    private static final Pattern OURS = Pattern.compile("([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\\.small)?");
     /** A picture's name: it ends as one, or says nothing about what it is. */
     private static final Pattern PICTURE_NAME = Pattern.compile("(?i)[^.]*|.*\\.(a?png|jpe?g|jpe|jfif|gif|webp)");
     /** What apps draw, by how it starts: PNG, JPEG, GIF and WebP. */
@@ -119,6 +127,8 @@ public class ChatFiles
     private final ChatGroupRepository groups;
     private final AccountRepository accounts;
     private final Path folder;
+    /** Where what the database knows nothing of waits. */
+    private final Path aside;
     private final long most;
     private final Clock clock;
     /** One for a file while a piece of it is written, so two sent at once don't both go at the same place. */
@@ -136,6 +146,7 @@ public class ChatFiles
         this.groups = requireNonNull(groups, "groups is null");
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.folder = Path.of(properties.files());
+        this.aside = folder.resolveSibling(folder.getFileName() + "-unknown");
         // As apps count: a megabyte is a million bytes to people.
         this.most = properties.megabytesPerPerson() * 1_000_000L;
         this.clock = requireNonNull(clock, "clock is null");
@@ -416,15 +427,18 @@ public class ChatFiles
         deleteCopies(copies.findByFromId(accountId));
     }
 
-    /** Takes out what no message named in time. */
+    /** Takes out what no message named in time, and what has waited aside for long enough. */
     void tidy(long now)
     {
         delete(files.findByMessageIdNullAndStartedAtLessThan(now - UNNAMED));
+        there(aside).filter(path -> path.toFile().lastModified() < now - UNKNOWN).forEach(ChatFiles::deleteFromDisk);
     }
 
     /**
-     * Takes out what's on disk that nobody knows of: what was left when the server stopped between forgetting a file and deleting it. Only
-     * before the server takes files, as one just started may not be known yet.
+     * Sets aside what's on disk that the database knows nothing of, such as what was left when the server stopped between forgetting a file and
+     * deleting it, and takes back what it knows by now. With the wrong database that's everything, so nothing is deleted at once, and what isn't
+     * named like one of its files is left alone: the folder may be somebody else's. Only before the server takes files, as one just started may not
+     * be known yet.
      */
     @Transactional(readOnly = true)
     public void sweep()
@@ -432,13 +446,36 @@ public class ChatFiles
         Set<String> known = Stream.concat(files.ids().stream(), copies.ids().stream()).collect(toImmutableSet());
         try {
             Files.createDirectories(folder);
-            try (Stream<Path> there = Files.list(folder)) {
-                there.filter(path -> !known.contains(path.getFileName().toString().replace(SMALL, ""))).forEach(ChatFiles::deleteFromDisk);
+            Files.createDirectories(aside);
+            move(aside, folder, known::contains);
+            int unknown = move(folder, aside, id -> !known.contains(id));
+            if (unknown > 0) {
+                log.warn("The database knows nothing of {} files. They wait in {} for 7 days, in case it's the wrong one", unknown, aside);
             }
         }
         catch (IOException failed) {
             throw new UncheckedIOException(failed);
         }
+    }
+
+    /** Moves the files with such an ID, and counts them. How long one waits there counts from now. */
+    private int move(Path from, Path to, Predicate<String> which)
+            throws IOException
+    {
+        List<Path> moving = there(from).filter(path -> {
+            Matcher name = OURS.matcher(path.getFileName().toString());
+            return name.matches() && which.test(name.group(1));
+        }).toList();
+        for (Path path : moving) {
+            Files.setLastModifiedTime(path, FileTime.fromMillis(clock.millis()));
+            Files.move(path, to.resolve(path.getFileName()), REPLACE_EXISTING);
+        }
+        return moving.size();
+    }
+
+    private static Stream<Path> there(Path folder)
+    {
+        return Stream.ofNullable(folder.toFile().list()).flatMap(Stream::of).map(folder::resolve);
     }
 
     /** What can still be written on the disk the files are on. */
