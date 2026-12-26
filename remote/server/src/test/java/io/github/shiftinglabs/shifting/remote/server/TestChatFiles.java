@@ -83,6 +83,7 @@ import static org.assertj.core.api.Assertions.tuple;
         "shifting.server.host=" + TestServerSocket.HOST,
         "shifting.server.admin=" + TestServerSocket.ADMIN,
         "shifting.server.megabytes-per-person=2",
+        "shifting.server.chat-days=90",
         "shifting.server.tick=100"})
 @Import(TestOpenSignUp.StandIns.class)
 class TestChatFiles
@@ -525,6 +526,131 @@ class TestChatFiles
         chats.handle(jane.id, new ChatFrame.RemovePerson(group, jane.github.id()));
         assertThat(onDisk()).isEmpty();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_file", Integer.class)).isZero();
+    }
+
+    @Test
+    void whatWasSaidGoesAfterItsDaysWithItsFilesButNotWhatIsPinnedOrInAMemoOrInAThreadThatGoesOn()
+            throws Exception
+    {
+        long day = 24 * 3_600_000L;
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        assertThat(chats.state(jane.id).orElseThrow().chatDays()).hasValue(90);
+        UUID talk = talk(jane, sam);
+        jane.says(talk, "Pinned", jane.sends("pinned.png", PNG));
+        Message pinned = said(jane, talk).getLast();
+        chats.handle(sam.id, new ChatFrame.Pin(pinned.id(), true));
+        jane.says(talk, "Old", jane.sends("old.png", PNG));
+        chats.handle(sam.id, new ChatFrame.React(said(jane, talk).getLast().id(), "👍", true));
+
+        UUID group = UUID.randomUUID();
+        UUID topic = UUID.randomUUID();
+        chats.handle(jane.id, new ChatFrame.NewGroup(group, "example/harbor", ImmutableList.of(sam.github.id())));
+        chats.handle(jane.id, new ChatFrame.NewTopic(topic, group, "Release 1.8"));
+        ChatFrame.Send quiet = send(topic, "A quiet thread, @sam-example");
+        ChatFrame.Send lively = send(topic, "A thread that goes on");
+        chats.handle(jane.id, quiet);
+        chats.handle(jane.id, lively);
+        chats.handle(sam.id, under(topic, "Its answer", quiet.id()));
+        chats.handle(sam.id, under(topic, "An early answer", lively.id()));
+
+        chats.meet(jane.id);
+        UUID memo = chats.state(jane.id).orElseThrow().memo().orElseThrow().conversation();
+        File kept = new File(jane.sends("kept.zip", random(9)).id(), "sealed", 9, Optional.empty(), Optional.empty());
+        chats.handle(jane.id, new ChatFrame.Send(UUID.randomUUID(), Optional.of(memo), Optional.empty(), "", Optional.empty(), Optional.empty(), ImmutableList.of(kept),
+                Optional.of("c2VhbGVk")));
+
+        jane.says(talk, "Not that old", jane.sends("later.png", PNG));
+        chats.handle(jane.id, under(topic, "And another", lively.id()));
+        jdbc.update("UPDATE chat_message SET sent_at = sent_at + ? WHERE text IN ('Not that old', 'And another')", 60 * day);
+
+        // Nothing goes a day early.
+        clock.ahead.set(89 * day);
+        tidies();
+        assertThat(texts(jane, talk)).contains("Pinned", "Old", "Not that old");
+        clock.ahead.set(91 * day);
+        tidies();
+        assertThat(texts(jane, talk)).containsExactly("Pinned", "Not that old");
+        assertThat(texts(jane, topic)).containsExactly("A thread that goes on");
+        assertThat(only(jane, new ChatFrame.Older(topic, Optional.of(lively.id()), 100))).extracting(Message::text).containsExactly("An early answer", "And another");
+        assertThat(only(jane, new ChatFrame.Older(topic, Optional.of(quiet.id()), 100))).isEmpty();
+        assertThat(only(jane, new ChatFrame.Older(memo, Optional.empty(), 100))).hasSize(1);
+        assertThat(onDisk()).hasSize(5).contains(kept.id().toString());
+        assertThat(aside()).isEmpty();
+        assertThat(count("chat_reaction")).isZero();
+        assertThat(count("chat_reach")).isEqualTo(count("chat_reach WHERE message_id IN (SELECT id FROM chat_message)")).isPositive();
+
+        // The thread goes with its last answer, and what was pinned once it isn't any more.
+        chats.handle(sam.id, new ChatFrame.Pin(pinned.id(), false));
+        clock.ahead.set(151 * day);
+        tidies();
+        assertThat(texts(jane, topic)).isEmpty();
+        assertThat(texts(jane, talk)).doesNotContain("Pinned", "Not that old");
+        assertThat(onDisk()).containsExactly(kept.id().toString());
+        assertThat(only(jane, new ChatFrame.Older(memo, Optional.empty(), 100))).hasSize(1);
+    }
+
+    @Test
+    void aLotThatIsOldGoesInRoundsAndAThreadFromItsAnswers()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        UUID group = UUID.randomUUID();
+        UUID topic = UUID.randomUUID();
+        chats.handle(jane.id, new ChatFrame.NewGroup(group, "example/harbor", ImmutableList.of(sam.github.id())));
+        chats.handle(jane.id, new ChatFrame.NewTopic(topic, group, "Release 1.8"));
+        ChatFrame.Send first = send(topic, "A long thread");
+        chats.handle(jane.id, first);
+        for (int index = 0; index < 700; index++) {
+            chats.handle(jane.id, under(topic, "Answer " + index, first.id()));
+            chats.handle(jane.id, send(topic, "Word " + index));
+        }
+        clock.ahead.set(91 * 24 * 3_600_000L);
+        List<Integer> left = new ArrayList<>();
+        do {
+            chats.tidy();
+            assertThat(count("chat_message WHERE thread IS NOT NULL AND thread NOT IN (SELECT id FROM chat_message)")).isZero();
+            left.add(count("chat_message"));
+        }
+        while (left.getLast() > 0 && left.size() < 6);
+        // The server does a round of its own meanwhile.
+        assertThat(left.getFirst()).isGreaterThanOrEqualTo(400);
+        assertThat(left.getLast()).isZero();
+    }
+
+    private List<Message> said(Person by, UUID conversation)
+    {
+        return only(by, new ChatFrame.Older(conversation, Optional.empty(), 100_000));
+    }
+
+    /** What people wrote there, as this person sees it, without the lines that say who joined or pinned what. */
+    private List<String> texts(Person by, UUID conversation)
+    {
+        return said(by, conversation).stream().filter(message -> message.event().isEmpty()).map(Message::text).collect(toImmutableList());
+    }
+
+    private List<Message> only(Person by, ChatFrame asked)
+    {
+        return ((ChatFrame.Messages) chats.handle(by.id, asked).answers().getFirst()).messages();
+    }
+
+    /** All the server's rounds: a thread's first message goes once its answers have. */
+    private void tidies()
+    {
+        for (int round = 0; round < 3; round++) {
+            chats.tidy();
+        }
+    }
+
+    private int count(String of)
+    {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + of, Integer.class);
+    }
+
+    private static ChatFrame.Send under(UUID topic, String text, UUID first)
+    {
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), text, Optional.empty(), Optional.of(first), ImmutableList.of(), Optional.empty());
     }
 
     @Test

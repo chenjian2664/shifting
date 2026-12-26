@@ -85,6 +85,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "shifting.server.signup=code",
         "shifting.server.download=https://example.com/Shifting.dmg",
         "shifting.server.privacy=https://example.com/privacy.html",
+        "shifting.server.chat-days=90",
         "shifting.server.google-client-id=google-client",
         "shifting.server.google-client-secret=secret",
         "shifting.server.github-client-id=github-client",
@@ -200,7 +201,8 @@ class TestInviteCodes
         assertThat(page.statusCode()).isEqualTo(200);
         assertThat(page.body()).contains("<title>Create your Shifting Harbor account</title>", "</svg>Shifting Harbor</a>", "<a href=\"/docs.html\">Docs</a>",
                 "<form class=\"form\" method=\"post\" action=\"/register\">", "From someone who’s here. Each code works once.", "href=\"https://example.com/Shifting.dmg\"",
-                "<a href=\"https://example.com/privacy.html\" target=\"_blank\">What we keep about you</a>", "Have an account?");
+                "<a href=\"https://example.com/privacy.html\" target=\"_blank\">What we keep about you</a>", "Have an account?",
+                "We keep your messages for 3 months, and open a chat only when someone in it asks us to.");
         // It wears the service's own color and mark, and none of Shifting's.
         assertThat(page.body()).contains("--accent: #facc15;", "fill=\"#facc15\"").doesNotContain("oklch(0.56 0.21 277)", "#9A2EBE");
         // It has no script, and its form leads here and to GitHub, nowhere else.

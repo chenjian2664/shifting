@@ -60,7 +60,7 @@ private struct Devices: Decodable {
     && people.codes?.newest[1].copiedAt == 2_000_000_150_000)
   #expect(account.github?.login == "admin-example" && people.people.map(\.github?.login) == ["admin-example", "jane-example"] && people.invites.first?.github == github)
   // Whose invite code made an account, until the two meet in chat, and who a Mac's person is on GitHub, as the server took it from there.
-  #expect(account.invitedBy == GitHubUser(id: 1002, login: "jane-example") && account.connectsGitHub == false)
+  #expect(account.invitedBy == GitHubUser(id: 1002, login: "jane-example") && account.connectsGitHub == false && account.chatDays == 90)
   #expect(people.codes?.newest.map(\.madeBy) == Array(repeating: "admin@example.com", count: 3) && people.codes?.newest.map(\.friend) == [nil, nil, account.invitedBy])
   #expect(try frame("connectGitHub") == .connectGitHub(code: "K7PM-4XQ2-VRTN-9HBE", secret: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
   #expect(try frame("gitHubConnected") == .gitHubConnected(ServerGitHub(github: github, taken: false)))

@@ -66,6 +66,8 @@ export type ChatPeople = {
   room?: { used: number; most: number };
   /** The conversation you're alone in, for what you keep for yourself. Your devices seal what's in it, so the server can't read it. */
   memo?: { conversation: string; github: RemoteGitHubUser };
+  /** After how many days what's said here is deleted, but for what's pinned and your memo. A server without it keeps chat for good. */
+  chatDays?: number;
 };
 /**
  * A device of yours, and whether it's known to have all the keys that open your memo. One without `hasKeys` this Mac doesn't talk to, as a
@@ -677,7 +679,7 @@ const FRAMES: Record<ChatFrame['kind'], Record<string, Check>> = {
   found: { query: pattern(CHAT_QUERY), people: list(fields({ ...someone, askable: flag })) },
   state: { privacy: fields(privacy), notifications: fields(notifications), friends: listed, incoming: requests, outgoing: requests, blocked: listed,
     admins: maybe(list(whole(1))), contact: maybe(pattern(/^[^@\s]+@[^@\s]+$/)), reported: maybe(readable(fields({ message: uuid, standing: oneOf('waiting', 'left', 'suspended') }))), reports: maybe(reports),
-    room: maybe(fields({ used: whole(0), most: whole(1) })), memo: maybe(fields({ ...conversation, github: user })) },
+    room: maybe(fields({ used: whole(0), most: whole(1) })), memo: maybe(fields({ ...conversation, github: user })), chatDays: maybe(whole(1)) },
   conversation: { id: uuid, status: oneOf('open', 'request', 'waiting', 'hidden'), members: list(fields({ github: user, read: maybe(whole(0)) })),
     topic: maybe(fields({ ...group, name, last: whole(0) })), unread: whole(0), mentions: whole(0), muted: flag, pinned: flag },
   messages: { ...conversation, thread: maybe(uuid), gap: flag, before: maybe(whole(1)), messages: readable(message) },

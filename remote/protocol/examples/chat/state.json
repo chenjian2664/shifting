@@ -13,6 +13,7 @@
         "shared" : 0
       }
     ],
+    "chatDays" : 90,
     "contact" : "admins@example.com",
     "friends" : [
       {

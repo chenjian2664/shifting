@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.File;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.React;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Send;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
+import io.github.shiftinglabs.shifting.remote.server.RemoteServerProperties;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats.Out;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats.Tell;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatBlockEntity;
@@ -52,6 +53,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -77,6 +79,10 @@ class ChatMessages
     /** What a search looks through at most: so many messages, and so many characters of them. */
     static final int MOST_SEARCHED = 20_000;
     static final int MOST_CHARACTERS_SEARCHED = 1_000_000;
+    /** So many old messages go at once, as everyone waits meanwhile; the rest go with the next rounds. */
+    static final int MOST_OLD = 500;
+    private static final long HOUR = 3_600_000L;
+    private static final long DAY = 24 * HOUR;
     /** So many different emoji on a message at most, far more than an app offers: a page of messages has to fit in a frame. */
     static final int MOST_EMOJI = 20;
 
@@ -87,9 +93,12 @@ class ChatMessages
     private final ChatReactionRepository reactions;
     private final ChatReachRepository reaches;
     private final ChatFiles files;
+    private final OptionalInt keptDays;
+    /** When there was last nothing old left to take out. */
+    private long cleanAt;
 
     ChatMessages(AccountRepository accounts, ChatBlockRepository blocks, ChatFriendRepository friends, ChatMessageRepository messages, ChatReactionRepository reactions,
-            ChatReachRepository reaches, ChatFiles files)
+            ChatReachRepository reaches, ChatFiles files, RemoteServerProperties properties)
     {
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.blocks = requireNonNull(blocks, "blocks is null");
@@ -98,6 +107,7 @@ class ChatMessages
         this.reactions = requireNonNull(reactions, "reactions is null");
         this.reaches = requireNonNull(reaches, "reaches is null");
         this.files = requireNonNull(files, "files is null");
+        this.keptDays = properties.keptDays();
     }
 
     Optional<GitHubUser> github(String accountId)
@@ -391,8 +401,28 @@ class ChatMessages
         message.delete();
         reactions.deleteByMessageId(message.getId());
         reaches.deleteByMessageId(message.getId());
-        files.deleteOf(message.getId());
+        files.deleteOf(ImmutableList.of(message.getId()));
         out.changed.add(message.getFromId());
+    }
+
+    /**
+     * Takes out what was said longer ago than this server keeps chat, with its reactions and files. ponytail: an app that's open shows what it
+     * holds of it until it starts again.
+     */
+    void tidy(long now)
+    {
+        if (keptDays.isEmpty() || Math.abs(now - cleanAt) < HOUR) {
+            return;
+        }
+        List<String> old = messages.saidBefore(now - keptDays.getAsInt() * DAY, Limit.of(MOST_OLD));
+        if (old.isEmpty()) {
+            cleanAt = now;
+            return;
+        }
+        files.deleteOf(old);
+        reactions.deleteOf(old);
+        reaches.deleteOf(old);
+        messages.deleteAllByIdInBatch(old);
     }
 
     private static Optional<ChatFrame.Message.Replies> replies(List<ChatMessageRepository.Replies> byPerson, Function<String, Optional<GitHubUser>> github)

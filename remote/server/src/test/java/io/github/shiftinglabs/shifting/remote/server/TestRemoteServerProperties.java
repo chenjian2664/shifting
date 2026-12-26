@@ -39,10 +39,24 @@ class TestRemoteServerProperties
         assertThatThrownBy(() -> signUp(Signup.OPEN, "id", "secret", "", "secret")).hasMessageContaining("SHIFTING_GITHUB_CLIENT_ID");
     }
 
+    @Test
+    void chatIsKeptForGoodUnlessForAMonthOrMore()
+    {
+        assertThat(properties(Signup.INVITE, 0, "", "", "", "").keptDays()).isEmpty();
+        assertThat(properties(Signup.INVITE, 90, "", "", "", "").keptDays()).hasValue(90);
+        assertThatThrownBy(() -> properties(Signup.INVITE, 9, "", "", "", "")).hasMessageContaining("SHIFTING_SERVER_CHAT_DAYS");
+        assertThatThrownBy(() -> properties(Signup.INVITE, -90, "", "", "", "")).hasMessageContaining("SHIFTING_SERVER_CHAT_DAYS");
+    }
+
     private static RemoteServerProperties signUp(Signup signup, String googleId, String googleSecret, String githubId, String githubSecret)
+    {
+        return properties(signup, 0, googleId, googleSecret, githubId, githubSecret);
+    }
+
+    private static RemoteServerProperties properties(Signup signup, int chatDays, String googleId, String googleSecret, String githubId, String githubSecret)
     {
         Duration second = Duration.ofSeconds(1);
         return new RemoteServerProperties("test.example", "", "admin@example.com", false, second, second, second, "", "", "", signup, "https://example.com/", "", "", 500,
-                3000, 120, "", 300, googleId, googleSecret, githubId, githubSecret);
+                3000, 120, "", 300, chatDays, googleId, googleSecret, githubId, githubSecret);
     }
 }

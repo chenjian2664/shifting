@@ -29,6 +29,8 @@ export type RemoteAccount = {
   invitedBy?: RemoteGitHubUser;
   /** This person came with Google, and nobody has said who they are on GitHub: `connectGitHub` has GitHub say it. */
   connectsGitHub?: boolean;
+  /** How many days the server keeps what's said in chat; left out where that's for good. */
+  chatDays?: number;
   /** The server keeps the account's book; without that this person's other Macs go on with a phone removed here. */
   hasBook?: boolean;
   admin: boolean;

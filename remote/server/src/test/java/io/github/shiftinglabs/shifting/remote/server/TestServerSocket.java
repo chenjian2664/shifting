@@ -136,6 +136,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -1597,7 +1598,7 @@ class TestServerSocket
         assertThat(sam.chat(any -> true))
                 .isEqualTo(new ChatFrame.State(Privacy.DEFAULT, Notifications.DEFAULT, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
                         ImmutableList.of(), Optional.of("admins@example.com"), ImmutableList.of(), Optional.empty(), Optional.of(new ChatFrame.Room(0, 300_000_000)),
-                        Optional.empty()));
+                        Optional.empty(), OptionalInt.empty()));
 
         // A search finds people by the start of their username, letter case aside.
         jane.send(new Chat(new ChatFrame.Find("SAM")));

@@ -22,6 +22,7 @@ import com.google.common.collect.ImmutableList;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -355,12 +356,14 @@ public sealed interface ChatFrame
      * waiting for their answer, the ones they asked that weren't accepted yet, and who they blocked. A request they asked stays
      * waiting to them for a week however it was answered, unless accepted. Then the GitHub user IDs of this server's {@code admins},
      * who judge reports; where to email them; the messages this person {@code reported} that are still there; for an admin, the
-     * {@code reports}; how much {@code room} their files have, where the server takes files; and their {@code memo}.
+     * {@code reports}; how much {@code room} their files have, where the server takes files; their {@code memo}; and after how many
+     * {@code chatDays} what's said is deleted, unless it's kept for good.
      */
     record State(Privacy privacy, Notifications notifications, List<Person> friends, List<Request> incoming, List<Request> outgoing, List<Person> blocked,
             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Long> admins, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<String> contact,
             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Reported> reported, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Reports> reports,
-            @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Room> room, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Memo> memo)
+            @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Room> room, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Memo> memo,
+            @JsonInclude(JsonInclude.Include.NON_ABSENT) OptionalInt chatDays)
             implements FromServer
     {
         public State
@@ -379,6 +382,7 @@ public sealed interface ChatFrame
             requireNonNull(reports, "reports is null");
             requireNonNull(room, "room is null");
             requireNonNull(memo, "memo is null");
+            requireNonNull(chatDays, "chatDays is null");
         }
     }
 

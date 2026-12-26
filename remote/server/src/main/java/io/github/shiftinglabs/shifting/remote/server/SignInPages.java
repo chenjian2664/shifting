@@ -212,13 +212,22 @@ final class SignInPages
         if (properties.anyoneMaySignUp()) {
             return keeps.isEmpty() ? "" : "<p class=\"fine\">" + keeps.strip() + "</p>\n";
         }
+        String kept = properties.keptDays().isEmpty() ? "" : " for " + span(properties.keptDays().getAsInt());
         return """
                 <div class="fines">
                 <p class="fine">Your account comes with Chats. People find you by your GitHub username, and see how many public repositories you share. %s</p>
                 <p class="fine">By creating an account you agree to the rules: no insults, threats, hate, sexual content or spam.%s</p>
                 </div>
-                """.formatted(properties.name().isEmpty() ? "The server keeps your messages, and whoever runs it can read them."
-                : "We keep your messages, and open a chat only when someone in it asks us to.", keeps);
+                """.formatted(properties.name().isEmpty() ? "The server keeps your messages" + kept + ", and whoever runs it can read them."
+                : "We keep your messages" + kept + ", and open a chat only when someone in it asks us to.", keeps);
+    }
+
+    /** So many days as people say it, and as the apps do: 90 are 3 months. */
+    private static String span(int days)
+    {
+        String unit = days % 365 == 0 ? "year" : days % 30 == 0 ? "month" : "day";
+        int count = days / (days % 365 == 0 ? 365 : days % 30 == 0 ? 30 : 1);
+        return count + " " + unit + (count == 1 ? "" : "s");
     }
 
     /** The three steps, with the one at hand lit. {@code inside} for someone who came from Shifting, so has it. */

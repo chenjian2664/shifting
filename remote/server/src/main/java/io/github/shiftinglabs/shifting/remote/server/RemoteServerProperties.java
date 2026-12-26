@@ -17,6 +17,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.time.Duration;
+import java.util.OptionalInt;
 import java.util.regex.Pattern;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -54,6 +55,7 @@ public record RemoteServerProperties(
         @DefaultValue("120") int megabytesPerMinute,
         @DefaultValue("./data/files") String files,
         @DefaultValue("300") int megabytesPerPerson,
+        @DefaultValue("0") int chatDays,
         @DefaultValue("") String googleClientId,
         @DefaultValue("") String googleClientSecret,
         @DefaultValue("") String githubClientId,
@@ -89,6 +91,8 @@ public record RemoteServerProperties(
         checkArgument(megabytesPerMinute > 0, "SHIFTING_SERVER_MEGABYTES_PER_MINUTE must be positive");
         requireNonNull(files, "files is null");
         checkArgument(megabytesPerPerson >= 0, "SHIFTING_SERVER_MEGABYTES_PER_PERSON can't be negative");
+        // What's deleted doesn't come back, so a slip such as 9 for 90 deletes nothing.
+        checkArgument(chatDays == 0 || chatDays >= 30, "SHIFTING_SERVER_CHAT_DAYS must be 30 or more, or 0 to keep chat for good");
         checkArgument(googleClientId.isBlank() == googleClientSecret.isBlank(), "Set both of SHIFTING_GOOGLE_CLIENT_ID and SHIFTING_GOOGLE_CLIENT_SECRET, or neither");
         checkArgument(githubClientId.isBlank() == githubClientSecret.isBlank(), "Set both of SHIFTING_GITHUB_CLIENT_ID and SHIFTING_GITHUB_CLIENT_SECRET, or neither");
         checkArgument(signup == Signup.INVITE || !googleClientId.isBlank() || !githubClientId.isBlank(),
@@ -105,6 +109,12 @@ public record RemoteServerProperties(
     public boolean anyoneMaySignUp()
     {
         return signup == Signup.OPEN;
+    }
+
+    /** How many days what's said in chat is kept; none where it's kept for good. */
+    public OptionalInt keptDays()
+    {
+        return chatDays == 0 ? OptionalInt.empty() : OptionalInt.of(chatDays);
     }
 
     /** This server holds Apple's push key, so it pushes alerts itself. */

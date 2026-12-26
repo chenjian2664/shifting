@@ -287,7 +287,8 @@ public class Chats
                 reports.reported(accountId),
                 account.filter(AccountEntity::isAdmin).map(admin -> reports.reports(accountId)),
                 files.room(accountId),
-                memos.of(accountId)));
+                memos.of(accountId),
+                properties.keptDays()));
     }
 
     /** Whether someone turned chat on here, so others may count on meeting them there. */
@@ -489,13 +490,14 @@ public class Chats
         return out.handled();
     }
 
-    /** Takes out the reports that were done long ago, and the files no message named. */
+    /** Takes out the reports that were done long ago, the files no message named, and what was said longer ago than this server keeps chat. */
     @Transactional
     public void tidy()
     {
         long now = clock.millis();
         reports.tidy(now);
         files.tidy(now);
+        talk.tidy(now);
     }
 
     private void block(String accountId, AccountEntity other, long now, Out out)

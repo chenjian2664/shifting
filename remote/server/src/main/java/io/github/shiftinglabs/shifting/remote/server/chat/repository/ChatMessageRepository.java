@@ -90,6 +90,15 @@ public interface ChatMessageRepository
             "WHERE m.conversationId = :conversationId AND m.fromId = :fromId AND m.event IS NULL AND m.deleted = false")
     int takeBack(String conversationId, String fromId, long change);
 
+    /**
+     * What was said before then, the oldest first, but for what's pinned and what's sealed, as a memo's notes are. A thread stays whole while
+     * somebody wrote in it since, and the message it's under goes after its last answer.
+     */
+    @Query("SELECT m.id FROM ChatMessageEntity m WHERE m.sentAt < :before AND m.pinnedAt IS NULL AND m.sealed IS NULL " +
+            "AND NOT EXISTS (SELECT 1 FROM ChatMessageEntity r WHERE r.thread = m.id) " +
+            "AND (m.thread IS NULL OR (SELECT r.sentAt FROM ChatMessageEntity r WHERE r.thread = m.thread ORDER BY r.number DESC LIMIT 1) < :before) ORDER BY m.sentAt")
+    List<String> saidBefore(long before, Limit limit);
+
     /** The latest changes first. */
     @Query("SELECT m FROM ChatMessageEntity m WHERE m.conversationId = :conversationId AND m.change > :since AND (m.withheld = false OR m.fromId = :viewerId) " +
             "ORDER BY m.change DESC")

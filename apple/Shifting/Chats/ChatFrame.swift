@@ -95,6 +95,8 @@ struct ChatPeople: Codable, Equatable {
   /// The bytes your files take on the server, and the most they may. A server without it takes no files.
   var room: ChatRoom?
   var memo: Memo?
+  /// After how many days what's said here is deleted, but for what's pinned and your memo. A server without it keeps chat for good.
+  var chatDays: Int?
 }
 
 struct ChatRoom: Codable, Equatable {

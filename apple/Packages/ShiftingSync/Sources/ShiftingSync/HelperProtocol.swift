@@ -728,11 +728,13 @@ public struct HelperServerAccount: Encodable, Equatable, Sendable {
   public let invitedBy: GitHubUser?
   /// Its person can say who they are on GitHub through GitHub itself.
   public let connectsGitHub: Bool?
+  /// How many days the server keeps what's said in chat; none where that's for good.
+  public let chatDays: Int?
   /// The server keeps the account's book, without which the others don't hear whom this device took off.
   public let hasBook: Bool
 
   public init(email: String, github: GitHubUser? = nil, admin: Bool, waiting: [Waiting], devices: [Device], mostDevices: Int? = nil,
-              invitedBy: GitHubUser? = nil, connectsGitHub: Bool? = nil, hasBook: Bool = false)
+              invitedBy: GitHubUser? = nil, connectsGitHub: Bool? = nil, chatDays: Int? = nil, hasBook: Bool = false)
   {
     self.email = email
     self.github = github
@@ -742,6 +744,7 @@ public struct HelperServerAccount: Encodable, Equatable, Sendable {
     self.mostDevices = mostDevices
     self.invitedBy = invitedBy
     self.connectsGitHub = connectsGitHub
+    self.chatDays = chatDays
     self.hasBook = hasBook
   }
 }
@@ -870,6 +873,8 @@ public struct ServerAccount: Codable, Equatable, Sendable {
   /// itself. None from a server that doesn't say.
   public let invitedBy: GitHubUser?
   public let connectsGitHub: Bool?
+  /// How many days what's said in chat is kept; none where that's for good, and from a server that doesn't say.
+  public let chatDays: Int?
   /// Which account this is, whatever its email is by now; and which of its own devices took each of the removed off, nil when an admin's did. None
   /// from a server that doesn't say.
   public let id: UUID?
@@ -877,7 +882,7 @@ public struct ServerAccount: Codable, Equatable, Sendable {
 
   public init(email: String, github: GitHubUser? = nil, admin: Bool, rootID: UUID, waiting: [Waiting], devices: [Device], entries: [SignedPayload],
               removed: [UUID], removedAt: [Int64]? = nil, mostDevices: Int? = nil,
-              invitedBy: GitHubUser? = nil, connectsGitHub: Bool? = nil, id: UUID? = nil, removedBy: [UUID?]? = nil)
+              invitedBy: GitHubUser? = nil, connectsGitHub: Bool? = nil, chatDays: Int? = nil, id: UUID? = nil, removedBy: [UUID?]? = nil)
   {
     self.email = email
     self.github = github
@@ -891,6 +896,7 @@ public struct ServerAccount: Codable, Equatable, Sendable {
     self.mostDevices = mostDevices
     self.invitedBy = invitedBy
     self.connectsGitHub = connectsGitHub
+    self.chatDays = chatDays
     self.id = id
     self.removedBy = removedBy
   }

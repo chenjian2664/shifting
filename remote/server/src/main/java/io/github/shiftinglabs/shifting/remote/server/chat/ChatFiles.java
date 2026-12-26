@@ -410,9 +410,9 @@ public class ChatFiles
         afterwards(gone.stream().map(ChatFileEntity::getId).collect(toImmutableList()));
     }
 
-    void deleteOf(String messageId)
+    void deleteOf(Collection<String> messageIds)
     {
-        delete(files.findByMessageIdInOrderByPlace(ImmutableList.of(messageId)));
+        delete(files.findByMessageIdInOrderByPlace(messageIds));
     }
 
     void deleteIn(Collection<String> conversationIds)

@@ -275,6 +275,7 @@ public sealed interface ServerFrame
      * how many devices it can have at most. {@code removedBy} is which of its own devices took each of the removed off, none when an admin's did.
      * {@code invitedBy} is whose invite code made the account, until the two meet in chat.
      * {@code connectsGitHub} for someone signed in with Google while nobody has said who they are on GitHub: GitHub can, on the server's page.
+     * {@code chatDays} is how many days chat is kept here, unless for good.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     record Account(
@@ -291,7 +292,8 @@ public sealed interface ServerFrame
             List<Optional<UUID>> removedBy,
             OptionalInt mostDevices,
             Optional<GitHubUser> invitedBy,
-            boolean connectsGitHub)
+            boolean connectsGitHub,
+            OptionalInt chatDays)
             implements ServerFrame
     {
         public Account
@@ -308,6 +310,7 @@ public sealed interface ServerFrame
             removedBy = ImmutableList.copyOf(removedBy);
             requireNonNull(mostDevices, "mostDevices is null");
             requireNonNull(invitedBy, "invitedBy is null");
+            requireNonNull(chatDays, "chatDays is null");
             checkArgument(github.isEmpty() || !connectsGitHub, "This person has a GitHub user already");
             checkArgument(waiting.size() <= 16 && devices.size() <= 64 && entries.size() <= 128 && removed.size() <= 64, "Too many devices");
             checkArgument(removedAt.size() == removed.size() && removedBy.size() == removed.size(), "Each removed device has its time");

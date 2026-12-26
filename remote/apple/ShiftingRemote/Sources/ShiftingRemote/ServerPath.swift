@@ -283,7 +283,7 @@ public final class ServerPath {
                                               counts: book.flatMap { id == link.deviceID ? isTold ? $0.member(id) != nil : nil : fellows.contains(id) },
                                               hidden: listed.contains(id) ? nil : true)
                                }, mostDevices: account.mostDevices, invitedBy: account.invitedBy, connectsGitHub: account.connectsGitHub,
-                               hasBook: link.hasBook)
+                               chatDays: account.chatDays, hasBook: link.hasBook)
   }
 
   /// Pushes each new alert, sealed and signed, to each phone on the server that said it wants its kind, and waits for Apple's

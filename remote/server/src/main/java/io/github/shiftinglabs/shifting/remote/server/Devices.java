@@ -919,7 +919,8 @@ public class Devices
                 removed.stream().map(RemovalEntity::getRemovedBy).collect(toImmutableList()),
                 properties.peopleSignIn() ? OptionalInt.of(MOST_DEVICES) : OptionalInt.empty(),
                 inviteCodes.findFirstByUsedByOrderByUsedAtDesc(account.get().getEmail()).filter(code -> !code.isMet()).flatMap(this::inviter),
-                connectsGitHub(account.get())));
+                connectsGitHub(account.get()),
+                properties.keptDays()));
     }
 
     /**

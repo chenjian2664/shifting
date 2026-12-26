@@ -41,4 +41,8 @@ public interface ChatReachRepository
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM ChatReachEntity r WHERE r.messageId IN (SELECT m.id FROM ChatMessageEntity m WHERE m.conversationId IN :conversationIds)")
     int deleteIn(Collection<String> conversationIds);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM ChatReachEntity r WHERE r.messageId IN :messageIds")
+    int deleteOf(Collection<String> messageIds);
 }
