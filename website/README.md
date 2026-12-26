@@ -50,11 +50,20 @@ are whole addresses. A part people can't use yet says "Work in progress", and a
 promise names what it covers: what runs on our computers, we can read.
 
 People register and sign in on the server's own pages, `/register` and
-`/sign-in`. It draws them with `cloud.css`, so that file has what all pages share
-and theirs, and nothing else; the overview's and the docs' own layout is
-`site.css`. Both use `style.css`'s colors, type and accent, labels in capitals,
-and the iPhone screenshot in a phone frame. The drawing of how a message travels
-is plain HTML and CSS, so its words stay text and it stacks in a narrow window.
+`/sign-in`. It draws them with `cloud.css` and the mark `cloud.svg`, so that
+file has what all pages share and theirs, and nothing else; `site.css` has what
+the overview and the docs share, and `home.css` the overview's own layout. The
+service's color is the bright line in Shifting's logo. A server without a
+website draws its pages in Shifting's colors, with Shifting's logo.
+
+The overview explains by drawings that move, one claim each. They are plain HTML
+in the app's own look and words, and show only what the app can do: when one of
+its screens changes, so does its drawing. `play.js` plays them. `data-steps` on
+a drawing says how many seconds each step stays, and `data-in` and `data-out` on
+a part from which step on it is there and until which. The chapters under a
+drawing show its parts one by one, and someone who asked for less motion gets
+stills. A drawn window goes by its own width, so check it narrow and wide, with
+the pointer, by keyboard alone, and under reduced motion.
 
 ## Publish with GitHub Pages
 
@@ -75,7 +84,8 @@ From the repository root, preview with:
 python3 -m http.server 4173 --bind 127.0.0.1 --directory website/dist
 ```
 
-Open `http://127.0.0.1:4173/`. Check the landing page, Docs index, eight topic
+Open `http://127.0.0.1:4173/`. The Cloud's pages preview the same way from
+`website/cloud`. Check the landing page, Docs index, eight topic
 guides, design page, the design paper and its Save as PDF print layout, `cloud.html`, and `404.html`; also check navigation,
 topic links, section reveals, the still cursor under reduced motion, and
 narrow layouts after edits. GitHub Pages serves `404.html` for missing pages;

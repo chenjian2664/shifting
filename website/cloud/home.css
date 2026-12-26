@@ -1,0 +1,2285 @@
+/* Licensed under the Apache License, Version 2.0. See the repository LICENSE. */
+/* The overview's own layout, on top of cloud.css and site.css: its nights and days, and the drawings that play.js plays. */
+.wrap {
+  max-width: 1240px;
+}
+.head {
+  position: relative;
+  z-index: 1;
+}
+section {
+  padding: 120px 0;
+  scroll-margin-top: 0;
+}
+.day + .day {
+  padding-top: 24px;
+}
+/* A day has a light page and dark words; everything in it takes its colors from here. */
+.day {
+  color-scheme: light;
+  --paper: oklch(0.976 0.004 250);
+  --raised: oklch(1 0 0);
+  --line: oklch(0.21 0.025 262 / 12%);
+  --ink: oklch(0.21 0.025 262);
+  --muted: oklch(0.47 0.018 260);
+  --accent-text: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 1px 0 var(--paper);
+  color: var(--ink);
+}
+h1 {
+  font-size: clamp(2.5rem, 4.7vw, 3.875rem);
+  line-height: 1.02;
+  font-weight: 600;
+  letter-spacing: -0.042em;
+  text-wrap: balance;
+}
+h1 em {
+  color: var(--accent-text);
+  font-style: normal;
+}
+h2 {
+  max-width: 17em;
+  font-size: clamp(1.875rem, 3.9vw, 3rem);
+  line-height: 1.06;
+  font-weight: 600;
+  letter-spacing: -0.038em;
+  text-wrap: balance;
+}
+h2 + .lead {
+  max-width: 34em;
+  margin-top: 20px;
+}
+.lead + .lead {
+  margin-top: 14px;
+}
+.small {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.day .btn:not(.primary) {
+  border-color: oklch(0.21 0.025 262 / 20%);
+  background: var(--raised);
+}
+.btn svg,
+.facts svg,
+.three svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  gap: 56px;
+  align-items: center;
+}
+.split.turned {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+}
+.copy .lead {
+  max-width: 27em;
+}
+/* The night ends at a horizon, and the day comes up behind it. */
+.hero {
+  position: relative;
+  overflow: clip;
+  padding: 44px 0 176px;
+}
+.hero::before,
+.hero::after {
+  content: "";
+  position: absolute;
+  left: -50%;
+  right: -50%;
+  bottom: -720px;
+  height: 800px;
+  border-radius: 50%;
+  background: oklch(0.976 0.004 250);
+}
+.hero::before {
+  bottom: -717px;
+  background: var(--accent);
+  filter: blur(14px);
+}
+.hero .wrap {
+  position: relative;
+  z-index: 1;
+}
+.hero .copy {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.day.first {
+  position: relative;
+  z-index: 1;
+  margin-top: -2px;
+  padding-top: 72px;
+}
+.hero .lead {
+  margin: 0;
+}
+
+/* A film: a stage of one height, so nothing on the page moves, and its chapters. */
+.film {
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  min-width: 0;
+  margin: 0;
+}
+.stage {
+  position: relative;
+  display: flex;
+  container-type: inline-size;
+  overflow: hidden;
+  height: 516px;
+  border-radius: 14px;
+  contain: layout paint;
+}
+.app {
+  --on: oklch(0.141 0.005 285.823);
+  --quiet: oklch(0.525 0.016 285.938);
+  --fill: oklch(0.967 0.001 286.375);
+  --edge: oklch(0.92 0.004 286.32);
+  --picked: oklch(0.91 0.001 286);
+  --link: oklch(0.5 0.14 160);
+  --yes: #1f883d;
+  --no: oklch(0.577 0.245 27.325);
+  background: #fff;
+  box-shadow:
+    0 0 0 1px oklch(0.21 0.025 262 / 10%),
+    0 36px 72px -30px oklch(0.1 0.02 262 / 55%);
+  color: var(--on);
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+  text-align: left;
+}
+.app h3 {
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.app h3 span {
+  color: var(--quiet);
+  font-weight: 400;
+}
+.app b {
+  font-weight: 600;
+}
+.app svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.app code,
+.app pre {
+  font: 0.75rem/1.125rem var(--mono);
+}
+.app code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--fill);
+}
+.app .good {
+  color: var(--yes);
+}
+.app .merged {
+  color: #8250df;
+}
+.lights {
+  display: flex;
+  gap: 7px;
+}
+.lights i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+.lights i:nth-child(2) {
+  background: #febc2e;
+}
+.lights i:nth-child(3) {
+  background: #28c840;
+}
+
+/* What comes and goes: in place of something, up from below, or making its own room. */
+[data-in]:not(.on) {
+  opacity: 0;
+  visibility: hidden;
+}
+[data-in] {
+  transition:
+    opacity 0.25s,
+    visibility 0.25s;
+}
+.swap[data-in]:not(.on) {
+  display: none;
+}
+.swap[data-in] {
+  transition: none;
+}
+.grow {
+  display: grid;
+  flex: none;
+  grid-template-rows: 1fr;
+}
+.grow[data-in] {
+  transition:
+    grid-template-rows 0.45s var(--ease),
+    opacity 0.3s 0.12s;
+}
+.grow > * {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  transition: padding 0.45s var(--ease);
+}
+.grow[data-in]:not(.on) > * {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.grow[data-in]:not(.on) {
+  grid-template-rows: 0fr;
+  visibility: visible;
+}
+.cut * {
+  transition: none !important;
+}
+.typed {
+  position: absolute;
+  overflow: hidden;
+  width: 0;
+  border-right: 1.5px solid var(--on);
+  background: #fff;
+  white-space: nowrap;
+}
+.typed[data-in] {
+  transition: none;
+}
+.typed.on {
+  animation: type calc(var(--n, 30) * 36ms) steps(var(--n, 30)) 0.25s forwards;
+}
+.typed.on ~ .hint,
+:has(> .typed.on) > .hint {
+  visibility: hidden;
+}
+@keyframes type {
+  to {
+    width: var(--w, 100%);
+  }
+}
+.pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 9;
+  width: 24px;
+  height: 24px;
+  overflow: visible;
+  fill: #111;
+  stroke: #fff;
+  stroke-width: 1.5;
+  opacity: 0;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 30%));
+  translate: 60% 420px;
+  transition:
+    translate 0.62s cubic-bezier(0.4, 0, 0.15, 1),
+    opacity 0.2s;
+}
+.pointer.on {
+  opacity: 1;
+}
+.pointer.down {
+  animation: click 0.3s;
+}
+@keyframes click {
+  40% {
+    scale: 0.8;
+  }
+}
+[data-click] {
+  transition: box-shadow 0.2s;
+}
+[data-click].pressed {
+  box-shadow: 0 0 0 4px var(--accent);
+}
+
+/* Its chapters, whose lines fill as it plays. */
+.chapters {
+  display: flex;
+  align-items: start;
+  gap: 14px;
+  margin-top: 20px;
+}
+.chapters button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: left;
+  cursor: pointer;
+}
+.chapters button:is(:hover, [aria-current]) {
+  color: var(--ink);
+}
+.chapters i {
+  display: block;
+  overflow: hidden;
+  height: 3px;
+  margin-bottom: 10px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.chapters i::after {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: 0 0;
+}
+.chapters .past i::after {
+  transform: none;
+}
+.chapters [aria-current] i::after {
+  animation: fill var(--lasts, 1s) linear paused both;
+}
+.going .chapters [aria-current] i::after {
+  animation-play-state: running;
+}
+@keyframes fill {
+  to {
+    transform: none;
+  }
+}
+.film .play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.film .play:hover {
+  color: var(--ink);
+}
+.chapters .play {
+  margin-top: -4px;
+}
+.play svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.play:not(.held) svg + svg,
+.play.held svg:first-child {
+  display: none;
+}
+
+/* Shifting's window: who you chat with, the chat, and what opens over it. */
+/* The window's own row, over the slim column of the app's places and over the page beside it. */
+.bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 40px;
+  padding-left: 13px;
+}
+.bar .lights {
+  margin-right: 3px;
+}
+.bar .off {
+  color: oklch(0.72 0.01 286);
+}
+.rail {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: 41px;
+  padding: 41px 0 6px;
+  background: #fff;
+}
+.rail::after {
+  content: "";
+  position: absolute;
+  inset: 40px 0 0 auto;
+  width: 1px;
+  background: var(--edge);
+}
+.rail > span:not(.face) {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 28px;
+  border-radius: 6px;
+}
+.rail > .here {
+  background: var(--picked);
+}
+.rail svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+}
+.rail hr {
+  width: 33px;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
+.rail > b {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin: 5px 0;
+  border-radius: 5px;
+  background: oklch(0.91 0.05 300);
+  color: oklch(0.42 0.14 300);
+  font-size: 0.625rem;
+}
+.rail > b + b {
+  background: oklch(0.91 0.05 230);
+  color: oklch(0.4 0.09 230);
+}
+.rail .foot {
+  margin-top: auto;
+  color: var(--quiet);
+}
+.rail > i {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+.rail .plus {
+  margin: 3px 0 2px;
+  border: 1.5px dashed oklch(0.6 0.01 286);
+  border-radius: 7px;
+  color: var(--quiet);
+}
+.rail .plus svg {
+  width: 11px;
+  height: 11px;
+}
+.rail > .face {
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  font-size: 0.6875rem;
+}
+.chats {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 214px;
+  padding: 0 8px;
+  border-right: 1px solid var(--edge);
+  background: #fff;
+}
+.chats header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 4px 0 113px;
+}
+.chats header b {
+  margin-right: auto;
+}
+.find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--quiet);
+}
+.convo {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: 8px;
+}
+.convo.here {
+  background: var(--fill);
+}
+.convo div {
+  min-width: 0;
+}
+.convo :is(b, span:not(.face)) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.convo b {
+  font-weight: 500;
+}
+.convo div span {
+  color: var(--quiet);
+  font-size: 0.75rem;
+  line-height: 1.0625rem;
+}
+.face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--fill);
+  font-weight: 600;
+}
+.here .face {
+  background: #fff;
+}
+.talk {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.talk header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.talk header .face {
+  width: 32px;
+  height: 32px;
+}
+.talk header div {
+  flex: 1;
+  min-width: 0;
+  margin-left: -4px;
+}
+.talk header :is(b, span:not(.face)) {
+  display: block;
+  line-height: 1.0625rem;
+}
+.talk header div span {
+  color: var(--quiet);
+  font-size: 0.75rem;
+}
+.log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  min-height: 0;
+  padding: 0 16px;
+}
+.msg {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+  padding-bottom: 14px;
+}
+.who time,
+.mine > time,
+.line time {
+  color: var(--quiet);
+  font-size: 0.75rem;
+}
+.bubble {
+  width: fit-content;
+  margin-top: 2px;
+  padding: 7px 12px;
+  border-radius: 4px 14px 14px;
+  background: oklch(0.956 0.002 286);
+}
+.msg.mine {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+}
+.mine .bubble {
+  border-radius: 14px 14px 4px;
+  background: oklch(0.965 0.035 160);
+}
+.pull,
+.note {
+  overflow: hidden;
+  width: min(100%, 400px);
+  margin-top: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+}
+.pull {
+  padding: 9px 12px;
+}
+.pull > p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pull > p > span:last-child,
+.meta {
+  color: var(--quiet);
+}
+.pull b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-top: 5px;
+  font-size: 0.75rem;
+}
+.meta .good {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.plus {
+  color: var(--yes);
+}
+.minus {
+  color: var(--no);
+}
+.state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 9px 1px 7px;
+  border-radius: 99px;
+  background: var(--yes);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.state svg {
+  width: 13px;
+  height: 13px;
+}
+.note .where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--edge);
+  background: oklch(0.976 0.007 160);
+  color: var(--quiet);
+}
+.where code {
+  padding: 0;
+  background: none;
+  color: var(--on);
+}
+.where span {
+  margin-left: auto;
+}
+.app pre {
+  overflow: hidden;
+  margin: 0;
+  padding: 5px 0;
+}
+.app pre span {
+  display: block;
+  overflow: hidden;
+  padding: 0 12px;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.add {
+  background: oklch(0.95 0.045 155);
+}
+.del {
+  background: oklch(0.945 0.03 25);
+}
+.words {
+  padding: 8px 12px;
+}
+.note pre + .words {
+  border-top: 1px solid var(--edge);
+}
+.acts {
+  display: flex;
+  gap: 20px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--edge);
+}
+.acts span {
+  margin: -3px -7px;
+  padding: 3px 7px;
+  border-radius: 6px;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 10px 7px;
+  color: var(--quiet);
+}
+.line b {
+  color: var(--on);
+  font-weight: 500;
+}
+.line time {
+  margin-left: auto;
+  white-space: nowrap;
+}
+/* What comes after an approval: CI, and the merge that waits for it. */
+.next {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 2px 0 12px;
+  padding: 10px 11px 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.grow > .next {
+  transition:
+    margin 0.45s,
+    padding 0.45s;
+}
+.grow:not(.on) > .next {
+  margin: 0;
+  border-width: 0;
+}
+.next > div {
+  flex: 1;
+  min-width: 0;
+}
+.next > div span {
+  color: var(--quiet);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.next > div .on {
+  display: block;
+}
+.next b {
+  color: var(--on);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+.next > svg,
+.next .ring svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.next > svg.swap:not(.on) {
+  display: none;
+}
+.ring circle {
+  stroke: var(--edge);
+  stroke-width: 2.6;
+}
+.ring .run {
+  stroke: var(--yes);
+  stroke-dasharray: 8 12;
+  rotate: -90deg;
+  transform-origin: 50% 50%;
+  transition: stroke-dasharray 0.6s;
+}
+.next em {
+  padding: 5px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  font-style: normal;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.next .go {
+  border-color: var(--on);
+  background: var(--on);
+  color: #fff;
+}
+.stage[data-at="19"] .run {
+  stroke-dasharray: 10 12;
+}
+.stage[data-at="20"] .run {
+  stroke-dasharray: 11 12;
+}
+.react {
+  width: fit-content;
+  margin-top: 6px;
+  padding: 1px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 99px;
+  font-size: 0.75rem;
+}
+.react.on {
+  animation: arrive 0.3s var(--ease);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+.box,
+.field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 5px 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+}
+.box {
+  flex: none;
+  margin: 2px 16px 16px;
+}
+.hint {
+  color: var(--quiet);
+}
+.box > i {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  margin-left: auto;
+  border-radius: 7px;
+  background: oklch(0.6 0.005 286);
+  color: #fff;
+}
+.box:has(.typed.on) > i {
+  background: var(--on);
+}
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: oklch(0 0 0 / 34%);
+}
+/* A dialog's own dims the places too; behind a page that opened they stay lit. */
+.veil:has(+ :is(.ask-box, .drawer)) {
+  z-index: 4;
+}
+.sheet {
+  position: absolute;
+  inset: 26px 22px 0 62px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 24px;
+  border-radius: 14px 14px 0 0;
+  background: #fff;
+  box-shadow: 0 -10px 50px rgb(0 0 0 / 22%);
+}
+.sheet[data-in] {
+  transition:
+    translate 0.5s var(--ease),
+    visibility 0s;
+}
+.sheet[data-in]:not(.on) {
+  opacity: 1;
+  translate: 0 103%;
+  transition:
+    translate 0.35s cubic-bezier(0.5, 0, 0.8, 0.4),
+    visibility 0s 0.35s;
+}
+.sheet > .small,
+.mac .small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--quiet);
+  font-size: 0.8125rem;
+}
+.sheet h3 {
+  margin-top: 2px;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+.tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--quiet);
+}
+.tags code {
+  padding: 2px 8px;
+  color: var(--on);
+}
+.note.wide {
+  width: auto;
+  margin-top: 22px;
+}
+.by {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 0;
+}
+.note pre + .by {
+  border-top: 1px solid var(--edge);
+}
+.by .face {
+  width: 22px;
+  height: 22px;
+  font-size: 0.6875rem;
+}
+.by > span:not(.face) {
+  flex: 1;
+  color: var(--quiet);
+}
+.by em {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-style: normal;
+}
+.wide .words {
+  padding: 6px 12px 12px;
+}
+.gate {
+  margin-top: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.gate p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+}
+.gate p + p {
+  border-top: 1px solid var(--edge);
+}
+.gate span {
+  margin-left: auto;
+  color: var(--quiet);
+}
+.ask-box {
+  z-index: 4;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(360px, calc(100% - 32px));
+  padding: 18px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 28%);
+  translate: -50% -50%;
+}
+.ask-box[data-in] {
+  transition:
+    opacity 0.18s,
+    scale 0.25s var(--ease),
+    visibility 0.18s;
+}
+.ask-box[data-in]:not(.on) {
+  scale: 0.96;
+}
+.ask-box > p:not(.pick, .ends) {
+  color: var(--quiet);
+}
+.pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+}
+.pick b {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 5px 9px 5px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  font-weight: 400;
+}
+.ends {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.ends :is(span, b),
+.offer b,
+.web b {
+  padding: 6px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  font-weight: 500;
+}
+.ends b,
+.offer b {
+  border-color: var(--on);
+  background: var(--on);
+  color: #fff;
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+}
+.steps p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 0;
+}
+.steps p > svg {
+  color: var(--quiet);
+}
+.steps p > :is(.good, .bad, .count) {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.bad {
+  color: var(--no);
+}
+.steps pre {
+  margin: 3px 0 6px 24px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.busy {
+  color: var(--quiet);
+}
+.busy svg {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* A reviewer reads the change, says what's wrong with a line, and gives the verdict. */
+.pr {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.pr > div {
+  min-width: 0;
+}
+.pr h3 {
+  margin: 0;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0 0 -8px;
+}
+.tabs span {
+  padding: 3px 9px;
+  border-radius: 6px;
+  color: var(--quiet);
+}
+.tabs .here {
+  background: var(--fill);
+  color: var(--on);
+}
+.submit {
+  padding: 6px 13px;
+  border-radius: 7px;
+  background: var(--yes);
+  color: #fff;
+}
+.app .submit {
+  font-weight: 500;
+}
+.diff {
+  overflow: hidden;
+  flex: none;
+  margin-top: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.diff .where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--edge);
+}
+.diff .where span {
+  color: var(--quiet);
+}
+.diff pre {
+  padding: 0;
+}
+.diff pre span {
+  position: relative;
+  padding: 1px 12px;
+}
+.diff u {
+  position: absolute;
+  top: 1px;
+  right: 14px;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--link);
+  color: #fff;
+  font: 500 0.875rem/1.0625rem var(--mono);
+  text-align: center;
+  text-decoration: none;
+}
+.compose,
+.thread {
+  margin: 8px 12px 10px 40px;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.compose {
+  border-color: var(--link);
+}
+.compose .ends {
+  margin-top: 10px;
+}
+.compose .ends :is(span, b) {
+  padding: 4px 10px;
+}
+.compose.on > p:first-child {
+  animation: words 0.7s 0.35s both;
+}
+@keyframes words {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.thread .by {
+  padding: 0;
+}
+.thread .by em {
+  padding: 3px 6px;
+}
+.thread .by svg {
+  margin: 0 2px;
+}
+.thread .by .resolve {
+  padding: 3px 9px;
+  border: 1px solid var(--edge);
+}
+.swap.on.by {
+  display: flex;
+}
+.thread .words {
+  padding: 5px 0 0;
+}
+.menu {
+  position: absolute;
+  top: 262px;
+  right: 40px;
+  padding: 5px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
+}
+.menu p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 14px 5px 8px;
+  border-radius: 6px;
+}
+.menu .pressed {
+  background: var(--fill);
+}
+.share .cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share .person > div {
+  flex: 1;
+}
+.share .field {
+  margin-top: 10px;
+}
+.commit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  white-space: nowrap;
+}
+.commit > span:not(.count) {
+  overflow: hidden;
+  color: var(--quiet);
+  text-overflow: ellipsis;
+}
+.commit .count {
+  margin-left: auto;
+}
+.more {
+  margin-top: 10px;
+  color: var(--quiet);
+}
+.drawer {
+  z-index: 4;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(300px, 88%);
+  padding: 20px;
+  background: #fff;
+}
+.drawer[data-in] {
+  transition:
+    translate 0.4s var(--ease),
+    visibility 0s;
+}
+.drawer[data-in]:not(.on) {
+  opacity: 1;
+  translate: 103% 0;
+  transition:
+    translate 0.3s cubic-bezier(0.5, 0, 0.8, 0.4),
+    visibility 0s 0.3s;
+}
+.drawer h3 {
+  margin-bottom: 14px;
+}
+.drawer p:not(.ends) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+}
+.app .drawer p:not(.ends) b {
+  font-weight: 500;
+}
+.drawer .here {
+  background: var(--fill);
+}
+.drawer .ends {
+  margin-top: 22px;
+}
+
+/* Adding a friend. */
+.friend .field {
+  margin-top: 12px;
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px;
+  border-radius: 9px;
+  background: var(--fill);
+}
+.person .face {
+  background: #fff;
+}
+.person :is(b, span:not(.face)) {
+  display: block;
+}
+.person div span {
+  color: var(--quiet);
+  font-size: 0.75rem;
+}
+.friend .ends {
+  min-height: 33px;
+}
+.stage.low {
+  height: 440px;
+}
+
+/* One review comment, twice: work is solid, waiting is dotted, and both lines run at one speed. */
+.race {
+  margin-top: 56px;
+}
+.race .stage {
+  display: grid;
+  gap: 28px;
+  height: auto;
+  border-radius: 0;
+  contain: none;
+}
+.course > b {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.track {
+  display: flex;
+  align-items: center;
+  height: 60px;
+}
+.track p {
+  flex: 1 1 0;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  text-align: center;
+}
+.track .end {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.track svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.track .did {
+  padding: 0 4px;
+  border-radius: 8px;
+  background: oklch(0.885 0.008 255);
+  color: var(--ink);
+}
+.track .wait {
+  flex-grow: 2.1;
+  position: relative;
+  padding-bottom: 24px;
+  background: radial-gradient(
+      circle,
+      oklch(0.21 0.025 262 / 32%) 1.5px,
+      transparent 2px
+    )
+    0 calc(50% + 7px) / 10px 5px repeat-x;
+}
+.ours .track p {
+  flex-grow: 1;
+}
+.ours .did {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.ours .track {
+  gap: 2px;
+}
+.ours .track .free {
+  flex-grow: 6.3;
+  place-items: center start;
+  padding-left: 16px;
+}
+.track[data-in] {
+  visibility: visible;
+  opacity: 1;
+  transition: none;
+}
+.track[data-in]:not(.on) {
+  clip-path: inset(0 100% 0 0);
+}
+.track.on {
+  animation: run 12.8s linear;
+}
+@keyframes run {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.race figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* From a Mac to an iPhone and back, by both ways at once. */
+.night {
+  background: var(--paper);
+}
+.trip {
+  margin-top: 48px;
+}
+.trip .stage {
+  display: grid;
+  grid-template-columns: minmax(0, 400px) minmax(0, 1fr) 232px;
+  align-items: center;
+  gap: 20px;
+  height: 452px;
+  border-radius: 0;
+  contain: layout;
+  overflow: visible;
+}
+.mac {
+  height: 340px;
+  padding: 14px 18px;
+  border-radius: 14px;
+}
+.mac header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.wants {
+  margin: 4px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.wants pre {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 0;
+  background: var(--fill);
+}
+.wants .ends {
+  justify-content: flex-start;
+  margin-top: 8px;
+  padding: 0;
+}
+.wants .ends em {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 0;
+  color: var(--yes);
+  font-style: normal;
+}
+.swap.on.swap.on:is(em) {
+  display: flex;
+}
+.lanes {
+  display: grid;
+  gap: 64px;
+}
+.lane {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+.lane b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.lane.ours b {
+  color: var(--ink);
+}
+.lane svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lane.ours b svg {
+  color: var(--accent);
+}
+.lane i {
+  height: 2px;
+  background: oklch(1 0 0 / 22%);
+}
+.lane.ours i {
+  background: var(--accent);
+}
+.lane u {
+  position: absolute;
+  top: 35px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  background: oklch(0.62 0.02 258);
+  color: var(--paper);
+  text-decoration: none;
+}
+.lane u svg {
+  width: 14px;
+  height: 14px;
+}
+.lane.ours u {
+  background: var(--accent);
+}
+.lane .out.on {
+  animation: go 1s linear forwards;
+}
+.lane .back.on {
+  animation: go 1s linear reverse forwards;
+}
+.lane .slow.on {
+  animation-duration: 4.4s;
+}
+@keyframes go {
+  to {
+    left: 100%;
+  }
+}
+.phone {
+  position: relative;
+  height: 452px;
+  padding: 58px 12px 0;
+  border: 7px solid oklch(0.1 0.01 262);
+  border-radius: 38px;
+  background: linear-gradient(
+    170deg,
+    oklch(0.5 0.05 250),
+    oklch(0.72 0.07 60) 78%,
+    oklch(0.84 0.1 80)
+  );
+  box-shadow: 0 0 0 1px oklch(1 0 0 / 22%);
+  color: #fff;
+  text-align: center;
+}
+.phone::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  width: 66px;
+  height: 19px;
+  border-radius: 99px;
+  background: oklch(0.1 0.01 262);
+  translate: -50% 0;
+}
+.hour {
+  font-size: 3.5rem;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.alert {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  margin-top: 28px;
+  padding: 10px;
+  border-radius: 18px;
+  background: oklch(0.98 0.005 250 / 90%);
+  color: oklch(0.2 0.02 262);
+  font-size: 0.75rem;
+  line-height: 0.9375rem;
+  text-align: left;
+}
+.alert[data-in] {
+  transition:
+    opacity 0.25s,
+    translate 0.45s var(--ease);
+}
+.alert[data-in]:not(.on) {
+  translate: 0 -30px;
+}
+.alert img {
+  border-radius: 8px;
+}
+.alert :is(b, div span) {
+  display: block;
+}
+.alert b {
+  font-weight: 600;
+}
+.alert div span {
+  margin-top: 2px;
+  overflow: hidden;
+  color: oklch(0.4 0.02 262);
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.alert > p {
+  grid-column: 1 / -1;
+}
+.alert > p span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  border-radius: 10px;
+  background: oklch(0.2 0.02 262 / 9%);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.alert > p .done {
+  color: #15702f;
+}
+.alert svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+}
+.facts,
+.three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px;
+  margin: 56px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.facts li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+.facts svg,
+.three svg {
+  width: 20px;
+  height: 20px;
+  color: var(--accent-text);
+}
+
+/* Beside plain Shifting. */
+table {
+  width: 100%;
+  margin-top: 48px;
+  border-collapse: collapse;
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+table :is(th, td) {
+  width: 30%;
+  padding: 18px 24px 18px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+table tr > :last-child {
+  width: 40%;
+  padding: 18px 24px;
+  background: var(--raised);
+  color: var(--ink);
+}
+table tbody th,
+table thead th {
+  color: var(--ink);
+  font-weight: 500;
+}
+table thead tr > :last-child {
+  border: 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+table tbody tr:last-child > :last-child {
+  border-radius: 0 0 12px 12px;
+}
+
+/* Turning it on, in the window it's turned on in. */
+.turn {
+  display: grid;
+  grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+  gap: 56px;
+  align-items: center;
+  margin-top: 48px;
+}
+.chapters.tall {
+  position: relative;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.tall button:not(.play) {
+  position: relative;
+  padding: 10px 0 14px 24px;
+}
+.tall button :is(b, span) {
+  display: block;
+}
+.tall b {
+  font-size: 1.125rem;
+  line-height: 1.625rem;
+  font-weight: 600;
+}
+.tall span {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+.tall i {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 3px;
+  height: auto;
+  margin: 0;
+}
+.tall i::after {
+  transform: scaleY(0);
+}
+.chapters.tall .play {
+  position: absolute;
+  right: 0;
+  bottom: 14px;
+  margin: 0;
+}
+.home {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 24px 18px;
+}
+.days {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  margin-left: 96px;
+  white-space: nowrap;
+}
+.days span {
+  padding: 3px 9px;
+  border-radius: 7px;
+  color: var(--quiet);
+}
+.days .here {
+  background: var(--fill);
+  color: var(--on);
+}
+.ask-you {
+  margin-top: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.ask-you p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 9px 14px;
+}
+.ask-you p b {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.9375rem;
+}
+.ask-you .tags {
+  padding: 0 14px 6px 38px;
+}
+.ask-you p:last-child {
+  border-top: 1px solid var(--edge);
+}
+.write {
+  position: relative;
+  margin-top: auto;
+  padding: 11px 13px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.write p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+}
+.write p span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  color: var(--quiet);
+}
+.write p .here {
+  background: var(--fill);
+  color: var(--on);
+}
+.write i {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  margin-left: auto;
+  border-radius: 7px;
+  background: oklch(0.6 0.005 286);
+  color: #fff;
+}
+.swap.on.home {
+  display: flex;
+}
+.stage:has(.home.on) .to-home,
+.stage:has(.offer.on, .welcome.on) .to-chats {
+  background: var(--picked);
+}
+.swap.on.offer {
+  display: flex;
+}
+.offer {
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 24px;
+  text-align: center;
+}
+.offer .large {
+  width: 26px;
+  height: 26px;
+}
+.offer h3 {
+  margin-top: 8px;
+}
+.offer > p {
+  color: var(--quiet);
+}
+.offer > div {
+  width: min(100%, 340px);
+  margin-top: 18px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  text-align: left;
+}
+.offer div p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+.offer small {
+  padding: 0 8px;
+  white-space: nowrap;
+  border-radius: 99px;
+  background: var(--fill);
+  color: var(--quiet);
+  font-size: 0.6875rem;
+}
+.offer :is(b, em) {
+  width: fit-content;
+  margin-top: 12px;
+}
+.offer b.on {
+  display: block;
+}
+.offer em {
+  color: var(--quiet);
+  font-style: normal;
+  line-height: 2.125rem;
+}
+.swap.on.welcome {
+  display: flex;
+}
+.welcome {
+  flex: 1;
+  min-width: 0;
+}
+.web {
+  position: absolute;
+  z-index: 4;
+  inset: 40px 24px 0 90px;
+  overflow: hidden;
+  border-radius: 12px 12px 0 0;
+  background: oklch(0.17 0.022 262);
+  box-shadow: 0 -10px 50px rgb(0 0 0 / 30%);
+  color: oklch(0.975 0.003 250);
+}
+.web[data-in] {
+  transition:
+    translate 0.5s var(--ease),
+    visibility 0s;
+}
+.web[data-in]:not(.on) {
+  opacity: 1;
+  translate: 0 103%;
+  transition:
+    translate 0.35s cubic-bezier(0.5, 0, 0.8, 0.4),
+    visibility 0s 0.35s;
+}
+.web header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  background: oklch(0.94 0.003 250);
+  color: oklch(0.3 0.02 262);
+}
+.web > div {
+  max-width: 320px;
+  margin: 32px auto 0;
+}
+.web h3 {
+  font-size: 1.25rem;
+}
+.web div p {
+  margin-top: 18px;
+}
+.web .field {
+  height: 40px;
+  margin-top: 6px;
+  border-color: oklch(1 0 0 / 24%);
+  background: oklch(0.14 0.02 262);
+  font-family: var(--mono);
+}
+.web .hint {
+  color: oklch(1 0 0 / 40%);
+}
+.web .typed {
+  border-color: #fff;
+  background: oklch(0.14 0.02 262);
+}
+.web b {
+  display: block;
+  margin-top: 14px;
+  padding: 9px;
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  text-align: center;
+}
+.web .plain {
+  border-color: oklch(1 0 0 / 22%);
+  background: none;
+  color: inherit;
+}
+.web .fresh {
+  margin: -14px 0 26px;
+  color: oklch(0.745 0.016 258);
+  text-align: right;
+}
+.fresh u {
+  margin-right: -8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: #fff;
+  text-underline-offset: 3px;
+}
+.web .ready {
+  text-align: center;
+}
+.web .ready svg {
+  width: 40px;
+  height: 40px;
+  margin: 24px 0 12px;
+  color: oklch(0.8 0.15 155);
+}
+.web .ready p {
+  margin-top: 4px;
+  color: oklch(0.745 0.016 258);
+}
+.new {
+  display: grid;
+  grid-template-columns: minmax(0, 200px) minmax(0, 1fr) auto;
+  gap: 24px 48px;
+  align-items: start;
+  margin-top: 72px;
+  padding-top: 40px;
+  border-top: 1px solid var(--line);
+}
+.new h3 {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.new ol {
+  margin: 0;
+  padding-left: 1.25em;
+  color: var(--muted);
+  line-height: 1.625rem;
+}
+.new li + li {
+  margin-top: 6px;
+}
+.new b {
+  color: var(--ink);
+  font-weight: 500;
+}
+/* Shifting is for the Mac, so nobody gets it on a phone or a tablet. */
+@media (hover: none) {
+  .for-mac {
+    display: none;
+  }
+}
+.three h3 {
+  margin-top: 14px;
+  font-size: 1.125rem;
+  line-height: 1.625rem;
+  font-weight: 600;
+}
+.three p {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.links {
+  gap: 28px;
+  margin-top: 40px;
+}
+.links a {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+#privacy {
+  padding-bottom: 96px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .typed.on {
+    width: auto;
+  }
+  .lane .out.on {
+    left: 50%;
+  }
+}
+@media (max-width: 1160px) {
+  .split,
+  .turn {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+    gap: 36px;
+  }
+  .split.turned {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
+  }
+  .hero .btn.lg {
+    padding: 0 18px;
+    font-size: 0.9375rem;
+  }
+  .trip .stage {
+    grid-template-columns: minmax(0, 360px) minmax(0, 1fr) 232px;
+  }
+  .new {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .new h3 {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 900px) {
+  .split,
+  .split.turned,
+  .turn {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+  .turned .copy,
+  .turn .chapters {
+    order: -1;
+  }
+  .trip .stage {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    height: auto;
+    gap: 36px;
+  }
+  .mac,
+  .lanes {
+    width: min(100%, 440px);
+  }
+  .phone {
+    width: 232px;
+  }
+  .new {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  section {
+    padding: 72px 0;
+  }
+  .hero {
+    padding: 20px 0 128px;
+  }
+  .chapters:not(.tall) {
+    gap: 8px;
+  }
+  .chapters:not(.tall) button {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  .track {
+    flex-direction: column;
+    height: 460px;
+    align-items: stretch;
+  }
+  .race .stage {
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .course > b {
+    min-height: 3em;
+    line-height: 1.5;
+  }
+  .track[data-in]:not(.on) {
+    clip-path: inset(0 0 100% 0);
+  }
+  .track.on {
+    animation-name: run-down;
+  }
+  .track .wait {
+    padding: 0;
+    background: radial-gradient(
+        circle,
+        oklch(0.21 0.025 262 / 32%) 1.5px,
+        transparent 2px
+      )
+      0 50% / 5px 10px repeat-y;
+  }
+  .facts,
+  .three {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  table {
+    margin-top: 32px;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+  table :is(th, td) {
+    padding: 14px 10px 14px 0;
+  }
+  table tr > :last-child {
+    padding: 14px 12px;
+  }
+}
+@media (max-width: 480px) {
+  .enter a + .btn,
+  .nav a[href^="#"] {
+    display: none;
+  }
+}
+/* A drawn window goes by its own width: first the list of chats leaves it, then the places too, as on a phone. */
+@container (max-width: 660px) {
+  .chats {
+    display: none;
+  }
+  .talk header {
+    padding-left: 128px;
+  }
+}
+@container (max-width: 480px) {
+  .talk header > svg,
+  .by > span:not(.face),
+  .tabs span:nth-child(n + 3),
+  .days span:nth-child(n + 4),
+  .compose .ends span:first-child {
+    display: none;
+  }
+  .by b {
+    flex: 1;
+  }
+  .sheet {
+    padding: 16px;
+  }
+  .pr h3 {
+    font-size: 1.0625rem;
+    line-height: 1.375rem;
+  }
+  .compose,
+  .thread {
+    margin-left: 12px;
+  }
+  .compose .ends {
+    white-space: nowrap;
+  }
+  .web {
+    inset: 40px 14px 0 54px;
+  }
+  .web > div {
+    padding: 0 16px;
+  }
+}
+@container (max-width: 400px) {
+  .bar,
+  .rail {
+    display: none;
+  }
+  .talk header {
+    padding-left: 16px;
+  }
+  .days {
+    margin-left: 0;
+  }
+  .sheet {
+    inset: 18px 10px 0;
+  }
+  .web {
+    inset: 36px 12px 0;
+  }
+}
+@keyframes run-down {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}

@@ -1,7 +1,7 @@
 /* Licensed under the Apache License, Version 2.0. See the repository LICENSE. */
 /*
- * What all of the service's pages share, in style.css's colors, type and accent, and the ones people register and sign in on, which the
- * server draws itself with this file alone. Nothing here loads from outside this folder.
+ * What all of the service's pages share, with its own color, and the ones people register and sign in on, which the server draws itself with
+ * this file alone. Nothing here loads from outside this folder.
  */
 @font-face {
   font-family: "Geist";
@@ -17,14 +17,16 @@
 }
 :root {
   color-scheme: dark;
-  --paper: oklch(0.155 0.03 277);
-  --raised: oklch(0.2 0.04 277);
+  --paper: oklch(0.17 0.022 262);
+  --raised: oklch(0.22 0.026 262);
   --line: oklch(1 0 0 / 12%);
-  --ink: oklch(0.97 0 0);
-  --muted: oklch(0.72 0.02 277);
-  --accent: oklch(0.56 0.21 277);
-  --accent-text: oklch(0.78 0.12 277);
-  --glow: oklch(0.6 0.21 277 / 28%);
+  --ink: oklch(0.975 0.003 250);
+  --muted: oklch(0.745 0.016 258);
+  /* The service's own color is the bright line in Shifting's logo. It's light, so words on it are dark. */
+  --accent: #facc15;
+  --on-accent: oklch(0.2 0.025 262);
+  --accent-text: oklch(0.87 0.155 92);
+  --glow: rgb(250 204 21 / 20%);
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 * {
@@ -32,11 +34,6 @@
 }
 html {
   scroll-behavior: smooth;
-}
-/* The hero's glow reaches past the page's edge. */
-html,
-body {
-  overflow-x: clip;
 }
 body {
   margin: 0;
@@ -81,13 +78,6 @@ p {
   gap: 10px;
   font-weight: 600;
 }
-.brand small,
-.eyebrow {
-  font: 500 0.75rem/1rem var(--mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--accent-text);
-}
 .nav {
   display: flex;
   flex-wrap: wrap;
@@ -130,7 +120,7 @@ p {
 .btn.primary {
   border-color: transparent;
   background: var(--accent);
-  box-shadow: 0 8px 24px -8px var(--glow);
+  color: var(--on-accent);
 }
 .btn svg {
   flex: none;
@@ -163,17 +153,6 @@ button.btn {
 .muted {
   color: var(--muted);
 }
-.hero::before,
-.do::before,
-.mid::before {
-  content: "";
-  position: absolute;
-  inset: -40px -10% auto auto;
-  width: 70%;
-  height: 520px;
-  background: radial-gradient(closest-side, var(--glow), transparent);
-  pointer-events: none;
-}
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -182,19 +161,11 @@ button.btn {
 }
 /* Where people register and sign in, which the server draws with this stylesheet: one thing to do on the left, the way there on the right. */
 .do {
-  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
   gap: 104px;
   align-items: start;
   padding: 36px 0 64px;
-}
-.do::before {
-  inset: -160px -20% auto auto;
-}
-.do > *,
-.mid > * {
-  position: relative;
 }
 .do h1 {
   font-size: 2.5rem;
@@ -338,7 +309,7 @@ button.btn {
 .way-in .now i {
   border-color: transparent;
   background: var(--accent);
-  color: var(--ink);
+  color: var(--on-accent);
   box-shadow: 0 0 0 5px var(--glow);
 }
 .way-in .done i,
@@ -354,7 +325,7 @@ button.btn {
   font-weight: 600;
 }
 .way-in li:not(.now) h2 {
-  color: oklch(0.86 0.01 277);
+  color: oklch(0.86 0.01 262);
 }
 .way-in p {
   margin-top: 2px;
@@ -399,7 +370,7 @@ button.btn {
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: oklch(0.24 0.035 277);
+  background: oklch(0.25 0.028 262);
   text-align: center;
 }
 .mini::before {
@@ -419,7 +390,7 @@ button.btn {
   display: grid;
   gap: 6px;
   justify-items: center;
-  color: oklch(0.86 0.01 277);
+  color: oklch(0.86 0.01 262);
   font-size: 0.6875rem;
   line-height: 0.875rem;
 }
@@ -462,22 +433,16 @@ button.btn {
   color: #fafafa;
   font-style: normal;
   font-weight: 500;
-  box-shadow: 0 0 0 4px oklch(0.6 0.21 277 / 45%);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 55%, transparent);
 }
 /* One thing in the middle: signing in, and what came of it. */
 .mid {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 20px;
   padding: 72px 0;
   text-align: center;
-}
-.mid::before {
-  inset: -60px 0 auto;
-  width: auto;
-  height: 480px;
 }
 .mid h1 {
   max-width: 640px;
