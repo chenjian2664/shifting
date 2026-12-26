@@ -932,6 +932,39 @@ struct ChatsTests {
     #expect(chats.state.outbox == [mine] && !chats.act(.mute(talk, true)) && told.count == 1)
   }
 
+  @Test func whatWaitedGoesBeforeWhatIsWrittenWhileTheConnectionIsNew() async throws {
+    let (chats, _, servers) = try await connect()
+    try await eventually { servers.all.count == 1 }
+    let first = servers.all[0]
+    try welcome(first)
+    [Self.state, Self.opened, Self.caughtUp].forEach(first.deliver)
+    try await eventually { chats.state.caughtUp }
+    func write(_ number: Int) -> String {
+      let message = ChatOutgoing(id: id(number), conversation: talk, text: "\(number)")
+      chats.send(message)
+      return ChatAction.send(message).line
+    }
+    func went(_ server: ScriptedServer) -> [String] {
+      asked(server).filter { $0.contains(#""kind":"send""#) }
+    }
+    // It went, but the line drops before the server says that it's there.
+    let one = write(11)
+    #expect(went(first) == [one])
+    first.end(1001)
+    try await eventually { chats.state.link == .connecting }
+    let two = write(12)
+    try await eventually { servers.all.count == 2 }
+    let second = servers.all[1]
+    try welcome(second)
+    try await eventually { chats.state.link == .connected }
+    let three = write(13)
+    #expect(went(second) == [one, two, three])
+    // Each goes once, also when this iPhone has caught up.
+    [Self.state, Self.opened, Self.caughtUp].forEach(second.deliver)
+    try await eventually { !chats.state.catching }
+    #expect(went(second) == [one, two, three])
+  }
+
   @Test func saysWhoMayWriteWithEachConnectionUntilTheServerKeepsIt() async throws {
     let (chats, companion, servers) = try await connect()
     func said(_ server: ScriptedServer) -> Int {

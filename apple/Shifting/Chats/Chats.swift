@@ -72,6 +72,8 @@ final class Chats {
   @ObservationIgnored private var takesFiles = false
   /// The messages whose files are on their way, each with the one going now and what stops it.
   @ObservationIgnored private var sending: [UUID: (file: UUID, task: Task<Void, any Error>)] = [:]
+  /// What went with the connection there is now.
+  @ObservationIgnored private var went: Set<UUID> = []
   @ObservationIgnored private var loading: [UUID: Task<URL, any Error>] = [:]
   @ObservationIgnored private(set) lazy var files = ChatFiles(going: folder, way: { [server, ownWay] in ownWay?() ?? server.chatFiles },
                                                               askPass: { [weak self] in self.map { $0.takesFiles && $0.server.send(chat: ChatAction.pass.line) } ?? false },
@@ -187,6 +189,7 @@ final class Chats {
       takesFiles = false
       waiting = [:]
       across = [:]
+      went = []
       sending.values.forEach { $0.task.cancel() }
       loading.values.forEach { $0.cancel() }
       Task {
@@ -203,6 +206,9 @@ final class Chats {
     }
     if state.link != link {
       state.link = link
+    }
+    if link != .connected || chat.run != run {
+      went = []
     }
     let starts = chat.run != nil && chat.run != run && link == .connected
     if chat.run != run {
@@ -262,7 +268,7 @@ final class Chats {
       }
     case .caughtUp:
       restore()
-      state.outbox.filter { !$0.unsent }.forEach(deliver)
+      deliverWaiting()
     default: break
     }
   }
@@ -416,7 +422,8 @@ final class Chats {
     if let next {
       afterSent[message.id] = next
     }
-    deliver(message)
+    went.remove(message.id)
+    deliverWaiting()
   }
 
   /// Sends one that didn't go once more, under the same ID, so the server keeps it once.
@@ -462,11 +469,16 @@ final class Chats {
     state.outbox.first { $0.id == id }
   }
 
-  private func deliver(_ message: ChatOutgoing) {
-    if message.files.isEmpty {
-      post(message)
-    } else if sending[message.id] == nil {
-      Task { await sendFiles(message.id) }
+  /// Sends all that waits, in the order it was written. A message written while a connection is new would otherwise overtake what waited for
+  /// that connection, for everyone and for good.
+  private func deliverWaiting() {
+    for message in state.outbox where !message.unsent && !went.contains(message.id) {
+      if message.files.isEmpty {
+        guard post(message) else { break }
+        // Files take their time, and what's written after them goes on.
+      } else if sending[message.id] == nil {
+        Task { await sendFiles(message.id) }
+      }
     }
   }
 
@@ -490,7 +502,7 @@ final class Chats {
       }
       return
     }
-    outgoing(id).map(post)
+    _ = outgoing(id).map(post)
   }
 
   /// One left out meanwhile isn't in the message any more, and the others go on without it.
@@ -506,14 +518,18 @@ final class Chats {
     }
   }
 
-  private func post(_ message: ChatOutgoing) {
-    // Not connected, or a note without the key to seal it: it goes once this iPhone caught up.
-    guard let action = memo.has(message.conversation) ? memo.send(message) : .send(message), server.send(chat: action.line) else { return }
+  /// False while not connected: it goes once this iPhone caught up, or before the next one written.
+  private func post(_ message: ChatOutgoing) -> Bool {
+    // A note without the key to seal it waits for that, and nothing else for the note.
+    guard let action = memo.has(message.conversation) ? memo.send(message) : .send(message) else { return true }
+    guard server.send(chat: action.line) else { return false }
+    went.insert(message.id)
     Task { [weak self, echo] in
       try? await Task.sleep(for: echo)
       guard let self, state.link == .connected, let index = state.outbox.firstIndex(where: { $0.id == message.id }) else { return }
       state.outbox[index].unsent = true
     }
+    return true
   }
 
   /// The page of messages before a number, in a thread or not.

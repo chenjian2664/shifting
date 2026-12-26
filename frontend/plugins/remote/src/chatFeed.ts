@@ -51,6 +51,10 @@ export class ChatFeed {
   private readonly memo = new Memo();
   /** The messages whose files are on their way, each with what stops the one going now. */
   private readonly sending = new Map<string, { file: string; stop: AbortController }>();
+  /** What went, or is going, with the connection there is now. */
+  private readonly went = new Set<string>();
+  private wanted = false;
+  private delivering: Promise<void> | null = null;
   /** New words for a message, until the server sends them back. */
   private readonly edits = new Set<{ id: string; text: string; saved: () => void }>();
   private state: ChatState = NO_CHAT;
@@ -164,6 +168,7 @@ export class ChatFeed {
         for (const edit of this.edits) if (event.messages.some(({ id, text }) => id === edit.id && text === edit.text)) edit.saved();
       }
       if (event.kind === 'state') this.takesFiles = event.room !== undefined;
+      if (event.kind === 'run' || event.kind === 'link' && event.link !== 'connected') this.went.clear();
       if (event.kind === 'link' && event.link === 'off') {
         this.caughtUp = false;
         for (const { stop } of this.sending.values()) stop.abort();
@@ -176,7 +181,7 @@ export class ChatFeed {
       }
       if (event.kind === 'caughtUp') {
         this.caughtUp = true;
-        for (const waiting of this.state.outbox) if (!waiting.unsent) void this.deliver(waiting.id);
+        void this.deliverWaiting();
       }
     }
     if (done > 0) this.host.changed({ number: ++this.number, events: changes.slice(0, done) });
@@ -225,7 +230,8 @@ export class ChatFeed {
         this.memo.add(files);
       }
       this.apply([{ kind: 'sending', message: { ...message, sentAt: Date.now() } }]);
-      void this.deliver(message.id);
+      this.went.delete(message.id);
+      void this.deliverWaiting();
       return;
     }
     if (action.kind === 'older') this.apply([{ kind: 'loading', conversation: action.conversation, thread: action.thread }]);
@@ -277,19 +283,51 @@ export class ChatFeed {
     return this.state.outbox.find(each => each.id === id);
   }
 
-  private async deliver(id: string): Promise<void> {
-    if (this.memo.is(this.waiting(id)?.conversation) && !this.memo.ready) return;
-    if (this.waiting(id)?.files !== undefined && !await this.sendFiles(id)) return;
+  /**
+   * Sends all that waits, one after another as it was written. A message written while a connection is new would otherwise overtake what
+   * waited for that connection, for everyone and for good.
+   */
+  private deliverWaiting(): Promise<void> {
+    this.wanted = true;
+    return this.delivering ??= this.deliverAll().finally(() => {
+      this.delivering = null;
+      if (this.wanted) void this.deliverWaiting();
+    });
+  }
+
+  private async deliverAll(): Promise<void> {
+    const next = () => this.state.outbox.find(({ id, unsent, conversation }) => !unsent && !this.went.has(id) && (this.memo.ready || !this.memo.is(conversation)));
+    while (this.wanted) {
+      this.wanted = false;
+      for (let waiting = next(); waiting !== undefined; waiting = next()) {
+        const { id, files } = waiting;
+        this.went.add(id);
+        const waits = this.deliver(id).then(gone => {
+          // Not connected: it goes once this Mac caught up, or before the next one written.
+          if (gone || this.state.link === 'connected') return false;
+          this.went.delete(id);
+          return true;
+        });
+        // Files take their time, and what's written after them goes on.
+        if (files === undefined && await waits) break;
+      }
+    }
+  }
+
+  /** Whether it went. */
+  private async deliver(id: string): Promise<boolean> {
+    if (this.waiting(id)?.files !== undefined && !await this.sendFiles(id)) return false;
     const message = this.waiting(id);
-    if (message === undefined) return;
+    if (message === undefined) return false;
     const { conversation, githubID, text, files, replyTo, thread } = message;
     const frame = { kind: 'send', id, conversation, githubID, text, files, replyTo, thread } as const;
-    await this.send(this.memo.is(conversation) ? { ...frame, ...this.memo.words(message), files: files?.map(sealedFile) } : frame).then(() => {
+    const gone = await this.send(this.memo.is(conversation) ? { ...frame, ...this.memo.words(message), files: files?.map(sealedFile) } : frame).then(() => true, () => false);
+    if (gone) {
       setTimeout(() => {
         if (this.state.link === 'connected' && this.waiting(id) !== undefined) this.apply([{ kind: 'unsent', id }]);
       }, ECHO_MS).unref?.();
-    // Not connected: it goes once this Mac caught up.
-    }, () => undefined);
+    }
+    return gone;
   }
 
   /** Puts a message's files on the server, one after another, and says whether the message can follow; not while an earlier try still goes. */

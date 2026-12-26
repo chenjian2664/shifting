@@ -98,6 +98,38 @@ it('says what this Mac works in and holds on each connection, and sends again wh
   feed.close();
 });
 
+it('sends what waited before what is written while the connection is new, each once', async () => {
+  const { feed, sent, says, connected, drop } = connect();
+  const [A, B, C, D] = [1, 2, 3, 4].map(number => `3f2504e0-4f89-41d3-9a0c-0305e82c338${number}`);
+  const write = (id: string, text: string) => feed.act({ kind: 'send', id, conversation: TALK, text });
+  const went = () => sent.filter(({ kind }) => kind === 'send').map(({ text }) => text);
+  await connected('one');
+  await says(people, talk(), { kind: 'caughtUp' });
+  // It went, but nothing says that it arrived when the line drops.
+  await write(A, 'A');
+  drop();
+  await feed.hint();
+  await write(B, 'B');
+  expect(went()).toEqual(['A']);
+  sent.length = 0;
+  await connected('two');
+  await write(C, 'C');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(went()).toEqual(['A', 'B', 'C']);
+  await says(talk(), { kind: 'caughtUp' });
+  await write(D, 'D');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(went()).toEqual(['A', 'B', 'C', 'D']);
+  // The server never said it has them: they can be sent again, which nothing else is then.
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(feed.snapshot().state.outbox.map(({ unsent }) => unsent)).toEqual([true, true, true, true]);
+  sent.length = 0;
+  await write(B, 'B');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(went()).toEqual(['B']);
+  feed.close();
+});
+
 it('lets everything else go on in between, however much a server sends at once', async () => {
   const { feed, updates, says, connected } = connect(1_000_000);
   await connected('one');
