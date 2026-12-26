@@ -4,6 +4,8 @@ Each Shifting Mac has one desktop shell, one local application backend, one
 SQLite application database, and provider processes that execute agent work. The
 [product design](design.md) describes why these pieces exist; the
 [user guide](../website/documentation.md) describes what people can do with them.
+How work travels through them, from the place where a task starts to the merge and
+the next task, is in [one part of its own](#from-any-start-to-one-pull-request).
 The approved iOS companion design below adds remote access to several Macs;
 it does not combine their databases or move execution into the cloud.
 
@@ -262,6 +264,56 @@ are a per-Mac setting kept by Electron main; the automatic send and its
 countdown are kept by the renderer, the only part that uses them.
 
 ## From any start to one pull request
+
+Work shows up in many places: as an issue, a ticket, a message in Slack, an email, a
+web page, an earlier pull request, or only in the user's own words. Each of them can
+start a task. Three rules hold the way from there to the pull request together:
+
+- **A start is a saved link, not only words in a prompt.** What the task came from is
+  kept beside it. So its agent, the next task, a reviewer and the pull request's page
+  all lead back to the same thing.
+- **Every agent starts the same way.** Whatever the task came from and whichever model
+  works on it, its first turn gets a start list: what the task came from, what that
+  links to and what was done before. `look_up` opens the rest, within the same limits.
+- **It all comes together at the pull request.** Its page shows every task, ticket and
+  message behind it, and what its merge sets off. The merge ends the round, and the
+  next task goes on from there, told what was asked and answered in this one.
+
+```mermaid
+flowchart LR
+    subgraph START [Where work starts]
+        WORDS[The user's own words]
+        ITEM[Issue, ticket or work item]
+        TALK[Slack thread or email]
+        PAGE[Web page]
+        PULL[Pull request or earlier task]
+    end
+    WORDS & ITEM & TALK & PAGE & PULL --> TASK[Task on its own branch]
+    TASK -->|hears first| LIST[Start list]
+    TASK <-->|look_up| LINKS[What all of it links to]
+    TASK -->|works on| PR[Pull request]
+    PR -->|its page tells| STORY[Tasks, tickets, messages, reviews]
+    PR -->|when it merges| STEPS[Message, ticket or email]
+    PR -->|next round| TASK
+```
+
+| A task starts from | Its start is saved | Its first turn has |
+| --- | --- | --- |
+| The user's own words, typed or spoken: the new-task box, the Assistant's bar, the phone | With each thing that they picked, attached or named | What those things say |
+| An issue, a ticket or a work item: its page, an Epic, a row on Home, a rule that the user turned on | In the start's own table, with the item | Its description and comments; those of a ticket are read right then |
+| An open pull request: its page, a comment to fix, a conflict, a failed check | As that pull request's task | Its newest commit, description, latest comments and checks; on GitLab the agent looks the comments up |
+| A merged or closed pull request: its page, or a step that waited for the merge | As a link to the pull request | What was asked and answered in its newest task; from its page also the open findings and threads |
+| A Slack thread, from its card on Home | As a link to the thread | Its first and newest messages. This task only answers a question: it changes no code and publishes nothing |
+| An email | As a link to the email | The email and the answers to it, read from Gmail right then |
+| A web page | As a link to the page | The page's text and links, and what the user selected |
+| Another task: work split off, a suggestion the user accepted, or work that goes on after the task ended | With the split, or as a link to the task | The request that was made; work that goes on also has what was asked and answered |
+
+A chat, a calendar event and an artifact save no link: a task about one starts from the
+user's words. `WorkOrigins` finds what a task came from, whichever table keeps it, then
+what that came from, back to the first thing. The start list and the pull request's
+history both ask it. A new place to start from therefore needs a saved link, a name for
+its kind in `LookUp` and `WorkRefs`, a reader for `look_up` that asks for the user's
+limits first, and its site in `HeldSources` when the user can limit it.
 
 ### The links between things
 

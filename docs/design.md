@@ -216,6 +216,14 @@ Repositories, source requests, tasks, commits, and pull requests should be easy
 to move between. A conversation and its code belong to the same work. Switching
 views should preserve useful context and unfinished input.
 
+Work can start wherever it shows up: on an issue or a ticket, in a Slack message,
+an email or a web page, on an earlier pull request, or in the user's own words.
+What is written there goes with the task, so nobody has to copy or retell it, and
+every agent that works on it knows the same. The pull request is where all of it meets
+again. It shows the tasks, tickets and messages behind the change and what follows
+its merge, and the next task goes on from there. The architecture describes
+[the way from any start to one pull request](architecture.md#from-any-start-to-one-pull-request).
+
 New work created by Shifting starts as a private local work item, including agent
 follow-ups, Epic subtasks, and confirmed specification findings. GitHub issues and
 Jira tickets share its workspace view and agent reading tools. Starting development
