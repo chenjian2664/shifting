@@ -44,7 +44,7 @@ class TestDailyCounts
         }
         counts.minute(12, 90_000);
         counts.minute(7, 4_096);
-        assertThat(counts.today()).isEqualTo("Today: 3 accounts, 2 devices connected, 4 messages, 6 pushes; busiest, messages/pushes: c 0/5, a 3/1, b 1/0; " +
+        assertThat(counts.today()).isEqualTo("Today: 3 accounts, 2 devices connected, 4 messages, 6 pushes; busiest, messages/pushes: 0/5, 3/1, 1/0; " +
                 "most from one device in a minute: 12 messages, 87 KB");
 
         counts.log();

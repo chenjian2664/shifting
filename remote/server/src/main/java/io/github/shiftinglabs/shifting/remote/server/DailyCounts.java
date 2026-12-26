@@ -33,8 +33,8 @@ import static java.util.stream.Collectors.joining;
 
 /**
  * Each day's use, logged at midnight UTC so fair limits can be set from real numbers: the accounts, the devices that connected,
- * the messages and pushes that went through, the busiest accounts' counts by account ID, and the most one device sent in a minute.
- * Numbers only, no emails or names.
+ * the messages and pushes that went through, the busiest accounts' counts, and the most one device sent in a minute.
+ * Numbers only: whose they are isn't said, not even by an ID.
  */
 @Component
 public class DailyCounts
@@ -101,10 +101,10 @@ public class DailyCounts
 
     String today()
     {
-        String busiest = uses.entrySet().stream()
-                .sorted(Comparator.comparingLong((Map.Entry<String, Use> entry) -> entry.getValue().all()).reversed())
+        String busiest = uses.values().stream()
+                .sorted(Comparator.comparingLong(Use::all).reversed())
                 .limit(BUSIEST)
-                .map(entry -> entry.getKey() + " " + entry.getValue().messages().sum() + "/" + entry.getValue().pushes().sum())
+                .map(use -> use.messages().sum() + "/" + use.pushes().sum())
                 .collect(joining(", "));
         return "Today: %d accounts, %d devices connected, %d messages, %d pushes; busiest, messages/pushes: %s; most from one device in a minute: %d messages, %d KB".formatted(
                 accounts.count(),
