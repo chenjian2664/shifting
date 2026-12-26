@@ -11,11 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { pollVisible } from '../ide/pollVisible';
 import { errorMessage } from '../errorMessage';
+import { isInView, useShowsHold } from '../home/hold';
 import { usePutAway } from '../home/useTodayAgenda';
 import { createListeners } from '../listeners';
+import { say } from '../said';
 import type { MessageFile } from './MessageFiles';
 import type { AssistantAskDto, AssistantIntent, AssistantItemDto, AssistantSummaryDto, AssistantTargetDto, AssistantViewDto } from '../types';
 
@@ -43,6 +45,9 @@ function keep(conversation: string, messages: readonly Sent[]): void {
   sent.set(conversation, messages);
   notify();
 }
+
+/** What a box in view shows: why the last message to its conversation was refused. */
+const refusals = (conversation: string): string => `refused:${conversation}`;
 
 const change = (conversation: string, key: string, now: Partial<Sent>): void =>
   keep(conversation, sentTo(conversation).map(message => message.key === key ? { ...message, ...now } : message));
@@ -87,8 +92,15 @@ export type Assistant = {
  * One conversation and the history while the panel is open: read on open, focus and a switch of conversation, every second while a reply
  * runs, and every five seconds otherwise, for the reports tasks write. A conversation id nobody wrote in yet reads as empty, and the first
  * message begins it. A message stands in the conversation from the moment it is sent, and gives way to the server's own copy of it.
+ * `boxed` is whether its box is there, with the reason of a refusal under it. Where none is in view, the window says it. `box` is the box
+ * itself where the page can hide it without a word, as a narrow window does.
  */
-export function useAssistant(open: boolean, conversation: string): Assistant {
+export function useAssistant(open: boolean, conversation: string, boxed?: boolean, box?: RefObject<HTMLElement | null>): Assistant {
+  // The reason stands in every box of its conversation, and in this one under whatever conversation it shows by then.
+  const self = useId();
+  useShowsHold(boxed === true ? refusals(conversation) : null);
+  useShowsHold(boxed === true ? refusals(self) : null);
+  const tells = boxed !== undefined;
   const [read, setRead] = useState<{ view: AssistantViewDto; asked: number } | null>(null);
   const [conversations, setConversations] = useState<AssistantSummaryDto[]>([]);
   const [error, setError] = useState<{ conversation: string; message: string } | null>(null);
@@ -187,8 +199,10 @@ export function useAssistant(open: boolean, conversation: string): Assistant {
     change(conversation, key, { going: undefined, ...refused === undefined ? { taken } : { refused } });
     // The box its words are back in can be under another conversation by now.
     if (refused && here.current !== conversation) setError({ conversation: here.current, message: refused });
+    const seen = box?.current?.checkVisibility() !== false && (isInView(refusals(conversation)) || isInView(refusals(self)));
+    if (refused && tells && !seen) say(`Couldn’t ask the Assistant. ${refused}`);
     return refused === undefined;
-  }, [conversation, load]);
+  }, [box, conversation, load, self, tells]);
 
   // What is being answered stops at once, and a question whose pages are still read never goes: its words come back. What is on its way is
   // waited for, or its reply would start after all.

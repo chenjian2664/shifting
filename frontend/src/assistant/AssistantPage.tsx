@@ -60,7 +60,7 @@ export default function AssistantPage({ notices, chatEnabled }: { notices: AppNo
  * them with where each stands now.
  */
 function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: AppNotice[]; chatEnabled: boolean }) {
-  const { view: chat, unread, conversations, error, sending, busy, send, stop, stopping, retry, refresh } = useAssistant(true, id);
+  const { view: chat, unread, conversations, error, sending, busy, send, stop, stopping, retry, refresh } = useAssistant(true, id, true);
   const draft = useUnsentWords(id), about = useUnsentAbout(id);
   const [failure, setFailure] = useState<string | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());

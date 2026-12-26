@@ -128,8 +128,8 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const [, setPicked] = useState(0);
   const conversation = pageConversations.get(tab.id) ?? crypto.randomUUID();
   pageConversations.set(tab.id, conversation);
-  const { view: chat, unread, conversations, error, sending, send, stop, stopping, retry, refresh } = useAssistant(true, conversation);
   const [history, setHistory] = useState(false);
+  const { view: chat, unread, conversations, error, sending, send, stop, stopping, retry, refresh } = useAssistant(true, conversation, !history);
   const [thisPage, setThisPage] = useState(unsent?.thisPage ?? true);
   const [extras, setExtras] = useState<string[]>(unsent?.extras ?? []);
   const [quote, setQuote] = useState<MarkedText | null>(null);

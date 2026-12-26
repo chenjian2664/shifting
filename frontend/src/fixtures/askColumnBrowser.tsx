@@ -719,8 +719,12 @@ async function showsTheQuestionWhileItGoes() {
     await until(() => browser.reads.length === 3, 'Once more');
     button('Close Ask').click();
     await until(() => column() === null, 'Ask closes');
+    const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+    window.addEventListener('shifting:said', hear);
     slow.resolve();
-    await settle();
+    await until(() => said.length > 0, 'The window says that it could not go');
+    window.removeEventListener('shifting:said', hear);
+    assert(said.join() === 'Couldn’t ask the Assistant. The backend is busy', `with the reason, once: ${said.join()}`);
     await openAsk();
     await until(() => question().value === 'And tomorrow?', `They wait for it to open again: ${question().value}`);
     const slower = Promise.withResolvers<void>();

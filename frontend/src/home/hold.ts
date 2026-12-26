@@ -260,7 +260,7 @@ export function useHoldPage(page: HoldPage): readonly Held[] {
 /** Whether the app's page is in view: the Assistant's bar and a task's card lie over it, and leave what is beside them in sight. */
 export const PageInView = createContext<boolean | null>(null);
 
-/** Says that what calls it shows the action of this key and how it ends, or that it is Home, while it is in view. */
+/** Says that what calls it shows the action of this key and how it ends, that it is Home, or why a question was refused, while it is in view. */
 export function useShowsHold(key: string | null): void {
   const covered = useContext(LayerCovered), inView = useContext(PageInView) ?? !covered;
   useLayoutEffect(() => {
@@ -275,6 +275,8 @@ export function useShowsHold(key: string | null): void {
 }
 
 export const useHomeShows = (): void => useShowsHold(HOME);
+/** Whether something in view says that it shows this. */
+export const isInView = (key: string): boolean => places.includes(key);
 
 /** What brings an action back on screen itself, such as the card of one that failed, has drawn it by then. */
 export const DRAWN_MS = 50;

@@ -21,6 +21,7 @@ import { assert, changeInput, element, runScenarios, settle, until } from '../..
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { About } from '../../ContextChip';
 import { keepUnsentAbout, keepUnsentWords } from '../unsent';
+import { PageInView } from '../../home/hold';
 import { answering, item, long } from './answering';
 import '../../index.css';
 
@@ -85,8 +86,10 @@ function mount(hash: string, { items = { c1: homeSlow() } as Record<string, Assi
   } satisfies Partial<Bridge>;
   // The reply box's dictation reads the voice settings as it mounts, and the button under it the model.
   window.bridge = { ...composerReads, ...bridge, getVoiceSettings: async () => ({ enabled: false, spoken: null, written: null }), onVoiceChanged: () => () => {} } as unknown as Bridge;
-  flushSync(() => fixture.root.render(<AssistantPage notices={[]} chatEnabled />));
-  return { sent, dispose: fixture.dispose };
+  /** Draws it, also as it lies under a task that the work list opened. */
+  const draw = (inView = true) => flushSync(() => fixture.root.render(<PageInView.Provider value={inView}><AssistantPage notices={[]} chatEnabled /></PageInView.Provider>));
+  draw();
+  return { sent, draw, dispose: fixture.dispose };
 }
 
 const pageText = () => document.querySelector('.assistant-page')?.textContent ?? '';
@@ -212,8 +215,8 @@ async function keepsUnsentWords() {
 /** The page of a conversation whose Assistant does what the scenario says. */
 function talkWith(items: AssistantItemDto[] = []) {
   const talk = answering(items);
-  const { dispose } = mount('#/assistant/c1', { tasks: [], scripted: talk.bridge });
-  return { ...talk, dispose, ask: async (text: string) => { const count = talk.sent.length; say(text); await until(() => talk.sent.length > count, `“${text}” goes`); } };
+  const { draw, dispose } = mount('#/assistant/c1', { tasks: [], scripted: talk.bridge });
+  return { ...talk, draw, dispose, ask: async (text: string) => { const count = talk.sent.length; say(text); await until(() => talk.sent.length > count, `“${text}” goes`); } };
 }
 
 async function saysWhatItReads() {
@@ -367,6 +370,8 @@ async function asksAboutWhatItsWordsAreAbout() {
 
 async function standsWhileYouAreAway() {
   const talk = talkWith([item('USER', 'What changed?'), item('REPLY', 'Two things.')]);
+  const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+  window.addEventListener('shifting:said', hear);
   const away = async () => {
     window.location.hash = '#/assistant';
     await until(() => document.querySelector('.assistant-page__list') !== null, 'The list');
@@ -386,15 +391,29 @@ async function standsWhileYouAreAway() {
     await away();
     talk.refuse('The backend is busy');
     await until(() => box().value === 'Since when?', 'One that could not go is back in its box');
-    assert(document.querySelector('.assistant-error')?.textContent === 'The backend is busy' && bubbles().length === 2, 'With the reason');
+    assert(document.querySelector('.assistant-error')?.textContent === 'The backend is busy' && bubbles().length === 2 && said.length === 0, `With the reason: ${said.join()}`);
     await away();
     assert(box().value === 'Since when?' && document.querySelector('.assistant-error') === null, 'Which is told once');
     await talk.ask('Since when?');
     assert(talk.sent[2].key === talk.sent[1].key, 'And goes under the same key');
+    window.location.hash = '#/assistant';
+    await until(() => document.querySelector('.assistant-page__list') !== null, 'The list');
+    talk.refuse('The backend is busy');
+    await until(() => said.join() === 'Couldn’t ask the Assistant. The backend is busy', `Refused while no page of it is open, the window says so: ${said.join()}`);
+    window.location.hash = '#/assistant/c1';
+    await until(() => pageText().includes('Two things.') && box().value === 'Since when?', 'Its words wait on its page');
+    said.length = 0;
+    await talk.ask('Since when?');
+    talk.draw(false);
+    talk.refuse('The backend is busy');
+    await until(() => said.join() === 'Couldn’t ask the Assistant. The backend is busy', `So it does while something lies over the page: ${said.join()}`);
+    talk.draw();
+    assert(box().value === 'Since when?', 'Its words are there again');
+    await talk.ask('Since when?');
     talk.take();
     await until(() => document.querySelector('.assistant-sending') === null, 'Once');
   }
-  finally { talk.dispose(); }
+  finally { window.removeEventListener('shifting:said', hear); talk.dispose(); }
 }
 
 async function triesAFailedAnswerAgain() {

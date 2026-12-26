@@ -363,7 +363,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   );
   // What the Calendar shows goes with a message sent from it, so the Assistant knows the view and the day.
   const screen = `calendar:${view}:${cursor}`;
-  const assistant = useAssistant(column === 'assistant' && conversation !== null, conversation ?? blank);
+  const assistant = useAssistant(column === 'assistant' && conversation !== null, conversation ?? blank, !folded, composer);
   const empty = assistant.view === null ? conversation !== picked : assistant.view.items.length === 0;
   useLayoutEffect(() => { bare.current = talking && empty; });
   const send = assistant.send;

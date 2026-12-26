@@ -27,7 +27,6 @@ import { useKept } from '../home/hold';
 import { caretAtEnd } from '../home/ReplyBox';
 import { openTarget } from '../home/TodayList';
 import type { AppNotice } from '../notices/contracts';
-import { say } from '../said';
 import { settingsRoute } from '../settings/routes';
 import type { AgendaTargetDto, AssistantIntent, AssistantItemDto, AssistantReceiptDto, AssistantSummaryDto, AssistantTargetDto } from '../types';
 import { CONVERSATIONS_ROUTE, SUGGESTION, arrivedOpen, conversationFromRoute, conversationRoute, conversationWhen, intentChoices, matchingConversations, onOpenAssistant, refLabel,
@@ -133,11 +132,13 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const [failure, setFailure] = useState<string | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  // Whether the bar is there and open. Folding, it is as good as away.
+  const there = useRef(false);
   // ⌘J again shows letters over what the page lets the bar point at; what is picked goes with the words as a ref.
   const [pointing, setPointing] = useState(false);
   const [target, setTarget] = useState<PointTarget | null>(null);
   // Read while the bar has the caret too, so its list has the newest conversations.
-  const { view: chat, unread, conversations, error, sending, busy, send, stop, stopping, retry, refresh } = useAssistant(focused || open, conversation);
+  const { view: chat, unread, conversations, error, sending, busy, send, stop, stopping, retry, refresh } = useAssistant(focused || open, conversation, (focused || open) && !closing);
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const replyInput = useRef<HTMLTextAreaElement>(null);
@@ -264,7 +265,10 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     if (outgoing === null || outgoing.conversation !== conversation) return;
     setOutgoing(null);
     void send(outgoing.text, [], outgoing.screen, undefined, outgoing.intent, outgoing.target, outgoing.files, outgoing.lead)
-      .then(taken => { if (taken) dropFiles(outgoing.files); else outgoing.back(); });
+      .then(taken => {
+        if (taken) { dropFiles(outgoing.files); return; }
+        outgoing.back();
+      });
   }, [conversation, outgoing, send]);
 
   // The bar asks anew unless a conversation is picked to go on with; a follow-up goes from the answer's own box.
@@ -294,10 +298,10 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
         setHiddenScreen(now => now ?? hiddenScreen);
         setTarget(now => now ?? target);
         setPicked(now => now ?? picked);
-        // The field comes back with them, over the reason they did not go, unless the user is in another conversation by now.
+        // The field comes back with them, over the reason they did not go, unless the user is in another conversation by now. Put away, it takes no caret.
         if (here.current !== into) return;
         setOpen(false);
-        setCaret(count => count + 1);
+        if (there.current) setCaret(count => count + 1);
       } });
     setDraft('');
     keepUnsentFiles(NEW, () => []);
@@ -353,12 +357,10 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const active = focused || open;
   // Before anything paints, so a modal under the bar gives way in the same task.
   useLayoutEffect(() => onActive(active), [active, onActive]);
-  // Folded, the bar shows nothing of a question that could not go.
-  const shows = useRef(active);
-  shows.current = active;
-  useEffect(() => {
-    if (error !== null && !shows.current && conversationFromRoute(window.location.hash) !== here.current) say(`Couldn’t ask the Assistant. ${error}`);
-  }, [error]);
+  useLayoutEffect(() => {
+    there.current = active && !closing;
+    return () => { there.current = false; };
+  }, [active, closing]);
 
   const hit = useRef<Node | null>(null);
   // A click elsewhere puts the bar away, as Esc does.

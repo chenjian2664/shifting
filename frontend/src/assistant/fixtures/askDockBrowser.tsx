@@ -28,6 +28,7 @@ import { SmallCards } from '../SmallCard';
 import TaskPills from '../TaskPills';
 import { conversationRoute, openAssistant } from '../model';
 import { NEW, keepUnsentWords } from '../unsent';
+import { useAssistant } from '../useAssistant';
 import { answering, item, long } from './answering';
 import '../../index.css';
 
@@ -39,6 +40,7 @@ const scroller = () => element('.ask-bar__scroll');
 const bubbles = () => [...document.querySelectorAll('.agt-user__bubble')].map(each => each.textContent).join('|');
 const MAIL: About = { kind: 'mail', name: 'Nightly build', detail: 'from Ana', words: 'About the mail “Nightly build” from Ana: ' };
 
+const NIGHTLY: AssistantSummaryDto = { id: 'c9', title: 'The nightly build', updatedAt: new Date().toISOString(), running: false };
 /** The bar over a page, as the app docks it. */
 async function openBar(talk: ReturnType<typeof answering>): Promise<() => void> {
   window.bridge = { ...composerReads, ...talk.bridge, listWorkspaces: async () => [] } as unknown as Bridge;
@@ -162,27 +164,74 @@ async function comesBackToTheField(): Promise<void> {
   finally { dispose(); }
 }
 
-async function tellsOfItOnceFolded(): Promise<void> {
+/** Another box of the same conversation, such as the Calendar's. */
+function OtherBox({ conversation }: { conversation: string }) { useAssistant(true, conversation, true); return null; }
+
+async function tellsOfItWhereNobodySeesIt(): Promise<void> {
   const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
   window.addEventListener('shifting:said', hear);
-  const talk = answering();
-  const dispose = await openBar(talk);
+  const talk = answering([], [NIGHTLY]), stopped = Promise.withResolvers<void>();
+  let dispose = await openBar(talk);
+  const page = document.createElement('input');
+  document.body.append(page);
+  const rests = () => until(() => document.querySelector('.ask-bar__field.is-resting') !== null, 'The bar rests');
   try {
-    for (const folded of [false, true]) {
+    for (const where of ['open', 'folding', 'folded', 'gone', 'folded beside another box of it'] as const) {
       await ask(talk, field(), 'Why is the build failing?');
-      if (folded) {
-        button('Close the answer').click();
-        await until(() => document.querySelector('.ask-bar__field textarea') === null && panel() === null, 'The bar folds');
+      const other = createFixtureRoot(), beside = where === 'folded beside another box of it';
+      if (beside) flushSync(() => other.root.render(<OtherBox conversation={talk.sent[talk.sent.length - 1].conversation} />));
+      if (where !== 'open') {
+        page.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail: 1 }));
+        page.focus();
       }
+      if (where === 'folded' || beside) await rests();
+      // As Settings, which has no bar.
+      if (where === 'gone') dispose();
       talk.refuse('The backend is busy');
       await settle();
       await settle();
-      assert(said.join() === (folded ? 'Couldn’t ask the Assistant. The backend is busy' : ''), `${folded ? 'Folded' : 'Open'}, the window says: ${said.join()}`);
+      const says = said.splice(0).join();
+      assert(says === (where === 'open' || beside ? '' : 'Couldn’t ask the Assistant. The backend is busy'), `The bar is ${where}, and the window says: ${says}`);
+      other.dispose();
+      if (where === 'gone') dispose = await openBar(talk);
+      else if (where !== 'open') {
+        await rests();
+        assert(document.activeElement === page, `The bar was ${where}, so the keyboard is where the user went on: ${document.activeElement?.outerHTML.slice(0, 80)}`);
+        focusAskBar(true);
+      }
+      await until(() => document.querySelector<HTMLTextAreaElement>('.ask-bar__field textarea')?.value === 'Why is the build failing?', 'Its words wait in the bar');
     }
-    focusAskBar(true);
-    await until(() => document.querySelector<HTMLTextAreaElement>('.ask-bar__field textarea')?.value === 'Why is the build failing?', 'Its words wait in the bar');
+    // The bar was on another conversation last, and that one's own page is open, which says nothing of this one.
+    const other = createFixtureRoot();
+    await ask(talk, field(), 'Why is the build failing?');
+    button('New question').click();
+    await until(() => document.querySelector('.ask-bar__choice') !== null, 'The recent conversations');
+    element<HTMLButtonElement>('.ask-bar__choice').click();
+    await until(() => panel() !== null, 'Another one opens');
+    flushSync(() => other.root.render(<OtherBox conversation={NIGHTLY.id} />));
+    page.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail: 1 }));
+    await rests();
+    talk.refuse('The backend is busy');
+    await until(() => said.length > 0, 'The window says it, since the page of another conversation does not');
+    assert(said.splice(0).join() === 'Couldn’t ask the Assistant. The backend is busy', 'with the reason, once');
+    other.dispose();
+    // A Stop that failed is not a question.
+    talk.bridge.stopAssistant = () => stopped.promise;
+    dispose();
+    dispose = await openBar(talk);
+    await ask(talk, field(), 'And the lint?');
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null, 'It is being answered');
+    button('Stop this reply').click();
+    await settle();
+    button('Close the answer').click();
+    await rests();
+    stopped.reject(new Error('The backend is busy'));
+    await settle();
+    await settle();
+    assert(said.join() === '', `The question went, and nothing says otherwise: ${said.join()}`);
   }
-  finally { window.removeEventListener('shifting:said', hear); keepUnsentWords(NEW, ''); dispose(); }
+  finally { window.removeEventListener('shifting:said', hear); page.remove(); keepUnsentWords(NEW, ''); dispose(); }
 }
 
 async function asksOnceThoughItsAnswerWasLost(): Promise<void> {
@@ -780,7 +829,7 @@ export const run = () => runScenarios([
   ['A question that could not go is back in the field', comesBackToTheField],
   ['With a picked title or repository it is back there also while its own page is open', comesBackWhole],
   ['They are back in the bar, too, while something lies over that page', comesBackOverItsPage],
-  ['Once the bar has folded, the window tells of it', tellsOfItOnceFolded],
+  ['Where nobody sees that in the bar, the window tells of it', tellsOfItWhereNobodySeesIt],
   ['A question that did arrive is not asked twice', asksOnceThoughItsAnswerWasLost],
   ['What is written while a question goes is kept', keepsWhatIsWrittenMeanwhile],
   ['Stop answers the press, and leaves the keyboard in the box', stopsAtThePress],
