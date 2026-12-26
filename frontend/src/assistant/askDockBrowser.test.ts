@@ -18,5 +18,5 @@ it('asks from the bar in front of the reader, and keeps a task’s card beside i
   const results = await runBrowserFixture<ScenarioResult[]>({ prefix: 'shifting-ask-dock-', entry: 'src/assistant/fixtures/askDockBrowser.tsx', global: 'AskDock',
     styles: true, width: 1100, height: 640 });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(19);
+  expect(results).toHaveLength(20);
 }, deadline(40_000));

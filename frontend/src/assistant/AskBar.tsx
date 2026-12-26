@@ -27,6 +27,7 @@ import { useKept } from '../home/hold';
 import { caretAtEnd } from '../home/ReplyBox';
 import { openTarget } from '../home/TodayList';
 import type { AppNotice } from '../notices/contracts';
+import { say } from '../said';
 import { settingsRoute } from '../settings/routes';
 import type { AgendaTargetDto, AssistantIntent, AssistantItemDto, AssistantReceiptDto, AssistantSummaryDto, AssistantTargetDto } from '../types';
 import { CONVERSATIONS_ROUTE, SUGGESTION, arrivedOpen, conversationFromRoute, conversationRoute, conversationWhen, intentChoices, matchingConversations, onOpenAssistant, refLabel,
@@ -353,6 +354,12 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const active = focused || open;
   // Before anything paints, so a modal under the bar gives way in the same task.
   useLayoutEffect(() => onActive(active), [active, onActive]);
+  // Folded, the bar shows nothing of a question that could not go.
+  const shows = useRef(active);
+  shows.current = active;
+  useEffect(() => {
+    if (error !== null && !shows.current && conversationFromRoute(window.location.hash) !== here.current) say(`Couldn’t ask the Assistant. ${error}`);
+  }, [error]);
 
   const hit = useRef<Node | null>(null);
   // A click elsewhere puts the bar away, as Esc does.

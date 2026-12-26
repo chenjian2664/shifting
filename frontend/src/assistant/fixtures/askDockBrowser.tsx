@@ -130,6 +130,29 @@ async function comesBackToTheField(): Promise<void> {
   finally { dispose(); }
 }
 
+async function tellsOfItOnceFolded(): Promise<void> {
+  const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+  window.addEventListener('shifting:said', hear);
+  const talk = answering();
+  const dispose = await openBar(talk);
+  try {
+    for (const folded of [false, true]) {
+      await ask(talk, field(), 'Why is the build failing?');
+      if (folded) {
+        button('Close the answer').click();
+        await until(() => document.querySelector('.ask-bar__field textarea') === null && panel() === null, 'The bar folds');
+      }
+      talk.refuse('The backend is busy');
+      await settle();
+      await settle();
+      assert(said.join() === (folded ? 'Couldn’t ask the Assistant. The backend is busy' : ''), `${folded ? 'Folded' : 'Open'}, the window says: ${said.join()}`);
+    }
+    focusAskBar(true);
+    await until(() => document.querySelector<HTMLTextAreaElement>('.ask-bar__field textarea')?.value === 'Why is the build failing?', 'Its words wait in the bar');
+  }
+  finally { window.removeEventListener('shifting:said', hear); keepUnsentWords(NEW, ''); dispose(); }
+}
+
 async function asksOnceThoughItsAnswerWasLost(): Promise<void> {
   const talk = answering();
   const dispose = await openBar(talk);
@@ -709,6 +732,7 @@ export const run = () => runScenarios([
   ['The bar says what an answer takes, and grows to it', growsToTheAnswer],
   ['A question that could not go is back in the field', comesBackToTheField],
   ['With a picked title it is back there also while its own page is open', comesBackWhole],
+  ['Once the bar has folded, the window tells of it', tellsOfItOnceFolded],
   ['A question that did arrive is not asked twice', asksOnceThoughItsAnswerWasLost],
   ['What is written while a question goes is kept', keepsWhatIsWrittenMeanwhile],
   ['Stop answers the press, and leaves the keyboard in the box', stopsAtThePress],
