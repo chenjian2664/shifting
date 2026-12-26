@@ -6,7 +6,7 @@ step. The logo comes from the repository's `assets/logo.svg`; typography uses
 Geist and Geist Mono from Google Fonts with system fallbacks. Icons are inline
 [Phosphor](https://phosphoricons.com) paths (MIT), except the GitLab card's
 tanuki from [Simple Icons](https://simpleicons.org) (CC0), which the app also
-uses, and the Cloud page's from [Lucide](https://lucide.dev) (ISC). No
+uses, and those of `cloud.html` from [Lucide](https://lucide.dev) (ISC). No
 analytics, account system, or application data is embedded.
 
 The landing page's download buttons resolve the latest stable GitHub release's
@@ -39,7 +39,7 @@ type scale with its paired line heights, and spacing uses 0, 2, 4, 8, 12, 16,
 which keeps the fade and drops the movement under reduced motion. Labels use
 sentence case.
 
-The Cloud's pages, in [`cloud/`](cloud/), are a site of their own: the overview,
+The service's pages, in [`cloud/`](cloud/), are a site of their own: the overview,
 the docs that say what's different from Shifting and what the service promises,
 and what it keeps about people. The service's server has them at the root of its
 address, and this site doesn't publish them: its `cloud.html` only says that the
@@ -84,7 +84,7 @@ From the repository root, preview with:
 python3 -m http.server 4173 --bind 127.0.0.1 --directory website/dist
 ```
 
-Open `http://127.0.0.1:4173/`. The Cloud's pages preview the same way from
+Open `http://127.0.0.1:4173/`. The service's pages preview the same way from
 `website/cloud`. Check the landing page, Docs index, eight topic
 guides, design page, the design paper and its Save as PDF print layout, `cloud.html`, and `404.html`; also check navigation,
 topic links, section reveals, the still cursor under reduced motion, and

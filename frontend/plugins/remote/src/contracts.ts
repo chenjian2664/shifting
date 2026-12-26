@@ -248,7 +248,7 @@ export function signInState(text: string): string | null {
 }
 
 /** What the service goes by in the app. */
-export const SERVICE_NAME = 'Shifting Cloud';
+export const SERVICE_NAME = 'Shifting Anywhere';
 
 /** What a server goes by: the service's by its name, any other by its address, never by what it calls itself. */
 export function serverName(host: string, service: string | null): string {

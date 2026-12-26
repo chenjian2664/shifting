@@ -1,6 +1,6 @@
 /* Licensed under the Apache License, Version 2.0. See the repository LICENSE. */
 @import url("https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400;500&display=swap");
-/* The Cloud page: its own layout, in style.css's colors, type and accent. */
+/* The service's page: its own layout, in style.css's colors, type and accent. */
 :root {
   color-scheme: dark;
   --paper: oklch(0.155 0.03 277);

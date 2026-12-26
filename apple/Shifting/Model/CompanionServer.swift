@@ -643,7 +643,7 @@ final class CompanionServer {
   }
 
   /// What the service goes by in the app.
-  static let serviceName = "Shifting Cloud"
+  static let serviceName = "Shifting Anywhere"
   /// The service's address, where this build has it. Without one no screen names the service.
   static let service = (Bundle.main.object(forInfoDictionaryKey: "ShiftingService") as? String)?.lowercased()
 

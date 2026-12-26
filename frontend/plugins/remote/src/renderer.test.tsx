@@ -52,7 +52,7 @@ function buttons(status: RemoteServerStatus): string[] {
 
 it('reads nothing until the page opens on the desktop', () => {
   expect(renderToStaticMarkup(<RemoteServerSettings host={host} />)).toContain('<h1>Remote server</h1>');
-  expect(renderToStaticMarkup(<RemoteServerSettings host={{ ...host, service: base.host }} />)).toContain('<h1>Shifting Cloud</h1>');
+  expect(renderToStaticMarkup(<RemoteServerSettings host={{ ...host, service: base.host }} />)).toContain('<h1>Shifting Anywhere</h1>');
   // A client of your account works on a server of your own.
   expect(renderToStaticMarkup(<RemoteServerSettings host={{ ...host, service: base.host, client: true }} />)).toContain('<h1>Remote server</h1>');
   expect(invoke).not.toHaveBeenCalled();
@@ -102,7 +102,7 @@ const ADDS = 'Faster notifications Your iPhone hears from this Mac in about a se
 
 it('starts with the service and what it adds, a server of your own under it', () => {
   const off = 'Off. Your iPhone reaches this Mac over Wi-Fi and through your iCloud.';
-  expect(words(signUp(null)).trim()).toBe(`Shifting Cloud ${off} Turn on ${ADDS} ${OWN_SERVER}`);
+  expect(words(signUp(null)).trim()).toBe(`Shifting Anywhere ${off} Turn on ${ADDS} ${OWN_SERVER}`);
   // Any other server where people sign in goes by its address, and promises nothing.
   expect(words(signUp(null, null)).trim()).toBe(`shifting.example.com ${off} Sign in ${OWN_SERVER}`);
   expect(page(null)).not.toMatch(/Turn on|Sign in|Your own server/);
@@ -121,8 +121,8 @@ it('shows what a first sign-in means before anything is sent', () => {
 it('waits for a device of the account, or offers to start over without them', () => {
   const waiting: RemoteServerStatus = { ...base, name: 'Travel Mac', joining: 'ask', state: 'waiting', devices: ['Studio Mac', 'Jane’s iPhone'] };
   const over = 'Lost all your devices? Start over with only this Mac. Start over';
-  expect(words(signUp(waiting))).toContain('Shifting Cloud Signed in as jane@example.com Cancel Approve this Mac on Studio Mac or Jane’s iPhone '
-    + `On a Mac, open Settings → Shifting Cloud. On an iPhone, open Shifting. This page moves on by itself. ${over}`);
+  expect(words(signUp(waiting))).toContain('Shifting Anywhere Signed in as jane@example.com Cancel Approve this Mac on Studio Mac or Jane’s iPhone '
+    + `On a Mac, open Settings → Shifting Anywhere. On an iPhone, open Shifting. This page moves on by itself. ${over}`);
   const studio = { name: 'Studio Mac', digits: '482913', confirmed: false };
   const phone = { name: 'Jane’s iPhone', digits: '560926', confirmed: false };
   const compared = (...comparisons: RemoteComparison[]) => words(signUp({ ...waiting, comparisons }));
@@ -142,7 +142,7 @@ it('waits for a device of the account, or offers to start over without them', ()
 
 it('says what happened to a Mac that’s out of its account, with Sign in again', () => {
   const ended = (more: Partial<RemoteServerStatus>, text: string) =>
-    expect(words(signUp({ ...base, ...more }))).toContain(`Shifting Cloud ${text} Sign in again ${ADDS} ${OWN_SERVER}`);
+    expect(words(signUp({ ...base, ...more }))).toContain(`Shifting Anywhere ${text} Sign in again ${ADDS} ${OWN_SERVER}`);
   ended({ state: 'declined', declinedBy: 'Travel Mac' }, 'Travel Mac declined this Mac.');
   ended({ state: 'expired' }, 'No device approved this Mac within 24 hours.');
   ended({ state: 'removed' }, 'This Mac isn’t in your account any more.');
@@ -154,7 +154,7 @@ it('says what happened to a Mac that’s out of its account, with Sign in again'
 
 it('stays signed in while it can’t connect', () => {
   const signedIn = (more: Partial<RemoteServerStatus>) => words(signUp({ ...base, ...more }));
-  expect(signedIn({ state: 'connecting' })).toContain('Shifting Cloud Connecting… Sign out');
+  expect(signedIn({ state: 'connecting' })).toContain('Shifting Anywhere Connecting… Sign out');
   const trying = signedIn({ state: 'connecting', nextTryAt: now + 12_000 });
   expect(trying).toContain('Can’t reach it · trying again in 12 s Try now Sign out');
   expect(trying).not.toContain('iCloud');
@@ -169,9 +169,9 @@ it('has the rules of a server anyone may sign up to only on that server', () => 
   const connected = (count: number, admin = false): RemoteServerStatus => ({ ...base, state: 'connected', admin,
     account: { email: 'jane@example.com', admin, mostDevices: 10, waiting, devices: devices(count) } });
   const nine = signUp(connected(9));
-  expect(words(nine)).toContain('Shifting Cloud On · jane@example.com Sign out Waiting for you');
+  expect(words(nine)).toContain('Shifting Anywhere On · jane@example.com Sign out Waiting for you');
   expect(words(nine)).toContain('Approve it if Travel Mac shows the same digits · asked just now 482 913 Decline Approve');
-  expect(words(nine)).toContain('Delete your account Shifting Cloud forgets you and all your devices. Delete');
+  expect(words(nine)).toContain('Delete your account Shifting Anywhere forgets you and all your devices. Delete');
   expect(nine).not.toMatch(/disabled=""[^>]*><span[^>]*>Approve/);
   // With every device it may have, nothing more is approved, and the page says why.
   const full = signUp(connected(10));
@@ -289,7 +289,7 @@ it('shows an admin the invite codes where a new account takes one, and who used 
   const shown = (left: number, used: number, newest: RemoteInviteCode[] = [], people: RemotePeople['people'] = [me], more: Partial<RemoteServerStatus> = {}) => words(signUp({ ...base, email: me.email, state: 'connected',
     admin: true, account: { email: me.email, admin: true, mostDevices: 10, github: me.github, waiting: [], devices: [] }, people: { people, invites: [], total: 1, codes: { left, used, newest } }, ...more }));
   // They come before the devices and the people.
-  expect(shown(0, 0)).toContain('Shifting Cloud On · admin-example · admin@example.com · admin Sign out '
+  expect(shown(0, 0)).toContain('Shifting Anywhere On · admin-example · admin@example.com · admin Sign out '
     + 'Invite codes No codes yet Make some now and give them to friends whenever you like. Each code makes one account, once. Make codes Your devices');
   expect(shown(0, 0)).toContain('People admin@example.com You · @admin-example · admin · no devices New people come in with a code. Admins never see anyone’s tasks, prompts or code.');
   const [one, two, three] = ['K7PM-4XQ2-VRTN-9HBE', 'Q3WD-8JYK-FH6C-ZN5T', 'M9TV-X2RA-7GEP-C4LW'];

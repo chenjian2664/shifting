@@ -227,7 +227,7 @@ export async function run() {
       // It never had iPhone access on, so it joins by the name macOS has for it.
       await mount(null, { check, join: join => join.email === undefined ? { ...server, ...join, email: '', joining: 'code', state: 'connecting' }
         : { ...server, ...join, email: join.email, joining: 'ask', state: 'waiting', devices: ['Studio Mac', 'Jane’s iPhone'] } }, null, server.host);
-      assert(text().startsWith('Shifting Cloud Shifting Cloud Off. Your iPhone reaches this Mac over Wi-Fi and through your iCloud. Turn on '
+      assert(text().startsWith('Shifting Anywhere Shifting Anywhere Off. Your iPhone reaches this Mac over Wi-Fi and through your iCloud. Turn on '
         + 'Faster notifications Your iPhone hears from this Mac in about a second. Chats Message people and groups, and keep a memo for yourself. '
         + 'Agents on our computers Work in progress So work goes on while your Mac sleeps. You need an account, and for now an invite code. '
         + 'Your own server Work in progress One that you or your company runs. Join with its setup line. Join'), `It says what it adds, a server of your own under it: ${text()}`);
@@ -316,7 +316,7 @@ export async function run() {
       try {
         assert(await connect(account, {}, server.host, true) === 'chat on', 'Chat is on however late the server says whose account it is');
         assert(await connect(account) === 'chat on', 'Chat is on by itself');
-        assert(text().includes('Shifting Cloud On · sam-example · sam@example.com Sign out'), `And it says whose account it is: ${text()}`);
+        assert(text().includes('Shifting Anywhere On · sam-example · sam@example.com Sign out'), `And it says whose account it is: ${text()}`);
         assert(await connect(account, { chat: true }) === '', 'It was on already');
         assert(await connect(account, { hasChat: false }) === '', 'A server without chat has none to turn on');
         assert(await connect({ ...account, github: undefined, connectsGitHub: true }) === '', 'Without their name from GitHub, Chats asks for it first');
@@ -371,7 +371,7 @@ export async function run() {
       clicked(to(server.host));
       await until(() => has('Sign in') && row(server.host).textContent?.includes('Off.') === true && document.querySelector('#remote-invite') === null,
         'The link’s server shows first');
-      assert(text().startsWith('Remote server') && !text().includes('Shifting Cloud') && !text().includes('Faster notifications'), 'By its address: it isn’t the service');
+      assert(text().startsWith('Remote server') && !text().includes('Shifting Anywhere') && !text().includes('Faster notifications'), 'By its address: it isn’t the service');
       assert(calls.length === 0, 'Nothing opens or is sent until Sign in');
       button('Sign in').click();
       await until(() => has('Open again') && calls.join() === `sign in ${server.host}`, 'Sign in goes there');
@@ -856,7 +856,7 @@ export async function run() {
       assert(shown(CODES[1]).endsWith(`${CODES[1]} Used by lee-example · Dec 28 · hasn’t opened Shifting yet Used`), `One without a Mac: ${shown(CODES[1])}`);
       assert(shown(CODES[0]).endsWith(`${CODES[0]} Used by sam-example · Dec 28 Message Used`) && row(CODES[0]).querySelector('.avatar') !== null, `And one with: ${shown(CODES[0])}`);
       button('Copy invite', row(CODES[2])).click();
-      await until(() => copied.at(-1) === `Let’s chat on Shifting Cloud. Go to shifting.example.com, choose Create account, and type this code: ${CODES[2]}`, `The service by its name: ${copied.at(-1)}`);
+      await until(() => copied.at(-1) === `Let’s chat on Shifting Anywhere. Go to shifting.example.com, choose Create account, and type this code: ${CODES[2]}`, `The service by its name: ${copied.at(-1)}`);
       button('Message sam-example', row(CODES[0])).click();
       assert(window.location.hash === '#/chats/1003', 'Message opens their chat');
       // Someone else's code led nobody to you, so there's no chat to open from it.
@@ -884,7 +884,7 @@ export async function run() {
       await mount(null, { check, join: join => ({ ...server, ...join, email: '', joining: 'code', state: 'connecting' }), leave: () => false }, 'Studio Mac', server.host);
       root?.render(<TurnOnChat />);
       await until(() => has('Turn it on'), `The page: ${text()}`);
-      assert(text() === 'Chats comes with Shifting Cloud Everything else in Shifting works without it. Faster notifications Your iPhone hears from this Mac in about a second. '
+      assert(text() === 'Chats comes with Shifting Anywhere Everything else in Shifting works without it. Faster notifications Your iPhone hears from this Mac in about a second. '
         + 'Chats Message people and groups, and keep a memo for yourself. Agents on our computers Work in progress So work goes on while your Mac sleeps. '
         + 'You need an account, and for now an invite code. Turn it on', `What it adds: ${text()}`);
       // A link nobody here asked for is for the settings page.
@@ -900,7 +900,7 @@ export async function run() {
       await until(() => calls.at(-1) === 'chat on', 'And chat is on');
       // Another device has to let this Mac in: the same card as in Settings.
       status = { ...server, state: 'waiting', joining: 'ask', devices: ['Travel Mac'] };
-      await until(() => text().includes('Approve this Mac on Travel Mac On a Mac, open Settings → Shifting Cloud.'), `Who lets it in: ${text()}`);
+      await until(() => text().includes('Approve this Mac on Travel Mac On a Mac, open Settings → Shifting Anywhere.'), `Who lets it in: ${text()}`);
       status = { ...server, state: 'removed' };
       await until(() => has('Sign in again') && text().includes('This Mac isn’t in your account any more.'), 'Out of the account, it says why');
       status = { ...server, state: 'connecting', nextTryAt: Date.now() + 60_000 };

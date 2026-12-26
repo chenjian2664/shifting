@@ -103,7 +103,7 @@ const leave = () => {
   fixture.host.remove();
 };
 const cards = () => [...document.querySelectorAll<HTMLElement>('.cloud-card')].map(card => card.innerText.replace(/\s+/g, ' ').trim());
-const ADDS = 'With Shifting Cloud Faster notifications Your iPhone hears from this Mac in about a second. Chats Message people and groups, and keep a memo for yourself. '
+const ADDS = 'With Shifting Anywhere Faster notifications Your iPhone hears from this Mac in about a second. Chats Message people and groups, and keep a memo for yourself. '
   + 'Agents on our computers Work in progress So work goes on while your Mac sleeps. You need an account, and for now an invite code.';
 
 /** One question, before anything is downloaded or sent. */
@@ -115,9 +115,9 @@ export async function run(): Promise<{ passed: true }> {
     : String(name).startsWith('on') ? () => () => undefined : async () => { throw new Error(`No ${String(name)}`); } }) });
   show(<FirstStart />);
   await until(() => has('Turn it on'), `The first page: ${text()}`);
-  assert(text().includes('Turn on Shifting Cloud? Shifting runs on this Mac either way, with your code and your agents here.'), `What it asks: ${text()}`);
+  assert(text().includes('Turn on Shifting Anywhere? Shifting runs on this Mac either way, with your code and your agents here.'), `What it asks: ${text()}`);
   same(cards(), [`${ADDS} Turn it on`, 'Only this Mac Your iPhone reaches it on the same Wi-Fi, and elsewhere through your iCloud in a few seconds. No account, and no Chats. Continue without it'], 'Its two answers');
-  await until(() => text().includes('You can change this any time in Settings › Shifting Cloud. Either way Shifting gets its engine next, about 140 MB.'), `What comes next: ${text()}`);
+  await until(() => text().includes('You can change this any time in Settings › Shifting Anywhere. Either way Shifting gets its engine next, about 140 MB.'), `What comes next: ${text()}`);
   same(did, [], 'Nothing happened yet');
   return { passed: true };
 }

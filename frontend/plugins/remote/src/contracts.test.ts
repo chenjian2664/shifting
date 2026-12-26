@@ -68,6 +68,6 @@ it('reads what a sign-in’s link brings back, which no other link does', () => 
 
 it('names only the service it knows, and any other server by its address', () => {
   const service = 'shifting.example.com';
-  expect([serverName(service, service), serverName('10.0.4.20', service), serverName(service, null)]).toEqual(['Shifting Cloud', '10.0.4.20', service]);
-  expect([pageName(service), pageName(null)]).toEqual(['Shifting Cloud', 'Remote server']);
+  expect([serverName(service, service), serverName('10.0.4.20', service), serverName(service, null)]).toEqual(['Shifting Anywhere', '10.0.4.20', service]);
+  expect([pageName(service), pageName(null)]).toEqual(['Shifting Anywhere', 'Remote server']);
 });

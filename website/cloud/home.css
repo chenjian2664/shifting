@@ -1972,6 +1972,7 @@ table tbody tr:last-child > :last-child {
 }
 .web h3 {
   font-size: 1.25rem;
+  text-wrap: balance;
 }
 .web div p {
   margin-top: 18px;
