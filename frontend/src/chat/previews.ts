@@ -15,6 +15,7 @@ import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { GitHubReference, GitHubReferencePreview } from '../githubReference';
 import { pollVisible } from '../ide/pollVisible';
 import { loadPreview } from '../pulls/MarkdownBody';
+import { mergePullRequestDetailStatus } from '../pulls/usePullRequestDetail';
 import { itemKey } from './links';
 import { createListeners } from '../listeners';
 
@@ -54,6 +55,16 @@ async function read(reference: GitHubReference, comments: boolean): Promise<void
   if (stored?.kind !== 'pull') return;
   await window.bridge.refreshPullRequestDetailByRef(`${reference.owner}/${reference.repo}`, reference.number, false, comments, undefined, true);
   hold(key, await loadPreview(reference));
+}
+
+/** Reads a pull request from GitHub now, as after a merge; with `checksOnly`, just how far its checks are. */
+export async function readNow(reference: GitHubReference, checksOnly = false): Promise<void> {
+  const key = itemKey(reference);
+  if (!checksOnly) asked.set(key, Date.now());
+  const { full, detail, status } = await window.bridge.refreshPullRequestDetailByRef(`${reference.owner}/${reference.repo}`, reference.number, checksOnly, false, undefined, true);
+  const known = held.get(key);
+  if (full) hold(key, { kind: 'pull', detail });
+  else if (known?.kind === 'pull') hold(key, { kind: 'pull', detail: mergePullRequestDetailStatus(known.detail, status) });
 }
 
 /** Keeps what's linked up to date while `element` is on screen. */

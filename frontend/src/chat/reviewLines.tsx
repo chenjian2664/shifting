@@ -60,6 +60,16 @@ export function reviewLines(mentioned: ReturnType<typeof mentions>, previewOf: (
   }).sort((one, next) => one.at - next.at);
 }
 
+/** The approvals under which the next step of a pull request stands: its last one that counts, unless somebody asked for changes since, or it was merged. */
+export function nextSteps(lines: readonly ReviewLine[]): Set<string> {
+  const under = new Map<string, string>();
+  for (const { id, did, reference, uncounted } of lines) {
+    if (did !== 'APPROVED') under.delete(itemKey(reference));
+    else if (!uncounted) under.set(itemKey(reference), id);
+  }
+  return new Set(under.values());
+}
+
 export function ReviewRow({ line: { who, did, at, reference, pull, uncounted }, you }: { line: ReviewLine; you: string }) {
   const { words, Icon, tone } = DID[did];
   return <SystemMessage icon={<Icon className={uncounted ? undefined : `chat-did is-${tone}`} />} time={clock(at)} dateTime={new Date(at).toISOString()}>

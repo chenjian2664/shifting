@@ -35,13 +35,14 @@ import { copyPicture, FileIcon, FileName, MessageFiles, sharedFile, SmallPicture
 import { GitHubReplyLine } from './githubReplies';
 import { arrived, jumpToMessage, useJump } from './jump';
 import LinkCards from './LinkCards';
+import { MergeNext } from './MergeNext';
 import { canReport, cleaned, eventText, keptWords, listTime, logRows, openPins, wordsOf, type LogRow } from './model';
 import { LockedNotes, NoteRow, type NoteActs } from './Notes';
 import NotSent, { Discarded, useDiscarded } from './NotSent';
 import PictureViewer from './PictureViewer';
 import { usePreviews, useReads } from './previews';
 import { Kept, ReportDialog } from './Report';
-import { mentions, ReviewRow, reviewLines } from './reviewLines';
+import { mentions, nextSteps, ReviewRow, reviewLines, type ReviewLine } from './reviewLines';
 import { markIn } from './search';
 import { copied } from '../said';
 import SentFiles from './SentFiles';
@@ -260,7 +261,13 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   const topic = conversation?.topic?.name;
   const mentioned = useMemo(() => mentions(underID === undefined && !own ? all : NO_MESSAGES, topic), [all, topic, underID, own]);
   useReads([...mentioned.values()].slice(-FOLLOWED).map(each => each.reference), log);
-  const lines = reviewLines(mentioned, usePreviews(), past?.messages.at(-1)?.sentAt).filter(line => undrawn === 0 || line.at >= messages[0].sentAt);
+  const previewOf = usePreviews();
+  const lines = reviewLines(mentioned, previewOf, past?.messages.at(-1)?.sentAt).filter(line => undrawn === 0 || line.at >= messages[0].sentAt);
+  const nexts = nextSteps(lines);
+  const next = (line: ReviewLine) => {
+    const preview = nexts.has(line.id) ? previewOf(line.reference) : null;
+    return preview?.kind === 'pull' && <MergeNext approval={line} detail={preview.detail} />;
+  };
   const locked = own ? all.filter(note => note.sealed !== undefined).length : 0;
   const pins = conversation === undefined ? [] : openPins(conversation);
   // What was deleted leaves nothing behind where nobody else was told of it.
@@ -349,7 +356,7 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   const acts = useRef(actions);
   acts.current = actions;
   const whyKept = (message: LogRow['message'] | undefined) => conversation === undefined || message === undefined ? null : keptWords(state.people, conversation, message);
-  const row = (each: LogRow) => own ? <NoteRow key={each.message.id} row={each} atTop={conversation.pins.some(pin => pin.message.id === each.message.id)} acts={acts} /> : each.line !== undefined ? <Fragment key={each.message.id}><Dividers row={each} /><ReviewRow line={each.line} you={you.login} /></Fragment> : <MessageRow key={each.message.id} row={each} you={you} between={conversation?.topic === undefined} now={now}
+  const row = (each: LogRow) => own ? <NoteRow key={each.message.id} row={each} atTop={conversation.pins.some(pin => pin.message.id === each.message.id)} acts={acts} /> : each.line !== undefined ? <Fragment key={each.message.id}><Dividers row={each} /><ReviewRow line={each.line} you={you.login} />{next(each.line)}</Fragment> : <MessageRow key={each.message.id} row={each} you={you} between={conversation?.topic === undefined} now={now}
     quoted={each.message.replyTo === undefined ? undefined : byID.get(each.message.replyTo) ?? null}
     kept={whyKept(each.message)} quotedKept={whyKept(byID.get(each.message.replyTo ?? ''))}
     read={each.message.id === lastMine?.id && theirRead >= lastMine.number}
