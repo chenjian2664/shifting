@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.workspace;
 
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.utils.Directories;
 import io.github.shiftinglabs.shifting.app.utils.DirectorySize;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Service;
@@ -106,7 +107,7 @@ public class OldWorkspaceFolderService
         Path repository = folder.resolve("repository");
         List<Path> checkouts = children(folder.resolve("worktrees"));
         Instant modifiedAt = Stream.concat(Stream.of(folder, repository), checkouts.stream())
-                .map(OldWorkspaceFolderService::modifiedAt)
+                .map(Directories::modifiedAt)
                 .max(Comparator.naturalOrder())
                 .orElse(Instant.EPOCH);
         long size = DirectorySize.bytes(ImmutableList.of(folder)).orElse(0);
@@ -126,15 +127,5 @@ public class OldWorkspaceFolderService
     {
         Matcher matcher = REPOSITORY.matcher(url);
         return matcher.matches() ? Optional.of(matcher.group(1)) : Optional.empty();
-    }
-
-    private static Instant modifiedAt(Path path)
-    {
-        try {
-            return Files.getLastModifiedTime(path, NOFOLLOW_LINKS).toInstant();
-        }
-        catch (IOException missing) {
-            return Instant.EPOCH;
-        }
     }
 }

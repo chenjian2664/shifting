@@ -2456,6 +2456,12 @@ cache. **Move to Trash** keeps everything recoverable until you empty the Trash;
 a worktree with uncommitted changes or commits not pushed starts unticked.
 Each task keeps its transcript and branch.
 
+Shifting also clears build output on its own. When nothing has used a worktree
+for 3 days, its `target`, `build`, `node_modules`, `.gradle` and `.bun` folders
+go, if Git ignores them, and the next build there starts from scratch. Your
+code, your changes and every other ignored file stay. A worktree whose editor is
+open, or where a process still runs, keeps its build.
+
 **This Mac**, at the top right of the page, shows the whole Mac: its load
 against its cores, how busy the CPU is, the memory still available and macOS's
 memory pressure, and free disk space. Below that, every app with what its

@@ -176,7 +176,7 @@ public class ResourceDiskService
     }
 
     /** What Git ignores in a worktree: build output, installed packages and caches. Whole ignored folders come as one entry. */
-    private List<Path> ignored(Path worktree)
+    List<Path> ignored(Path worktree)
     {
         GitCommandRunner.Result status = git.runLocalAtLowPriority(worktree, GIT_TIMEOUT, GIT_OUTPUT_BYTES, ImmutableList.of("status", "--ignored", "--porcelain=v1", "-z"));
         if (!status.successful() || status.truncated()) {

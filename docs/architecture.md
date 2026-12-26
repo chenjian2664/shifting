@@ -2845,6 +2845,13 @@ and in no variable. It can still write a task's log and the database, and so put
 into the user's mouth: only a sandbox around the build itself would stop that. A backend
 that was started by hand or by `dev.sh` has its token in a variable.
 
+The build output of a worktree goes earlier, once no task on it has worked for
+three days. Only whole folders that Git ignores and that carry a build tool's
+own name are taken, since any other ignored file may be the user's. They are
+moved out under the lock that a turn takes to start, and deleted afterwards at
+low priority, so a turn finds a build whole or gone and never waits for the
+delete. Clearing is no activity of the task: its version and times stay.
+
 Normal cleanup preserves uncommitted, active, mismatched, or unverifiable work;
 ignored files such as build output go with the worktree. Removing a clean worktree
 does not imply permission to delete its generated branch. Destructive deletion is a
