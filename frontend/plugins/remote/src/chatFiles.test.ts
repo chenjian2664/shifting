@@ -23,6 +23,8 @@ const bytesOf = (size: number, start: number[] = PNG) => {
   bytes.set(start.slice(0, size));
   return bytes;
 };
+/** Whether they're the same, which toEqual takes seconds to say of this many. */
+const alike = (one: Uint8Array | number[], other: Uint8Array | number[]) => Buffer.from(one).equals(Buffer.from(other));
 const file = (number: number, size: number): ChatFile => ({ id: id(number), name: `file-${number}.png`, size });
 const still = new AbortController().signal;
 
@@ -100,7 +102,7 @@ it('sends a file in pieces with its small picture last, and goes on from what an
   await files.send(sent, await files.start(sent, still), still, now => there.push(now));
   const uploaded = held.get(sent.id);
   if (!uploaded) throw new Error('The file was never uploaded');
-  expect(Uint8Array.from(uploaded.bytes)).toEqual(bytes);
+  expect(alike(uploaded.bytes, bytes)).toBe(true);
   expect(uploaded.small).toHaveLength(20);
   expect(there).toEqual([0, 262_144, 524_288, 600_000]);
   expect(asked).toEqual(['PUT 000000000001?size=600000&at=0 0', 'PUT 000000000001?size=600000&at=0 262144', 'PUT 000000000001?size=600000&at=262144 262144', 'PUT 000000000001?size=600000&at=524288 75712',
@@ -165,7 +167,7 @@ it('shows only what is a picture, and saves anything as a file of its name', asy
   await files.answer(chatFileAddress('small', picture));
   // It's here since.
   expect(asked).toHaveLength(1);
-  expect(new Uint8Array(await (await files.answer(chatFileAddress('save', picture))).arrayBuffer())).toEqual(bytes);
+  expect(alike(new Uint8Array(await (await files.answer(chatFileAddress('save', picture))).arrayBuffer()), bytes)).toBe(true);
   const drawn = { id: id(2), name: 'it’s (1).svg', size: 30 };
   expect((await files.answer(chatFileAddress('small', drawn))).status).toBe(415);
   const saved = await files.answer(chatFileAddress('save', drawn));
@@ -210,7 +212,7 @@ it('goes on from what came of a piece when a slow line took longer than one requ
   const { files, held, asked, setCut } = server();
   held.set(id(1), { size: 900_000, bytes: [...bytesOf(900_000)] });
   setCut(200_000);
-  expect(await settled(files.read(id(1), 900_000))).toEqual(bytesOf(900_000));
+  expect(alike(await settled(files.read(id(1), 900_000)), bytesOf(900_000))).toBe(true);
   expect(asked).toEqual([0, 200_000, 400_000, 600_000, 800_000].map(at => `GET ${id(1).slice(24)}?at=${at}`));
   // Nothing at all came: it's asked for again, and given up in the end.
   setCut(0);
@@ -236,18 +238,18 @@ it('gives the server a file of the memo only sealed, the same each time, and ope
   const kept = held.get(sent.id);
   if (!kept) throw new Error('The resumed upload is missing');
   expect([kept.size, kept.bytes.length, kept.small?.length]).toEqual([600_037, 600_037, 57]);
-  expect(kept.bytes.slice(0, first.length)).toEqual(first);
+  expect(alike(kept.bytes.slice(0, first.length), first)).toBe(true);
   expect(Buffer.from(kept.bytes).includes(Buffer.from(bytes.subarray(0, 32)))).toBe(false);
   // As on another Mac, which has only the key and the note.
   files.forget();
-  expect(await files.read(sent.id, 600_000)).toEqual(bytes);
+  expect(alike(await files.read(sent.id, 600_000), bytes)).toBe(true);
   expect(await files.read(sent.id, 100)).toEqual(bytes.slice(0, 100));
   expect(new Uint8Array(await (await files.answer(chatFileAddress('small', sent))).arrayBuffer())).toEqual(small);
   asked.length = 0;
   await files.answer(chatFileAddress('small', sent));
   expect(asked).toEqual([]);
   const saved = await files.answer(chatFileAddress('save', sent));
-  expect([saved.headers.get('Content-Length'), new Uint8Array(await saved.arrayBuffer())]).toEqual(['600000', bytes]);
+  expect([saved.headers.get('Content-Length'), alike(new Uint8Array(await saved.arrayBuffer()), bytes)]).toEqual(['600000', true]);
   // One that isn't what was sealed is never shown as it is.
   kept.bytes[500_000] ^= 1;
   await expect(files.read(sent.id, 600_000)).rejects.toThrow('This file can’t be opened here.');
