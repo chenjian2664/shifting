@@ -872,26 +872,34 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { window.removeEventListener('shifting:said', hear); shown.dispose(); }
     }],
-    ['a form whose step went on meanwhile does not come back for the keyboard, and has its words once it is opened', () => each({ ...none, steps: [step(SLACK, { id: 'goes' })] }, async ({ host, put }) => {
-      const row = () => element<HTMLButtonElement>('.pull-step .pull-details__row', host), text = () => element<HTMLTextAreaElement>('.pull-step__form textarea', host);
+    ['a form is away while its step is under way, and back as it was left once that failed, with the keyboard where the user has it', () => each({ ...none, steps: [step(SLACK, { id: 'goes' })] }, async ({ host, put, calls }) => {
+      const form = () => host.querySelector('.pull-step__form'), text = () => element<HTMLTextAreaElement>('.pull-step__form textarea', host), plus = button('Add a step', host);
       const becomes = async (extra: Partial<PullStep>, shows: string) => {
         put({ ...none, steps: [step(SLACK, { id: 'goes', ...extra })] });
         window.dispatchEvent(new Event(STEPS_CHANGED));
-        await until(() => host.querySelector('.pull-step')?.textContent?.includes(shows) === true, shows);
+        await until(() => host.querySelector('.pull-step, .pull-step__form')?.textContent?.includes(shows) === true, shows);
         await settle();
       };
-      row().click();
-      await until(() => host.querySelector('.pull-step__form') !== null, 'Its form opens');
+      element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
+      await until(() => form() !== null, 'Its form opens');
       changeInput(text(), 'The limit is read from the settings.');
-      await settle();
-      (document.activeElement as HTMLElement).blur();
-      await becomes({ state: 'STARTED', revision: 1 }, 'Doing it now');
-      await becomes({ state: 'FAILED', revision: 2, detail: 'Slack gave no answer' }, 'Slack gave no answer');
-      assert(host.querySelector('.pull-step__form') === null && document.activeElement === document.body, `The keyboard is where the user left it: ${document.activeElement?.className}`);
-      row().click();
-      await until(() => host.querySelector('.pull-step__form') !== null, 'It opens again');
-      assert(text().value === 'The limit is read from the settings.', `With what was typed: ${text().value}`);
-      button('Cancel', element('.pull-step__form', host)).click();
+      for (const [state, detail, elsewhere] of [['PLANNED', 'Slack is signed out', plus], ['UNSURE', 'It may be there already', document.body], ['FAILED', 'Slack gave no answer', plus]] as const) {
+        text().focus();
+        await becomes({ state: 'STARTED', revision: 1 }, 'Doing it now');
+        assert(form() === null && document.activeElement === document.body, `What is still typed goes nowhere: ${document.activeElement?.className}`);
+        elsewhere.focus();
+        await becomes({ state, revision: 2, detail }, detail);
+        assert(form()?.querySelector('[role="alert"]')?.textContent === detail && text().value === 'The limit is read from the settings.', `Its words and why: ${form()?.textContent}, ${text().value}`);
+        assert(document.activeElement === elsewhere, `The keyboard is where the user has it: ${document.activeElement?.className}`);
+      }
+      element('.pull-step__form', host).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await until(() => form() === null, 'It folds with what was typed');
+      button('Try again', host).click();
+      await until(() => form() !== null, 'Its row leads back to that');
+      assert(calls.length === 0 && text().value === 'The limit is read from the settings.', `and sends no older words: ${JSON.stringify(calls)}, ${text().value}`);
+      text().focus();
+      await becomes({ state: 'DONE', revision: 3, result: 'https://demo.slack.com/archives/C1/p1766600000000200' }, 'Told ana');
+      assert(document.activeElement === document.body, 'Nor does it open the message that went out');
     })],
     ['words typed about a step before there is a pull request are there once it opens', async () => {
       let about: StepPull | null = null;

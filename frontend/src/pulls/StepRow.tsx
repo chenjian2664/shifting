@@ -30,7 +30,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import { GOALS_CHANGED } from '../workitems/changes';
 import type { CloseRule } from '../workitems/contracts';
 import { Verdict } from './DetailSection';
-import { DOES, isDue, StepForm, TicketRuleForm, type StepKind } from './PullStepForm';
+import { DOES, hasWords, isDue, StepForm, TicketRuleForm, type StepKind } from './PullStepForm';
 import { unsentWords } from './ReviewDrafts';
 import { stepQuote, stepSays, stepText, stepWords, ticketWords, type PullStep, type StepAction, type StepAnswer, type StepMoment, type StepPull, type StepTicket } from './steps';
 import '../css/pull-details.css';
@@ -216,13 +216,16 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   const { workspaceId, action, state, moment, detail, result } = step;
   const shared = { ...answers, whole: action.kind === 'EMAIL' };
   const answering = (what: StepAnswer) => window.bridge.answerPullStep(workspaceId, step.id, step.revision, what);
-  const send = answer(() => answering('send'));
+  const goes = answer(() => answering('send'));
+  // What the user typed since is only in its form, so that opens and the older words do not go out.
+  const send = () => hasWords(step) ? edit() : goes();
   const look = useLook(`${step.revision}`, placeOf(step), { open, found: answer(() => answering('found')), again: send });
-  // Nobody can change what is under way. Its form would come back with what became of it, and take the keyboard from wherever the user writes by then.
-  useEffect(() => { if (row.editing && !CHANGEABLE.has(state)) close(); });
+  // Nobody can change what is under way. Its form is back once that ended, and leaves the keyboard wherever the user is by then.
+  const away = useRef(false);
+  away.current = row.editing && (away.current || !CHANGEABLE.has(state));
   if (row.editing && CHANGEABLE.has(state)) {
     const save = (when: StepMoment, next: StepAction, revision: number) => changing(() => window.bridge.changePullStep(workspaceId, step.id, { revision, moment: when, action: next }));
-    return <StepForm workspaceId={workspaceId} pull={pull} tickets={tickets} step={step} action={action} onSave={save} onClose={close} />;
+    return <StepForm workspaceId={workspaceId} pull={pull} tickets={tickets} step={step} action={action} back={away.current} onSave={save} onClose={close} />;
   }
   const name = stepWords(action, result);
   const due = isDue(moment, pull);

@@ -91,14 +91,17 @@ const MOMENTS: Record<StepMoment, string> = { OPENED: 'When it opens', MERGED: '
 /** What the user typed in a form and has not saved. A page that closes, or a form that folds away, loses none of it; Cancel does. */
 const typed = new Map<string, { moment: StepMoment; action: StepAction; revision: number }>();
 
+/** Whether other words that the user typed for a step wait in its form. */
+export const hasWords = ({ workspaceId, id }: PullStep): boolean => typed.has(`${workspaceId} ${id}`);
+
 /** Whether words that the user typed for the merge of a pull request wait in a form that they folded away. */
 export const keepsWords = (workspaceId: string, number: number): boolean => [...typed.keys()].some(key => key.startsWith(`${workspaceId} ${number} MERGED `));
 
-/** The focus goes into a form as it opens, and all of it into view. Escape then folds the form away, and not the page around it. */
-function useFormFocus(): RefObject<HTMLFormElement | null> {
+/** The focus goes into a form as it opens, unless it is only `back`, and all of it into view. Escape then folds the form away, and not the page around it. */
+function useFormFocus(back = false): RefObject<HTMLFormElement | null> {
   const form = useRef<HTMLFormElement>(null);
   // A page that was put away and is back has its forms as they were left.
-  const opened = useRef(false);
+  const opened = useRef(back);
   useEffect(() => {
     const host = form.current;
     if (opened.current || host === null) return undefined;
@@ -133,7 +136,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** A new step, or one to change: all that it will do, in its exact words, and when. */
-export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', action: initial, onSave, onClose }: {
+export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', action: initial, back, onSave, onClose }: {
   workspaceId: string;
   pull: StepPull;
   tickets: StepTicket[];
@@ -142,6 +145,8 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   /** When a new one happens unless the user says otherwise. */
   first?: StepMoment;
   action: StepAction;
+  /** It was open before, and away while its step was under way. */
+  back?: boolean;
   /** Saves it as `revision` showed it. */
   onSave: (moment: StepMoment, action: StepAction, revision: number) => Promise<void>;
   onClose: () => void;
@@ -158,7 +163,7 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   const [revision, setRevision] = useState(typed.get(key)?.revision ?? start.revision);
   const [refused, setRefused] = useState<string | null>(null);
   const { busy, error, run } = useAsyncAction();
-  const form = useFormFocus();
+  const form = useFormFocus(back);
   useEffect(() => {
     if (said(action) === said(start.action)) typed.delete(key);
     else typed.set(key, { moment, action, revision });
@@ -178,7 +183,7 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   // The next task goes on from the pull request, so it needs one.
   const moments: StepMoment[] = ended ? [] : [...step?.moment === 'OPENED' && pull.stands !== 'OPEN' ? ['OPENED' as const] : [], 'MERGED', ...action.kind === 'TASK' && pull.stands === null ? [] : ['NOW' as const]];
   const does = !isDue(moment, pull) ? step === null || step.state === 'IDEA' ? 'Add' : 'Save' : waits && step.state !== 'ASKS' ? 'Try again' : DOES[action.kind];
-  const wrong = error ?? refused ?? (step?.state === 'FAILED' ? step.detail : null);
+  const wrong = error ?? refused ?? step?.detail ?? null;
   const fields = { action, busy, onRefused: setRefused };
   const save = () => {
     if (busy || !ready(action)) return;
