@@ -2047,8 +2047,14 @@ export async function runCommentMenus(): Promise<string> {
     flushSync(() => trigger('More actions').click());
     const actions = menus().find(menu => menu !== picker);
     assert(actions !== undefined && textButton('Copy link', actions).checkVisibility({ visibilityProperty: true }), 'The other menu opens the same way');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
-    assert(trigger('More actions').getAttribute('aria-expanded') === 'false', 'Escape closes it');
+    const key = async (name: string) => { document.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); await settle(); };
+    const lit = () => actions.querySelector('[data-lit]')?.textContent;
+    assert(lit() === 'Copy link', `Its first action is lit: ${lit()}`);
+    await key('End'); const last = lit(); await key('Escape');
+    assert(last !== 'Copy link' && trigger('More actions').getAttribute('aria-expanded') === 'false', `Escape closes it, with another one lit: ${last}`);
+    flushSync(() => trigger('More actions').click());
+    assert(lit() === 'Copy link', `It begins anew the next time: ${lit()}`);
+    await key('Escape');
     return 'Menus are built as they open';
   }
   finally {

@@ -147,6 +147,17 @@ function Ticks({ onClose }: { onClose: () => void }) {
       <span>{index}</span><span className="slate-menu__label">{name}</span></button>)}</div>;
 }
 
+/** What it holds now is read after the row that empties it, and by a part of the menu that is drawn again alone, as a ticket's sprint is. */
+function Late({ onClose }: { onClose: () => void }) {
+  return <div ref={useMenu(onClose, true)} className="test-menu slate-menu" data-soft="menu" role="menu"><LateRows onClose={onClose} /></div>;
+}
+function LateRows({ onClose }: { onClose: () => void }) {
+  const [read, setRead] = useState(false);
+  answer = () => setRead(true);
+  return <>{read && <Rows onClose={onClose} role="menuitemradio" chosen="Refresh" />}
+    <button type="button" className="slate-menu__item" onClick={() => { picked.push('None'); onClose(); }}>None</button></>;
+}
+
 /** ⌘K opens it over everything, as it does the app's search. */
 function Search() {
   const dialog = useRef<HTMLDialogElement>(null), [open, setOpen] = useState(false);
@@ -183,6 +194,7 @@ function Page() {
     <Opener name="Beside">{close => <Beside onClose={close} />}</Opener>
     <Opener name="Plan">{close => <Plan onClose={close} />}</Opener>
     <Opener name="Steps">{close => <Steps onClose={close} />}</Opener>
+    <Opener name="Late">{close => <Late onClose={close} />}</Opener>
     <Chain />
     <Suggests />
     <Hidden />
@@ -573,6 +585,33 @@ export async function run(): Promise<ScenarioResult[]> {
       await press(named('Steps')); await until(() => live().length === 1, 'The pointer opens it');
       await key('Space'); await key('Enter');
       assert(lit().join() === '' && live()[0].querySelectorAll('.slate-menu__item').length === 1, 'With no row lit, Space and ↵ press nothing');
+      await key('Escape');
+      heard.length = 0;
+    }],
+    ['a chosen row that comes after the first', async () => {
+      const read = async () => { answer(); await until(() => live()[0].querySelectorAll('.slate-menu__item').length === 6, 'The others are read'); };
+      named('Late').focus();
+      for (const opens of [key, hold]) {
+        await opens('Enter'); await until(() => lit().join() === 'None', 'A key opens it, with its only row lit');
+        await read();
+        assert(lit().join() === 'Refresh' && document.activeElement === row('Refresh'), `The light goes on to the chosen one: ${lit().join()}`);
+        await key('Enter');
+        assert(said(picked) === 'Refresh', 'which ↵ picks');
+      }
+      await key('Enter'); await until(() => live().length === 1, 'It is open again');
+      await key('Down'); await read();
+      assert(lit().join() === 'None', `Once a key moved the light, it stays: ${lit().join()}`);
+      await key('Escape');
+      await key('Enter'); await until(() => live().length === 1, 'And once more');
+      await read();
+      // VoiceOver gives a row the keyboard with no key and no pointer.
+      row('Archive').focus();
+      live()[0].append(document.createElement('span')); await settle();
+      assert(lit().join() === 'Archive' && document.activeElement === row('Archive'), `Where VoiceOver is, it stays when more is drawn: ${lit().join()}`);
+      await key('Escape');
+      await press(named('Late')); await until(() => live().length === 1, 'The pointer opens it');
+      await read();
+      assert(lit().join() === '', `and for the pointer nothing is lit: ${lit().join()}`);
       await key('Escape');
       heard.length = 0;
     }],

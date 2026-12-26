@@ -111,8 +111,12 @@ async function comesBackWhole(): Promise<void> {
     await until(() => field().value === 'Look at ', `It is still somebody else’s title, and goes whole: ${field().value}`);
 
     window.location.hash = '';
-    window.bridge.listWorkspaces = async () => [{ id: 'w1', monitoredOwner: 'owner', monitoredRepo: 'repo' }] as WorkspaceDto[];
+    const read = Promise.withResolvers<void>();
+    window.bridge.listWorkspaces = async () => { await read.promise; return [{ id: 'w1', monitoredOwner: 'owner', monitoredRepo: 'repo' }] as WorkspaceDto[]; };
     button('Repository: Any repository').click();
+    await until(() => document.querySelector('.agt-picker__card .slate-loading') !== null, 'The repositories are read');
+    assert(document.querySelector('[role="option"]') === null, 'Until then there is nothing that a key could pick');
+    read.resolve();
     await until(() => document.querySelector('[role="option"][aria-selected="false"]') !== null, 'A repository to start it in');
     element('[role="option"][aria-selected="false"]').click();
     openAssistant({ about: MAIL });

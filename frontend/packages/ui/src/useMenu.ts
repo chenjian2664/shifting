@@ -56,16 +56,22 @@ function light(host: HTMLElement, row: HTMLElement | null, scroll = false): void
 export function useMenu<T extends HTMLElement = HTMLDivElement>(onClose: (event: PointerEvent | KeyboardEvent) => void, withTrigger = false): (host: NoInfer<T>) => () => void {
   const dismiss = usePopoverDismiss<T>(onClose, withTrigger);
   const latest = useRef(onClose), menu = useRef<T | null>(null), byKeys = useRef(false);
+  /** Whether the light is where the menu put it: no key and no move of the pointer came since. */
+  const untouched = useRef(false);
   latest.current = onClose;
 
   // A key opened it, or the lit row went, as when one list takes another's place or while a tick is saved: the keyboard stays in the menu.
-  useLayoutEffect(() => {
-    const host = menu.current, at = document.activeElement;
-    if (host === null || !onTop(host) || !(at === document.body || at === host && byKeys.current)) return;
-    const rows = rowsOf(host);
-    if (rows.length === 0) host.focus({ preventScroll: true });
-    else light(host, byKeys.current ? rows.find(isLit) ?? chosenOf(rows) ?? rows[0] : null, true);
-  });
+  const settle = useCallback(() => {
+    const host = menu.current, at = document.activeElement, waits = untouched.current && at?.hasAttribute('data-lit') === true;
+    if (host === null || !onTop(host) || !(waits || at === document.body || at === host && byKeys.current)) return;
+    const rows = rowsOf(host), lit = rows.find(isLit), chosen = chosenOf(rows);
+    // The chosen row can come after the first, as when both are read.
+    if (waits && (chosen === undefined || chosen === lit)) return;
+    if (rows.length === 0) { host.focus({ preventScroll: true }); return; }
+    untouched.current ||= lit === undefined;
+    light(host, byKeys.current ? (waits ? chosen : lit) ?? chosen ?? rows[0] : null, true);
+  }, []);
+  useLayoutEffect(settle);
 
   return useCallback((host: T) => {
     const keys = (event: KeyboardEvent) => {
@@ -76,6 +82,7 @@ export function useMenu<T extends HTMLElement = HTMLDivElement>(onClose: (event:
         if (other === null && !MODIFIERS.includes(event.key)) latest.current(event);
         return;
       }
+      if (!event.repeat) untouched.current = false;
       if (event.key === 'Tab') {
         event.stopPropagation();
         // With nothing but rows in it, the menu closes first, so the keyboard is on its button when the browser takes it one further.
@@ -107,13 +114,24 @@ export function useMenu<T extends HTMLElement = HTMLDivElement>(onClose: (event:
       }
     };
     const point = ({ target }: Event) => { if (target instanceof Element && isOf(host, target)) light(host, rowAt(host, target)); };
-    const move = (event: Event) => { byKeys.current = false; point(event); };
+    const touch = (event: Event) => { untouched.current = false; point(event); };
+    const move = (event: Event) => { byKeys.current = false; touch(event); };
     const leave = () => light(host, null);
-    // The light goes where Tab takes the keyboard. A field of the menu's own lights rows without it, and the menu itself holds it while they are off.
-    const follow = (event: Event) => { if (event.target !== host && !(event.target instanceof HTMLInputElement)) point(event); };
+    // The light goes where Tab takes the keyboard, and VoiceOver, with no key and no pointer. What the menu gives it to is lit already.
+    // A field of the menu's own lights rows without it, and the menu itself holds it while they are off.
+    const follow = (event: Event) => {
+      if (event.target === host || !(event.target instanceof HTMLElement) || event.target instanceof HTMLInputElement) return;
+      (isLit(event.target) ? point : touch)(event);
+    };
     const close = dismiss(host);
+    // Its rows may be drawn by a part of it, which is drawn again without the menu.
+    const drawn = new MutationObserver(settle);
+    drawn.observe(host, { childList: true, subtree: true, attributeFilter: ['aria-checked', 'aria-selected', 'aria-pressed'] });
     menu.current = host;
+    // One that was only hidden meanwhile begins anew.
+    for (const row of host.querySelectorAll('[data-lit]')) row.removeAttribute('data-lit');
     byKeys.current = document.documentElement.dataset.by === 'keys';
+    untouched.current = false;
     host.tabIndex = -1;
     // Words being typed keep the caret, as in a field that shows what fits under it.
     if (!host.contains(document.activeElement) && document.activeElement?.matches('input, textarea, [contenteditable]') !== true) host.focus({ preventScroll: true });
@@ -123,15 +141,16 @@ export function useMenu<T extends HTMLElement = HTMLDivElement>(onClose: (event:
     host.addEventListener('pointerleave', leave);
     host.addEventListener('focusin', follow);
     // A press lights its row too: the one VoiceOver makes has no pointer that was there before.
-    host.addEventListener('click', point, true);
+    host.addEventListener('click', touch, true);
     return () => {
+      drawn.disconnect();
       window.removeEventListener('keydown', keys, true);
       host.removeEventListener('pointermove', move);
       host.removeEventListener('pointerleave', leave);
       host.removeEventListener('focusin', follow);
-      host.removeEventListener('click', point, true);
+      host.removeEventListener('click', touch, true);
       menu.current = null;
       close();
     };
-  }, [dismiss]);
+  }, [dismiss, settle]);
 }

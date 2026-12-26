@@ -254,6 +254,37 @@ export async function run() {
       }
       finally { view.dispose(); }
     }],
+    ['Keep a ticket in its sprint while the sprints are read', async () => {
+      const read = Promise.withResolvers<void>(), moved: unknown[] = [];
+      const view = show(ticket, undefined, { listJiraSprints: async () => { await read.promise; return [SPRINT, { ...SPRINT, id: 12, name: 'Sprint 32' }]; }, moveJiraIssue: async (_at, sprint) => { moved.push(sprint); return jiraDetail(assigned); } });
+      const enter = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      try {
+        await until(() => document.querySelector('.jira-field-row[data-field="customfield_10"]') !== null, 'The ticket is there');
+        press(field('customfield_10'), 'keys'); await until(() => document.querySelector('.jira-pop .slate-loading') !== null, 'A key opens its sprints, which are still read');
+        enter(); await settle();
+        assert(moved.length === 0 && pop().querySelector('.slate-menu__item') === null, `Return finds nothing to pick yet: ${pop().textContent}`);
+        read.resolve(); await until(() => pop().querySelectorAll('.slate-menu__item').length === 3, 'They are there, and Backlog with them');
+        assert(document.activeElement?.textContent === 'Sprint 31' && pop().querySelectorAll('[data-lit]').length === 1, `The one it is in is lit: ${document.activeElement?.textContent}`);
+        enter(); await until(() => document.querySelector('.jira-pop:not([data-leaving])') === null, 'Return picks it');
+        assert(moved.length === 0, `and the ticket stays where it is: ${JSON.stringify(moved)}`);
+      }
+      finally { view.dispose(); }
+    }],
+    ['Pick nothing for a ticket before anything is typed', async () => {
+      const moved: unknown[] = [], sprints = Array.from({ length: 10 }, (_, index) => ({ ...SPRINT, id: 2 + index, name: `Sprint ${22 + index}` }));
+      const view = show(ticket, undefined, { listJiraSprints: async () => sprints, moveJiraIssue: async (_at, sprint) => { moved.push(sprint); return jiraDetail(assigned); } });
+      const enter = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      try {
+        await until(() => document.querySelector('.jira-field-row[data-field="customfield_10"]') !== null, 'The ticket is there');
+        press(field('customfield_10'), 'keys'); await until(() => document.querySelector('.jira-pop input') !== null, 'So many sprints come with a field to find one');
+        enter(); await settle();
+        assert(moved.length === 0 && pop().querySelectorAll('.slate-menu__item').length > 8, `Return in the empty field moves it nowhere: ${JSON.stringify(moved)}`);
+        changeInput(element<HTMLInputElement>('input', pop()), '24'); await settle(); enter();
+        await until(() => moved.length === 1, 'Return after a few letters picks what they find');
+        assert(JSON.stringify(moved[0]).includes('4'), `which is that sprint: ${JSON.stringify(moved)}`);
+      }
+      finally { view.dispose(); }
+    }],
     ['Wait where a ticket is changed', async () => {
       const { asked, ask } = slowAnswers();
       const own = { ...jiraDetail(assigned), comments: [{ ...jiraDetail().comments[0], mine: true, editableText: 'Mind the nulls' }] };

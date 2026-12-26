@@ -151,9 +151,10 @@ function FieldMenu({ at, field, detail, issue, onChange }: { at: JiraLocation; f
     if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
     event.preventDefault();
     if (field.control === 'LABELS') addLabel();
-    else if (matches.length > 0) toggle(matches[0]);
+    else if (needle !== '' && matches.length > 0) toggle(matches[0]);
   };
-  const empties = !field.required && !several && field.values.length > 0;
+  // Alone while the others are read, it would be the one that the next Return picks.
+  const empties = !field.required && !several && field.values.length > 0 && (choices !== null || source.error !== null);
   return <>
     {searched && <label className="jira-field-menu__find">{field.control !== 'LABELS' && <Search size={14} aria-hidden="true" />}<input autoFocus type="text" aria-label={`Find ${fieldName(field).toLowerCase()}`} placeholder={people ? 'Find someone' : field.control === 'LABELS' ? 'Add a label' : 'Find'} value={words}
       onChange={event => setWords(event.target.value)} onKeyDown={enter} /></label>}

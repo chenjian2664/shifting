@@ -57,7 +57,8 @@ export default function RepositoryPicker({ selected, none, disabled = false, onS
       {selected === null ? <FolderGit2 size={16} aria-hidden="true" /> : mark(selected, 16)}<span>{selected ?? none}</span><Chevron open size={12} />
     </button>
     {open && <div ref={menu} id={id} className="agt-picker__card slate-menu" data-soft="menu" role="listbox" aria-label="Choose a repository">
-      {none !== undefined && <button type="button" role="option" aria-selected={selected === null} className="slate-menu__item" onClick={() => pick(null)}>
+      {/* Alone while the others are read, it would be the one that the next Return picks. */}
+      {none !== undefined && (choices !== null || unread !== null) && <button type="button" role="option" aria-selected={selected === null} className="slate-menu__item" onClick={() => pick(null)}>
         <FolderGit2 aria-hidden="true" /><span className="slate-menu__label">{none}</span><span className="slate-menu__check">{selected === null && <Check aria-hidden="true" />}</span>
       </button>}
       {choices === null ? unread !== null ? <Failure line title="Couldn’t load the repositories" why={unread} onRetry={readAgain} /> : <p className="slate-menu__about"><Loading className="p-0">Loading repositories…</Loading></p>
