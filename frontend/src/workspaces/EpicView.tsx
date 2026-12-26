@@ -15,6 +15,7 @@
 import { useAgentAvailability } from '../agents/availability';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useListMotion } from '@shifting/ui/lists';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { SavedSelect } from '@shifting/ui/settings';
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, ListTree, LockKeyhole, Play, Plus,
@@ -189,8 +190,13 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   const waits: Waits = (button) => ({ pending: busy && pressed === button, disabled: busy && pressed !== button });
   const act = (button: string, action: () => Promise<unknown>): Promise<void> => {
     setPressed(button);
-    // What it is about may still be on its way to another place.
-    return run(async () => { await saved(); await action(); });
+    const held = document.activeElement;
+    // What it is about may still be on its way to another place. Once it is done, something else is in the button's place, for whoever is still there.
+    return run(async () => {
+      await saved();
+      await action();
+      if (document.activeElement === held || document.activeElement === document.body) pressedAway();
+    });
   };
   const decide = (item: WorkItemDto, decision: Decision): Promise<void> => act(`${decision.action} ${item.id}`,
     () => goals.decideWork(item, { operationId: crypto.randomUUID(), expectedRevision: item.revision, ...decision }));
@@ -423,10 +429,11 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
               <Button variant="ghost" size="xs" type="button" onClick={() => setPicked(chosen.length === proposals.length ? [] : proposals.map((proposal) => proposal.id))}>
                 {chosen.length === proposals.length ? 'Clear selection' : 'Select all'}
               </Button>
-              <Button variant="ghost" size="xs" type="button" {...waits('dismiss')} onClick={() => dismiss('dismiss', chosen.length > 0 ? chosen : proposals.map((proposal) => proposal.id))}>
+              {/* Once the picked ones are gone, what stands here is about all the others, so it is another button for the keyboard. */}
+              <Button key={chosen.length > 0 ? 'dismiss' : 'dismiss all'} variant="ghost" size="xs" type="button" {...waits('dismiss')} onClick={() => dismiss('dismiss', chosen.length > 0 ? chosen : proposals.map((proposal) => proposal.id))}>
                 {chosen.length > 0 ? `Dismiss ${chosen.length}` : 'Dismiss all'}
               </Button>
-              <Button size="xs" type="button" {...waits('accept')} onClick={() => accept('accept', chosen.length > 0 ? chosen : proposals.map((proposal) => proposal.id))}>
+              <Button key={chosen.length > 0 ? 'accept' : 'accept all'} size="xs" type="button" {...waits('accept')} onClick={() => accept('accept', chosen.length > 0 ? chosen : proposals.map((proposal) => proposal.id))}>
                 <Check aria-hidden="true" />{chosen.length > 0 ? `Accept ${chosen.length} as Local` : `Accept all ${proposals.length} as Local`}
               </Button>
             </>}
@@ -593,8 +600,8 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, waits, on
             <IconButton label={`Move ${item.title} down`} title={filtered ? 'Choose All to move work' : 'Move down'} off={filtered || last} disabled={busy} onClick={(event) => onMove(1, event)}><ArrowDown size={14} /></IconButton>
           </>}
           {isOpen(item)
-            ? <IconButton label={`Drop ${item.title}`} title="Drop" disabled={busy} onClick={onDrop}><CircleSlash size={14} /></IconButton>
-            : <IconButton label={`Reopen ${item.title}`} title="Reopen" {...waits(`REOPEN ${item.id}`)} onClick={() => onDecide({ action: 'REOPEN', detail: 'Reopened in the Epic view' })}>
+            ? <IconButton key="drop" label={`Drop ${item.title}`} title="Drop" disabled={busy} onClick={onDrop}><CircleSlash size={14} /></IconButton>
+            : <IconButton key="reopen" label={`Reopen ${item.title}`} title="Reopen" {...waits(`REOPEN ${item.id}`)} onClick={() => onDecide({ action: 'REOPEN', detail: 'Reopened in the Epic view' })}>
               <RotateCcw size={14} />
             </IconButton>}
           <IconButton label={`Remove ${item.title} from the Epic`} title="Remove from the Epic" tone="danger" {...waits(`REMOVE ${item.id}`)} onClick={onRemove}><X size={14} /></IconButton>

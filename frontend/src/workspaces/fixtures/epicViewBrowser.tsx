@@ -306,7 +306,8 @@ export async function run(): Promise<boolean> {
     button('Accept all 4 as Local');
     element<HTMLInputElement>('[aria-label="Select Document the metrics"]').click(); await settle();
     element<HTMLInputElement>('[aria-label="Select Alert on cold caches"]').click(); await settle();
-    button('Accept 2 as Local').click(); await wait(20);
+    press(button('Accept 2 as Local')); await wait(20);
+    assert(document.activeElement !== button('Accept all 2 as Local'), 'The next Return does not take all the others too');
     assert(calls.slice(-2).join() === 'accept proposal proposal-3,accept proposal proposal-4', `Picked proposals are accepted in order: ${calls.slice(-2).join()}`);
     assert(element('.epic-view__notice').textContent === 'Added 2 Local work items to this Epic.' && element('.epic-view__proposals-title').textContent === 'Suggested · 2',
       'Accepting says what joined and leaves the rest suggested');
@@ -324,7 +325,8 @@ export async function run(): Promise<boolean> {
       return found;
     };
     findButton('Accept as Local', proposed('Expose cache metrics')).click(); await settle();
-    assert(calls.at(-1) === 'accept proposal proposal-1', `Accept makes the proposal work: ${calls.at(-1)}`);
+    button('Dismiss Tune the cache').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); await settle();
+    assert(calls.at(-1) === 'accept proposal proposal-1', `Accept makes the proposal work, and the second press of a double click is not for the next one: ${calls.at(-1)}`);
     button('Dismiss Tune the cache').click(); await settle();
     assert(calls.at(-1) === 'dismiss proposal proposal-2' && document.querySelector('.epic-view__proposals') === null, 'Dismissing the last proposal folds the list away');
     // An ask that finds no more work worth suggesting says so instead of showing nothing.
@@ -411,7 +413,7 @@ function slowEpic() {
     createWork: async ({ id, title }: CreateWorkItem) => { await ask(`create ${title}`); const made = work(id, title, 'PLANNED', 9); change([...items, made]); return made; }, search: async () => [],
     decideWork: async (target: WorkItemDto, command: WorkItemDecision) => {
       await ask(`${command.action} ${target.id}`);
-      change(items.map(value => value.id === target.id ? { ...value, state: command.action === 'DROP' ? 'DROPPED' : 'DONE' } : value));
+      change(items.map(value => value.id === target.id ? { ...value, state: command.action === 'DROP' ? 'DROPPED' : command.action === 'REOPEN' ? 'WORKING' : 'DONE' } : value));
       return target;
     },
   };
@@ -515,14 +517,15 @@ export async function answers(): Promise<boolean> {
     assert(accepting.ariaBusy === null && element('.epic-view__error').textContent === REFUSED, 'A refused change says why');
 
     // An icon waits too.
-    const remove = button('Remove Invalidate on DDL from the Epic');
+    const remove = button('Remove Invalidate on DDL from the Epic'), title = element<HTMLInputElement>('[aria-label="New local work item"]');
     row('Invalidate on DDL').focus(); press(remove); await settle(); press(remove); await settle();
     assert(Number(asked.length) === 2 && remove.ariaBusy === 'true' && document.activeElement === remove && document.querySelector('.epic-view__error') === null, 'Remove waits in place');
+    title.focus();
     asked[1].answer.resolve(); await settle();
     assert(!rows().some(value => value.textContent?.includes('Invalidate on DDL')), 'It leaves once it is removed');
+    assert(title.dispatchEvent(new MouseEvent('mousedown', { detail: 2, bubbles: true, cancelable: true })), 'Whoever went on to a field can still pick a word there with a double click');
 
     // A title typed while the one before is made stays.
-    const title = element<HTMLInputElement>('[aria-label="New local work item"]');
     changeInput(title, 'Warm the cache at start'); await settle(); title.form?.requestSubmit(); await settle();
     changeInput(title, 'Name the ta'); await settle(); asked[2].answer.resolve(); await settle();
     assert(rows().some(value => value.textContent?.includes('Warm the cache at start')) && title.value === 'Name the ta', `What is being written is not taken for what was added: ${title.value}`);
@@ -545,6 +548,11 @@ export async function answers(): Promise<boolean> {
     assert(document.querySelector('.dialog-error') === null, 'Another try starts without the old reason');
     asked[4].answer.resolve(); await settle();
     assert(!dialog.isConnected && element('.epic-view__dropped > summary').textContent === '2 dropped', 'It closes once the work is dropped');
+
+    // What stands in the place of Reopen does something else.
+    row('Cache table metadata').focus(); press(button('Reopen Cache table metadata')); await settle();
+    asked[5].answer.resolve(); await settle();
+    assert(document.activeElement !== button('Drop Cache table metadata'), 'Work that is open again is not one Return from being dropped');
 
     // Unmarking fails where it was asked.
     let refuse = true;

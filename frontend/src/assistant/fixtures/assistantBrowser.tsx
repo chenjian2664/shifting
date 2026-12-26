@@ -1985,10 +1985,12 @@ async function checksAnAnswerBeforeItIsSent(): Promise<void> {
     check(false);
     await settle();
     assert(view.host.querySelector('.is-decision')?.textContent?.includes('Checking what changed') === false, 'Checked, it says nothing more');
+    press(document.body, 'Enter');
     await send('Send answer');
     await until(() => view.host.querySelector('.home-fail')?.textContent === 'Since this was asked, you requested a review from sam. Nothing was sent.',
       `The card comes back with what changed: ${view.host.querySelector('.home-fail')?.textContent}`);
     assert(sent.length === 1 && sent[0][3] === 'read-1', `The answer names what the user saw: ${JSON.stringify(sent)}`);
+    assert(!press(document.body, 'Enter'), 'A second Return at once sends nothing anyway');
     await send('Send anyway');
     await until(() => sent.length === 2 && sent[1][3] === undefined, `The next click sends it unchecked: ${JSON.stringify(sent)}`);
     assert(sent[1][1] === sent[0][1], 'With the same answer');

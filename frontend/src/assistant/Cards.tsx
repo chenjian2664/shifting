@@ -29,6 +29,7 @@ import { Stopped, useHoldScope, useKept, type Acting, type HeldRun, type HoldSub
 import { zoomReference } from '../githubReference';
 import { clock, plural } from '@shifting/ui/displayText';
 import { ago, relativeTime } from '@shifting/ui/relativeTime';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { latestStep, newestSteps, PendingApprovalCard, shellCommand, type ApprovalDecider, type TaskStep } from '../agents/AgentConversation';
 import { DECIDE_FOR_ME } from '../agents/contracts';
 import { useAssistantSuggestion } from '../agents/assistantSuggestion';
@@ -829,7 +830,11 @@ function useTaskAnswer(notice: AppNotice, told: boolean): { anyway: boolean; sen
   return { anyway, send: async (text, key) => {
     try { await sendToTask(notice.taskId, text, key, anyway ? undefined : read); }
     catch (cause) {
-      if (cause instanceof Stopped && read !== undefined) setSeen(read);
+      if (cause instanceof Stopped && read !== undefined) {
+        // The button it came from now sends it anyway.
+        pressedAway();
+        setSeen(read);
+      }
       throw cause;
     }
   } };
