@@ -29,8 +29,9 @@ struct GroupChat: View {
     let topic = topics.first { $0.id == picked ?? first } ?? topics.first
     let name = topic?.topic?.name ?? ""
     let short = ChatLink.topic(name)?.short ?? name
-    ChatTalk(conversation: topic, people: group.people.map(\.github), admin: group.isAdmin(topic?.me), empty: topic?.id == group.general ? String(localized: "No messages yet.")
-      : String(localized: "No messages about this yet."), prompt: String(localized: "Message \(short)"), deleting: String(localized: "It goes for everyone in the group."))
+    let yet = topic?.id == group.general ? String(localized: "No messages yet") : String(localized: "No messages about this yet")
+    ChatTalk(conversation: topic, people: group.people.map(\.github), admin: group.isAdmin(topic?.me), empty: chats.state.nothing(in: topic, yet: yet) + ".",
+             prompt: String(localized: "Message \(short)"), deleting: String(localized: "It goes for everyone in the group."))
     {
       VStack(spacing: 0) {
         ChatHeader(title: group.name, subtitle: ChatText.people(group.people.count) + (group.muted ? String(localized: " · Muted") : "")) {

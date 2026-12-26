@@ -75,7 +75,8 @@ private struct DirectChat: View {
   var body: some View {
     let login = person.github.login
     let blocked = chats.state.people?.blocked.contains { $0.github.id == person.id } == true
-    ChatTalk(conversation: conversation, person: person.github, empty: String(localized: "No messages with \(login) yet."), prompt: String(localized: "Message"),
+    ChatTalk(conversation: conversation, person: person.github, empty: chats.state.nothing(in: conversation, yet: String(localized: "No messages with \(login) yet")) + ".",
+             prompt: String(localized: "Message"),
              deleting: String(localized: "It goes for \(login) too."))
     {
       ChatHeader(title: login, subtitle: person.shared.map(ChatText.inCommon)) {
@@ -533,6 +534,8 @@ struct ChatTalk<Header: View, Instead: View>: View {
         Text(own ? "Loading earlier notes…" : under == nil ? "Loading earlier messages…" : "Loading replies…").slateCaption().frame(maxWidth: .infinity).padding(.top, 12)
       } else if !own, rows.count == (under == nil ? 0 : 1), under == nil ? !chats.state.catching : held != nil {
         Text(empty).slateText(.muted).foregroundStyle(Slate.mutedForeground).frame(maxWidth: .infinity).padding(.top, 24)
+      } else if !own, under == nil, !rows.isEmpty, whole || first == 1, let days = chats.state.people?.chatDays {
+        Text("Messages are deleted after \(ChatText.span(days)), unless they’re pinned.").slateCaption().frame(maxWidth: .infinity).padding(.top, 12)
       } else {
         Color.clear.frame(height: 1)
       }

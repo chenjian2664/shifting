@@ -354,12 +354,12 @@ struct ChatListTests {
   @Test func listsAGroupOnceForAllItsTopicsAndWhatCallsForYouInIt() {
     let harbor = id(900), general = id(901), pull = id(902), release = id(903)
     func held(muted: Bool) -> ChatState {
-      func topic(_ topic: UUID, _ name: String, unread: Int = 0, mentions: Int = 0) -> ChatStanding {
-        standing(topic, unread: unread, mentions: mentions, muted: muted, topic: .init(group: harbor, name: name, last: 1))
+      func topic(_ topic: UUID, _ name: String, unread: Int = 0, mentions: Int = 0, last: Int = 1) -> ChatStanding {
+        standing(topic, unread: unread, mentions: mentions, muted: muted, topic: .init(group: harbor, name: name, last: last))
       }
       return state([
         (standing(), [message(1, sentAt: before(5))]), (topic(general, "General", unread: 1), [message(1, from: lee, text: "sam-example", event: .joined, sentAt: before(9))]),
-        (topic(pull, "harbor/mirror#482 Cap the wait", unread: 4, mentions: 1), [message(1, text: "Merged", sentAt: before(1))]), (topic(release, "Release 1.8"), []),
+        (topic(pull, "harbor/mirror#482 Cap the wait", unread: 4, mentions: 1), [message(1, text: "Merged", sentAt: before(1))]), (topic(release, "Release 1.8", last: 0), []),
       ]).after(.group(ChatGroup(id: harbor, name: "harbor/mirror", general: general, people: [.init(github: GitHubUser(id: 1009, login: "max-example"), admin: true)], muted: muted)))
     }
     let open = held(muted: false)
@@ -373,6 +373,24 @@ struct ChatListTests {
     #expect([general, release].compactMap { open.conversations[$0] }.map { open.preview($0) } == ["lee-example joined with a link from sam-example", "No messages yet"])
     // Its topics aren't chats with someone, and the people in it can be written to.
     #expect(open.conversation(with: jane.id) == nil && open.person(1009)?.github.login == "max-example")
+  }
+
+  @Test func saysWhatIsGoneWhereChatIsNotKeptForGood() {
+    let harbor = id(900), general = id(901), release = id(902)
+    func topic(_ topic: UUID, _ name: String, last: Int) -> ChatStanding {
+      standing(topic, topic: .init(group: harbor, name: name, last: last))
+    }
+    var held = state([(standing(), []), (topic(general, "General", last: 7), []), (topic(release, "Release 1.8", last: 0), [])])
+      .after(.group(ChatGroup(id: harbor, name: "harbor/mirror", general: general, people: [.init(github: lee, admin: true)], muted: false)))
+    func says() -> [String] {
+      [talk, general, release].map { held.nothing(in: held.conversations[$0], yet: "Nothing yet") }
+    }
+    #expect(says() == ["Nothing yet", "Nothing yet", "Nothing yet"] && held.nothing(in: nil, yet: "Nothing yet") == "Nothing yet")
+    held.people = people(friends: [])
+    held.people?.chatDays = 90
+    #expect(says() == ["No messages in the last 3 months", "No messages in the last 3 months", "Nothing yet"] && held.nothing(in: nil, yet: "Nothing yet") == "Nothing yet")
+    #expect(held.list(.people, typed: "").map(\.preview) == ["No messages in the last 3 months"])
+    #expect([90, 30, 365, 730, 45].map(ChatText.span) == ["3 months", "1 month", "1 year", "2 years", "45 days"])
   }
 
   /// The Mac's `model.test.ts` holds its own rules to the same.

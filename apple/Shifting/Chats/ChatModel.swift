@@ -93,9 +93,14 @@ extension ChatConversation {
     standing.muted ? standing.mentions : standing.unread
   }
 
-  /// One nobody wrote in yet is new when it's a topic, so it comes first; a direct one comes last.
+  /// What was said here is gone, where chat isn't kept for good. Two people's chat starts with its first message, and a topic counts its own.
+  fileprivate var isEmptied: Bool {
+    messages.isEmpty && topic?.last != 0
+  }
+
+  /// A new topic waits for its first message at the top.
   fileprivate var lastAt: Int64 {
-    messages.last?.sentAt ?? (topic == nil ? 0 : .max)
+    messages.last?.sentAt ?? (isEmptied ? 0 : .max)
   }
 }
 
@@ -182,13 +187,19 @@ extension ChatState {
     if let going {
       return String(localized: "You: \(going.files.isEmpty ? ChatText.words(going.text) : ChatText.inShort(going.files))")
     }
-    guard let last = conversation.messages.last else { return conversation.topic == nil ? "" : String(localized: "No messages yet") }
+    guard let last = conversation.messages.last else { return nothing(in: conversation, yet: conversation.topic == nil ? "" : String(localized: "No messages yet")) }
     if last.event != nil {
       let between = conversation.topic == nil
       return between && last.event == .joined && last.from.id != conversation.me?.id ? ChatMessage.came : last.eventText(you: conversation.me, between: between)
     }
     let words = kept(last, in: conversation)?.words ?? (last.deleted ? nil : last.files.map(ChatText.inShort)) ?? last.words
     return last.from.id == conversation.me?.id ? String(localized: "You: \(words)") : conversation.topic == nil ? words : "\(last.from.login): \(words)"
+  }
+
+  /// What a chat without a message says: that nothing came `yet`, or that what did is gone.
+  func nothing(in conversation: ChatConversation?, yet: String) -> String {
+    guard let days = people?.chatDays, conversation?.isEmptied == true else { return yet }
+    return String(localized: "No messages in the last \(ChatText.span(days))")
   }
 
   /// Message requests, which wait with the friend requests instead of in the list.
@@ -423,6 +434,15 @@ enum ChatText {
 
   static func people(_ count: Int) -> String {
     count == 1 ? String(localized: "1 person") : String(localized: "\(count) people")
+  }
+
+  /// How long chat is kept, as people say it: 90 days are 3 months.
+  static func span(_ days: Int) -> String {
+    if days % 365 == 0 {
+      return days == 365 ? String(localized: "1 year") : String(localized: "\(days / 365) years")
+    }
+    guard days % 30 == 0 else { return String(localized: "\(days) days") }
+    return days == 30 ? String(localized: "1 month") : String(localized: "\(days / 30) months")
   }
 
   /// Without what a paste may carry that the server turns away.

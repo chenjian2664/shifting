@@ -132,6 +132,11 @@ final class Chats {
     server.chatAccount?.invitedBy
   }
 
+  /// How many days the server keeps what's said, which it also says while chat is off here; nil for good.
+  var days: Int? {
+    state.people?.chatDays ?? server.chatAccount?.chatDays
+  }
+
   /// None of the servers has chat.
   var hasNoChat: Bool {
     server.hasNoChat

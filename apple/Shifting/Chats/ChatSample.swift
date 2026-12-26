@@ -52,7 +52,7 @@ enum ChatSample {
                                 ChatRequest(id: id(9202), person: ChatPerson(github: leo, shared: 0),
                                             note: "Saw your talk on retry budgets. I have a question about the jitter part.", askedAt: ago(24 * 60, now)),
                               ], outgoing: [], blocked: [ChatPerson(github: ads, shared: 0), ChatPerson(github: spam, shared: 0)],
-                              admins: [mira.id, dana.id], contact: "admins@example.com", memo: .init(conversation: memo, github: dana))
+                              admins: [mira.id, dana.id], contact: "admins@example.com", memo: .init(conversation: memo, github: dana), chatDays: 90)
     state.memoDevices = [.init(name: "Dana’s iPhone", kind: .phone, thisDevice: true, hasKeys: true), .init(name: "Studio Mac", kind: .mac, thisDevice: false, hasKeys: true)]
     state.groups[group] = ChatGroup(id: group, name: "harbor/mirror", general: general, people: [
       .init(github: mira, admin: true), .init(github: dana, admin: true), .init(github: kenji, admin: false), .init(github: sam, admin: false), .init(github: ana, admin: false),

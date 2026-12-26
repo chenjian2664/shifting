@@ -31,7 +31,8 @@ struct ChatSettingsPage: View {
           }
         }
         GroupedSection(header: String(localized: "Server"),
-                       footer: String(localized: "Only members of this server can reach you. It keeps your messages, so a new device shows them all, and whoever runs it can read them."))
+                       footer: chats.days.map { String(localized: "Only members of this server can reach you. It keeps your messages for \(ChatText.span($0)), so a new device shows them all, and whoever runs it can read them. What’s pinned stays, and so does your memo.") }
+                         ?? String(localized: "Only members of this server can reach you. It keeps your messages, so a new device shows them all, and whoever runs it can read them."))
         {
           GroupedRow(title: chats.host ?? String(localized: "No server"), value: reach(state.link))
         }
