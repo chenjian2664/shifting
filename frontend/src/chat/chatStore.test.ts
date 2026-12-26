@@ -13,9 +13,15 @@
  */
 import { afterEach, expect, it, vi } from 'vitest';
 import { applyChat, NO_CHAT, type ChatEvent, type ChatSnapshot, type ChatUpdate } from '@shifting/remote/contracts';
-import { chatTold, turnOnChat } from './chatStore';
 
 afterEach(() => { vi.unstubAllGlobals(); });
+
+/** The window's side of chat, as it starts with this much kept on the Mac. */
+async function start(bridge: object, kept = new Map<string, string>()) {
+  vi.resetModules();
+  vi.stubGlobal('window', { bridge, localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
+  return { ...await import('./chatStore'), kept };
+}
 
 const people = (messages: 'friends' | 'shared'): ChatEvent => ({ kind: 'state', privacy: { messages, requests: 'anyone', findable: false, receipts: true },
   notifications: { direct: true, mentions: true, groups: false, showText: false }, friends: [], incoming: [], outgoing: [], blocked: [] });
@@ -24,7 +30,7 @@ it('starts from what main holds, takes no update twice, and says who may message
   let tell: (update: ChatUpdate) => void = () => undefined;
   const snapshot = Promise.withResolvers<ChatSnapshot>();
   const chat = vi.fn(() => Promise.resolve());
-  vi.stubGlobal('window', { bridge: { chat, turnChat: () => Promise.resolve(null), getChat: () => snapshot.promise, onChat: (callback: typeof tell) => { tell = callback; return () => undefined; } } });
+  const { chatTold, turnOnChat } = await start({ chat, turnChat: () => Promise.resolve(null), getChat: () => snapshot.promise, onChat: (callback: typeof tell) => { tell = callback; return () => undefined; } });
   await turnOnChat('friends');
   const told = vi.fn();
   void chatTold().then(told);
@@ -39,8 +45,44 @@ it('starts from what main holds, takes no update twice, and says who may message
   expect(told).not.toHaveBeenCalled();
   tell({ number: 6, events: [people('shared')] });
   expect(chat.mock.calls).toEqual([[{ kind: 'settings', privacy: { messages: 'friends', requests: 'anyone', findable: false, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: false } }]]);
+  await Promise.resolve();
+  expect(told).not.toHaveBeenCalled();
+  tell({ number: 7, events: [people('friends')] });
   await vi.waitFor(() => expect(told).toHaveBeenCalled());
-  // Once said, a later change is the person's own.
-  tell({ number: 7, events: [people('shared')] });
+  // Once the server keeps it, a later change is the person's own.
+  tell({ number: 8, events: [people('shared')] });
   expect(chat).toHaveBeenCalledOnce();
+});
+
+it('says who may message you with each connection until the server keeps it, also after Shifting started again, but never for another account', async () => {
+  let tell: (update: ChatUpdate) => void = () => undefined;
+  let number = 0;
+  const hears = (...events: ChatEvent[]) => tell({ number: ++number, events });
+  const chat = vi.fn(() => Promise.reject(new Error('The connection closed')));
+  const bridge = { chat, turnChat: () => Promise.resolve(null), getChat: () => Promise.resolve({ number, state: NO_CHAT }), onChat: (callback: typeof tell) => { tell = callback; return () => undefined; } };
+  const said = () => chat.mock.calls.length;
+  const connects = () => hears({ kind: 'link', link: 'connecting' }, { kind: 'link', link: 'connected' }, people('shared'));
+  const first = await start(bridge);
+  await first.turnOnChat('friends');
+  await new Promise(done => setTimeout(done, 0));
+  hears({ kind: 'link', link: 'connecting' }, { kind: 'link', link: 'off' });
+  connects();
+  hears(people('shared'));
+  expect(said()).toBe(1);
+  hears({ kind: 'link', link: 'connecting' });
+  connects();
+  expect(said()).toBe(2);
+
+  // Shifting ends before the server heard.
+  const again = await start(bridge, first.kept);
+  const watched = again.whenSent('none');
+  await new Promise(done => setTimeout(done, 0));
+  connects();
+  expect(said()).toBe(3);
+  expect(chat).toHaveBeenLastCalledWith(expect.objectContaining({ privacy: expect.objectContaining({ messages: 'friends' }) as unknown }));
+  // Signed out, it's the next account's to choose.
+  hears({ kind: 'link', link: 'off' });
+  connects();
+  expect(said()).toBe(3);
+  void watched;
 });

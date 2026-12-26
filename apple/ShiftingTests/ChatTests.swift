@@ -914,6 +914,32 @@ struct ChatsTests {
     #expect(chats.state.outbox == [mine] && !chats.act(.mute(talk, true)) && told.count == 1)
   }
 
+  @Test func saysWhoMayWriteWithEachConnectionUntilTheServerKeepsIt() async throws {
+    let (chats, companion, servers) = try await connect()
+    func said(_ server: ScriptedServer) -> Int {
+      asked(server).count { $0.contains(#""kind":"settings""#) }
+    }
+    for connection in 0 ..< 3 {
+      try await eventually { servers.all.count == connection + 1 }
+      let server = servers.all[connection]
+      try welcome(server)
+      server.deliver(Self.state)
+      try await eventually { asked(server).contains { $0.contains(#""kind":"catchUp""#) } && said(server) == (connection < 2 ? 1 : 0) }
+      // The first connection ends before the server's word on it; after the second it's kept, so what comes later is the person's own.
+      if connection == 1 {
+        server.deliver(Self.state.replacing(#""messages":"shared""#, with: #""messages":"anyone""#))
+        try await eventually { chats.state.people?.privacy.messages == .anyone }
+      }
+      if connection < 2 {
+        server.end(1001)
+      }
+    }
+    // Words typed for people here aren't for whoever comes with the next server.
+    chats.drafts["\(talk)"] = "Not sent"
+    companion.start([:], grants: [], phone: phone, sealing: [])
+    try await eventually { chats.drafts.isEmpty }
+  }
+
   @Test func tellsItsPagesOnceTheServerSaysWhoThisPersonIsOnGitHub() async throws {
     let (chats, _, servers) = try await connect()
     try await eventually { servers.all.count == 1 }

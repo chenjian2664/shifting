@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { applied, NO_CHAT, type ChatAction, type ChatMessage, type ChatNotifications, type ChatPrivacy, type ChatState, type ChatUpdate, type ChatWho } from '@shifting/remote/contracts';
 import { errorMessage } from '../errorMessage';
+import { keptMap } from '../home/keptMap';
 import { createListeners } from '../listeners';
 
 // The window's copy of the chat main keeps: main's state as it opened, then each event main applies to its own.
@@ -25,13 +26,18 @@ let early: ChatUpdate[] = [];
 let unread: string | null = null;
 let started = false;
 const { subscribe: listen, notify } = createListeners();
+/** Who may message you, as chosen when chat was turned on, until the server says so, too: a connection, or Shifting, can end before it heard. */
+const chosen = keptMap('shifting.chat-who', 1, (value): value is ChatWho => value === 'friends' || value === 'shared' || value === 'anyone');
 
 function take(update: ChatUpdate): void {
   if (held === null) early.push(update);
   else if (update.number > held) {
     held = update.number;
     const own = new WeakSet<object>();
+    const { people } = state;
     for (const event of update.events) state = applied(state, event, own);
+    // Off once the server had said who's here: signed out, so what was chosen isn't the next account's. Before that it's only how a start can begin.
+    if (people !== null && state.link === 'off') chosen.delete('who');
     notify();
   }
 }
@@ -55,7 +61,7 @@ function subscribe(listener: () => void): () => void {
   if (!started) {
     started = true;
     // A window whose bridge has no chat (a test's, say) shows none.
-    Promise.resolve().then(() => { window.bridge.onChat(take); return readChat(); }).catch(() => undefined);
+    Promise.resolve().then(() => { window.bridge.onChat(take); return readChat(); }).then(() => { if (chosen.get('who') !== undefined) told = sayWho(); }).catch(() => undefined);
   }
   return stop;
 }
@@ -111,23 +117,43 @@ export async function saveChatSettings({ privacy = {}, notifications = {} }: { p
   clearTimeout(timer);
 }
 
-/** Settles once the server heard who may message you, where that was left to say. */
+/** Settles once the server keeps who may message you, where that was left to say. */
 let told: Promise<unknown> = Promise.resolve();
+let saying: Promise<void> | null = null;
+
+/** Says it once with each connection, until the server's own word is what was chosen. */
+function sayWho(): Promise<void> {
+  return saying ??= new Promise<void>(resolve => {
+    let said = false;
+    const look = () => {
+      const { people, link } = state;
+      const messages = chosen.get('who');
+      if (messages === undefined || people?.privacy.messages === messages) {
+        chosen.delete('who');
+        stop();
+        resolve();
+      }
+      else if (link !== 'connected') said = false;
+      else if (people !== null && !said) {
+        said = true;
+        void window.bridge.chat({ kind: 'settings', privacy: { ...people.privacy, messages }, notifications: people.notifications }).catch(() => undefined);
+      }
+    };
+    const stop = subscribe(look);
+  }).finally(() => { saying = null; });
+}
 
 /** Turns chat on; who may message you, once chosen, is said as soon as the server answers, wherever the window is by then. */
 export async function turnOnChat(messages: ChatWho | null): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  told = promise;
+  if (messages !== null) {
+    chosen.set('who', messages);
+    told = sayWho();
+  }
   try { await window.bridge.turnChat(true); }
-  catch (failure) { resolve(); throw failure; }
-  if (messages === null) { resolve(); return; }
-  const stop = subscribe(() => {
-    if (state.people === null) return;
-    stop();
-    const { privacy, notifications } = state.people;
-    void window.bridge.chat({ kind: 'settings', privacy: { ...privacy, messages }, notifications })
-      .catch(failure => console.warn('Unable to say who may message you', failure)).then(resolve);
-  });
+  catch (failure) {
+    chosen.delete('who');
+    throw failure;
+  }
 }
 
 /** Before Shifting starts again: what turning chat on left to say is said, or ten seconds went by without the server. */

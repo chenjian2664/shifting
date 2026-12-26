@@ -58,8 +58,12 @@ final class Chats {
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let server: CompanionServer
   @ObservationIgnored private var run: UUID?
-  /// Who may write to this person, if chosen as chat is turned on: said once the server knows them.
-  @ObservationIgnored private var starting: ChatWho?
+  /// Who may write to this person, if chosen as chat is turned on, until the server says so, too: a connection, or the app, can end before it heard.
+  private var starting: ChatWho? {
+    get { defaults.string(forKey: Self.whoKey).flatMap(ChatWho.init) }
+    set { defaults.set(newValue?.rawValue, forKey: Self.whoKey) }
+  }
+
   /// What waits until the server has a message.
   @ObservationIgnored private var afterSent: [UUID: @MainActor () async -> Void] = [:]
   /// Words typed and not sent, by conversation or person, or by the thread they're for.
@@ -83,6 +87,7 @@ final class Chats {
   @ObservationIgnored private var finishing: Task<Void, Never>?
 
   private static let onKey = "chatOn"
+  private static let whoKey = "chatWho"
   private static let shownKey = "chatPicturesShown"
 
   init(server: CompanionServer, defaults: UserDefaults = .standard, echo: Duration = .seconds(20), isIncluded: Bool = Chats.isInThisBuild,
@@ -165,6 +170,11 @@ final class Chats {
     guard !isSample else { return }
     guard chat.state != .off else {
       // Nothing here goes to another server, or to this one for someone else.
+      // Off before the server said who's here is only how every start begins.
+      if state.people != nil {
+        starting = nil
+      }
+      drafts = [:]
       let left = state.outbox.flatMap(\.files) + waiting.values.joined().compactMap(\.ready)
       state = ChatState()
       memo = ChatMemo()
@@ -223,7 +233,11 @@ final class Chats {
     let before = state
     state.apply(frame)
     switch frame {
-    case let .state(people): takesFiles = people.room != nil
+    case let .state(people):
+      takesFiles = people.room != nil
+      if people.privacy.messages == starting {
+        starting = nil
+      }
     case let .passed(token): Task { await files.passed(token) }
     case let .messages(page):
       announce(before, page)
@@ -248,11 +262,10 @@ final class Chats {
     }
   }
 
-  /// Asks for what this iPhone missed; the first time, says what turning chat on chose. Which repositories people share, the Mac's chat
-  /// tells the server: it can ask GitHub which are public.
+  /// Asks for what this iPhone missed, and says what turning chat on chose until the server keeps it. Which repositories people share, the
+  /// Mac's chat tells the server: it can ask GitHub which are public.
   private func begin() {
-    if let people = state.people, let who = starting {
-      starting = nil
+    if let people = state.people, let who = starting, people.privacy.messages != who {
       var privacy = people.privacy
       privacy.messages = who
       _ = server.send(chat: ChatAction.settings(privacy, people.notifications).line)
