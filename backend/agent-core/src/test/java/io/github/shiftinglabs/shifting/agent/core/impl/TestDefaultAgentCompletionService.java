@@ -105,6 +105,7 @@ class TestDefaultAgentCompletionService
     private TaskId taskId;
     private UnaryOperator<AgentTask> idleWorktreePreparation = task -> task;
     private Consumer<TaskId> closeAutomatedBorrowers = ignored -> {};
+    private final List<AgentTask> forgotten = new ArrayList<>();
 
     @BeforeEach
     void setUp()
@@ -133,6 +134,8 @@ class TestDefaultAgentCompletionService
         service.cleanupWorktree(reviewerId);
         service.delete(reviewerId);
         assertThat(worktrees.deleted).isEmpty();
+        // Its own conversation ends with it; the checkout and the owner's conversation stay.
+        assertThat(forgotten).extracting(AgentTask::id).containsExactly(reviewerId, reviewerId);
         assertThat(stores.find(taskId)).contains(owner);
     }
 
@@ -367,12 +370,14 @@ class TestDefaultAgentCompletionService
         assertThat(stores.find(taskId).orElseThrow().worktreeRemovedAt()).isEmpty();
         assertThat(stores.find(taskId).orElseThrow().updatedAt()).isEqualTo(NOW.plusSeconds(1));
         assertThat(worktreeCacheDeletions).isZero();
+        assertThat(forgotten).isEmpty();
 
         worktrees.failCleanup = false;
         service(Clock.fixed(NOW.plusSeconds(2), ZoneOffset.UTC)).cleanupWorktree(taskId);
         assertThat(worktrees.cleaned).hasSize(2);
         assertThat(worktreeCacheDeletions).isOne();
         assertThat(stores.find(taskId).orElseThrow().worktreeRemovedAt()).contains(NOW.plusSeconds(2));
+        assertThat(forgotten).extracting(AgentTask::id).containsExactly(taskId);
     }
 
     @Test
@@ -653,6 +658,7 @@ class TestDefaultAgentCompletionService
         service.delete(taskId);
         assertThat(worktrees.deleted).hasSize(1);
         assertThat(resourceDeletions).isEqualTo(1);
+        assertThat(forgotten).extracting(AgentTask::id).containsExactly(taskId);
     }
 
     @Test
@@ -757,7 +763,7 @@ class TestDefaultAgentCompletionService
         StaticTaskLog log = new StaticTaskLog(taskId);
         DefaultAgentCompletionService service = new DefaultAgentCompletionService(refusing, stores, stores, stores, stores,
                 new DefaultAgentEventService(log, stores, stores, clock), log, worktrees, resources, runtimeRegistry, metrics,
-                () -> Duration.ofDays(7), clock, task -> idleWorktreePreparation.apply(task), ignored -> {});
+                () -> Duration.ofDays(7), clock, task -> idleWorktreePreparation.apply(task), ignored -> {}, forgotten::add);
 
         assertThatThrownBy(() -> service.delete(taskId))
                 .isInstanceOf(AgentConflictException.class)
@@ -780,6 +786,7 @@ class TestDefaultAgentCompletionService
 
         // Git refused first, so nothing else was touched and the task is still there to retry.
         assertThat(resourceDeletions).isZero();
+        assertThat(forgotten).isEmpty();
         assertThat(stores.find(taskId)).isPresent();
     }
 
@@ -1014,7 +1021,8 @@ class TestDefaultAgentCompletionService
                 () -> Duration.ofDays(7),
                 clock,
                 task -> idleWorktreePreparation.apply(task),
-                taskId -> closeAutomatedBorrowers.accept(taskId));
+                taskId -> closeAutomatedBorrowers.accept(taskId),
+                forgotten::add);
     }
 
     private static final class StaticTaskLog

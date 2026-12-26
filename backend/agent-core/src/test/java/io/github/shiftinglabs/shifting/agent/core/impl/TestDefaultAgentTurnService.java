@@ -5145,6 +5145,7 @@ class TestDefaultAgentTurnService
                 () -> Duration.ofDays(7),
                 CLOCK,
                 task -> task,
+                ignored -> {},
                 ignored -> {});
     }
 

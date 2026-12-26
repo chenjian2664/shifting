@@ -186,7 +186,8 @@ class TestAgentCleanupRecovery
     {
         return new AgentConfiguration().agentCompletionService(tasks, turns, mock(QueuedInputStore.class), unitOfWork, outbox, events, mock(TaskLogStore.class),
                 worktrees, resources, runtime, mock(AgentMetricsService.class), settings, beans.getBeanProvider(DevelopmentBranchService.class),
-                beans.getBeanProvider(AgentStartupRecovery.class), beans.getBeanProvider(CiAutofixService.class), Clock.fixed(now, ZoneOffset.UTC));
+                beans.getBeanProvider(AgentStartupRecovery.class), beans.getBeanProvider(CiAutofixService.class),
+                beans.getBeanProvider(ClaudeTranscriptRetention.class), Clock.fixed(now, ZoneOffset.UTC));
     }
 
     private static AgentProcessLaunch launch(String launchId, TaskId taskId)

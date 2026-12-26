@@ -80,6 +80,7 @@ public final class DefaultAgentCompletionService
     private final Clock clock;
     private final UnaryOperator<AgentTask> idleWorktreePreparation;
     private final Consumer<TaskId> closeAutomatedBorrowers;
+    private final Consumer<AgentTask> forgetSession;
 
     public DefaultAgentCompletionService(
             AgentTaskStore taskStore,
@@ -96,7 +97,8 @@ public final class DefaultAgentCompletionService
             Supplier<Duration> retentionPeriod,
             Clock clock,
             UnaryOperator<AgentTask> idleWorktreePreparation,
-            Consumer<TaskId> closeAutomatedBorrowers)
+            Consumer<TaskId> closeAutomatedBorrowers,
+            Consumer<AgentTask> forgetSession)
     {
         this.taskStore = requireNonNull(taskStore, "taskStore is null");
         this.turnStore = requireNonNull(turnStore, "turnStore is null");
@@ -114,6 +116,7 @@ public final class DefaultAgentCompletionService
         this.clock = requireNonNull(clock, "clock is null");
         this.idleWorktreePreparation = requireNonNull(idleWorktreePreparation, "idleWorktreePreparation is null");
         this.closeAutomatedBorrowers = requireNonNull(closeAutomatedBorrowers, "closeAutomatedBorrowers is null");
+        this.forgetSession = requireNonNull(forgetSession, "forgetSession is null");
     }
 
     @Override
@@ -483,6 +486,8 @@ public final class DefaultAgentCompletionService
                 taskStore.delete(taskId);
                 return null;
             });
+            // Last, once the task is gone: what the agent kept of its conversation is no reason to keep the task.
+            forgetSession.accept(prepared);
         }
     }
 
@@ -558,7 +563,10 @@ public final class DefaultAgentCompletionService
         AgentTask prepared = prepareIdleWorktree(task);
         prepared.taskWorktree().filter(ignored -> prepared.ownsWorktree()).ifPresent(worktreeService::cleanup);
         resourceService.deleteWorktreeCache(task.id());
-        return taskStore.update(prepared.withWorktreeRemovedAt(Instant.now(clock)));
+        AgentTask removed = taskStore.update(prepared.withWorktreeRemovedAt(Instant.now(clock)));
+        // A finished task without its checkout never runs again, so nothing resumes the agent's own copy of its conversation.
+        forgetSession.accept(removed);
+        return removed;
     }
 
     private AgentTask prepareIdleWorktree(AgentTask task)

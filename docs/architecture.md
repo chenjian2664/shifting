@@ -677,8 +677,8 @@ for one goes with the next refresh of the lists, as its reason says.
 Deleting a task removes its conversation, what Home and the Assistant saved of it, the
 private talks about it and its links. What only the user can end refuses that before
 anything is gone: a turn at work, a run in its editor, a review of the task's checkout
-or a rebase. The agent's own copy of the conversation goes 30 days after its last use,
-as every one does. When the task has a pull request, four things stay in
+or a rebase. Claude's own copy of the conversation goes with it, Codex's 30 days after
+its last use, and Antigravity's stays. When the task has a pull request, four things stay in
 `decision_event`, under that pull request: what the task came from, that it worked
 there, the user's own words of each message without what stood beside them, and its
 last answer. Of a message from before messages said what was typed, attached pages and
@@ -2871,6 +2871,16 @@ does not imply permission to delete its generated branch. Destructive deletion i
 separate explicit action. Cleanup after the retention period keeps a task's event log,
 its index and the blobs it refers to, so its conversation still opens; deleting the
 task removes them, and only what stays in its pull request's history is left.
+
+That log is the lasting record. An agent also keeps each conversation in its own files,
+which it needs to go on with one and which no agent lets Shifting replace, so
+Shifting decides how long they stay. Claude names the folder a conversation started in
+in its file: once that folder is gone, as a removed checkout or a one-time helper's
+scratch folder is, the file goes too, right after Shifting removes a checkout and in a
+sweep every six hours for the rest. A conversation that an unfinished task goes on with
+stays, since its checkout may only have moved or be on a disk that is away. Any other
+goes 30 days after its last use, and so does Codex's. Antigravity offers no way to
+delete one, so its copy stays in its profile.
 
 A task's event log is one append-only JSONL file. Beside it, `markers.jsonl`
 indexes the events a reader looks for by place in the log: each turn's start and

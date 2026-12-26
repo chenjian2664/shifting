@@ -383,6 +383,7 @@ public class AgentConfiguration
             ObjectProvider<DevelopmentBranchService> branches,
             ObjectProvider<AgentStartupRecovery> recovery,
             ObjectProvider<CiAutofixService> ciAutofix,
+            ObjectProvider<ClaudeTranscriptRetention> claudeTranscripts,
             Clock agentClock)
     {
         return new DefaultAgentCompletionService(
@@ -406,7 +407,8 @@ public class AgentConfiguration
                     }
                     return branches.getObject().recover(task);
                 },
-                taskId -> ciAutofix.ifAvailable(service -> service.closeDevelopment(taskId)));
+                taskId -> ciAutofix.ifAvailable(service -> service.closeDevelopment(taskId)),
+                task -> claudeTranscripts.ifAvailable(transcripts -> task.taskWorktree().ifPresent(worktree -> transcripts.checkoutRemoved(worktree.canonicalWorktree()))));
     }
 
     @Bean
