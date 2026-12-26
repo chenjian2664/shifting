@@ -83,13 +83,14 @@ Nothing leaves your Mac until you turn a remote feature on. Each one shows what
 it moves before it moves anything, and turning it off deletes what moved. Chat is
 the exception: its messages stay with the people you wrote to, until you, or an
 admin of the group they're in, delete them, a server's admin deletes one that was
-reported, or the server's admin removes your account.
+reported, the server's admin removes your account, or they're older than the server
+keeps chat.
 
 | What you turn on | Where tasks run | What leaves your Mac | Who can read it |
 | --- | --- | --- | --- |
 | Nothing | your Mac | calls to GitHub and your model providers, and your private iCloud | you, and those services |
 | Messages through a server | your Mac | sealed messages, with device IDs, times and sizes, and which ones are status or notifications; when the Mac goes to sleep; your email, your account's number at Google or GitHub if you sign in with them, your GitHub username, and the Mac's name; your iPhone's push token, and a token for each Live Activity it shows, with that activity's phase, step count and start time | the server can't read messages; it sees who talks to whom, keeps a message, sealed, on its disk for up to a day until its device takes it, and keeps the push token a week after your iPhone last connects, and a Live Activity's token until it ends, 12 hours at most |
-| Chat with people on the server | your Mac | your chat messages, with the pictures and files in them, your reactions and read marks; the chats and messages you pin; the words you search messages for, which it doesn't keep; your friends, requests and the people you block; the messages and people you report, and why; your groups and their topics; the names of the public GitHub repositories you follow in Shifting, never of private ones, from which it counts how many you share with someone; your memo, sealed, with when you added each note or file and how large it is | whoever runs the server, which keeps them, not sealed; the people you write to, and everyone in a group, also who joins later; the server's admins, for a message someone reports and up to 5 before it, with their pictures made small; others on the server see your GitHub username and how many repositories you share, unless you turn that off; only your own devices open your memo |
+| Chat with people on the server | your Mac | your chat messages, with the pictures and files in them, your reactions and read marks; the chats and messages you pin; the words you search messages for, which it doesn't keep; your friends, requests and the people you block; the messages and people you report, and why; your groups and their topics; the names of the public GitHub repositories you follow in Shifting, never of private ones, from which it counts how many you share with someone; your memo, sealed, with when you added each note or file and how large it is | whoever runs the server, which keeps them, not sealed, for good or for the days it's set to; the people you write to, and everyone in a group, also who joins later; the server's admins, for a message someone reports and up to 5 before it, with their pictures made small; others on the server see your GitHub username and how many repositories you share, unless you turn that off; only your own devices open your memo |
 | Tasks on a server | the server, for the repositories you pick | those repositories' code; the tasks' prompts, steps and results; agent sign-ins; a GitHub token | whoever runs the server |
 | Work on your own server | the server, for everything | everything the app works on; the computer keeps only its keys and settings | whoever runs the server |
 
@@ -178,6 +179,12 @@ says who may write to you, what notifies you, and turns chat off.
   starts, those that database doesn't know move to `files-unknown`, and after 7
   days there they're deleted; started with the right database before that, it
   takes them back.
+- **How long chat is kept** is up to the server: for good, or for a number of
+  days in `.env` as `SHIFTING_SERVER_CHAT_DAYS`, at least 30; then run
+  `docker compose up -d` again. Messages older than that are deleted for good,
+  with their pictures and files. A pinned message stays, a thread stays whole
+  while people still write in it, and memos, friends and groups stay. Each chat
+  says so where it starts, and so does **Settings → Chat**.
 - **Memo**, the first row in **Chats**, is for you alone: notes, pictures and
   files, on every device of yours. Each is sealed on your device before it
   leaves, with keys the server never gets. A new device gets the keys from one
