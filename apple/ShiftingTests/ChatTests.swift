@@ -1330,11 +1330,12 @@ struct ChatsTests {
     let hundred = view.contentSize.height
     let before = asked(server)
     view.contentOffset.y = -view.adjustedContentInset.top
-    try await Task.sleep(for: .milliseconds(500))
+    // Drawn in its own time: a busy computer needs longer.
+    _ = await waitUntil { abs(view.contentSize.height - 1.5 * hundred) < 60 && abs(view.contentOffset.y + view.adjustedContentInset.top - 0.5 * hundred) < 60 }
     #expect(abs(view.contentSize.height - 1.5 * hundred) < 60, "50 more than \(hundred) for the last 100: \(view.contentSize.height)")
     #expect(abs(view.contentOffset.y + view.adjustedContentInset.top - 0.5 * hundred) < 60, "What was first is still there: \(view.contentOffset.y)")
     chats.jump = ChatJump(conversation: memo, to: message(3))
-    try await Task.sleep(for: .milliseconds(500))
+    _ = await waitUntil { chats.jump == nil && view.contentSize.height > 2.9 * hundred && view.contentOffset.y < 100 }
     #expect(chats.jump == nil && view.contentSize.height > 2.9 * hundred && view.contentOffset.y < 100, "At the third: \(view.contentOffset.y)")
     #expect(asked(server) == before, "All of them were there")
   }
