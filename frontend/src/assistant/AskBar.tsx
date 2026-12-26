@@ -23,6 +23,7 @@ import RepositoryPicker from '../agents/RepositoryPicker';
 import RoleModel from '../agents/RoleModel';
 import { usePickedDraft } from '../agents/usePickedDraft';
 import { useTaskSuggestions } from '../agents/useTaskSuggestions';
+import { useKept } from '../home/hold';
 import { caretAtEnd } from '../home/ReplyBox';
 import { openTarget } from '../home/TodayList';
 import type { AppNotice } from '../notices/contracts';
@@ -37,7 +38,7 @@ import { MAXIMUM_EXCERPT, VERBS, pointable, pointableAt, verbText, type PointTar
 import type { CardHost } from './ResultCards';
 import { Opening } from './Replying';
 import Transcript, { Digests } from './Transcript';
-import { NEW, giveBack, keepUnsentFiles, keepUnsentWords, useUnsentFiles, useUnsentWords } from './unsent';
+import { NEW, dropBareAbout, giveBack, keepUnsentAbout, keepUnsentFiles, keepUnsentWords, useUnsentAbout, useUnsentFiles, useUnsentWords } from './unsent';
 import { useDigests } from './useDigests';
 import { useAssistant } from './useAssistant';
 import { useReading } from './useReading';
@@ -49,6 +50,7 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 const FOLD_MS = 360;
 const NO_ITEMS: AssistantItemDto[] = [];
 const setDraft = (text: string): void => keepUnsentWords(NEW, text);
+const setAbout = (about: About | null): void => keepUnsentAbout(NEW, about);
 
 /** ⌘J: the bar takes the caret, or gives it back when it has it with nothing typed. `only`, for ⌥Space from another app, only takes it. */
 export const focusAskBar = (only = false): void => { window.dispatchEvent(new CustomEvent<boolean>(FOCUS_EVENT, { detail: only })); };
@@ -105,7 +107,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   // What the user picked for words still to come, in place of the guess.
   const [picked, setPicked] = useState<AssistantIntent | null>(null);
   // The repository a task starts in, when it isn't the one on screen.
-  const [runsIn, setRunsIn] = useState<string | null>(null);
+  const [runsIn, setRunsIn] = useKept<string | null>('ask-bar', 'runs in', null);
   // Each ask for the caret, which the field takes once it is drawn.
   const [caret, setCaret] = useState(0);
   const [open, setOpen] = useState(false);
@@ -121,7 +123,13 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const reply = useUnsentWords(conversation);
   const files = useUnsentFiles(NEW);
   const replyFiles = useUnsentFiles(conversation);
-  const [about, setAbout] = useState<About | null>(null);
+  const about = useUnsentAbout(NEW);
+  // Both wait with words that were not sent. A bar that comes up without any begins anew.
+  const bare = useRef(draft.trim() === '');
+  useLayoutEffect(() => {
+    dropBareAbout(NEW);
+    if (bare.current) setRunsIn(null);
+  }, [setRunsIn]);
   const [hiddenScreen, setHiddenScreen] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
@@ -283,8 +291,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
           giveBack(into, draft);
           return;
         }
-        giveBack(NEW, draft, files);
-        setAbout(now => now ?? about);
+        giveBack(NEW, draft, files, about);
         setHiddenScreen(now => now ?? hiddenScreen);
         setTarget(now => now ?? target);
         setPicked(now => now ?? picked);

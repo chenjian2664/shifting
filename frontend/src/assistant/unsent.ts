@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useSyncExternalStore } from 'react';
+import type { About } from '../ContextChip';
 import { forgetKept, useKept } from '../home/hold';
 import { keptMap } from '../home/keptMap';
 import { createListeners } from '../listeners';
@@ -33,6 +34,19 @@ export function keepUnsentWords(id: string, text: string): void {
   words.delete(id);
   keys.delete(id);
 }
+
+/** What the words of a box are about, such as an event or a mail, as its chip says. It waits with them, or Enter would ask about something else. */
+const subjects = keptMap('shifting.assistant-about', 50, (value): value is About => typeof value === 'object' && value !== null && 'words' in value);
+
+export const useUnsentAbout = (id: string): About | null => useSyncExternalStore(subjects.subscribe, () => subjects.get(id) ?? null, () => null);
+
+export function keepUnsentAbout(id: string, about: About | null): void {
+  if (about === null) subjects.delete(id);
+  else subjects.set(id, about);
+}
+
+/** A box comes up, and nothing was asked yet about what its chip says: that does not wait. */
+export function dropBareAbout(id: string): void { if ((words.get(id) ?? '').trim() === '') subjects.delete(id); }
 
 const keys = new Map<string, { text: string; key: string }>();
 /** What a task's words go under: the same key until they went, so a send repeated after its answer was lost arrives once. */
@@ -63,17 +77,19 @@ export function keepUnsentFiles(conversation: string, change: (now: readonly Mes
   notify();
 }
 
-/** Words that could not go, with their files, back in their box above what was put there since. */
-export function giveBack(id: string, text: string, added: readonly MessageFile[] = []): void {
+/** Words that could not go, with their files and what they are about, back in their box above what was put there since. */
+export function giveBack(id: string, text: string, added: readonly MessageFile[] = [], about: About | null = null): void {
   keepUnsentWords(id, comeBack(text, words.get(id) ?? ''));
   if (added.length > 0) keepUnsentFiles(id, now => [...added, ...now]);
+  if (about !== null && subjects.get(id) === undefined) subjects.set(id, about);
 }
 
 /** What waits for one goes in front of what waits for another, as for a conversation that never began, which nothing leads back to. */
 export function moveUnsentWords(from: string, to: string): void {
-  const moved = words.get(from) ?? '';
+  const moved = words.get(from) ?? '', about = subjects.get(from) ?? null;
   keepUnsentWords(from, '');
-  if (moved !== '') giveBack(to, moved);
+  keepUnsentAbout(from, null);
+  if (moved !== '') giveBack(to, moved, [], about);
 }
 
 /** What the user may change in an offer, as they left it: its card goes with the bar or the page it stands on, and comes back with it until it is `answered`. */

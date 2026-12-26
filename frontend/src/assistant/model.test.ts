@@ -18,7 +18,7 @@ import type { AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantR
 import { workspaceAgentTaskRoute, workspaceIssueRoute, workspacePullRequestRoute, workspaceReviewTaskRoute, workspaceRoute } from '../workspaces/model';
 import { settingsRoute } from '../settings/routes';
 import {
-  CONVERSATIONS_ROUTE, answeredOffers, arrivedOpen, conversationFromRoute, conversationRoute, createdDrafts, dayLabel, decisionOrder, endedTurns, inAnswerOrder, intentChoices,
+  CONVERSATIONS_ROUTE, answeredOffers, arrivedOpen, comeBack, conversationFromRoute, conversationRoute, createdDrafts, dayLabel, decisionOrder, endedTurns, inAnswerOrder, intentChoices,
   linkRefs, localDay, matchingConversations, taskPills,
   pageRoute, receiptPlace, reportActivity, refFromHref, refLabel, rowState, rowTitle, screenRef, takesSuggestion, timelineDays, waitingCards,
 } from './model';
@@ -125,6 +125,12 @@ describe('takesSuggestion', () => {
     expect(takesSuggestion(key('Tab'), 'what is running?')).toBe(false);
     expect(takesSuggestion(key('Tab', { shiftKey: true }), '')).toBe(false);
     expect(takesSuggestion(key('Enter'), '')).toBe(false);
+  });
+});
+
+describe('comeBack', () => {
+  it('puts words that could not go above newer ones, and nothing above them where there were none', () => {
+    expect([comeBack('Why?', ''), comeBack('Why?', 'And who?'), comeBack('', 'And who?')]).toEqual(['Why?', 'Why?\n\nAnd who?', 'And who?']);
   });
 });
 

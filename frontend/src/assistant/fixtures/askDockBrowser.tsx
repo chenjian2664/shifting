@@ -25,7 +25,7 @@ import type { AppNotice } from '../../notices/contracts';
 import AskBar, { focusAskBar } from '../AskBar';
 import { SmallCards } from '../SmallCard';
 import TaskPills from '../TaskPills';
-import { conversationRoute } from '../model';
+import { conversationRoute, openAssistant } from '../model';
 import { NEW, keepUnsentWords } from '../unsent';
 import { answering, item, long } from './answering';
 import '../../index.css';
@@ -174,10 +174,13 @@ async function keepsWhatIsWrittenMeanwhile(): Promise<void> {
     await until(() => talk.now.running, 'This one is taken');
     await settle();
     assert(field().value === 'And who broke it?', `And takes nothing along: ${field().value}`);
-    // Settings has no bar.
+    // Settings has no bar. What the words are about waits with them.
+    openAssistant({ about: { kind: 'mail', name: 'Nightly build', detail: 'from Ana', words: 'About the mail “Nightly build” from Ana: ' } });
+    await until(() => document.querySelector('.ctx-chip__name')?.textContent === 'Nightly build', 'They are about a mail');
     dispose();
     dispose = await openBar(talk);
     await until(() => document.activeElement === field(), 'The bar takes the caret');
+    assert(document.querySelector('.ctx-chip__name')?.textContent === 'Nightly build', 'They still are');
     assert(field().value === 'And who broke it?' && field().selectionStart === field().value.length, `The words outlive the bar, with the caret after them: ${field().value} ${field().selectionStart}`);
   }
   finally { keepUnsentWords(NEW, ''); dispose(); }

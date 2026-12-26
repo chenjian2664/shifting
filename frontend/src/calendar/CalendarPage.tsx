@@ -23,7 +23,7 @@ import { errorMessage } from '../errorMessage';
 import { useLoaded } from '../settings/saves';
 import { googleHost, type AskAboutGoogle } from '../integrations/google';
 import { useHandled } from '../home/useHandled';
-import { giveBack, keepUnsentWords, moveUnsentWords, useUnsentWords } from '../assistant/unsent';
+import { dropBareAbout, giveBack, keepUnsentAbout, keepUnsentWords, moveUnsentWords, useUnsentAbout, useUnsentWords } from '../assistant/unsent';
 import { unsentWords } from '../pulls/ReviewDrafts';
 import { useAssistant } from '../assistant/useAssistant';
 import { useMedals } from '../assistant/useMedals';
@@ -193,7 +193,6 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     if (focusSpan.current) spanTab.current?.focus();
     focusSpan.current = false;
   }, [view]);
-  const [about, setAbout] = useState<About | null>(null);
   const [folded, setFolded] = useStoredFold();
   const [history, setHistory] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -205,12 +204,13 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // The conversation shown in the column takes the composer's words; anything else starts a new one there.
   const talking = column === 'assistant' && conversation !== null;
   const box = talking ? conversation : CALENDAR;
-  const draft = useUnsentWords(box);
+  const draft = useUnsentWords(box), about = useUnsentAbout(box);
   const here = useRef<string | null>(box);
   // One that holds nothing yet is nowhere to be opened again, so its words go where a new one is begun once it is left.
   const bare = useRef(false);
   useLayoutEffect(() => {
     here.current = box;
+    dropBareAbout(box);
     return () => {
       here.current = null;
       if (bare.current) moveUnsentWords(box, CALENDAR);
@@ -362,9 +362,8 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // The words stand in the conversation at once. Ones that could not go come back in front of whatever was written meanwhile.
   const deliver = useCallback((words: Outgoing) => void send(words.text, [], screen, undefined, undefined, undefined, [], words.about?.words).then(taken => {
     if (taken) return;
-    giveBack(words.conversation, words.text);
+    giveBack(words.conversation, words.text, [], words.about);
     if (words.begins && here.current !== words.conversation) moveUnsentWords(words.conversation, CALENDAR);
-    setAbout(chip => chip ?? words.about);
     window.setTimeout(() => {
       const field = composer.current;
       if (document.activeElement === document.body) field?.focus();
@@ -375,7 +374,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const askAssistant = (text: string) => {
     const words = { conversation: talking ? conversation : crypto.randomUUID(), text, about, begins: !talking || empty };
     keepUnsentWords(box, '');
-    setAbout(null);
+    keepUnsentAbout(box, null);
     setHistory(false);
     if (talking) { deliver(words); return; }
     setConversation(words.conversation);
@@ -387,10 +386,10 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     askRef.current = subject => {
       setFolded(false);
       const name = subject.title || '(no title)';
-      setAbout({ kind: 'event', name, detail: subject.detail, words: `About the event "${name}", ${subject.detail}: ` });
+      keepUnsentAbout(box, { kind: 'event', name, detail: subject.detail, words: `About the event "${name}", ${subject.detail}: ` });
       window.setTimeout(() => composer.current?.focus());
     };
-  }, [askRef, setFolded]);
+  }, [askRef, box, setFolded]);
   // What the Calendar shows goes with a message sent from it, so the Assistant knows the view and the day.
   useEffect(() => setCalendarScreen(screen), [screen]);
   // A new conversation's first message goes once the column reads that conversation.
@@ -427,7 +426,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     </>,
     sheet: sheetView, side, folded, foot: (column === 'day' || assistantOn) && <div className="cal-foot">
       {column === 'day' && <SummarizeChips onSummarize={summarize} />}
-      {assistantOn && <CalendarComposer draft={draft} about={about} onLeaveOut={() => setAbout(null)} placeholder={PLACEHOLDERS[column]} suggestion={column === 'day' ? DAY_SUGGESTION : null} reach={column === 'day'} busy={talking && (assistant.sending || assistant.busy)}
+      {assistantOn && <CalendarComposer draft={draft} about={about} onLeaveOut={() => keepUnsentAbout(box, null)} placeholder={PLACEHOLDERS[column]} suggestion={column === 'day' ? DAY_SUGGESTION : null} reach={column === 'day'} busy={talking && (assistant.sending || assistant.busy)}
         error={assistant.error} inputRef={composer} onDraft={text => keepUnsentWords(box, text)} onSend={askAssistant} />}
     </div>,
   };

@@ -35,7 +35,7 @@ export const takesSuggestion = (event: KeyPress, draft: string): boolean =>
   (event.key === 'Tab' || event.key === 'ArrowRight') && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && draft.trim() === '';
 
 /** Words that could not go, back in their box above what was typed there since. */
-export const comeBack = (words: string, now: string): string => now.trim() === '' ? words : `${words}\n\n${now}`;
+export const comeBack = (words: string, now: string): string => now.trim() === '' ? words : words === '' ? now : `${words}\n\n${now}`;
 
 /** ⌘N alone starts a new conversation. */
 export const newShortcut = (event: KeyPress): boolean => event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'n';

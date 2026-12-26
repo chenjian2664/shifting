@@ -644,23 +644,32 @@ async function keepsAReminderWhileAway(): Promise<void> {
 async function keepsWordsWithTheirConversation(): Promise<void> {
   const page = await open({ assistantOn: true });
   const box = () => element<HTMLTextAreaElement>('textarea[aria-label="Ask the Assistant"]', page.host);
+  const about = () => page.host.querySelector('.ctx-chip__name')?.textContent ?? '';
+  const askAbout = async (title: string) => { await page.press(page.on(title)); button('Ask about this', page.host).click(); await settle(); };
   try {
+    changeInput(box(), '');
+    await askAbout('Planning');
+    assert(about() === 'Planning', `The question is about it: ${about()}`);
+    await page.goAndComeBack();
+    assert(about() === '', 'Nothing was asked about it, so it does not wait');
+    await askAbout('Planning');
     changeInput(box(), 'Move my 2 pm');
     await page.goAndComeBack();
-    assert(box().value === 'Move my 2 pm', `Words not sent are there after another page: ${box().value}`);
+    assert(box().value === 'Move my 2 pm' && about() === 'Planning', `Words not sent are there after another page, with what they are about: ${box().value} ${about()}`);
 
     let go = page.hold();
     await page.press(box());
     await page.key('Enter');
     await until(() => page.calls.length === 1, 'They begin a conversation');
     await page.goAndComeBack(async () => { go('Shifting is not connected.'); await settle(); });
-    assert(box().value === 'Move my 2 pm', `Refused after the page was left, they are back in its box: ${box().value}`);
+    assert(box().value === 'Move my 2 pm' && about() === 'Planning', `Refused after the page was left, both are back in its box: ${box().value} ${about()}`);
 
     go = page.hold();
     await page.press(box());
     await page.key('Enter');
     go();
     await until(() => page.calls.length === 2, 'Asked again');
+    assert(about() === '' && page.calls.every(call => /\|About the event "Planning", .*: Move my 2 pm$/.test(call)), `Each time about the event: ${page.calls.join()}`);
     changeInput(box(), 'and tell Dana');
     await settle();
     button('New conversation', page.host).click();
@@ -690,6 +699,19 @@ async function keepsWordsWithTheirConversation(): Promise<void> {
     button('Back', page.host).click();
     go('Shifting is not connected.');
     await until(() => box().value === 'Clear my Friday\n\nand my Monday', `Refused, it never began either, and what was written for it since comes along: ${box().value}`);
+
+    // In a conversation the box stays, and what its words were about goes with them.
+    go = page.hold();
+    await page.press(box());
+    await page.key('Enter');
+    go();
+    await until(() => page.calls.length === 5, 'They go again');
+    await askAbout('Planning');
+    changeInput(box(), 'And this one?');
+    await page.press(box());
+    await page.key('Enter');
+    await until(() => page.calls.length === 6, 'A question about an event');
+    assert(about() === '' && page.calls[5].endsWith(': And this one?'), `It took that along: ${about()} ${page.calls[5]}`);
 
     // On a page opened anew, the one that has words waiting is picked from the history while Shifting can't read it.
     const begun = page.calls[1].split('|')[0];
