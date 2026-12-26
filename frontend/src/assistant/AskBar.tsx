@@ -13,7 +13,6 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, ArrowUpToLine, Clock, CornerDownRight, Crosshair, FileText, Globe, LoaderCircle, MessageSquare, MessageSquareText, PanelTop, Play, Sparkle, SquarePen, X } from 'lucide-react';
-import BotFace from '../BotFace';
 import { IconButton } from '../cards/Card';
 import Composer, { StopButton } from '../Composer';
 import { AboutChip, ContextChip, withAbout, type About } from '../ContextChip';
@@ -523,7 +522,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
         {open && (
           <section className="ask-bar__panel" aria-label="Answer">
             <header className="ask-bar__head">
-              <BotFace who="assistant" size={20} />
+              <Sparkle size={14} className="ask-bar__mark" aria-hidden="true" />
               <span className="ask-bar__title" title={title}>{title}</span>
               {busy && <span className="assistant-zoom__status"><LoaderCircle size={12} aria-hidden="true" />Running</span>}
               <IconButton label="Close the answer" title="Close (Esc)" onClick={() => putAway(true)}><X size={14} aria-hidden="true" /></IconButton>

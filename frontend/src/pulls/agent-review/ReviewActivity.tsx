@@ -157,7 +157,7 @@ export default function ReviewActivity({
           historyUnloaded={history.before !== null || history.after !== null} historyLoading={history.loading}
           onLoadEarlier={() => scroll.loadHistory('older')} />, conversationPanel.bodyTarget)}
       {conversationPanel.bodyTarget !== null && conversationPanel.active === 'discussions' && createPortal(
-        <DiscussionsPanel who="reviewer" discussions={discussions} repository={review.repo} focus={discussionFocus}
+        <DiscussionsPanel discussions={discussions} repository={review.repo} focus={discussionFocus}
           turns={discussionTurns} onJump={revealPassage} onHover={setHoveredDiscussion} />, conversationPanel.bodyTarget)}
     </>}
     <AgentConversation

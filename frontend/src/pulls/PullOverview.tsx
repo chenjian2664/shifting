@@ -1045,7 +1045,7 @@ export function CardHeader({ actor, avatarUrl, bot = false, timestamp, verdict =
 }) {
   return (
     <header className="pr-card__header">
-      <UserAvatar login={actor} avatarUrl={avatarUrl} bot={bot || undefined} size={20} showLogin />
+      <UserAvatar login={actor} avatarUrl={avatarUrl} size={20} showLogin />
       {bot && <span className="pr-bot">bot</span>}
       {verdict !== null && <span className="pr-verdict" data-tone={verdict.tone} title={verdict.title}><verdict.Icon size={14} aria-hidden="true" />{verdict.words}</span>}
       {timestamp && <time>{relativeTime(timestamp)}</time>}

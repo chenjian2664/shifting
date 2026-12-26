@@ -208,11 +208,6 @@ describe('the panel', () => {
     const html = renderToStaticMarkup(
       <DiscussionCard discussion={discussion()} siblings={[]} discussions={stub(null)} open onToggle={() => {}} />);
     expect(html).toContain('>Reply<');
-    // A review's answers come from its reviewer.
-    const faces = (page: string) => new Set([...page.matchAll(/data-bot="(\w+)"/g)].map(match => match[1]));
-    const answered = discussion({ pending: true });
-    expect(faces(renderToStaticMarkup(<DiscussionCard discussion={answered} siblings={[]} discussions={stub(null)} open onToggle={() => {}} />))).toEqual(new Set(['dev']));
-    expect(faces(renderToStaticMarkup(<DiscussionCard discussion={answered} who="reviewer" siblings={[]} discussions={stub(null)} open onToggle={() => {}} />))).toEqual(new Set(['reviewer']));
   });
 
   it('holds Retry while another question on the task is answering, and names an interruption', () => {

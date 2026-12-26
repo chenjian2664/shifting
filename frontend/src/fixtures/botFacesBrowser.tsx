@@ -20,13 +20,13 @@ import type { TranscriptTurn } from '../agents/transcript';
 import { AssistantRows } from '../assistant/AssistantLine';
 import { TaskFacts } from '../assistant/Cards';
 import Transcript from '../assistant/Transcript';
+import { FromChat } from '../chat/FromChat';
 import { CardThread, DEV } from '../home/askInCard';
 import type { AppNotice } from '../notices/contracts';
 import { CardHeader } from '../pulls/PullOverview';
 import { reviewFixture } from '../pulls/agent-review/fixtures/review';
 import type { ReviewMessageDto } from '../pulls/agent-review/contracts';
 import ReviewThread from '../pulls/agent-review/ReviewThread';
-import WorkflowPage from '../settings/WorkflowPage';
 import type { AgentTurnDto, AssistantDidDto, AssistantItemDto, AssistantQuietDto } from '../types';
 import { createFixtureRoot } from './reactFixture';
 import { assert, settle, until } from './harness';
@@ -60,11 +60,12 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
     <div className="part" data-part={title} style={{ boxSizing: 'border-box', padding: 16, border: '1px solid var(--border)', borderRadius: 12, background: 'var(--card)' }}>{children}</div></section>;
 }
 
-const turn = (value: TranscriptTurn, agent?: 'reviewer') => <TurnView turn={value} agent={agent} first={false} open={false} now={NOW} models={[]} durableTurns={durable} activityChoice={{}} previews={{}} agentLabels={{}}
+const turn = (value: TranscriptTurn) => <TurnView turn={value} first={false} open={false} now={NOW} models={[]} durableTurns={durable} activityChoice={{}} previews={{}} agentLabels={{}}
   onToggle={() => undefined} onToggleActivity={() => undefined} />;
 const nothing = () => undefined;
+const nameless = <CardHeader actor="mirror-status[bot]" avatarUrl="data:image/png;base64,AAAA" timestamp={at(20)} />;
 
-/** Everyone who isn't a person, each with its face, drawn by the app's own parts. */
+/** Everyone who isn't a person, drawn by the app's own parts: plain marks, and a face only in Chats. */
 export async function run(): Promise<{ passed: true }> {
   Date.now = () => NOW;
   Object.assign(window, { bridge: new Proxy({}, { get: (_, name) => String(name).startsWith('on') ? () => () => undefined : async () => { throw new Error(`No ${String(name)}`); } }) });
@@ -90,20 +91,25 @@ export async function run(): Promise<{ passed: true }> {
     <div style={column}>
       <Part title="On a card on Home"><div className="home-facts"><TaskFacts notice={notice('one', null, 4)} who="Dev agent" when="4 min ago" /></div>
         <div className="home-facts" style={{ marginTop: 8 }}><TaskFacts notice={notice('two', 'review', 12)} who="Reviewer" when="12 min ago" /></div></Part>
-      <Part title="In a pull request, for a bot GitHub has no picture of"><CardHeader actor="mirror-status" avatarUrl="data:image/png;base64,AAAA" bot timestamp={at(20)} /></Part>
-      <Part title="Settings → Workflow"><div style={{ margin: -16 }}><WorkflowPage value={{ level: 'CI_FIX', ciLaneId: null }} providers={[]} preferences={null} error={null} onChange={nothing} onPreferences={nothing} /></div></Part>
+      <Part title="In a pull request, for the same bot">{nameless}</Part>
+      <Part title="In a chat, for a bot GitHub has no picture of"><FromChat.Provider value>{nameless}</FromChat.Provider></Part>
     </div>
   </>));
-  const faces = (part: string) => [...host.querySelectorAll<HTMLImageElement>(`[data-part="${part}"] .bot-face`)];
-  await until(() => faces('In a pull request, for a bot GitHub has no picture of').length === 1, 'A bot without a picture has the silver one');
-  await until(() => [...host.querySelectorAll<HTMLImageElement>('.bot-face')].every(face => face.complete && face.naturalWidth > 0), 'Every face is drawn');
+  const IN_CHATS = 'In a chat, for a bot GitHub has no picture of';
+  const drawn = () => host.querySelector<HTMLImageElement>(`[data-part="${IN_CHATS}"] img`);
+  await until(() => { const face = drawn(); return face !== null && face.src.startsWith('data:image/svg') && face.complete && face.naturalWidth > 0; }, 'In Chats a bot without a picture has a drawn face');
+  await until(() => host.querySelector('[data-part="In a pull request, for the same bot"] .avatar--fallback')?.textContent === 'M', 'Anywhere else it has its letter');
   await settle();
-  const shown = (part: string) => faces(part).map(face => `${face.dataset.bot} ${Math.round(face.getBoundingClientRect().width)}`).join(', ');
-  for (const [part, expected] of [['Ask the Assistant', 'assistant 24, assistant 24'], ['What was handled for you', 'assistant 24, automation 24, bot 24'], ['In a card’s talk', 'dev 24'], ['In a task', 'automation 20, dev 20, automation 20, dev 20'],
-    ['In a review', 'reviewer 24, dev 24'], ['On a card on Home', 'dev 16, reviewer 16'], ['In a pull request, for a bot GitHub has no picture of', 'bot 20'], ['Settings → Workflow', 'automation 40']]) assert(shown(part) === expected, `${part}: ${shown(part)}`);
-  // The model behind an agent keeps its logo on the corner, over the face and not cut by it.
-  const [reviewer] = faces('In a review');
-  const badge = reviewer.parentElement?.querySelector('.slate-agentav-badge');
+  assert(host.querySelectorAll('img').length === 1, `Only Chats draws a face: ${[...host.querySelectorAll('img')].map(image => image.outerHTML.slice(0, 200)).join()}`);
+  const marks = (part: string) => [...host.querySelectorAll<SVGElement>(`[data-part="${part}"] .bot-face`)]
+    .map(mark => `${mark.dataset.bot} ${Math.round(mark.getBoundingClientRect().width)}`).join(', ');
+  for (const [part, expected] of [['Ask the Assistant', 'assistant 24, assistant 24'], ['What was handled for you', 'assistant 24, assistant 24, bot 24'], ['In a card’s talk', 'dev 24'],
+    ['In a task', ''], ['On a card on Home', 'dev 16, reviewer 16']]) assert(marks(part) === expected, `${part}: ${marks(part)}`);
+  // An agent is the robot, with its provider's own logo on the corner and not cut by it.
+  const agents = [...host.querySelectorAll('[data-part="In a review"] .slate-agentav')];
+  assert(agents.length === 2 && agents.every(agent => agent.querySelector(':scope > .lucide-bot') !== null), `Both are robots: ${agents.map(agent => agent.outerHTML).join()}`);
+  assert(parseFloat(getComputedStyle(agents[0]).borderRadius) >= 12, `Round: ${getComputedStyle(agents[0]).borderRadius}`);
+  const badge = agents[0].querySelector('.slate-agentav-badge');
   assert(badge != null && badge.querySelector('[data-brand=openai]') !== null && getComputedStyle(badge.closest('.sm-avatar') ?? badge).overflow === 'visible', 'Its logo');
   return { passed: true };
 }

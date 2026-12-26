@@ -36,9 +36,9 @@ export function viewerInitials(profile: { login: string; name: string | null } |
   return profile === undefined ? 'Y' : profile.login.slice(0, 2).toUpperCase();
 }
 
-/** Who said a task's last message: the agent's face, else a round badge of initials. */
-function Speaker({ message, who, you }: { message: TaskListMessage; who: 'dev' | 'reviewer'; you: string }): React.JSX.Element {
-  if (message.laneId !== undefined && providerBrand(message.laneId) !== null) return <ProviderAvatar id={message.laneId} who={who} size={18} />;
+/** Who said a task's last message: the agent's logo, else a round badge of initials. */
+function Speaker({ message, you }: { message: TaskListMessage; you: string }): React.JSX.Element {
+  if (message.laneId !== undefined && providerBrand(message.laneId) !== null) return <ProviderAvatar id={message.laneId} size={18} />;
   const mine = message.who === 'You';
   return <span className={`agt-speaker${mine ? ' is-you' : ''}`} aria-hidden="true">{mine ? you : message.who.slice(0, 2).toUpperCase()}</span>;
 }
@@ -155,7 +155,7 @@ export function TaskItemCard({ item, now, you = 'Y', selecting, checked, onOpen,
       {item.state.reason !== null && <div className="agt-item-card__needs"><span aria-hidden="true" />{item.state.reason}</div>}
       {item.message !== null && (
         <div className="agt-item-card__message">
-          <Speaker message={item.message} who={item.type === 'review' ? 'reviewer' : 'dev'} you={you} />
+          <Speaker message={item.message} you={you} />
           <div className="agt-item-card__said">
             <div className="agt-item-card__who"><span>{item.message.who}</span> · {relativeTime(item.message.at, { suffix: false, now })}</div>
             <div className="agt-item-card__text">{item.message.text}</div>

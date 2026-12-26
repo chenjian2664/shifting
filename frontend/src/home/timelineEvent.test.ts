@@ -81,7 +81,7 @@ describe('timelineEvent', () => {
     expect(timelineEvent(row('notice-42', 'CI failed', 'unit tests'))).toEqual(
       { icon: 'stopped', tone: 'destructive', action: 'CI failed', attachment: { kind: 'quote', text: 'unit tests' } });
     expect(timelineEvent(row('talk:m1', 'Assistant · Private reply', 'Yes'))).toMatchObject({ icon: 'assistant', tone: 'brand', actor: 'Assistant' });
-    // Each answers with a face of its own.
+    // Each answers with a mark of its own.
     expect(['Reviewer', 'Dev agent'].map(name => timelineEvent(row('talk:m1', `${name} · Private reply`, 'Yes')).icon)).toEqual(['reviewer', 'agent']);
   });
 });

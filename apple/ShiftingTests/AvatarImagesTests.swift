@@ -150,12 +150,10 @@ struct AvatarImagesTests {
     #expect(requested == faces)
   }
 
-  /// A bot's name leads to nobody on GitHub, or to a stranger who has it too: only the picture GitHub names is asked for. Each of our own
-  /// has a face in the app.
+  /// A bot's name leads to nobody on GitHub, or to a stranger who has it too: only the picture GitHub names is asked for. Without
+  /// one, Chats has a face for it in the app.
   @Test func aBotNeverGetsAStrangersFace() async throws {
-    for who in [BotFace.Who.assistant, .dev, .reviewer, .automation, .bot] {
-      #expect(UIImage(named: "Bot-\(who.rawValue)") != nil, "\(who)")
-    }
+    #expect(UIImage(named: "Bot-bot") != nil)
     let (savedDirectory, savedSession) = (AvatarImages.directory, AvatarImages.session)
     AvatarImages.directory = nil
     AvatarImages.session = HostingStub.session

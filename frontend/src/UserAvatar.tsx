@@ -27,7 +27,6 @@ const profileRequests = new Map<string, Promise<UserProfileDto | null>>();
 type Props = {
   login: string;
   avatarUrl?: string | null;
-  bot?: boolean;
   size?: number;
   showLogin?: boolean;
   /** Only the name, inside a sentence. */
@@ -58,7 +57,7 @@ export function userCardPosition(rect: Pick<DOMRect, 'left' | 'top' | 'bottom'>)
     : { left, bottom: window.innerHeight - rect.top + 8 };
 }
 
-export default function UserAvatar({ login, avatarUrl, bot, size = 20, showLogin = false, inline = false, leads = false }: Props) {
+export default function UserAvatar({ login, avatarUrl, size = 20, showLogin = false, inline = false, leads = false }: Props) {
   const { server } = useHostingPresentation();
   const github = server?.provider !== 'GITLAB';
   const profileUrl = `${server?.webBaseUrl ?? 'https://github.com'}/${encodeURIComponent(login)}`;
@@ -121,7 +120,7 @@ export default function UserAvatar({ login, avatarUrl, bot, size = 20, showLogin
         void window.bridge.openInAppBrowser(profile?.htmlUrl ?? profileUrl);
       }}
     >
-      {!inline && <Avatar login={login} avatarUrl={avatarUrl} bot={bot} size={size} />}
+      {!inline && <Avatar login={login} avatarUrl={avatarUrl} size={size} />}
       {(showLogin || inline) && <PersonLogin login={login} within={inline && !leads} />}
     </button>
     {open && createPortal(

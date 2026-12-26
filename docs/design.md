@@ -411,9 +411,8 @@ CloudKit when enabled, and optional integrations remain external network service
 Use the same navigation, review, conversation, and status patterns across
 features. Support readable light and dark appearances. Prefer focused surfaces
 with clear next actions over exposing internal machinery to the user. The
-Assistant, the dev agent, the reviewer, automations and other bots each have a
-face of their own, shown wherever one of them speaks or is named; a bot that has
-a picture on GitHub keeps that one.
+Assistant and the agents show a plain mark, and an agent its provider's logo.
+Only Chats draws a face, for a bot that has no picture on GitHub.
 
 ### Keep the system proportionate
 

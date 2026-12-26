@@ -62,6 +62,4 @@ export type LocalReviewThreadActions = {
 export type LocalReviewThreads = LocalReviewThreadActions & {
   threads: LocalReviewThreadDto[];
   viewer?: PullRequestViewer | null;
-  /** The task of the pull request's private review: its reviewer answers there. */
-  reviewTaskId?: string;
 };

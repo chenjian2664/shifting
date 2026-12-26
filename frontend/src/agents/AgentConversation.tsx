@@ -13,7 +13,7 @@
  */
 
 import { clock, plural } from '@shifting/ui/displayText';
-import BotFace, { type BotName } from '../BotFace';
+import type { BotName } from '../BotFace';
 import type { JiraTaskSource } from '../jira/contracts';
 import { JiraIcon } from '@shifting/jira/renderer';
 import { BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleCheck,CircleDashed,CircleEllipsis,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Hand,Image,ListChecks,ListEnd,ListPlus,LoaderCircle,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
@@ -985,7 +985,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
       // A code thread lives in Changes, not Summary, so its card opens in place with the whole thread and Reply.
       onOpen: onOpenReview === undefined || !localThread.learningAnchor ? undefined : () => onOpenReview({ kind: 'local', threadId: localThread.id }),
     } : openingRequest !== null ? null
-      : answered !== null && answerTurnId !== null ? { by: 'assistant', action: 'Decided for you', topic: `${answered.answer} · ${answered.because}`,
+      : answered !== null && answerTurnId !== null ? { icon: Sparkle, action: 'Decided for you', topic: `${answered.answer} · ${answered.because}`,
         links: [{ label: WRONG_LABELS[wrong], title: WRONG_TITLES[wrong], onActivate: () => {
           if (wrong === 'idle' || wrong === 'failed') markWrong({ answerTurnId });
         } }] }
@@ -993,7 +993,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
       : startsTurn && issueRequest && issueSource != null ? { icon: CircleDot, action: 'Start development', topic: `${issueSource.repo}#${issueSource.number}` }
       : reviewRequest !== undefined ? { ...reviewRequest, onOpen: onOpenReview !== undefined && reviewTarget !== undefined ? () => onOpenReview(reviewTarget) : undefined }
       : fixRequest !== null ? { ...fixRequest, onOpen: onOpenReview !== undefined && fixTarget !== undefined ? () => onOpenReview(fixTarget) : undefined }
-      : index === 0 && ciRequest !== null ? { ...ciRequest, by: 'automation' }
+      : index === 0 && ciRequest !== null ? ciRequest
       : index === 0 && request !== null ? { icon: GitPullRequest, action: request.action,
         topic: [request.head, request.base === null ? null : `→ ${request.base}`].filter(Boolean).join(' ') || 'Pull request' }
       : index === 0 && refineRequest !== null ? { topic: refineRequest }
@@ -1057,7 +1057,6 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
           {(!current || hasLog) && (
             <button type="button" className="agt-turn__head" aria-expanded={sectionOpen}
               onClick={current ? onToggle : () => setEarlierOpen(choice => ({ ...choice, [section.from]: !sectionOpen }))} title="Show or hide this turn's log">
-              <BotFace who={agent} size={20} />
               {current && live ? <WorkingLabel className="agt-turn__label" text={status} /> : <span className="agt-turn__label">{status}</span>}
               <Chevron open={sectionOpen} />
             </button>

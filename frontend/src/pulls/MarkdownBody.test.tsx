@@ -18,7 +18,8 @@ import { renderMarkdownBlocks } from '../agents/markdown';
 import { cpuTime } from '../fixtures/cpuTime';
 import { prDetail } from './fixtures/pullRequest';
 import hljs from './highlight';
-import MarkdownBody, { changedSpan, CodeReferenceCard, FromChat, linkIssueNumbers, markdownBlocks, parseGitHubCodePermalink, referenceCardItem, toggleMarkdownTask } from './MarkdownBody';
+import { FromChat } from '../chat/FromChat';
+import MarkdownBody, { changedSpan, CodeReferenceCard, linkIssueNumbers, markdownBlocks, parseGitHubCodePermalink, referenceCardItem, toggleMarkdownTask } from './MarkdownBody';
 
 describe('suggested changes', () => {
   it('spans the differing middle between a shared prefix and a non-overlapping suffix', () => {

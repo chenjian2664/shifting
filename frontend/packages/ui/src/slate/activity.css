@@ -123,14 +123,15 @@
   font-weight: var(--font-weight-semibold); line-height: 1; }
 .slate-chavatar { display: inline-flex; width: 32px; height: 32px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--muted); color: var(--foreground); }
 .slate-chavatar svg { width: 16px; height: 16px; }
-.slate-agentav { position: relative; overflow: visible; border-radius: var(--radius-full); }
+.slate-chavatar.slate-agentav { position: relative; overflow: visible; border-radius: var(--radius-full); }
 .slate-agentav-badge { position: absolute; right: -3px; bottom: -3px; display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: var(--radius-full);
   background: var(--card); box-shadow: 0 0 0 1.5px var(--card); }
 .slate-agentav-badge .slate-provmark[data-placeholder] { background: var(--muted); }
-/* Message avatars are 18–22px: the robot and its badge scale down with the avatar and stop at the design's 32px sizes. */
-.slate-agentav > svg { width: min(16px, 62%); height: min(16px, 62%); }
+/* Message avatars are 18–22px: the robot and its badge scale down with the avatar and stop at the design's 32px sizes. Two classes each,
+   since chat.css sizes every `.slate-chavatar` after this file. */
+.slate-chavatar.slate-agentav > svg { width: min(16px, 62%); height: min(16px, 62%); }
 .slate-agentav-badge { width: min(16px, 55%); height: min(16px, 55%); }
-.slate-agentav-badge svg { width: 75%; height: 75%; }
+.slate-agentav .slate-agentav-badge svg { width: 75%; height: 75%; }
 
 .slate-prs { display: grid; min-width: 0; gap: var(--space-1); }
 .slate-prs-head { display: flex; min-width: 0; align-items: flex-start; gap: var(--space-2); }

@@ -17,6 +17,7 @@ import { coloredCode } from './highlight';
 import { ArrowUpRight, CircleDot, GitPullRequest, Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useState, type ChangeEvent, type MouseEvent, type ReactNode } from 'react';
 import { Mention } from '@shifting/ui/slate';
+import { FromChat } from '../chat/FromChat';
 import { once } from '../dataCache';
 import {
   openGitHubReference,
@@ -1031,12 +1032,6 @@ function SuggestedChange({ base, text }: { base: SuggestionBase; text: string })
     </div>
   );
 }
-
-/**
- * Whether the words stand in a chat, or in a card there: a picture is a link and a diagram its code, since drawing them would tell their
- * writer who reads them, and a reference is read once it's pointed at, its title left to the card under the message.
- */
-export const FromChat = createContext(false);
 
 /** What one text has read from GitHub before anyone points at it. */
 const ReadEarly = createContext<Set<string> | null>(null);

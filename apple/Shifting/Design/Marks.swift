@@ -15,7 +15,7 @@ import CryptoKit
 import SwiftUI
 
 /// The one avatar view: a repository owner's as a rounded square, or a person's (`login`) as a circle, as on the desktop. A
-/// colored initial tile, or for a bot its face, shows while the image loads and stays if it never arrives, so the line never
+/// colored initial tile, or for a bot its mark, shows while the image loads and stays if it never arrives, so the line never
 /// reflows. `repository` says which host the name belongs to; only GitHub.com names load an image.
 struct Avatar: View {
   @Environment(AppStore.self) private var store
@@ -43,7 +43,12 @@ struct Avatar: View {
       if let shown = image ?? url.flatMap(AvatarImages.cached) {
         Image(uiImage: shown).resizable().scaledToFill().clipShape(shape)
       } else if bot {
-        BotFace(who: .bot, size: size)
+        // Only Chats, whose people have no repository, draws a face.
+        if repository.isEmpty {
+          Image("Bot-bot").resizable().clipShape(shape)
+        } else {
+          BotFace(who: .bot, size: size)
+        }
       } else {
         Text(name.prefix(login != nil ? 2 : 1).uppercased())
           .font(.custom("Geist-Regular", fixedSize: side * 0.42)).foregroundStyle(Slate.foreground)
@@ -138,8 +143,7 @@ enum AvatarImages {
   }
 }
 
-/// A bot's face, as the desktop shows it: the same in light and dark. `agent` is the product behind it, whose mark goes on the
-/// corner.
+/// A bot's mark: its icon, from 24 points up in a circle. `agent` is the product behind it, whose logo goes on the corner.
 struct BotFace: View {
   /// `bot` is any other: one on GitHub that has no picture of its own.
   enum Who: String {
@@ -154,6 +158,14 @@ struct BotFace: View {
       case .bot: String(localized: "Bot")
       }
     }
+
+    var icon: String {
+      switch self {
+      case .assistant, .reviewer: "sparkles"
+      case .dev: "code-xml"
+      case .automation, .bot: "bot"
+      }
+    }
   }
 
   let who: Who
@@ -163,7 +175,8 @@ struct BotFace: View {
 
   var body: some View {
     let side = size * scale
-    Image("Bot-\(who.rawValue)").resizable().frame(width: side, height: side).clipShape(Circle())
+    DesignIcon(who.icon, size: size < 24 ? size * 0.75 : size / 2).foregroundStyle(who.icon == "sparkles" ? Slate.brandText : Slate.foreground)
+      .frame(width: side, height: side).background(size < 24 ? .clear : Slate.muted, in: Circle())
       .overlay(alignment: .bottomTrailing) {
         if let agent, AgentMark.brand(agent) != nil {
           AgentMark(agent: agent, size: size * 0.36).padding(size * scale * 0.07).background(Slate.background, in: Circle())
@@ -174,8 +187,8 @@ struct BotFace: View {
   }
 }
 
-/// What a bot says: its face, then its name over the words, if any follow here. At the largest sizes the words start under the
-/// face, as beside it they would wrap a letter at a time.
+/// What a bot says: its mark, then its name over the words, if any follow here. At the largest sizes the words start under the
+/// mark, as beside it they would wrap a letter at a time.
 struct Said<Words: View>: View {
   let who: BotFace.Who
   var agent: String?

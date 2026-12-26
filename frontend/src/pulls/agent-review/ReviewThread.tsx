@@ -45,7 +45,7 @@ export default function ReviewThread({ review, messages, viewerLogin, viewerAvat
       <div className="sm-msg" key={message.id}>
         <span className={`sm-avatar${mine ? '' : ' is-agent'}`}>
           {mine ? <Avatar login={viewerLogin || 'You'} avatarUrl={viewerAvatarUrl} size={24} allowGitHubFallback={false} />
-            : <ProviderAvatar id={developer ? '' : review.task.laneId} who={developer ? 'dev' : 'reviewer'} size={24} />}
+            : <ProviderAvatar id={developer ? '' : review.task.laneId} size={24} />}
         </span>
         <div className="sm-msg__body">
           <div className="sm-msg__who">

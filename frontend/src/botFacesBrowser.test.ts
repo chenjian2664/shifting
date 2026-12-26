@@ -14,7 +14,7 @@
 import { expect, it } from 'vitest';
 import { runBrowserFixture, deadline } from './fixtures/browserFixture';
 
-it('draws every bot with its own face wherever one is named', async () => {
+it('draws plain marks for bots, and a face only in Chats', async () => {
   const result = await runBrowserFixture<{ passed: boolean }>({
     prefix: 'shifting-bot-faces-', entry: 'src/fixtures/botFacesBrowser.tsx', global: 'BotFaces', styles: true, width: 1440, height: 900,
     body: `const results = await window.webContents.executeJavaScript('BotFaces.run()');

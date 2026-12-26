@@ -1600,7 +1600,7 @@
 .home-ask__private { display: inline-flex; flex: none; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 
 /* In Home's window or card the conversation reads as the design's: the user's words in a bubble on the right, each turn of the Assistant's
-   beside its face, 12px between them, and no times. */
+   beside its mark, 12px between them, and no times. */
 :is(.ask-bar, .home-chat, .assistant-page) .assistant-talk { display: contents; }
 :is(.ask-bar, .home-chat, .assistant-page) .assistant-time { display: none; }
 

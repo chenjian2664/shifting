@@ -71,12 +71,6 @@ describe('Local review conversation projection', () => {
     expect(html).not.toContain('<div>PRIVATE INTERNAL CONTEXT PROMPT</div>');
   });
 
-  it('answers with the face of the agent it was sent to', () => {
-    const answered = { ...thread, messages: [...thread.messages, { ...thread.messages[0], id: 'message-2', author: 'AGENT' as const, body: 'Yes.' }] };
-    const face = (reviewTaskId?: string) => /data-bot="(\w+)"/.exec(render(turn, { ...actions, threads: [answered], reviewTaskId }))?.[1];
-    expect([face(), face('another-task'), face(thread.taskId)]).toEqual(['dev', 'dev', 'reviewer']);
-  });
-
   it('does not replace an ordinary user request because an agent replied to a local review during that turn', () => {
     const other = { ...thread, messages: [{ ...thread.messages[0], author: 'AGENT' as const }] };
     const html = render(turn, { ...actions, threads: [other] });

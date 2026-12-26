@@ -11,7 +11,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import BotFace from '../BotFace';
 import type { AppPreferencesDto, AutomationLevel, DevelopmentAutomationDto, ModelProviderDto } from '../types';
 import { AUTOMATION_STEPS, includesLevel, levelIndex } from '../agents/developmentAutomation';
 import { AutomationSlider, CiProviderSelect } from '../agents/AutomationControl';
@@ -53,9 +52,6 @@ export default function WorkflowPage({ value, providers, preferences, error, onC
     {error !== null && <div className="setw-error" role="alert">{error}</div>}
     {value === null ? <div className="setw-row-empty">Loading automation settings…</div> : <>
       <SettingsCard>
-        <div className="setw-row"><BotFace who="automation" size={40} />
-          <div className="setw-row-main"><div className="setw-row-title">Automation</div><div className="setw-row-sub">What starts without asking you, in new tasks</div></div>
-        </div>
         <AutomationLevelRow value={value.level} onChange={level => onChange({ ...value, level })} />
         {includesLevel(value.level, 'CI_FIX') && <div className="setw-row">
           <CiProviderSelect value={value.ciLaneId} providers={providers} onChange={ciLaneId => onChange({ ...value, ciLaneId })} />

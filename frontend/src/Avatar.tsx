@@ -11,8 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useState } from 'react';
-import BotFace from './BotFace';
+import { useContext, useState } from 'react';
+import chatBot from './chat/bot.svg';
+import { FromChat } from './chat/FromChat';
 import { useHostingPresentation } from './pulls/PullRequestWorkspace';
 
 type Props = {
@@ -21,8 +22,6 @@ type Props = {
   size?: number;
   className?: string;
   allowGitHubFallback?: boolean;
-  /** It's a bot, for a login that lost its `[bot]`. */
-  bot?: boolean;
 };
 
 /** GitHub's REST/GraphQL `login` for a bot actor comes back with a literal
@@ -37,7 +36,7 @@ function avatarHandle(login: string): string {
 }
 
 /**
- * Profile picture with a colored-initial fallback, or a bot's face for a bot.
+ * Profile picture with a colored-initial fallback, or in Chats a drawn face for a bot without a picture.
  *
  * If the image load fails — common for actors whose `login` isn't a real
  * GitHub handle (display names from commit authors like "Nazarii
@@ -47,8 +46,9 @@ function avatarHandle(login: string): string {
  * surrounding CSS Grid/Flex would re-place the sibling into the avatar
  * slot and its text would wrap at 3 chars per line.
  */
-function Avatar({ login, avatarUrl, size = 20, className, allowGitHubFallback = true, bot = avatarHandle(login) !== login }: Props) {
+function Avatar({ login, avatarUrl, size = 20, className, allowGitHubFallback = true }: Props) {
   const { server } = useHostingPresentation();
+  const inChat = useContext(FromChat);
   const [failedSource, setFailedSource] = useState<string | null>(null);
   const classes = ['avatar', className].filter(Boolean).join(' ');
   const hasLogin = login.trim().length > 0;
@@ -58,7 +58,7 @@ function Avatar({ login, avatarUrl, size = 20, className, allowGitHubFallback = 
       : null);
 
   if (failedSource === source || !hasLogin || !source) {
-    if (bot) return <BotFace who="bot" size={size} label={login} className={className} />;
+    if (inChat && avatarHandle(login) !== login) return <img className={classes} src={chatBot} alt={login} title={login} width={size} height={size} draggable={false} />;
     const initial = hasLogin ? login.trim().charAt(0).toUpperCase() : '?';
     return (
       <span

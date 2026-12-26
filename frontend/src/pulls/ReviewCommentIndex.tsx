@@ -17,7 +17,6 @@ import { ago } from '@shifting/ui/relativeTime';
 import { AgentAvatar, Button } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import Avatar from '../Avatar';
-import BotFace from '../BotFace';
 import '../css/review-comment-index.css';
 import { plainWords } from './agent-review/model';
 import { fileName } from './code-tests/codeModel';
@@ -31,7 +30,7 @@ const GROUPS = ['Findings', 'On GitHub', 'mine'] as const;
 
 type IndexedComment = {
   group: typeof GROUPS[number];
-  lead: { finding: string } | { login: string; avatarUrl: string | null; bot: boolean } | { answering: boolean; who: 'dev' | 'reviewer' };
+  lead: { finding: string } | { login: string; avatarUrl: string | null; bot: boolean } | { answering: boolean };
   place: string;
   /** `place` is a file and its line, not words. */
   code: boolean;
@@ -48,9 +47,9 @@ export function codePlace(path: string | null, line: number | null): Pick<Indexe
   return path === null ? { place: 'Whole change', code: false } : { place: `${fileName(path)}${line === null ? '' : `:${line}`}`, code: true };
 }
 
-/** How far the agent asked, the developer's or the reviewer's, is with a private question; without a state, the last message tells whether it answered. */
-export function agentAnswer(who: 'dev' | 'reviewer', state: 'Answering' | 'Queued' | null, last: { author: 'USER' | 'AGENT'; createdAt: string } | undefined): Pick<IndexedComment, 'lead'> & { answer: string } {
-  return { lead: { answering: state === 'Answering', who }, answer: state ?? (last?.author === 'AGENT' ? `Answered ${ago(last.createdAt)}` : '') };
+/** How far the agent is with a private question; without a state, the last message tells whether it answered. */
+export function agentAnswer(state: 'Answering' | 'Queued' | null, last: { author: 'USER' | 'AGENT'; createdAt: string } | undefined): Pick<IndexedComment, 'lead'> & { answer: string } {
+  return { lead: { answering: state === 'Answering' }, answer: state ?? (last?.author === 'AGENT' ? `Answered ${ago(last.createdAt)}` : '') };
 }
 
 type Entry = { key: HTMLElement; json: string; comment: IndexedComment & { text: string } };
@@ -60,8 +59,8 @@ const IN_VIEW = 96;
 
 function Lead({ lead }: { lead: IndexedComment['lead'] }) {
   if ('finding' in lead) return <span className="review-comment-index__finding">{lead.finding}</span>;
-  if ('login' in lead) return <Avatar login={lead.login} avatarUrl={lead.avatarUrl} bot={lead.bot} size={20} />;
-  return lead.answering ? <AgentAvatar size={20} providerMark={null} icon={<Loader className="is-turning" />} /> : <BotFace who={lead.who} size={20} label="Agent" />;
+  if ('login' in lead && !lead.bot) return <Avatar login={lead.login} avatarUrl={lead.avatarUrl} size={20} />;
+  return <AgentAvatar size={20} providerMark={null} icon={'answering' in lead && lead.answering ? <Loader className="is-turning" /> : undefined} />;
 }
 
 /** Index the rendered conversations so filtering and nested review panels share the page's actual destinations. */

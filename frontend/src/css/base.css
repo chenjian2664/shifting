@@ -43,11 +43,12 @@
   display: inline-block;
 }
 
-/* A bot's face brings its own light ground, so it reads the same in light and dark. */
-.bot-face { flex: none; border-radius: 50%; vertical-align: middle; }
-.slate-agentav > .bot-face { width: 100%; height: 100%; }
+.bot-face { box-sizing: border-box; flex: none; vertical-align: middle; }
+.bot-face[data-bot="assistant"] { color: var(--brand-text); }
+/* Beside the Assistant's words and its page's title, on a tile. */
+:is(.assistant-page__head, .assistant-zoom__turn) > .bot-face { border-radius: var(--radius-sm); background: var(--info-subtle); color: var(--foreground); }
 
-/* Colored-circle initial, used when the GitHub avatar 404s (commit
+/* Colored-circle initial, used when the GitHub avatar 404s (bots, commit
    authors without linked accounts). Keeps the same footprint as a real
    avatar so surrounding grid/flex layouts don't collapse. */
 .avatar--fallback {

@@ -14,7 +14,6 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ChevronLeft, LoaderCircle, MessageSquare, Sparkle, SquarePen } from 'lucide-react';
-import BotFace from '../BotFace';
 import RoleModel from '../agents/RoleModel';
 import Composer from '../Composer';
 import { AboutChip, type About } from '../ContextChip';
@@ -80,7 +79,7 @@ export function AssistantColumn({ conversation, chat, sending, history, onHistor
     <section className="cal-sum cal-talk" aria-label="Assistant">
       <div className="cal-sum__head">
         <button type="button" className="cal-step" title="Back" aria-label="Back" onClick={onBack}><ChevronLeft size={16} aria-hidden="true" /></button>
-        <BotFace who="assistant" size={20} />
+        <Sparkle size={16} className="cal-ai" aria-hidden="true" />
         <h2 className="cal-talk__title">Assistant</h2>
         <span className="cal-sum__grow" />
         <div className="cal-seg" role="tablist" aria-label="Assistant view" onKeyDown={moveTab}>

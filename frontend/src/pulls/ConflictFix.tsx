@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
+import { Bot } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
-import BotFace from '../BotFace';
 import { LaunchFields, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
 import { conflictFixInstructions, conflictFixPrompt, requestTaskFix } from '../agents/taskFix';
 import { errorMessage } from '../errorMessage';
@@ -102,7 +102,7 @@ export function ConflictFixRow({ target, repo, number, base, files }: {
   const count = files?.length ?? 0;
   return <div className="merge-box__fix">
     <div className="merge-box__fix-row">
-      <BotFace who="dev" size={20} />
+      <Bot className="merge-box__mark is-link" aria-hidden="true" />
       <div className="merge-box__fix-text">
         <span>Ask the developer agent to fix the conflicts</span>
         <span className="merge-box__quiet">{said || `Rebases onto ${base}${count === 0 ? '' : ` and resolves ${count} file${count === 1 ? '' : 's'}`}`}</span>

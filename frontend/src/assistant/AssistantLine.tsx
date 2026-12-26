@@ -143,7 +143,7 @@ function DidRow({ row, now }: { row: AssistantDidDto; now: number }) {
   };
   const shown = open || error !== null;
   return (
-    <Row icon={<BotFace who={row.decided ? 'assistant' : 'automation'} />} title={row.title} place={where(row.key)} why={row.why} at={row.at} now={now} open={shown} onOpen={setOpen}
+    <Row icon={<BotFace who="assistant" />} title={row.title} place={where(row.key)} why={row.why} at={row.at} now={now} open={shown} onOpen={setOpen}
       bell={acts !== null && stopped === null && !shown && <Button variant="ghost" size="sm" type="button" className="handled__stop" title={`Turn “${row.rule}” off`} onClick={() => stop(acts)}>Stop doing this</Button>}>
       <Lines of={row.steps.map(({ at, text }) => ({ name: stepTime(at, now), text }))} />
       {row.waitRemovedSeconds !== null && <p className="handled__note">You usually take {minutesText(row.waitRemovedSeconds)} to answer these yourself.</p>}

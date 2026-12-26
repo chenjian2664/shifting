@@ -13,7 +13,6 @@
  */
 
 import type { AgentTurnDto } from '../types';
-import type { Instruction } from './InstructionCard';
 
 /** Refining the summary needs no head: its one line says what Shifting asked for. */
 export function refineSummaryRequest(turn: AgentTurnDto | null | undefined): string | null {
@@ -21,17 +20,14 @@ export function refineSummaryRequest(turn: AgentTurnDto | null | undefined): str
     ? 'Refresh the change intention and commit explanations from the current code and commit history.' : null;
 }
 
-/** What the automation asks the agent for by itself. */
-export function developmentTurnRequest(turn: AgentTurnDto | null | undefined): Pick<Instruction, 'action' | 'topic' | 'by'> | null {
+export function developmentTurnRequest(turn: AgentTurnDto | null | undefined) {
   if (turn?.developmentOrigin?.kind === 'PRIVACY_REPAIR') return {
     action: 'Check for private information',
     topic: 'Publication privacy',
-    by: 'automation',
   };
   if (turn?.developmentOrigin?.kind === 'AUTO_COMMIT') return {
     action: 'Auto commit',
     topic: 'Working changes',
-    by: 'automation',
   };
   return null;
 }
