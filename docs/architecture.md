@@ -178,192 +178,6 @@ supply controls. Updates lists open histories independently of the last
 day's Finished receipts. A history needs no card: it also reads every task of
 the pull request and what each one started from, back to the first thing.
 
-Asked for the story of a pull request, as that pull request's own page does, the
-answer adds what only local records know: each task with its agent and its turns, what
-its agent read and could not read, the checks an agent repaired, how the pull request
-ended and what it took, what Shifting then sent and did for it, and the task or pull
-request that goes on from it. `PullRequestStory` puts these rows together from saved
-links, turns, CI runs, steps, work items and the stored pull request each time they
-are asked for. Without that request the answer has none of them, so Home shows only
-what was said and decided.
-
-Each step that was done has a row with its words and the thing it wrote on or made.
-The comment that the start of a task chose for the pull request's end has one too, and
-so has the close of a ticket or an issue by its rule; both come from the history of
-the work item. A close stands with the pull request whose end led to it, and what
-somebody else had closed before has no row. What a task's agent sent at once with the
-user's yes, a Slack message, an email, a comment or a new ticket, is a step as well,
-so it stays with the pull request when the task is deleted. A status change is none.
-While the task is there, that yes is its row, found by the task, the sentence and the
-words, and takes the address from the step. That answer says what was asked, such as
-"You let Codex comment on DEMO-7", on Home as well. `Write` has these sentences, for a
-step and for the cards of Shifting's own tools, whose first lines it reads. A card for
-a command keeps the command, and one that a rule answered or nobody did says that.
-
-The pull request's page reads that story once when it shows, and again when a window
-event says that this history changed or when the pull request closes, merges or
-reopens; no timer reads it. A pull request without a task, a known origin, a private
-review or a step that was done shows nothing, and neither does one whose story cannot
-be read. The page decides what the user sees at once: how each task began, what its
-agent read and could not read, what the user let it write, the last answer, the
-reviews, the repairs, the end, what Shifting did then and what came next. Every other
-event waits behind one pill. Private talks stay out, because the page has them beside
-their comment.
-
-What work touches crosses to the screen as `WorkRef`: a kind, a name that opens it
-again, what other people called it, and its state. One function, `workRefNode`, turns
-it into the chip that both the context line of a task and the history line of a pull
-request show. The chip opens what Shifting has inside the app, and anything else by
-its web address. Its title is plain text, never Markdown, and a kind that the app does
-not know shows as a link.
-
-`TaskPullRequestOwnership` says which tasks a pull request has, from saved links,
-assignments and branch names together, and which pull requests a task has, from its
-assignment or else its branches. Whatever runs, waits or stops for a task's pull
-request asks the second one, so nothing happens because of a saved link. What an agent
-is told goes by fewer: on somebody else's pull request the name of its branch makes no
-task its own, since anyone can copy one. The `work_link` table keeps seven kinds of
-facts, each once, by the two things it joins. A task *works on* a pull request: saved
-when Shifting opens it or delivers to it, when the task's page looks for its pull
-requests, and with each pull request refresh for every open task, which also finds one
-opened by hand or right before a stop. One that takes another's place is saved for
-every task of that one. And something *came from* something else: a task from a Slack
-message, an email, a web page that was attached, an ended task or the merged or closed
-pull request it goes on from, a ticket from an agent's answer, a pull request from the
-one it replaced or brings over as a backport. A task *read* what its agent opened, and
-each earlier task whose request or last answer its start list told. The user *named*
-what their words bring to it, and what could *not* be *read* stays with the reason
-until it opens, by its key or by its address. When a task last *read the comments* on
-a ticket, by its agent or in its start list, is the one fact whose time moves. And a
-task was *told* something of a Jira site or a website, of which the link holds only
-the site. No screen shows these two: only the count of new comments asks for the one,
-and only the user's limits below for the other. A start from an issue, a ticket, a
-work item, a pull request or a task that split it off stays in its own table. A pull
-request is named by its hosting repository's own row and its number, so a renamed
-repository keeps its history, and a workspace that switches between a fork and its
-upstream does not mix theirs.
-
-Deleting a task removes its conversation, what Home and the Assistant saved of it, the
-private talks about it and its links. What only the user can end refuses that before
-anything is gone: a turn at work, a run in its editor, a review of the task's checkout
-or a rebase. The agent's own copy of the conversation goes 30 days after its last use,
-as every one does. When the task has a pull request, four things stay in
-`decision_event`, under that pull request: what the task came from, that it worked
-there, the user's own words of each message without what stood beside them, and its
-last answer. Of a message from before messages said what was typed, attached pages and
-Slack messages are cut out. A start that nobody typed keeps its place among them
-without its words. All are saved once nothing refuses the delete any more and before
-anything is gone, under the task's id, which no other task gets then. The rest of what
-Home saved of the task goes in the last step, together with the task, so a delete that
-fails before that takes nothing away. The links that say what the task came from and
-what it worked on stay with them, also for a start that is otherwise kept in a table
-of its own. The steps of a pull request stay with it, too; those of a task that has
-none go with the task. So a task that goes on from the deleted one, and `look_up` on
-the pull request, still lead back to the first thing. What its agent read goes; only
-the sites it had something of stay, so that nothing in its words goes further than
-they may, also not a memory. Nothing offers to open the task. The attempt before a
-deleted one is the issue's or ticket's last task again, unless the user had unlinked
-it. A start the user stopped leaves nothing, and the work it was for stands as it did
-before, with its own revision, so the words that came back can be sent again. A work
-item that the start made is gone, and so is the repository it gave a ticket. When
-something else was saved meanwhile, only what the start changed is undone. Deleting a
-workspace removes these rows and links with the rest.
-
-`look_up` is the one tool that opens what a task's work touches and shows what that
-links to. `LookUp` asks its readers: `HostedItems` for issues and requests on the
-task's own host, `Tickets` for the connected Jira sites, `OwnItems` for the tasks,
-work items and Epics of the same workspace, `SlackMessages` for a thread in Slack by
-the link to any of its messages and for the last messages of a channel, `Pages` for
-the web pages the user attached and the Slack messages of a card, read back from the
-message that brought them, and `Mails` for the email that the work came from, with
-the answers to it. A reader knows a thing's usual name, who may read it and its saved
-line for a list. Of an issue or a request it gives the saved copy while the host is
-not known to have more. A ticket is read from Jira, and a thread from Slack, in a turn
-the user starts, and as it is saved in any other. When a read fails, an old copy comes
-with its age and the reason. A name only picks a connected service and a thing there,
-so no address in a text is ever requested, and an issue that was moved is not
-followed. An answer names the first links of each kind: what the service says, what
-the text names, and what is saved in both directions. Then comes a page of the text
-between two marks that no text can imitate, and what people said stands indented under
-who said it. What could not be read is said in the first line. What is saved counts
-for a task when its own account read it, or when everyone can read it, and a model
-account that belongs to another repository gets only the latter. On GitLab a saved
-copy counts only for its own account, and not at all in a public project, since it may
-hold notes for members only.
-
-Every agent starts from the same list. `StartList` puts it before the user's message
-in a task's first turn, and again once the provider has shortened the conversation; in
-between, a message brings one line for each thing it names and for the task's own pull
-request. The list says what the work started from, what the user named, what those
-link to, earlier work on the same things, what could not be read and why, and where
-the work stands. What the message itself names always stands there, up to ten things,
-and what was named before gives way to it. Of what could not be read the agent hears
-of two things and how many more there are; the task's page has all of it. Then come
-the texts of what it started from and what the user named, at most 8,000 characters in
-all, between marks that no text can imitate. What was asked and answered in the newest
-task that worked on what this one came from follows, at least its first 2,000
-characters: it is what the next round goes on from, and a public pull request does not
-say why it was made so. Any other earlier task is a line with the beginning of its
-last answer, and so is this one for a repair. The readers and rules of `look_up`
-decide what stands there. The first turn reads side by side for at most five seconds
-in all; what is late, and every later turn, is told as it is saved. Slack is not asked
-for the list at all: a thread stands there with who wrote it while a copy is kept or
-once a task of the repository read it, else by its link alone, which is no failure. A
-start that makes a new task from a ticket first reads what was said on it, for at most
-five seconds and before it holds the ticket; what is late is saved after the start.
-The list then takes the saved copy. The list never fails a turn. What was told is
-saved on the turn as `TurnStart`, which is how the next turn knows that the
-conversation still has it.
-
-With a message of the user's, the agent also hears of new comments on the tickets that
-the task came from, read or was given by name, one line for each: "DEMO-7 has 2 new
-comments". New is what others wrote and Shifting first read between the user's last
-message that reached the agent and this one, after the task had the ticket.
-`CommentArrivals` keeps when that was, since a comment can be read long after it was
-written. What the agent has read on the ticket itself since, or in its start list, is
-not new to it. So each comment is told once, and one that comes while a message still
-waits to be sent is told with the next. Nobody is asked for this: only what is saved
-counts, and a ticket that the task may not open now is left out.
-
-The task's page shows the list in one line between the message and the turn, outside
-the turn's fold. What could not be read stands on that line, so the user sees it
-before the answer. A turn that got the list again shows it only when something could
-not be read, and a reviewer's conversation never shows it. Nothing acts on the list,
-so a part of it that the app cannot read is left out and the turn still opens.
-
-The user can keep a Jira site, or a website with everything under it, out of
-repositories. `SourceAccess` keeps one line for each source in the settings: all
-repositories, or the chosen ones. Without a line every repository may use it. For an
-address the line of the Jira site it is on decides, else that of the closest domain
-above it; a website above a connected Jira site cannot be limited, since the site has
-its own line. A line for all repositories also makes a website's pages public; what is
-on a Jira site stays private, and so does a thread that was read in Slack, which
-follows the line of Slack's website otherwise. Readers ask before any cache and before
-anything is read, so a changed limit holds from the next read, and a closed thing
-keeps only the name that a text already has. A start on a ticket, an attached page and
-a picked item are refused with the reason, whichever way the message comes, and one
-that waits in line pauses. What a task wrote is as closed as what it came from, what
-the user named in it or sent along, what its agent opened, and what it was told in
-others' words: what was asked and answered in an earlier task, the answer of one it
-asked, a request from another repository, a memory, a work item that an agent wrote,
-the tasks whose change it reviews, the reviewers of its own change, the Assistant's
-notes, or what Ask answered with all that its conversation had read. `HeldSources`
-tells that from saved links. Whenever such words reach a task, the sites they may
-retell are saved with that task, whoever may use them then, so a later limit finds
-them and deleting the other task opens nothing. A title in a list does not count. A
-memory is as closed as the task that wrote its words last, and the reason of a report
-on it as the task that gave it. A work item is as closed as the task that wrote it,
-deleted or not, until the user changes it. What the Assistant writes is as closed as
-everything its conversation was handed, asked about or heard from. The Assistant's
-notes and questions then stay out of the task it starts, and a CI repair gets only the
-words of the development task that are surely the user's. Work that a task hands to
-such a repository waits on its card until the user has read the request and sent it,
-which makes it their own text. A list of limits that cannot be read closes every
-source. Settings can then only read it again or, once confirmed, delete it unread; no
-single line can be changed. A task host that does not know limits yet answers 404 and
-has none; after any other failure a page stays out. Settings name the open tasks that
-have something of a source already, because that stays in their conversations.
-
 Answering a root agent's question retires its provisional question in the
 same transaction while preserving the delivery hold. Home and the task
 queue check resolved answers for repeats within the turn. A new development
@@ -446,6 +260,393 @@ pairs; a pair downloads only after the user agrees in Apple's own sheet, which
 the helper shows in a small window of its own. The Voice switch and languages
 are a per-Mac setting kept by Electron main; the automatic send and its
 countdown are kept by the renderer, the only part that uses them.
+
+## From any start to one pull request
+
+### The links between things
+
+What work touches crosses to the screen as `WorkRef`: a kind, a name that opens it
+again, what other people called it, and its state. One function, `workRefNode`, turns
+it into the chip that both the context line of a task and the history line of a pull
+request show. The chip opens what Shifting has inside the app, and anything else by
+its web address. Its title is plain text, never Markdown, and a kind that the app does
+not know shows as a link.
+
+`TaskPullRequestOwnership` says which tasks a pull request has, from saved links,
+assignments and branch names together, and which pull requests a task has, from its
+assignment or else its branches. Whatever runs, waits or stops for a task's pull
+request asks the second one, so nothing happens because of a saved link. What an agent
+is told goes by fewer: on somebody else's pull request the name of its branch makes no
+task its own, since anyone can copy one. The `work_link` table keeps seven kinds of
+facts, each once, by the two things it joins. A task *works on* a pull request: saved
+when Shifting opens it or delivers to it, when the task's page looks for its pull
+requests, and with each pull request refresh for every open task, which also finds one
+opened by hand or right before a stop. One that takes another's place is saved for
+every task of that one. And something *came from* something else: a task from a Slack
+message, an email, a web page that was attached, an ended task or the merged or closed
+pull request it goes on from, a ticket from an agent's answer, a pull request from the
+one it replaced or brings over as a backport. A task *read* what its agent opened, and
+each earlier task whose request or last answer its start list told. The user *named*
+what their words bring to it, and what could *not* be *read* stays with the reason
+until it opens, by its key or by its address. When a task last *read the comments* on
+a ticket, by its agent or in its start list, is the one fact whose time moves. And a
+task was *told* something of a Jira site or a website, of which the link holds only
+the site. No screen shows these two: only the count of new comments asks for the one,
+and only the user's limits below for the other. A start from an issue, a ticket, a
+work item, a pull request or a task that split it off stays in its own table. A pull
+request is named by its hosting repository's own row and its number, so a renamed
+repository keeps its history, and a workspace that switches between a fork and its
+upstream does not mix theirs.
+
+### What every agent hears first
+
+Every agent starts from the same list. `StartList` puts it before the user's message
+in a task's first turn, and again once the provider has shortened the conversation; in
+between, a message brings one line for each thing it names and for the task's own pull
+request. The list says what the work started from, what the user named, what those
+link to, earlier work on the same things, what could not be read and why, and where
+the work stands. What the message itself names always stands there, up to ten things,
+and what was named before gives way to it. Of what could not be read the agent hears
+of two things and how many more there are; the task's page has all of it. Then come
+the texts of what it started from and what the user named, at most 8,000 characters in
+all, between marks that no text can imitate. What was asked and answered in the newest
+task that worked on what this one came from follows, at least its first 2,000
+characters: it is what the next round goes on from, and a public pull request does not
+say why it was made so. Any other earlier task is a line with the beginning of its
+last answer, and so is this one for a repair. The readers and rules of `look_up`
+decide what stands there. The first turn reads side by side for at most five seconds
+in all; what is late, and every later turn, is told as it is saved. Slack is not asked
+for the list at all: a thread stands there with who wrote it while a copy is kept or
+once a task of the repository read it, else by its link alone, which is no failure. A
+start that makes a new task from a ticket first reads what was said on it, for at most
+five seconds and before it holds the ticket; what is late is saved after the start.
+The list then takes the saved copy. The list never fails a turn. What was told is
+saved on the turn as `TurnStart`, which is how the next turn knows that the
+conversation still has it.
+
+With a message of the user's, the agent also hears of new comments on the tickets that
+the task came from, read or was given by name, one line for each: "DEMO-7 has 2 new
+comments". New is what others wrote and Shifting first read between the user's last
+message that reached the agent and this one, after the task had the ticket.
+`CommentArrivals` keeps when that was, since a comment can be read long after it was
+written. What the agent has read on the ticket itself since, or in its start list, is
+not new to it. So each comment is told once, and one that comes while a message still
+waits to be sent is told with the next. Nobody is asked for this: only what is saved
+counts, and a ticket that the task may not open now is left out.
+
+The task's page shows the list in one line between the message and the turn, outside
+the turn's fold. What could not be read stands on that line, so the user sees it
+before the answer. A turn that got the list again shows it only when something could
+not be read, and a reviewer's conversation never shows it. Nothing acts on the list,
+so a part of it that the app cannot read is left out and the turn still opens.
+
+### What an agent can open
+
+`look_up` is the one tool that opens what a task's work touches and shows what that
+links to. `LookUp` asks its readers: `HostedItems` for issues and requests on the
+task's own host, `Tickets` for the connected Jira sites, `OwnItems` for the tasks,
+work items and Epics of the same workspace, `SlackMessages` for a thread in Slack by
+the link to any of its messages and for the last messages of a channel, `Pages` for
+the web pages the user attached and the Slack messages of a card, read back from the
+message that brought them, and `Mails` for the email that the work came from, with
+the answers to it. A reader knows a thing's usual name, who may read it and its saved
+line for a list. Of an issue or a request it gives the saved copy while the host is
+not known to have more. A ticket is read from Jira, and a thread from Slack, in a turn
+the user starts, and as it is saved in any other. When a read fails, an old copy comes
+with its age and the reason. A name only picks a connected service and a thing there,
+so no address in a text is ever requested, and an issue that was moved is not
+followed. An answer names the first links of each kind: what the service says, what
+the text names, and what is saved in both directions. Then comes a page of the text
+between two marks that no text can imitate, and what people said stands indented under
+who said it. What could not be read is said in the first line. What is saved counts
+for a task when its own account read it, or when everyone can read it, and a model
+account that belongs to another repository gets only the latter. On GitLab a saved
+copy counts only for its own account, and not at all in a public project, since it may
+hold notes for members only.
+
+### What stays out
+
+The user can keep a Jira site, or a website with everything under it, out of
+repositories. `SourceAccess` keeps one line for each source in the settings: all
+repositories, or the chosen ones. Without a line every repository may use it. For an
+address the line of the Jira site it is on decides, else that of the closest domain
+above it; a website above a connected Jira site cannot be limited, since the site has
+its own line. A line for all repositories also makes a website's pages public; what is
+on a Jira site stays private, and so does a thread that was read in Slack, which
+follows the line of Slack's website otherwise. Readers ask before any cache and before
+anything is read, so a changed limit holds from the next read, and a closed thing
+keeps only the name that a text already has. A start on a ticket, an attached page and
+a picked item are refused with the reason, whichever way the message comes, and one
+that waits in line pauses. What a task wrote is as closed as what it came from, what
+the user named in it or sent along, what its agent opened, and what it was told in
+others' words: what was asked and answered in an earlier task, the answer of one it
+asked, a request from another repository, a memory, a work item that an agent wrote,
+the tasks whose change it reviews, the reviewers of its own change, the Assistant's
+notes, or what Ask answered with all that its conversation had read. `HeldSources`
+tells that from saved links. Whenever such words reach a task, the sites they may
+retell are saved with that task, whoever may use them then, so a later limit finds
+them and deleting the other task opens nothing. A title in a list does not count. A
+memory is as closed as the task that wrote its words last, and the reason of a report
+on it as the task that gave it. A work item is as closed as the task that wrote it,
+deleted or not, until the user changes it. What the Assistant writes is as closed as
+everything its conversation was handed, asked about or heard from. The Assistant's
+notes and questions then stay out of the task it starts, and a CI repair gets only the
+words of the development task that are surely the user's. Work that a task hands to
+such a repository waits on its card until the user has read the request and sent it,
+which makes it their own text. A list of limits that cannot be read closes every
+source. Settings can then only read it again or, once confirmed, delete it unread; no
+single line can be changed. A task host that does not know limits yet answers 404 and
+has none; after any other failure a page stays out. Settings name the open tasks that
+have something of a source already, because that stays in their conversations.
+
+`PrivateItems` keeps what is not public out of public repositories. A task there gets
+a ticket, a page, a message, an email, a local work item or a private repository only
+when the user named it in words they typed, picked or attached it, or the work came
+from it, as `WorkOrigins` tells. When the user goes on from a pull request, the tasks
+that made it come along with what they came from, back to the first round. Of one that
+is not the user's own, only a task that they put on it does, since anyone can give a
+branch the name of a task's. Each turn's start asks whether the task, one it came
+from, another agent on the same pull request, or a task or a review of the pull
+request the user went on from was given one, or whether it read one while its
+repository was private.
+Open findings and threads in a message that names no such pull request count as
+private, since nothing says whose they are. A page's links and the text the user
+marked on a page are as private as the page. A review that reads the developer's
+checkout is asked too. A yes is kept on the task's row, because a conversation keeps
+what it was told. Such a turn starts without the host's command line, `git push` and
+sign-in files; every command is checked, memory is read and not written, and
+Shifting's own tools publish. A review in that state keeps its own orders and loses
+the command line too; a repair or a cherry-pick has none of this anyway. A turn that
+started without anything private gets nothing private: the tool refuses it until the
+user's next message, and a private page or a picked item sent into the turn is
+refused. What a reviewer says that was given something private meanwhile waits for
+that message too.
+
+These tools ask this class: a named ticket, `look_up`, work items, linked work,
+another repository's memory, and the list of watched projects. So does the list that a
+turn starts with, before it reads anything. A task counts as holding something private
+when its work is a ticket or an item of the user's, or has their text, an Epic or a
+link to such a thing. `look_up` leaves out where a private repository mentions a
+public issue or pull request, and in a public GitLab project everything that people
+wrote there, since a saved note need not say that it is for members only. The command
+line and the MCP servers a user picks are not asked: the agent's orders tell it to
+stay with public repositories there. In `look_up` a private thing leads on: what it
+links to opens too, and a ticket or a thread in Slack that was opened once stays open
+to the task. A link to any message of a thread names the thread, as its card does. A
+Slack channel needs more, in a private repository too: the user has to name it in a
+message of the task itself. Its threads open with it. What Shifting's own texts name
+waits for the user, since an agent's answer or a stranger's issue title may stand in a
+task, a work item or an Epic. So does what an email names, for anyone can send one,
+what an issue names that only members see, for anyone can file one, what a thread or a
+channel in Slack names, and which thread a handed-over card links to, for strangers
+write in an open workspace, and what the user tied to work that everyone may read. A
+repository counts as public when the one it pushes to or the one its pull requests go
+to is public. The host's answer is kept on the repository's row with every read of it;
+without one, a task's own repository counts as public and any other as private. What
+was saved before a rename still has the old name. A name that no repository has any
+more means those that had it, so a pick, an issue that was opened and the one that
+work began with are as public as they are. The address of a page means them only when
+its text was sent before Shifting read the new name, and when it watches them, so that
+this was soon after the rename. Later the page may be a new repository's that nobody
+told Shifting about.
+
+### The pull request's page
+
+Asked for the story of a pull request, as that pull request's own page does, the
+answer adds what only local records know: each task with its agent and its turns, what
+its agent read and could not read, the checks an agent repaired, how the pull request
+ended and what it took, what Shifting then sent and did for it, and the task or pull
+request that goes on from it. `PullRequestStory` puts these rows together from saved
+links, turns, CI runs, steps, work items and the stored pull request each time they
+are asked for. Without that request the answer has none of them, so Home shows only
+what was said and decided.
+
+Each step that was done has a row with its words and the thing it wrote on or made.
+The comment that the start of a task chose for the pull request's end has one too, and
+so has the close of a ticket or an issue by its rule; both come from the history of
+the work item. A close stands with the pull request whose end led to it, and what
+somebody else had closed before has no row. What a task's agent sent at once with the
+user's yes, a Slack message, an email, a comment or a new ticket, is a step as well,
+so it stays with the pull request when the task is deleted. A status change is none.
+While the task is there, that yes is its row, found by the task, the sentence and the
+words, and takes the address from the step. That answer says what was asked, such as
+"You let Codex comment on DEMO-7", on Home as well. `Write` has these sentences, for a
+step and for the cards of Shifting's own tools, whose first lines it reads. A card for
+a command keeps the command, and one that a rule answered or nobody did says that.
+
+The pull request's page reads that story once when it shows, and again when a window
+event says that this history changed or when the pull request closes, merges or
+reopens; no timer reads it. A pull request without a task, a known origin, a private
+review or a step that was done shows nothing, and neither does one whose story cannot
+be read. The page decides what the user sees at once: how each task began, what its
+agent read and could not read, what the user let it write, the last answer, the
+reviews, the repairs, the end, what Shifting did then and what came next. Every other
+event waits behind one pill. Private talks stay out, because the page has them beside
+their comment.
+
+`PullRequestTickets` knows the tickets behind a pull request: what its tasks came
+from, also through the ticket's web page, a question from Slack or an earlier pull
+request, what its work items are about, and what the user linked to those. It reads
+links and work items that are saved anyway and adds none. While a pull request is open
+and is the user's own, or one of their open tasks works on it, every refresh of the
+lists asks for its tickets again, whoever they are assigned to: outside quiet hours,
+at most 20 at a time, the longest unread first. The page of an open pull request asks
+for its own tickets when their copy is older than two minutes. One request tells
+whether a ticket changed, and only then is it read whole again. Tickets that the user
+only named in the tasks are asked for with them, since the agents hear of new comments
+there too, but they are not behind the pull request and its page does not show them. A
+site whose sign-in has ended is not asked. The page gets the tickets as they are
+saved, each with an account that can open it and with how many comments others wrote
+since the user last opened it or, when they never did, since the work began.
+
+`PullRequestMessages` lists the conversations of a pull request's work for its page:
+where it was asked, what its tasks read on the way, and what went out from here. It
+answers from copies: the Slack threads that Home keeps, and of an email only who wrote
+when. A copy older than five minutes is read again behind that answer, or than half an
+hour while the page only stays open, and in quiet hours such a page has nothing read.
+New replies are those that others wrote after the user's own last word there, from any
+of their Google accounts. A message that a step sent is no such word, since nobody had
+read the thread when it went out. The window keeps when the user last opened each
+conversation from there.
+
+### What the merge sets off
+
+A step is something Shifting does once for a pull request: at once, when it opens or
+when it merges. It writes in Slack, comments on a ticket, creates one, sends an email
+or starts the next task. Its row in `pull_request_step` alone makes it happen; the
+links between things stay facts about the past. The row has the ids of where it goes,
+its exact words, whose words they are and since when it has them, the user's own that
+asked an agent for it, whether they want to see it first, and when they last said yes
+to it by a click. An agent's own idea has none of the last three and does nothing
+until the user adds it.
+What the merge does to a ticket's status is no step but the close rule of its work
+item, which the pull request's page shows and changes in the same place, for each
+ticket that `PullRequestTickets` finds behind it. What the user sets or takes away
+there, sets on the page of the work, or has a task set or take away, covers all of it:
+the comment that the start of a task chose does not go out beside it, also on the pull
+requests that are still to come. One that is there stays in the history. A change is
+refused when the work is not as it was shown any more.
+
+`StepRunner` looks for steps whose moment has come when a pull request is read again
+or ended here, after the lists, once a minute and at the start. It saves a step as
+begun before it runs it, and only one caller wins that write. So a step runs once,
+also with two workspaces on one repository. What was begun when Shifting stopped may
+have happened, and nobody knows; only a task and a new ticket are begun again, since
+each has an id that comes from the step. A refusal keeps its reason, and a lost answer
+is kept as not sure. Neither is tried again without a click. A message to people goes
+by itself for one day after its moment, and later it waits for a click; tickets and
+tasks go on at any time. While a pull request is closed without a merge, what waits
+for it is left out, and one that takes another's place takes its steps and its work
+along. What is planned for a pull request that never comes does nothing. Steps outlive
+the task they were planned in, and go when their repository does.
+
+A Slack message goes out through the window, in a Slack page that is signed in to the
+workspace. While there is none, nothing is begun: the step stays planned and says what
+it waits for. A draft is not open yet, and one that is closed as a draft never was.
+What an agent planned stays at least five minutes before it goes, since the same turn
+may open the pull request and somebody may merge it right then, and nobody could look
+at the words. Those that the user said yes to by a click go at once. What was sent
+keeps its address, which opens it.
+
+A planned step of a pull request (`PullRequestStep`) that did not go by itself waits
+for the user's click: one that they wanted to be asked about first, words to people
+more than a day after their moment, a step that failed, and one whose answer got lost,
+so that it may have happened. `WaitingSteps` turns each into a question that its
+button answers, with the words that go out to the letter. Home has one Decide card for
+each pull request, beside those for a ticket to close; the phone has one for each
+step, since a card there holds three buttons. An answer names the step's revision, so
+it counts only for what the user saw. Send does the step at once and tells how that
+ended, so Home keeps the card until then and brings a step that failed again to the
+front with its reason. What something holds back, such as a closed Slack page, is
+refused with the reason and keeps its card, or the user would take it for sent. For
+what may have happened already the main button is Look, which opens the place, and
+only after it the user can say that it is there, which ends the step. Home offers to
+send it again beside that; the pull request's row does only after the look. The phone
+gets a step as a `question`, a kind of card that every version of its app shows. It
+shows no place as it is now, only the Mac's saved copy of a ticket, so what may have
+happened already waits on the Mac.
+
+A step that was planned in a task goes with that task's own pull request: the assigned
+one, or the one that the user opened for its work, also when the branch was renamed.
+Somebody else's pull request with the same branch name does not get it, since anyone
+can copy a name. What a task plans for its next pull request does not show on the last
+one, and changes nothing that waits there. After one that closed without a merge, what
+the task plans waits for the next. The answer that planned something names the pull
+request it was for. When the user changes a step, its moment decides when it goes: at
+once when that is now or has passed, however long ago the step was planned, and
+otherwise only once it comes, also when they had sent the step before. What an agent
+planned reaches the next task as the agent's words, also after the user changed some
+of them, and that task counts as told of everything that the first one read. Only what
+the user planned by hand counts as theirs.
+
+### Rounds of work
+
+An issue or ticket has one current attempt, and the user may start the next one once
+that attempt is over: its task has ended, or every pull request it works on has merged
+or closed and nothing of it runs, waits or is queued. `TaskPullRequestOwnership.over`
+decides this from saved rows alone, and every page gets it as `ended` on the link to
+the task. A start names the task it comes after; one that does not opens the current
+task. Finished work opens again in the same save, while work the user closed locally
+stays closed. A rule never starts again on an item that had a task, nor opens finished
+work, and Today and Decide do not offer one by themselves. While a newer attempt goes
+on, only its own merge finishes the work, so the merge of an earlier attempt's pull
+request, seen late or made only then, neither finishes it nor closes the issue or
+ticket.
+
+A close rule saved with the item acts once the work is done and no linked task or PR
+is running. Users can also include PRs closed without merging. This closes the source
+without recording a successful delivery. Ask leaves a Decide card. Auto, chosen per
+item, comments if requested and then moves the Jira ticket into the done status that
+the rule names, or closes the provider issue. Without a name that is Done, or the only
+done status there is, and never one such as Won't do. A name that the ticket's
+workflow does not have is refused when a pull request's page or a task sets the rule,
+and one that Jira does not offer by then is a failure, never another status. The
+comment lists the pull requests of the round, and the page of each shows its words
+before it goes out. On an issue that everyone can read it leaves out those that not
+everyone can. A failure waits for the user's click instead of retrying. The comment is
+saved before it goes out, as those of an attempt are, so neither a stop nor a lost
+answer makes a second one. Work closes its first issue or ticket only, so another one
+on it gets no rule of its own. Linking a ticket that no workspace has assigns it to
+the workspace the user links it from.
+
+Work goes in rounds. One begins with each attempt, and when finished work goes on for
+a pull request that comes without one. Each close records a receipt for its round, so
+it never writes twice for one, and a source that was opened again may close once more.
+A ticket that somebody else had finished gets such a receipt, too, so whoever opens it
+again is not overruled. The page of a pull request keeps what its own end led to, also
+when the rule of a later round is taken away. Work that the user finished before the
+merge still waits for the pull request that it has. When that closes without one, the
+issue or ticket stays as it is until another merges or the user says more. Only a
+merge closes at once: nothing tells that the last linked task ended, so what waited
+for one goes with the next refresh of the lists, as its reason says.
+
+### When a task is deleted
+
+Deleting a task removes its conversation, what Home and the Assistant saved of it, the
+private talks about it and its links. What only the user can end refuses that before
+anything is gone: a turn at work, a run in its editor, a review of the task's checkout
+or a rebase. The agent's own copy of the conversation goes 30 days after its last use,
+as every one does. When the task has a pull request, four things stay in
+`decision_event`, under that pull request: what the task came from, that it worked
+there, the user's own words of each message without what stood beside them, and its
+last answer. Of a message from before messages said what was typed, attached pages and
+Slack messages are cut out. A start that nobody typed keeps its place among them
+without its words. All are saved once nothing refuses the delete any more and before
+anything is gone, under the task's id, which no other task gets then. The rest of what
+Home saved of the task goes in the last step, together with the task, so a delete that
+fails before that takes nothing away. The links that say what the task came from and
+what it worked on stay with them, also for a start that is otherwise kept in a table
+of its own. The steps of a pull request stay with it, too; those of a task that has
+none go with the task. So a task that goes on from the deleted one, and `look_up` on
+the pull request, still lead back to the first thing. What its agent read goes; only
+the sites it had something of stay, so that nothing in its words goes further than
+they may, also not a memory. Nothing offers to open the task. The attempt before a
+deleted one is the issue's or ticket's last task again, unless the user had unlinked
+it. A start the user stopped leaves nothing, and the work it was for stands as it did
+before, with its own revision, so the words that came back can be sent again. A work
+item that the start made is gone, and so is the repository it gave a ticket. When
+something else was saved meanwhile, only what the start changed is undone. Deleting a
+workspace removes these rows and links with the rest.
 
 ## iOS companion
 
@@ -980,21 +1181,6 @@ ticket's earlier ones, and goes back with the reason if Jira refuses it. Each wr
 carries the version the user saw. When only other fields moved meanwhile it is sent
 again over the new version; when the same field did, the user picks which value stays.
 
-`PullRequestTickets` knows the tickets behind a pull request: what its tasks came
-from, also through the ticket's web page, a question from Slack or an earlier pull
-request, what its work items are about, and what the user linked to those. It reads
-links and work items that are saved anyway and adds none. While a pull request is open
-and is the user's own, or one of their open tasks works on it, every refresh of the
-lists asks for its tickets again, whoever they are assigned to: outside quiet hours,
-at most 20 at a time, the longest unread first. The page of an open pull request asks
-for its own tickets when their copy is older than two minutes. One request tells
-whether a ticket changed, and only then is it read whole again. Tickets that the user
-only named in the tasks are asked for with them, since the agents hear of new comments
-there too, but they are not behind the pull request and its page does not show them. A
-site whose sign-in has ended is not asked. The page gets the tickets as they are
-saved, each with an account that can open it and with how many comments others wrote
-since the user last opened it or, when they never did, since the work began.
-
 The frontend is an npm workspace. `plugins/google` and `plugins/jira` expose
 separate contracts, renderer, preload, and Electron main entry points. Each
 package builds and tests against its declared dependencies;
@@ -1239,123 +1425,6 @@ its attached source receives requested updates, with a durable receipt guarding
 each comment against repeated refreshes. Each try is saved before it goes out, and
 then whether the comment is there, surely is not, or nobody knows. After a refusal the
 user can try again; after a lost answer they look first, and may say that it is there.
-
-An issue or ticket has one current attempt, and the user may start the next one once
-that attempt is over: its task has ended, or every pull request it works on has merged
-or closed and nothing of it runs, waits or is queued. `TaskPullRequestOwnership.over`
-decides this from saved rows alone, and every page gets it as `ended` on the link to
-the task. A start names the task it comes after; one that does not opens the current
-task. Finished work opens again in the same save, while work the user closed locally
-stays closed. A rule never starts again on an item that had a task, nor opens finished
-work, and Today and Decide do not offer one by themselves. While a newer attempt goes
-on, only its own merge finishes the work, so the merge of an earlier attempt's pull
-request, seen late or made only then, neither finishes it nor closes the issue or
-ticket.
-
-A close rule saved with the item acts once the work is done and no linked task or PR
-is running. Users can also include PRs closed without merging. This closes the source
-without recording a successful delivery. Ask leaves a Decide card. Auto, chosen per
-item, comments if requested and then moves the Jira ticket into the done status that
-the rule names, or closes the provider issue. Without a name that is Done, or the only
-done status there is, and never one such as Won't do. A name that the ticket's
-workflow does not have is refused when a pull request's page or a task sets the rule,
-and one that Jira does not offer by then is a failure, never another status. The
-comment lists the pull requests of the round, and the page of each shows its words
-before it goes out. On an issue that everyone can read it leaves out those that not
-everyone can. A failure waits for the user's click instead of retrying. The comment is
-saved before it goes out, as those of an attempt are, so neither a stop nor a lost
-answer makes a second one. Work closes its first issue or ticket only, so another one
-on it gets no rule of its own. Linking a ticket that no workspace has assigns it to
-the workspace the user links it from.
-
-Work goes in rounds. One begins with each attempt, and when finished work goes on for
-a pull request that comes without one. Each close records a receipt for its round, so
-it never writes twice for one, and a source that was opened again may close once more.
-A ticket that somebody else had finished gets such a receipt, too, so whoever opens it
-again is not overruled. The page of a pull request keeps what its own end led to, also
-when the rule of a later round is taken away. Work that the user finished before the
-merge still waits for the pull request that it has. When that closes without one, the
-issue or ticket stays as it is until another merges or the user says more. Only a
-merge closes at once: nothing tells that the last linked task ended, so what waited
-for one goes with the next refresh of the lists, as its reason says.
-
-A step is something Shifting does once for a pull request: at once, when it opens or
-when it merges. It writes in Slack, comments on a ticket, creates one, sends an email
-or starts the next task. Its row in `pull_request_step` alone makes it happen; the
-links between things stay facts about the past. The row has the ids of where it goes,
-its exact words, whose words they are and since when it has them, the user's own that
-asked an agent for it, whether they want to see it first, and when they last said yes
-to it by a click. An agent's own idea has none of the last three and does nothing
-until the user adds it.
-What the merge does to a ticket's status is no step but the close rule of its work
-item, which the pull request's page shows and changes in the same place, for each
-ticket that `PullRequestTickets` finds behind it. What the user sets or takes away
-there, sets on the page of the work, or has a task set or take away, covers all of it:
-the comment that the start of a task chose does not go out beside it, also on the pull
-requests that are still to come. One that is there stays in the history. A change is
-refused when the work is not as it was shown any more.
-
-`StepRunner` looks for steps whose moment has come when a pull request is read again
-or ended here, after the lists, once a minute and at the start. It saves a step as
-begun before it runs it, and only one caller wins that write. So a step runs once,
-also with two workspaces on one repository. What was begun when Shifting stopped may
-have happened, and nobody knows; only a task and a new ticket are begun again, since
-each has an id that comes from the step. A refusal keeps its reason, and a lost answer
-is kept as not sure. Neither is tried again without a click. A message to people goes
-by itself for one day after its moment, and later it waits for a click; tickets and
-tasks go on at any time. While a pull request is closed without a merge, what waits
-for it is left out, and one that takes another's place takes its steps and its work
-along. What is planned for a pull request that never comes does nothing. Steps outlive
-the task they were planned in, and go when their repository does.
-
-A Slack message goes out through the window, in a Slack page that is signed in to the
-workspace. While there is none, nothing is begun: the step stays planned and says what
-it waits for. A draft is not open yet, and one that is closed as a draft never was.
-What an agent planned stays at least five minutes before it goes, since the same turn
-may open the pull request and somebody may merge it right then, and nobody could look
-at the words. Those that the user said yes to by a click go at once. What was sent
-keeps its address, which opens it.
-
-A planned step of a pull request (`PullRequestStep`) that did not go by itself waits
-for the user's click: one that they wanted to be asked about first, words to people
-more than a day after their moment, a step that failed, and one whose answer got lost,
-so that it may have happened. `WaitingSteps` turns each into a question that its
-button answers, with the words that go out to the letter. Home has one Decide card for
-each pull request, beside those for a ticket to close; the phone has one for each
-step, since a card there holds three buttons. An answer names the step's revision, so
-it counts only for what the user saw. Send does the step at once and tells how that
-ended, so Home keeps the card until then and brings a step that failed again to the
-front with its reason. What something holds back, such as a closed Slack page, is
-refused with the reason and keeps its card, or the user would take it for sent. For
-what may have happened already the main button is Look, which opens the place, and
-only after it the user can say that it is there, which ends the step. Home offers to
-send it again beside that; the pull request's row does only after the look. The phone
-gets a step as a `question`, a kind of card that every version of its app shows. It
-shows no place as it is now, only the Mac's saved copy of a ticket, so what may have
-happened already waits on the Mac.
-
-A step that was planned in a task goes with that task's own pull request: the assigned
-one, or the one that the user opened for its work, also when the branch was renamed.
-Somebody else's pull request with the same branch name does not get it, since anyone
-can copy a name. What a task plans for its next pull request does not show on the last
-one, and changes nothing that waits there. After one that closed without a merge, what
-the task plans waits for the next. The answer that planned something names the pull
-request it was for. When the user changes a step, its moment decides when it goes: at
-once when that is now or has passed, however long ago the step was planned, and
-otherwise only once it comes, also when they had sent the step before. What an agent
-planned reaches the next task as the agent's words, also after the user changed some
-of them, and that task counts as told of everything that the first one read. Only what
-the user planned by hand counts as theirs.
-
-`PullRequestMessages` lists the conversations of a pull request's work for its page:
-where it was asked, what its tasks read on the way, and what went out from here. It
-answers from copies: the Slack threads that Home keeps, and of an email only who wrote
-when. A copy older than five minutes is read again behind that answer, or than half an
-hour while the page only stays open, and in quiet hours such a page has nothing read.
-New replies are those that others wrote after the user's own last word there, from any
-of their Google accounts. A message that a step sent is no such word, since nobody had
-read the thread when it went out. The window keeps when the user last opened each
-conversation from there.
 
 Context links are separate, non-owning references stored with a local work item.
 They preserve the target identity and title, resolve source identities to retained
@@ -1989,57 +2058,6 @@ desktop session token. External account sign-in and administrator policy remain
 with Google.
 
 ## Agent execution
-
-`PrivateItems` keeps what is not public out of public repositories. A task there gets
-a ticket, a page, a message, an email, a local work item or a private repository only
-when the user named it in words they typed, picked or attached it, or the work came
-from it, as `WorkOrigins` tells. When the user goes on from a pull request, the tasks
-that made it come along with what they came from, back to the first round. Of one that
-is not the user's own, only a task that they put on it does, since anyone can give a
-branch the name of a task's. Each turn's start asks whether the task, one it came
-from, another agent on the same pull request, or a task or a review of the pull
-request the user went on from was given one, or whether it read one while its
-repository was private.
-Open findings and threads in a message that names no such pull request count as
-private, since nothing says whose they are. A page's links and the text the user
-marked on a page are as private as the page. A review that reads the developer's
-checkout is asked too. A yes is kept on the task's row, because a conversation keeps
-what it was told. Such a turn starts without the host's command line, `git push` and
-sign-in files; every command is checked, memory is read and not written, and
-Shifting's own tools publish. A review in that state keeps its own orders and loses
-the command line too; a repair or a cherry-pick has none of this anyway. A turn that
-started without anything private gets nothing private: the tool refuses it until the
-user's next message, and a private page or a picked item sent into the turn is
-refused. What a reviewer says that was given something private meanwhile waits for
-that message too.
-
-These tools ask this class: a named ticket, `look_up`, work items, linked work,
-another repository's memory, and the list of watched projects. So does the list that a
-turn starts with, before it reads anything. A task counts as holding something private
-when its work is a ticket or an item of the user's, or has their text, an Epic or a
-link to such a thing. `look_up` leaves out where a private repository mentions a
-public issue or pull request, and in a public GitLab project everything that people
-wrote there, since a saved note need not say that it is for members only. The command
-line and the MCP servers a user picks are not asked: the agent's orders tell it to
-stay with public repositories there. In `look_up` a private thing leads on: what it
-links to opens too, and a ticket or a thread in Slack that was opened once stays open
-to the task. A link to any message of a thread names the thread, as its card does. A
-Slack channel needs more, in a private repository too: the user has to name it in a
-message of the task itself. Its threads open with it. What Shifting's own texts name
-waits for the user, since an agent's answer or a stranger's issue title may stand in a
-task, a work item or an Epic. So does what an email names, for anyone can send one,
-what an issue names that only members see, for anyone can file one, what a thread or a
-channel in Slack names, and which thread a handed-over card links to, for strangers
-write in an open workspace, and what the user tied to work that everyone may read. A
-repository counts as public when the one it pushes to or the one its pull requests go
-to is public. The host's answer is kept on the repository's row with every read of it;
-without one, a task's own repository counts as public and any other as private. What
-was saved before a rename still has the old name. A name that no repository has any
-more means those that had it, so a pick, an issue that was opened and the one that
-work began with are as public as they are. The address of a page means them only when
-its text was sent before Shifting read the new name, and when it watches them, so that
-this was soon after the rename. Later the page may be a new repository's that nobody
-told Shifting about.
 
 A session in a checkout cannot read Shifting's database or its credential key with
 Claude or Antigravity; Codex has no setting for that, and a Maven build runs outside
