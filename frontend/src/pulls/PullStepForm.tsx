@@ -121,8 +121,10 @@ function useFormFocus(back = false): RefObject<HTMLFormElement | null> {
   return form;
 }
 
-/** One that is `busy` stays, to say how it went. */
-function onEscape(event: KeyboardEvent, busy: boolean, fold: () => void): void {
+/** A form that is `busy` stays on Escape, to say how it went. */
+function onKey(event: KeyboardEvent, busy: boolean, fold: () => void): void {
+  // What a form does cannot be taken back, so only its button does it.
+  if (event.key === 'Enter' && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) event.preventDefault();
   // An input method takes Escape to drop what it offers.
   if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
   event.preventDefault();
@@ -209,11 +211,7 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
       onClose();
     });
   };
-  return <form ref={form} tabIndex={-1} className="pull-step__form" aria-label={NAMES[action.kind]} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => {
-    onEscape(event, busy, onClose);
-    // What goes out cannot be taken back, so only the button sends it.
-    if (event.key === 'Enter' && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) event.preventDefault();
-  }}>
+  return <form ref={form} tabIndex={-1} className="pull-step__form" aria-label={NAMES[action.kind]} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => onKey(event, busy, onClose)}>
     {action.kind === 'SLACK' && <SlackFields {...fields} action={action} workspaceId={workspaceId} number={pull.number} onChange={setAction} />}
     {action.kind === 'TICKET_COMMENT' && <CommentFields {...fields} action={action} tickets={jiraTickets(tickets)} onChange={setAction} />}
     {action.kind === 'NEW_TICKET' && <TicketFields {...fields} action={action} workspaceId={workspaceId} tickets={jiraTickets(tickets)} onChange={setAction} />}
@@ -456,7 +454,7 @@ export function TicketRuleForm({ ticket, onSave, onClose }: { ticket: StepTicket
       onClose();
     });
   };
-  return <form ref={form} tabIndex={-1} className="pull-step__form" aria-label={`When it merges: ${ticket.label}`} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => onEscape(event, busy, onClose)}>
+  return <form ref={form} tabIndex={-1} className="pull-step__form" aria-label={`When it merges: ${ticket.label}`} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => onKey(event, busy, onClose)}>
     {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" readOnly={busy} onChange={event => change({ status: event.target.value })} /></Field>}
     <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => change({ comment: event.target.checked })} />With a comment</label>
     {comment && <p className="pull-step__says">“{ticket.ruleSays}”</p>}

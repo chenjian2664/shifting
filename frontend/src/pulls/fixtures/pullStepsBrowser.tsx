@@ -359,7 +359,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(element<HTMLTextAreaElement>('textarea', await choose(shown, 'Tell someone in Slack')).value === `Merged: Read the upload limit from the settings ${ADDRESS}`, 'Cancel drops the words');
       button('Cancel', element('.pull-step__form', host)).click();
     })],
-    ['only the button sends, and what an idea does at once stands on it', () => each({ ...none, steps: [step(SLACK, { state: 'IDEA', agent: 'codex' })] }, async shown => {
+    ['only the button sends or moves a ticket, and what an idea does at once stands on it', () => each({ ...none, tickets: [ticket({ closing: null })], steps: [step(SLACK, { state: 'IDEA', agent: 'codex' })] }, async shown => {
       assert([...shown.host.querySelectorAll('.pull-step__act')].map(each => each.textContent).join() === 'Send', 'An idea after the merge goes out with its yes, so the button says so');
       assert(shown.host.querySelector('.pull-step__words')?.textContent === `“An upload over the limit says why now: ${ADDRESS}”`, 'All that it says can be read');
       const form = await choose(shown, 'Send an email');
@@ -378,6 +378,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const slack = await choose(shown, 'Tell someone in Slack');
       entered(element('select', slack));
       button('Cancel', slack).click();
+      await until(() => shown.host.querySelector('.pull-step__form') === null, 'It closes, too');
+      const rule = await choose(shown, 'Set DEMO-7 to Done');
+      rule.querySelectorAll('input').forEach(entered);
+      button('Cancel', rule).click();
     }, { state: 'merged' })],
     ['a pull request that closed is never called merged', () => each({ ...none, steps: [step(SLACK, { state: 'LEFT_OUT', since: DAYS_AGO })] }, async shown => {
       const words = element<HTMLTextAreaElement>('textarea', await choose(shown, 'Tell someone in Slack')).value;
