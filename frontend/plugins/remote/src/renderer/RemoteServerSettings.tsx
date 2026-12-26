@@ -373,6 +373,9 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
   const [note, setNote] = useState<'entry' | 'code' | 'address' | 'email' | null>(null);
   const [review, setReview] = useState<RemoteReview | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
+  /** The account as last known. The helper says nothing of it while its connection is away, and a question about one of its devices goes on. */
+  const known = useRef<RemoteAccount>(undefined);
+  known.current = status?.account ?? (status?.state === 'connecting' ? known.current : undefined);
   const service = client ? null : signInServer;
   const hosted = status !== null && status.host === service;
   // Out of any account on it, one signs in to that server, or joins their own instead.
@@ -662,7 +665,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
       work={() => act.decide(asking.deviceID, 'remove')} onClose={close}>
       <p className="remote-text">It’s cut off at once.</p>
     </AskDialog>}
-    {asking?.kind === 'device' && status?.account !== undefined && <RemoveDevice device={asking.device} account={status.account} busy={busy} failure={error} act={act} onClose={close} />}
+    {asking?.kind === 'device' && known.current !== undefined && <RemoveDevice device={asking.device} account={known.current} busy={busy} failure={error} act={act} onClose={close} />}
     {asking?.kind === 'admin' && <AskDialog title={`Make ${asking.email} an admin?`} confirmLabel="Make admin" busy={busy} failure={error}
       work={() => act.manage('admin', asking.email)} onClose={close}>
       <p className="remote-text">Admins invite and remove people, make other admins, and see everyone’s devices here.</p>

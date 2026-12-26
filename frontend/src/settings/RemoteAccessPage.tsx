@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { RemoteServerStatus } from '@shifting/remote/contracts';
+import type { RemoteAccount, RemoteServerStatus } from '@shifting/remote/contracts';
 import { LostPhone, RemoteHostProvider, RemoveDevice, mayRemove } from '@shifting/remote/renderer';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Spinner, WaitButton } from '@shifting/ui/slate';
 import { Cloud, Server, Smartphone, TriangleAlert, Wifi } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CompanionView } from '../companion/contracts';
@@ -35,6 +35,15 @@ export function reachedAgo(at: number, now: number): string {
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
   return `on ${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
 }
+
+/** What the server says of this Mac now: null without one, and when it can't be read. */
+const readServer = () => window.bridge.getRemoteServer().catch(() => null);
+
+/** The iPhone as a device of its person's account. */
+const deviceOf = (account: RemoteAccount | undefined, { phoneID }: CompanionView['phones'][number]) => account?.devices.find(({ deviceID }) => deviceID.toLowerCase() === phoneID);
+
+/** Its person's account, where this Mac can take the iPhone off it. */
+const goesFrom = (account: RemoteAccount | undefined, phone: CompanionView['phones'][number]) => account !== undefined && deviceOf(account, phone) !== undefined && mayRemove(account) ? account : null;
 
 /** A paired phone's route: on the Wi-Fi link or this Mac's server now, or when it last reached this Mac through iCloud. */
 function PhoneRoute({ phone, now }: { phone: CompanionView['phones'][number]; now: number }) {
@@ -61,8 +70,15 @@ export function RemoteAccessContents({ value, busy, name, now, allow, rename, re
   /** The Lid closed setting, read with the page; its row shows only while it keeps phones from reaching this Mac. */
   lidClosed?: LidClosedStatus | null;
 }) {
-  // Remove takes effect on the iPhone at once and only a new code brings it back, so it asks first.
-  const [removing, setRemoving] = useState<CompanionView['phones'][number] | null>(null);
+  // Remove takes effect on the iPhone at once and only a new code brings it back, so it asks first. What it asks depends on the server, and
+  // while that is read no other question can come in its place.
+  const [removing, setRemoving] = useState<{ phone: CompanionView['phones'][number]; server: RemoteServerStatus | null } | null>(null);
+  const [reading, setReading] = useState(false);
+  const remove = async (phone: CompanionView['phones'][number]) => {
+    setReading(true);
+    setRemoving({ phone, server: await readServer() });
+    setReading(false);
+  };
   const invitation = value.invitation !== null && value.invitation.expiresAt > now ? value.invitation : null;
   const phone = value.pendingPhone !== null && value.pendingPhone.expiresAt > now ? value.pendingPhone : null;
   const unavailable = value.availability === 'unavailable';
@@ -126,33 +142,46 @@ export function RemoteAccessContents({ value, busy, name, now, allow, rename, re
             {failure}
           </div>
           <div className="setw-row-controls">{mark}
-            <Button variant="destructive" type="button" className="setw-btn is-danger" disabled={busy} onClick={() => setRemoving(phone)}>Remove</Button>
+            <WaitButton variant="destructive" className="setw-btn is-danger" busy={busy || reading} onClick={() => remove(phone)}>Remove</WaitButton>
           </div>
         </div>}
       </SaveState>)}
     </SettingsCard>
-    {removing !== null && <RemovePhone phone={removing} onRemove={() => revoke(removing.grantID)} onClose={() => setRemoving(null)} />}
+    {removing !== null && <RemovePhone {...removing} now={now} onRemove={() => revoke(removing.phone.grantID)} onClose={() => setRemoving(null)} />}
   </div>;
 }
 
 /**
  * Asks before an iPhone goes. Where it's in its person's account it goes from there, and so from each of their Macs: a lost one would go on with the others,
- * and get all that they lock.
+ * and get all that they lock. It stays the question that was opened, as a press on its way must not answer another one that took its place.
  */
-function RemovePhone({ phone, onRemove, onClose }: { phone: CompanionView['phones'][number]; onRemove: () => Promise<unknown>; onClose: () => void }) {
+function RemovePhone({ phone, server, now, onRemove, onClose }: {
+  phone: CompanionView['phones'][number]; server: RemoteServerStatus | null; now: number; onRemove: () => Promise<unknown>; onClose: () => void;
+}) {
   const { busy, error, run } = useAsyncAction();
-  const [server, setServer] = useState<RemoteServerStatus | null>();
-  useEffect(() => { void window.bridge.getRemoteServer().then(setServer, () => setServer(null)); }, []);
-  const account = server?.account, device = account?.devices.find(({ deviceID }) => deviceID.toLowerCase() === phone.phoneID);
-  if (account !== undefined && device !== undefined && mayRemove(account)) return <RemoteHostProvider host={remoteHost()}>
+  const [account, setAccount] = useState(() => goesFrom(server?.account, phone));
+  const newest = useRef(account);
+  // Read each second, as a lost one may let in others meanwhile. While the connection is away, it stays as it was last known.
+  useEffect(() => {
+    void readServer().then(next => {
+      newest.current = goesFrom(next?.account, phone);
+      setAccount(was => was && (newest.current ?? was));
+    });
+  }, [now, phone]);
+  const device = deviceOf(account ?? server?.account, phone);
+  if (account !== null && device !== undefined) return <RemoteHostProvider host={remoteHost()}>
     <RemoveDevice device={{ ...device, name: phone.name }} account={account} busy={busy} failure={error} onClose={onClose} act={{ decide: async (...asked) => {
       let done = false;
       await run(async () => { await window.bridge.decideRemoteDevice(...asked); done = true; });
       return done;
     } }} />
   </RemoteHostProvider>;
-  return <Dialog title={`Remove ${phone.name}?`} confirmLabel="Remove iPhone" danger confirmDisabled={server === undefined} pending={busy} error={error} onCancel={onClose}
-    onConfirm={() => void run(async () => { await onRemove(); onClose(); })}>
+  return <Dialog title={`Remove ${phone.name}?`} confirmLabel="Remove iPhone" danger pending={busy} error={error} onCancel={onClose}
+    onConfirm={() => {
+      // The connection is back by now, so it can go from every Mac after all, which is asked first.
+      if (newest.current !== null) setAccount(newest.current);
+      else void run(async () => { await onRemove(); onClose(); });
+    }}>
     <p className="remote-text">It stops seeing and answering this Mac’s work at once. To use it again, pair it with a new code.</p>
     {(device !== undefined || (server?.joining ?? null) === null && server?.state === 'connecting') && <p className="remote-text">Your other Macs keep it, as this one can’t tell them now. Remove it on them too.</p>}
     <LostPhone />

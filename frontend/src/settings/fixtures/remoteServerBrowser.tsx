@@ -590,7 +590,9 @@ export async function run() {
       const [old, made] = ['a1b2c3d4-0000-4000-8000-000000000003', 'a1b2c3d4-0000-4000-8000-000000000004'];
       const devices = [device(STUDIO, 'Studio Mac', 'mac', [TRAVEL]), device(TRAVEL, 'Travel Mac', 'mac', []), device(PHONE, 'Jane’s iPhone', 'phone', [TRAVEL, STUDIO]),
         device(JANE_PHONE, 'Another iPhone', 'phone', [TRAVEL]), device(old, 'Old Mac', 'mac', [JANE_PHONE]), device(made, 'Mac mini', 'mac', [old], true), device(SAM_MAC, 'iMac', 'mac', [STUDIO])];
+      let refuses = false;
       await mount(connected({ email: 'jane@example.com', admin: false, waiting: [], devices, hasBook: true }), { decide: deviceID => {
+        if (refuses) throw new Error('The companion request is invalid.');
         if (status?.account !== undefined) status.account.devices = status.account.devices.filter(one => one.deviceID !== deviceID);
       } });
       button('Remove', row('iMac')).click(); await settle();
@@ -604,6 +606,20 @@ export async function run() {
       const ticks = [...document.querySelectorAll<HTMLInputElement>('dialog[open] .remote-also input')];
       assert(ticks.every(tick => !tick.checked), 'None goes unasked');
       ticks[1].click(); await settle();
+      status?.account?.devices.push(device(stray, 'Mac Pro', 'mac', [TRAVEL]));
+      await until(() => asked().at(-1)?.startsWith('Mac Pro joined ') === true, 'One that comes in by it meanwhile is asked about too');
+      // The helper refuses while its connection is away, and says nothing of the account until it is back.
+      const there = status, keeps = async () => {
+        const before = reads;
+        await until(() => reads > before + 1, 'The page reads on'); await settle();
+        return dialog()?.querySelector('[role="alert"]')?.textContent === 'The companion request is invalid.' && [...document.querySelectorAll<HTMLInputElement>('dialog[open] .remote-also input')].map(tick => tick.checked).join() === 'false,true,false';
+      };
+      refuses = true;
+      button('Remove device').click(); await settle();
+      status = { ...server, state: 'connecting' };
+      assert(await keeps(), 'Without a connection the question keeps its reason and its ticks');
+      status = there; refuses = false; calls = [];
+      assert(await keeps(), 'and once it is back');
       button('Remove device').click();
       await until(() => dialog() === null && calls.includes(`remove ${TRAVEL} ${made}`) && !text().includes('Mac mini') && text().includes('Old Mac'), 'What’s ticked goes along, and the rest stays');
       // A thief can let their own in by one that they take off again, or on the server alone: then nobody here can say who did.
@@ -613,7 +629,8 @@ export async function run() {
       button('Remove', row('Travel Mac')).click(); await settle();
       assert(asked().length === 2 && asked()[0].startsWith('iMac joined ') && asked()[1] === 'Mac Pro this Mac doesn’t know it' && text().includes('It may have let these devices in. Tick what you don’t know, to remove it too.'),
         `It names those too: ${asked().join()}`);
-      button('Cancel').click(); await settle();
+      status = { ...server, state: 'removed' };
+      await until(() => dialog() === null && text().includes('This Mac was removed from your account.'), 'Taken off the account itself, this Mac asks no more');
     },
     async 'lets an admin invite, promote and remove people'() {
       const device = (deviceID: string, name: string, kind: 'mac' | 'phone', days: number) => ({ deviceID, name, kind, joinedAt: Date.now() - days * DAY });

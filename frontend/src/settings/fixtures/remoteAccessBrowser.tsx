@@ -21,6 +21,8 @@ import RemoteAccessPage from '../RemoteAccessPage';
 import '../../index.css';
 import '../../css/settings-window.css';
 
+const TAKEN = '7c9e6679-7425-40de-944b-e07fc1f90ae9';
+
 export async function run(): Promise<{ name: string }[]> {
   let value: CompanionView = { enabled: false, availability: 'disabled', macName: null, invitation: null, pendingPhone: null,
     phones: [], localNetworkDenied: false, lastSyncedAt: null, contentBytes: null, message: null };
@@ -28,6 +30,8 @@ export async function run(): Promise<{ name: string }[]> {
   let approvals = 0;
   let revokes = 0;
   let server: RemoteServerStatus | null = null;
+  /** How often the server was read, and what the next reading waits for. */
+  let reads = 0, reading = Promise.resolve();
   const decided: string[] = [];
   const renames: string[] = [];
   let refused: string | null = null;
@@ -62,8 +66,9 @@ export async function run(): Promise<{ name: string }[]> {
     openLocalNetworkPrivacy: async () => {},
     onCompanionChanged: callback => { receive = callback; return () => { receive = undefined; }; },
   };
-  const remote = { getRemoteServer: async () => server, computerName: async () => 'Studio Mac', decideRemoteDevice: async (deviceID: string, choice: string, _digits?: string, also: string[] = []) => {
+  const remote = { getRemoteServer: async () => { await reading; reads++; return structuredClone(server); }, computerName: async () => 'Studio Mac', decideRemoteDevice: async (deviceID: string, choice: string, _digits?: string, also: string[] = []) => {
     decided.push([choice, deviceID, ...also].join(' '));
+    if (refused !== null) throw new Error(refused);
     return server;
   } };
   window.bridge = { ...bridge, ...remote } as unknown as Bridge;
@@ -151,7 +156,11 @@ export async function run(): Promise<{ name: string }[]> {
     await settle();
     assert(phoneName().value === 'Work iPhone' && value.phones[0]?.name === 'Work iPhone', 'An emptied phone name goes back to the saved one');
 
-    button('Remove')?.click();
+    const read = Promise.withResolvers<void>();
+    reading = read.promise;
+    button('Remove')?.click(); await settle();
+    assert(button('Remove')?.getAttribute('aria-busy') === 'true' && document.querySelector('dialog[open]') === null, 'What it asks depends on the server, so Remove waits for that');
+    read.resolve();
     await until(() => button('Remove iPhone') !== undefined, 'Remove asks before it takes the phone away');
     button('Cancel')?.click();
     await until(() => button('Remove iPhone') === undefined, 'Cancel closes the question');
@@ -178,21 +187,44 @@ export async function run(): Promise<{ name: string }[]> {
       ({ deviceID, name, kind, joinedAt: Date.now(), thisDevice: deviceID === studio, online: true, letInBy, counts: true });
     const dialog = () => document.querySelector<HTMLElement>('dialog[open]')?.innerText.replace(/\s+/g, ' ') ?? '';
     server = { host: 'shifting.example.com', email: 'jane@example.com', name: 'Studio Mac', joining: null, state: 'connecting' };
-    publish({ enabled: true, phones: [{ grantID: 'other', phoneID: lost, name: 'Lost iPhone', pairedAt: null, reachedAt: null, linked: false, onServer: false }] });
+    const paired = { pairedAt: null, reachedAt: null, linked: false, onServer: false };
+    publish({ enabled: true, phones: [{ ...paired, grantID: 'other', phoneID: lost, name: 'Lost iPhone' }, { ...paired, grantID: 'mine', phoneID: 'mine', name: 'My iPhone' }] });
     await until(() => button('Remove') !== undefined, 'Another one is listed');
-    button('Remove')?.click();
-    await until(() => dialog().includes('Your other Macs keep it, as this one can’t tell them now. Remove it on them too.'), 'Without its account it says that the others keep it');
-    button('Cancel')?.click();
-    await settle();
-    server = { ...server, state: 'connected', account: { email: 'jane@example.com', admin: false, waiting: [], hasBook: true,
+    const slow = Promise.withResolvers<void>();
+    reading = slow.promise;
+    button('Remove')?.click(); await settle();
+    assert(Array.from(document.querySelectorAll('button')).filter(each => each.textContent === 'Remove' && !each.disabled).length === 1, 'While one is read about, no other question can come in its place');
+    slow.resolve();
+    const alone = 'Your other Macs keep it, as this one can’t tell them now. Remove it on them too.';
+    await until(() => dialog().includes(alone), 'Without its account it says that the others keep it');
+    const connected: RemoteServerStatus = { ...server, state: 'connected', account: { email: 'jane@example.com', admin: false, waiting: [], hasBook: true,
       devices: [device(studio, 'Studio Mac', 'mac', []), device(travel, 'Travel Mac', 'mac', [studio]), device(lost, 'iPhone', 'phone', [studio, travel]), device(made, 'iMac', 'mac', [lost])] } };
-    button('Remove')?.click();
+    server = connected;
+    const asOpened = reads;
+    await until(() => reads > asOpened + 1, 'The connection comes back meanwhile'); await settle();
+    assert(dialog().includes('Remove Lost iPhone?') && dialog().includes(alone), `The question stays the one that was opened: ${dialog()}`);
+    // Pressed by now, it can do more than it said, so it asks that first.
+    button('Remove iPhone')?.click();
     await until(() => dialog().includes('Remove Lost iPhone?') && dialog().includes('Your other Macs shut it out once they’re online. It let this device in. Tick what you don’t know, to remove it too. iMac'),
       'In the account it goes from every Mac, and asks about what it let in');
+    assert(Number(revokes) === 2 && decided.length === 0 && document.activeElement === button('Cancel'), 'Nothing goes before that is answered');
     document.querySelector<HTMLInputElement>('dialog[open] input[type="checkbox"]')?.click();
     await settle();
+    refused = 'The companion request is invalid.';
     button('Remove iPhone')?.click();
-    await until(() => decided.join() === `remove ${lost} ${made}` && dialog() === '', 'The account hears it');
+    await until(() => dialog().includes('The companion request is invalid.'), 'A phone that stayed says why');
+    // Whoever has it can let in another before the next try, and the connection can go meanwhile.
+    server.account?.devices.push(device(TAKEN, 'Mac Pro', 'mac', [lost]));
+    await until(() => dialog().includes('Mac Pro'), 'What it let in since is asked about too');
+    const there = server, readSoFar = reads;
+    server = { host: there.host, email: there.email, name: there.name, joining: null, state: 'connecting' };
+    await until(() => reads > readSoFar + 1, 'The server is read on'); await settle();
+    const ticks = () => [...document.querySelectorAll<HTMLInputElement>('dialog[open] input[type="checkbox"]')];
+    assert(ticks().map(tick => tick.checked).join() === 'true,false', `While it is away the question stays as it was: ${dialog()}`);
+    ticks()[1].click(); await settle();
+    server = there; refused = null; decided.length = 0;
+    button('Remove iPhone')?.click();
+    await until(() => decided.join() === `remove ${lost} ${made} ${TAKEN}` && dialog() === '', 'The account hears it');
     assert(Number(revokes) === 2, 'Its pairing ends by what the account says then');
 
     button('Check connection')?.click();
