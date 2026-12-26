@@ -209,12 +209,12 @@ const press = name => until(() => inApp('(() => { const button = [...document.qu
 const open = title => until(() => inApp('(() => { const row = [...document.querySelectorAll(".artifacts-row")].find(row => row.querySelector(".artifacts-row__title").textContent === '
   + JSON.stringify(title) + '); row?.click(); return !!row; })()'), title);
 const type = async (label, value) => {
-  window.webContents.focus();
+  const box = 'document.querySelector(' + JSON.stringify('textarea[aria-label="' + label + '"]') + ')';
   // A sent message leaves the box once its answer is read; typing waits for that, as a person would.
-  await until(() => inApp('document.querySelector(' + JSON.stringify('textarea[aria-label="' + label + '"]') + ')?.value === ""'), 'an empty ' + label);
-  await click('textarea[aria-label="' + label + '"]');
-  await inApp('document.querySelector(' + JSON.stringify('textarea[aria-label="' + label + '"]') + ').focus()');
-  await within(() => window.webContents.insertText(value), 'text entry in ' + label);
+  await until(() => inApp(box + '?.value === ""'), 'an empty ' + label);
+  // The page types. A window that asks for the keyboard gets what somebody writes on this Mac meanwhile.
+  await inApp(box + '.focus(); document.execCommand("insertText", false, ' + JSON.stringify(value) + ')');
+  if (window.isFocused()) throw new Error('The test took the keyboard');
 };
 const send = label => until(() => inApp('(() => { const button = document.querySelector(' + JSON.stringify('[aria-label="' + label + '"]')
   + '); if (!button || button.disabled) return false; button.click(); return true; })()'), label);
