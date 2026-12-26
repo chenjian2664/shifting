@@ -67,8 +67,9 @@ import static java.util.stream.Collectors.joining;
  * new one takes it, before any device of theirs is here. Shifting opens {@code /sign-in} with its key's hash and a value of this one
  * sign-in's; the person picks Google or GitHub, and their account there; the answer comes back to {@code /sign-in/google} or
  * {@code /sign-in/github}, and the page hands Shifting a code for that key in a {@code shifting://join} link, as an invite's, with the value
- * back, which no link of anyone else's has. With the code, Shifting is the account's first device, or asks to join it. Whoever came with
- * Google says who they are on GitHub right after registering, or later by {@code /sign-in/name}, which hands their Mac a code of its own.
+ * back, which no link of anyone else's has. With the code, Shifting is the account's first device, or asks to join it. Where people chat by
+ * their names on GitHub, someone new registers with GitHub alone. An account that Google opens has GitHub say who its person is by
+ * {@code /sign-in/name}, which hands their Mac a code of its own.
  */
 @Controller
 public class SignInController
@@ -90,6 +91,8 @@ public class SignInController
     private final GitHubSignIn github;
     /** Those this server is registered with, by their name in addresses. */
     private final ImmutableMap<String, SignInProvider> providers;
+    /** Those someone new registers with: GitHub alone where it names people in chat, so nobody uses up a code for an account that can't chat. */
+    private final ImmutableMap<String, SignInProvider> registersWith;
     private final SignInPages pages;
     private final Limits limits;
     /** Tells the browser someone signs in or registers in from every other. Its name keeps any other site, one under this one's name too, from writing it. */
@@ -108,7 +111,8 @@ public class SignInController
         this.github = requireNonNull(github, "github is null");
         providers = Stream.of(github, google).filter(SignInProvider::isSetUp)
                 .collect(toImmutableMap(provider -> provider.name().toLowerCase(Locale.ROOT), provider -> provider));
-        pages = new SignInPages(properties, providers);
+        registersWith = namesByGitHub() ? ImmutableMap.of("github", github) : providers;
+        pages = new SignInPages(properties, providers, registersWith);
         this.limits = requireNonNull(limits, "limits is null");
         cookie = (isLoopback() ? "" : "__Host-") + "register";
     }
@@ -117,7 +121,7 @@ public class SignInController
     private record Started(String with, String verifier, String browser, Purpose purpose) {}
 
     private sealed interface Purpose
-            permits SignIn, Register, Name, NameForMac
+            permits SignIn, Register, NameForMac
     {
         /** Where it starts anew. */
         String again();
@@ -160,23 +164,6 @@ public class SignInController
         }
     }
 
-    /** So that who just registered in this browser is somebody on GitHub. */
-    private record Name()
-            implements Purpose
-    {
-        @Override
-        public String again()
-        {
-            return "/register/github";
-        }
-
-        @Override
-        public String cancelled()
-        {
-            return "GitHub isn’t connected";
-        }
-    }
-
     /** So that the person of a Mac that's in already is somebody on GitHub: the hash is of that Mac's secret. */
     private record NameForMac(String secretHash)
             implements Purpose
@@ -216,7 +203,7 @@ public class SignInController
             return ResponseEntity.notFound().build();
         }
         // What another site filled in shows nowhere: with a code of its own, the first friend of whoever goes on would be a stranger.
-        if (!isOurs(request) || !providers.containsKey(with) || !isAsker(asker)) {
+        if (!isOurs(request) || !registersWith.containsKey(with) || !isAsker(asker)) {
             return registerPage(HttpStatus.FORBIDDEN, "", "", Optional.of(Refusal.NOT_OURS), request);
         }
         if (!limits.maySignIn(address(request))) {
@@ -231,46 +218,14 @@ public class SignInController
         return toProvider(with, new Register(code, asker), randomText());
     }
 
-    /** Someone who just registered with Google may say who they are on GitHub, which people in chat know them by. */
-    @GetMapping("/register/github")
-    public ResponseEntity<String> askGitHub(HttpServletRequest request)
-    {
-        return asked(request, Optional.empty());
-    }
-
-    @PostMapping("/register/github")
-    public ResponseEntity<String> toGitHub(@RequestParam(name = "for", defaultValue = "") String registration, HttpServletRequest request)
-    {
-        // Somebody else may have registered in this browser while the page was open.
-        if (registering(request).isEmpty() || !registration(request).equals(registration) || !isOurs(request)) {
-            return to("/register/done");
-        }
-        if (!limits.maySignIn(address(request))) {
-            return page(HttpStatus.TOO_MANY_REQUESTS, pages.tooMany());
-        }
-        return toProvider("github", new Name(), browser(request).orElseThrow());
-    }
-
-    private ResponseEntity<String> asked(HttpServletRequest request, Optional<String> taken)
-    {
-        return registering(request).flatMap(who -> devices.goesBy(who.account().accountId()))
-                .map(who -> page(HttpStatus.OK, pages.gitHub(registration(request), who, taken), ImmutableList.of(github))).orElseGet(() -> to("/register/done"));
-    }
-
-    /** What the page calls the registration that this browser is in, without its cookie. */
-    private String registration(HttpServletRequest request)
-    {
-        return browser(request).map(SignInController::sha256).orElse("");
-    }
-
     /** On to Google or GitHub, where the person picks their account, to come back by the state that goes along, and with the cookie of this browser. */
     private ResponseEntity<String> toProvider(String with, Purpose purpose, String browser)
     {
         String state = randomText();
         String verifier = randomText();
         started.put(state, new Started(with, verifier, browser, purpose));
-        URI there = purpose instanceof SignIn || purpose instanceof Register ? providers.get(with).page(state, sha256(verifier), returnAddress(with))
-                : github.userPage(state, sha256(verifier), returnAddress(with));
+        URI there = purpose instanceof NameForMac ? github.userPage(state, sha256(verifier), returnAddress(with))
+                : providers.get(with).page(state, sha256(verifier), returnAddress(with));
         ResponseCookie kept = ResponseCookie.from(cookie, browser).path("/").maxAge(AT_MOST).httpOnly(true).secure(!isLoopback()).sameSite("Lax").build();
         return ResponseEntity.status(HttpStatus.SEE_OTHER).location(there).header(HttpHeaders.SET_COOKIE, kept.toString()).build();
     }
@@ -287,7 +242,6 @@ public class SignInController
             // Each time it makes another code, so it counts as signing in does.
             return limits.maySignIn(address(request)) ? signedIn(who.get().person(), who.get().asker(), request) : page(HttpStatus.TOO_MANY_REQUESTS, pages.tooMany());
         }
-        // The name as it is by now: GitHub may just have said it.
         return page(HttpStatus.OK, pages.ready(who.flatMap(found -> devices.goesBy(found.account().accountId())),
                 who.filter(found -> found.account().made()).isPresent(), who.filter(Registering::codeLeft).isPresent(), isOnMac(request)));
     }
@@ -310,7 +264,7 @@ public class SignInController
     @GetMapping("/sign-in/name")
     public ResponseEntity<String> name(@RequestParam(name = "for", defaultValue = "") String secretHash, HttpServletRequest request)
     {
-        if (!takesCodes() || !github.isSetUp()) {
+        if (!namesByGitHub()) {
             return ResponseEntity.notFound().build();
         }
         if (!HASH.matcher(secretHash).matches()) {
@@ -356,11 +310,10 @@ public class SignInController
         if (!limits.mayAskAbout(address(request))) {
             return page(HttpStatus.TOO_MANY_REQUESTS, pages.tooMany());
         }
-        if (purpose instanceof Name || purpose instanceof NameForMac) {
+        if (purpose instanceof NameForMac(String secretHash)) {
             Optional<GitHubUser> user = github.user(code.get(), signIn.get().verifier(), returnAddress(with));
             user.ifPresent(_ -> limits.vouchedFor(address(request)));
-            return user.isEmpty() ? page(HttpStatus.BAD_GATEWAY, pages.unnamed(purpose.again()))
-                    : purpose instanceof NameForMac(String secretHash) ? named(user.get(), secretHash) : named(user.get(), request);
+            return user.map(found -> named(found, secretHash)).orElseGet(() -> page(HttpStatus.BAD_GATEWAY, pages.unnamed(purpose.again())));
         }
         Optional<SignedIn> person = provider.signedIn(code.get(), signIn.get().verifier(), returnAddress(with));
         if (person.isEmpty()) {
@@ -370,7 +323,7 @@ public class SignInController
         return purpose instanceof Register registers ? register(person.get(), registers, request) : signedIn(person.get(), ((SignIn) purpose).asker(), request);
     }
 
-    /** Someone who came back from registering has an account from now on, or had one: on they go, by GitHub when nobody knows who they are there. */
+    /** Someone who came back from registering has an account from now on, or had one: on they go. */
     private ResponseEntity<String> register(SignedIn person, Register registers, HttpServletRequest request)
     {
         return switch (devices.register(person, registers.inviteCode())) {
@@ -379,27 +332,12 @@ public class SignInController
                     socket.registered(account.accountId());
                 }
                 registering.put(browser(request).orElseThrow(), new Registering(person, account, !account.made() && registers.inviteCode().isPresent(), registers.asker()));
-                yield to(account.made() && account.connectsGitHub() ? "/register/github" : "/register/done");
+                yield to("/register/done");
             }
             case NoCode.SUSPENDED -> page(HttpStatus.OK, pages.blocked(person.email()));
             case NoCode.OTHER_SIGN_IN -> page(HttpStatus.OK, pages.otherSignIn(person, registers.asker()));
             case NoCode why -> registerPage(HttpStatus.OK, registers.asker(), registers.inviteCode().orElse(""), Optional.of(refusal(why)), request);
         };
-    }
-
-    /** Who just registered is this GitHub user from now on, unless someone here has them already. */
-    private ResponseEntity<String> named(GitHubUser user, HttpServletRequest request)
-    {
-        Optional<Registering> who = registering(request);
-        if (who.filter(found -> found.account().made()).isEmpty()) {
-            return page(HttpStatus.BAD_REQUEST, pages.ended());
-        }
-        String accountId = who.get().account().accountId();
-        if (!devices.connect(accountId, user)) {
-            return asked(request, Optional.of(user.login()));
-        }
-        socket.registered(accountId);
-        return to("/register/done");
     }
 
     /** What someone sees once GitHub said who they are, with the link that tells the Mac that asked: only its account says whether they can be. */
@@ -426,7 +364,7 @@ public class SignInController
     /** The page to register on, as someone finds it first, or saying why they're still there. */
     private ResponseEntity<String> registerPage(HttpStatus status, String asker, String typed, Optional<Refusal> refusal, HttpServletRequest request)
     {
-        return page(status, pages.register(asker, typed, refusal, isOnMac(request)), providers.values());
+        return page(status, pages.register(asker, typed, refusal, isOnMac(request)), registersWith.values());
     }
 
     private static Refusal refusal(NoCode why)
@@ -447,6 +385,12 @@ public class SignInController
     private boolean takesCodes()
     {
         return properties.signup() == Signup.CODE;
+    }
+
+    /** Whether people chat here by the names GitHub itself says they have. */
+    private boolean namesByGitHub()
+    {
+        return takesCodes() && github.isSetUp();
     }
 
     /** What a Shifting asks with, or nothing where none led here. */

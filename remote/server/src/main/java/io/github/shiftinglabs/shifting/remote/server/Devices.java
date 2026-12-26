@@ -266,8 +266,8 @@ public class Devices
     public sealed interface Registration
             permits Registered, NoCode {}
 
-    /** Someone's account, whether it was made just now, and whether nobody knows yet who they are on GitHub, where GitHub can say so. */
-    public record Registered(String accountId, boolean made, boolean connectsGitHub)
+    /** Someone's account, and whether it was made just now. */
+    public record Registered(String accountId, boolean made)
             implements Registration
     {
         public Registered
@@ -345,7 +345,7 @@ public class Devices
         Optional<AccountEntity> known = findAccount(person);
         if (known.isPresent()) {
             return known.get().isSuspended() ? NoCode.SUSPENDED : isClosedTo(person, known.get()) ? NoCode.OTHER_SIGN_IN
-                    : new Registered(known.get().getId(), false, connectsGitHub(known.get()));
+                    : new Registered(known.get().getId(), false);
         }
         Optional<NoCode> refused = mayRegister(inviteCode);
         if (refused.isPresent()) {
@@ -361,7 +361,7 @@ public class Devices
         if (properties.signup() == Signup.CODE) {
             inviteCode.flatMap(this::unused).orElseThrow().use(email, now);
         }
-        return new Registered(account.getId(), true, connectsGitHub(account));
+        return new Registered(account.getId(), true);
     }
 
     /** Why someone new may not make an account now, with this invite code or none; empty when they may. */
@@ -451,13 +451,6 @@ public class Devices
         }
         named.invalidate(hash);
         return new GitHubConnected(Optional.of(code.get().github()), !connect(account.get(), code.get().github()));
-    }
-
-    /** The same for someone who just made their account on this server's page, and has no device here yet; false when someone here has that GitHub user. */
-    @Transactional
-    public boolean connect(String accountId, GitHubUser github)
-    {
-        return accounts.findById(accountId).filter(account -> account.getGitHub().isPresent() || connect(account, github)).isPresent();
     }
 
     private boolean connect(AccountEntity account, GitHubUser github)

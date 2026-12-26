@@ -74,15 +74,18 @@ final class SignInPages
     private final RemoteServerProperties properties;
     /** Whom people sign in with here, by their name in addresses; the first is the one to pick. */
     private final ImmutableMap<String, SignInProvider> providers;
+    /** Those someone new registers with. */
+    private final ImmutableMap<String, SignInProvider> registersWith;
     private final String service;
     /** What every page here has: its styles, and its name, with the website's menu beside it where there's one. */
     private final String style;
     private final String menu;
 
-    SignInPages(RemoteServerProperties properties, Map<String, SignInProvider> providers)
+    SignInPages(RemoteServerProperties properties, Map<String, SignInProvider> providers, Map<String, SignInProvider> registersWith)
     {
         this.properties = requireNonNull(properties, "properties is null");
         this.providers = ImmutableMap.copyOf(providers);
+        this.registersWith = ImmutableMap.copyOf(registersWith);
         boolean website = !properties.name().isEmpty();
         service = website ? properties.name() : properties.host();
         // The fonts are the website's, at this server's own address.
@@ -166,7 +169,7 @@ final class SignInPages
         return "<form class=\"form\" method=\"post\" action=\"/register\">\n"
                 + (asker.isEmpty() ? "" : "<input type=\"hidden\" name=\"key\" value=\"" + asker + "\">\n")
                 + (properties.anyoneMaySignUp() ? "" : field(asker, typed, refusal))
-                + buttons((kind, with, label) -> "<button class=\"%s\" name=\"with\" value=\"%s\">%s</button>\n".formatted(kind, with, label))
+                + buttons(registersWith, (kind, with, label) -> "<button class=\"%s\" name=\"with\" value=\"%s\">%s</button>\n".formatted(kind, with, label))
                 + "</form>\n";
     }
 
@@ -213,7 +216,8 @@ final class SignInPages
     private String way(int at, String who, boolean inside, boolean onMac)
     {
         boolean codes = !properties.anyoneMaySignUp();
-        String account = at > 1 ? who.isEmpty() ? "" : "You’re " + escaped(who) + "." : "With GitHub or Google" + (codes ? ", and an invite code for now." : ".");
+        String with = registersWith.values().stream().map(SignInProvider::name).collect(joining(" or "));
+        String account = at > 1 ? who.isEmpty() ? "" : "You’re " + escaped(who) + "." : "With " + with + (codes ? ", and an invite code for now." : ".");
         String get = inside ? "You have it already." : "The app for your Mac. It needs Apple silicon and macOS 14.";
         String download = at > 1 || inside || !onMac ? "" : "<a class=\"btn sm\" href=\"%s\">%sDownload</a>".formatted(escaped(properties.download()), DOWNLOAD);
         String on = "Open Shifting, turn it on and sign in." + (codes ? " Whoever gave you the code is your first chat." : "");
@@ -228,26 +232,6 @@ final class SignInPages
     {
         return "<li%s><i>%s</i><div><h2>%s</h2><p>%s</p>%s</div></li>\n"
                 .formatted(done ? " class=\"done\"" : now ? " class=\"now\" aria-current=\"step\"" : "", done ? CHECK : "" + number, title, text, more);
-    }
-
-    /**
-     * Someone who came with Google and made an account says who they are on GitHub, as people chat by those names. The form says which registration
-     * it belongs to, and the page whose that is, as somebody else may have registered in the same browser. {@code taken} is one somebody has here.
-     */
-    Page gitHub(String registration, String who, Optional<String> taken)
-    {
-        return page("Who are you on GitHub?", "", """
-                <main class="mid">
-                <h1>Who are you on GitHub?</h1>
-                <form class="form" method="post" action="/register/github">
-                <input type="hidden" name="for" value="%s">
-                %s<p>You’re %s. People in Chats go by their GitHub username, so friends know it’s you.</p>
-                <button class="btn primary full">%s%s</button>
-                </form>
-                <p class="fine"><a href="/register/done">Not now</a>. You can chat once it’s connected.</p>
-                </main>
-                """.formatted(registration, taken.map(login -> "<p class=\"said bad\" role=\"alert\">" + escaped(login) + " has an account here already.</p>\n").orElse(""),
-                escaped(who), GITHUB, taken.isPresent() ? "Try another GitHub account" : "Connect GitHub"), Optional.empty());
     }
 
     /**
@@ -285,7 +269,7 @@ final class SignInPages
     Page choose(String asker)
     {
         String key = asker.isEmpty() ? "" : "key=" + asker + "&amp;";
-        String buttons = buttons((kind, with, label) -> "<a class=\"%s\" href=\"/sign-in?%swith=%s\">%s</a>\n".formatted(kind, key, with, label));
+        String buttons = buttons(providers, (kind, with, label) -> "<a class=\"%s\" href=\"/sign-in?%swith=%s\">%s</a>\n".formatted(kind, key, with, label));
         return page("Sign in to " + service, entering("New here?", "Create account", "/register", asker), """
                 <main class="mid">
                 <h1>Sign in to <span class="one">%s</span></h1>
@@ -416,7 +400,7 @@ final class SignInPages
     }
 
     /** A button for each provider, the first of them in the accent's color. */
-    private String buttons(ProviderButton button)
+    private static String buttons(Map<String, SignInProvider> providers, ProviderButton button)
     {
         StringBuilder buttons = new StringBuilder();
         providers.forEach((with, provider) ->
