@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubNotificationC
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubNotificationRef;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestSummaryClient;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.hosting.ActivityNotice;
 import io.github.shiftinglabs.shifting.core.hosting.ActivityNotice.Reason;
@@ -46,21 +47,24 @@ public class GitHubPullRequestDiscovery
     private final GitHubPullRequestReadClient reads;
     private final GitHubNotificationClient notifications;
     private final GitHubPullRequestSummaryClient summaries;
+    private final GitHubReadScopes scopes;
 
-    public GitHubPullRequestDiscovery(GitHubPullRequestReadClient reads, GitHubNotificationClient notifications, GitHubPullRequestSummaryClient summaries)
+    public GitHubPullRequestDiscovery(GitHubPullRequestReadClient reads, GitHubNotificationClient notifications, GitHubPullRequestSummaryClient summaries,
+            GitHubReadScopes scopes)
     {
         this.reads = requireNonNull(reads, "reads is null");
         this.notifications = requireNonNull(notifications, "notifications is null");
         this.summaries = requireNonNull(summaries, "summaries is null");
+        this.scopes = requireNonNull(scopes, "scopes is null");
     }
 
     @Override
     public DiscoveryPage find(HostingAccess access, DiscoveryQuery query, Optional<String> after, int pageSize)
     {
-        return reads.searchPullRequests(access.token(), search(query), after, pageSize);
+        return reads.searchPullRequests(access.token(), search(query, scopes.current()), after, pageSize);
     }
 
-    static String search(DiscoveryQuery query)
+    static String search(DiscoveryQuery query, GitHubReadScope scope)
     {
         String state = switch (query.state()) {
             case OPEN -> " is:open";
@@ -75,13 +79,14 @@ public class GitHubPullRequestDiscovery
             case INVOLVED -> " involves:@me";
             case REPOSITORY -> " repo:" + query.repository().orElseThrow();
         };
-        return "is:pr" + state + kind + query.updatedSince().map(since -> " updated:>=" + since.truncatedTo(ChronoUnit.SECONDS)).orElse("");
+        String reach = query.kind() == DiscoveryQuery.Kind.REPOSITORY ? "" : " " + scope.search();
+        return "is:pr" + state + kind + reach + query.updatedSince().map(since -> " updated:>=" + since.truncatedTo(ChronoUnit.SECONDS)).orElse("");
     }
 
     @Override
     public void poll(HostingAccess access, String login, Consumer<ActivityNotice> notices)
     {
-        notifications.poll(access.token(), login, notification -> notices.accept(notice(access, notification)));
+        notifications.poll(access.token(), login, scopes.current(), notification -> notices.accept(notice(access, notification)));
     }
 
     private ActivityNotice notice(HostingAccess access, GitHubNotificationRef notification)

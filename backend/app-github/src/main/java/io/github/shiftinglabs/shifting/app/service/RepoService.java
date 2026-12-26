@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.core.domain.ContributionCalendar;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssuePreview;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
@@ -47,13 +48,16 @@ public class RepoService
     private final GitHubAccountClient accounts;
     private final GitHubRepoClient repositories;
     private final CredentialService credentialService;
+    private final GitHubReadScopes scopes;
 
-    public RepoService(GitHubPullRequestReadClient pullRequests, GitHubAccountClient accounts, GitHubRepoClient repositories, CredentialService credentialService)
+    public RepoService(GitHubPullRequestReadClient pullRequests, GitHubAccountClient accounts, GitHubRepoClient repositories, CredentialService credentialService,
+            GitHubReadScopes scopes)
     {
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.repositories = requireNonNull(repositories, "repositories is null");
         this.credentialService = requireNonNull(credentialService, "credentialService is null");
+        this.scopes = requireNonNull(scopes, "scopes is null");
     }
 
     public ContributionCalendar getContributionCalendar(String login)
@@ -73,7 +77,7 @@ public class RepoService
         if (isoDate == null || !ISO_DATE.matcher(isoDate).matches()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "date must be yyyy-MM-dd");
         }
-        return accounts.fetchUserCommitsOnDate(credentialService.resolveGitHubToken(), login, isoDate);
+        return accounts.fetchUserCommitsOnDate(credentialService.resolveGitHubToken(), login, isoDate, scopes.current());
     }
 
     public UserProfile getUserProfile()

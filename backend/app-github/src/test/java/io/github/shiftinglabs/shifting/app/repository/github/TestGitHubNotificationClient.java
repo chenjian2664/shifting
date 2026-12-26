@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.repository.github;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +40,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope.PUBLIC_ONLY;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -91,7 +93,7 @@ class TestGitHubNotificationClient
                 .andRespond(withSuccess("[" + thread(51, true, false, START) + "]", MediaType.APPLICATION_JSON));
         List<GitHubNotificationRef> received = new ArrayList<>();
 
-        client.poll("pat", "Me", received::add);
+        client.poll("pat", "Me", PUBLIC_ONLY, received::add);
 
         assertThat(received).hasSize(51);
         assertThat(received.get(1).pullRequest()).isFalse();
@@ -101,13 +103,30 @@ class TestGitHubNotificationClient
     }
 
     @Test
+    void privateThreadsAreDroppedUnlessTheirRepositoryIsWatched()
+    {
+        String hidden = thread(3, true, true, START).replace("owner/repo", "company/secret").replace("\"private\":false", "\"private\":true").replace("Item 3", "Secret plan");
+        String unsaid = thread(4, true, true, START).replace("owner/repo", "company/unsaid").replace(",\"private\":false", "").replace("Item 4", "Unsaid plan");
+        String watched = thread(5, true, true, START).replace("owner/repo", "Company/Watched").replace("\"private\":false", "\"private\":true");
+        String page = "[" + String.join(",", thread(1, true, true, START), hidden, unsaid, watched) + "]";
+        server.expect(requestTo(ENDPOINT + "1")).andRespond(withSuccess(page, MediaType.APPLICATION_JSON));
+        List<GitHubNotificationRef> received = new ArrayList<>();
+
+        client.poll("pat", "me", new GitHubReadScope(ImmutableSet.of("company/watched")), received::add);
+
+        assertThat(received).extracting(thread -> thread.ref().repoFullName()).containsExactly("owner/repo", "Company/Watched");
+        // Nothing about the others is saved, not even which repository they are in.
+        assertThat(stored.get(KEY)).doesNotContain("company/secret", "Secret plan", "company/unsaid", "Unsaid plan");
+    }
+
+    @Test
     void mentionsNameOnlyPullRequestsThatMentionTheViewerDirectly()
     {
         String body = "[" + thread(1, true, true, START) + "," + thread(3, true, true, START).replace("subscribed", "mention") + ","
                 + thread(4, false, true, START).replace("subscribed", "mention") + "," + thread(5, true, true, START).replace("subscribed", "team_mention") + "]";
         server.expect(requestTo(ENDPOINT + "1")).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
 
-        client.poll("pat", "me", ignored -> {});
+        client.poll("pat", "me", PUBLIC_ONLY, ignored -> {});
 
         assertThat(client.mentions("ME")).containsExactly(PullRequestRef.of("owner", "repo", 3));
     }
@@ -119,7 +138,7 @@ class TestGitHubNotificationClient
                 + thread(4, false, true, START).replace("subscribed", "comment") + "," + thread(5, true, true, START).replace("subscribed", "mention") + "]";
         server.expect(requestTo(ENDPOINT + "1")).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
 
-        client.poll("pat", "me", ignored -> {});
+        client.poll("pat", "me", PUBLIC_ONLY, ignored -> {});
 
         assertThat(client.commented("ME")).containsExactly(PullRequestRef.of("owner", "repo", 3));
     }
@@ -132,12 +151,12 @@ class TestGitHubNotificationClient
                 .andRespond(withSuccess("[" + thread(1, true, true, START) + "]", MediaType.APPLICATION_JSON));
         server.expect(requestTo(ENDPOINT + "1"))
                 .andRespond(withSuccess("[" + thread(2, true, true, START.plusSeconds(60)) + "]", MediaType.APPLICATION_JSON));
-        client.poll("pat", "me", ignored -> {});
+        client.poll("pat", "me", PUBLIC_ONLY, ignored -> {});
         now.set(START.plusSeconds(60));
         CountDownLatch ingesting = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var poll = executor.submit(() -> client.poll("pat", "me", ignored -> {
+            var poll = executor.submit(() -> client.poll("pat", "me", PUBLIC_ONLY, ignored -> {
                 ingesting.countDown();
                 try {
                     assertThat(release.await(10, SECONDS)).isTrue();
@@ -177,7 +196,7 @@ class TestGitHubNotificationClient
                 .andRespond(withSuccess(body, MediaType.APPLICATION_JSON).header(HttpHeaders.LAST_MODIFIED, MODIFIED));
         List<String> received = new ArrayList<>();
 
-        assertThatThrownBy(() -> client.poll("pat", "me", item -> {
+        assertThatThrownBy(() -> client.poll("pat", "me", PUBLIC_ONLY, item -> {
             if (item.id().equals("2")) {
                 throw new IllegalStateException("SQLite ingestion failed");
             }
@@ -192,12 +211,12 @@ class TestGitHubNotificationClient
         assertThat(partial.at("/threads/1/id").asText()).isEqualTo("3");
         restart();
         now.set(START.plusSeconds(60));
-        client.poll("pat", "me", item -> received.add(item.id()));
+        client.poll("pat", "me", PUBLIC_ONLY, item -> received.add(item.id()));
         assertThat(received).containsExactly("1", "3", "2");
 
         restart();
         now.set(START.plusSeconds(120));
-        client.poll("pat", "me", item -> {
+        client.poll("pat", "me", PUBLIC_ONLY, item -> {
             throw new AssertionError("Completed notification versions must remain deduplicated after restart");
         });
         assertThat(stored).containsKey(KEY);
@@ -210,7 +229,7 @@ class TestGitHubNotificationClient
         server.expect(requestTo(ENDPOINT + "1")).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
         server.expect(requestTo(ENDPOINT + "1")).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
         List<String> received = new ArrayList<>();
-        assertThatThrownBy(() -> client.poll("pat", "me", item -> {
+        assertThatThrownBy(() -> client.poll("pat", "me", PUBLIC_ONLY, item -> {
             if (item.id().equals("1")) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Source repository inaccessible");
             }
@@ -219,7 +238,7 @@ class TestGitHubNotificationClient
         assertThat(received).containsExactly("2");
 
         now.set(START.plusSeconds(60));
-        client.poll("pat", "me", item -> received.add(item.id()));
+        client.poll("pat", "me", PUBLIC_ONLY, item -> received.add(item.id()));
 
         assertThat(received).containsExactly("2", "1");
     }
@@ -241,17 +260,17 @@ class TestGitHubNotificationClient
             received.add(item.id());
         };
 
-        assertThatThrownBy(() -> client.poll("pat", "me", unreadable)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> client.poll("pat", "me", PUBLIC_ONLY, unreadable)).isInstanceOf(IllegalStateException.class);
         now.set(START.plusSeconds(60));
-        assertThatThrownBy(() -> client.poll("pat", "me", unreadable)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> client.poll("pat", "me", PUBLIC_ONLY, unreadable)).isInstanceOf(IllegalStateException.class);
         // The third failure sets the thread aside, so the poll completes and its checkpoint moves on.
         now.set(START.plusSeconds(120));
-        client.poll("pat", "me", unreadable);
+        client.poll("pat", "me", PUBLIC_ONLY, unreadable);
         assertThat(mapper.readTree(stored.get(KEY)).path("completedAt").isNull()).isFalse();
 
         // A newer version of the thread is read again.
         now.set(START.plusSeconds(700));
-        client.poll("pat", "me", unreadable);
+        client.poll("pat", "me", PUBLIC_ONLY, unreadable);
         assertThat(received).containsExactly("2", "1");
         server.verify();
     }
@@ -270,11 +289,11 @@ class TestGitHubNotificationClient
         server.expect(requestTo(ENDPOINT + "1")).andExpect(header(HttpHeaders.IF_MODIFIED_SINCE, MODIFIED))
                 .andRespond(withSuccess("[" + thread(1, true, true, START.plusSeconds(60)) + "]", MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.LAST_MODIFIED, "Tue, 29 Sep 2026 00:01:00 GMT"));
-        client.poll("pat", "me", ignored -> {});
+        client.poll("pat", "me", PUBLIC_ONLY, ignored -> {});
         String previous = stored.get(KEY);
         now.set(START.plusSeconds(60));
 
-        assertThatThrownBy(() -> client.poll("pat", "me", ignored -> {})).hasMessageContaining("502");
+        assertThatThrownBy(() -> client.poll("pat", "me", PUBLIC_ONLY, ignored -> {})).hasMessageContaining("502");
         var partial = mapper.readTree(stored.get(KEY));
         var completed = mapper.readTree(previous);
         assertThat(partial.path("completedAt")).isEqualTo(completed.path("completedAt"));
@@ -282,7 +301,7 @@ class TestGitHubNotificationClient
         assertThat(partial.path("threads")).hasSize(1);
         now.set(START.plusSeconds(120));
         List<GitHubNotificationRef> replayed = new ArrayList<>();
-        client.poll("pat", "me", replayed::add);
+        client.poll("pat", "me", PUBLIC_ONLY, replayed::add);
 
         assertThat(replayed).isEmpty();
         assertThat(stored.get(KEY)).isNotEqualTo(previous);
@@ -299,15 +318,15 @@ class TestGitHubNotificationClient
                 });
         server.expect(requestTo(ENDPOINT + "1")).andExpect(header(HttpHeaders.IF_MODIFIED_SINCE, MODIFIED))
                 .andRespond(withStatus(HttpStatus.NOT_MODIFIED).header("X-Poll-Interval", "120"));
-        client.poll("pat", "me", ignored -> {});
+        client.poll("pat", "me", PUBLIC_ONLY, ignored -> {});
         String completed = stored.get(KEY);
 
         now.set(START.plusSeconds(119));
-        client.poll("pat", "me", ignored -> {});
+        client.poll("pat", "me", PUBLIC_ONLY, ignored -> {});
         now.set(START.plusSeconds(120));
-        client.poll("pat", "me", ignored -> {});
+        client.poll("pat", "me", PUBLIC_ONLY, ignored -> {});
         now.set(START.plusSeconds(239));
-        client.poll("pat", "me", ignored -> {});
+        client.poll("pat", "me", PUBLIC_ONLY, ignored -> {});
 
         assertThat(stored.get(KEY)).isEqualTo(completed);
     }
@@ -323,14 +342,14 @@ class TestGitHubNotificationClient
                 .andExpect(headerDoesNotExist(HttpHeaders.IF_MODIFIED_SINCE)).andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
         server.expect(requestTo(ENDPOINT + "1")).andExpect(headerDoesNotExist(HttpHeaders.IF_MODIFIED_SINCE))
                 .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
-        client.poll("old", "me", ignored -> {});
+        client.poll("old", "me", PUBLIC_ONLY, ignored -> {});
 
-        assertThatThrownBy(() -> client.poll("replacement", "ME", ignored -> {})).hasMessageContaining("403");
+        assertThatThrownBy(() -> client.poll("replacement", "ME", PUBLIC_ONLY, ignored -> {})).hasMessageContaining("403");
         now.set(START.plusSeconds(1799));
-        client.poll("replacement", "me", ignored -> {});
+        client.poll("replacement", "me", PUBLIC_ONLY, ignored -> {});
         now.set(START.plusSeconds(1800));
-        client.poll("replacement", "me", ignored -> {});
-        client.poll("different", "other", ignored -> {});
+        client.poll("replacement", "me", PUBLIC_ONLY, ignored -> {});
+        client.poll("different", "other", PUBLIC_ONLY, ignored -> {});
 
         assertThat(stored).containsKeys(KEY, "github.notifications.other");
     }
@@ -343,7 +362,7 @@ class TestGitHubNotificationClient
                 .andRespond(withSuccess("[" + unsupported + "]", MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.LINK, "<" + ENDPOINT + "2>; rel=\"next\""));
 
-        client.poll("pat", "me", item -> {
+        client.poll("pat", "me", PUBLIC_ONLY, item -> {
             throw new AssertionError("An unsupported old notification is not ingested");
         });
 
@@ -397,7 +416,7 @@ class TestGitHubNotificationClient
     private static String thread(int number, boolean pullRequest, boolean unread, Instant updated)
     {
         return """
-                {"id":"%d","unread":%s,"reason":"%s","updated_at":"%s","repository":{"full_name":"owner/repo"},
+                {"id":"%d","unread":%s,"reason":"%s","updated_at":"%s","repository":{"full_name":"owner/repo","private":false},
                  "subject":{"type":"%s","title":"Item %d","url":"https://api.github.com/repos/owner/repo/%s/%d","latest_comment_url":null}}
                 """.formatted(number, unread, number <= 2 ? "review_requested" : "subscribed", updated, pullRequest ? "PullRequest" : "Issue",
                 number, pullRequest ? "pulls" : "issues", number);

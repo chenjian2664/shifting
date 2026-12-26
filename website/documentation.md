@@ -375,6 +375,9 @@ workspace holds a repository’s tasks, PRs, work items, commits, and memory.
   card's head, marks them all. Either clears after five seconds, with **Undo**,
   and an update comes back when something new happens on it. A new review request or
   mention also shows a macOS notification.
+- Home shows your GitHub work in public repositories. A private repository's pull
+  requests, issues and updates come in only while you watch it; **Unwatch** hides
+  them again.
 - **Approved by me**, one line at the end of Updates, counts the open PRs you
   approved that wait to merge; click it to list them. A new review request
   brings one back for review.

@@ -81,7 +81,7 @@ public class GitHubPullRequestReadClient
     private static final int MAX_CODE_SNIPPET_BYTES = 1024 * 1024;
     // Only what a list row keeps: a REST search page carries every description, user and milestone, about thirteen times the bytes.
     private static final String SEARCH = """
-            query($q:String!,$first:Int!,$after:String) { search(type:ISSUE,query:$q,first:$first,after:$after) {
+            query($q:String!,$first:Int!,$after:String) { search(type:ISSUE_ADVANCED,query:$q,first:$first,after:$after) {
               pageInfo { hasNextPage endCursor }
               nodes { ... on PullRequest { databaseId:fullDatabaseId number title url createdAt updatedAt closedAt mergedAt state isDraft
                 author { login } repository { nameWithOwner } labels(first:100) { nodes { name color } } } }

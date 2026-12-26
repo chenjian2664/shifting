@@ -19,8 +19,10 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GitHubCredential;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.DoneActivity;
 import io.github.shiftinglabs.shifting.core.domain.DoneItem;
@@ -69,6 +71,7 @@ public class DoneService
 
     private final GitHubAccountClient accounts;
     private final CredentialService credentials;
+    private final GitHubReadScopes scopes;
     private final WorkspaceStore workspaces;
     private final AgentTaskStore tasks;
     private final WorkItemStore workItems;
@@ -80,6 +83,7 @@ public class DoneService
     public DoneService(
             GitHubAccountClient accounts,
             CredentialService credentials,
+            GitHubReadScopes scopes,
             WorkspaceStore workspaces,
             AgentTaskStore tasks,
             WorkItemStore workItems,
@@ -88,6 +92,7 @@ public class DoneService
     {
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.credentials = requireNonNull(credentials, "credentials is null");
+        this.scopes = requireNonNull(scopes, "scopes is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
@@ -150,13 +155,14 @@ public class DoneService
         catch (RuntimeException failure) {
             return new DoneActivity(ImmutableList.of(), ImmutableList.of(), false);
         }
-        Span span = new Span(lower(credential.profile().login()), start, end);
+        GitHubReadScope scope = scopes.current();
+        Span span = new Span(lower(credential.profile().login()), scope, start, end);
         Read cached = reads.get(span);
         if (cached != null && (end.toInstant().isBefore(cached.at()) || now.isBefore(cached.at().plus(FRESH)))) {
             return cached.activity();
         }
         try {
-            DoneActivity activity = accounts.fetchDone(credential.token(), credential.profile().login(), start, end);
+            DoneActivity activity = accounts.fetchDone(credential.token(), credential.profile().login(), start, end, scope);
             if (activity.complete()) {
                 reads.put(span, new Read(now, activity));
             }
@@ -178,7 +184,7 @@ public class DoneService
         return value.toLowerCase(Locale.ROOT);
     }
 
-    private record Span(String login, ZonedDateTime start, ZonedDateTime end) {}
+    private record Span(String login, GitHubReadScope scope, ZonedDateTime start, ZonedDateTime end) {}
 
     private record Read(Instant at, DoneActivity activity) {}
 }

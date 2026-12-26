@@ -14,10 +14,12 @@
 package io.github.shiftinglabs.shifting.app.service.hosting;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubNotificationClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubNotificationRef;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestSummaryClient;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.hosting.ActivityNotice;
 import io.github.shiftinglabs.shifting.core.hosting.ActivityNotice.Reason;
@@ -36,6 +38,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope.PUBLIC_ONLY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -43,6 +46,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class TestGitHubPullRequestDiscovery
 {
@@ -54,14 +58,27 @@ class TestGitHubPullRequestDiscovery
     {
         Instant since = Instant.parse("2026-10-01T08:30:15.250Z");
 
-        assertThat(GitHubPullRequestDiscovery.search(DiscoveryQuery.of(Kind.AUTHORED, State.OPEN))).isEqualTo("is:pr is:open author:@me");
-        assertThat(GitHubPullRequestDiscovery.search(DiscoveryQuery.of(Kind.AUTHORED, State.CLOSED).updatedSince(since)))
-                .isEqualTo("is:pr is:closed author:@me updated:>=2026-10-01T08:30:15Z");
-        assertThat(GitHubPullRequestDiscovery.search(DiscoveryQuery.of(Kind.REVIEW_REQUESTED, State.OPEN))).isEqualTo("is:pr is:open review-requested:@me");
-        assertThat(GitHubPullRequestDiscovery.search(DiscoveryQuery.of(Kind.REVIEWED, State.ANY))).isEqualTo("is:pr reviewed-by:@me");
-        assertThat(GitHubPullRequestDiscovery.search(DiscoveryQuery.of(Kind.INVOLVED, State.ANY))).isEqualTo("is:pr involves:@me");
-        assertThat(GitHubPullRequestDiscovery.search(DiscoveryQuery.repository("owner/repo").updatedSince(since)))
-                .isEqualTo("is:pr repo:owner/repo updated:>=2026-10-01T08:30:15Z");
+        assertThat(search(DiscoveryQuery.of(Kind.AUTHORED, State.OPEN))).isEqualTo("is:pr is:open author:@me is:public");
+        assertThat(search(DiscoveryQuery.of(Kind.AUTHORED, State.CLOSED).updatedSince(since)))
+                .isEqualTo("is:pr is:closed author:@me is:public updated:>=2026-10-01T08:30:15Z");
+        assertThat(search(DiscoveryQuery.of(Kind.REVIEW_REQUESTED, State.OPEN))).isEqualTo("is:pr is:open review-requested:@me is:public");
+        assertThat(search(DiscoveryQuery.of(Kind.REVIEWED, State.ANY))).isEqualTo("is:pr reviewed-by:@me is:public");
+        assertThat(search(DiscoveryQuery.of(Kind.INVOLVED, State.ANY))).isEqualTo("is:pr involves:@me is:public");
+        assertThat(search(DiscoveryQuery.repository("owner/repo").updatedSince(since))).isEqualTo("is:pr repo:owner/repo updated:>=2026-10-01T08:30:15Z");
+    }
+
+    @Test
+    void namesTheWatchedPrivateRepositoriesBesideEverythingPublic()
+    {
+        GitHubReadScope scope = new GitHubReadScope(ImmutableSet.of("Company/Two", "company/one"));
+
+        assertThat(GitHubPullRequestDiscovery.search(DiscoveryQuery.of(Kind.INVOLVED, State.ANY), scope))
+                .isEqualTo("is:pr involves:@me (is:public OR repo:company/one OR repo:company/two)");
+    }
+
+    private static String search(DiscoveryQuery query)
+    {
+        return GitHubPullRequestDiscovery.search(query, PUBLIC_ONLY);
     }
 
     @Test
@@ -70,11 +87,13 @@ class TestGitHubPullRequestDiscovery
         GitHubNotificationClient notifications = mock(GitHubNotificationClient.class);
         List<GitHubNotificationRef> threads = ImmutableList.of(thread("review_requested"), thread("subscribed"), thread("ci_activity"), thread("mention"), thread("author"));
         doAnswer(invocation -> {
-            threads.forEach(invocation.<Consumer<GitHubNotificationRef>>getArgument(2));
+            threads.forEach(invocation.<Consumer<GitHubNotificationRef>>getArgument(3));
             return null;
-        }).when(notifications).poll(eq("pat"), eq("me"), any());
+        }).when(notifications).poll(eq("pat"), eq("me"), eq(PUBLIC_ONLY), any());
+        GitHubReadScopes scopes = mock(GitHubReadScopes.class);
+        when(scopes.current()).thenReturn(PUBLIC_ONLY);
         GitHubPullRequestDiscovery discovery = new GitHubPullRequestDiscovery(mock(GitHubPullRequestReadClient.class), notifications,
-                mock(GitHubPullRequestSummaryClient.class));
+                mock(GitHubPullRequestSummaryClient.class), scopes);
         List<ActivityNotice> notices = new ArrayList<>();
 
         discovery.poll(ACCESS, "me", notices::add);

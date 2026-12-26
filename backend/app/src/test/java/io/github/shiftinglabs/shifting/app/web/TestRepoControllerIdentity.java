@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestRe
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.service.RepoService;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
 import org.junit.jupiter.api.Test;
 
@@ -42,7 +43,7 @@ class TestRepoControllerIdentity
         when(accounts.fetchUserIdentity("pat", Optional.of("jane-example")))
                 .thenReturn(new GitHubAccountClient.UserIdentity(1002, "Jane-Example", Optional.empty(), Optional.empty()));
         RepoController controller = new RepoController(
-                new RepoService(mock(GitHubPullRequestReadClient.class), accounts, mock(GitHubRepoClient.class), credentials),
+                new RepoService(mock(GitHubPullRequestReadClient.class), accounts, mock(GitHubRepoClient.class), credentials, mock(GitHubReadScopes.class)),
                 mock(WorkspaceRepositoryService.class));
 
         standaloneSetup(controller).build().perform(get("/api/profile/jane-example/identity"))

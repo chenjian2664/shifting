@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestRe
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.service.RepoService;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssuePreview;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
@@ -41,7 +42,7 @@ class TestRepoControllerIssuePreview
     private final CredentialService credentials = mock(CredentialService.class);
     private final WorkspaceRepositoryService workspaces = mock(WorkspaceRepositoryService.class);
     private final RepoController controller = new RepoController(
-            new RepoService(mock(GitHubPullRequestReadClient.class), mock(GitHubAccountClient.class), gitHub, credentials),
+            new RepoService(mock(GitHubPullRequestReadClient.class), mock(GitHubAccountClient.class), gitHub, credentials, mock(GitHubReadScopes.class)),
             workspaces);
 
     @Test

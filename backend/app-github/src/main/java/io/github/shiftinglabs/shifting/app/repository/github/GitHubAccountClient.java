@@ -71,6 +71,8 @@ import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSup
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.translating;
 import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static java.util.Comparator.comparing;
+import static java.util.Comparator.nullsLast;
+import static java.util.Comparator.reverseOrder;
 import static java.util.Objects.requireNonNull;
 
 @Component
@@ -80,19 +82,19 @@ public class GitHubAccountClient
     private static final DateTimeFormatter SEARCH_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
     private static final String DONE_QUERY = """
             query($login: String!, $authored: String!, $reviewed: String!, $issues: String!, $from: DateTime!, $to: DateTime!) {
-              authored: search(query: $authored, type: ISSUE, first: 100) { nodes { ...pull } }
-              reviewed: search(query: $reviewed, type: ISSUE, first: 100) { nodes { ...pull } }
-              issues: search(query: $issues, type: ISSUE, first: 100) {
+              authored: search(query: $authored, type: ISSUE_ADVANCED, first: 100) { nodes { ...pull } }
+              reviewed: search(query: $reviewed, type: ISSUE_ADVANCED, first: 100) { nodes { ...pull } }
+              issues: search(query: $issues, type: ISSUE_ADVANCED, first: 100) {
                 nodes { ... on Issue { number title closedAt repository { nameWithOwner }
                   timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { closer { ... on PullRequest { number } } } } } } }
               }
               user(login: $login) {
                 contributionsCollection(from: $from, to: $to) {
                   pullRequestReviewContributions(first: 100) {
-                    nodes { occurredAt pullRequestReview { state } pullRequest { number title author { login } repository { nameWithOwner } } }
+                    nodes { occurredAt pullRequestReview { state } pullRequest { number title author { login } repository { nameWithOwner visibility } } }
                   }
                   commitContributionsByRepository(maxRepositories: 100) {
-                    repository { nameWithOwner }
+                    repository { nameWithOwner visibility }
                     contributions(first: 100) { nodes { occurredAt commitCount } }
                   }
                 }
@@ -100,6 +102,8 @@ public class GitHubAccountClient
             }
             fragment pull on PullRequest { number title mergedAt author { login } mergedBy { login } repository { nameWithOwner } }
             """;
+
+    private static final int COMMITS_SHOWN = 30;
 
     // Push access rarely changes, yet every metadata refresh asked for it: a repository read per open pull request per minute.
     private static final Duration WRITE_ACCESS_FRESHNESS = Duration.ofMinutes(30);
@@ -255,16 +259,16 @@ public class GitHubAccountClient
      * The viewer's pull requests merged, the ones they merged for others, their reviews, and the issues assigned to them that closed as
      * completed, between {@code from} and {@code to} inclusive. Search takes the times with their offset, so days follow the wall clock.
      * A pull request the viewer merged is found only when they also reviewed it, since search has no qualifier for who merged. Commits
-     * come counted per repository and day.
+     * come counted per repository and day. GitHub limits the searches to {@code scope}; reviews and commits it cannot, so those are dropped here.
      */
-    public DoneActivity fetchDone(String pat, String login, ZonedDateTime from, ZonedDateTime to)
+    public DoneActivity fetchDone(String pat, String login, ZonedDateTime from, ZonedDateTime to, GitHubReadScope scope)
     {
         String range = SEARCH_TIME.format(from) + ".." + SEARCH_TIME.format(to);
         Map<String, Object> variables = ImmutableMap.of(
                 "login", login,
-                "authored", "is:pr is:merged author:" + login + " merged:" + range,
-                "reviewed", "is:pr is:merged reviewed-by:" + login + " merged:" + range,
-                "issues", "is:issue is:closed reason:completed assignee:" + login + " closed:" + range,
+                "authored", "is:pr is:merged author:" + login + " merged:" + range + " " + scope.search(),
+                "reviewed", "is:pr is:merged reviewed-by:" + login + " merged:" + range + " " + scope.search(),
+                "issues", "is:issue is:closed reason:completed assignee:" + login + " closed:" + range + " " + scope.search(),
                 "from", from.toInstant().toString(),
                 "to", to.toInstant().toString());
         GraphQlResponse<DoneGqlData> response = translating(() -> graphqlData(graphql(graphqlRestClient, pat, DONE_QUERY, variables), DoneGqlData.class));
@@ -289,7 +293,8 @@ public class GitHubAccountClient
         // One row per reviewed pull request: a verdict outranks a later comment, and a merge says more than the review before it.
         Optional.ofNullable(data.user()).map(DoneGqlUser::contributionsCollection).map(DoneGqlContributions::pullRequestReviewContributions)
                 .map(DoneGqlReviews::nodes).orElse(ImmutableList.of()).stream()
-                .filter(review -> review != null && review.occurredAt() != null && review.pullRequest() != null && review.pullRequest().complete())
+                .filter(review -> review != null && review.occurredAt() != null && review.pullRequest() != null && review.pullRequest().complete()
+                        && review.pullRequest().repository().within(scope))
                 .filter(review -> !login.equalsIgnoreCase(review.pullRequest().authorLogin()) && !merges.containsKey(review.pullRequest().key()))
                 .collect(Collectors.groupingBy(review -> review.pullRequest().key(), LinkedHashMap::new,
                         Collectors.maxBy(comparing((DoneGqlReview review) -> review.kind() != DoneItem.Kind.REVIEWED).thenComparing(DoneGqlReview::occurredAt))))
@@ -297,14 +302,15 @@ public class GitHubAccountClient
                 .map(DoneGqlReview::item)
                 .forEach(items::add);
         items.sort(comparing(DoneItem::at).reversed());
-        return new DoneActivity(items, commits(data, from.toLocalDate(), to.toLocalDate()), response.errors().isEmpty());
+        return new DoneActivity(items, commits(data, scope, from.toLocalDate(), to.toLocalDate()), response.errors().isEmpty());
     }
 
-    private static List<CommitDay> commits(DoneGqlData data, LocalDate first, LocalDate last)
+    private static List<CommitDay> commits(DoneGqlData data, GitHubReadScope scope, LocalDate first, LocalDate last)
     {
         Map<CommitKey, Integer> counts = new LinkedHashMap<>();
         Optional.ofNullable(data.user()).map(DoneGqlUser::contributionsCollection).map(DoneGqlContributions::commitContributionsByRepository).orElse(ImmutableList.of())
-                .stream().filter(found -> found != null && found.repository() != null && found.repository().nameWithOwner() != null && found.contributions() != null)
+                .stream().filter(found -> found != null && found.repository() != null && found.repository().nameWithOwner() != null && found.repository().within(scope)
+                        && found.contributions() != null)
                 .forEach(found -> Optional.ofNullable(found.contributions().nodes()).orElse(ImmutableList.of()).stream()
                         .filter(commit -> commit != null && commit.occurredAt() != null && commit.commitCount() != null && commit.commitCount() > 0)
                         // GitHub counts by its own day and dates the count at that day's start, so the date is read as written, in UTC.
@@ -366,7 +372,13 @@ public class GitHubAccountClient
 
     record DoneGqlLogin(String login) {}
 
-    record DoneGqlRepository(String nameWithOwner) {}
+    record DoneGqlRepository(String nameWithOwner, String visibility)
+    {
+        boolean within(GitHubReadScope scope)
+        {
+            return scope.includes(nameWithOwner, "PUBLIC".equals(visibility));
+        }
+    }
 
     record DoneGqlUser(DoneGqlContributions contributionsCollection) {}
 
@@ -401,23 +413,37 @@ public class GitHubAccountClient
 
     record DoneGqlReviewState(String state) {}
 
-    public List<UserCommitSummary> fetchUserCommitsOnDate(
-            String pat, String login, String isoDate) {
+    public List<UserCommitSummary> fetchUserCommitsOnDate(String pat, String login, String isoDate, GitHubReadScope scope)
+    {
+        ImmutableList.Builder<UserCommitSummary> commits = ImmutableList.<UserCommitSummary>builder().addAll(searchCommits(pat, login, isoDate, "is:public"));
+        if (!scope.watched().isEmpty()) {
+            // Commit search knows no OR, and refuses a search whose repositories the account cannot read, so these are a search of their own.
+            commits.addAll(searchCommits(pat, login, isoDate, scope.watched().stream().map(name -> "repo:" + name).collect(Collectors.joining(" "))));
+        }
+        return commits.build().stream()
+                .sorted(comparing(UserCommitSummary::authoredAt, nullsLast(reverseOrder())))
+                .distinct()
+                .limit(COMMITS_SHOWN)
+                .collect(toImmutableList());
+    }
+
+    private List<UserCommitSummary> searchCommits(String pat, String login, String isoDate, String repositories)
+    {
         // GitHub's /search/commits backs the heatmap-cube popover: list
         // commits authored by {login} on a single UTC calendar day. We
         // ask for a tight window (author-date:DATE..DATE) and the
         // newest-first ordering so the popover reads as "what did I
-        // ship today" rather than a sorted blob. per_page=30 is a
+        // ship today" rather than a sorted blob. COMMITS_SHOWN is a
         // glance, not an audit log — anything past that, the user can
         // click through to GitHub.
         requirePat(pat);
-        String query = "author:" + login + " author-date:" + isoDate;
+        String query = "author:" + login + " author-date:" + isoDate + " " + repositories;
         try {
             CommitSearchResponse response =
                     get(gitHubRestClient, pat, u ->
                                     u.path("/search/commits")
                                             .queryParam("q", query)
-                                            .queryParam("per_page", 30)
+                                            .queryParam("per_page", COMMITS_SHOWN)
                                             .queryParam("sort", "author-date")
                                             .queryParam("order", "desc")
                                             .build())

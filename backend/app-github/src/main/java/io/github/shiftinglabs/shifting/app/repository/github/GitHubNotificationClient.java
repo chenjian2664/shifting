@@ -81,7 +81,8 @@ public class GitHubNotificationClient
         this.clock = requireNonNull(clock, "clock is null");
     }
 
-    public synchronized void poll(String token, String login, Consumer<GitHubNotificationRef> ingest)
+    /** GitHub cannot leave repositories out of the inbox, so a thread outside {@code scope} is dropped before anything is saved or read for it. */
+    public synchronized void poll(String token, String login, GitHubReadScope scope, Consumer<GitHubNotificationRef> ingest)
     {
         String account = login.toLowerCase(Locale.ROOT);
         State previous = state(account);
@@ -128,6 +129,9 @@ public class GitHubNotificationClient
                     NotificationRow row = LENIENT_JSON.convertValue(node, NotificationRow.class);
                     if (row.updatedAt().isBefore(cutoff)) {
                         reachedCheckpoint = true;
+                        continue;
+                    }
+                    if (row.repository().filter(repository -> repository.within(scope)).isEmpty()) {
                         continue;
                     }
                     Optional<GitHubNotificationRef> parsed = parse(row);
@@ -304,7 +308,14 @@ public class GitHubNotificationClient
         }
     }
 
-    private record Repository(@JsonProperty("full_name") Optional<String> fullName) {}
+    private record Repository(@JsonProperty("full_name") Optional<String> fullName, @JsonProperty("private") Optional<Boolean> restricted)
+    {
+        /** One that GitHub does not say is public counts as private. */
+        private boolean within(GitHubReadScope scope)
+        {
+            return scope.includes(fullName.orElse(""), restricted.filter(value -> !value).isPresent());
+        }
+    }
 
     private record Subject(Optional<String> type, Optional<String> title, Optional<String> url, @JsonProperty("latest_comment_url") Optional<String> latestCommentUrl) {}
 

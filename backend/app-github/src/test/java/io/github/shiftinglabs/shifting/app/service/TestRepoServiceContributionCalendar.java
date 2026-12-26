@@ -17,6 +17,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -48,6 +49,6 @@ class TestRepoServiceContributionCalendar
 
     private static RepoService service(GitHubAccountClient gitHub, CredentialService credentialService)
     {
-        return new RepoService(mock(GitHubPullRequestReadClient.class), gitHub, mock(GitHubRepoClient.class), credentialService);
+        return new RepoService(mock(GitHubPullRequestReadClient.class), gitHub, mock(GitHubRepoClient.class), credentialService, mock(GitHubReadScopes.class));
     }
 }

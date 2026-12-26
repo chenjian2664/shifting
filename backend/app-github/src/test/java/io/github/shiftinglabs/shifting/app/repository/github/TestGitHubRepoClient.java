@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.repository.github;
 
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssuePreview;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
@@ -34,6 +35,7 @@ import java.time.LocalDate;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope.PUBLIC_ONLY;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -398,7 +400,8 @@ class TestGitHubRepoClient
     void authoredIssueSearchAsksForOpenIssuesUpdatedInTheWindowAndReadsAssigneesAndComments()
     {
         server.expect(request -> assertThat(request.getURI().getQuery())
-                        .isEqualTo("q=is:issue is:open archived:false author:viewer updated:>=2026-09-25&sort=updated&order=desc&per_page=100"))
+                        .isEqualTo("q=is:issue is:open archived:false author:viewer updated:>=2026-09-25 "
+                                + "(is:public OR repo:company/watched)&advanced_search=true&sort=updated&order=desc&per_page=100"))
                 .andRespond(withSuccess("""
                         {"total_count":1,"items":[{"id":10,"number":42,"title":"Document a limit","state":"open",
                         "repository_url":"https://api.github.com/repos/owner/repo","html_url":"https://github.com/owner/repo/issues/42",
@@ -406,11 +409,12 @@ class TestGitHubRepoClient
                         "assignees":[{"login":"maintainer"}],"comments":3}]}
                         """, MediaType.APPLICATION_JSON));
 
-        assertThat(client.searchAuthoredIssues("pat", "viewer", LocalDate.parse("2026-09-25")).items()).singleElement().satisfies(item -> {
+        GitHubReadScope scope = new GitHubReadScope(ImmutableSet.of("company/watched"));
+        assertThat(client.searchAuthoredIssues("pat", "viewer", LocalDate.parse("2026-09-25"), scope).items()).singleElement().satisfies(item -> {
             assertThat(item.assignees()).extracting(GitHubUser::login).containsExactly("maintainer");
             assertThat(item.comments()).isEqualTo(3);
         });
-        assertThatThrownBy(() -> client.searchAuthoredIssues("pat", "viewer is:pr", LocalDate.parse("2026-09-25")))
+        assertThatThrownBy(() -> client.searchAuthoredIssues("pat", "viewer is:pr", LocalDate.parse("2026-09-25"), PUBLIC_ONLY))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Invalid GitHub login");
     }
 

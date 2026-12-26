@@ -32,18 +32,21 @@ public interface PullRequestJpaRepository
         extends JpaRepository<PullRequestEntity, Long>
 {
     String WATCHED = "EXISTS (SELECT w.id FROM WorkspaceEntity w WHERE w.watched = true AND LOWER(e.repo) = LOWER(CONCAT(w.monitoredOwner, CONCAT('/', w.monitoredRepo))))";
-    String DASHBOARD = "e.dashboardVisible = true OR e.monitoredAt IS NOT NULL OR " + WATCHED;
+    /** A GitHub repository's requests show while it is public or watched. One that the user follows shows by itself; GitLab has no such rule. */
+    String SHOWN = "(e.hostingRepository.visibility = 'PUBLIC' OR e.monitoredAt IS NOT NULL OR " + WATCHED
+            + " OR e.hostingRepository.instance.provider <> io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHUB)";
+    String DASHBOARD = "(e.dashboardVisible = true OR e.monitoredAt IS NOT NULL OR " + WATCHED + ") AND " + SHOWN;
     String WORKSPACE_REQUESTS = " FROM HostingPullRequestSnapshotEntity s JOIN s.request e WHERE s.account.id = :accountId"
             + " AND e.hostingRepository.id = :repositoryId AND s.credentialScope = :scope"
             + " AND (:search = '' OR locate(:search, LOWER(e.title)) > 0 OR CAST(e.number AS String) = :number)";
 
-    @Query("SELECT e FROM PullRequestEntity e WHERE e.dashboardVisible = true OR e.origin IN ('AUTHORED', 'REVIEW_REQUESTED') "
+    @Query("SELECT e FROM PullRequestEntity e WHERE (e.dashboardVisible = true OR e.origin IN ('AUTHORED', 'REVIEW_REQUESTED') "
             + "OR e.monitoredAt IS NOT NULL OR e.reviewRequestedAt IS NOT NULL "
-            + "OR EXISTS (SELECT v.prId FROM PrViewStateEntity v WHERE v.prId = e.id AND v.reviewedAt IS NOT NULL) OR " + WATCHED + " "
+            + "OR EXISTS (SELECT v.prId FROM PrViewStateEntity v WHERE v.prId = e.id AND v.reviewedAt IS NOT NULL) OR " + WATCHED + ") AND " + SHOWN + " "
             + "ORDER BY e.updatedAt DESC, e.id DESC")
     List<PullRequestEntity> findAttentionCandidates();
 
-    @Query("SELECT e FROM PullRequestEntity e WHERE e.dashboardVisible = true ORDER BY e.updatedAt DESC, e.id DESC")
+    @Query("SELECT e FROM PullRequestEntity e WHERE e.dashboardVisible = true AND " + SHOWN + " ORDER BY e.updatedAt DESC, e.id DESC")
     List<PullRequestEntity> findDashboardVisible();
 
     @Query("SELECT e.id FROM PullRequestEntity e WHERE :accountId MEMBER OF e.dashboardAccounts")
@@ -56,7 +59,7 @@ public interface PullRequestJpaRepository
     @Query("SELECT e FROM PullRequestEntity e WHERE " + DASHBOARD)
     Page<PullRequestEntity> findDashboardPage(Pageable pageable);
 
-    @Query("SELECT COUNT(e) FROM PullRequestEntity e WHERE (" + DASHBOARD + ") AND e.state = 'open'")
+    @Query("SELECT COUNT(e) FROM PullRequestEntity e WHERE " + DASHBOARD + " AND e.state = 'open'")
     long countOpenDashboard();
 
     @Query(value = "SELECT e" + WORKSPACE_REQUESTS + " ORDER BY s.updatedAt DESC, s.id DESC", countQuery = "SELECT COUNT(s)" + WORKSPACE_REQUESTS)
@@ -72,13 +75,14 @@ public interface PullRequestJpaRepository
     List<PullRequestEntity> findMerged(@Param("repositoryId") long repositoryId, @Param("search") String search, @Param("number") Integer number, Pageable pageable);
 
     // LIKE rules out nearly every text much faster than the exact pattern does.
-    @Query("SELECT e FROM PullRequestEntity e WHERE LOWER(e.title) LIKE :holds AND function('glob', :names, CONCAT(' ', LOWER(e.title), ' ')) = 1 "
+    @Query("SELECT e FROM PullRequestEntity e WHERE (LOWER(e.title) LIKE :holds AND function('glob', :names, CONCAT(' ', LOWER(e.title), ' ')) = 1 "
             + "OR LOWER(e.headRef) LIKE :holds AND function('glob', :names, CONCAT(' ', LOWER(e.headRef), ' ')) = 1 "
             + "OR EXISTS (SELECT d.prId FROM PrDetailEntity d WHERE d.prId = e.id AND LOWER(d.body) LIKE :holds "
-            + "AND function('glob', :names, CONCAT(' ', LOWER(d.body), ' ')) = 1) ORDER BY e.updatedAt DESC, e.id DESC")
+            + "AND function('glob', :names, CONCAT(' ', LOWER(d.body), ' ')) = 1)) AND " + SHOWN + " ORDER BY e.updatedAt DESC, e.id DESC")
     List<PullRequestEntity> findNaming(@Param("holds") String holds, @Param("names") String names, Pageable pageable);
 
-    List<PullRequestEntity> findByMergedAtGreaterThanEqualAndMergedAtLessThanOrderByMergedAtAsc(Instant from, Instant to);
+    @Query("SELECT e FROM PullRequestEntity e WHERE e.mergedAt >= :from AND e.mergedAt < :to AND " + SHOWN + " ORDER BY e.mergedAt")
+    List<PullRequestEntity> findMergedBetween(@Param("from") Instant from, @Param("to") Instant to);
 
     @Query("SELECT e.repo AS repo, e.number AS number, e.commentCount AS comments, e.additions AS additions, e.deletions AS deletions "
             + "FROM PullRequestEntity e WHERE e.mergedAt >= :from")

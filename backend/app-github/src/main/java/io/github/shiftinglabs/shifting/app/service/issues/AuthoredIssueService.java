@@ -15,11 +15,13 @@ package io.github.shiftinglabs.shifting.app.service.issues;
 
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubLabel;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubSearchResponse;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubUser;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GitHubCredential;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -44,13 +46,15 @@ public class AuthoredIssueService
 
     private final GitHubRepoClient repositories;
     private final CredentialService credentials;
+    private final GitHubReadScopes scopes;
     private final Clock clock;
     private Optional<Read> last = Optional.empty();
 
-    public AuthoredIssueService(GitHubRepoClient repositories, CredentialService credentials, Clock clock)
+    public AuthoredIssueService(GitHubRepoClient repositories, CredentialService credentials, GitHubReadScopes scopes, Clock clock)
     {
         this.repositories = requireNonNull(repositories, "repositories is null");
         this.credentials = requireNonNull(credentials, "credentials is null");
+        this.scopes = requireNonNull(scopes, "scopes is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -59,17 +63,18 @@ public class AuthoredIssueService
     {
         GitHubCredential credential = credentials.resolveGitHubCredential();
         String login = credential.profile().login();
+        GitHubReadScope scope = scopes.current();
         Instant now = clock.instant();
-        Optional<Read> fresh = last.filter(read -> read.login().equals(login) && now.isBefore(read.at().plus(FRESH)));
+        Optional<Read> fresh = last.filter(read -> read.login().equals(login) && read.scope().equals(scope) && now.isBefore(read.at().plus(FRESH)));
         if (fresh.isPresent()) {
             return fresh.orElseThrow().issues();
         }
         LocalDate since = LocalDate.ofInstant(now, ZoneOffset.UTC).minusDays(WINDOW_DAYS);
-        List<AuthoredIssue> issues = repositories.searchAuthoredIssues(credential.token(), login, since).items().stream()
+        List<AuthoredIssue> issues = repositories.searchAuthoredIssues(credential.token(), login, since, scope).items().stream()
                 .filter(item -> item.pullRequest() == null && item.repositoryUrl() != null && item.repositoryUrl().contains(REPOSITORY_API))
                 .map(AuthoredIssueService::issue)
                 .collect(toImmutableList());
-        last = Optional.of(new Read(login, now, issues));
+        last = Optional.of(new Read(login, scope, now, issues));
         return issues;
     }
 
@@ -88,5 +93,5 @@ public class AuthoredIssueService
                 item.updatedAt());
     }
 
-    private record Read(String login, Instant at, List<AuthoredIssue> issues) {}
+    private record Read(String login, GitHubReadScope scope, Instant at, List<AuthoredIssue> issues) {}
 }

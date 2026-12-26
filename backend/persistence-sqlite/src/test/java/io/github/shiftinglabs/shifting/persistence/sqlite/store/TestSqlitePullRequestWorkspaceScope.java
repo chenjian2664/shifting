@@ -34,6 +34,8 @@ import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.net.URI;
@@ -43,8 +45,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHUB;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingPullRequestSnapshot.CONNECTED_ACCOUNT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -659,6 +663,52 @@ class TestSqlitePullRequestWorkspaceScope
 
         assertThat(store.findPage(0, 50).pullRequests()).extracting(PullRequest::id).containsExactlyInAnyOrder(1L, 2L, 3L);
         assertThat(store.findPage(0, 50).openPullRequests()).isEqualTo(3);
+    }
+
+    /** A row saved before Shifting asked who can read its repository counts as private until its host says otherwise. */
+    @ParameterizedTest
+    @EnumSource(value = RepositoryVisibility.class, names = {"PRIVATE", "INTERNAL", "UNKNOWN"})
+    void onlyWatchingShowsAPrivateRepositorysPullRequests(RepositoryVisibility visibility)
+    {
+        PullRequest visible = saveObserved(pullRequest(3, "owner/project", 3));
+        PullRequest hidden = saveObserved(pullRequest(1, "company/secret", 1));
+        PullRequest hiddenMerge = saveObserved(new FetchedPullRequest(
+                2L, "company/secret", 2, "PLAN-7 Secret plan", "alice", "https://github.com/company/secret/pull/2", RETENTION_CUTOFF, RETENTION_CUTOFF,
+                PullRequest.Origin.OTHER, ImmutableList.of(), ImmutableMap.of(), false, "closed", RETENTION_CUTOFF, RETENTION_CUTOFF, ImmutableList.of(), null, null, "plan"));
+        see("company/secret", visibility);
+        assertThat(shown()).containsExactly(visible.id());
+        assertThat(store.findPage(0, 50).openPullRequests()).isEqualTo(1);
+        assertThat(store.findMergedBetween(RETENTION_CUTOFF, RETENTION_CUTOFF.plusSeconds(1))).isEmpty();
+        assertThat(store.findNaming("PLAN-7", 5)).isEmpty();
+
+        create(workspace("private", 77, RepoRef.of("Company", "Secret")));
+        assertThat(shown()).containsExactlyInAnyOrder(visible.id(), hidden.id(), hiddenMerge.id());
+        assertThat(store.findMergedBetween(RETENTION_CUTOFF, RETENTION_CUTOFF.plusSeconds(1))).extracting(PullRequest::id).containsExactly(hiddenMerge.id());
+        assertThat(store.findNaming("PLAN-7", 5)).extracting(PullRequest::id).containsExactly(hiddenMerge.id());
+
+        workspaceStore.setWatched("private", false);
+        assertThat(shown()).containsExactly(visible.id());
+
+        // The user follows this one by itself.
+        store.setMonitored(hidden.id(), true);
+        assertThat(shown()).containsExactlyInAnyOrder(visible.id(), hidden.id());
+    }
+
+    /** The rows every list of an account's pull requests shows, which must agree. */
+    private Set<Long> shown()
+    {
+        entityManager.flush();
+        entityManager.clear();
+        Set<Long> candidates = store.findAttentionCandidates().stream().map(PullRequest::id).collect(toImmutableSet());
+        assertThat(store.findPage(0, 50).pullRequests()).extracting(PullRequest::id).containsExactlyInAnyOrderElementsOf(candidates);
+        return candidates;
+    }
+
+    private void see(String path, RepositoryVisibility visibility)
+    {
+        HostingInstance instance = identities.upsertInstance(new HostingServer(GITHUB, URI.create("https://github.com"), URI.create("https://api.github.com")));
+        identities.upsertRepository(instance.id(), new RemoteHostingRepository(path, path, URI.create("https://github.com/" + path),
+                URI.create("https://github.com/" + path + ".git"), Optional.empty(), Optional.of("main"), visibility));
     }
 
     @Test

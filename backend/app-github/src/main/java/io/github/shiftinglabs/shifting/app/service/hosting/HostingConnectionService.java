@@ -209,6 +209,25 @@ public class HostingConnectionService
         return retainRepository(session, fullPath, integrations.of(session.access().server()).repositories().findByPath(session.access(), fullPath));
     }
 
+    /**
+     * The repository at a path that an account found, read from its host when it isn't stored yet. One stored without who can read it is read
+     * again, since lists show what an account found only once its host said it is public.
+     */
+    public HostingRepository discoveredRepository(HostingReadSession session, String fullPath)
+    {
+        Optional<HostingRepository> stored = findRepository(session, fullPath);
+        RepositoryPath path = new RepositoryPath(session.access().instanceId().orElseThrow(), fullPath);
+        if (stored.filter(repository -> identities.visibility(repository.id()) != RepositoryVisibility.UNKNOWN || resolvedPaths.getIfPresent(path) != null).isPresent()) {
+            return stored.orElseThrow();
+        }
+        try {
+            return resolveRepository(session, fullPath);
+        }
+        catch (HostingFailure failure) {
+            return stored.orElseThrow(() -> failure);
+        }
+    }
+
     /** Keeps the repository its host answered this path with, which has another path when it moved. */
     public HostingRepository retainRepository(HostingReadSession session, String askedPath, RemoteHostingRepository remote)
     {

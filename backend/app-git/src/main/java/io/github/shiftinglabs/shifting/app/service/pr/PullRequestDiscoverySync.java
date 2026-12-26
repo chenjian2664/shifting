@@ -887,7 +887,7 @@ final class PullRequestDiscoverySync
 
     private HostingRepository accountRepository(HostingReadSession session, String repo)
     {
-        return connections.findRepository(session, repo).orElseGet(() -> connections.resolveRepository(session, repo));
+        return connections.discoveredRepository(session, repo);
     }
 
     private PullRequestRead requestRead(HostingReadSession session, String repo, int number)

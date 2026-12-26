@@ -350,16 +350,16 @@ public class GitHubRepoClient
                 .retrieve().body(GitHubSearchResponse.class), "Missing search response from GitHub"));
     }
 
-    /** Open issues {@code login} opened in any repository and updated since {@code since}, newest update first. */
-    public GitHubSearchResponse searchAuthoredIssues(String pat, String login, LocalDate since)
+    /** Open issues {@code login} opened in any repository in {@code scope} and updated since {@code since}, newest update first. */
+    public GitHubSearchResponse searchAuthoredIssues(String pat, String login, LocalDate since, GitHubReadScope scope)
     {
         checkArgument(pat != null && !pat.isBlank(), "GitHub credential is required");
         checkArgument(login != null && GITHUB_LOGIN.matcher(login).matches(), "Invalid GitHub login");
         requireNonNull(since, "since is null");
-        String query = "is:issue is:open archived:false author:" + login + " updated:>=" + since;
+        String query = "is:issue is:open archived:false author:" + login + " updated:>=" + since + " " + scope.search();
         // ponytail: one page of a hundred; page further if someone keeps more than that open within the window.
         return translating(() -> requireBody(get(gitHubRestClient, pat, uri -> uri.path("/search/issues").queryParam("q", "{query}")
-                        .queryParam("sort", "updated").queryParam("order", "desc").queryParam("per_page", 100).build(query))
+                        .queryParam("advanced_search", true).queryParam("sort", "updated").queryParam("order", "desc").queryParam("per_page", 100).build(query))
                 .retrieve().body(GitHubSearchResponse.class), "Missing search response from GitHub"));
     }
 

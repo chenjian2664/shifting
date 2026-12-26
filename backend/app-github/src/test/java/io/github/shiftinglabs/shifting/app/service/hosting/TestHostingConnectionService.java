@@ -57,6 +57,7 @@ import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.OTH
 import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.AUTHENTICATION_REQUIRED;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.FORBIDDEN;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.INVALID_RESPONSE;
+import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.UNAVAILABLE;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHUB;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -393,6 +394,23 @@ class TestHostingConnectionService
 
         assertThat(service.findRepository(session, "old/project")).contains(moved);
         assertThat(service.findRepository(session, "other/project")).isEmpty();
+    }
+
+    @Test
+    void aFoundRepositoryStoredWithoutWhoCanReadItIsAskedForOnce()
+    {
+        HostingRepository stored = storedRepository();
+        when(identities.findRepositories(any(), eq(stored.fullPath()))).thenReturn(ImmutableList.of(stored));
+        when(identities.visibility(stored.id())).thenReturn(RepositoryVisibility.UNKNOWN);
+        when(repositories.findByPath(any(), eq(stored.fullPath()))).thenThrow(new HostingFailure(UNAVAILABLE, "offline")).thenReturn(remoteRepository());
+        when(identities.upsertRepository(10, remoteRepository())).thenReturn(stored);
+        HostingReadSession session = service.readSession(20);
+
+        // Offline, the stored one still serves.
+        assertThat(service.discoveredRepository(session, stored.fullPath())).isEqualTo(stored);
+        assertThat(service.discoveredRepository(session, stored.fullPath())).isEqualTo(stored);
+        assertThat(service.discoveredRepository(session, stored.fullPath())).isEqualTo(stored);
+        verify(repositories, times(2)).findByPath(any(), eq(stored.fullPath()));
     }
 
     @Test

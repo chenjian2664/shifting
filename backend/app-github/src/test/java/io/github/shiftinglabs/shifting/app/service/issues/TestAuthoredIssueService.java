@@ -14,19 +14,24 @@
 package io.github.shiftinglabs.shifting.app.service.issues;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubLabel;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubSearchResponse;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubUser;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GitHubCredential;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.core.domain.UserProfile;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope.PUBLIC_ONLY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -41,13 +46,20 @@ class TestAuthoredIssueService
     private final GitHubRepoClient repositories = mock(GitHubRepoClient.class);
     private final CredentialService credentials = mock(CredentialService.class);
     private final Clock clock = mock(Clock.class);
-    private final AuthoredIssueService service = new AuthoredIssueService(repositories, credentials, clock);
+    private final GitHubReadScopes scopes = mock(GitHubReadScopes.class);
+    private final AuthoredIssueService service = new AuthoredIssueService(repositories, credentials, scopes, clock);
+
+    @BeforeEach
+    void setUp()
+    {
+        when(scopes.current()).thenReturn(PUBLIC_ONLY);
+    }
 
     @Test
     void searchesTheLastThirtyDaysOnceEveryFiveMinutesAndSkipsPullRequests()
     {
         when(credentials.resolveGitHubCredential()).thenReturn(new GitHubCredential("pat", profile("viewer")));
-        when(repositories.searchAuthoredIssues("pat", "viewer", LocalDate.parse("2026-09-25"))).thenReturn(new GitHubSearchResponse(2, ImmutableList.of(
+        when(repositories.searchAuthoredIssues("pat", "viewer", LocalDate.parse("2026-09-25"), PUBLIC_ONLY)).thenReturn(new GitHubSearchResponse(2, ImmutableList.of(
                 item(42, "https://api.github.com/repos/owner/repo", null),
                 item(43, "https://api.github.com/repos/owner/repo", new GitHubSearchResponse.PullRequestLink(null))), false));
         when(clock.instant()).thenReturn(NOW, NOW.plusSeconds(299), NOW.plusSeconds(300));
@@ -60,24 +72,40 @@ class TestAuthoredIssueService
             assertThat(issue.commentCount()).isEqualTo(3);
         });
         service.authoredIssues();
-        verify(repositories, times(1)).searchAuthoredIssues(any(), any(), any());
+        verify(repositories, times(1)).searchAuthoredIssues(any(), any(), any(), any());
 
         service.authoredIssues();
-        verify(repositories, times(2)).searchAuthoredIssues(any(), any(), any());
+        verify(repositories, times(2)).searchAuthoredIssues(any(), any(), any(), any());
     }
 
     @Test
     void anotherAccountSearchesAgainAtOnce()
     {
         when(credentials.resolveGitHubCredential()).thenReturn(new GitHubCredential("pat", profile("viewer")), new GitHubCredential("other-pat", profile("other")));
-        when(repositories.searchAuthoredIssues(any(), any(), any())).thenReturn(new GitHubSearchResponse(0, ImmutableList.of(), false));
+        when(repositories.searchAuthoredIssues(any(), any(), any(), any())).thenReturn(new GitHubSearchResponse(0, ImmutableList.of(), false));
         when(clock.instant()).thenReturn(NOW);
 
         service.authoredIssues();
         service.authoredIssues();
 
-        verify(repositories).searchAuthoredIssues("pat", "viewer", LocalDate.parse("2026-09-25"));
-        verify(repositories).searchAuthoredIssues("other-pat", "other", LocalDate.parse("2026-09-25"));
+        verify(repositories).searchAuthoredIssues("pat", "viewer", LocalDate.parse("2026-09-25"), PUBLIC_ONLY);
+        verify(repositories).searchAuthoredIssues("other-pat", "other", LocalDate.parse("2026-09-25"), PUBLIC_ONLY);
+    }
+
+    @Test
+    void watchingOrUnwatchingARepositorySearchesAgainAtOnce()
+    {
+        GitHubReadScope watching = new GitHubReadScope(ImmutableSet.of("company/watched"));
+        when(credentials.resolveGitHubCredential()).thenReturn(new GitHubCredential("pat", profile("viewer")));
+        when(scopes.current()).thenReturn(watching, PUBLIC_ONLY);
+        when(repositories.searchAuthoredIssues(any(), any(), any(), any())).thenReturn(new GitHubSearchResponse(0, ImmutableList.of(), false));
+        when(clock.instant()).thenReturn(NOW);
+
+        service.authoredIssues();
+        service.authoredIssues();
+
+        verify(repositories).searchAuthoredIssues("pat", "viewer", LocalDate.parse("2026-09-25"), watching);
+        verify(repositories).searchAuthoredIssues("pat", "viewer", LocalDate.parse("2026-09-25"), PUBLIC_ONLY);
     }
 
     private static GitHubSearchResponse.Item item(int number, String repositoryUrl, GitHubSearchResponse.PullRequestLink pullRequest)

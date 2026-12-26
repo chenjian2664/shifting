@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,7 @@ class TestRepoServiceCodeSnippet
     {
         pullRequests = mock(GitHubPullRequestReadClient.class);
         credentials = mock(CredentialService.class);
-        service = new RepoService(pullRequests, mock(GitHubAccountClient.class), mock(GitHubRepoClient.class), credentials);
+        service = new RepoService(pullRequests, mock(GitHubAccountClient.class), mock(GitHubRepoClient.class), credentials, mock(GitHubReadScopes.class));
     }
 
     @Test

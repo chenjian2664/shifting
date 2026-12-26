@@ -335,7 +335,7 @@ public class SqlitePullRequestStore
     @Transactional(readOnly = true)
     public List<PullRequest> findMergedBetween(Instant from, Instant to)
     {
-        return jpaRepository.findByMergedAtGreaterThanEqualAndMergedAtLessThanOrderByMergedAtAsc(from, to).stream()
+        return jpaRepository.findMergedBetween(from, to).stream()
                 .map(entity -> entity.toDomain(null))
                 .collect(toImmutableList());
     }

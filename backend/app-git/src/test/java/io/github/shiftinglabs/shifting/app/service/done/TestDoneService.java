@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.service.done;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
@@ -24,8 +25,10 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GitHubCredential;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.CommitDay;
 import io.github.shiftinglabs.shifting.core.domain.DoneActivity;
@@ -54,6 +57,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope.PUBLIC_ONLY;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_COM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -71,6 +75,7 @@ class TestDoneService
 
     private final GitHubAccountClient accounts = mock(GitHubAccountClient.class);
     private final CredentialService credentials = mock(CredentialService.class);
+    private final GitHubReadScopes scopes = mock(GitHubReadScopes.class);
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final WorkItemStore workItems = mock(WorkItemStore.class);
@@ -84,8 +89,9 @@ class TestDoneService
         when(workspace.server()).thenReturn(GITHUB_COM);
         when(workspace.monitoredRepository()).thenReturn(RepoRef.of("Acme", "App"));
         when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace));
+        when(scopes.current()).thenReturn(PUBLIC_ONLY);
         when(credentials.resolveGitHubCredential()).thenReturn(new GitHubCredential("pat", new UserProfile("me", null, null, null, 0, 0, 0, null, null, null, null)));
-        when(accounts.fetchDone(eq("pat"), eq("me"), any(), any())).thenReturn(new DoneActivity(ImmutableList.of(
+        when(accounts.fetchDone(eq("pat"), eq("me"), any(), any(), eq(PUBLIC_ONLY))).thenReturn(new DoneActivity(ImmutableList.of(
                 DoneItem.github(DoneItem.Kind.MERGED, "Fix the parser", "acme/app", 1, at("10:00")),
                 DoneItem.github(DoneItem.Kind.APPROVED, "Elsewhere", "other/repo", 5, at("09:00"))), ImmutableList.of(new CommitDay(DAY, "acme/app", 3)), true));
 
@@ -106,7 +112,7 @@ class TestDoneService
                 work("w2", WorkItem.State.DONE, ImmutableList.of(delivery), at("13:00")),
                 work("w3", WorkItem.State.WORKING, ImmutableList.of(), at("13:00"))));
 
-        DoneService done = new DoneService(accounts, credentials, workspaces, tasks, workItems, ownership, Clock.fixed(at("14:00"), ZoneOffset.UTC));
+        DoneService done = new DoneService(accounts, credentials, scopes, workspaces, tasks, workItems, ownership, Clock.fixed(at("14:00"), ZoneOffset.UTC));
         DoneActivity activity = done.done(DAY, DAY);
 
         assertThat(activity.complete()).isTrue();
@@ -119,7 +125,13 @@ class TestDoneService
 
         // Within five minutes the same span answers from the last read.
         done.done(DAY, DAY);
-        verify(accounts, times(1)).fetchDone(any(), any(), any(), any());
+        verify(accounts, times(1)).fetchDone(any(), any(), any(), any(), any());
+
+        // A repository watched since then is in a read of its own, and one unwatched is in none that is shown.
+        GitHubReadScope watching = new GitHubReadScope(ImmutableSet.of("company/watched"));
+        when(scopes.current()).thenReturn(watching);
+        when(accounts.fetchDone(any(), any(), any(), any(), eq(watching))).thenReturn(new DoneActivity(ImmutableList.of(), ImmutableList.of(), true));
+        assertThat(done.done(DAY, DAY).commits()).isEmpty();
     }
 
     private static AgentTask completed(String title, Instant at)
