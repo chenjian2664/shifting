@@ -2108,8 +2108,11 @@ in its turn's log.
 Idle tasks with no local changes move to **Tasks → Archived** automatically.
 The wait is 7 idle days with no pull request, 14 idle days with an open pull
 request, or 1 day after both the task is idle and all its pull requests have
-closed or merged. Tasks with uncommitted changes or unpublished commits stay
-open. If you choose **Mark complete**, the task archives after 7 days.
+closed or merged. The task's worktree is removed at the same time; its branch and
+conversation stay. Tasks with uncommitted changes or unpublished commits stay
+open. A task you archive yourself keeps its worktree for the same wait. If you
+choose **Mark complete**, the worktree goes at once and the task archives after
+7 days.
 
 To give part of the work its own pull request, start a message in the task
 with **@split-work** and name the work, or just ask, as in "split the logging

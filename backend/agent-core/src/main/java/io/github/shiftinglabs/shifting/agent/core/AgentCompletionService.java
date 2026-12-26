@@ -41,7 +41,8 @@ public interface AgentCompletionService
     TaskCompletion complete(CompleteAgentTaskCommand command);
 
     /**
-     * Completes and archives an unchanged interactive task without stopping any running work.
+     * Completes and archives an unchanged interactive task without stopping any running work. A CI repair that waits on its
+     * checkout for the next push closes with it. As for {@link #complete}, the worktree stays for the caller to remove.
      *
      * @param expectedVersion the task version observed when applying the inactivity policy
      * @param publishedHeads full commit SHAs verified on pull requests belonging to the task

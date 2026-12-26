@@ -2168,9 +2168,11 @@ pull request, or 14 idle days while any owned pull request is open. When every
 owned pull request has merged or closed, the task is eligible one day after the
 later of its last activity and the most recent merge or close. Uncommitted work,
 unpublished commits, queued input, and active work or reviews keep the task
-open. A task the user marks complete archives after 7 days. Worktree and
-runtime cleanup follow their own retention deadline and preserve the task's
-conversation.
+open; a CI repair that only waits for the task's next push closes with it. The
+same waits complete a task the user archived while it was open. A completed
+task's worktree is removed at once. A task the user marks complete archives
+after 7 days. Runtime cleanup, and another try at a worktree that could not be
+removed, follow the retention deadline and preserve the task's conversation.
 
 Interactive creation uses a prompt-derived title and a unique local branch immediately. In a
 public repository, where everyone sees the branch, it starts as `task-` and the task's short ID.

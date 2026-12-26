@@ -24,6 +24,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -123,6 +124,12 @@ public final class AgentRuntimeRegistry
         if (task.ownsWorktree() && sharedTasks(task).stream().anyMatch(other -> !other.state().terminal() && !going.contains(other.id()))) {
             throw new AgentConflictException("End the review before removing the development working copy");
         }
+    }
+
+    /** The CI repairs that stay open on the task's checkout for its next push; they close with the task, so they never keep it open. */
+    Set<TaskId> automatedBorrowers(AgentTask task)
+    {
+        return sharedTasks(task).stream().filter(other -> other.permissionPolicy() == AgentPermissionPolicy.CI_AUTOFIX).map(AgentTask::id).collect(toImmutableSet());
     }
 
     private List<AgentTask> sharedTasks(AgentTask task)

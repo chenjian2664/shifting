@@ -184,16 +184,47 @@ class TestPullRequestEndWatcher
     }
 
     @Test
-    void leavesWorkflowArchivedAndRunningTasksAlone()
+    void leavesWorkflowAndRunningTasksAlone()
     {
         AgentTask workflow = task(false);
-        AgentTask archived = task(true).withArchived(true, CREATED);
         AgentTask running = task(true).claimWorktreeMutation(WorktreeMutationClaim.localRun("run", CREATED), CREATED);
-        when(tasks.listLive()).thenReturn(ImmutableList.of(workflow, archived, running));
+        when(tasks.listLive()).thenReturn(ImmutableList.of(workflow, running));
 
         watcher.pass(true);
 
         verifyNoInteractions(ownership, completions);
+    }
+
+    @Test
+    void completesATaskTheUserArchivedButStartsNoReviewFixInIt()
+    {
+        AgentTask merged = task(true).withArchived(true, CREATED);
+        AgentTask open = lastActive(NOW).withArchived(true, NOW);
+        when(tasks.listLive()).thenReturn(ImmutableList.of(merged, open));
+        when(ownership.pullRequests(merged)).thenReturn(ImmutableList.of(pullRequest(60, "merged", CREATED)));
+        when(ownership.pullRequests(open)).thenReturn(ImmutableList.of(pullRequest(61, "open")));
+
+        watcher.pass(true);
+
+        verifyArchive(merged);
+        verifyNoMoreInteractions(completions);
+        verifyNoInteractions(reviewFixes);
+    }
+
+    @Test
+    void removesTheWorktreeOnlyOfATaskThatCompleted()
+    {
+        AgentTask done = task(true);
+        AgentTask kept = task(true);
+        when(tasks.listLive()).thenReturn(ImmutableList.of(kept, done));
+        when(completions.completeAndArchiveIdleTask(eq(done.id()), eq(done.version()), anySet())).thenReturn(true);
+
+        watcher.pass(false);
+
+        verifyArchive(kept);
+        verifyArchive(done);
+        verify(completions).cleanupWorktree(done.id());
+        verifyNoMoreInteractions(completions);
     }
 
     @Test

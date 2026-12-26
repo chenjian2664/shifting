@@ -45,7 +45,8 @@ import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Completes and archives idle interactive tasks using cached pull requests and the completion service's worktree checks.
+ * Completes and archives idle interactive tasks using cached pull requests and the completion service's worktree checks, then removes their
+ * worktrees. A task the user archived while it was open completes after the same wait, for nothing else would ever free its worktree.
  * Auto-Review fix reads refreshed comments before an open pull request's task is considered for archiving.
  */
 @Component
@@ -141,13 +142,16 @@ public class PullRequestTaskWatcher
                 // Also for one opened by hand, and for one Shifting opened right before it stopped.
                 ownership.found(task, owned);
                 Optional<Instant> allEnded = TaskPullRequestOwnership.allEnded(owned);
-                if (commentsRefreshed && allEnded.isEmpty()) {
+                if (commentsRefreshed && allEnded.isEmpty() && task.archivedAt().isEmpty()) {
                     reviewFixes.request(task);
                 }
                 if (archiveDue(task, owned, allEnded, now) && !hold.holds(task.id())) {
                     Set<Long> ids = owned.stream().map(PullRequest::id).collect(toImmutableSet());
                     Set<String> publishedHeads = ids.isEmpty() ? ImmutableSet.of() : ImmutableSet.copyOf(details.findHeadShas(ids).values());
-                    completions.completeAndArchiveIdleTask(task.id(), task.version(), publishedHeads);
+                    if (completions.completeAndArchiveIdleTask(task.id(), task.version(), publishedHeads)) {
+                        // Everything in it is published, so it goes now, as after Mark complete. A failure is retried after the retention period.
+                        completions.cleanupWorktree(task.id());
+                    }
                 }
             }
             catch (RuntimeException refused) {
@@ -172,7 +176,7 @@ public class PullRequestTaskWatcher
     private static boolean eligible(AgentTask task)
     {
         // A running turn may be mid-edit, so completion waits for the next refresh.
-        return task.interactive() && task.archivedAt().isEmpty() && task.taskWorktree().isPresent()
+        return task.interactive() && task.taskWorktree().isPresent()
                 && task.worktreeRemovedAt().isEmpty() && task.worktreeMutationClaim().isEmpty();
     }
 

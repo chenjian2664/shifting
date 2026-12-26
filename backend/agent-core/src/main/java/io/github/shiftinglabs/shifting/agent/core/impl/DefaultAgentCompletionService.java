@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.agent.core.impl;
 
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentCompletionService;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
@@ -156,7 +157,7 @@ public final class DefaultAgentCompletionService
             if (task.state() != TaskState.OPEN) {
                 throw new AgentConflictException("Task cannot complete in state " + task.state());
             }
-            requireIdleForCompletion(task);
+            requireIdleForCompletion(task, ImmutableSet.of());
             AgentTask prepared = prepareIdleWorktree(task);
             queueStore.listQueued(task.id()).stream().filter(input -> input.state().live()).findFirst().ifPresent(input -> {
                 throw new AgentConflictException("Task still has queued input: " + input.id());
@@ -181,6 +182,13 @@ public final class DefaultAgentCompletionService
         requireNonNull(taskId, "taskId is null");
         requireNonNull(publishedHeads, "publishedHeads is null");
         try {
+            synchronized (runtimeRegistry.taskLock(taskId)) {
+                // Asked before anything closes, so a task that stays open keeps the CI repair that waits for its next push.
+                if (idleWorktree(taskId, expectedVersion, publishedHeads, true).isEmpty()) {
+                    return false;
+                }
+            }
+            closeAutomatedBorrowers(taskId);
             return claimIdleCompletion(taskId, expectedVersion, publishedHeads)
                     .map(claimed -> finishCompletion(claimed, Optional.of("Automatically completed after inactivity"), true))
                     .isPresent();
@@ -194,32 +202,42 @@ public final class DefaultAgentCompletionService
     private Optional<ClaimedCompletion> claimIdleCompletion(TaskId taskId, long expectedVersion, Set<String> publishedHeads)
     {
         synchronized (runtimeRegistry.taskLock(taskId)) {
-            Optional<AgentTask> eligible = taskStore.find(taskId).filter(task -> task.version() == expectedVersion
-                    && task.state() == TaskState.OPEN && task.interactive() && task.archivedAt().isEmpty()
-                    && task.ownsWorktree() && task.worktreeRemovedAt().isEmpty());
-            if (eligible.isEmpty()) {
+            Optional<WorktreeSnapshot> worktree = idleWorktree(taskId, expectedVersion, publishedHeads, false);
+            if (worktree.isEmpty()) {
                 return Optional.empty();
             }
-            AgentTask task = eligible.orElseThrow();
-            requireIdleForCompletion(task);
-            runtimeRegistry.requireStoppedSession(taskId);
-            if (runtimeRegistry.session(taskId).filter(TaskSessions.TaskSession::keepsUnwantedProcess).isPresent()
-                    || queueStore.listQueued(taskId).stream().anyMatch(input -> !input.state().historical())) {
-                return Optional.empty();
-            }
-            Optional<WorktreeSnapshot> worktree = cleanWorktree(task);
-            if (worktreeService.hasUnpublishedCommits(worktree.orElseThrow(), publishedHeads)) {
-                return Optional.empty();
-            }
+            AgentTask task = taskStore.require(taskId);
             drainPending(outboxStore, eventService, taskId);
             return Optional.of(saveCompletionClaim(task, worktree));
         }
     }
 
-    private void requireIdleForCompletion(AgentTask task)
+    /**
+     * The checkout of a task that may complete on its own: unchanged, idle, and with nothing in it that is not published.
+     *
+     * @param automationCloses whether the task's CI repairs close before it completes, so they do not count as using the checkout
+     */
+    private Optional<WorktreeSnapshot> idleWorktree(TaskId taskId, long expectedVersion, Set<String> publishedHeads, boolean automationCloses)
+    {
+        Optional<AgentTask> eligible = taskStore.find(taskId).filter(task -> task.version() == expectedVersion
+                && task.state() == TaskState.OPEN && task.interactive() && task.ownsWorktree() && task.worktreeRemovedAt().isEmpty());
+        if (eligible.isEmpty()) {
+            return Optional.empty();
+        }
+        AgentTask task = eligible.orElseThrow();
+        requireIdleForCompletion(task, automationCloses ? runtimeRegistry.automatedBorrowers(task) : ImmutableSet.of());
+        runtimeRegistry.requireStoppedSession(taskId);
+        if (runtimeRegistry.session(taskId).filter(TaskSessions.TaskSession::keepsUnwantedProcess).isPresent()
+                || queueStore.listQueued(taskId).stream().anyMatch(input -> !input.state().historical())) {
+            return Optional.empty();
+        }
+        return cleanWorktree(task).filter(worktree -> !worktreeService.hasUnpublishedCommits(worktree, publishedHeads));
+    }
+
+    private void requireIdleForCompletion(AgentTask task, Set<TaskId> closing)
     {
         requireNoDevelopmentContinuation(task);
-        runtimeRegistry.requireNoWorktreeBorrowers(task);
+        runtimeRegistry.requireNoWorktreeBorrowers(task, closing);
         if (task.ownsWorktree()) {
             runtimeRegistry.checkBranchAdmission(task);
         }

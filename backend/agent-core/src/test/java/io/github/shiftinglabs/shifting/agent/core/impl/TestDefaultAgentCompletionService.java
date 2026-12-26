@@ -416,9 +416,6 @@ class TestDefaultAgentCompletionService
         worktrees.ignoredFiles = true;
         TaskSessions.TaskSession finishedSession = session();
         runtimeRegistry.registerSession(taskId, finishedSession);
-        closeAutomatedBorrowers = ignored -> {
-            throw new AssertionError("Automatic completion must leave borrowers alone");
-        };
         Instant completedAt = NOW.plus(Duration.ofDays(7));
         StaticTaskLog log = new StaticTaskLog(taskId);
         DefaultAgentCompletionService service = service(Clock.fixed(completedAt, ZoneOffset.UTC), log);
@@ -447,11 +444,67 @@ class TestDefaultAgentCompletionService
         TaskId reviewerId = TaskId.random();
         AgentTask reviewer = created(reviewerId, false, "Reviewer", TitleSource.USER, task.laneId(), task.taskWorktree().orElseThrow(), task.defaults(), NOW);
         stores.insert(reviewer);
+        closeAutomatedBorrowers = ignored -> {
+            throw new AssertionError("A task that stays open keeps its automation");
+        };
 
         DefaultAgentCompletionService service = service(Clock.fixed(NOW, ZoneOffset.UTC));
         assertThat(service.completeAndArchiveIdleTask(taskId, task.version(), ImmutableSet.of())).isFalse();
         assertThat(stores.find(taskId)).contains(task);
         assertThat(stores.find(reviewerId)).contains(reviewer);
+    }
+
+    @Test
+    void automaticCompletionClosesACiRepairThatOnlyWaitsForTheNextPush()
+    {
+        AgentTask task = makeInteractive();
+        TaskId repairId = TaskId.random();
+        stores.insert(created(repairId, false, "CI Autofix", TitleSource.USER, task.laneId(), task.taskWorktree().orElseThrow(),
+                AgentTaskDefaults.forPermission(AgentPermissionPolicy.CI_AUTOFIX), NOW));
+        DefaultAgentCompletionService service = service(Clock.fixed(NOW, ZoneOffset.UTC));
+        List<TaskId> closed = new ArrayList<>();
+        closeAutomatedBorrowers = closing -> {
+            closed.add(closing);
+            service.complete(new CompleteAgentTaskCommand(repairId, Optional.empty()));
+        };
+
+        worktrees.uncommitted = true;
+        assertThat(service.completeAndArchiveIdleTask(taskId, task.version(), ImmutableSet.of())).isFalse();
+        assertThat(closed).isEmpty();
+        assertThat(stores.find(repairId).orElseThrow().state()).isEqualTo(TaskState.OPEN);
+
+        worktrees.uncommitted = false;
+        assertThat(service.completeAndArchiveIdleTask(taskId, task.version(), ImmutableSet.of())).isTrue();
+        assertThat(closed).containsExactly(taskId);
+        assertThat(stores.find(taskId).orElseThrow().state()).isEqualTo(TaskState.COMPLETED);
+        assertThat(stores.find(repairId).orElseThrow().state()).isEqualTo(TaskState.COMPLETED);
+    }
+
+    @Test
+    void automaticCompletionWaitsForACiRepairThatStillWrites()
+    {
+        AgentTask task = makeInteractive();
+        TaskId repairId = TaskId.random();
+        stores.insert(created(repairId, false, "CI Autofix", TitleSource.USER, task.laneId(), task.taskWorktree().orElseThrow(),
+                AgentTaskDefaults.forPermission(AgentPermissionPolicy.CI_AUTOFIX), NOW));
+        closeAutomatedBorrowers = ignored -> {
+            throw new AgentConflictException("CI Autofix is still repairing this task branch");
+        };
+
+        assertThat(service(Clock.fixed(NOW, ZoneOffset.UTC)).completeAndArchiveIdleTask(taskId, task.version(), ImmutableSet.of())).isFalse();
+        assertThat(stores.find(taskId)).contains(task);
+    }
+
+    @Test
+    void completesAnIdleTaskTheUserHadArchivedAndKeepsWhenTheyDid()
+    {
+        AgentTask archived = stores.update(makeInteractive().withArchived(true, NOW));
+
+        assertThat(service(Clock.fixed(NOW.plus(Duration.ofDays(7)), ZoneOffset.UTC)).completeAndArchiveIdleTask(taskId, archived.version(), ImmutableSet.of())).isTrue();
+        assertThat(stores.find(taskId).orElseThrow()).satisfies(completed -> {
+            assertThat(completed.state()).isEqualTo(TaskState.COMPLETED);
+            assertThat(completed.archivedAt()).contains(NOW);
+        });
     }
 
     @Test
