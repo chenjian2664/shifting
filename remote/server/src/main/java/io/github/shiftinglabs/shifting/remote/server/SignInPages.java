@@ -37,7 +37,11 @@ final class SignInPages
     private static final String CONTACT = "https://github.com/shifting-labs/shifting/issues";
     /** Without its comments and indents, so all of a page fits what a server may send at once. */
     private static final String STYLE = resource("cloud.css").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("\\s+", " ");
-    private static final String MARK = """
+    /** Shifting's own colors, for the pages of a server without a website: the stylesheet has the service's. */
+    private static final String SHIFTING_COLORS = " :root { --paper: oklch(0.155 0.03 277); --raised: oklch(0.2 0.04 277); --muted: oklch(0.72 0.02 277); "
+            + "--accent: oklch(0.56 0.21 277); --on-accent: var(--ink); --accent-text: oklch(0.78 0.12 277); --glow: oklch(0.6 0.21 277 / 28%); }";
+    private static final String SERVICE_MARK = resource("cloud.svg").replaceAll("\\s+", " ").replace("> <", "><").strip();
+    private static final String SHIFTING_MARK = """
             <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 100 100" aria-hidden="true">\
             <defs><linearGradient id="tile" x1=".158" y1="-.092" x2=".842" y2="1.092"><stop stop-color="#7C3AED"/><stop offset=".52" stop-color="#9A2EBE"/>\
             <stop offset="1" stop-color="#B92C90"/></linearGradient></defs><rect width="100" height="100" rx="12.121" fill="url(#tile)"/>\
@@ -77,9 +81,12 @@ final class SignInPages
     /** Those someone new registers with. */
     private final ImmutableMap<String, SignInProvider> registersWith;
     private final String service;
-    /** What every page here has: its styles, and its name, with the website's menu beside it where there's one. */
+    /** What every page here has: its styles, its mark, and its name, with the website's menu beside it where there's one. */
     private final String style;
+    private final String mark;
     private final String menu;
+    /** The color a browser gives its own frame, which is the page's. */
+    private final String frame;
 
     SignInPages(RemoteServerProperties properties, Map<String, SignInProvider> providers, Map<String, SignInProvider> registersWith)
     {
@@ -89,11 +96,13 @@ final class SignInPages
         boolean website = !properties.name().isEmpty();
         service = website ? properties.name() : properties.host();
         // The fonts are the website's, at this server's own address.
-        style = website ? STYLE.replace("url(\"", "url(\"/") : STYLE.substring(STYLE.indexOf(":root {"));
+        style = website ? STYLE.replace("url(\"", "url(\"/") : STYLE.substring(STYLE.indexOf(":root {")) + SHIFTING_COLORS;
+        mark = website ? SERVICE_MARK : SHIFTING_MARK;
+        frame = website ? "#0a0f19" : "#090b19";
         menu = website ? """
-                <a class="brand" href="/">%sShifting <small>%s</small></a>
+                <a class="brand" href="/">%s%s</a>
                 <nav class="nav" aria-label="Main navigation"><a href="/">Overview</a><a href="/docs.html">Docs</a><a href="/privacy.html">Privacy</a></nav>
-                """.formatted(MARK, escaped(service.replaceFirst("^Shifting ", ""))) : "<span class=\"brand\">" + MARK + "Shifting</span>\n";
+                """.formatted(mark, escaped(service)) : "<span class=\"brand\">" + mark + "Shifting</span>\n";
     }
 
     /** A page as the browser gets it, and the script in it, the only one it may run. */
@@ -253,7 +262,7 @@ final class SignInPages
                 </div>
                 <p class="fine">Have Shifting already? <a href="shifting://sign-in?server=%s">Open it</a> and turn on %6$s under Chats.</p>
                 """.formatted(leads + (made ? "Now get Shifting, the app for your Mac." : "Get Shifting and turn on " + escaped(service) + "."),
-                download("btn primary lg"), MARK, ARROW, APPLICATIONS, escaped(service), escaped(properties.host()))
+                download("btn primary lg"), SHIFTING_MARK, ARROW, APPLICATIONS, escaped(service), escaped(properties.host()))
                 : """
                 <p class="lead">%sShifting runs on a Mac. Open this address there, and it leads you on.</p>
                 <div class="form">
@@ -421,7 +430,7 @@ final class SignInPages
                 <head>
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
-                <meta name="theme-color" content="#090b19">
+                <meta name="theme-color" content="%s">
                 <title>%s</title>
                 <link rel="icon" href="data:image/svg+xml;base64,%s">
                 <style>%s</style>
@@ -433,7 +442,7 @@ final class SignInPages
                 %s</div>
                 %s</body>
                 </html>
-                """.formatted(escaped(title), Base64.getEncoder().encodeToString(MARK.getBytes(UTF_8)), style, menu, enter, main,
+                """.formatted(frame, escaped(title), Base64.getEncoder().encodeToString(mark.getBytes(UTF_8)), style, menu, enter, main,
                 script.map(code -> "<script>" + code + "</script>\n").orElse("")), script);
     }
 

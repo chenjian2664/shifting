@@ -73,6 +73,7 @@
                 <directory>../../website/cloud</directory>
                 <includes>
                     <include>cloud.css</include>
+                    <include>cloud.svg</include>
                 </includes>
             </resource>
         </resources>

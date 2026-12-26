@@ -198,9 +198,11 @@ class TestInviteCodes
     {
         HttpResponse<String> page = get("/register");
         assertThat(page.statusCode()).isEqualTo(200);
-        assertThat(page.body()).contains("<title>Create your Shifting Harbor account</title>", "Shifting <small>Harbor</small>", "<a href=\"/docs.html\">Docs</a>",
+        assertThat(page.body()).contains("<title>Create your Shifting Harbor account</title>", "</svg>Shifting Harbor</a>", "<a href=\"/docs.html\">Docs</a>",
                 "<form class=\"form\" method=\"post\" action=\"/register\">", "From someone who’s here. Each code works once.", "href=\"https://example.com/Shifting.dmg\"",
                 "<a href=\"https://example.com/privacy.html\" target=\"_blank\">What we keep about you</a>", "Have an account?");
+        // It wears the service's own color and mark, and none of Shifting's.
+        assertThat(page.body()).contains("--accent: #facc15;", "fill=\"#facc15\"").doesNotContain("oklch(0.56 0.21 277)", "#9A2EBE");
         // It has no script, and its form leads here and to GitHub, nowhere else.
         assertThat(page.headers().map()).containsEntry("content-security-policy", ImmutableList.of("default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; "
                         + "form-action 'self' https://github.com; base-uri 'none'; frame-ancestors 'none'"))

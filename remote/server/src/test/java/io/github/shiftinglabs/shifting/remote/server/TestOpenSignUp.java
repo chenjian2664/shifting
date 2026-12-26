@@ -819,9 +819,9 @@ class TestOpenSignUp
         TestDevice mac = new TestDevice();
         HttpResponse<String> choice = get(page(mac));
         assertThat(choice.statusCode()).isEqualTo(200);
-        // Without a name the service has no website, so there's no menu and none of its fonts.
-        assertThat(choice.body()).contains("<title>Sign in to test.example</title>", "Continue with GitHub", "<span class=\"brand\">")
-                .doesNotContain("class=\"big", "What we keep about you", "Overview", "@font-face");
+        // Without a name the service has no website, so there's no menu and none of its fonts, and the page is in Shifting's colors, with its mark.
+        assertThat(choice.body()).contains("<title>Sign in to test.example</title>", "Continue with GitHub", "<span class=\"brand\">", "--accent: oklch(0.56 0.21 277);", "#9A2EBE")
+                .doesNotContain("class=\"big", "What we keep about you", "Overview", "@font-face", "fill=\"#facc15\"");
         assertThat(get(page(mac) + "&with=elsewhere").body()).isEqualTo(choice.body());
         assertThat(get("/sign-in/elsewhere?state=unknown&code=4/0Ab").statusCode()).isEqualTo(404);
         // Where anyone may sign up, registering takes no code, and there's no chat to say anything about.
