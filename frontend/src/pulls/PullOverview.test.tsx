@@ -38,6 +38,9 @@ import { activeMention, matchingMentions, mentionCandidates, replaceMention } fr
 /** New lines 41 (context) through 44, as GitHub records a thread's diff_hunk. */
 const COMMENTED_HUNK = '@@ -41,4 +41,18 @@ default long getMemoryUsage()\n {\n+    MemoryUsageTracker createTracker();\n+\n+    interface MemoryUsageTracker';
 
+// Static markup opens nothing, so every menu counts as opened once and shows what it offers.
+vi.mock('./useOpened', () => ({ useOpened: () => true }));
+
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('PullOverview', () => {

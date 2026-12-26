@@ -50,6 +50,7 @@ import MarkdownEditor, { CommentHeading, MarkdownComposer } from './MarkdownEdit
 import { displayActor } from './model';
 import { LabelBadge } from './PullMetadata';
 import { ReactionPicker, Reactions, useReactionAction, type ReactionAction } from './PullReactions';
+import { useOpened } from './useOpened';
 import { mergePullRequestWriteDetail, updatePullReactionDetail, type PullDetailUpdater } from './pullDetail';
 import PullHistory from './PullHistory';
 import { hiddenThreadCount, PrivateThreadControls, PrivateThreadForward, privateThreadKey, PrivateThreadTab, withMention, type PrivateThreads } from './PrivateThread';
@@ -1060,6 +1061,7 @@ export function CardHeader({ actor, avatarUrl, bot = false, timestamp, verdict =
 
 function CardActionsMenu({ actions }: { actions: CardActions }) {
   const [open, setOpen] = useState(false);
+  const opened = useOpened(open);
   const { share, asking } = useShareToChat();
 
   const root = usePopoverDismiss(() => setOpen(false), false, open);
@@ -1073,7 +1075,7 @@ function CardActionsMenu({ actions }: { actions: CardActions }) {
     <div ref={root} className={`pr-card-actions${open ? ' is-open' : ''}`}>
       <button type="button" className="pr-card-actions__trigger" aria-label="More actions"
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(value => !value)}><Ellipsis size={16} aria-hidden="true" /></button>
-      <div className="pr-card-actions__menu" role="menu" aria-label="Comment actions">
+      {opened && <div className="pr-card-actions__menu" role="menu" aria-label="Comment actions">
         {actions.onEdit && <button type="button" role="menuitem" onClick={() => {
           actions.onEdit?.();
           setOpen(false);
@@ -1085,7 +1087,7 @@ function CardActionsMenu({ actions }: { actions: CardActions }) {
           <MessageSquareShare size={16} aria-hidden="true" />Share to chat</button>}
         {actions.onQuote && <button type="button" role="menuitem" onClick={() => { actions.onQuote?.(); setOpen(false); }}>
           <Quote size={16} aria-hidden="true" />Quote reply</button>}
-      </div>
+      </div>}
       {asking}
     </div>
   );

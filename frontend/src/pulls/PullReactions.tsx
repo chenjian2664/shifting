@@ -18,6 +18,7 @@ import { recordPullRequestAttentionAction } from '../home/useAttentionVisit';
 import { errorMessage } from '../errorMessage';
 import type { Bridge, PullReactionContent, PullReactionDto, PullReactionTarget } from '../types';
 import { usePullRequestBridge, usePullRequestWorkspace } from './PullRequestWorkspace';
+import { useOpened } from './useOpened';
 
 export type ReactionAction = {
   repo: string;
@@ -221,6 +222,7 @@ function ReactionButton({ value, action }: { value: PullReactionDto; action: Rea
 
 export function ReactionPicker({ action, compact = false }: { action: ReactionAction; compact?: boolean }) {
   const [open, setOpen] = useState(false);
+  const opened = useOpened(open);
   const menuId = useId();
 
   const pickerRef = usePopoverDismiss(() => setOpen(false), false, open && !action.saving);
@@ -237,9 +239,9 @@ export function ReactionPicker({ action, compact = false }: { action: ReactionAc
     <div ref={pickerRef} className={`pr-reaction-picker${compact ? ' is-compact' : ''}${open ? ' is-open' : ''}`}
       data-reaction-target={action.target} data-reaction-comment-id={action.commentId ?? undefined}>
       <button type="button" className="pr-reaction-picker__trigger" aria-label="Add reaction" title="Add reaction"
-        aria-expanded={open} aria-haspopup="menu" aria-controls={menuId} disabled={action.saving}
+        aria-expanded={open} aria-haspopup="menu" aria-controls={opened ? menuId : undefined} disabled={action.saving}
         onClick={() => setOpen(value => !value)}><SmilePlus size={16} aria-hidden="true" /></button>
-      <div className="pr-reaction-picker__menu" id={menuId} role="menu" aria-label="Choose a reaction" aria-busy={action.saving}>
+      {opened && <div className="pr-reaction-picker__menu" id={menuId} role="menu" aria-label="Choose a reaction" aria-busy={action.saving}>
         {REACTION_CHOICES.map(([content, emoji, label]) => {
           const active = action.reactions.some(reaction => reaction.content === content && reaction.viewerHasReacted === true);
           return <button type="button" role="menuitemcheckbox" disabled={action.saving}
@@ -251,7 +253,7 @@ export function ReactionPicker({ action, compact = false }: { action: ReactionAc
           </button>;
         })}
         {action.error && <div className="pr-reaction-picker__error" role="alert">{action.error}</div>}
-      </div>
+      </div>}
     </div>
   );
 }

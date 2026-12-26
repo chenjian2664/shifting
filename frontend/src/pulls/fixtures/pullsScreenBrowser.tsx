@@ -1972,6 +1972,51 @@ export async function runTicketNews(): Promise<string> {
   }
 }
 
+/** A long conversation has hundreds of menus: none is in the page before it opens, and one that closed stays to fade out. */
+export async function runCommentMenus(): Promise<string> {
+  const original = window.bridge;
+  const { host, root, dispose } = createFixtureRoot();
+  const detail: PullRequestDetailDto = { ...reviewDetail(reviewFixture()), body: 'Adds a connector.', recentActivity: [
+    timelineActivity({ eventType: 'commented', body: 'Happy to have you on board.', remoteId: 81 }, { reactions: [] }),
+  ] };
+  const chosen: string[] = [];
+  window.bridge = { ...original,
+    getWorkspaceHostingViewer: async () => 'viewer',
+    fetchWorkspaceHostingAttention: async () => ({ login: 'viewer', pullRequests: [] }),
+    getUserProfile: async () => { throw new Error('No viewer in this fixture'); },
+    setPrReaction: async (_repo, _number, _target, _commentId, content) => { chosen.push(content); return { content, viewerHasReacted: true }; },
+  };
+  const menus = () => [...host.querySelectorAll<HTMLElement>('[role="menu"]')];
+  try {
+    flushSync(() => root.render(<PullOverview pr={remotePullRequest(detail, 'viewer')} detail={detail} onRefresh={async () => {}} onDetailUpdate={() => {}} />));
+    await settle();
+    const card = fixtureElement('.pr-comment-card', host);
+    const trigger = (label: string) => fixtureElement<HTMLButtonElement>(`.pr-card__menu [aria-label="${label}"]`, card);
+    assert(menus().length === 0 && !trigger('Add reaction').hasAttribute('aria-controls'), `No menu is built before it opens, not ${menus().length}`);
+
+    flushSync(() => trigger('Add reaction').click());
+    const [picker] = menus();
+    assert(menus().length === 1 && picker.id === trigger('Add reaction').getAttribute('aria-controls'), 'Only the menu that opened is built');
+    assert(picker.getAnimations().length > 0 && getComputedStyle(picker).visibility === 'visible', 'It fades in, also the first time');
+    assert(picker.querySelectorAll('[role="menuitemcheckbox"]').length === 8, 'It offers every reaction');
+    fixtureElement<HTMLButtonElement>('[aria-label="Add or remove heart reaction"]', picker).click(); await settle();
+    assert(chosen.join() === 'heart' && trigger('Add reaction').getAttribute('aria-expanded') === 'false', `The choice is sent and the menu closes: ${chosen}`);
+    assert(picker.isConnected, 'A closed menu stays to fade out');
+    await until(() => getComputedStyle(picker).visibility === 'hidden', 'It is out of reach once it is closed');
+
+    flushSync(() => trigger('More actions').click());
+    const actions = menus().find(menu => menu !== picker);
+    assert(actions !== undefined && actions.getAnimations().length > 0 && textButton('Copy link', actions).checkVisibility({ visibilityProperty: true }), 'The other menu opens the same way');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    assert(trigger('More actions').getAttribute('aria-expanded') === 'false', 'Escape closes it');
+    return 'Menus are built as they open';
+  }
+  finally {
+    dispose();
+    window.bridge = original;
+  }
+}
+
 export async function runReactionSpacing(): Promise<string> {
   const original = window.bridge;
   const { host, root, dispose } = createFixtureRoot();
@@ -2275,11 +2320,12 @@ export async function runDescriptionEdit(mode: 'layout' | 'editing'): Promise<nu
   const card = () => fixtureElement('.pr-description', host);
   const input = () => fixtureElement<HTMLTextAreaElement>('[aria-label="Pull request description"]', card());
   const click = async (label: string) => { textButton(label, card()).click(); await settle(); };
+  const edit = async () => { fixtureElement<HTMLButtonElement>('[aria-label="More actions"]', card()).click(); await settle(); await click('Edit description'); };
   const type = async (value: string) => { changeInput(input(), value); await settle(); };
   const draft = '<!-- Template note -->\n## Updated description\n\nKeep **bold text** and `code`.\n\n- [ ] Run checks\n';
   try {
     render(); await settle();
-    await click('Edit description');
+    await edit();
     assert(input().value === detail.body && document.activeElement === input(), 'Editing must focus and prefill the description');
     assert(textButton('Save', card()).disabled, 'An unchanged description must not write');
     const bounds = input().getBoundingClientRect();
@@ -2321,13 +2367,13 @@ export async function runDescriptionEdit(mode: 'layout' | 'editing'): Promise<nu
     await settle();
     assert(detail.body === draft && card().querySelector('.pr-description-editor') === null,
       'Successful saves must update the description and close the editor');
-    await click('Edit description');
+    await edit();
     await type('  \n');
     await click('Preview');
     assert(card().querySelector('.pull-diff-review__preview')?.textContent === 'Nothing to preview',
       'An empty draft must explain the empty preview');
     await click('Cancel');
-    await click('Edit description');
+    await edit();
     assert(input().value === draft && !input().hidden, 'Cancel must discard unsaved text and reopen the saved description in Write');
     return writes.length;
   }

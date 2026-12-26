@@ -43,6 +43,8 @@ it.each([
     'runMainScreen(false, true)', 'Watched PRs offer exploration', {}],
   ['keeps an even gap around the reactions of comments and review threads',
     'runReactionSpacing()', 'an even gap above and below', { width: 1000, height: 800 }],
+  ['builds the menus of a comment only once they open',
+    'runCommentMenus()', 'built as they open', { width: 1000, height: 800 }],
   ['edits PR titles with cancellation, validation, retry, and selection isolation',
     'runTitleEdit()', 'Inline title edits', { width: 650, height: 700 }],
   ['keeps a short page where it was scrolled when the header beside a task folds',

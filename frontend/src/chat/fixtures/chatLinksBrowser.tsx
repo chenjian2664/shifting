@@ -146,6 +146,8 @@ export async function share(): Promise<void> {
   const menu = (link: string) => flushSync(() => root.render(<CardHeader actor="kim-example" timestamp={null} actions={{ link, markdown: 'This waits as long as the server says. A bad mirror can send Retry-After: 86400 and we hang for a day.' }} />));
   const button = () => [...host.querySelectorAll<HTMLButtonElement>('[role=menuitem]')].find(item => item.textContent === 'Share to chat');
   menu(`${REPO}/pull/482#issuecomment-5`);
+  flushSync(() => element<HTMLButtonElement>('[aria-label="More actions"]', host).click());
+  assert(host.querySelector('[role=menuitem]') !== null, 'The menu opens');
   assert(button() === undefined, 'Only a review comment has a card of its own');
   menu(`${REPO}/pull/482#discussion_r77`);
   flushSync(() => button()?.click());
