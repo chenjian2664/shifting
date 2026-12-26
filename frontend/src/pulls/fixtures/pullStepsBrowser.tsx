@@ -928,6 +928,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(status().value === '', `Added again it begins anew: ${status().value}`);
       button('Cancel', element('.pull-step__form', shown.host)).click();
     })],
+    ['the × of a step stands beside who gets an email, and over none of them', () => each({ ...none, steps: [step({ ...MAIL, to: ['ben@demo.example', 'ann@demo.example', 'eve@other.example'] })] }, async ({ host }) => {
+      const row = element<HTMLButtonElement>('.pull-step .pull-details__row', host), cross = element('[aria-label^="Leave out"]', host), names = document.createRange();
+      names.selectNodeContents(element('.pull-details__name', row).firstChild ?? row);
+      const right = Math.max(...[...names.getClientRects()].map(each => each.right));
+      assert(right <= cross.getBoundingClientRect().left, `The last name ends at ${right}, the × begins at ${cross.getBoundingClientRect().left}`);
+    })],
     ['what is written in a form while older words of it are being saved is kept', async () => {
       let end = () => {};
       const slow = () => new Promise<never>(resolve => { end = () => resolve(undefined as never); });
