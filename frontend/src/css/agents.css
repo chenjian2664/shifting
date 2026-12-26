@@ -2233,21 +2233,28 @@ summary.agt-starting__line { cursor: pointer; }
 .agt-panel.is-alone { flex: 1; max-width: none; border-left: 0; }
 .agt-task-column[hidden] { display: none; }
 
+/* Above the panel's own header and toolbars, the highest at 30, which would cut the line. */
 .agt-panel-resize {
   position: relative;
-  z-index: 5;
+  z-index: 31;
   width: 5px;
   flex: none;
   margin-right: calc(-1 * var(--space-1));
-  background: transparent;
   cursor: col-resize;
 }
 
-.agt-panel-resize:hover,
-.agt-panel-resize.is-resizing {
-  background: color-mix(in oklab, var(--primary) 90%, transparent);
-  opacity: 0.4;
+/* The line takes the place of the panel's border. */
+.agt-panel-resize::after {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  bottom: 0;
+  width: 2px;
+  content: '';
 }
+
+.agt-panel-resize:hover::after,
+.agt-panel-resize.is-resizing::after { background: color-mix(in oklab, var(--primary) 90%, transparent); }
 
 .agt-panel__scroll {
   flex: 1;

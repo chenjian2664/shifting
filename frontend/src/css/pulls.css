@@ -371,16 +371,18 @@
 /* The preview's backdrop is the shared zoom scrim. */
 .pulls-page--overlay { background: none; outline: none; }
 
+/* The same line as .agt-panel-resize, above the same headers. */
 .pull-detail__resize {
   position: absolute;
-  z-index: 5;
+  z-index: 31;
   top: 0;
   bottom: 0;
   left: -5px;
   width: 10px;
   cursor: col-resize;
 }
-.pull-detail__resize:hover { background: var(--accent); }
+.pull-detail__resize::after { position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; content: ''; }
+.pull-detail__resize:hover::after { background: color-mix(in oklab, var(--primary) 90%, transparent); }
 
 .pull-detail__header {
   flex: 0 0 auto;

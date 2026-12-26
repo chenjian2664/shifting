@@ -487,6 +487,10 @@ export async function agentSwitch(published = false): Promise<string> {
     scroll?.scrollTo(0, scroll.scrollHeight); await settle();
     assert(element<HTMLElement>('.page-tabs', host).getBoundingClientRect().top === top && element('.task-bar', host).getBoundingClientRect().top === top, 'Both sides start on the window\'s row and stay there');
     if (published) {
+      const divider = element<HTMLElement>('.agt-panel-resize', host).getBoundingClientRect();
+      const header = element<HTMLElement>('.agt-panel .work-head', host).getBoundingClientRect();
+      assert(document.elementFromPoint(divider.right - 1, header.top + header.height / 2)?.className === 'agt-panel-resize',
+        'The pull request\'s header must not cut the divider\'s line');
       // Resize the real task panel within a wide window, while the dock stays at the window edge.
       const pane = element<HTMLElement>('.agt-panel', host);
       const shell = document.createElement('div');
