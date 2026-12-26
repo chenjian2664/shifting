@@ -105,6 +105,13 @@ async function createLocalTask(): Promise<{ name: string; error?: string }[]> {
     element<HTMLButtonElement>('.agt-auto-card__reset', host, 'A changed step must offer reset').click();
     await settle();
     assert(chip.getAttribute('aria-label') === 'Automation: Auto-CI fix' && host.querySelector('.agt-auto-card__reset') === null, 'Reset must return to the saved default');
+    // With a changed step Reset joins the list, which moves every row up by one.
+    for (const [title, detail] of [['Auto-Review fix', 1], ['Auto-merge', 2]] as const) {
+      const row = element(`.agt-auto-card input[aria-label="${title}"]`, host, `${title} is listed`).closest('label');
+      for (const type of ['mousedown', 'click']) row?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail }));
+      await settle();
+    }
+    assert(chip.getAttribute('aria-label') === 'Automation: Auto-Review fix', 'A double click picks its own step, though the next one lies there by the second press');
     draftPr().click();
     await settle();
     const input = element<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]', host, 'Task composer must exist');

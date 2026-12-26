@@ -101,7 +101,7 @@ function PageRow({ tab, space, active, expanded, dropBefore, onSelect, onPageMen
           </button>}
           {expanded && <button type="button" className="browser-rail__tool" onClick={rename.start}
             title="Rename this page" aria-label={`Rename ${label}`}><Pencil size={14} /></button>}
-          {expanded && (!tab.pinned || active) && <button type="button" className="browser-rail__tool browser-rail__close" onClick={() => onClose(tab.id)}
+          {expanded && (!tab.pinned || active) && <button type="button" className="browser-rail__tool browser-rail__close" data-again="close-page" onClick={() => onClose(tab.id)}
             title={tab.pinned ? 'Minimize page and keep pin' : 'Close page'} aria-label={`${tab.pinned ? 'Minimize' : 'Close'} ${label}`}>
             <X size={14} aria-hidden="true" />
           </button>}

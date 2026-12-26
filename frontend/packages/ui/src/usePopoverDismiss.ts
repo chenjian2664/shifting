@@ -42,14 +42,25 @@ export const TWICE_MS = 400;
 let clicks = 0, twice = 0;
 /** Which of the two was pressed last, ⌘Return apart from Return, or none after a click, Tab or a letter. After those, Return is meant for what is there by then. */
 let pressed = '';
+/** What can be pressed, as a whole: a box in its label, but not one beside it, which hears of each press for itself, and what dims the page around a card. */
+const PRESSED = 'button, a[href], summary, label:has(input), [role="button"], [role="option"], [data-dismiss]';
+/** What the pointer pressed last, null for anything else, and until when the second press of a double click can come. */
+let button: HTMLElement | null = null, soon = 0;
 export const MODIFIERS: readonly string[] = ['Meta', 'Control', 'Alt', 'Shift'];
 
 // There from the start, they hear a press before any menu or page does.
 if (typeof document !== 'undefined') {
   for (const type of ['mousedown', 'click', 'dblclick'] as const) {
     window.addEventListener(type, event => {
-      if (type === 'mousedown') pressed = '';
-      if (event.detail < 2 || Date.now() >= clicks) return;
+      const at = event.target instanceof Element ? event.target.closest<HTMLElement>(PRESSED) : null;
+      if (type === 'mousedown') {
+        pressed = '';
+        if (event.detail < 2) { button = at; soon = Date.now() + TWICE_MS; clicks = 0; }
+      }
+      // The button is gone or lies under something by then: a box took its place, or it was in a list or beside a card that closed. Those that
+      // are pressed quickly one after another, such as the × of web pages, say so with the same `data-again`.
+      const other = Date.now() < soon && at !== button && (button?.dataset.again === undefined || at?.dataset.again !== button.dataset.again);
+      if (event.detail < 2 || Date.now() >= clicks && !other) return;
       clicks = Date.now() + TWICE_MS;
       event.preventDefault();
       event.stopPropagation();
@@ -76,6 +87,9 @@ if (typeof document !== 'undefined') {
   // A field can hold half a message, so the key that led there does not send it, held on or pressed again.
   window.addEventListener('focusin', event => { if (pressed !== '' && isWords(event.target)) pressedAway(); });
 }
+
+/** For a button that moves away with what it is about: the next clicks in the same spot are for the list that holds it, which knows what they mean. */
+export const pressedOn = (): void => { soon = 0; };
 
 /** Whether words can be typed in `target`. */
 function isWords(target: EventTarget | null): boolean {

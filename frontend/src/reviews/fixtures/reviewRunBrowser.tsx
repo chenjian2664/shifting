@@ -145,6 +145,12 @@ async function wholeRun() {
     await until(() => at(1204) && document.querySelector('.rv-later') === null, 'One can go back to a review that is done with');
     button('Next review').click();
     await until(() => at(9951), 'And on again');
+    // Each review has a page of its own, so these are other buttons by the second click.
+    for (const [label, end] of [['Previous review', 4795], ['Next review', 9951]] as const) {
+      const press = (detail: number) => { for (const type of ['mousedown', 'click']) button(label).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail })); };
+      press(1); await until(() => at(1204), `${label} goes one on`);
+      press(2); await until(() => at(end), `and the second of two quick clicks one more, to ${end}`);
+    }
 
     app.ask(503);
     await review('Comment', 'Post review and finish', 'Reads well.');

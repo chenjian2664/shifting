@@ -269,7 +269,7 @@ export default function RunPanel({
                   : <BotFace who="reviewer" size={16} label="The review agent started this run" />}
                 {runIsStale(item, files) && <span className="ct-tab__dot" title="Code changed since this run — kept as evidence" />}
               </button>
-              <button type="button" className="ct-run__tab-close" aria-label="Close run tab" title="Close this tab — the run moves to history"
+              <button type="button" className="ct-run__tab-close" data-again="close-run" aria-label="Close run tab" title="Close this tab — the run moves to history"
                 onClick={() => closeTab(item.id)}><X size={14} aria-hidden="true" /></button>
             </div>
           ))}

@@ -184,8 +184,10 @@ async function pageIconMenu() {
     render(true);
     rightClick(element('.browser-rail__label', button('Page b')));
     assert(menus.join() === 'a,other,b', 'Right-click on the expanded name opens the same menu');
-    button('Close Page a').click();
-    button('Close Page b').click();
+    // The next one's × comes under the pointer, so quick clicks close one page after another.
+    for (const [label, detail] of [['Close Page a', 1], ['Close Page b', 2]] as const) {
+      for (const type of ['mousedown', 'click']) button(label).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail }));
+    }
     assert(row('other').querySelector('.browser-rail__close') === null, 'A hidden pin cannot be minimized again');
     button('Minimize Page pin').click();
     assert(closed.join() === 'a,b,pin' && selected.join() === 'a', 'The expanded rows keep their Close and Minimize buttons');

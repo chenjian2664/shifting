@@ -15,7 +15,7 @@
 import { useAgentAvailability } from '../agents/availability';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useListMotion } from '@shifting/ui/lists';
-import { pressedAway } from '@shifting/ui/usePopoverDismiss';
+import { pressedAway, pressedOn } from '@shifting/ui/usePopoverDismiss';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { SavedSelect } from '@shifting/ui/settings';
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, ListTree, LockKeyhole, Play, Plus,
@@ -217,6 +217,7 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
     const arrow = event.currentTarget, byKey = event.detail === 0;
     moved.current = byKey ? null : { item, offset, arrow, ...spotOf(event) };
     if (byKey) follow.current = arrow.closest('[data-row]');
+    else pressedOn();
     move(item, offset);
   };
   const add = (button: string, join: () => Promise<EpicJoinDto>): Promise<void> => act(button, async () => {

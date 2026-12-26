@@ -137,8 +137,8 @@ export default function ReviewRun({ notices, prepares, column, onOpen }: {
     tools: review === undefined || at < 0 ? null : <>
       <span className="rv-steps" role="group" aria-label="Go through the reviews">
         <span>{at + 1} of {entries.length}</span>
-        <Button variant="ghost" size="icon-sm" type="button" aria-label="Previous review" title="Previous review" disabled={at === 0} onClick={() => go(reviewRoute(entries[at - 1]))}><ChevronUp aria-hidden="true" /></Button>
-        <Button variant="ghost" size="icon-sm" type="button" aria-label="Next review" title="Next review" disabled={at === entries.length - 1} onClick={() => go(reviewRoute(entries[at + 1]))}><ChevronDown aria-hidden="true" /></Button>
+        <Button data-again="previous-review" variant="ghost" size="icon-sm" type="button" aria-label="Previous review" title="Previous review" disabled={at === 0} onClick={() => go(reviewRoute(entries[at - 1]))}><ChevronUp aria-hidden="true" /></Button>
+        <Button data-again="next-review" variant="ghost" size="icon-sm" type="button" aria-label="Next review" title="Next review" disabled={at === entries.length - 1} onClick={() => go(reviewRoute(entries[at + 1]))}><ChevronDown aria-hidden="true" /></Button>
       </span>
       {waits(review) && <QueueHold itemRef={review.ref} canPush checks={ci === 'NONE' ? null : ci.toLowerCase()} today={today} buttonClass="rv-later" hold={(_, save) => putAway(review, 'LATER', save)} more={[
         { id: 'dismiss', label: 'Dismiss', icon: <EyeOff />, hint: 'until they ask again', run: () => putAway(review, 'DISMISSED', () => window.bridge.gotItPick(review.ref).then(() => dropReview(review))) },

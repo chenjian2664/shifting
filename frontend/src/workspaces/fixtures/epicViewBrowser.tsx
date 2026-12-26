@@ -459,10 +459,10 @@ export async function moves(): Promise<boolean> {
     row('Invalidate on DDL').focus();
     const arrow = button('Move Invalidate on DDL up').getBoundingClientRect();
     const spot = { clientX: arrow.x + arrow.width / 2, clientY: arrow.y + arrow.height / 2 };
-    const pointer = (target: Element | null): void => { target?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...spot })); };
+    const pointer = (target: Element | null, detail = 1): void => { for (const type of ['mousedown', 'click']) target?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail, ...spot })); };
     pointer(button('Move Invalidate on DDL up')); await settle();
     assert(order() === 'abdc', `A press moves the row: ${order()}`);
-    pointer(document.elementFromPoint(spot.clientX, spot.clientY)); await settle();
+    pointer(document.elementFromPoint(spot.clientX, spot.clientY), 2); await settle();
     assert(order() === 'badc' && document.activeElement === button('Move Invalidate on DDL up'), `A second press in the same spot moves the same row on: ${order()}`);
     element('.epic-view > .item-list').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: spot.clientX + 40, clientY: spot.clientY }));
     row('Benchmark warm cache').focus();

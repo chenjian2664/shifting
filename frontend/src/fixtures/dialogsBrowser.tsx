@@ -13,7 +13,7 @@
  */
 import { watchSoft } from '@shifting/ui/soft';
 import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Dialog, Segmented } from '../settings/primitives';
@@ -76,6 +76,15 @@ function Covered({ under = false }) {
 /** A sheet over the whole window, as a review's is. */
 function Sheet({ onBeside }: { onBeside?: () => void }) {
   return <dialog ref={useModalDialog()} closedby="any" data-soft="sheet" className="pr-sheet-overlay" onMouseDown={onBeside}><section className="pr-review-sheet"><button type="button">Close</button></section></dialog>;
+}
+
+/** Something that gives way to a box, with a button where it was: a button itself, a name in a list, or a blank part as beside a card. */
+function Desk({ as, onPost }: { as: 'button' | 'option' | undefined; onPost: () => void }) {
+  const [writes, setWrites] = useState(false), box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => box.current?.focus(), [writes]);
+  const write = { className: 'test-write', onClick: () => setWrites(true), children: 'Write' };
+  return writes ? <span><button type="button" onClick={onPost}>Post</button><textarea ref={box} aria-label="More words" style={{ verticalAlign: 'top' }} /></span>
+    : as === 'button' ? <button type="button" {...write} /> : <span role={as} {...write} />;
 }
 
 const question = (title: string, cancel = close) => <ConfirmDialog key={title} title={title} confirmLabel="Delete" destructive onConfirm={close} onCancel={cancel}><p>It goes for good.</p></ConfirmDialog>;
@@ -337,7 +346,25 @@ const scenarios: Record<string, () => Promise<void>> = {
     const at = reply.getBoundingClientRect();
     await window.movePointer(at.x + 5, at.y + 5); await window.pressTwice();
     await window.pressKey('Enter');
-    assert(said() === 'reply,reply,reply,sent', 'and after a click that led there');
+    assert(said() === 'reply,reply,reply,sent' && document.activeElement === words(), 'After a click that led there, Return counts at once, and a button that stays hears both clicks');
+    for (const as of ['button', 'option', undefined] as const) {
+      show(<Desk key={as} as={as} onPost={() => did.push('posted')} />);
+      await until(() => document.querySelector('.test-write') !== null, 'Something that gives way to a box');
+      const place = element('.test-write').getBoundingClientRect();
+      await window.movePointer(place.x + 5, place.y + 10); await window.pressTwice();
+      assert(document.elementFromPoint(place.x + 5, place.y + 10) === button('Post') && said() === '' && document.activeElement === element('[aria-label="More words"]'),
+        `${as}: The second press of a double click neither presses what is there by then nor takes the keyboard out of the box`);
+    }
+    show(<><label htmlFor="test-box">Beside its box</label><input id="test-box" type="checkbox" onChange={event => did.push(event.target.checked ? 'on' : 'off')} /></>);
+    await until(() => document.querySelector('#test-box') !== null, 'A box beside its label');
+    const label = element('main label').getBoundingClientRect();
+    await window.movePointer(label.x + 5, label.y + 5); await window.pressTwice();
+    assert(said() === 'on,off', 'A double click on the label switches it twice');
+    show(<p>Words to pick</p>);
+    await until(() => document.querySelector('main p') !== null, 'Plain words');
+    const line = element('main p').getBoundingClientRect();
+    await window.movePointer(line.x + 5, line.y + 5); await window.pressTwice();
+    assert(getSelection()?.toString().trim() === 'Words', `A double click still picks a word: ${getSelection()?.toString()}`);
     Date.now = clock;
     await gone();
   },

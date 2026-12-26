@@ -613,6 +613,11 @@ and the Slate design system:
   menu hears the keyboard through `useMenu`, and a list whose rows change places
   uses `useListMotion` and `useStillRows`. `say` tells in one line what the user
   just did and can't see.
+- The second press of a double click counts only on the button that the first
+  one pressed, and the key that led to a field does nothing in there for 0.4
+  seconds. Buttons that are pressed quickly one after another, such as the × of
+  web pages, share a `data-again`. A press that puts another button under the
+  keyboard calls `pressedAway()`.
 - Times are tokens: `--motion-fast` for hover and whatever leaves,
   `--motion-base` for what arrives, `--motion-move` for what crosses the window.
   What a key opens or moves is there at once. With Reduce Motion nothing

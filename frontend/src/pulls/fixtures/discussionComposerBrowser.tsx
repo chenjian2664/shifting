@@ -50,6 +50,10 @@ export async function run(): Promise<string> {
     changeInput(editor(), 'Thanks'); await settle();
     await tool('Mention someone');
     assert(editor().value === 'Thanks @' && host.querySelector('.pr-mention-list')?.textContent?.includes('alice') === true, 'The @ tool types one and opens the people');
+    const press = (at: Element | undefined, type: string, detail: number) => at?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail }));
+    press(fixtureElement('.pr-mention-list [role="option"]', host), 'mousedown', 1); await settle();
+    press([...host.querySelectorAll('[data-slot="button"]')].at(-1), 'click', 2); await settle();
+    assert(editor().value === 'Thanks @alice ' && posted.length === 0, 'A double click on a name picks it, and is not for Comment, which was under the list');
     const write = fixtureElement<HTMLButtonElement>('[role="tab"]', host);
     write.focus();
     write.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); await settle();

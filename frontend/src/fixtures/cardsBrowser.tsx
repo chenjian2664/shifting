@@ -123,6 +123,12 @@ export async function run(): Promise<ScenarioResult[]> {
     await until(() => all().length === 0, 'Escape closes one in full screen too');
     passed.push({ name: 'full screen and back' });
 
+    pull(7); await finish();
+    const press = (at: Element, detail: number) => at.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail }));
+    press(element('.zoom-scrim', layerOf(top())), 1); await settle();
+    assert(open().length === 0 && !press(element('.zoom-card.is-page'), 2), 'A press beside it closes it, and the second one of a double click is not for the page that was under it');
+    await finish(); await until(() => all().length === 0, 'and it leaves');
+
     zoomReference({ kind: 'task', workspaceId: app.workspace.id, taskId: app.taskId }); await settle(); await settle();
     assert(top().ariaLabel === 'Task' && top().contains(document.activeElement) && look(top()).outlineStyle === 'none', 'A task takes the keyboard like the others');
     await finish();
