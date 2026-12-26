@@ -247,7 +247,7 @@ class TestPullRequestService
     @BeforeEach
     void setUp()
     {
-        contents = new GitHubPullRequestContentReader(gitHub, actions, accounts, notifications, Runnable::run);
+        contents = new GitHubPullRequestContentReader(gitHub, actions, accounts, notifications, scopes, Runnable::run);
         discovery = new GitHubPullRequestDiscovery(gitHub, notifications, summaries, scopes);
         lenient().when(scopes.current()).thenReturn(PUBLIC_ONLY);
         integrations = integrations(pullRequests(GITHUB, contents, new GitHubPullRequestWriter(gitHub, writes, actions, accounts, Clock.systemUTC()), discovery));
@@ -3255,7 +3255,7 @@ class TestPullRequestService
         when(requests.refresh(session, 20, ref.number(), true)).thenReturn(snapshot(pullRequest, rawAskingTeam()));
         when(accounts.fetchViewerCanWrite("pat", RepoRef.of("owner", "repo"))).thenReturn(true);
         when(gitHub.fetchPrReviews("pat", ref)).thenReturn(ImmutableList.of());
-        when(gitHub.fetchPrTimeline("pat", ref)).thenReturn(ImmutableList.of());
+        when(gitHub.fetchPrTimeline("pat", ref, PUBLIC_ONLY)).thenReturn(ImmutableList.of());
         when(gitHub.fetchPrIssueComments("pat", ref)).thenReturn(ImmutableList.of());
         when(gitHub.fetchPrCommits("pat", ref)).thenReturn(ImmutableList.of());
         when(gitHub.fetchPrReviewThreads("pat", ref)).thenReturn(ImmutableList.of());
@@ -3306,7 +3306,7 @@ class TestPullRequestService
         cacheDetail(null, PrDetailFreshness.unknown());
         when(requests.refresh(session, 20, ref.number(), false)).thenReturn(snapshot(pullRequest, team ? rawAskingTeam() : raw()));
         when(gitHub.fetchPrReviews("pat", ref)).thenReturn(ImmutableList.of());
-        when(gitHub.fetchPrTimeline("pat", ref)).thenReturn(ImmutableList.of());
+        when(gitHub.fetchPrTimeline("pat", ref, PUBLIC_ONLY)).thenReturn(ImmutableList.of());
         when(gitHub.fetchPrIssueComments("pat", ref)).thenReturn(ImmutableList.of());
         when(gitHub.fetchPrCommits("pat", ref)).thenReturn(ImmutableList.of());
         when(gitHub.fetchPrReviewThreads("pat", ref)).thenReturn(ImmutableList.of());

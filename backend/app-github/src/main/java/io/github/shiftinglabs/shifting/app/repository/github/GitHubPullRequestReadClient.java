@@ -139,9 +139,9 @@ public class GitHubPullRequestReadClient
         }
     }
 
-    public List<PrTimelineEvent> fetchPrTimeline(String pat, PullRequestRef pr)
+    public List<PrTimelineEvent> fetchPrTimeline(String pat, PullRequestRef pr, GitHubReadScope scope)
     {
-        return discussions.fetchPrTimeline(pat, pr);
+        return discussions.fetchPrTimeline(pat, pr, scope);
     }
 
     public List<PrTimelineEvent> fetchPrIssueComments(String pat, PullRequestRef pr)

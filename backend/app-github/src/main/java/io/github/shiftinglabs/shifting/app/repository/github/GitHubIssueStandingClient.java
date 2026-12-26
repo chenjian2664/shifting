@@ -61,11 +61,11 @@ public class GitHubIssueStandingClient
                   milestone { title }
                   parent { ...Linked }
                   subIssues(first:50) { nodes { ...Linked } }
-                  closedByPullRequestsReferences(first:20,includeClosedPrs:true) { nodes { number title url state isDraft repository { nameWithOwner } } }
+                  closedByPullRequestsReferences(first:20,includeClosedPrs:true) { nodes { number title url state isDraft repository { nameWithOwner visibility } } }
                 }
               }
             }
-            fragment Linked on Issue { number title url state stateReason status { name category { key } } repository { nameWithOwner } }
+            fragment Linked on Issue { number title url state stateReason status { name category { key } } repository { nameWithOwner visibility } }
             """;
 
     private static final String IDS = """
@@ -87,8 +87,10 @@ public class GitHubIssueStandingClient
         this.writes = graphQlRestClient.mutate().requestInterceptor(GitHubApiSupport.authorizeWrites()).build();
     }
 
-    public IssueStanding fetch(String pat, PullRequestRef issue)
+    /** The parent, sub-issues and closing pull requests outside {@code scope} are left out. */
+    public IssueStanding fetch(String pat, PullRequestRef issue, GitHubReadScope scope)
     {
+        GitHubReadScope page = scope.with(issue.repoFullName());
         Repository<Issue> repository = query(pat, READ, ImmutableMap.of("owner", issue.owner(), "name", issue.repo(), "number", issue.number()), ReadData.class).repository();
         Issue found = repository.issue();
         boolean closed = "CLOSED".equals(found.state());
@@ -103,13 +105,14 @@ public class GitHubIssueStandingClient
                 status(found.state(), found.stateReason(), found.status()),
                 choices,
                 found.milestone().map(Milestone::title),
-                found.parent().map(Linked::toDomain),
-                presentNodes(found.subIssues().nodes()).stream().map(Linked::toDomain).collect(toImmutableList()),
-                presentNodes(found.closedByPullRequestsReferences().nodes()).stream().map(PullRequest::toDomain).collect(toImmutableList()));
+                found.parent().filter(parent -> parent.repository().within(page)).map(Linked::toDomain),
+                presentNodes(found.subIssues().nodes()).stream().filter(child -> child.repository().within(page)).map(Linked::toDomain).collect(toImmutableList()),
+                presentNodes(found.closedByPullRequestsReferences().nodes()).stream().filter(pull -> pull.repository().within(page))
+                        .map(PullRequest::toDomain).collect(toImmutableList()));
     }
 
     /** Gives the issue one of its {@link IssueStanding#choices}; a duplicate names the issue it repeats, in the same repository. */
-    public IssueStanding update(String pat, PullRequestRef issue, String status, Optional<Integer> duplicateOf)
+    public IssueStanding update(String pat, PullRequestRef issue, String status, Optional<Integer> duplicateOf, GitHubReadScope scope)
     {
         checkArgument(duplicateOf.isPresent() == status.equals(IssueStatus.DUPLICATE.name()), "Choose the issue this one repeats");
         Repository<Identified> repository = query(pat, IDS, ImmutableMap.of("owner", issue.owner(), "name", issue.repo(), "number", issue.number(),
@@ -128,7 +131,7 @@ public class GitHubIssueStandingClient
                     .orElseThrow(() -> new IllegalArgumentException("GitHub does not offer this status here"));
             write(pat, "CloseIssueInput", "closeIssue", input.put("stateReason", closing.category().toUpperCase(Locale.ROOT)).buildOrThrow());
         }
-        return fetch(pat, issue);
+        return fetch(pat, issue, scope);
     }
 
     private void write(String pat, String inputType, String mutation, Map<String, Object> input)
@@ -191,7 +194,13 @@ public class GitHubIssueStandingClient
 
     private record Milestone(String title) {}
 
-    private record RepositoryName(String nameWithOwner) {}
+    private record RepositoryName(String nameWithOwner, String visibility)
+    {
+        private boolean within(GitHubReadScope scope)
+        {
+            return scope.includes(nameWithOwner, "PUBLIC".equals(visibility));
+        }
+    }
 
     private record Issue(
             String state,

@@ -152,12 +152,17 @@ final class GitHubDiscussionReader
                 toReviewThreadEvents(comments, ImmutableMap.of(), ImmutableMap.of()));
     }
 
-    List<PrTimelineEvent> fetchPrTimeline(String pat, PullRequestRef pr) {
+    /** GitHub adds a private item that mentions this one, with its title, for whoever can read it; one outside {@code scope} is dropped. */
+    List<PrTimelineEvent> fetchPrTimeline(String pat, PullRequestRef pr, GitHubReadScope scope)
+    {
+        GitHubReadScope page = scope.with(pr.repoFullName());
         // GitHub returns timeline events oldest first, 100 a page. A long-lived pull request has more, and without paging its
         // newest activity would be dropped, so walk pages until a short one or the safety cap.
         List<GitHubTimelineEvent> events = paginator
                 .paginate(pat, "/repos/{owner}/{repo}/issues/{number}/timeline",
-                        new ParameterizedTypeReference<List<GitHubTimelineEvent>>() {}, pr.owner(), pr.repo(), pr.number());
+                        new ParameterizedTypeReference<List<GitHubTimelineEvent>>() {}, pr.owner(), pr.repo(), pr.number()).stream()
+                .filter(event -> event.linked().map(issue -> issue.within(page)).orElse(true))
+                .collect(toImmutableList());
         Map<String, PrMergeQueueRemoval> removals = new GitHubMergeQueueTimeline(graphQlRestClient).read(pat, events.stream()
                 .filter(GitHubTimelineEvent::removedFromMergeQueue)
                 .flatMap(event -> event.nodeId().stream()).distinct().toList());
@@ -373,8 +378,7 @@ final class GitHubDiscussionReader
                 .map("Bot"::equalsIgnoreCase)
                 .orElse(false);
         Optional<String> requestedTeam = event.requestedTeam().map(GitHubTimelineEvent.Team::slug).filter(slug -> !slug.isBlank()).map(slug -> owner + "/" + slug);
-        // The other issue: the one that mentions this, or the sub-issue or parent it was tied to.
-        Optional<GitHubTimelineEvent.Issue> source = event.source().map(GitHubTimelineEvent.Source::issue).or(event::subIssue).or(event::parentIssue);
+        Optional<GitHubTimelineEvent.Issue> source = event.linked();
         return new PrTimelineEvent(
                 event.id(),
                 event.event().orElse(null),
@@ -749,6 +753,12 @@ final class GitHubDiscussionReader
             return event.filter("removed_from_merge_queue"::equals).isPresent();
         }
 
+        /** The other issue: the one that mentions this, or the sub-issue or parent it was tied to. */
+        Optional<Issue> linked()
+        {
+            return source.map(Source::issue).or(() -> subIssue).or(() -> parentIssue);
+        }
+
         public record Team(String slug) {}
 
         public record Author(String name, Instant date) {}
@@ -769,7 +779,14 @@ final class GitHubDiscussionReader
                 return htmlUrl.or(() -> repository.map(found -> found.htmlUrl() + "/issues/" + number));
             }
 
-            public record Repository(@JsonProperty("html_url") String htmlUrl) {}
+            /** One that GitHub does not say is public counts as private. */
+            boolean within(GitHubReadScope scope)
+            {
+                return repository.filter(found -> scope.includes(found.fullName().orElse(""), found.restricted().filter(value -> !value).isPresent())).isPresent();
+            }
+
+            public record Repository(@JsonProperty("html_url") String htmlUrl, @JsonProperty("full_name") Optional<String> fullName,
+                    @JsonProperty("private") Optional<Boolean> restricted) {}
         }
     }
 }

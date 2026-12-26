@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.repository.github;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.core.domain.ClosingPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.IssueStanding;
 import io.github.shiftinglabs.shifting.core.domain.IssueStatus;
@@ -27,6 +28,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope.PUBLIC_ONLY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
@@ -58,13 +60,39 @@ class TestGitHubIssueStandingClient
                     "repository":{"nameWithOwner":"owner/repo"}}]}}}}}""".formatted(STATUSES));
 
         IssueStatus todo = new IssueStatus("Todo", "planned");
-        assertThat(client.fetch("pat", ISSUE)).isEqualTo(new IssueStanding(
+        assertThat(client.fetch("pat", ISSUE, PUBLIC_ONLY)).isEqualTo(new IssueStanding(
                 todo,
                 ImmutableList.of(todo, IssueStatus.DONE, IssueStatus.DUPLICATE),
                 Optional.of("1.8"),
                 Optional.of(new LinkedIssue("owner/repo", 3, "Parent", "https://github.com/owner/repo/issues/3", IssueStatus.OPEN)),
                 ImmutableList.of(new LinkedIssue("owner/repo", 9, "Child", "https://github.com/owner/repo/issues/9", IssueStatus.NOT_PLANNED)),
                 ImmutableList.of(new ClosingPullRequest("owner/repo", 12, "Fix", "https://github.com/owner/repo/pull/12", "draft"))));
+    }
+
+    @Test
+    void leavesOutPrivateItemsUnlessTheirRepositoryIsWatched()
+    {
+        String linked = """
+                {"number":%d,"title":"%s","url":"https://github.com/company/%s/issues/1","state":"OPEN","stateReason":null,"status":null,"isDraft":false,
+                 "repository":{"nameWithOwner":"Company/%s","visibility":"%s"}}""";
+        String secret = linked.formatted(1, "Secret plan", "secret", "Secret", "PRIVATE");
+        String open = linked.formatted(2, "Open plan", "open", "Open", "PUBLIC");
+        String body = """
+                {"data":{"repository":{%s,"issue":{"state":"OPEN","stateReason":null,"status":null,"viewerCanSetStatus":false,"viewerCanClose":false,"viewerCanReopen":false,
+                  "milestone":null,"parent":%s,"subIssues":{"nodes":[%s,%s]},"closedByPullRequestsReferences":{"nodes":[%s,%s]}}}}}
+                """.formatted(STATUSES, secret, secret, open, secret, open);
+        answer(body);
+        answer(body);
+
+        IssueStanding shown = client.fetch("pat", ISSUE, PUBLIC_ONLY);
+        assertThat(shown.parent()).isEmpty();
+        assertThat(shown.children()).extracting(LinkedIssue::title).containsExactly("Open plan");
+        assertThat(shown.pullRequests()).extracting(ClosingPullRequest::title).containsExactly("Open plan");
+
+        IssueStanding watched = client.fetch("pat", ISSUE, new GitHubReadScope(ImmutableSet.of("company/secret")));
+        assertThat(watched.parent()).map(LinkedIssue::title).contains("Secret plan");
+        assertThat(watched.children()).hasSize(2);
+        assertThat(watched.pullRequests()).hasSize(2);
     }
 
     @ParameterizedTest
@@ -77,7 +105,7 @@ class TestGitHubIssueStandingClient
     {
         answer(issue("OPEN", "null", canPlan, canClose));
 
-        IssueStanding standing = client.fetch("pat", ISSUE);
+        IssueStanding standing = client.fetch("pat", ISSUE, PUBLIC_ONLY);
 
         assertThat(standing.status()).isEqualTo(IssueStatus.OPEN);
         assertThat(standing.choices()).hasSize(choices);
@@ -90,7 +118,7 @@ class TestGitHubIssueStandingClient
         expectMutation("setIssueStatus", "{\"issueId\":\"I_7\",\"statusId\":\"S_done\"}");
         answer(issue("CLOSED", "\"COMPLETED\"", true, true));
 
-        assertThat(client.update("pat", ISSUE, "Done", Optional.empty()).status()).isEqualTo(IssueStatus.DONE);
+        assertThat(client.update("pat", ISSUE, "Done", Optional.empty(), PUBLIC_ONLY).status()).isEqualTo(IssueStatus.DONE);
     }
 
     @Test
@@ -100,7 +128,7 @@ class TestGitHubIssueStandingClient
         expectMutation("closeIssue", "{\"issueId\":\"I_7\",\"stateReason\":\"NOT_PLANNED\"}");
         answer(issue("CLOSED", "\"NOT_PLANNED\"", false, true));
 
-        assertThat(client.update("pat", ISSUE, "Not planned", Optional.empty()).status()).isEqualTo(IssueStatus.NOT_PLANNED);
+        assertThat(client.update("pat", ISSUE, "Not planned", Optional.empty(), PUBLIC_ONLY).status()).isEqualTo(IssueStatus.NOT_PLANNED);
     }
 
     @Test
@@ -110,7 +138,7 @@ class TestGitHubIssueStandingClient
         expectMutation("reopenIssue", "{\"issueId\":\"I_7\"}");
         answer(issue("OPEN", "null", false, true));
 
-        assertThat(client.update("pat", ISSUE, "Open", Optional.empty()).status()).isEqualTo(IssueStatus.OPEN);
+        assertThat(client.update("pat", ISSUE, "Open", Optional.empty(), PUBLIC_ONLY).status()).isEqualTo(IssueStatus.OPEN);
     }
 
     @Test
@@ -120,8 +148,8 @@ class TestGitHubIssueStandingClient
         expectMutation("setIssueStatus", "{\"issueId\":\"I_7\",\"duplicateIssueId\":\"I_3\",\"statusId\":\"S_dup\"}");
         answer(issue("CLOSED", "\"DUPLICATE\"", true, true));
 
-        assertThat(client.update("pat", ISSUE, "Duplicate", Optional.of(3)).status()).isEqualTo(IssueStatus.DUPLICATE);
-        assertThatThrownBy(() -> client.update("pat", ISSUE, "Duplicate", Optional.empty())).hasMessage("Choose the issue this one repeats");
+        assertThat(client.update("pat", ISSUE, "Duplicate", Optional.of(3), PUBLIC_ONLY).status()).isEqualTo(IssueStatus.DUPLICATE);
+        assertThatThrownBy(() -> client.update("pat", ISSUE, "Duplicate", Optional.empty(), PUBLIC_ONLY)).hasMessage("Choose the issue this one repeats");
     }
 
     @Test
@@ -130,7 +158,7 @@ class TestGitHubIssueStandingClient
         answer(ids(true, ""));
         answer("{\"data\":{\"setIssueStatus\":null},\"errors\":[{\"message\":\"You cannot set this status\"}]}");
 
-        assertThatThrownBy(() -> client.update("pat", ISSUE, "Todo", Optional.empty()))
+        assertThatThrownBy(() -> client.update("pat", ISSUE, "Todo", Optional.empty(), PUBLIC_ONLY))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("You cannot set this status");
     }
 

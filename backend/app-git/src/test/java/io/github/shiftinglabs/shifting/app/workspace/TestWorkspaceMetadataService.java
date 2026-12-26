@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestWr
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepositoryUser;
 import io.github.shiftinglabs.shifting.app.service.hosting.GitHubIssueClient;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryContributor;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryLabel;
@@ -176,7 +177,7 @@ class TestWorkspaceMetadataService
                 .thenAnswer(invocation -> WorkspaceIssueTestData.route(workspaces.get(invocation.getArgument(0))));
         service = new WorkspaceMetadataService(workspaceStore, metadataStore, hosting,
                 integrations(metadata(GITHUB, new GitHubIssueClient(gitHub, pullRequests, mock(GitHubPullRequestWriteClient.class),
-                        mock(GitHubIssueStandingClient.class)))), avatarCache,
+                        mock(GitHubIssueStandingClient.class), mock(GitHubReadScopes.class)))), avatarCache,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

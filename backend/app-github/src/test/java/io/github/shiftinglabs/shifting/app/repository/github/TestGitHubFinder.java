@@ -34,6 +34,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope.PUBLIC_ONLY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
@@ -97,18 +98,20 @@ final class TestGitHubFinder
                   "body":"Large files fail.","url":"https://github.com/owner/app/issues/12",
                   "thread":{"nodes":[{"author":{"login":"sam"},"createdAt":"2026-12-02T11:00:00Z","body":"Same here."}]},
                   "assignees":{"nodes":[{"login":"alex"}]},"milestone":{"title":"1.0"},
-                  "closedByPullRequestsReferences":{"nodes":[{"number":7,"title":"Fix the upload","state":"MERGED"}]}}}}}
+                  "closedByPullRequestsReferences":{"nodes":[{"number":7,"title":"Fix the upload","state":"MERGED",
+                      "repository":{"nameWithOwner":"owner/app","visibility":"PRIVATE"}},
+                    {"number":8,"title":"Secret plan","state":"OPEN","repository":{"nameWithOwner":"company/secret","visibility":"PRIVATE"}}]}}}}}
                 """, MediaType.APPLICATION_JSON));
         graphServer.expect(requestTo(ENDPOINT)).andRespond(withSuccess("{\"data\":{\"repository\":null}}", MediaType.APPLICATION_JSON));
 
         FoundIssue issue = new FoundIssue("owner/app", 12, "Uploads fail", "ghost", true, Instant.parse("2026-12-02T10:00:00Z"), List.of(), Optional.of(2), Optional.of(1));
         assertThat(finder.issues("pat", List.of("owner/app"), IssueInvolvement.MENTIONED, true, "", Optional.empty()).issues()).containsExactly(issue);
 
-        assertThat(finder.issue("pat", "owner/app", 12)).contains(new IssueDetail(issue, "Large files fail.", Optional.of("https://github.com/owner/app/issues/12"),
+        assertThat(finder.issue("pat", "owner/app", 12, PUBLIC_ONLY)).contains(new IssueDetail(issue, "Large files fail.", Optional.of("https://github.com/owner/app/issues/12"),
                 List.of(new IssueComment("sam", Optional.of(Instant.parse("2026-12-02T11:00:00Z")), "Same here.")), List.of("alex"), Optional.of("1.0"),
                 List.of(new IssueLink(7, "Fix the upload", true))));
 
-        assertThat(finder.issue("pat", "owner/gone", 1)).isEmpty();
+        assertThat(finder.issue("pat", "owner/gone", 1, PUBLIC_ONLY)).isEmpty();
     }
 
     @Test

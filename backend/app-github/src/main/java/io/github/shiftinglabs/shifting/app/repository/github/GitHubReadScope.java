@@ -49,6 +49,12 @@ public record GitHubReadScope(Set<String> watched)
         return isPublic || watched.contains(lower(repository));
     }
 
+    /** The scope for one item's page: what its own repository says belongs there, whoever can read it. */
+    public GitHubReadScope with(String repository)
+    {
+        return new GitHubReadScope(ImmutableSortedSet.<String>naturalOrder().addAll(watched).add(lower(repository)).build());
+    }
+
     private static String lower(String name)
     {
         return name.toLowerCase(Locale.ROOT);

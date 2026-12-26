@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestWr
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRateLimitException;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.service.hosting.GitHubIssueClient;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.app.service.recent.RecentTouchRecorder;
 import io.github.shiftinglabs.shifting.core.domain.IssueFilter;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
@@ -106,7 +107,8 @@ class TestWorkspaceIssueRefresh
         when(hosting.captureRead(ArgumentMatchers.anyString()))
                 .thenAnswer(invocation -> WorkspaceIssueTestData.route(workspaces.get(invocation.getArgument(0))));
         service = new WorkspaceIssueService(workspaceStore, issueStore, detailStore, hosting,
-                integrations(issues(GITHUB, new GitHubIssueClient(gitHub, issueReads, mock(GitHubPullRequestWriteClient.class), mock(GitHubIssueStandingClient.class)))),
+                integrations(issues(GITHUB, new GitHubIssueClient(gitHub, issueReads, mock(GitHubPullRequestWriteClient.class),
+                        mock(GitHubIssueStandingClient.class), mock(GitHubReadScopes.class)))),
                 mock(RecentTouchRecorder.class), Clock.fixed(NOW, ZoneOffset.UTC), settings);
     }
 
@@ -236,7 +238,7 @@ class TestWorkspaceIssueRefresh
         workspaces.put("direct", workspace("direct", 100, DIRECT, Topology.DIRECT));
         when(gitHub.fetchOpenIssuesPage("token", DIRECT, 1))
                 .thenThrow(new IllegalStateException("provider down"));
-        when(issueReads.fetchPrTimeline("token", PullRequestRef.of("owner", "project", 7)))
+        when(issueReads.fetchPrTimeline(eq("token"), eq(PullRequestRef.of("owner", "project", 7)), any()))
                 .thenThrow(new IllegalStateException("provider down"));
 
         assertThatThrownBy(() -> {
@@ -259,7 +261,7 @@ class TestWorkspaceIssueRefresh
         workspaces.put("direct", workspace("direct", 100, DIRECT, Topology.DIRECT));
         GitHubRateLimitException rateLimit = new GitHubRateLimitException("core", NOW.plusSeconds(60).getEpochSecond());
         when(gitHub.fetchOpenIssuesPage("token", DIRECT, 1)).thenThrow(rateLimit);
-        when(issueReads.fetchPrTimeline("token", PullRequestRef.of("owner", "project", 7))).thenThrow(rateLimit);
+        when(issueReads.fetchPrTimeline(eq("token"), eq(PullRequestRef.of("owner", "project", 7)), any())).thenThrow(rateLimit);
 
         assertThatThrownBy(() -> {
             if (detail) {
@@ -281,7 +283,7 @@ class TestWorkspaceIssueRefresh
         PrTimelineEvent comment = event(2, "commented", NOW.minusSeconds(10));
         RepositoryIssueDetail expected = new RepositoryIssueDetail(100, 7, ImmutableList.of(assigned, comment), "Task", ImmutableList.of("Task", "Bug"),
                 Optional.of(NOW), Optional.empty());
-        when(issueReads.fetchPrTimeline("token", ref))
+        when(issueReads.fetchPrTimeline(eq("token"), eq(ref), any()))
                 .thenReturn(ImmutableList.of(assigned, duplicateComment));
         when(issueReads.fetchPrIssueComments("token", ref)).thenReturn(ImmutableList.of(comment));
         when(gitHub.fetchIssueType("token", DIRECT, 7)).thenReturn("Task");

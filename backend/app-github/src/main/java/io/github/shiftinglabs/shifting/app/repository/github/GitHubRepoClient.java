@@ -179,13 +179,16 @@ public class GitHubRepoClient
         return words.isEmpty() ? query : query + " in:title \"" + words + "\"";
     }
 
-    /** The sub-issues GitHub lists under an issue, open and closed; they may live in other repositories. */
-    public List<ChildIssue> fetchSubIssues(String pat, RepoRef repo, int issueNumber)
+    /** The sub-issues GitHub lists under an issue, open and closed; they may live in other repositories, and only those in {@code scope} count. */
+    public List<ChildIssue> fetchSubIssues(String pat, RepoRef repo, int issueNumber, GitHubReadScope scope)
     {
+        GitHubReadScope page = scope.with(repo.fullName());
         checkArgument(issueNumber > 0, "issueNumber must be positive");
         return paginator.paginate(pat, "/repos/{owner}/{repo}/issues/{number}/sub_issues", new ParameterizedTypeReference<List<SubIssueResponse>>() {},
                         repo.owner(), repo.repo(), issueNumber).stream()
                 .filter(value -> value.id() > 0 && value.number() > 0 && value.title() != null)
+                .filter(value -> page.includes(repository(value.repositoryUrl()).orElse(repo).fullName(),
+                        value.repository() != null && Boolean.FALSE.equals(value.repository().isPrivate())))
                 .map(value -> new ChildIssue(value.id(), value.number(), value.title(), "closed".equals(value.state()), Optional.ofNullable(value.htmlUrl()),
                         repository(value.repositoryUrl()).orElse(repo).fullName()))
                 .collect(toImmutableList());
@@ -443,7 +446,9 @@ public class GitHubRepoClient
     }
 
     private record SubIssueResponse(long id, int number, String title, String state, @JsonProperty("html_url") String htmlUrl,
-            @JsonProperty("repository_url") String repositoryUrl) {}
+            @JsonProperty("repository_url") String repositoryUrl, SubIssueRepository repository) {}
+
+    private record SubIssueRepository(@JsonProperty("private") Boolean isPrivate) {}
 
     private record LabelResponse(long id, String name, String color) {}
 

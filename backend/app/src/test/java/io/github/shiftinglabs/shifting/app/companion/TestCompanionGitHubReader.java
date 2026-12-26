@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.PullRe
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.PullRequestPage;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.core.domain.DiffCommit;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
@@ -65,7 +66,8 @@ final class TestCompanionGitHubReader
     private final GitHubPullRequestReadClient pullRequests = mock(GitHubPullRequestReadClient.class);
     private final GitHubActionsClient actions = mock(GitHubActionsClient.class);
     private final CredentialService credentials = mock(CredentialService.class);
-    private final CompanionGitHubReader reader = new CompanionGitHubReader(finder, pullRequests, actions, credentials, new ObjectMapper().findAndRegisterModules(),
+    private final GitHubReadScopes scopes = mock(GitHubReadScopes.class);
+    private final CompanionGitHubReader reader = new CompanionGitHubReader(finder, pullRequests, actions, credentials, scopes, new ObjectMapper().findAndRegisterModules(),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
@@ -84,7 +86,7 @@ final class TestCompanionGitHubReader
         GitHubFinder untouched = mock(GitHubFinder.class);
         GitHubPullRequestReadClient untouchedPullRequests = mock(GitHubPullRequestReadClient.class);
         GitHubActionsClient untouchedActions = mock(GitHubActionsClient.class);
-        CompanionGitHubReader refusing = new CompanionGitHubReader(untouched, untouchedPullRequests, untouchedActions, credentials, new ObjectMapper(),
+        CompanionGitHubReader refusing = new CompanionGitHubReader(untouched, untouchedPullRequests, untouchedActions, credentials, scopes, new ObjectMapper(),
                 Clock.fixed(NOW, ZoneOffset.UTC));
         for (List<String> repositories : List.of(List.<String>of(), List.of("owner/.."), List.of("../app"), List.of("owner"), List.of("owner/app/extra"))) {
             assertThatThrownBy(() -> refusing.pullRequests(repositories, "any", false, "", false, Optional.empty())).isInstanceOf(ResponseStatusException.class);
@@ -145,7 +147,8 @@ final class TestCompanionGitHubReader
         FoundIssue issue = new FoundIssue("owner/app", 12, "Uploads fail", "ghost", false, NOW, List.of(), Optional.of(30), Optional.empty());
         List<IssueComment> comments = IntStream.range(0, 30).mapToObj(index -> new IssueComment("sam", Optional.of(NOW), index + " " + "\"".repeat(5000)))
                 .collect(toImmutableList());
-        when(finder.issue("pat", "owner/app", 12)).thenReturn(Optional.of(new IssueDetail(issue, "\"".repeat(40_000), Optional.of("https://github.com/owner/app/issues/12"),
+        when(finder.issue(eq("pat"), eq("owner/app"), eq(12), any()))
+                .thenReturn(Optional.of(new IssueDetail(issue, "\"".repeat(40_000), Optional.of("https://github.com/owner/app/issues/12"),
                 comments, List.of("alex"), Optional.empty(), List.of())));
         Issue page = reader.issue("owner/app", 12);
         assertThat(page.truncated()).isTrue();
@@ -153,7 +156,7 @@ final class TestCompanionGitHubReader
         assertThat(page.comments()).hasSizeBetween(1, 29);
         assertThat(page.comments().getLast().body()).startsWith("29 ").hasSize(2048);
 
-        when(finder.issue(anyString(), anyString(), anyInt())).thenReturn(Optional.empty());
+        when(finder.issue(anyString(), anyString(), anyInt(), any())).thenReturn(Optional.empty());
         assertThatThrownBy(() -> reader.issue("owner/gone", 1)).isInstanceOf(ResponseStatusException.class);
         when(finder.issues(anyString(), any(), any(), anyBoolean(), anyString(), any())).thenReturn(new GitHubFinder.IssuePage(List.of(issue), Optional.empty()));
         assertThat(reader.issues(List.of("owner/app"), "mentioned", true, "", Optional.empty()).issues()).hasSize(1);

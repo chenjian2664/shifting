@@ -110,14 +110,16 @@ public class GitHubPullRequestContentReader
     private final GitHubActionsClient actions;
     private final GitHubAccountClient accounts;
     private final GitHubNotificationClient notifications;
+    private final GitHubReadScopes scopes;
 
     public GitHubPullRequestContentReader(GitHubPullRequestReadClient gitHub, GitHubActionsClient actions, GitHubAccountClient accounts,
-            GitHubNotificationClient notifications, @Qualifier(IO_EXECUTOR) Executor ioExecutor)
+            GitHubNotificationClient notifications, GitHubReadScopes scopes, @Qualifier(IO_EXECUTOR) Executor ioExecutor)
     {
         this.gitHub = requireNonNull(gitHub, "gitHub is null");
         this.actions = requireNonNull(actions, "actions is null");
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.notifications = requireNonNull(notifications, "notifications is null");
+        this.scopes = requireNonNull(scopes, "scopes is null");
         this.ioExecutor = requireNonNull(ioExecutor, "ioExecutor is null");
     }
 
@@ -299,7 +301,7 @@ public class GitHubPullRequestContentReader
                 ? fetchOptionalListAsync("fetchPrReviewThreads", StoredPrDetail.REVIEW_THREADS, ref, () -> gitHub.fetchPrReviewThreads(pat, ref))
                 : kept(existing, StoredPrDetail.REVIEW_THREADS, stored(existing, REVIEW_THREAD::equals));
         ListenableFuture<SourceItems<PrTimelineEvent>> timeline = timelineChanged
-                ? fetchOptionalListAsync("fetchPrTimeline", StoredPrDetail.TIMELINE, ref, () -> gitHub.fetchPrTimeline(pat, ref))
+                ? fetchOptionalListAsync("fetchPrTimeline", StoredPrDetail.TIMELINE, ref, () -> gitHub.fetchPrTimeline(pat, ref, scopes.current()))
                 : kept(existing, StoredPrDetail.TIMELINE, stored(existing, event -> !SEPARATE_EVENTS.contains(event)));
         ListenableFuture<SourceItems<PrTimelineEvent>> comments = timelineChanged
                 ? fetchOptionalListAsync("fetchPrIssueComments", StoredPrDetail.COMMENTS, ref, () -> gitHub.fetchPrIssueComments(pat, ref))

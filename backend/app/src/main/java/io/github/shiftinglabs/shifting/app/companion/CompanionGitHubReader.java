@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.IssueI
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.PullRequestInvolvement;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import org.springframework.http.HttpStatus;
@@ -72,16 +73,18 @@ public class CompanionGitHubReader
     private final GitHubPullRequestReadClient pullRequests;
     private final GitHubActionsClient actions;
     private final CredentialService credentials;
+    private final GitHubReadScopes scopes;
     private final ObjectMapper mapper;
     private final Clock clock;
 
-    public CompanionGitHubReader(GitHubFinder finder, GitHubPullRequestReadClient pullRequests, GitHubActionsClient actions, CredentialService credentials, ObjectMapper mapper,
-            Clock clock)
+    public CompanionGitHubReader(GitHubFinder finder, GitHubPullRequestReadClient pullRequests, GitHubActionsClient actions, CredentialService credentials, GitHubReadScopes scopes,
+            ObjectMapper mapper, Clock clock)
     {
         this.finder = requireNonNull(finder, "finder is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.actions = requireNonNull(actions, "actions is null");
         this.credentials = requireNonNull(credentials, "credentials is null");
+        this.scopes = requireNonNull(scopes, "scopes is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -127,7 +130,7 @@ public class CompanionGitHubReader
         if (!REPOSITORY.matcher(repository).matches() || number < 1) {
             throw invalid();
         }
-        IssueDetail detail = finder.issue(credentials.resolveGitHubToken(), repository, number)
+        IssueDetail detail = finder.issue(credentials.resolveGitHubToken(), repository, number, scopes.current())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Your server's GitHub sign-in can't see this issue"));
         List<IssueComment> comments = new ArrayList<>(detail.comments().stream()
                 .map(comment -> new IssueComment(text(comment.author(), 256), comment.at().map(Instant::toEpochMilli), text(comment.body(), 2048))).toList());

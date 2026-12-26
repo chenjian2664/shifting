@@ -147,21 +147,22 @@ public class GitHubFinder
                 data.search().pageInfo().next());
     }
 
-    /** Empty when GitHub has no such issue, or the sign-in can't see it. */
-    public Optional<IssueDetail> issue(String pat, String repository, int number)
+    /** Empty when GitHub has no such issue, or the sign-in can't see it. Closing pull requests outside {@code scope} are left out. */
+    public Optional<IssueDetail> issue(String pat, String repository, int number, GitHubReadScope scope)
     {
         requirePat(pat);
         String[] parts = repository.split("/", -1);
         String query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { " + ISSUE_ROW
                 + " body url thread: comments(last: 30) { nodes { author { login } createdAt body } } assignees(first: 20) { nodes { login } }"
-                + " milestone { title } closedByPullRequestsReferences(first: 10) { nodes { number title state } } } } }";
+                + " milestone { title } closedByPullRequestsReferences(first: 10) { nodes { number title state repository { nameWithOwner visibility } } } } } }";
         GraphQlResponse<IssueData> response = translating(() -> graphqlData(graphql(graphQlRestClient, pat, query,
                 Map.of("owner", parts[0], "name", parts[1], "number", number)), IssueData.class));
         Optional<IssueNode> node = response.data().flatMap(IssueData::repository).flatMap(IssueRepository::issue);
         return node.flatMap(found -> issue(found).map(issue -> new IssueDetail(issue, found.body().orElse(""), found.url(),
                 nodes(found.thread()).stream().map(comment -> new IssueComment(login(comment.author()), comment.createdAt(), comment.body())).collect(toImmutableList()),
                 nodes(found.assignees()).stream().map(Login::login).collect(toImmutableList()), found.milestone().map(Milestone::title),
-                nodes(found.closedByPullRequestsReferences()).stream().map(link -> new IssueLink(link.number(), link.title(), !"OPEN".equals(link.state())))
+                nodes(found.closedByPullRequestsReferences()).stream().filter(link -> link.within(scope.with(repository)))
+                        .map(link -> new IssueLink(link.number(), link.title(), !"OPEN".equals(link.state())))
                         .collect(toImmutableList()))));
     }
 
@@ -294,7 +295,15 @@ public class GitHubFinder
 
     private record Comment(Optional<Login> author, Optional<Instant> createdAt, String body) {}
 
-    private record Linked(int number, String title, String state) {}
+    private record Linked(int number, String title, String state, Optional<LinkedRepository> repository)
+    {
+        private boolean within(GitHubReadScope scope)
+        {
+            return repository.filter(found -> scope.includes(found.nameWithOwner(), "PUBLIC".equals(found.visibility()))).isPresent();
+        }
+    }
+
+    private record LinkedRepository(String nameWithOwner, String visibility) {}
 
     private record IssueNode(int number, String title, Optional<String> state, Instant updatedAt, Optional<Login> author, Optional<Repository> repository,
             Optional<Nodes<Name>> labels, Optional<Total> comments, Optional<Total> linked, Optional<String> body, Optional<String> url, Optional<Nodes<Comment>> thread,

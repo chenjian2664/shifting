@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestRe
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestWriteClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.service.hosting.GitHubIssueClient;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.app.service.recent.RecentTouchRecorder;
 import io.github.shiftinglabs.shifting.core.domain.IssueFilter;
 import io.github.shiftinglabs.shifting.core.domain.IssueStanding;
@@ -62,6 +63,8 @@ import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHU
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -97,7 +100,8 @@ class TestWorkspaceIssueService
         when(hosting.captureRead(ArgumentMatchers.anyString()))
                 .thenAnswer(invocation -> WorkspaceIssueTestData.route(workspaces.get(invocation.getArgument(0))));
         service = new WorkspaceIssueService(workspaceStore, issueStore, detailStore, hosting,
-                integrations(issues(GITHUB, new GitHubIssueClient(issueReads, timelineReads, issueWrites, standings))), recent, Clock.fixed(NOW, ZoneOffset.UTC),
+                integrations(issues(GITHUB, new GitHubIssueClient(issueReads, timelineReads, issueWrites, standings, mock(GitHubReadScopes.class)))),
+                recent, Clock.fixed(NOW, ZoneOffset.UTC),
                 mock(AppSettingsStore.class));
     }
 
@@ -255,8 +259,8 @@ class TestWorkspaceIssueService
         when(detailStore.find(300, 9)).thenReturn(Optional.of(stored));
         IssueStanding closed = standing(IssueStatus.DUPLICATE);
         IssueStanding open = standing(new IssueStatus("Todo", "planned"));
-        when(standings.update("token", ref, "Duplicate", Optional.of(4))).thenReturn(closed);
-        when(standings.update("token", ref, "Todo", Optional.empty())).thenReturn(open);
+        when(standings.update(eq("token"), eq(ref), eq("Duplicate"), eq(Optional.of(4)), any())).thenReturn(closed);
+        when(standings.update(eq("token"), eq(ref), eq("Todo"), eq(Optional.empty()), any())).thenReturn(open);
         when(issueReads.fetchIssue("token", UPSTREAM, 9)).thenReturn(Optional.of(issue(9)));
 
         assertThat(service.updateStatus("fork", 9, "Duplicate", Optional.of(4))).isEqualTo(closed);
@@ -282,7 +286,7 @@ class TestWorkspaceIssueService
         doThrow(new IllegalStateException("Statuses are not available")).doAnswer(ignored -> {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Request was interrupted");
-        }).when(standings).fetch("token", PullRequestRef.of("owner", "project", 7));
+        }).when(standings).fetch(eq("token"), eq(PullRequestRef.of("owner", "project", 7)), any());
 
         service.refreshDetail("direct", 7);
         assertThatThrownBy(() -> service.refreshDetail("direct", 7)).isInstanceOf(WorkspaceException.class);

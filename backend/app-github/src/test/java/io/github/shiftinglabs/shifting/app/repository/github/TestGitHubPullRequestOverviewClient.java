@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.repository.github;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Maps;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.DiffFileContent;
@@ -41,6 +42,7 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.stream.IntStream;
 
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubReadScope.PUBLIC_ONLY;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -444,7 +446,7 @@ class TestGitHubPullRequestOverviewClient
                             "pageInfo":{"hasNextPage":false}}}}}]}}
                         """, MediaType.APPLICATION_JSON));
 
-        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST);
+        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST, PUBLIC_ONLY);
 
         assertThat(timeline).extracting(PrTimelineEvent::remoteId).containsExactly(1L, 2L, 3L);
         var failed = timeline.getFirst().payload().mergeQueueRemoval();
@@ -461,18 +463,41 @@ class TestGitHubPullRequestOverviewClient
     }
 
     @Test
+    void leavesOutWhatAPrivateRepositorySaysAboutThisUnlessItIsWatched()
+    {
+        for (int read = 0; read < 2; read++) {
+            server.expect(requestTo("https://api.github.test/repos/owner/repo/issues/42/timeline?per_page=100&page=1"))
+                    .andRespond(withSuccess("""
+                            [{"id":1,"event":"labeled","actor":{"login":"alice"},"label":{"name":"bug","color":"ff0000"}},
+                             {"event":"cross-referenced","source":{"issue":{"number":5,"title":"Secret plan","html_url":"https://github.com/Company/Secret/pull/5",
+                              "repository":{"html_url":"https://github.com/Company/Secret","full_name":"Company/Secret","private":true}}}},
+                             {"event":"cross-referenced","source":{"issue":{"number":6,"title":"Unsaid plan","html_url":"https://github.com/company/unsaid/pull/6",
+                              "repository":{"html_url":"https://github.com/company/unsaid","full_name":"company/unsaid"}}}},
+                             {"id":2,"event":"parent_issue_added","parent_issue":{"number":7,"title":"Bare plan"}},
+                             {"event":"cross-referenced","source":{"issue":{"number":8,"title":"Same repository","html_url":"https://github.com/owner/repo/pull/8",
+                              "repository":{"html_url":"https://github.com/owner/repo","full_name":"owner/repo","private":true}}}}]
+                            """, MediaType.APPLICATION_JSON));
+        }
+
+        assertThat(client.fetchPrTimeline("pat", PULL_REQUEST, PUBLIC_ONLY)).extracting(event -> event.payload().sourceTitle()).containsExactly(null, "Same repository");
+        assertThat(client.fetchPrTimeline("pat", PULL_REQUEST, new GitHubReadScope(ImmutableSet.of("company/secret"))))
+                .extracting(event -> event.payload().sourceTitle()).containsExactly(null, "Secret plan", "Same repository");
+    }
+
+    @Test
     void namesTheIssueBehindAMentionASubIssueAndAParent()
     {
         server.expect(requestTo("https://api.github.test/repos/owner/repo/issues/42/timeline?per_page=100&page=1"))
                 .andRespond(withSuccess("""
-                        [{"event":"cross-referenced","actor":{"login":"alice"},"source":{"issue":{"number":43,"title":"First part","html_url":"https://github.com/owner/repo/issues/43"}}},
+                        [{"event":"cross-referenced","actor":{"login":"alice"},"source":{"issue":{"number":43,"title":"First part","html_url":"https://github.com/owner/repo/issues/43",
+                          "repository":{"html_url":"https://github.com/owner/repo","full_name":"owner/repo","private":false}}}},
                          {"id":1,"event":"sub_issue_added","actor":{"login":"alice"},
-                          "sub_issue":{"number":43,"title":"First part","repository":{"html_url":"https://github.com/owner/repo"}}},
+                          "sub_issue":{"number":43,"title":"First part","repository":{"html_url":"https://github.com/owner/repo","full_name":"owner/repo","private":false}}},
                          {"id":2,"event":"parent_issue_added","actor":{"login":"alice"},
-                          "parent_issue":{"number":7,"title":"The whole","repository":{"html_url":"https://github.com/other/plans"}}}]
+                          "parent_issue":{"number":7,"title":"The whole","repository":{"html_url":"https://github.com/other/plans","full_name":"other/plans","private":false}}}]
                         """, MediaType.APPLICATION_JSON));
 
-        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST);
+        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST, PUBLIC_ONLY);
 
         assertThat(timeline).extracting(event -> event.payload().sourceUrl()).containsExactly(
                 "https://github.com/owner/repo/issues/43", "https://github.com/owner/repo/issues/43", "https://github.com/other/plans/issues/7");
@@ -489,7 +514,7 @@ class TestGitHubPullRequestOverviewClient
                         """, MediaType.APPLICATION_JSON));
         graphServer.expect(requestTo("https://api.github.test/graphql")).andRespond(withStatus(HttpStatus.FORBIDDEN));
 
-        assertThat(client.fetchPrTimeline("pat", PULL_REQUEST)).singleElement().satisfies(event -> {
+        assertThat(client.fetchPrTimeline("pat", PULL_REQUEST, PUBLIC_ONLY)).singleElement().satisfies(event -> {
             assertThat(event.remoteId()).isEqualTo(1L);
             assertThat(event.actor()).isEqualTo("github-merge-queue");
             assertThat(event.payload().mergeQueueRemoval()).isNull();
@@ -514,7 +539,7 @@ class TestGitHubPullRequestOverviewClient
                         {"data":{"nodes":[null]},"errors":[{"message":"unavailable"}]}
                         """, MediaType.APPLICATION_JSON));
 
-        var removal = client.fetchPrTimeline("pat", PULL_REQUEST).getFirst().payload().mergeQueueRemoval();
+        var removal = client.fetchPrTimeline("pat", PULL_REQUEST, PUBLIC_ONLY).getFirst().payload().mergeQueueRemoval();
         assertThat(removal.reason()).contains("failed_checks");
         assertThat(removal.commitUrl()).contains("https://github.com/owner/repo/commit/queue-sha");
     }
@@ -535,7 +560,7 @@ class TestGitHubPullRequestOverviewClient
                           "committer":{"name":"Alice","date":"2026-08-20T10:00:00Z"}}}]
                         """, MediaType.APPLICATION_JSON));
 
-        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST);
+        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST, PUBLIC_ONLY);
         List<PrTimelineEvent> commits = client.fetchPrCommits("pat", PULL_REQUEST);
 
         assertThat(timeline).singleElement().extracting(PrTimelineEvent::timestamp)
@@ -561,7 +586,7 @@ class TestGitHubPullRequestOverviewClient
                           "actor":{"login":"alice"},"requested_team":{"slug":""}}]
                         """, MediaType.APPLICATION_JSON));
 
-        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST);
+        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST, PUBLIC_ONLY);
 
         assertThat(timeline)
                 .extracting(event -> event.remoteId() + ":" + event.actor() + ":" + event.payload().requestedReviewer())
@@ -579,7 +604,7 @@ class TestGitHubPullRequestOverviewClient
                           "actor":{"login":"alice"},"assignee":{"login":"carol"}}]
                         """, MediaType.APPLICATION_JSON));
 
-        assertThat(client.fetchPrTimeline("pat", PULL_REQUEST))
+        assertThat(client.fetchPrTimeline("pat", PULL_REQUEST, PUBLIC_ONLY))
                 .extracting(event -> event.event() + ":" + event.payload().assignee())
                 .containsExactly("assigned:bob", "unassigned:carol");
     }
@@ -606,7 +631,7 @@ class TestGitHubPullRequestOverviewClient
                         }}}}}
                         """, MediaType.APPLICATION_JSON));
 
-        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST);
+        List<PrTimelineEvent> timeline = client.fetchPrTimeline("pat", PULL_REQUEST, PUBLIC_ONLY);
 
         assertThat(timeline).hasSize(2);
         assertThat(timeline.getFirst().payload().reactions())

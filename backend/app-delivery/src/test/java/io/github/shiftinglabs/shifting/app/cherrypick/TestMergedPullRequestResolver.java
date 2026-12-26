@@ -35,6 +35,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubNotificationC
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.hosting.GitHubPullRequestContentReader;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
@@ -592,7 +593,7 @@ class TestMergedPullRequestResolver
     private MergedPullRequestResolver resolver(GitCommandRunner runner)
     {
         GitHubPullRequestContentReader contents = new GitHubPullRequestContentReader(reader, mock(GitHubActionsClient.class), mock(GitHubAccountClient.class),
-                mock(GitHubNotificationClient.class), Runnable::run);
+                mock(GitHubNotificationClient.class), mock(GitHubReadScopes.class), Runnable::run);
         return new MergedPullRequestResolver(workspaces, remotes, credentials, hosting, integrations(pullRequests(GITHUB_COM.provider(), contents, mock(PullRequestWriter.class))),
                 runner);
     }

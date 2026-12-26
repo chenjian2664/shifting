@@ -1428,10 +1428,12 @@ inbox, or for the reviews and commits in finished work: those answers are checke
 they arrive, and the rest is dropped before anything is saved or read for it. Lists
 apply the same rule to stored rows, so unwatching a private repository hides its
 requests; one the user follows by itself stays. A repository whose visibility nobody
-knows counts as private until its host says otherwise. The contribution calendar
-keeps GitHub's daily totals, which count private work without naming it, and the
-search for a repository to watch still lists private ones. The rule covers GitHub
-only: GitLab discovery reads all the account can see.
+knows counts as private until its host says otherwise. A public item's page follows
+the rule as well: a private item that mentions it, its private parent or sub-issue
+and a private pull request that closes it are dropped as they arrive. The
+contribution calendar keeps GitHub's daily totals, which count private work without
+naming it, and the search for a repository to watch still lists private ones. The
+rule covers GitHub only: GitLab discovery reads all the account can see.
 
 Backports and cherry-pick delivery read merge evidence, recent merged titles and
 request identities, and open or close requests, through the workspace's hosting

@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubActionsClient
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubNotificationClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.service.hosting.GitHubPullRequestContentReader;
+import io.github.shiftinglabs.shifting.app.service.hosting.GitHubReadScopes;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingPullRequestService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
@@ -97,7 +98,7 @@ class TestPullRequestSnapshotService
     private final PrDiffStore diffs = mock(PrDiffStore.class);
     private final GitHubActionsClient actions = mock(GitHubActionsClient.class);
     private final GitHubPullRequestContentReader contents = new GitHubPullRequestContentReader(gitHub, actions, mock(GitHubAccountClient.class),
-            mock(GitHubNotificationClient.class), Runnable::run);
+            mock(GitHubNotificationClient.class), mock(GitHubReadScopes.class), Runnable::run);
     private final PullRequestSnapshotService snapshots = new PullRequestSnapshotService(integrations(pullRequests(GITHUB, contents, mock(PullRequestWriter.class))),
             requests, details, diffs, new GitCommandRunner());
 

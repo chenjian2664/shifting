@@ -63,13 +63,16 @@ public final class GitHubIssueClient
     private final GitHubPullRequestReadClient timeline;
     private final GitHubPullRequestWriteClient writes;
     private final GitHubIssueStandingClient standings;
+    private final GitHubReadScopes scopes;
 
-    public GitHubIssueClient(GitHubRepoClient reads, GitHubPullRequestReadClient timeline, GitHubPullRequestWriteClient writes, GitHubIssueStandingClient standings)
+    public GitHubIssueClient(GitHubRepoClient reads, GitHubPullRequestReadClient timeline, GitHubPullRequestWriteClient writes, GitHubIssueStandingClient standings,
+            GitHubReadScopes scopes)
     {
         this.reads = requireNonNull(reads, "reads is null");
         this.timeline = requireNonNull(timeline, "timeline is null");
         this.writes = requireNonNull(writes, "writes is null");
         this.standings = requireNonNull(standings, "standings is null");
+        this.scopes = requireNonNull(scopes, "scopes is null");
     }
 
     @Override
@@ -101,7 +104,8 @@ public final class GitHubIssueClient
     {
         RepoRef ref = repository(target);
         PullRequestRef issue = PullRequestRef.of(ref.owner(), ref.repo(), number);
-        List<PrTimelineEvent> events = Stream.concat(timeline.fetchPrTimeline(target.access().token(), issue).stream().filter(event -> !"commented".equals(event.event())),
+        List<PrTimelineEvent> events = Stream.concat(timeline.fetchPrTimeline(target.access().token(), issue, scopes.current()).stream()
+                                .filter(event -> !"commented".equals(event.event())),
                         timeline.fetchPrIssueComments(target.access().token(), issue).stream())
                 .sorted(Comparator.comparing(PrTimelineEvent::timestamp, Comparator.nullsLast(Comparator.naturalOrder())))
                 .collect(toImmutableList());
@@ -113,7 +117,7 @@ public final class GitHubIssueClient
     private Optional<IssueStanding> standing(HostingTarget target, PullRequestRef issue)
     {
         try {
-            return Optional.of(standings.fetch(target.access().token(), issue));
+            return Optional.of(standings.fetch(target.access().token(), issue, scopes.current()));
         }
         catch (RuntimeException failure) {
             rethrowIfInterrupted(failure);
@@ -150,7 +154,7 @@ public final class GitHubIssueClient
     @Override
     public IssueStanding updateStatus(HostingTarget target, int number, String status, Optional<Integer> duplicateOf)
     {
-        return standings.update(target.access().token(), issue(target, number), status, duplicateOf);
+        return standings.update(target.access().token(), issue(target, number), status, duplicateOf, scopes.current());
     }
 
     @Override
@@ -206,7 +210,7 @@ public final class GitHubIssueClient
     @Override
     public ChildIssues children(HostingTarget target, int number)
     {
-        return new ChildIssues(reads.fetchSubIssues(target.access().token(), repository(target), number), false);
+        return new ChildIssues(reads.fetchSubIssues(target.access().token(), repository(target), number, scopes.current()), false);
     }
 
     private static PullRequestRef issue(HostingTarget target, int number)

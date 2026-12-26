@@ -463,11 +463,14 @@ class TestGitHubRepoClient
                 .andRespond(withSuccess("""
                         [{"id":71,"number":8,"title":"Parse","state":"open","html_url":"https://github.com/owner/repo/issues/8",
                           "repository_url":"https://api.github.test/repos/owner/repo"},
-                         {"id":72,"number":3,"title":"Docs","state":"closed","repository_url":"https://api.github.test/repos/other/docs"},
+                         {"id":72,"number":3,"title":"Docs","state":"closed","repository_url":"https://api.github.test/repos/other/docs",
+                          "repository":{"private":false}},
+                         {"id":74,"number":5,"title":"Secret plan","state":"open","repository_url":"https://api.github.test/repos/company/secret","repository":{"private":true}},
+                         {"id":75,"number":6,"title":"Unsaid plan","state":"open","repository_url":"https://api.github.test/repos/company/unsaid"},
                          {"id":73,"number":4,"title":null,"state":"open"}]
                         """, MediaType.APPLICATION_JSON));
 
-        assertThat(client.fetchSubIssues("pat", REPOSITORY, 7)).containsExactly(
+        assertThat(client.fetchSubIssues("pat", REPOSITORY, 7, PUBLIC_ONLY)).containsExactly(
                 new ChildIssue(71, 8, "Parse", false, Optional.of("https://github.com/owner/repo/issues/8"), REPOSITORY.fullName()),
                 new ChildIssue(72, 3, "Docs", true, Optional.empty(), "other/docs"));
     }
