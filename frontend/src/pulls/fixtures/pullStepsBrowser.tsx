@@ -872,6 +872,62 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { window.removeEventListener('shifting:said', hear); shown.dispose(); }
     }],
+    ['a form whose step went on meanwhile does not come back for the keyboard, and has its words once it is opened', () => each({ ...none, steps: [step(SLACK, { id: 'goes' })] }, async ({ host, put }) => {
+      const row = () => element<HTMLButtonElement>('.pull-step .pull-details__row', host), text = () => element<HTMLTextAreaElement>('.pull-step__form textarea', host);
+      const becomes = async (extra: Partial<PullStep>, shows: string) => {
+        put({ ...none, steps: [step(SLACK, { id: 'goes', ...extra })] });
+        window.dispatchEvent(new Event(STEPS_CHANGED));
+        await until(() => host.querySelector('.pull-step')?.textContent?.includes(shows) === true, shows);
+        await settle();
+      };
+      row().click();
+      await until(() => host.querySelector('.pull-step__form') !== null, 'Its form opens');
+      changeInput(text(), 'The limit is read from the settings.');
+      await settle();
+      (document.activeElement as HTMLElement).blur();
+      await becomes({ state: 'STARTED', revision: 1 }, 'Doing it now');
+      await becomes({ state: 'FAILED', revision: 2, detail: 'Slack gave no answer' }, 'Slack gave no answer');
+      assert(host.querySelector('.pull-step__form') === null && document.activeElement === document.body, `The keyboard is where the user left it: ${document.activeElement?.className}`);
+      row().click();
+      await until(() => host.querySelector('.pull-step__form') !== null, 'It opens again');
+      assert(text().value === 'The limit is read from the settings.', `With what was typed: ${text().value}`);
+      button('Cancel', element('.pull-step__form', host)).click();
+    })],
+    ['words typed about a step before there is a pull request are there once it opens', async () => {
+      let about: StepPull | null = null;
+      const early = step(MAIL, { turnId: 'turn-1' }), turn = showTurn([], [], { getTaskSteps: async () => ({ steps: [{ ...early, pull: about }], tickets: [] }) });
+      const form = async () => {
+        element<HTMLButtonElement>('.pull-step .pull-details__row', turn.host).click();
+        await until(() => turn.host.querySelector('.pull-step__form') !== null, 'The form opens');
+        return element<HTMLTextAreaElement>('.pull-step__form textarea', turn.host);
+      };
+      try {
+        await until(() => turn.host.querySelector('.pull-step') !== null, 'What it planned shows');
+        changeInput(await form(), 'What I wrote before it opened.');
+        await settle();
+        element('.pull-step__form textarea', turn.host).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        about = pull('OPEN');
+        window.dispatchEvent(new Event(STEPS_CHANGED));
+        await until(() => turn.host.textContent?.includes('When #40 merges') === true, 'It has a pull request');
+        assert((await form()).value === 'What I wrote before it opened.', 'They are there');
+        button('Cancel', turn.host).click();
+      }
+      finally { turn.dispose(); }
+    }],
+    ['what was typed about a ticket goes when its rule is left out', () => each({ ...none, tickets: [ticket()] }, async shown => {
+      const status = () => element<HTMLInputElement>('.pull-step__form input:not([type="checkbox"])', shown.host);
+      element<HTMLButtonElement>('.pull-step .pull-details__row', shown.host).click();
+      await until(() => shown.host.querySelector('.pull-step__form') !== null, 'Its form opens');
+      changeInput(status(), 'Released');
+      await settle();
+      status().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await until(() => shown.host.querySelector('.pull-step__form') === null, 'It folds');
+      element<HTMLButtonElement>('[aria-label^="Leave out"]', shown.host).click();
+      await until(() => shown.host.querySelector('.pull-step') === null, 'The rule is gone');
+      await choose(shown, 'Set DEMO-7 to Done');
+      assert(status().value === '', `Added again it begins anew: ${status().value}`);
+      button('Cancel', element('.pull-step__form', shown.host)).click();
+    })],
     ['what is written in a form while older words of it are being saved is kept', async () => {
       let end = () => {};
       const slow = () => new Promise<never>(resolve => { end = () => resolve(undefined as never); });

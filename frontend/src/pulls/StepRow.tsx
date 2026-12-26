@@ -31,6 +31,7 @@ import { GOALS_CHANGED } from '../workitems/changes';
 import type { CloseRule } from '../workitems/contracts';
 import { Verdict } from './DetailSection';
 import { DOES, isDue, StepForm, TicketRuleForm, type StepKind } from './PullStepForm';
+import { unsentWords } from './ReviewDrafts';
 import { stepQuote, stepSays, stepText, stepWords, ticketWords, type PullStep, type StepAction, type StepAnswer, type StepMoment, type StepPull, type StepTicket } from './steps';
 import '../css/pull-details.css';
 import '../css/pull-steps.css';
@@ -217,6 +218,8 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   const answering = (what: StepAnswer) => window.bridge.answerPullStep(workspaceId, step.id, step.revision, what);
   const send = answer(() => answering('send'));
   const look = useLook(`${step.revision}`, placeOf(step), { open, found: answer(() => answering('found')), again: send });
+  // Nobody can change what is under way. Its form would come back with what became of it, and take the keyboard from wherever the user writes by then.
+  useEffect(() => { if (row.editing && !CHANGEABLE.has(state)) close(); });
   if (row.editing && CHANGEABLE.has(state)) {
     const save = (when: StepMoment, next: StepAction, revision: number) => changing(() => window.bridge.changePullStep(workspaceId, step.id, { revision, moment: when, action: next }));
     return <StepForm workspaceId={workspaceId} pull={pull} tickets={tickets} step={step} action={action} onSave={save} onClose={close} />;
@@ -317,7 +320,9 @@ function RuleRow({ workspaceId, pull, ticket, closing, spelled = false, ...row }
   const { rule, stage, detail } = closing;
   const comments = rule.comment || comment?.state === 'PLANNED' || comment?.state === 'STARTED';
   const name = ticketWords(ticket, { ...rule, comment: comments });
-  const change = { ...shared, title: comments ? ticket.says : ticket.title, words: spelled && comments ? `“${ticket.says}”` : undefined, onOpen: edit, onLeaveOut: answer(() => set(null, ticket.revision)) };
+  const change = { ...shared, title: comments ? ticket.says : ticket.title, words: spelled && comments ? `“${ticket.says}”` : undefined, onOpen: edit,
+    // What was typed about it goes with the rule.
+    onLeaveOut: answer(async () => { await set(null, ticket.revision); unsentWords('ticket', ticket.key).write('rule', undefined); }) };
   const closes = (does: string) => ({ label: does, run: answer(() => onTicket(workspaceId, () => window.bridge.closeWorkItemSource(workspaceId, workItemId ?? ''))) });
   switch (stage) {
     // What really happened, which is less than the rule says when somebody had closed it already.

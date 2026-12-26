@@ -147,7 +147,8 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   onClose: () => void;
 }) {
   const ended = pull.stands === 'MERGED' || pull.stands === 'CLOSED';
-  const key = `${workspaceId} ${pull.number ?? ''} ${step?.id ?? `${first} ${initial.kind}`}`;
+  // A step keeps its name when its pull request opens and gets a number.
+  const key = `${workspaceId} ${step?.id ?? `${pull.number ?? ''} ${first} ${initial.kind}`}`;
   const [start] = useState(() => {
     const moment = step?.moment ?? (ended ? 'NOW' : first);
     return { moment, action: step === null ? startWith(initial, firstWords(pull, moment), pull.title) : readable(initial, pull.address), revision: step?.revision ?? 0 };

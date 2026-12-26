@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'plans, changes and tells what a pull request’s merge sets off, in Chromium',
-  expected: 40,
+  expected: 43,
   timeout: 60_000,
   fixture: { prefix: 'shifting-pull-steps-', entry: 'src/pulls/fixtures/pullStepsBrowser.tsx', global: 'PullStepsTests', styles: true, timeoutMs: 50_000 },
 }]);
