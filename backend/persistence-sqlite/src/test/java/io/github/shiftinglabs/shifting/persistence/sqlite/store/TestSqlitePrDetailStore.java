@@ -453,6 +453,20 @@ class TestSqlitePrDetailStore
     }
 
     @Test
+    void findingAPullRequestByItsPathSeeksItsNumber()
+    {
+        RecordingStatementInspector.STATEMENTS.clear();
+
+        assertThat(requests.findIdByRepoAndNumber("Shifting/Sample", PULL_REQUEST.number())).contains(prId);
+
+        assertThat(RecordingStatementInspector.STATEMENTS).singleElement().satisfies(sql -> assertThat(NativeSql.list(entities,
+                "EXPLAIN QUERY PLAN " + sql, Object[].class, "Shifting/Sample", PULL_REQUEST.number()))
+                .extracting(row -> (String) row[3])
+                .filteredOn(step -> step.startsWith("SEARCH") || step.startsWith("SCAN"))
+                .singleElement().asString().endsWith("USING INDEX idx_pull_requests_number (number=?)"));
+    }
+
+    @Test
     void recordsOneLocalEventAndPreservesItAcrossFullRefreshes()
     {
         store.saveCached(prId, detail(remote(1, NOW.plusSeconds(2))));
