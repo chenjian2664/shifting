@@ -73,16 +73,18 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
 
 /**
  * What a dialog that does one thing shares, whatever it looks like: Return in a field confirms, ⌘Return in one of several lines, and not twice.
+ * A field nobody wrote in confirms nothing that is `destructive`: the dialog opened with the keyboard there.
  * After a failure the keyboard is on the confirm button, unless it still is in a field, since the fields are off while the dialog waits.
  */
-export function useConfirm({ pending, disabled, error, onConfirm }: { pending: boolean; disabled: boolean; error: string | null; onConfirm: () => void }) {
+export function useConfirm({ pending, disabled, destructive = false, error, onConfirm }: { pending: boolean; disabled: boolean; destructive?: boolean; error: string | null; onConfirm: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (error !== null && (document.activeElement === document.body || document.activeElement === button.current?.closest('dialog'))) button.current?.focus(); }, [error]);
   const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
-    const field = event.target as Element;
+    const field = event.target as HTMLInputElement | HTMLTextAreaElement;
     // A field in a form of its own, or in a dialog over this one, has its own Return. The one that opened the dialog may still be down.
     if (event.key !== 'Enter' || event.repeat || event.defaultPrevented || event.nativeEvent.isComposing || pending || disabled
-      || !takesWords(field) || field.closest('form, dialog') !== event.currentTarget || field instanceof HTMLTextAreaElement && !event.metaKey) return;
+      || !takesWords(field) || field.closest('form, dialog') !== event.currentTarget || field instanceof HTMLTextAreaElement && !event.metaKey
+      || destructive && field.value.trim() === '') return;
     event.preventDefault();
     onConfirm();
   };

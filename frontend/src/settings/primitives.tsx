@@ -190,7 +190,7 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled = false,
   // Of its two actions the one pressed last waits, and the other is only off.
   const [second, setSecond] = useState(false);
   const press = () => { setSecond(false); onConfirm(); };
-  const confirm = useConfirm({ pending, disabled: confirmDisabled, error, onConfirm: press });
+  const confirm = useConfirm({ pending, disabled: confirmDisabled, destructive: danger, error, onConfirm: press });
 
   return (
     <dialog ref={dialog} data-soft="dialog" className={`setw-dialog${wide === true ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-busy={pending} aria-labelledby={titleId}

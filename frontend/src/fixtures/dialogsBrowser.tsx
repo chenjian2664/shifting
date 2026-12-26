@@ -157,6 +157,20 @@ const scenarios: Record<string, () => Promise<void>> = {
     assert(confirmed() === 2, 'In a note it takes ⌘Return');
     answer.resolve();
     await until(() => all('[data-soft]').length === 0, 'It closes');
+    let dropped = 0;
+    const drop = () => { dropped += 1; };
+    for (const red of [<ConfirmDialog key="one" title="Drop it?" confirmLabel="Drop" destructive onConfirm={drop} onCancel={close}><input aria-label="Reason" /></ConfirmDialog>,
+      <Dialog key="two" title="Drop it?" confirmLabel="Drop" danger onConfirm={drop} onCancel={close}><input aria-label="Reason" /></Dialog>]) {
+      dropped = 0;
+      await open(red); otherKey();
+      const reason = element<HTMLInputElement>('[aria-label="Reason"]');
+      await window.pressKey('Enter');
+      assert(document.activeElement === reason && dropped === 0, 'Return in a field nobody wrote in takes nothing away');
+      changeInput(reason, 'Not needed');
+      await window.pressKey('Enter');
+      assert(Number(dropped) === 1, 'and with words in it it does');
+      await gone();
+    }
   },
   async 'keeps a name without a place to break inside'() {
     const name = 'a_repository_whose_name_goes_on_'.repeat(4);

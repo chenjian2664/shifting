@@ -37,7 +37,7 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({ title, children, extraAction, confirmLabel, cancelLabel = 'Cancel', pending = false, confirmDisabled = false, destructive = false, error = null, onConfirm, onCancel }: ConfirmDialogProps) {
   const cancel = useRef<HTMLButtonElement>(null);
   const dialog = useModalDialog(cancel);
-  const confirm = useConfirm({ pending, disabled: confirmDisabled, error, onConfirm });
+  const confirm = useConfirm({ pending, disabled: confirmDisabled, destructive, error, onConfirm });
   const id = useId();
 
   return (
