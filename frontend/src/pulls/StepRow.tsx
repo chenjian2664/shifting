@@ -16,12 +16,11 @@ import { relativeTime } from '@shifting/ui/relativeTime';
 import { RowLink, Spinner, TimelineQuote, WaitButton } from '@shifting/ui/slate';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import BotFace from '../BotFace';
-import { errorMessage } from '../errorMessage';
 import { openWebLink, zoomReference } from '../githubReference';
+import { DRAWN_MS } from '../home/hold';
 import { eventTime } from '../home/HomeCard';
-import { say } from '../said';
 import { laneLabel } from '../settings/model';
 import { settingsRoute } from '../settings/routes';
 import { openInSlack, showInSlack } from '../slack/showInSlack';
@@ -30,7 +29,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import { GOALS_CHANGED } from '../workitems/changes';
 import type { CloseRule } from '../workitems/contracts';
 import { Verdict } from './DetailSection';
-import { DOES, hasWords, isDue, StepForm, TicketRuleForm, type StepKind } from './PullStepForm';
+import { DOES, hasWords, isDue, StepForm, TicketRuleForm, useTold, type StepKind } from './PullStepForm';
 import { unsentWords } from './ReviewDrafts';
 import { stepQuote, stepSays, stepText, stepWords, ticketWords, type PullStep, type StepAction, type StepAnswer, type StepMoment, type StepPull, type StepTicket } from './steps';
 import '../css/pull-details.css';
@@ -165,7 +164,19 @@ export function useFocusBack(open: boolean, button: () => HTMLElement | null | u
   });
 }
 
-/** One answer at a time, after which how things stand is read again, also when it was refused because they had moved on. */
+/** Does `work`, after which how things stand is read again, also when it was refused because they had moved on. */
+export async function changing(work: () => Promise<unknown>, onChanged: () => Promise<void>): Promise<void> {
+  try { await work(); }
+  catch (failure) {
+    await onChanged();
+    // What was read may take the place away where the reason is to stand, so that is drawn first.
+    await new Promise(drawn => { setTimeout(drawn, DRAWN_MS); });
+    throw failure;
+  }
+  await onChanged();
+}
+
+/** One answer at a time. */
 function useAnswers({ editing, onEdit, onChanged, off = false }: Changeable) {
   const { busy, error, setError, run } = useAsyncAction();
   const line = useRef<HTMLDivElement>(null);
@@ -181,21 +192,15 @@ function useAnswers({ editing, onEdit, onChanged, off = false }: Changeable) {
     return () => window.removeEventListener('pointerdown', away, true);
   }, [busy]);
   useFocusBack(busy, () => elsewhere.current ? null : back(), true);
-  const changing = useCallback(async (work: () => Promise<unknown>) => {
-    try { await work(); }
-    finally { await onChanged(); }
-  }, [onChanged]);
-  /** Why an answer did nothing stands in its row. Once the user went on elsewhere, the window says it. */
-  const told = (failure: unknown) => { if (line.current === null) say(`Nothing was done to that step. ${errorMessage(failure)}`); throw failure; };
+  const told = useTold(line);
   // What the key that pressed a button does while it stays down is not for the row that has the keyboard next.
   const press = (work: () => Promise<unknown> | void) => () => { pressedAway(); return run(work); };
   return {
     shared: { busy: busy || off, error, line },
-    changing,
     edit: () => { pressedAway(); setError(null); onEdit(true); },
     close: () => onEdit(false),
     open: press,
-    answer: (work: () => Promise<unknown>) => press(() => changing(work).catch(told)),
+    answer: (work: () => Promise<unknown>) => press(() => changing(work, onChanged).catch(told('Couldn’t finish that step.'))),
   };
 }
 
@@ -212,7 +217,7 @@ const CHANGEABLE: ReadonlySet<PullStep['state']> = new Set(['IDEA', 'PLANNED', '
 
 /** One step: what it will do or what became of it. A click opens it to change it, or opens what it made. */
 export function StepRow({ pull, tickets, step, spelled = false, ...row }: Changeable & { pull: StepPull; tickets: StepTicket[]; step: PullStep }) {
-  const { shared: answers, changing, edit, close, open, answer } = useAnswers(row);
+  const { shared: answers, edit, close, open, answer } = useAnswers(row);
   const { workspaceId, action, state, moment, detail, result } = step;
   const shared = { ...answers, whole: action.kind === 'EMAIL' };
   const answering = (what: StepAnswer) => window.bridge.answerPullStep(workspaceId, step.id, step.revision, what);
@@ -224,7 +229,7 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   const away = useRef(false);
   away.current = row.editing && (away.current || !CHANGEABLE.has(state));
   if (row.editing && CHANGEABLE.has(state)) {
-    const save = (when: StepMoment, next: StepAction, revision: number) => changing(() => window.bridge.changePullStep(workspaceId, step.id, { revision, moment: when, action: next }));
+    const save = (when: StepMoment, next: StepAction, revision: number) => changing(() => window.bridge.changePullStep(workspaceId, step.id, { revision, moment: when, action: next }), row.onChanged);
     return <StepForm workspaceId={workspaceId} pull={pull} tickets={tickets} step={step} action={action} back={away.current} onSave={save} onClose={close} />;
   }
   const name = stepWords(action, result);
@@ -314,10 +319,10 @@ function CommentRow({ workspaceId, pull, ticket, comment, ...row }: TicketProps 
 }
 
 function RuleRow({ workspaceId, pull, ticket, closing, spelled = false, ...row }: TicketProps & { closing: NonNullable<StepTicket['closing']> }) {
-  const { shared, changing, edit, close, open, answer } = useAnswers(row);
+  const { shared, edit, close, open, answer } = useAnswers(row);
   const { comment, workItemId, label, kind, url } = ticket;
   const set = (rule: CloseRule | null, revision: number) => setTicketRule(workspaceId, pull.number, ticket, rule, revision);
-  if (row.editing) return <TicketRuleForm ticket={ticket} onSave={(rule, revision) => changing(() => set(rule, revision))} onClose={close} />;
+  if (row.editing) return <TicketRuleForm ticket={ticket} onSave={(rule, revision) => changing(() => set(rule, revision), row.onChanged)} onClose={close} />;
   const icon = ticketIcon(ticket);
   const opens = url === null ? undefined : open(() => openWebLink(url));
   const { rule, stage, detail } = closing;

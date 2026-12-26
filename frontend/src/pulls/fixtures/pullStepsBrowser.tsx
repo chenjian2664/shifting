@@ -23,6 +23,7 @@ import { settingsRoute } from '../../settings/routes';
 import type { AgentTaskDto, Bridge, PullRequestDetailDto } from '../../types';
 import { GOALS_CHANGED } from '../../workitems/changes';
 import type { CloseRule } from '../../workitems/contracts';
+import { LayerCovered } from '../../Zoom';
 import type { PullMessage } from '../messages';
 import PullDetails, { PullColumns } from '../PullDetails';
 import { STEPS_CHANGED, type PullStep, type PullSteps, type StepAction, type StepMoment, type StepPull, type StepTicket } from '../steps';
@@ -124,12 +125,16 @@ export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto>
   const { calls, put, restore } = fakeSteps(kept, stubs);
   const fixture = createFixtureRoot();
   fixture.host.style.width = over ? '640px' : '320px';
+  if (over) fixture.host.style.cssText += 'display: flex; height: 600px';
   const value = prDetail({ repo: 'owner/repo', number: 40, title: 'Read the upload limit from the settings', htmlUrl: ADDRESS, ...detail });
   const row = pr({ repo: 'owner/repo', number: 40, title: value.title ?? undefined, htmlUrl: ADDRESS, state: value.state });
-  /** Draws it again, as a newer read of the pull request does, or as it is put away and back: a floating one with its button, the other with its page. */
-  const draw = (newer: Partial<PullRequestDetailDto> = {}, shown = true) => flushSync(() => {
-    const panel = <PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }}
-      workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />;
+  /**
+   * Draws it again, as a newer read of the pull request does, or as it is put away and back: a floating one with its button, the other with its page.
+   * It can also be `under` a card, which makes it inert, or beside the Assistant's bar, which does not.
+   */
+  const draw = (newer: Partial<PullRequestDetailDto> = {}, shown = true, under: 'card' | 'bar' | null = null) => flushSync(() => {
+    const panel = <LayerCovered.Provider value={under !== null}><div className="contents" inert={under === 'card'}><PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }}
+      workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} /></div></LayerCovered.Provider>;
     fixture.root.render(!over ? <Activity mode={shown ? 'visible' : 'hidden'}>{panel}</Activity> : <PullColumns details={{ columns: () => {}, shown, over, onToggle: () => {}, onClose: () => draw(newer, false) }} aside={panel}><p className="beside">The page</p></PullColumns>);
   });
   draw();
@@ -154,8 +159,9 @@ export function showTurn(kept: PullStep[], tickets: StepTicket[] = [], stubs: Pa
   const { calls, put, restore } = fakeSteps(inTurn(kept), stubs);
   const fixture = createFixtureRoot();
   fixture.host.style.width = '760px';
-  flushSync(() => fixture.root.render(<Turn />));
-  return { calls, put: (steps: PullStep[]) => put(inTurn(steps)), host: fixture.host, rows: () => rowsOf(fixture.host), dispose: () => { fixture.dispose(); restore(); } };
+  const draw = (shown = true, under: 'card' | 'bar' | null = null) => flushSync(() => fixture.root.render(<Activity mode={shown ? 'visible' : 'hidden'}><LayerCovered.Provider value={under !== null}><div inert={under === 'card'}><Turn /></div></LayerCovered.Provider></Activity>));
+  draw();
+  return { calls, draw, put: (steps: PullStep[]) => put(inTurn(steps)), host: fixture.host, rows: () => rowsOf(fixture.host), dispose: () => { fixture.dispose(); restore(); } };
 }
 
 const none: PullSteps = { tickets: [], steps: [], waiting: [] };
@@ -409,7 +415,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       put({ ...none, steps: [step(SLACK, { id: 'late', state: 'DONE', revision: 2 })] });
       button('Send', host).click();
       await until(() => rows()[0]?.startsWith('Told ana'), 'How it stands now shows');
-      assert(host.querySelector('[role="alert"]')?.textContent === 'This step changed meanwhile. Look at it again.', 'Why nothing was sent shows');
+      await until(() => host.querySelector('[role="alert"]')?.textContent === 'This step changed meanwhile. Look at it again.', 'Why nothing was sent shows');
     }, { state: 'merged' })],
     ['an answer given elsewhere shows here at once, and the history hears of what is done', () => each({ ...none, steps: [step(SLACK)] }, async ({ put, rows }) => {
       let told = 0;
@@ -852,7 +858,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const slow = () => new Promise<never>((_resolve, reject) => { refuse = () => reject(new Error('Jira did not answer')); });
       const shown = showSteps({ ...none, steps: [step(MAIL, { state: 'IDEA' })] }, {}, { addPullStep: slow, answerPullStep: slow }, true);
       try {
-        for (const [open, words] of [[async () => element('.pull-step', shown.host), 'Nothing was done to that step. Jira did not answer'], [() => choose(shown, 'Start a task'), 'Couldn’t save the step. Jira did not answer']] as const) {
+        for (const [open, words] of [[async () => element('.pull-step', shown.host), 'Couldn’t finish that step. Jira did not answer'], [() => choose(shown, 'Start a task'), 'Couldn’t save the step. Jira did not answer']] as const) {
           await until(shown.isRead, 'The part shows');
           const host = await open(), text = host.querySelector('textarea');
           if (text !== null) changeInput(text, 'Read the limit from the plan.');
@@ -862,15 +868,78 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
             await settle();
             if (away) shown.draw({}, false);
             refuse();
-            await settle();
+            await until(() => away ? said.length > 0 : shown.host.querySelector('[role="alert"]')?.textContent === 'Jira did not answer', `${away ? 'The window' : 'Its place'} says why`);
             assert(said.join() === (away ? words : ''), `Said ${away ? 'elsewhere' : 'here'}: ${said.join()}`);
-            assert(away || shown.host.querySelector('[role="alert"]')?.textContent === 'Jira did not answer', 'Here it stands in its place');
           }
           said.length = 0;
           shown.draw();
         }
       }
       finally { window.removeEventListener('shifting:said', hear); shown.dispose(); }
+    }],
+    ['the window says why also for a ticket and for Undo, under a card, scrolled away, and once what was read again took the place for it away', async () => {
+      const ways = ['stays', 'beside the bar', 'left', 'covered', 'scrolled', 'gone'] as const;
+      type Way = (typeof ways)[number];
+      const said: string[] = [], wrong: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+      window.addEventListener('shifting:said', hear);
+      let refuse = () => {};
+      const slow = () => new Promise<never>((_resolve, reject) => { refuse = () => reject(new Error('Jira did not answer')); });
+      const stubs = { answerPullStep: slow, changePullStep: slow, setPullTicketRule: slow };
+      /** Presses the button, goes on, and has it refused. In the first two ways its place stays in sight. */
+      const refused = async (label: string, what: string, host: HTMLElement, way: Way, goOn: Partial<Record<Way, () => void>>) => {
+        said.length = 0;
+        button(label, host).click();
+        await settle();
+        if (way === 'scrolled') host.style.marginTop = '-2000px';
+        else goOn[way]?.();
+        refuse();
+        const stands = () => host.querySelector('[role="alert"]')?.textContent === 'Jira did not answer', inSight = way === 'stays' || way === 'beside the bar';
+        await until(() => inSight ? stands() : said.length > 0, what).catch(() => {});
+        if (inSight ? !stands() || said.length > 0 : said.join() !== `${what} Jira did not answer`) wrong.push(`${what} ${way}: said “${said.join()}”`);
+      };
+      const open = ({ host }: ReturnType<typeof showSteps>) => element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
+      const places: [string, string, Partial<PullSteps>, (shown: ReturnType<typeof showSteps>) => unknown][] = [
+        ['Add', 'Couldn’t finish that step.', { steps: [step(MAIL, { state: 'IDEA' })] }, () => {}],
+        ['Save', 'Couldn’t save the step.', { steps: [step(NEXT)] }, open],
+        ['Save', 'Couldn’t save what happens to DEMO-7.', { tickets: [ticket()] }, open],
+        ['Add', 'Couldn’t save what happens to DEMO-7.', { tickets: [ticket({ closing: null })] }, shown => choose(shown, 'Set DEMO-7 to Done')],
+      ];
+      try {
+        for (const way of ways) {
+          for (const [label, what, kept, toIt] of places) {
+            await each({ ...none, ...kept }, async shown => {
+              await toIt(shown);
+              await refused(label, what, shown.host, way, { 'beside the bar': () => shown.draw({}, true, 'bar'), left: () => shown.draw({}, false), covered: () => shown.draw({}, true, 'card'), gone: () => shown.put(none) });
+            }, {}, stubs);
+          }
+          const turn = showTurn([step(SLACK)], [], stubs);
+          try {
+            await until(() => turn.rows().length === 1, 'The step shows');
+            await refused('Undo', 'Couldn’t undo all of it.', turn.host, way, { 'beside the bar': () => turn.draw(true, 'bar'), left: () => turn.draw(false), covered: () => turn.draw(true, 'card'), gone: () => turn.put([]) });
+          }
+          finally { turn.dispose(); }
+        }
+        // Under an answer a row shows all that it writes. The reason comes after that, and into view where the page ends.
+        const long = showTurn([step({ ...SLACK, text: Array.from({ length: 12 }, (_, line) => `Line ${line + 1} of what goes out.`).join('\n') })], [], stubs);
+        try {
+          await until(() => long.rows().length === 1, 'The step shows');
+          long.host.style.overflow = 'auto';
+          long.host.style.height = `${element('.pull-step__words', long.host).getBoundingClientRect().bottom - long.host.getBoundingClientRect().top + 2}px`;
+          await refused(`Leave out: ${element('.pull-details__name', long.host).firstChild?.textContent}`, 'Couldn’t finish that step.', long.host, 'stays', {});
+          const reason = element('[role="alert"]', long.host);
+          await until(() => reason.getBoundingClientRect().bottom <= long.host.getBoundingClientRect().bottom + 1, 'The reason comes into view');
+        }
+        finally { long.dispose(); }
+        assert(wrong.length === 0, wrong.join('\n'));
+        said.length = 0;
+        await each({ ...none, steps: [step(MAIL, { state: 'IDEA' })] }, async shown => {
+          shown.put(none);
+          button('Leave out', shown.host).click();
+          await until(() => said.length > 0 && shown.rows().length === 0, 'It is gone, and the window says that');
+          assert(said.join() === 'Couldn’t finish that step. This step changed meanwhile.', `There is nothing to look at again: ${said.join()}`);
+        });
+      }
+      finally { window.removeEventListener('shifting:said', hear); }
     }],
     ['a form is away while its step is under way, and back as it was left once that failed, with the keyboard where the user has it', () => each({ ...none, steps: [step(SLACK, { id: 'goes' })] }, async ({ host, put, calls }) => {
       const form = () => host.querySelector('.pull-step__form'), text = () => element<HTMLTextAreaElement>('.pull-step__form textarea', host), plus = button('Add a step', host);

@@ -18,6 +18,7 @@ import ComposerModelControls from '../agents/ComposerModelControls';
 import { itemStartProviders, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
 import { sameJson } from '../dataCache';
 import { errorMessage } from '../errorMessage';
+import { DRAWN_MS } from '../home/hold';
 import { say } from '../said';
 import type { JiraConnection } from '../jira/contracts';
 import { laneModels } from '../settings/model';
@@ -131,6 +132,18 @@ function onEscape(event: KeyboardEvent, busy: boolean, fold: () => void): void {
   if (!busy) fold();
 }
 
+/** For why something did nothing, which stands in `place`. Once the user has gone on and does not see that any more, the window says it, after `what`. */
+export function useTold(place: RefObject<HTMLElement | null>): (what: string) => (failure: unknown) => never {
+  return what => failure => {
+    // The reason comes under its foot, or under the words that a row shows whole. That may be put away, scrolled off or under a card.
+    const words = place.current?.nextElementSibling, foot = words?.matches('.pull-step__words') === true ? words : place.current, at = foot?.getBoundingClientRect();
+    if (at === undefined || foot?.contains(document.elementFromPoint((at.left + at.right) / 2, at.bottom - 1)) !== true) say(`${what} ${errorMessage(failure).replace(' Look at it again.', '')}`);
+    // The last row in sight has no room for it.
+    else setTimeout(() => { if (foot?.nextElementSibling?.matches('[role="alert"]') === true) foot.nextElementSibling.scrollIntoView({ block: 'nearest' }); }, DRAWN_MS);
+    throw failure;
+  };
+}
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="pull-step__field"><span>{label}</span>{children}</label>;
 }
@@ -163,7 +176,7 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   const [revision, setRevision] = useState(typed.get(key)?.revision ?? start.revision);
   const [refused, setRefused] = useState<string | null>(null);
   const { busy, error, run } = useAsyncAction();
-  const form = useFormFocus(back);
+  const form = useFormFocus(back), told = useTold(form);
   useEffect(() => {
     if (said(action) === said(start.action)) typed.delete(key);
     else typed.set(key, { moment, action, revision });
@@ -190,12 +203,7 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
     // What stands here next hears neither the rest of a double click nor the key that is held on.
     pressedAway();
     void run(async () => {
-      try { await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision); }
-      catch (failure) {
-        // The user went on elsewhere meanwhile. The words wait here, and the window says why they do.
-        if (form.current === null) say(`Couldn’t save the step. ${errorMessage(failure)}`);
-        throw failure;
-      }
+      await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision).catch(told('Couldn’t save the step.'));
       // Something else may have been written since, in a form that was opened again meanwhile. That stays.
       if (said(typed.get(key)?.action ?? action) === said(action)) typed.delete(key);
       onClose();
@@ -436,14 +444,14 @@ export function TicketRuleForm({ ticket, onSave, onClose }: { ticket: StepTicket
   const change = (next: Partial<RuleFields>) => setFields(now => ({ ...now, ...next }));
   useEffect(() => { words.write('rule', sameRule(fields, start) ? undefined : fields); }, [words, fields, start]);
   const { busy, error, run } = useAsyncAction();
-  const form = useFormFocus();
+  const form = useFormFocus(), told = useTold(form);
   useEffect(() => { if (error !== null) setFields(now => ({ ...now, revision: ticket.revision })); }, [error, ticket.revision]);
   const leave = () => { pressedAway(); words.write('rule', undefined); onClose(); };
   const save = () => {
     if (busy) return;
     pressedAway();
     void run(async () => {
-      await onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false }, revision);
+      await onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false }, revision).catch(told(`Couldn’t save what happens to ${ticket.label}.`));
       if (sameRule(words.read('rule') as RuleFields | undefined, fields)) words.write('rule', undefined);
       onClose();
     });

@@ -277,7 +277,7 @@ export function useShowsHold(key: string | null): void {
 export const useHomeShows = (): void => useShowsHold(HOME);
 
 /** What brings an action back on screen itself, such as the card of one that failed, has drawn it by then. */
-const DRAWN_MS = 50;
+export const DRAWN_MS = 50;
 
 /** What waits, runs or has just ended while nothing on screen shows it, for the window to say. */
 export function useAwayHolds(): readonly Held[] {

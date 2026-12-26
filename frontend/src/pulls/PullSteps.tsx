@@ -22,7 +22,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import { usePolled } from '../usePolled';
 import { DetailNone, DetailSection, DetailTool } from './DetailSection';
 import { keepsWords, newStep, StepForm, stepPull, TicketRuleForm, type StepKind } from './PullStepForm';
-import { hasTicketStep, setTicketRule, STEP_ICONS, StepLine, StepRow, ticketDone, TicketRow, useFocusBack, useOpenRows } from './StepRow';
+import { changing, hasTicketStep, setTicketRule, STEP_ICONS, StepLine, StepRow, ticketDone, TicketRow, useFocusBack, useOpenRows } from './StepRow';
 import { sendChoices, type SendChoice } from './sendChoices';
 import { ticketWords, type StepAction, type StepTicket } from './steps';
 
@@ -85,7 +85,7 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
     {open !== null && 'step' in open && <StepForm key={open.step.kind} workspaceId={workspaceId} pull={pull} tickets={value.tickets} step={null} action={open.step} onClose={() => setOpen(null)}
       onSave={async (moment, action) => { await window.bridge.addPullStep(workspaceId, number, { moment, action }); await changed(); }} />}
     {ruled !== undefined && <TicketRuleForm key={ruled.key} ticket={ruled} onClose={() => setOpen(null)}
-      onSave={async (rule, revision) => { try { await setTicketRule(workspaceId, number, ruled, rule, revision); } finally { await changed(); } }} />}
+      onSave={(rule, revision) => changing(() => setTicketRule(workspaceId, number, ruled, rule, revision), changed)} />}
     {menu !== null && <ChoiceMenu anchor={menu.anchor} label="Add a step" options={menu.choices} onPick={({ opens }) => { setMenu(null); setOpen(opens); }} onClose={() => setMenu(null)} />}
   </DetailSection>;
 }

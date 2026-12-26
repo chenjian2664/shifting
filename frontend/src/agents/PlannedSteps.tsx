@@ -15,8 +15,9 @@ import { plural } from '@shifting/ui/displayText';
 import { Button, WaitButton } from '@shifting/ui/slate';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { Clock, GitMerge, GitPullRequestArrow } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
-import { once, setTicketRule, StepRow, TicketRow, useOpenRows } from '../pulls/StepRow';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { useTold } from '../pulls/PullStepForm';
+import { changing, once, setTicketRule, StepRow, TicketRow, useOpenRows } from '../pulls/StepRow';
 import type { PullStep, RuledTicket, StepAction, StepPull, StepTicket, TaskSteps } from '../pulls/steps';
 import type { AgentTaskDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
@@ -72,20 +73,18 @@ export function PlannedSteps({ task, planned, turnId, onChanged }: { task: Agent
 function Planned({ workspaceId, about, icon, head, steps, ruled, onChanged }: Turn & { workspaceId: string; about: StepPull; icon: ReactNode; head: string; onChanged: () => Promise<void> }) {
   const rows = useOpenRows();
   const { busy, error, run } = useAsyncAction();
+  const part = useRef<HTMLElement>(null), told = useTold(part);
   const tickets: StepTicket[] = ruled.map(({ ticket }) => ticket);
   const ids = [...tickets.map(({ key }) => key), ...steps.map(({ id }) => id)];
   if (ids.length === 0) return null;
   // What has gone out cannot be undone, and what the user had chosen for a ticket before would not come back.
   const waits = about.stands !== 'MERGED' && about.stands !== 'CLOSED' && steps.every(step => step.state === 'PLANNED' || step.state === 'IDEA');
-  const undo = () => run(async () => {
-    try {
-      for (const ticket of tickets) await setTicketRule(workspaceId, about.number, ticket, null, ticket.revision);
-      for (const step of steps) await window.bridge.answerPullStep(step.workspaceId, step.id, step.revision, 'leave-out');
-    }
-    finally { await onChanged(); }
-  });
+  const undo = () => run(() => changing(async () => {
+    for (const ticket of tickets) await setTicketRule(workspaceId, about.number, ticket, null, ticket.revision);
+    for (const step of steps) await window.bridge.answerPullStep(step.workspaceId, step.id, step.revision, 'leave-out');
+  }, onChanged).catch(told('Couldn’t undo all of it.')));
   const row = (id: string) => ({ ...rows.row(id), onChanged, spelled: true, off: busy });
-  return <section className="planned-steps" aria-label={head}>
+  return <section ref={part} className="planned-steps" aria-label={head}>
     <header>{icon}<span>{head}</span><small>{facts({ steps, ruled })}</small></header>
     {tickets.map(ticket => <TicketRow key={ticket.key} {...row(ticket.key)} workspaceId={workspaceId} pull={about} ticket={ticket} />)}
     {steps.map(step => <StepRow key={step.id} {...row(step.id)} pull={about} tickets={tickets} step={step} />)}
