@@ -293,7 +293,7 @@ export function useAwayHolds(): readonly Held[] {
 
 /** An action on one part of a card, such as posting one of its comments. It waits with Undo like any other, and its card stays. */
 export type PartHold = {
-  hold: (words: HoldWords, subject: Partial<HoldSubject>, run: () => Promise<void>) => void;
+  hold: (words: HoldWords, subject: Partial<HoldSubject>, run: HeldRun) => void;
   /** Where the action stands while it waits or runs. */
   acting?: Acting;
   /** Why it failed, and when it did. */

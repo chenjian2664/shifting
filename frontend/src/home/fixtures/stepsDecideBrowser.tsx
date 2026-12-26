@@ -128,6 +128,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const found = { waiting: [waitingSteps(unsure())] };
     const back = { waiting: [waitingSteps(LATE), OTHER] };
     const elsewhere = { waiting: [waitingSteps(LATE)] };
+    const answered = { waiting: [waitingSteps(LATE), OTHER] };
     let reads = 0;
     let slow: ((rows: WaitingSteps[]) => void) | undefined;
     let first: ((rows: WaitingSteps[]) => void) | undefined;
@@ -234,6 +235,21 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => toast() !== null, 'It says that nothing was sent');
         assert(toast()?.textContent?.endsWith('This step changed meanwhile. Look at it again.Show it') === true, `The same click would be refused each time: ${toast()?.textContent}`);
       }, async () => { throw new Error('This step changed meanwhile. Look at it again.'); })],
+      ['lets go of a step that was answered elsewhere meanwhile, and says so on every page', onHome(answered, async home => {
+        const toast = () => document.querySelector('.hold-toast:not([data-leaving])');
+        await home.say('Send');
+        await home.pass();
+        await until(() => home.says() === 'Answered elsewhere already', `Its card says so: ${home.says()}, ${alert(home)}`);
+        await until(() => home.title() === OTHER.title && home.host.querySelector('.upfront__stack[data-stage]') === null, 'Then the next one is there, and takes presses');
+        await home.say('Try again');
+        home.leave();
+        await home.pass();
+        await until(() => toast()?.textContent?.startsWith('Answered elsewhere already') === true, `So does the window: ${toast()?.textContent}`);
+        assert(toast()?.getAttribute('role') === 'status', 'There is nothing left to look at');
+      }, async id => {
+        answered.waiting = answered.waiting.filter(({ steps }) => steps[0].id !== id);
+        throw new Error('This step changed meanwhile. Look at it again.');
+      })],
       ['has a card for each pull request, one at a time, and names the next', onHome({ waiting: [waitingSteps(LATE, unsure()), OTHER] }, async home => {
         assert(home.host.querySelectorAll('.steps-decide').length === 1 && home.count() === '2', `Two pull requests wait: ${home.count()}`);
         const next = element('.upfront-next', home.host).textContent;
