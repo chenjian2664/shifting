@@ -25,7 +25,7 @@ import type { AssistantAskDto, AssistantItemDto, AssistantLogLineDto, AssistantS
 import { openInPlace } from '../workListOpening';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import { workspaceAgentTaskRoute, workspaceRoute } from '../workspaces/model';
-import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
+import { assert, button, changeInput, element, otherKey, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
 import '../index.css';
 
@@ -913,6 +913,8 @@ async function takesThePageAreaWhenNarrow() {
 }
 
 const openAsk = async () => {
+  // As with ⇧⌘A, whose A is another key than the last Return.
+  otherKey();
   button('Ask about this page').click();
   await until(() => column() !== null, 'Ask opens');
   await settle();

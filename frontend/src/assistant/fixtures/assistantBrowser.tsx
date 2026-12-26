@@ -28,7 +28,7 @@ import { HOLD_MS, LINGER_MS, PageInView, Stopped, forgetHolds, hold } from '../.
 import { forgetReminder } from '../../reviews/useReviews';
 import { AGENDA_CHANGED, useTodayAgenda, type TodayAgenda } from '../../home/useTodayAgenda';
 import '../../index.css';
-import { changeInput, closeMenu, controlTimers, element, press as pressOn, runScenarios, takeBack, until, showPage } from '../../fixtures/harness';
+import { changeInput, closeMenu, controlTimers, element, otherKey, press as pressOn, runScenarios, takeBack, until, showPage } from '../../fixtures/harness';
 import type { WorkItemDto } from '../../workitems/contracts';
 import { LayerCovered } from '../../Zoom';
 import { previewTask } from '../../agents/fixtures/previewBridge';
@@ -290,7 +290,8 @@ function type(host: HTMLElement, text: string): HTMLTextAreaElement {
 
 const press = (node: Element, key: string, shiftKey = false) =>
   node.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
-const enter = (input: HTMLElement) => press(input, 'Enter');
+/** Return by itself, not the second of a double press. */
+const enter = (input: HTMLElement) => { otherKey(input); return press(input, 'Enter'); };
 const buttonIn = (node: ParentNode | null | undefined, text: string) => [...(node?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(button => button.textContent === text);
 
 /** Clicks a decision card's arrow at its head's end, then the Open at its buttons' end, and says what each opened. */
@@ -2857,7 +2858,7 @@ async function handsOneDecisionOver(): Promise<void> {
     assert(barNote(view.host) === null && toasts().length === 0, `Nor does one pressed on a page that lies over Home: ${barNote(view.host) ?? toasts()[0]?.textContent}`);
     view.redraw();
     const star: StarredPage = { key: 'pull:owner/repository#1', target: { kind: 'pull', repo: 'owner/repository', number: 1, workspaceId: 'ws1' }, title: 'Add metadata cache', meta: 'owner/repository #1', starredAt: ago(60), openedAt: ago(5) };
-    const nothing = () => {}, press = (at: Element) => at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
+    const nothing = () => {}, press = (at: Element) => { otherKey(at); at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })); };
     window.bridge = { ...window.bridge, listWorkspaces: async () => [], findStoredPullRequest: async () => null, getMedals: async () => MEDALS, seeMedals: async () => MEDALS } as Bridge;
     const heard: string[] = [];
     for (const [name, box] of [

@@ -21,7 +21,7 @@ import { BackportChainCard, BackportChainList } from '../BackportChains';
 import type { ComposerReference } from '../composerReference';
 import { usePreparedAgentInput } from '../preparedInput';
 import type { BackportChainViewDto, BackportChainRouteDto, ComposerSuggestionDto, CreateAgentTaskRequest, LinkedWorkspaceWorkDto, ModelProviderDto } from '../../types';
-import { assert, changeInput, controlTimers, settle, element, textButton, until } from '../../fixtures/harness';
+import { assert, changeInput, controlTimers, otherKey, settle, element, textButton, until } from '../../fixtures/harness';
 import '../../css/base.css';
 import '../../css/home.css';
 import '../../css/settings-window.css';
@@ -289,6 +289,14 @@ export async function runComposer() {
       await type('Improve error messages'); contribute.click(); await settle();
       assert(value() === '/contribute Improve error messages' && document.activeElement === input && caret() === 12 && view.sends.length === 0,
         'Contribute preserves the draft and focuses the input without sending');
+      const press = (at: Element) => at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      for (const opens of [contribute, view.host.querySelector<HTMLButtonElement>('.agt-type-new')]) {
+        if (opens === null) continue;
+        opens.focus(); otherKey(); press(opens); opens.click(); await settle();
+        assert(document.activeElement === input, `${opens.textContent} leads to the words`);
+        press(input); await settle();
+        assert(view.sends.length === 0, `${surface}: Return twice on ${opens.textContent} does not send what is half written`);
+      }
       contribute.click(); await settle();
       assert(value() === '/contribute Improve error messages', 'Repeated clicks do not duplicate Contribute');
       pill?.click(); await settle();

@@ -37,7 +37,8 @@ const SETUP = `
   ipcMain.handle('test:motion', (_event, on) => window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] }));
   ipcMain.handle('test:key', async (event, keyCode, modifiers = []) => {
     event.sender.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
-    if (keyCode === 'Enter' && !modifiers.includes('meta')) event.sender.sendInputEvent({ type: 'char', keyCode: '\\r', modifiers });
+    const char = { Enter: '\\r', Space: ' ' }[keyCode];
+    if (char !== undefined && !modifiers.includes('meta')) event.sender.sendInputEvent({ type: 'char', keyCode: char, modifiers });
     event.sender.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
     await drawn();
   });
@@ -45,7 +46,7 @@ const SETUP = `
 
 testBrowserScenarios([{
   name: 'opens, waits and leaves the same way in every dialog',
-  expected: 14,
+  expected: 16,
   timeout: 90_000,
   fixture: { prefix: 'shifting-dialogs-', entry: 'src/fixtures/dialogsBrowser.tsx', global: 'Dialogs', styles: true, width: 900, height: 700, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
 }, {

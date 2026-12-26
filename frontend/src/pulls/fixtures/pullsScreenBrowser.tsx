@@ -43,7 +43,7 @@ import { reviewDraftFixture, reviewFixture } from '../agent-review/fixtures/revi
 import '../../css/base.css';
 import '../../css/assistant.css';
 import '../../css/tailwind.css';
-import { arrived, assert, changeInput, closeMenu, controlTimers, element as fixtureElement, headerChoice, press, settle, showPage, textButton, until } from '../../fixtures/harness';
+import { arrived, assert, changeInput, closeMenu, controlTimers, element as fixtureElement, headerChoice, otherKey, press, settle, showPage, textButton, until } from '../../fixtures/harness';
 import { loadHandled } from '../../home/attention';
 import { setCached } from '../../dataCache';
 import { ZOOM_REFERENCE } from '../../githubReference';
@@ -2030,7 +2030,12 @@ export async function runCommentMenus(): Promise<string> {
     const trigger = (label: string) => fixtureElement<HTMLButtonElement>(`.pr-card__menu [aria-label="${label}"]`, card);
     assert(menus().length === 0 && !trigger('Add reaction').hasAttribute('aria-controls'), `No menu is built before it opens, not ${menus().length}`);
 
+    const enter = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    document.documentElement.dataset.by = 'keys';
+    trigger('Add reaction').focus(); otherKey(); enter();
     flushSync(() => trigger('Add reaction').click());
+    enter(); await settle();
+    assert(chosen.length === 0 && document.querySelector('[role="menuitemcheckbox"][data-lit]') !== null, `Return twice opens it and posts nothing: ${chosen}`);
     const [picker] = menus();
     assert(menus().length === 1 && picker.id === trigger('Add reaction').getAttribute('aria-controls'), 'Only the menu that opened is built');
     assert(picker.checkVisibility(), 'It shows');
@@ -2831,7 +2836,7 @@ export async function runPreparePrivateThreads(mode: 'ready' | 'failure' | 'mode
     const input = field();
     changeInput(input, value);
   };
-  const send = () => field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+  const send = () => { otherKey(field()); field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true })); };
   const sendWhenReady = async () => {
     await until(() => host.querySelector('.pr-private-compose .agr-composer [data-variant="default"]:enabled') !== null,
       `The private question must be ready to send (${mode})`);

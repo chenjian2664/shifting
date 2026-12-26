@@ -21,7 +21,7 @@ import type { LocalReviewThreadDto } from '../local-review/types';
 import { runTaskInlineCommentScenarios } from './taskInlineCommentBrowser';
 import { runArchivedCodeScenarios } from '../code-tests/fixtures/archivedCodeBrowser';
 import { resolveFinding } from '../agent-review/fixtures/resolveFindingBrowser';
-import { textButton, element as fixtureElement, assert, changeInput, settle } from '../../fixtures/harness';
+import { textButton, element as fixtureElement, assert, changeInput, otherKey, settle } from '../../fixtures/harness';
 import { errorMessage } from '../../errorMessage';
 import { pointable } from '../../assistant/pointTargets';
 
@@ -55,6 +55,8 @@ export async function realClick(target: Element, shift: boolean) {
 async function selectLine(host: HTMLElement, side: 'old' | 'new', line: number, shiftKey = false) {
   const target = host.querySelector<HTMLButtonElement>(`[aria-label="Select ${side} line ${line}"]`);
   assert(target !== null, `Missing ${side} line ${line} gutter`);
+  // Tab leads there from the box of the last one.
+  otherKey(target);
   target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey, bubbles: true }));
   await settle();
 }

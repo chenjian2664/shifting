@@ -13,6 +13,7 @@
  */
 import { useRef, useState, type MouseEvent, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react';
 import { ArrowUp, X } from 'lucide-react';
+import { pressedAway } from './usePopoverDismiss';
 import './composer.css';
 
 export type ComposerProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'children' | 'className' | 'onSubmit'> & {
@@ -181,8 +182,11 @@ export function StopButton({ variant, label, title = label, disabled = false, st
   onStop: () => void;
 }) {
   return <button type="button" className={`${variant === 'fat' ? 'agt-send' : 'agt-compose__chip'} is-stop`} aria-label={stopping ? 'Stopping…' : label} title={title} disabled={disabled || stopping} onClick={({ currentTarget }) => {
-    // It goes off and then away, so the keyboard on it goes on in the box.
-    if (document.activeElement === currentTarget) currentTarget.closest('.agt-compose')?.querySelector('textarea')?.focus();
+    // It goes off and then away, so the keyboard on it goes on in the box, where its key sends nothing.
+    if (document.activeElement === currentTarget) {
+      pressedAway();
+      currentTarget.closest('.agt-compose')?.querySelector('textarea')?.focus();
+    }
     onStop();
   }}>
     <span className="agt-stop-square" aria-hidden="true" />{variant === 'thin' && <span className="agt-compose__word is-last">{stopping ? 'Stopping…' : 'Stop'}</span>}</button>;

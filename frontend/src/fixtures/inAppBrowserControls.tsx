@@ -16,7 +16,7 @@ import InAppBrowser from '../InAppBrowser';
 import Said from '../said';
 import type { BookmarkList, Bridge, BrowserSpace, ComposerItemDto, ComposerItemKind, FindResult, InAppBrowserTab, PullState, RecentWebPage, WebDownload } from '../types';
 import { LeaveGroup, type BrowserGroup } from '../BrowserGroup';
-import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
+import { assert, button, changeInput, element, otherKey, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
 import '../index.css';
 // The main window loads Settings' styles too, which the import picker uses.
@@ -322,6 +322,8 @@ async function spaces() {
     pick('Personal')?.click();
     await until(() => pick('Personal')?.getAttribute('aria-pressed') === 'true', 'Picking a space moves the New page there');
     assert(element('.inapp-browser__space').textContent === 'PPersonal', 'The toolbar names the page\'s space');
+    // A dialog of the scenario before this one closed just now.
+    otherKey();
     element('.web-recent .item-row').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await until(() => browser.actions.length === 3, 'Choosing a recent page opens it');
     assert(browser.actions.join() === 'space new personal,open https://example.com/mail in personal,close new', `A recent page opens in its own space: ${browser.actions.join()}`);

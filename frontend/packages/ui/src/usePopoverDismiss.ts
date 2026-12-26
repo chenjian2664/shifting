@@ -36,17 +36,62 @@ const repeats = (event: KeyboardEvent): void => {
 };
 export const spendKey = (): void => window.addEventListener('keydown', repeats, true);
 
-/** The second press of a double click comes within this, and still means the button it came from, never what took its place. */
+/** The second press of a double one comes within this, and each one after it as soon again. They still mean the button the first was for, never what took its place. */
 export const TWICE_MS = 400;
+/** Until when the next click of a double one is such a press, and Return or Space pressed again. */
+let clicks = 0, twice = 0;
+/** Which of the two was pressed last, ⌘Return apart from Return, or none after a click, Tab or a letter. After those, Return is meant for what is there by then. */
+let pressed = '';
+export const MODIFIERS: readonly string[] = ['Meta', 'Control', 'Alt', 'Shift'];
 
-/** For a press that changed what stands under it: nobody hears the second one of a double click, which is no double click there either, nor the key that is held on. */
-export function pressedAway(): void {
-  const second = (event: MouseEvent) => { if (event.detail > 1) { event.preventDefault(); event.stopPropagation(); } };
+// There from the start, they hear a press before any menu or page does.
+if (typeof document !== 'undefined') {
   for (const type of ['mousedown', 'click', 'dblclick'] as const) {
-    window.addEventListener(type, second, true);
-    setTimeout(() => window.removeEventListener(type, second, true), TWICE_MS);
+    window.addEventListener(type, event => {
+      if (type === 'mousedown') pressed = '';
+      if (event.detail < 2 || Date.now() >= clicks) return;
+      clicks = Date.now() + TWICE_MS;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
   }
+  window.addEventListener('keydown', event => {
+    if (event.repeat) return;
+    if (MODIFIERS.includes(event.key)) {
+      // The app takes ⌘L and ⌘J before any page hears them, so all that comes here of those is the ⌘.
+      if (event.key !== 'Shift' && !pressed.startsWith('⌘')) pressed = '';
+      return;
+    }
+    // Among words a space is a letter like any other.
+    const press = event.key === 'Enter' || event.key === ' ' && !isWords(event.target) ? `${event.metaKey ? '⌘' : ''}${event.key}` : '';
+    const second = press !== '' && press === pressed && Date.now() < twice;
+    pressed = press;
+    twice = second ? Date.now() + TWICE_MS : 0;
+    if (!second) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  // Nor are keys heard here that were pressed in a web page or in another app.
+  window.addEventListener('focus', () => { pressed = ''; });
+  // A field can hold half a message, so the key that led there does not send it, held on or pressed again.
+  window.addEventListener('focusin', event => { if (pressed !== '' && isWords(event.target)) pressedAway(); });
+}
+
+/** Whether words can be typed in `target`. */
+function isWords(target: EventTarget | null): boolean {
+  return target instanceof Element && target.matches(':read-write');
+}
+
+/** For a press that changed what is under the pointer: nobody hears the second one of a double click, which is no double click there either, nor the key that is held on. */
+function clickedAway(): void {
+  clicks = Date.now() + TWICE_MS;
   spendKey();
+}
+
+/** The same for one that changed what has the keyboard too: nobody hears a second Return or Space either. */
+export function pressedAway(): void {
+  clickedAway();
+  twice = Date.now() + TWICE_MS;
 }
 
 /** Gives `button` the keyboard `host` had. One that is off while what was chosen in there is on its way gets it once it is on again, if nothing else has it by then. */
@@ -134,7 +179,7 @@ export function usePopoverDismiss<T extends HTMLElement = HTMLDivElement>(onClos
       layers.splice(layers.indexOf(host), 1);
       open.current = false;
       // What was picked in it may have stood right over a button of the page.
-      if (host.matches(':hover')) pressedAway();
+      if (host.matches(':hover')) clickedAway();
       giveBack();
       // React puts the focus back where it was if that is still on the page, as in a popover that is only hidden while it is closed. One that
       // stays in sight, as details with room beside their page again, keeps it.

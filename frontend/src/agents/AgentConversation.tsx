@@ -36,6 +36,7 @@ import { useTimeLeft } from '../useNow';
 import { stepTime } from '../home/today';
 import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner, Textarea, useWaiting, WaitButton, type ContextLogLine } from '@shifting/ui/slate';
 import { useListMotion } from '@shifting/ui/lists';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { MEMORY_CHANGED } from '../memory/model';
 import type { AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
 import { AgentMark } from './AgentMark';
@@ -1272,6 +1273,8 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
   useListMotion(list, String(queue.some(input => input.state === 'SENDING')));
   if (queue.length === 0) return null;
   const head = queue[0];
+  // The next row comes where this one was.
+  const remove = (id: string) => () => { pressedAway(); return onRemove(id); };
   return (
     <div ref={list} className={`agt-queue${running ? ' is-attached' : ''}`} aria-label="Queued messages">
       {queue.map((input) => {
@@ -1309,10 +1312,10 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
                 title={resumeBlocked ? resumeBlockedReason ?? 'Check provider readiness before resuming the queue' : undefined}>Resume queue</WaitButton>
             )}
             {state === 'UNCERTAIN' && (
-              <WaitButton variant="ghost" size="xs" className="agt-queue__button text-destructive" onClick={() => onRemove(input.id)}>Discard</WaitButton>
+              <WaitButton variant="ghost" size="xs" className="agt-queue__button text-destructive" onClick={remove(input.id)}>Discard</WaitButton>
             )}
             {(state === 'QUEUED' || state === 'PAUSED' || state === 'UNKNOWN') && (
-              <WaitButton variant="ghost" size="icon-xs" className="agt-queue__button" aria-label="Remove from queue" title="Remove" onClick={() => onRemove(input.id)}>
+              <WaitButton variant="ghost" size="icon-xs" className="agt-queue__button" aria-label="Remove from queue" title="Remove" onClick={remove(input.id)}>
                 <Trash2 className="size-3.5" aria-hidden="true" />
               </WaitButton>
             )}

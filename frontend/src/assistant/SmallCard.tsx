@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Check, CircleCheck, CircleQuestionMark, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { WaitingEdge, beyondAsk, headWords, type DecisionAsk } from '../home/HomeCard';
@@ -93,8 +94,11 @@ export function UnlessBeside({ notice, onAnswer, children }: { notice: AppNotice
   </p>;
 }
 
-/** Puts the caret in the details' answer, or on its button where nothing is written. */
-export const focusAnswer = (): void => document.querySelector<HTMLElement>('.mw-agent :is(textarea, .assistant-button.is-primary)')?.focus();
+/** Puts the caret in the details' answer, or on its button where nothing is written. That may allow what nobody has read yet, so what led there is not pressed twice. */
+export function focusAnswer(): void {
+  pressedAway();
+  document.querySelector<HTMLElement>('.mw-agent :is(textarea, .assistant-button.is-primary)')?.focus();
+}
 
 /**
  * One question, approval or result, small: who it is from and since when, what it asks and why, what stands behind it, then the answer.

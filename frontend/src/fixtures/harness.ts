@@ -73,8 +73,14 @@ export async function until(condition: () => boolean, message: string): Promise<
   assert(condition(), message);
 }
 
-/** Sets a controlled textarea or input the way a user would, so React sees the change. */
+/** A key that does nothing itself. The Return after it is not the second press of a double one, which means what stood there before. */
+export function otherKey(at: Element = document.body): void {
+  at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', bubbles: true }));
+}
+
+/** Sets a controlled textarea or input the way a user would, so React sees the change, and a key was pressed. */
 export function changeInput(input: HTMLTextAreaElement | HTMLInputElement, value: string): void {
+  otherKey(input);
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set?.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
@@ -128,6 +134,7 @@ export async function takeBack(undo: HTMLButtonElement | null | undefined): Prom
   try { undo.click(); }
   finally { Date.now = clock; }
   await settle();
+  otherKey();
 }
 
 /** Runs in order and records each failure without preventing the next scenario from exercising its own setup. */

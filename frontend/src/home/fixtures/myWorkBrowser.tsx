@@ -14,7 +14,7 @@
 import { GitMerge } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import '../../index.css';
-import { assert, button, changeInput, controlTimers, element, press, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, otherKey, press, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { PREVIEW_CATALOG, previewTask } from '../../agents/fixtures/previewBridge';
 import { forgetCached } from '../../dataCache';
@@ -1942,6 +1942,18 @@ async function answersATaskFromItsCard(): Promise<void> {
       assert(calls.length === 0 && corner.querySelector('.small-card textarea, .small-card .is-primary') === null, 'It waits with Undo, and nothing else can be clicked');
       await view.pass();
       assert(JSON.stringify(calls[0]?.args.slice(0, 2)) === '["a1","ALLOW_ONCE"]' || JSON.stringify(calls[0]?.args.slice(0, 2)) === '["a1","ALLOW"]', `Then it is allowed: ${JSON.stringify(calls)}`);
+    }
+    finally { view.dispose(); }
+
+    view = await mount('#/work', false, [approval]);
+    try {
+      const enter = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      await until(() => view.row(47).querySelector('.mw-act')?.textContent === 'Answer', 'The row offers to answer');
+      act(view.row(47)).click();
+      await until(() => view.host.querySelector('.mw-agent .assistant-button.is-primary') !== null, 'The details show what would run');
+      act(view.row(47)).focus(); otherKey(); enter(); act(view.row(47)).click();
+      await until(() => document.activeElement?.textContent === 'Allow once', 'Return on it leads to the button in the details');
+      assert(!enter(), 'which the same key does not press at once, before anybody has read what would run');
     }
     finally { view.dispose(); }
 

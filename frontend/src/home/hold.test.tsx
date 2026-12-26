@@ -77,16 +77,13 @@ it('takes the second press of a double click for the button it came from, not fo
   expect(phase()).toBe('');
 });
 
-it('takes the second press of a double click, and a key held on, for what stood there before', async () => {
-  const send = (type: string, more: object) => { const event = Object.assign(new Event(type, { cancelable: true }), more); window.dispatchEvent(event); return event.defaultPrevented; };
-  const click = (detail: number) => send('click', { detail }), key = (repeat: boolean) => send('keydown', { repeat });
+it('takes a key held on for what stood there before', async () => {
+  const key = (repeat: boolean) => { const event = Object.assign(new Event('keydown', { cancelable: true }), { repeat }); window.dispatchEvent(event); return event.defaultPrevented; };
   merge(async () => {});
   expect([key(true), key(true), key(false), key(true)]).toEqual([true, true, false, false]);
   await vi.advanceTimersByTimeAsync(400);
   undo('work:pr:42');
-  expect([click(2), click(3), click(1), key(true), key(false), key(true)]).toEqual([true, true, false, true, false, false]);
-  await vi.advanceTimersByTimeAsync(400);
-  expect(click(2)).toBe(false);
+  expect([key(true), key(false), key(true)]).toEqual([true, false, false]);
 });
 
 it('keeps why it failed, and whether it stopped itself before it did anything', async () => {

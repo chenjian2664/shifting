@@ -20,7 +20,7 @@ import { Dialog, Segmented } from '../settings/primitives';
 import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 import type { ScenarioResult } from './browserFixture';
-import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
+import { assert, button, changeInput, element, otherKey, runScenarios, settle, until } from './harness';
 import '../index.css';
 import '../css/settings-window.css';
 
@@ -140,10 +140,11 @@ const scenarios: Record<string, () => Promise<void>> = {
     assert(confirmed() === 1, 'and not twice');
     answer.resolve();
     await until(() => shown() === null, 'Then it closes');
-    await open(<Rename />);
+    await open(<Rename />); otherKey();
     element('[aria-label="Address"]').focus();
     await window.pressKey('Enter');
-    element('[aria-label="Note"]').focus();
+    await window.pressKey('Tab');
+    assert(document.activeElement === element('[aria-label="Note"]'), 'Tab goes on to the note');
     await window.pressKey('Enter');
     assert(confirmed() === 1 && element<HTMLTextAreaElement>('[aria-label="Note"]').value === '\n', 'A field with a Return of its own keeps it, and a note gets a new line');
     changeInput(element<HTMLInputElement>('[aria-label="Name"]'), '');
@@ -246,6 +247,84 @@ const scenarios: Record<string, () => Promise<void>> = {
       await until(() => document.querySelector('main > button + button') === null, 'The first press opens it');
       assert(shown() !== null, `and the second is not for ${at}`);
     }
+    await gone();
+  },
+  async 'takes both presses of Return and of Space'() {
+    // The clock stands, so a slow machine is not late with a second press.
+    const clock = Date.now, did: string[] = [];
+    let now = clock();
+    Date.now = () => now;
+    const said = () => did.splice(0).join();
+    const Asks = ({ dialog }: { dialog: ReactNode }) => <button type="button" onClick={() => { did.push('asked'); show(dialog); }}>Ask</button>;
+    const answer = (name: string) => () => { did.push(name); show(<Asks dialog={null} />); };
+    const words = <ConfirmDialog title="Name it" confirmLabel="Save" onConfirm={answer('saved')} onCancel={answer('canceled')}><input aria-label="Name" defaultValue="Half a tho" /></ConfirmDialog>;
+    /** Opens it with one key, from a button that was there before. */
+    const ask = async (dialog: ReactNode, key: string) => {
+      show(<Asks dialog={dialog} />);
+      await until(() => document.querySelector('main > button + button') !== null, 'What opens it is there');
+      button('Ask').focus(); otherKey();
+      await window.pressKey(key);
+      await until(() => shown() !== null, `${key} opens it`);
+    };
+    for (const key of ['Enter', 'Space']) {
+      await ask(question('Delete it?', answer('canceled')), key);
+      for (const later of [300, 300]) { now += later; await window.pressKey(key); }
+      assert(shown() !== null && said() === 'asked', `The second ${key} is not for the button that has the keyboard then, nor a third one as soon after it`);
+      now += TWICE_MS;
+      await window.pressKey(key);
+      assert(said() === 'canceled', 'and a later one is');
+      button('Ask').focus();
+      await window.pressKey(key);
+      assert(said() === '', 'Nor is it for what has the keyboard once the dialog is gone');
+    }
+    await ask(words, 'Enter');
+    await window.pressKey('Enter');
+    assert(shown() !== null && said() === 'asked', 'It does not send the words that wait in a field');
+    const field = element<HTMLInputElement>('dialog [aria-label="Name"]');
+    field.setSelectionRange(10, 10);
+    await window.pressKey('Space');
+    assert(field.value === 'Half a tho ', `where a space is typed: “${field.value}”`);
+    await window.pressKey('Enter');
+    assert(said() === 'saved', 'and Return after it saves at once');
+    await window.pressKey('k', ['meta']);
+    show(words);
+    await until(() => shown() !== null, 'One opened with a letter');
+    await window.pressKey('Enter');
+    assert(said() === 'saved', 'takes the first Return');
+    Date.now = clock;
+    await gone();
+  },
+  async 'sends nothing half written with the key that led to it'() {
+    // The clock stands, so only what is pressed in between tells one press from another.
+    const clock = Date.now, did: string[] = [];
+    let now = clock();
+    Date.now = () => now;
+    const said = () => did.splice(0).join();
+    const words = () => element<HTMLTextAreaElement>('main [aria-label="Words"]');
+    show(<div style={{ paddingTop: 40 }}><button type="button" onClick={() => { did.push('reply'); words().focus(); }}>Reply</button>
+      <textarea aria-label="Words" defaultValue="Half a tho" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); did.push(event.metaKey ? 'sent with ⌘' : 'sent'); } }} /></div>);
+    await until(() => document.querySelector('[aria-label="Words"]') !== null, 'A box with half a thought in it');
+    const reply = button('Reply'), again = async (...presses: Parameters<typeof window.pressKey>[]) => { reply.focus(); otherKey(); for (const press of presses) await window.pressKey(...press); };
+    await again(['Enter'], ['Enter'], ['Enter', ['isAutoRepeat']]);
+    assert(said() === 'reply' && document.activeElement === words() && words().value === 'Half a tho', `Return leads to it, and neither pressed again nor held on does it send: ${words().value}`);
+    await again(['Enter'], ['Enter', ['isAutoRepeat']]);
+    assert(said() === 'reply', 'nor held on from the first press');
+    await again(['Enter'], ['Enter', ['meta']]);
+    assert(said() === 'reply,sent with ⌘', '⌘Return is another key');
+    await again(['Enter'], ['Meta'], ['Enter']);
+    assert(said() === 'reply,sent', 'After a shortcut, of which the app keeps the letter, Return counts at once');
+    await again(['Enter']);
+    window.dispatchEvent(new FocusEvent('focus'));
+    await window.pressKey('Enter');
+    assert(said() === 'reply,sent', 'So it does in a window that is in front again');
+    await again(['Enter']);
+    now += TWICE_MS;
+    reply.focus();
+    const at = reply.getBoundingClientRect();
+    await window.movePointer(at.x + 5, at.y + 5); await window.pressTwice();
+    await window.pressKey('Enter');
+    assert(said() === 'reply,reply,reply,sent', 'and after a click that led there');
+    Date.now = clock;
     await gone();
   },
   async 'leaves a picture of itself, in its own shape'() {

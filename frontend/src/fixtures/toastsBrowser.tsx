@@ -108,11 +108,17 @@ const scenarios: Record<string, () => Promise<void>> = {
     show(<><Own key="lower" text="Archived" onUndo={() => back.push('lower')} /><Own key="upper" text="Moved" onUndo={() => back.push('upper')} /></>);
     await until(() => words().join() === 'Archived,Moved', 'Two can be taken back');
     const [lower, upper] = toasts(), press = (toast: HTMLElement, detail: number) => button('Undo', toast).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
-    press(lower, 1);
-    press(upper, 2);
-    assert(back.join() === 'lower', `The second press of a double click takes back no other: ${back.join()}`);
-    press(upper, 1);
-    assert(back.join() === 'lower,upper', `A press of its own does: ${back.join()}`);
+    const clock = Date.now;
+    let now = clock();
+    Date.now = () => now;
+    try {
+      // The third comes later than a second one could, and soon after it.
+      for (const [toast, detail] of [[lower, 1], [upper, 2], [upper, 3]] as const) { press(toast, detail); now += 300; }
+      assert(back.join() === 'lower', `Pressed in a hurry, it takes back no other: ${back.join()}`);
+      press(upper, 1);
+      assert(back.join() === 'lower,upper', `A press of its own does: ${back.join()}`);
+    }
+    finally { Date.now = clock; }
   },
   async 'wraps a long reason'() {
     const reason = 'Could not archive “Keep column order in the reader”: '.repeat(5);

@@ -16,7 +16,13 @@ import { deadline, runBrowserFixture, type ScenarioResult } from '../fixtures/br
 
 it('asks from the bar in front of the reader, and keeps a task’s card beside it', async () => {
   const results = await runBrowserFixture<ScenarioResult[]>({ prefix: 'shifting-ask-dock-', entry: 'src/assistant/fixtures/askDockBrowser.tsx', global: 'AskDock',
-    styles: true, width: 1100, height: 640 });
+    styles: true, width: 1100, height: 640,
+    // A hidden window has no focus, and its page would not hear where the keyboard goes.
+    body: `
+      window.webContents.debugger.attach('1.3');
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      const results = await window.webContents.executeJavaScript('AskDock.run()');
+    ` });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
   expect(results).toHaveLength(21);
 }, deadline(40_000));

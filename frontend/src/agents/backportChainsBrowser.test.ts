@@ -36,7 +36,13 @@ it('orders backport endpoints regardless of click or paste order', async () => {
 
 it('completes backport requests on workspace Home and Tasks without sending', async () => {
   const results = await fixture.run<ScenarioResult[]>({
-    width: 1100, height: 950, body: 'const results = await window.webContents.executeJavaScript("BackportChainsTests.runComposer()");' });
+    width: 1100, height: 950,
+    // A hidden window has no focus, and its page would not hear where the keyboard goes.
+    body: `
+      window.webContents.debugger.attach('1.3');
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      const results = await window.webContents.executeJavaScript('BackportChainsTests.runComposer()');
+    ` });
   expect(results).toEqual([{ name: 'Backport discovery, completion and shortcuts on Home and Tasks only' }]);
 }, deadline(30_000));
 

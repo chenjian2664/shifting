@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { onTop, spendKey, usePopoverDismiss } from './usePopoverDismiss';
+import { MODIFIERS, onTop, spendKey, usePopoverDismiss } from './usePopoverDismiss';
 
 /** What the keys stop at: the rows, and a button in one that is a stop of its own, such as Zoom's − and +. */
 const ROW = '.slate-menu__item, [role="menuitem"]';
@@ -73,7 +73,7 @@ export function useMenu<T extends HTMLElement = HTMLDivElement>(onClose: (event:
       const at = document.activeElement, rows = rowsOf(host), lit = rows.findIndex(isLit);
       const other = hasKeys(host, at) ? null : at;
       if (event.metaKey || event.ctrlKey || event.altKey) {
-        if (other === null && !['Meta', 'Control', 'Alt', 'Shift'].includes(event.key)) latest.current(event);
+        if (other === null && !MODIFIERS.includes(event.key)) latest.current(event);
         return;
       }
       if (event.key === 'Tab') {

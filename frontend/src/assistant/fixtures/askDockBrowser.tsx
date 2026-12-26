@@ -11,9 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
 import { flushSync } from 'react-dom';
 import { composerReads } from '../../fixtures/composerReads';
-import { assert, button, changeInput, controlTimers, element, press as pressOn, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, otherKey, press as pressOn, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { About } from '../../ContextChip';
 import type { AssistantSummaryDto, Bridge, WorkspaceDto } from '../../types';
@@ -33,7 +34,9 @@ import { answering, item, long } from './answering';
 import '../../index.css';
 
 const frame = () => new Promise(done => requestAnimationFrame(done));
-const enter = (field: HTMLElement) => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+const press = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+/** Return by itself, not the second of a double press. */
+const enter = (field: Element) => { otherKey(field); return press(field, 'Enter'); };
 const field = () => element<HTMLTextAreaElement>('.ask-bar__field textarea');
 const panel = () => document.querySelector<HTMLElement>('.ask-bar__panel');
 const scroller = () => element('.ask-bar__scroll');
@@ -336,6 +339,8 @@ async function takesADoublePressOnce(): Promise<void> {
     assert(panel() !== null, 'The second press of a double one is not for what has just come there');
     // A reply that stops makes the bar smaller, so the page is under the pointer then.
     assert(!await press(page, 2) && presses.length === 0 && document.querySelector('.ask-bar.is-closing') === null, `Nor for the page under it: ${presses.join()}`);
+    // By now the caret is in the box for the follow-up, and spares a second press that long.
+    await new Promise(done => setTimeout(done, TWICE_MS));
     assert(await press(element('.ask-bar__log'), 1) && await press(element('.ask-bar__log'), 2), 'Twice on the same words picks one');
     await press(page, 1);
     assert(presses.join() === 'page' && document.querySelector('.ask-bar.is-closing') !== null, 'A new press on the page is for it, and puts the bar away');
@@ -345,8 +350,17 @@ async function takesADoublePressOnce(): Promise<void> {
     await until(() => document.querySelector('.ask-bar__field.is-resting') !== null, 'It rests');
     await press(element('.ask-bar__field.is-resting'), 1);
     assert(!await press(page, 2) && presses.join() === 'page,page,page' && document.querySelector('.ask-bar.is-focused:not(.is-closing)') !== null, 'A double press on the resting bar opens it, and leaves the page and the bar alone');
+    changeInput(field(), 'And why tw');
+    field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await until(() => document.querySelector('.ask-bar__field.is-resting') !== null, 'It rests with half a question in it');
+    const resting = element('.ask-bar__field.is-resting');
+    enter(resting); pressOn(resting, 'keys');
+    await until(() => document.activeElement?.matches('.ask-bar__field textarea') === true, 'Return opens it');
+    field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    assert(talk.sent.length === 0 && field().value === 'And why tw', `and the second one of a double press asks nothing: ${talk.sent.length}`);
   }
-  finally { page.remove(); dispose(); }
+  finally { page.remove(); keepUnsentWords(NEW, ''); dispose(); }
 }
 
 async function tellsWhereTheUserIs(): Promise<void> {
@@ -544,8 +558,6 @@ async function openPills() {
   };
 }
 
-const press = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-
 async function keepsATasksCard(): Promise<void> {
   const view = await openPills();
   const meta = () => view.card()?.querySelector('.task-pop__meta')?.textContent ?? '';
@@ -571,9 +583,12 @@ async function keepsATasksCard(): Promise<void> {
     view.page().focus();
     await view.now([TASK]);
     assert(view.pills() === 1 && view.card() === null && document.activeElement === view.page(), 'At work again, it opens nothing and leaves the caret alone');
+    enter(view.page());
     await view.open();
     const [again] = view.boxes();
     assert(again.value === 'Cover the empty case' && document.activeElement === again && again.selectionStart === again.value.length, `Its words are back, with the caret after them: ${again.value}`);
+    press(again, 'Enter');
+    assert(Number(view.sent.length) === 0, 'which the second Return on its row does not send');
 
     view.net.refusal = 'The task is being moved';
     enter(again);

@@ -17,7 +17,7 @@ import AssistantPage from '../AssistantPage';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import type { AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantSummaryDto, AssistantViewDto, Bridge } from '../../types';
 import { uploadLine } from '../../agents/pageBlocks';
-import { assert, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, changeInput, element, otherKey, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { About } from '../../ContextChip';
 import { keepUnsentAbout, keepUnsentWords } from '../unsent';
@@ -340,7 +340,7 @@ async function asksAboutWhatItsWordsAreAbout() {
   keepUnsentWords('c1', 'Who is coming?');
   keepUnsentAbout('c1', event);
   const talk = talkWith([item('USER', 'What changed?'), item('REPLY', 'Two things.')]);
-  const send = async () => { const count = talk.sent.length; box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await until(() => talk.sent.length > count, 'They go'); };
+  const send = async () => { const count = talk.sent.length; otherKey(); box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await until(() => talk.sent.length > count, 'They go'); };
   try {
     await until(() => pageText().includes('Two things.'), 'A conversation');
     assert(box().value === 'Who is coming?' && chip() === 'Planning', `Its box has the words and what they are about: ${box().value} about ${chip()}`);

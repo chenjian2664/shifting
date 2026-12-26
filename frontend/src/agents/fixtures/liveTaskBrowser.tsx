@@ -16,6 +16,7 @@ import '../../css/tailwind.css';
 import '../../css/tokens.css';
 import '../../css/motion.css';
 import { Activity, useState } from 'react';
+import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
 import { flushSync } from 'react-dom';
 import { assert, button, changeInput, controlTimers, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
@@ -153,7 +154,11 @@ async function stopShowsAtThePress(): Promise<void> {
     assert(stop.calls.length === 1, 'A second press must not stop it twice');
     await stop.refuse('The task did not reply in time');
     assert(!button('Stop this turn', task.host).disabled && task.host.textContent?.includes('The task did not reply in time') === true, 'A stop that failed can be pressed again');
-    await press();
+    const box = task.box(), enter = (at: Element, repeat = false) => at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true }));
+    changeInput(box, 'And the gui');
+    button('Stop this turn', task.host).focus();
+    enter(button('Stop this turn', task.host)); await press();
+    assert(document.activeElement === box, 'The keyboard goes on in the box');
     await stop.answer(task.record({ cancellationRequestedAt: ENDED }));
     assert(button('Stopping…', task.host).disabled, 'The reply should change nothing on screen');
     task.record({ state: 'CANCELLED', endedAt: ENDED });
@@ -161,6 +166,8 @@ async function stopShowsAtThePress(): Promise<void> {
     await task.tell();
     const line = () => task.host.querySelector<HTMLElement>('.agt-usage');
     await until(() => line() !== null, 'The turn should end');
+    enter(box, true); await settle();
+    assert(box.value === 'And the gui', 'A key that is still held on Stop should not send what is half written there');
     assert(line()?.textContent?.startsWith('Turn 1 stopped after 44s') === true && line()?.querySelector('.is-failed') === null, `A stop is no failure: ${line()?.textContent}`);
     assert(task.host.querySelector('.agt-error') === null, 'A stop needs no error line');
     // Its line arrives once, and is still from then on, also when the page is shown again.
@@ -174,8 +181,8 @@ const middle = (target: Element): { x: number; y: number } => {
   const { left, top, width, height } = target.getBoundingClientRect();
   return { x: Math.round(left + width / 2), y: Math.round(top + height / 2) };
 };
-const press = async (target: Element): Promise<void> => {
-  for (const type of ['mousePressed', 'mouseReleased']) await window.devtools('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...middle(target) });
+const press = async (target: Element, clickCount = 1): Promise<void> => {
+  for (const type of ['mousePressed', 'mouseReleased']) await window.devtools('Input.dispatchMouseEvent', { type, button: 'left', clickCount, ...middle(target) });
   await settle();
 };
 const wheel = async (over: Element, deltaY: number): Promise<void> => {
@@ -393,6 +400,43 @@ async function removedMessageComesBack(): Promise<void> {
   finally { task.dispose(); }
 }
 
+/** Puts the hidden window in front, as when someone writes in it, so the page hears where the keyboard goes. */
+const inFront = (enabled: boolean): Promise<unknown> => window.devtools('Emulation.setFocusEmulationEnabled', { enabled });
+
+async function queueSendsNothingTwice(): Promise<void> {
+  const task = await liveTask([finished()]);
+  await inFront(true);
+  try {
+    task.begin(finished(), 'Compare the two plans');
+    const words = 'Then write it down', queued = await task.bridge.queueAgentInput({ taskId: TASK, workspaceId: WORKSPACE, expectedVersion: 0, message: words, typed: words, idempotencyKey: 'one' });
+    task.bridge.listAgentQueue = async () => [{ ...queued, state: 'PAUSED', turnId: null }];
+    await task.open();
+    await until(() => task.host.querySelector('.agt-queue__row') !== null, 'After a stop, a message waits');
+    const box = task.box(), pencil = button('Edit queued message', task.host), enter = (at: Element) => at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const pressed = async (at: HTMLElement) => { at.focus(); enter(at); at.click(); await settle(); };
+    task.hold('removeAgentQueuedInput');
+    const send = task.hold('startAgentTurn'), edit = task.hold('editAgentQueuedInput');
+    // The task keeps what an earlier scenario left in its box.
+    changeInput(box, '');
+    task.host.querySelector<HTMLElement>('[aria-label^="Remove image"]')?.click();
+    await until(() => !pencil.disabled, 'With nothing in the box the message can be edited');
+    await pressed(pencil);
+    await edit.answer({ message: words, typed: words, settings: queued.settings, attachments: [] });
+    await until(() => document.activeElement === box && box.value === words, 'It is in the box, to be changed');
+    enter(box); await settle();
+    assert(send.calls.length === 0, `Return twice on its pencil should not send it as it was: ${send.calls.length}`);
+    await task.tell();
+    await until(() => task.host.querySelector('.agt-queue__row') !== null, 'The next read has it in the queue still');
+    const bin = button('Remove from queue', task.host);
+    changeInput(box, 'And the gui');
+    await until(() => !button('Send message', task.host).disabled, 'What is in the box could go');
+    await pressed(bin);
+    enter(box); await settle();
+    assert(document.activeElement === box && String(box.value) === 'And the gui' && send.calls.length === 0, `Return twice on its bin should not send what is half written in the box: ${send.calls.length}`);
+  }
+  finally { await inFront(false); task.dispose(); }
+}
+
 async function removalsStandAlone(): Promise<void> {
   const task = await liveTask();
   try {
@@ -405,12 +449,17 @@ async function removalsStandAlone(): Promise<void> {
     await until(() => rows() === 2, 'Both messages should wait');
     const remove = task.hold('removeAgentQueuedInput'), edit = task.hold('editAgentQueuedInput');
     const second = element('[data-row="second"]', task.host), stood = second.getBoundingClientRect().top;
+    // What the scenario before this one pressed still spares a second press that long.
+    await new Promise(done => setTimeout(done, TWICE_MS));
     await press(button('Remove from queue', task.host));
     const list = element('.agt-queue', task.host), motions = [second, list].flatMap(each => each.getAnimations());
     assert(rows() === 1 && element('[data-leaving]', list).inert && motions.length === 2, 'The first should leave at the click, and the next close up over it');
     motions.forEach(each => { each.pause(); each.currentTime = 0; });
     assert(Math.abs(second.getBoundingClientRect().top - stood) <= 1, `From where it was, not ${second.getBoundingClientRect().top - stood}px off`);
     motions.forEach(each => each.finish());
+    // The next one's bin is under the pointer by then, and the second press of a double click is not for it.
+    await press(button('Remove from queue', task.host), 2);
+    assert(rows() === 1, 'A double click takes one away');
     await press(button('Remove from queue', task.host));
     const offers = () => document.querySelectorAll('.sh-toast:not([data-leaving])').length;
     assert(rows() === 0 && offers() === 2, `Each should leave at its own click, with a way back of its own: ${offers()}`);
@@ -1077,8 +1126,7 @@ async function answerCounts(): Promise<void> {
 async function lateAnswerGoesToTheBox(): Promise<void> {
   const task = await liveTask(), elsewhere = document.createElement('input');
   document.body.append(elsewhere);
-  // A window in front, as when someone writes in it.
-  await window.devtools('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await inFront(true);
   try {
     task.begin(running(), 'Compare the two plans');
     await task.open();
@@ -1101,7 +1149,7 @@ async function lateAnswerGoesToTheBox(): Promise<void> {
     assert(task.box().value === 'The smaller one\n\nAnd say why' && document.activeElement === elsewhere, 'Someone who writes somewhere else should keep the keyboard');
   }
   finally {
-    await window.devtools('Emulation.setFocusEmulationEnabled', { enabled: false });
+    await inFront(false);
     elsewhere.remove();
     task.dispose();
   }
@@ -1275,6 +1323,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['shows a steer in its turn at the click and gives a refused one back', steerGoesAtTheClick],
     ['shows a message to run next in the queue at the click', runNextGoesAtTheClick],
     ['takes a queued message away at the click and brings it back', removedMessageComesBack],
+    ['sends nothing with the second Return on a message that waits', queueSendsNothingTwice],
     ['lets each removal answer for itself, and keeps what Undo brings back for the next page', removalsStandAlone],
     ['has the same words in every page of a task, and sends them once', everyPageHasTheSameWords],
     ['makes no second message of one whose answer was lost, and loses no words over it', lostAnswerIsNoSecondMessage],
