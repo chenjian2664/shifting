@@ -233,13 +233,18 @@ public class StepTools
         LEAVE_OUT,
     }
 
+    /** What words call the merge; a merge request is only what gets merged. */
+    private static final String MERGED = "\\b(?:merg(?!en[ct]|e[ -]requests?\\b)|land(?:s|ed|ing)?\\b|in (?:main|master)\\b)";
+    private static final String NOT_MERGED = "(?:(?!" + MERGED + ").)*?";
+
     private enum When
     {
-        OPENS(Moment.OPENED, "opened", "\\b(?:when|whenever|once|after|as soon as|if)\\b.*?(?:\\bopen|\\bready\\b|\\b(?:pull|merge)[ -]requests?\\b|\\b[pm]rs?\\b|\\bdone\\b"
-                + "|\\bfinish)|\\b(?:open|create|raise|publish|submit)\\b.*\\bthen\\b"),
+        // "When the PR merges" names the pull request, but not that it opens.
+        OPENS(Moment.OPENED, "opened", "\\b(?:when|whenever|once|after|as soon as|if)\\b" + NOT_MERGED + "(?:\\bopen|\\bready\\b|\\b(?:pull|merge)[ -]requests?\\b|\\b[pm]rs?\\b"
+                + "|\\bdone\\b|\\bfinish)(?![^,;.]*" + MERGED + ")|\\b(?:open|create|raise|publish|submit)\\b" + NOT_MERGED + "\\bthen\\b"),
         // "Merge main first" and "the merge message" name no moment.
-        MERGES(Moment.MERGED, "merged", "\\b(?:when|whenever|once|after|as soon as|if)\\b.*?(?:\\bmerg(?!en[ct])|\\bland(?:s|ed|ing)?\\b|\\bin (?:main|master)\\b)"
-                + "|\\b(?:on|at|upon) (?:(?:the|this|its) )?merge\\b|\\bmerg.*\\bthen\\b"),
+        MERGES(Moment.MERGED, "merged", "\\b(?:when|whenever|once|after|as soon as|if)\\b.*?" + MERGED
+                + "|\\b(?:on|at|upon) (?:(?:the|this|its) )?merge\\b(?![ -]requests?\\b)|\\bmerg(?!e[ -]requests?\\b).*\\bthen\\b"),
         /** On a card each time, so no sentence has to ask for it. */
         NOW(Moment.NOW, "", "");
 

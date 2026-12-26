@@ -556,12 +556,34 @@ class TestStepTools
             // Shifting opens a draft by itself, long before anybody can look, so a draft does not count as open.
             "When the PR is ready for review, comment on DEMO-7.",
             "When you're done, comment on DEMO-7.",
-            "Open the PR and then comment on DEMO-7 with the link."})
+            "When the merge request is open, comment on DEMO-7.",
+            "When the PR is open, comment on DEMO-7, and when it is merged start on the docs.",
+            "Open the PR and then comment on DEMO-7 with the link.",
+            "Open a merge request, then comment on DEMO-7."})
     void theOpeningHasManyNames(String sentence)
             throws Exception
     {
         says(typed(sentence));
         assertThat(plan("opens", sentence, ON_DEMO_7).path("note").asText()).startsWith("Planned. Shifting does it once when the pull request opens");
+    }
+
+    /** It would go out too early, and what's out can't be taken back. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "When the PR merges, comment on DEMO-7.",
+            "When the pull request is merged, comment on DEMO-7 that it's ready.",
+            "Once the PR lands, comment on DEMO-7.",
+            "After the PR is in main, comment on DEMO-7 that we're done.",
+            "When the merge request is merged, comment on DEMO-7.",
+            "When the PR is open and merged, comment on DEMO-7.",
+            "Open the PR, merge it, and then comment on DEMO-7."})
+    void whatIsSaidOfTheMergeIsNotForTheOpening(String sentence)
+            throws Exception
+    {
+        says(typed(sentence));
+        assertThat(plan("opens", sentence, ON_DEMO_7).path("note").asText())
+                .startsWith("Saved, but not to go by itself, because the user's words do not say that this is for when the pull request opens");
+        assertThat(planned()).extracting(PullRequestStep::state).containsOnly(State.IDEA);
     }
 
     @Test
