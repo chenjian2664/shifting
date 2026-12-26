@@ -25,6 +25,7 @@ import { useUserProfile } from '../settings/ProfilePage';
 import { openChats, remoteHost } from '../settings/RemoteServerPage';
 import { settingsRoute } from '../settings/routes';
 import { turnOnChat } from './chatStore';
+import { keptFor } from './model';
 import { PersonCard } from './PersonCard';
 import { hasNoChat, ServerRow } from './ServerRow';
 import '../css/chat.css';
@@ -93,6 +94,7 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
   const login = status?.account?.github?.login ?? signedIn?.login;
   const from = joined ? status.account?.invitedBy : undefined;
   const nameless = joined && status.account?.connectsGitHub === true;
+  const days = status?.account?.chatDays;
   const turnOn = () => {
     setTurning(true);
     setFailure(null);
@@ -139,7 +141,7 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
           </label>)}
         </fieldset>
         <div className="chat-group">
-          <p className="chat-note">Your Mac tells the server which public GitHub repositories you follow here, so people see what you share. It never names private ones. The server keeps your messages, and whoever runs it can read them. Nothing is posted to GitHub.</p>
+          <p className="chat-note">Your Mac tells the server which public GitHub repositories you follow here, so people see what you share. It never names private ones. The server keeps your messages{days === undefined ? '' : ` for ${keptFor(days)}`}, and whoever runs it can read them. Nothing is posted to GitHub.</p>
           <p className="chat-muted chat-small">By turning on chat you agree: no insults, threats, hate, sexual content or spam.</p>
           {trouble !== null && <p className="chat-error" role="alert">{trouble}</p>}
           {asked === 'waiting' ? <div className="chat-server"><span className="chat-two chat-muted" role="status">Waiting for GitHub in your browser…</span>

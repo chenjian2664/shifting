@@ -24,7 +24,7 @@ import { settingsRoute } from '../settings/routes';
 import { useInOrder } from '../settings/saves';
 import { fileSize } from '../WebDownloads';
 import { saveChatSettings, useChat } from './chatStore';
-import { inCommon } from './model';
+import { inCommon, keptFor } from './model';
 import SentFiles from './SentFiles';
 import { ServerRow } from './ServerRow';
 import { useComing } from './useComing';
@@ -43,6 +43,7 @@ export default function ChatSettings() {
   usePoll(() => window.bridge.getRemoteServer(), 5_000, setStatus, link);
   const github = status?.account?.github;
   const contact = people?.contact;
+  const days = people?.chatDays;
   const inOrder = useInOrder();
   const change = (part: Parameters<typeof saveChatSettings>[0]) => inOrder(() => saveChatSettings(part));
   const open = (route: string) => { window.location.hash = route; };
@@ -67,7 +68,8 @@ export default function ChatSettings() {
           <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => setSentOpen(true)}>See what you sent</Button></div>}
       </SettingsCard>
       {sentOpen && <SentFiles onClose={() => setSentOpen(false)} />}
-      <p className="setw-footnote">Only members of this server can reach you. It keeps your messages, so a new device shows them all, and whoever runs it can read them.</p>
+      <p className="setw-footnote">Only members of this server can reach you. It keeps your messages{days === undefined ? '' : ` for ${keptFor(days)}`}, so a new device shows them all, and whoever runs it can read them.
+        {days !== undefined && ' What’s pinned stays, and so does your memo.'}</p>
     </>}
     {people === null && (link === 'unknown' || link === 'connecting' || link === 'connected') && coming}
     {people !== null && <>

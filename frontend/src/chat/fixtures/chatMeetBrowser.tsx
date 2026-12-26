@@ -114,13 +114,14 @@ export async function signedIn(): Promise<void> {
 }
 
 export async function google(): Promise<void> {
-  status = account({ invitedBy: JANE, connectsGitHub: true });
+  status = account({ invitedBy: JANE, connectsGitHub: true, chatDays: 90 });
   window.location.hash = '#/chats';
   await tell({ kind: 'link', link: 'off' });
   did.length = 0;
   await until(() => has('Connect GitHub and turn on chat'), `The button: ${text()}`);
   assert(getComputedStyle(element('.chat-on__mark > svg')).fill === getComputedStyle(textButton('Connect GitHub and turn on chat')).color, 'GitHub’s mark shows on the button');
   assert(text().includes('jane-example invited you to chat You signed in with Google. People here go by their GitHub username, so GitHub has to confirm yours first.'), `Why: ${text()}`);
+  assert(text().includes('The server keeps your messages for 3 months, and whoever runs it can read them.'), `How long it keeps them: ${text()}`);
 }
 
 export async function waiting(): Promise<void> {
@@ -174,4 +175,5 @@ export async function unnamed(): Promise<void> {
   await tell({ kind: 'link', link: 'connected' });
   await until(() => has('Connect GitHub and turn on chat'), `The page: ${text()}`);
   assert(text().includes('Turn on chat You signed in with Google.') && text().includes('Who can message you') && document.querySelector('.chat-on__from') === null, `Nobody invited them: ${text()}`);
+  assert(text().includes('The server keeps your messages, and whoever runs it can read them.'), `One that keeps them for good says no time: ${text()}`);
 }

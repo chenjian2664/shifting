@@ -21,7 +21,7 @@ import { AskedDialog, type Asked } from './AskedDialog';
 import { PinsPanel, SearchPanel } from './Beside';
 import { useChat, useChatAct } from './chatStore';
 import InThisChat from './InThisChat';
-import { canReport, conversationWith, inCommon, person } from './model';
+import { canReport, conversationWith, inCommon, nothingIn, person } from './model';
 import { openProfile, useProfile } from './PersonCard';
 import { ReportDialog } from './Report';
 import { useFindHere } from './search';
@@ -70,7 +70,7 @@ export default function DirectChat({ githubID }: { githubID: number }) {
         onClick={event => setMenu(menu === null ? { label: 'Chat', items: chatItems, anchor: event.currentTarget } : null)}><Ellipsis size={16} aria-hidden="true" /></Button>
     </header>
     {error !== null && <p className="chat-error chat-head__error" role="alert">{error}</p>}
-    <Talk key={githubID} name={login} conversation={conversation} githubID={githubID} empty={coming ?? `No messages with ${login} yet.`} deleting={`It goes for ${login} too.`}
+    <Talk key={githubID} name={login} conversation={conversation} githubID={githubID} empty={coming ?? `${nothingIn(state.people, conversation, `No messages with ${login} yet`)}.`} deleting={`It goes for ${login} too.`}
       instead={blocked ? <div className="chat-note chat-note--row">You blocked {login}.<WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'unblock', githubID })}>Unblock</WaitButton></div>
         : conversation?.status === 'request' ? <div className="chat-note chat-note--row"><span>{login} isn’t a friend. They don’t know you’ve seen this until you accept.</span><RequestButtons id={conversation.id} act={act} /></div>
           : conversation?.status === 'waiting' ? <p className="chat-note">You can write more once {login} accepts your message.</p> : undefined} />

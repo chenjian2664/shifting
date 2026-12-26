@@ -15,7 +15,7 @@ import { expect, it } from 'vitest';
 import { NO_CHAT, type ChatConversation, type ChatMessage, type ChatPeople, type ChatState } from '@shifting/remote/contracts';
 import { cpuTime } from '../fixtures/cpuTime';
 import { topicAbout } from './links';
-import { canReport, CHAT_ROUTE, chatList, cleaned, conversationWith, dayLabel, eventText, friendsWithout, groupLink, joinCode, keptWords, listTime, logRows, peopleHere, person, placeOf, preview, topicsOf, typedLogin, waitingCount, wordsOf, type ListFilter } from './model';
+import { canReport, CHAT_ROUTE, chatList, cleaned, conversationWith, dayLabel, eventText, friendsWithout, groupLink, joinCode, keptFor, keptWords, listTime, logRows, nothingIn, peopleHere, person, placeOf, preview, topicsOf, typedLogin, waitingCount, wordsOf, type ListFilter } from './model';
 import type { ReviewLine } from './reviewLines';
 
 const JANE = { id: 1002, login: 'jane-example' };
@@ -66,6 +66,16 @@ it('lists a group once, for all its topics, and what calls for you in it', () =>
   expect([rows('groups')[0][1], waitingCount(held)]).toEqual([1, 1]);
   expect(preview(held.people, held.conversations.general)).toBe('lee-example joined with a link from sam-example');
   expect(preview(held.people, held.conversations.new)).toBe('No messages yet');
+  // Where chat isn't kept for good, one whose messages are gone says so and waits at the end; a new topic says it's new.
+  const later = state(talk(LEE, []), topic('general', 'General', []), topic('new', 'Release 1.8', []), talk(SAM, [message(1, NOON)]));
+  later.groups = held.groups;
+  later.people!.chatDays = 90;
+  later.conversations.general.topic!.last = 7;
+  expect(chatList(later, 'people', '').map(each => [each.name, preview(later.people, each.latest)])).toEqual([['sam-example', 'Message 1'], ['lee-example', 'No messages in the last 3 months']]);
+  expect(['general', 'new'].map(each => preview(later.people, later.conversations[each]))).toEqual(['No messages in the last 3 months', 'No messages yet']);
+  expect(nothingIn(held.people, talk(SAM, []), 'No messages with sam-example yet')).toBe('No messages with sam-example yet');
+  delete later.conversations.new;
+  expect(chatList(later, 'all', '').map(each => each.name)).toEqual(['sam-example', 'lee-example', 'harbor/mirror']);
   // Its topics aren't chats with someone, and the people in it can be written to.
   expect(conversationWith(held, JANE.id)).toBeUndefined();
   expect(person(held, 1009)).toEqual({ github: { id: 1009, login: 'max-example' } });
@@ -102,6 +112,10 @@ it('finds people you know here who can’t be searched for, so none of them look
   held.found = { query: 'example', people: [{ github: SAM, shared: 2, askable: false }] };
   expect(peopleHere(held, 'example').map(each => [each.github.login, each.shared])).toEqual([['sam-example', 2], ['lee-example', 0], ['kim-example', undefined]]);
   expect(peopleHere(held, 'LEE')).toHaveLength(1);
+});
+
+it('says how long chat is kept as people do', () => {
+  expect([90, 30, 365, 730, 45, 1].map(keptFor)).toEqual(['3 months', '1 month', '1 year', '2 years', '45 days', '1 day']);
 });
 
 it('says when, by how long ago', () => {

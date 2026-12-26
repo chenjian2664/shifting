@@ -66,7 +66,10 @@ export function waitingCount(state: ChatState): number {
     (state.people?.incoming.length ?? 0) + (state.people?.reports?.waiting.length ?? 0));
 }
 
-const lastAt = (conversation: ChatConversation): number => conversation.messages.at(-1)?.sentAt ?? (conversation.topic === undefined ? 0 : Infinity);
+/** What was said there is gone, where chat isn't kept for good. Two people's chat starts with its first message, and a topic counts its own. */
+const allGone = ({ topic, messages }: ChatConversation): boolean => messages.length === 0 && topic?.last !== 0;
+// A new topic waits for its first message at the top.
+const lastAt = (conversation: ChatConversation): number => conversation.messages.at(-1)?.sentAt ?? (allGone(conversation) ? 0 : Infinity);
 // Two without a message are equal, which Infinity - Infinity doesn't say.
 const newestFirst = (one: ChatConversation, next: ChatConversation): number => lastAt(one) === lastAt(next) ? 0 : lastAt(next) - lastAt(one);
 
@@ -147,6 +150,13 @@ export const canReport = (people: ChatPeople | null, { id }: RemoteGitHubUser, m
 /** That someone came to the server with your code, where their name stands beside it. */
 export const CAME = 'Joined with your code';
 
+/** How long chat is kept, as people say it: 90 days are 3 months. */
+export const keptFor = (days: number): string => days % 365 === 0 ? plural(days / 365, 'year') : days % 30 === 0 ? plural(days / 30, 'month') : plural(days, 'day');
+
+/** What a chat without a message says: that nothing came `yet`, or that what did is gone. */
+export const nothingIn = (people: ChatPeople | null, conversation: ChatConversation | undefined, yet: string): string =>
+  people?.chatDays !== undefined && conversation !== undefined && allGone(conversation) ? `No messages in the last ${keptFor(people.chatDays)}` : yet;
+
 // What files are says more in one line than what was said about them.
 const shortly = (message: Pick<ChatMessage, 'text' | 'files'>): string => message.files === undefined ? wordsOf(message) : inShort(message.files);
 
@@ -154,7 +164,7 @@ const shortly = (message: Pick<ChatMessage, 'text' | 'files'>): string => messag
 export function preview(people: ChatPeople | null, conversation: ChatConversation, going?: ChatOutgoing): string {
   if (going !== undefined) return `You: ${shortly(going)}`;
   const last = conversation.messages.at(-1);
-  if (last === undefined) return conversation.topic === undefined ? '' : 'No messages yet';
+  if (last === undefined) return nothingIn(people, conversation, conversation.topic === undefined ? '' : 'No messages yet');
   const you = conversation.members[0]?.github;
   if (last.event === 'joined' && conversation.topic === undefined && last.from.id !== you?.id) return CAME;
   if (last.event !== undefined) return eventText(last, you, conversation.topic === undefined);

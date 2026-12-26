@@ -25,12 +25,12 @@ const ID = (last: number) => `0b1c2d3e-1111-4222-8333-${String(last).padStart(12
 const [TALK, GROUP, GENERAL] = [1, 2, 3].map(ID);
 const said = (number: number, from: typeof KIM, text: string, more: Partial<ChatMessage> = {}): ChatMessage =>
   ({ id: ID(100 + number), number, change: number, from, text, sentAt: NOON - 60_000, deleted: false, reaches: [], reactions: [], ...more });
-const people: ChatEvent = { kind: 'state', privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: true },
-  friends: [{ github: KIM, shared: 3 }], incoming: [], outgoing: [], blocked: [], room: { used: 0, most: 300_000_000 } };
-const talk: ChatEvent = { kind: 'conversation', id: TALK, status: 'open', members: [{ github: DANA, read: 2 }, { github: KIM, read: 2 }], unread: 0, mentions: 0, muted: false, pinned: false };
-const words: ChatEvent = { kind: 'messages', conversation: TALK, gap: false, messages: [said(1, KIM, 'Is the cap in?'), said(2, DANA, 'Yes, since noon.')] };
+const people = { kind: 'state', privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: true },
+  friends: [{ github: KIM, shared: 3 }], incoming: [], outgoing: [], blocked: [], room: { used: 0, most: 300_000_000 } } satisfies ChatEvent;
+const talk = { kind: 'conversation', id: TALK, status: 'open', members: [{ github: DANA, read: 2 }, { github: KIM, read: 2 }], unread: 0, mentions: 0, muted: false, pinned: false } satisfies ChatEvent;
+const words = { kind: 'messages', conversation: TALK, gap: false, messages: [said(1, KIM, 'Is the cap in?'), said(2, DANA, 'Yes, since noon.')] } satisfies ChatEvent;
 const group: ChatEvent = { kind: 'group', id: GROUP, name: 'mirror maintainers', general: GENERAL, muted: false, pinned: false, people: [{ github: DANA, admin: true }, { github: KIM, admin: false }] };
-const topic: ChatEvent = { ...talk, id: GENERAL, members: [{ github: DANA, read: 0 }], topic: { group: GROUP, name: 'General', last: 0 } };
+const topic = { ...talk, id: GENERAL, members: [{ github: DANA, read: 0 }], topic: { group: GROUP, name: 'General', last: 0 } } satisfies ChatEvent;
 
 const did: ChatAction[] = [];
 const discarded: string[] = [];
@@ -243,6 +243,43 @@ async function takesADiscardBack(): Promise<void> {
   finally { timers.restore(); }
 }
 
+/** A server that keeps chat for three months says so where a chat starts, and in a chat whose messages are gone. */
+async function saysHowLongChatIsKept(): Promise<void> {
+  const start = () => document.querySelector('.chat-pane .chat-log__start')?.textContent ?? '';
+  await go(`#/chats/${KIM.id}`);
+  assert(start() === '', `Kept for good, there is nothing to say: ${start()}`);
+  const [LEE, NEW, OLD, MEMO] = [{ id: 1005, login: 'lee-example' }, ID(4), ID(5), ID(6)];
+  const kept: ChatEvent = { ...people, chatDays: 90, memo: { conversation: MEMO, github: DANA } };
+  const withLee: ChatEvent = { ...talk, id: ID(7), members: [{ github: DANA, read: 9 }, { github: LEE, read: 9 }] };
+  const about = (id: string, name: string, last: number): ChatEvent => ({ ...topic, id, topic: { group: GROUP, name, last } });
+  await tell({ kind: 'link', link: 'off' }, { kind: 'link', link: 'connected' }, { kind: 'run' }, kept, talk, { ...words, gap: true }, withLee, group, about(GENERAL, 'General', 3), about(NEW, 'Release 1.8', 0), about(OLD, 'Release 1.7', 12),
+    { ...talk, id: MEMO, members: [{ github: DANA, read: 1 }] }, { kind: 'messages', conversation: MEMO, gap: true, messages: [said(3, DANA, 'Buy milk')] }, { kind: 'caughtUp' });
+  assert(start() === 'Messages are deleted after 3 months, unless they’re pinned.', `A chat says so where it starts: ${start()}`);
+  assert(list().includes('No messages in the last 3 months') && list().indexOf(LEE.login) > list().indexOf(KIM.login), `The list knows an emptied chat, and puts it after the others: ${list()}`);
+  await go(`#/chats/${LEE.id}`);
+  assert(start() === 'No messages in the last 3 months.', `So does the chat itself: ${start()}`);
+  await go(`#/chats/topic/${OLD}`);
+  assert(start() === 'No messages in the last 3 months.', `And an old topic: ${start()}`);
+  await go(`#/chats/topic/${NEW}`);
+  assert(start() === 'No messages about this yet.', `A new one is only new: ${start()}`);
+  await go('#/chats/memo');
+  assert(pane().includes('Buy milk') && start() === '', `Your memo stays, so it says nothing: ${start()}`);
+  // It waits for the first message there is: of a long chat the newest come first, and are drawn first.
+  const long = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => said(from + index, LEE, `Word ${from + index}.`));
+  await tell({ kind: 'messages', conversation: ID(7), gap: true, messages: long(20, 119) });
+  await go(`#/chats/${LEE.id}`);
+  assert(pane().includes('Word 20.') && start() === '', `Older ones aren’t here yet: ${start()}`);
+  await tell({ kind: 'messages', conversation: ID(7), gap: false, before: 20, messages: long(5, 19) });
+  assert(!pane().includes('Word 5.') && start() === '', `They are, but not on screen: ${start()}`);
+  element('.chat-log').scrollTop = -1_000_000;
+  await until(() => pane().includes('Word 5.') && start() === 'Messages are deleted after 3 months, unless they’re pinned.', 'Up there, it stands above the first');
+  const settings = createFixtureRoot();
+  flushSync(() => settings.root.render(<ChatSettings />));
+  assert(settings.host.querySelector('.setw-footnote')?.textContent === 'Only members of this server can reach you. It keeps your messages for 3 months, so a new device shows them all, and whoever runs it can read them. What’s pinned stays, and so does your memo.',
+    `Its settings say what stays: ${settings.host.querySelector('.setw-footnote')?.textContent}`);
+  settings.dispose();
+}
+
 export async function run(): Promise<{ name: string; error?: string }[]> {
   Date.now = () => NOON;
   document.hasFocus = () => true;
@@ -269,5 +306,6 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['An edit stays open until it’s saved', keepsAnEdit],
     ['A question stays until what it asks is done', keepsAQuestionUntilItIsDone],
     ['A discarded message can be taken back', takesADiscardBack],
+    ['How long chat is kept is said where it matters', saysHowLongChatIsKept],
   ]);
 }

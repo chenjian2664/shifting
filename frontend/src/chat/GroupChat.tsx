@@ -29,7 +29,7 @@ import GroupDetails from './GroupDetails';
 import InThisChat from './InThisChat';
 import { IssueIcon, linkedComment, pullState } from './LinkCards';
 import { linksOf, topicAbout } from './links';
-import { calls, cleaned, routeOf, topicsOf } from './model';
+import { calls, cleaned, nothingIn, routeOf, topicsOf } from './model';
 import { usePreview, usePreviews } from './previews';
 import { useFindHere } from './search';
 import { Talk } from './Talk';
@@ -95,7 +95,7 @@ export default function GroupChat({ topicID }: { topicID: string }) {
     </nav>
     {error !== null && <p className="chat-error chat-head__error" role="alert">{error}</p>}
     <Talk key={topic.id} name={topicAbout(name)?.short ?? name} conversation={topic} people={people} admin={admin} deleting="It goes for everyone in the group." openThread={under?.id}
-      empty={coming ?? (general ? 'No messages yet.' : 'No messages about this yet.')} placeholder={`Message ${general ? group.name : topicAbout(name)?.short ?? name}`}
+      empty={coming ?? `${nothingIn(state.people, topic, general ? 'No messages yet' : 'No messages about this yet')}.`} placeholder={`Message ${general ? group.name : topicAbout(name)?.short ?? name}`}
       onThread={id => { const thread = find(id); if (thread !== undefined) setSide({ topic: topic.id, thread, from: side === 'search' ? side : opened?.from ?? null }); }} />
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
     <AskedDialog asked={asked} onClose={() => setAsked(null)} />

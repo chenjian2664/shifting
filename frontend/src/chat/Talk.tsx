@@ -36,7 +36,7 @@ import { GitHubReplyLine } from './githubReplies';
 import { arrived, jumpToMessage, useJump } from './jump';
 import LinkCards from './LinkCards';
 import { MergeNext } from './MergeNext';
-import { canReport, cleaned, eventText, keptWords, listTime, logRows, openPins, wordsOf, type LogRow } from './model';
+import { canReport, cleaned, eventText, keptFor, keptWords, listTime, logRows, openPins, wordsOf, type LogRow } from './model';
 import { LockedNotes, NoteRow, type NoteActs } from './Notes';
 import NotSent, { Discarded, useDiscarded } from './NotSent';
 import PictureViewer from './PictureViewer';
@@ -173,6 +173,8 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   const finish = useRef<HTMLDivElement>(null);
   const first = held?.messages[0]?.number;
   const older = ready && held !== undefined && !held.whole && !loading && first !== undefined && first > 1 ? first : null;
+  // How long chat is kept is said above the first message there is.
+  const days = own || under !== undefined || undrawn > 0 || held?.whole !== true && first !== 1 ? undefined : state.people?.chatDays;
   const newer = ready && past !== null && !loading ? past.end + CHAT_PAGE : null;
   const underID = under?.id;
   const load = useCallback((before: number) => {
@@ -374,7 +376,8 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
       <MessageList aria-label={under === undefined ? own ? 'Your notes' : `Messages ${conversation?.topic === undefined ? 'with' : 'in'} ${name}` : 'Replies in the thread'}>
         {under !== undefined && <>{row(root)}{under.replies !== undefined && <MessageDivider>{plural(under.replies.count, 'reply', 'replies')}</MessageDivider>}</>}
         <div ref={start} className="chat-log__start" role={loading ? 'status' : undefined}>
-          {loading ? under === undefined ? say.earlier : <Loading className="p-0">Loading replies…</Loading> : rows.length === (under === undefined ? 0 : 1) && (under === undefined || thread !== undefined) && locked === 0 ? empty : null}</div>
+          {loading ? under === undefined ? say.earlier : <Loading className="p-0">Loading replies…</Loading> : rows.length === (under === undefined ? 0 : 1) && (under === undefined || thread !== undefined) && locked === 0 ? empty
+            : days !== undefined ? `Messages are deleted after ${keptFor(days)}, unless they’re pinned.` : null}</div>
         {locked > 0 && <LockedNotes count={locked} />}
         {under === undefined ? rows.map(row) : replies.map((each, index) => row(index === 0 ? { ...each, continued: false } : each))}
         {past !== null && <div ref={finish} />}
