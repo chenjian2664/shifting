@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
 import io.github.shiftinglabs.shifting.agent.core.CleanupState;
 import io.github.shiftinglabs.shifting.agent.core.LaunchOwnerKind;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SessionRefs;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
@@ -45,6 +46,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.SteerDeliveryStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentStartupRecovery;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
@@ -52,6 +54,10 @@ import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.process.OwnedProcessRecovery;
 import io.github.shiftinglabs.shifting.app.process.ProcessSupervisor;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
+import io.github.shiftinglabs.shifting.core.discussion.DiscussionAnchor;
+import io.github.shiftinglabs.shifting.core.discussion.DiscussionSession;
+import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
+import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -97,6 +103,8 @@ class TestAgentCleanupRecovery
     private final AgentProcessLaunchStore launches = mock(AgentProcessLaunchStore.class);
     private final AppSettingsService settings = mock(AppSettingsService.class);
     private final DevelopmentBranchService branches = mock(DevelopmentBranchService.class);
+    private final LaneAgents lanes = mock(LaneAgents.class);
+    private final TaskDiscussionStore discussions = mock(TaskDiscussionStore.class);
     private final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
     private final AgentRuntimeRegistry runtime = new AgentRuntimeRegistry(tasks, ignored -> {}, ignored -> false, true);
 
@@ -182,12 +190,34 @@ class TestAgentCleanupRecovery
         verify(worktrees).cleanup(worktree);
     }
 
+    @Test
+    void theAgentsOwnCopiesGoOnlyOnceTheCheckoutIsGone()
+    {
+        AgentSessionRef saved = new AgentSessionRef(AgentLaneId.CODEX_CLI, 1, "thread-1");
+        task.set(task.get().withSessionReference(saved, NOW));
+        // A private talk keeps the agent it began with, also after its task went on with another.
+        TaskDiscussion talk = new TaskDiscussion("d1", taskId.toString(), new DiscussionAnchor("turn-1", "Why?", 1, "a".repeat(64)), Optional.empty(),
+                Optional.of("The task so far"), "codex-account-1", Optional.empty(), Optional.of(new DiscussionSession(1, "thread-2")), ImmutableList.of(), false,
+                NOW, NOW, 0, Optional.empty(), Optional.empty());
+        when(discussions.listByTask(taskId.toString())).thenReturn(ImmutableList.of(talk));
+        completion(NOW).abandon(taskId, "Keep this blocked task for inspection");
+        assertThatThrownBy(() -> completion(NOW).cleanupWorktree(taskId)).isInstanceOf(AgentConflictException.class);
+        verifyNoInteractions(lanes);
+
+        when(supervisor.recoverOwnedProcess("old-provider")).thenReturn(recovery(OwnedProcessRecovery.Outcome.VERIFIED_STOPPED));
+        completion(NOW).cleanupWorktree(taskId);
+
+        verify(lanes).forget(AgentLaneId.CODEX_CLI, SessionRefs.api(saved));
+        AgentLaneId account = new AgentLaneId("codex-account-1");
+        verify(lanes).forget(account, SessionRefs.api(new AgentSessionRef(account, 1, "thread-2")));
+    }
+
     private AgentCompletionService completion(Instant now)
     {
         return new AgentConfiguration().agentCompletionService(tasks, turns, mock(QueuedInputStore.class), unitOfWork, outbox, events, mock(TaskLogStore.class),
                 worktrees, resources, runtime, mock(AgentMetricsService.class), settings, beans.getBeanProvider(DevelopmentBranchService.class),
                 beans.getBeanProvider(AgentStartupRecovery.class), beans.getBeanProvider(CiAutofixService.class),
-                beans.getBeanProvider(ClaudeTranscriptRetention.class), Clock.fixed(now, ZoneOffset.UTC));
+                beans.getBeanProvider(ClaudeTranscriptRetention.class), lanes, discussions, Clock.fixed(now, ZoneOffset.UTC));
     }
 
     private static AgentProcessLaunch launch(String launchId, TaskId taskId)

@@ -763,7 +763,7 @@ class TestDefaultAgentCompletionService
         StaticTaskLog log = new StaticTaskLog(taskId);
         DefaultAgentCompletionService service = new DefaultAgentCompletionService(refusing, stores, stores, stores, stores,
                 new DefaultAgentEventService(log, stores, stores, clock), log, worktrees, resources, runtimeRegistry, metrics,
-                () -> Duration.ofDays(7), clock, task -> idleWorktreePreparation.apply(task), ignored -> {}, forgotten::add);
+                () -> Duration.ofDays(7), clock, task -> idleWorktreePreparation.apply(task), ignored -> {}, this::forgetting);
 
         assertThatThrownBy(() -> service.delete(taskId))
                 .isInstanceOf(AgentConflictException.class)
@@ -993,6 +993,16 @@ class TestDefaultAgentCompletionService
         assertThat(stores.listPending(taskId, 10)).isEmpty();
     }
 
+    /** Reads what to forget while the task's row is there, and forgets it only once the task is gone or its checkout is. */
+    private Runnable forgetting(AgentTask task)
+    {
+        assertThat(stores.find(task.id())).isPresent();
+        return () -> {
+            assertThat(stores.find(task.id()).filter(kept -> kept.worktreeRemovedAt().isEmpty())).isEmpty();
+            forgotten.add(task);
+        };
+    }
+
     private CleanupState cleanup(DefaultAgentCompletionService service)
     {
         service.cleanup(taskId);
@@ -1022,7 +1032,7 @@ class TestDefaultAgentCompletionService
                 clock,
                 task -> idleWorktreePreparation.apply(task),
                 taskId -> closeAutomatedBorrowers.accept(taskId),
-                forgotten::add);
+                this::forgetting);
     }
 
     private static final class StaticTaskLog

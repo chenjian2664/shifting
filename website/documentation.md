@@ -2212,11 +2212,10 @@ A row's **…** menu, also on right-click, pins, renames, marks complete, archiv
 or deletes the task, and right-clicking a task's button opens that task's menu;
 deleting asks first and names what goes for good and what stays. When the task
 has a pull request, what you asked in it and its last answer stay in that pull
-request's history, and you can't remove them later. Claude's own copy of the
-conversation goes with the task, Codex's goes 30 days after its last turn, and
-Antigravity keeps its own. A pull request row's menu opens
-the pull request on GitHub, copies its link, or opens its task. A finished
-review, backport or CI fix has **Remove from list**, which hides its row until
+request's history, and you can't remove them later. The agent's own copy of the
+conversation goes with the task, except Antigravity's, which it keeps. A pull
+request row's menu opens the pull request on GitHub, copies its link, or opens
+its task. A finished review, backport or CI fix has **Remove from list**, which hides its row until
 it runs again. The **Working** heading's menu archives every finished task at
 once. To keep an older task in the work list, pin it from its menu, its title
 menu or **Recent**: a pinned task keeps its row, with the tasks split from it,

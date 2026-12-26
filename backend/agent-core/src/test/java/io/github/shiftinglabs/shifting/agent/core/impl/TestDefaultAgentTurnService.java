@@ -5146,7 +5146,7 @@ class TestDefaultAgentTurnService
                 CLOCK,
                 task -> task,
                 ignored -> {},
-                ignored -> {});
+                ignored -> () -> {});
     }
 
     private DefaultAgentApprovalService durableApprovals(AgentRuntimeRegistry runtimeRegistry)

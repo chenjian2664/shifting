@@ -21,11 +21,13 @@ import io.github.shiftinglabs.codej.AgentEvent;
 import io.github.shiftinglabs.codej.AgentStatus;
 import io.github.shiftinglabs.codej.Capabilities;
 import io.github.shiftinglabs.codej.SessionOptions;
+import io.github.shiftinglabs.codej.SessionRef;
 import io.github.shiftinglabs.codej.Source;
 import io.github.shiftinglabs.codej.TurnResult;
 import io.github.shiftinglabs.codej.Usage;
 import io.github.shiftinglabs.shifting.agent.core.AgentResourceService;
 import io.github.shiftinglabs.shifting.agent.core.AgentSetup;
+import io.github.shiftinglabs.shifting.agent.core.TaskResources;
 import io.github.shiftinglabs.shifting.agent.core.impl.FakeAgent;
 import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
@@ -52,11 +54,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -302,6 +306,48 @@ class TestLaneAgents
 
         assertThat(answer.result()).isInstanceOf(TurnResult.Failed.class);
         assertThat(answer.usage()).isEqualTo(new Usage(250, 90, 30, Optional.empty()));
+    }
+
+    @Test
+    void aOneTimeConversationGoesFromTheAgentsOwnFiles()
+            throws InterruptedException
+    {
+        FakeAgent codex = new FakeAgent("codex");
+        agents = agents(true, LaneFixtures.lane(AgentLaneId.CODEX_CLI, codex));
+        AgentResourceService scratch = mock(AgentResourceService.class);
+        when(scratch.allocate(any())).thenReturn(new TaskResources(folder, folder.resolve("events.jsonl"), folder.resolve("blobs")));
+        LaneAgents helpers = LaneFixtures.lanes(properties, scratch, LaneFixtures.lane(AgentLaneId.CODEX_CLI, codex));
+        try {
+            codex.onStart(turn -> turn.complete("Read"));
+            SessionRef read = helpers.answerInScratch(AgentLaneId.CODEX_CLI, "read", checkout -> SessionOptions.in(checkout).build(), "Read it.",
+                    Duration.ofMinutes(1), _ -> {}).reference().orElseThrow();
+            assertThat(codex.deleted().poll(10, TimeUnit.SECONDS)).isEqualTo(read);
+
+            // One the agent never saved leaves nothing to delete.
+            codex.saves(false);
+            helpers.answerInScratch(AgentLaneId.CODEX_CLI, "unsaved", checkout -> SessionOptions.in(checkout).build(), "Read it.", Duration.ofMinutes(1), _ -> {});
+            SessionRef last = new SessionRef("codex", "1:last");
+            helpers.forget(AgentLaneId.CODEX_CLI, last);
+            assertThat(codex.deleted().poll(10, TimeUnit.SECONDS)).isEqualTo(last);
+        }
+        finally {
+            helpers.close();
+        }
+    }
+
+    @Test
+    void anAgentWithoutAWayToDeleteAConversationIsNotAsked()
+            throws InterruptedException
+    {
+        FakeAgent antigravity = new FakeAgent("antigravity");
+        FakeAgent codex = new FakeAgent("codex");
+        agents = agents(true, LaneFixtures.lane(AgentLaneId.ANTIGRAVITY_CLI, antigravity), LaneFixtures.lane(AgentLaneId.CODEX_CLI, codex));
+        agents.forget(AgentLaneId.ANTIGRAVITY_CLI, new SessionRef("antigravity", "1:a"));
+        agents.forget(new AgentLaneId("removed"), new SessionRef("codex", "1:b"));
+        // A lane that is gone fails alone; the next one still runs.
+        agents.forget(AgentLaneId.CODEX_CLI, new SessionRef("codex", "1:c"));
+        assertThat(codex.deleted().poll(10, TimeUnit.SECONDS)).isEqualTo(new SessionRef("codex", "1:c"));
+        assertThat(antigravity.deleted()).isEmpty();
     }
 
     /** A lane that builds a new agent for each setup, as a Claude lane does. */

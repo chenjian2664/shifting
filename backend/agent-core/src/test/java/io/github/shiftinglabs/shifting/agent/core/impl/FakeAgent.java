@@ -45,10 +45,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -71,6 +73,7 @@ public final class FakeAgent
     private final List<Started> started = new ArrayList<>();
     private final List<FakeSession> sessions = new ArrayList<>();
     private final List<Input> steers = new ArrayList<>();
+    private final BlockingQueue<SessionRef> deleted = new LinkedBlockingQueue<>();
     private final Set<Path> unconfirmed = ConcurrentHashMap.newKeySet();
     private volatile AgentStatus status = new AgentStatus(AgentStatus.Readiness.READY, Optional.of("1.0"), "Ready", Optional.empty(), CAPABILITIES);
     private volatile List<Model> models = ImmutableList.of();
@@ -171,6 +174,19 @@ public final class FakeAgent
     {
         checkState(ref.provider().equals(provider), "This conversation belongs to %s, not %s", ref.provider(), provider);
         return open(options, Optional.of(ref));
+    }
+
+    @Override
+    public void deleteSession(SessionRef ref)
+    {
+        checkState(ref.provider().equals(provider), "This conversation belongs to %s, not %s", ref.provider(), provider);
+        deleted.add(ref);
+    }
+
+    /** The saved conversations the agent was asked to delete. */
+    public BlockingQueue<SessionRef> deleted()
+    {
+        return deleted;
     }
 
     private Session open(SessionOptions options, Optional<SessionRef> resumed)

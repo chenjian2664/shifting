@@ -53,6 +53,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.ClaudeAccount;
 import io.github.shiftinglabs.shifting.app.service.settings.ClaudeAccounts;
 import io.github.shiftinglabs.shifting.app.service.settings.CodexAccount;
 import io.github.shiftinglabs.shifting.app.service.settings.CodexAccounts;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.core.domain.ModelApiKey;
 import io.github.shiftinglabs.shifting.core.store.ModelApiKeyStore;
 import org.slf4j.Logger;
@@ -112,6 +113,7 @@ public class LaneAgents
     private final boolean antigravityEnabled;
     private final String antigravityExecutable;
     private final Map<Lane, Agent> agents = new ConcurrentHashMap<>();
+    private final BackgroundWorker forgetting = new BackgroundWorker("agent-conversations", log);
     // Each lane's last status check, so a capability read never waits for the CLI.
     private final Map<AgentLaneId, AgentProviderStatus> checked = new ConcurrentHashMap<>();
     // System.nanoTime() until which each lane's last passed check is reused. A failed check is never kept.
@@ -544,6 +546,26 @@ public class LaneAgents
         return answer(task.laneId(), options.build(), resume, prompt, limit, started, _ -> {});
     }
 
+    /** As {@link #answerInWorktree}, for a single question: nothing goes on with its conversation, so the agent's own copy goes. */
+    public Answer answerOnceInWorktree(AgentTask task, String instructions, List<Tool> tools, Optional<String> model, String prompt, Duration limit, Consumer<Turn> started)
+    {
+        Answer answer = answerInWorktree(task, instructions, tools, model, Optional.empty(), prompt, limit, started);
+        answer.reference().ifPresent(ref -> forget(task.laneId(), ref));
+        return answer;
+    }
+
+    /**
+     * Deletes the agent's own copy of a conversation that nothing goes on with any more; Shifting's log is the one that lasts. It runs in the
+     * background, since Codex starts a process for it, and a copy it could not delete goes by its age.
+     */
+    public void forget(AgentLaneId lane, SessionRef ref)
+    {
+        // agy offers no way to delete one.
+        if (!lane.usesAntigravity()) {
+            forgetting.run("Could not delete an agent's own copy of a conversation", () -> require(lane).deleteSession(ref));
+        }
+    }
+
     /**
      * As {@link #answer}, for a session that reads no repository: it works in an empty {@code folder} of its own scratch, which goes once
      * the session is shown stopped and stays while its process may still run. The turn's events go to {@code listener}.
@@ -604,6 +626,7 @@ public class LaneAgents
             stopped = false;
             Answer answer = answer(lane, session, Optional.empty(), request, limit, started, listener);
             stopped = true;
+            answer.reference().ifPresent(ref -> forget(lane, ref));
             return answer;
         }
         finally {
@@ -638,6 +661,7 @@ public class LaneAgents
     @Override
     public void close()
     {
+        forgetting.close();
         for (Lane lane : ImmutableList.copyOf(agents.keySet())) {
             Agent agent = agents.remove(lane);
             try {

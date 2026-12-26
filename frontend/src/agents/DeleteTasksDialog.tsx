@@ -18,7 +18,7 @@ import { keptOn } from '../clientWindow';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { errorMessage } from '../errorMessage';
 import { setPinned } from '../home/pinned';
-import { isAntigravityLane, isClaudeLane } from '../settings/model';
+import { isAntigravityLane } from '../settings/model';
 import type { AgentTaskDto, WorkRefDto } from '../types';
 import '../css/agents.css';
 
@@ -89,8 +89,6 @@ export function GoesAndStays({ tasks, pulls, onOpen }: { tasks: AgentTaskDto[]; 
             <span>If {one ? 'it' : 'one of them'} worked on a pull request: what you asked and the last answer, in that pull request’s history. You can’t remove them later.</span></li>}
           {pulls !== undefined && pulls.length > 0 && <li><History size={16} aria-hidden="true" />
             <span>What you asked and the last {one ? 'answer' : 'answers'}, in the history of <PullNames pulls={pulls} last=" and " onOpen={onOpen} />. You can’t remove them later.</span></li>}
-          {tasks.some(task => !isClaudeLane(task.laneId) && !isAntigravityLane(task.laneId)) && <li><Bot size={16} aria-hidden="true" />
-            <span>Codex’s own copy of the {one ? 'conversation' : 'conversations'}, for 30 days</span></li>}
           {tasks.some(task => isAntigravityLane(task.laneId)) && <li><Bot size={16} aria-hidden="true" />
             <span>Antigravity’s own copy of the {one ? 'conversation' : 'conversations'}</span></li>}
         </ul>

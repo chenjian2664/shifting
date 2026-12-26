@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
 import io.github.shiftinglabs.shifting.agent.core.CodeQueryService;
 import io.github.shiftinglabs.shifting.agent.core.ReviewTurnInputResolver;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
+import io.github.shiftinglabs.shifting.agent.core.SessionRefs;
 import io.github.shiftinglabs.shifting.agent.core.TaskToolCatalog;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeService;
 import io.github.shiftinglabs.shifting.agent.core.impl.AgentMaintenance;
@@ -49,6 +50,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.SteerDeliveryStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
@@ -75,6 +77,7 @@ import io.github.shiftinglabs.shifting.app.process.impl.DefaultProcessSupervisor
 import io.github.shiftinglabs.shifting.app.service.settings.AgentSkillService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
+import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
@@ -95,6 +98,7 @@ import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
@@ -384,6 +388,8 @@ public class AgentConfiguration
             ObjectProvider<AgentStartupRecovery> recovery,
             ObjectProvider<CiAutofixService> ciAutofix,
             ObjectProvider<ClaudeTranscriptRetention> claudeTranscripts,
+            LaneAgents lanes,
+            TaskDiscussionStore discussions,
             Clock agentClock)
     {
         return new DefaultAgentCompletionService(
@@ -408,7 +414,17 @@ public class AgentConfiguration
                     return branches.getObject().recover(task);
                 },
                 taskId -> ciAutofix.ifAvailable(service -> service.closeDevelopment(taskId)),
-                task -> claudeTranscripts.ifAvailable(transcripts -> task.taskWorktree().ifPresent(worktree -> transcripts.checkoutRemoved(worktree.canonicalWorktree()))));
+                task -> {
+                    List<AgentSessionRef> conversations = Stream.concat(task.sessionReference().stream(), discussions.listByTask(task.id().toString()).stream()
+                            .flatMap(discussion -> discussion.sessionReference().stream()
+                                    .map(session -> new AgentSessionRef(new AgentLaneId(discussion.providerLane()), session.contractVersion(), session.providerValue()))))
+                            .collect(toImmutableList());
+                    return () -> {
+                        conversations.forEach(conversation -> lanes.forget(conversation.laneId(), SessionRefs.api(conversation)));
+                        // Claude names the checkout in its files, so the ones no row names, such as an earlier agent's, go too.
+                        claudeTranscripts.ifAvailable(transcripts -> task.taskWorktree().ifPresent(worktree -> transcripts.checkoutRemoved(worktree.canonicalWorktree())));
+                    };
+                });
     }
 
     @Bean

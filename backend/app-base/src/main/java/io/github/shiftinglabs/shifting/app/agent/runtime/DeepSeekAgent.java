@@ -239,6 +239,12 @@ public final class DeepSeekAgent
     }
 
     @Override
+    public void deleteSession(SessionRef ref)
+    {
+        codex.deleteSession(ref);
+    }
+
+    @Override
     public Set<Path> unconfirmedDirectories()
     {
         return codex.unconfirmedDirectories();

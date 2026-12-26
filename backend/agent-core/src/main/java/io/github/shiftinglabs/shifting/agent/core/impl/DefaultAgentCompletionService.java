@@ -50,6 +50,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -80,7 +81,7 @@ public final class DefaultAgentCompletionService
     private final Clock clock;
     private final UnaryOperator<AgentTask> idleWorktreePreparation;
     private final Consumer<TaskId> closeAutomatedBorrowers;
-    private final Consumer<AgentTask> forgetSession;
+    private final Function<AgentTask, Runnable> forgetConversations;
 
     public DefaultAgentCompletionService(
             AgentTaskStore taskStore,
@@ -98,7 +99,7 @@ public final class DefaultAgentCompletionService
             Clock clock,
             UnaryOperator<AgentTask> idleWorktreePreparation,
             Consumer<TaskId> closeAutomatedBorrowers,
-            Consumer<AgentTask> forgetSession)
+            Function<AgentTask, Runnable> forgetConversations)
     {
         this.taskStore = requireNonNull(taskStore, "taskStore is null");
         this.turnStore = requireNonNull(turnStore, "turnStore is null");
@@ -116,7 +117,7 @@ public final class DefaultAgentCompletionService
         this.clock = requireNonNull(clock, "clock is null");
         this.idleWorktreePreparation = requireNonNull(idleWorktreePreparation, "idleWorktreePreparation is null");
         this.closeAutomatedBorrowers = requireNonNull(closeAutomatedBorrowers, "closeAutomatedBorrowers is null");
-        this.forgetSession = requireNonNull(forgetSession, "forgetSession is null");
+        this.forgetConversations = requireNonNull(forgetConversations, "forgetConversations is null");
     }
 
     @Override
@@ -479,6 +480,8 @@ public final class DefaultAgentCompletionService
             taskStore.requireDeletable(taskId);
             AgentTask prepared = prepareIdleWorktree(task);
             Runnable last = lastLook.get();
+            // Named while the task's rows still say which they are, and gone last: the agent's own copies are no reason to keep the task.
+            Runnable forget = forgetConversations.apply(prepared);
             prepared.taskWorktree().filter(ignored -> prepared.ownsWorktree()).ifPresent(worktreeService::delete);
             resourceService.delete(taskId);
             unitOfWork.execute(() -> {
@@ -486,8 +489,7 @@ public final class DefaultAgentCompletionService
                 taskStore.delete(taskId);
                 return null;
             });
-            // Last, once the task is gone: what the agent kept of its conversation is no reason to keep the task.
-            forgetSession.accept(prepared);
+            forget.run();
         }
     }
 
@@ -564,8 +566,8 @@ public final class DefaultAgentCompletionService
         prepared.taskWorktree().filter(ignored -> prepared.ownsWorktree()).ifPresent(worktreeService::cleanup);
         resourceService.deleteWorktreeCache(task.id());
         AgentTask removed = taskStore.update(prepared.withWorktreeRemovedAt(Instant.now(clock)));
-        // A finished task without its checkout never runs again, so nothing resumes the agent's own copy of its conversation.
-        forgetSession.accept(removed);
+        // A finished task without its checkout never runs again, so nothing resumes the agent's own copies of its conversations.
+        forgetConversations.apply(removed).run();
         return removed;
     }
 
