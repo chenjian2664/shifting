@@ -20,7 +20,7 @@ import { CODE, EMAIL, FINGERPRINT, GITHUB_LOGIN, HOST, MAC_NAME, MOST_CODES, par
   type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus } from './contracts';
 import type { ChatFeed } from './chatFeed';
 
-export { ChatFeed, type ChatFeedHost } from './chatFeed';
+export { ChatFeed, type ChatFeedHost, type ChatUnsent } from './chatFeed';
 export { Forwarder, type ForwarderHelper } from './forwarder';
 
 export type RemoteOperation = 'configureServer' | 'checkServerCode' | 'serverStatus' | 'serverRetry' | 'serverCompare' | 'serverConfirm' | 'serverDecide'

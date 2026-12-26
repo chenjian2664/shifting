@@ -62,7 +62,7 @@ it('names only repositories anyone on GitHub can see, asking about each once an 
 it('opens what a link or notification names now, or once a page still loading listens', async () => {
   const page = { isDestroyed: () => false, isLoading: vi.fn(() => true), send: vi.fn() };
   const window = { isDestroyed: () => false, isFocused: () => true, webContents: page } as unknown as BrowserWindow;
-  const { feed, open } = startChat({ helper: async () => ({}), workspaces: async () => [], find: async () => [], window: () => window, reveal: async () => undefined });
+  const { feed, open } = startChat({ helper: async () => ({}), workspaces: async () => [], find: async () => [], window: () => window, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json' });
   try {
     open('join/AbCdEfGhIjKlMnOpQrStUv');
     await Promise.resolve();
@@ -83,7 +83,7 @@ it('catches up on the chats even while the work they’re about can’t be read 
     if (operation === 'chatSend') sent.push((JSON.parse((payload as { frame: string }).frame) as { frame: { kind: string } }).frame.kind);
     return operation === 'chatInbox' ? { chat: { state: 'connected', run: 'one' } } : {};
   };
-  const { feed } = startChat({ helper, workspaces: () => { throw new Error('The backend has not reported its port yet.'); }, find: async () => [], window: () => null, reveal: async () => undefined });
+  const { feed } = startChat({ helper, workspaces: () => { throw new Error('The backend has not reported its port yet.'); }, find: async () => [], window: () => null, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json' });
   try {
     await feed.hint();
     await vi.waitFor(() => expect(sent).toEqual(['catchUp']));
@@ -102,7 +102,7 @@ it('says who came with your code even where notifications hide what messages say
   let waiting: object[] = [];
   const helper = async (operation: string) => operation !== 'chatInbox' ? {}
     : { chat: { state: 'connected', run: 'one', frames: Buffer.from(waiting.splice(0).map(frame => `${JSON.stringify({ type: 'chat', frame })}\n`).join('')).toString('base64') } };
-  const { feed } = startChat({ helper, workspaces: async () => [], find: async () => [], window: () => null, reveal: async () => undefined });
+  const { feed } = startChat({ helper, workspaces: async () => [], find: async () => [], window: () => null, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json' });
   try {
     await feed.hint();
     waiting = [...frames, message(1, { event: 'joined' })];

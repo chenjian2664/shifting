@@ -1022,7 +1022,7 @@ function searchRepositories(query: string, limit: number): Promise<RepositorySea
 }
 /** Chat connects before the work it's about has started, which this waits for. */
 const workStarted = Promise.withResolvers<void>();
-const { feed: chatFeed, open: openChat } = startChat({ helper: remoteHelper, window: () => mainWindow, reveal: revealWindow,
+const { feed: chatFeed, open: openChat } = startChat({ helper: remoteHelper, window: () => mainWindow, reveal: revealWindow, unsent: path.join(app.getPath('userData'), 'chat-unsent.json'),
   workspaces: () => workStarted.promise.then(() => backendJson<WorkspaceDto[]>(`${backendBase()}/api/workspaces`)), find: name => searchRepositories(name, 1) });
 companionHelper.onChatChange = () => void chatFeed.hint();
 
@@ -3351,11 +3351,11 @@ function stopDesktopServices(): void {
   dictation.clearRecordings();
 }
 let quitsAnyway = false;
-/** Asks once before a chat message that's still on its way is lost. */
+/** Asks once before a chat message that's still on its way waits for the next start, or is lost with its files. */
 function mayQuit(): boolean {
   if (!chatFeed.sendingStill) return true;
   return quitsAnyway ||= dialog.showMessageBoxSync({
-    type: 'question', message: 'A chat message is still being sent.', detail: 'If you quit now, it won’t arrive.', buttons: ['Keep sending', 'Quit'], defaultId: 0, cancelId: 0,
+    type: 'question', message: 'A chat message is still being sent.', detail: chatFeed.sendingFiles ? 'If you quit now, it won’t arrive.' : 'If you quit now, it’s sent the next time you open Shifting.', buttons: ['Keep sending', 'Quit'], defaultId: 0, cancelId: 0,
   }) === 1;
 }
 app.on('before-quit', event => {

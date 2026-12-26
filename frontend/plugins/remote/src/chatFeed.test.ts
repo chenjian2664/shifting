@@ -13,7 +13,7 @@
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { applyChat, type ChatState, type ChatUpdate } from './chat';
-import { ChatFeed, type ChatFeedHost } from './chatFeed';
+import { ChatFeed, type ChatFeedHost, type ChatUnsent } from './chatFeed';
 import { Memo } from './memo';
 
 const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';
@@ -32,14 +32,14 @@ const acceptChunk: ChatFeedHost['fetchFile'] = async (_server, path, init) =>
   Response.json(Number(/at=(\d+)/.exec(path)?.[1] ?? 0) + (init.body as Uint8Array).length);
 
 /** A helper that hands chat over as the real one does: what waits as bytes, a few at a time, so frames and characters are cut anywhere. */
-function connect(most = 37) {
+function connect(most = 37, disk: { kept: Partial<ChatUnsent> } = { kept: {} }, github = JANE) {
   let waiting = Buffer.alloc(0);
   let state = 'connecting';
   let run: string | undefined;
   let memo: { keys: string[]; devices: object[] } | undefined;
   const sent: { kind: string; [field: string]: unknown }[] = [];
   const helper = vi.fn<Parameters<ChatFeedHost['helper']>, ReturnType<ChatFeedHost['helper']>>(async (operation, payload) => {
-    if (operation === 'serverStatus') return { server: { host: 'chat.example.com' } };
+    if (operation === 'serverStatus') return { server: { host: 'chat.example.com', account: { github } } };
     if (operation === 'chatSend') {
       if (state !== 'connected') throw new Error('Chat isn’t connected now.');
       const { frame } = JSON.parse((payload as { frame: string }).frame) as { frame: { kind: string } };
@@ -54,13 +54,14 @@ function connect(most = 37) {
   const updates: ChatUpdate[] = [];
   const notify = vi.fn<Parameters<ChatFeedHost['notify']>, void>();
   const fetchFile = vi.fn(acceptChunk);
-  const feed = new ChatFeed({ helper, fetchFile, changed: update => { updates.push(update); }, repositories: async () => ['Example/Harbor', 'example/harbor', 'not a name'], notify });
+  const feed = new ChatFeed({ helper, fetchFile, changed: update => { updates.push(update); }, repositories: async () => ['Example/Harbor', 'example/harbor', 'not a name'], notify,
+    unsent: { read: () => disk.kept, write: next => { disk.kept = structuredClone(next); } } });
   const says = async (...frames: object[]) => {
     waiting = Buffer.concat([waiting, Buffer.from(frames.map(frame => `${JSON.stringify({ type: 'chat', frame })}\n`).join(''))]);
     await feed.hint();
   };
   const connected = async (id: string) => { state = 'connected'; run = id; waiting = Buffer.alloc(0); await feed.hint(); await vi.advanceTimersByTimeAsync(0); };
-  return { feed, helper, fetchFile, sent, updates, notify, says, connected, drop: () => { state = 'connecting'; }, setMemo: (next: typeof memo) => { memo = next; } };
+  return { feed, helper, fetchFile, sent, updates, notify, says, connected, drop: () => { state = 'connecting'; }, turnOff: () => { state = 'off'; return feed.hint(); }, setMemo: (next: typeof memo) => { memo = next; } };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] }); });
@@ -128,6 +129,48 @@ it('sends what waited before what is written while the connection is new, each o
   await vi.advanceTimersByTimeAsync(0);
   expect(went()).toEqual(['B']);
   feed.close();
+});
+
+it('goes on with what hadn’t gone when Shifting last ran, for the same person alone', async () => {
+  const [ONE, TWO, THREE] = [1, 2, 3].map(number => `3f2504e0-4f89-41d3-9a0c-0305e82c337${number}`);
+  const disk: { kept: Partial<ChatUnsent> } = { kept: {} };
+  const first = connect(37, disk);
+  await first.connected('one');
+  await first.says(people, talk(), messages(1), { kind: 'caughtUp' });
+  first.drop();
+  await first.feed.act({ kind: 'send', id: ONE, conversation: TALK, text: 'One' });
+  await first.feed.act({ kind: 'send', id: TWO, conversation: TALK, text: 'Two' });
+  expect(first.feed.sendingFiles).toBe(false);
+  first.feed.files.give(LOG.id, new Uint8Array(LOG.size));
+  await first.feed.act({ kind: 'send', id: THREE, conversation: TALK, text: 'The log', files: [LOG] });
+  expect(first.feed.sendingFiles).toBe(true);
+  // It ends without a word, as in a crash, and starts again; its helper takes a while.
+  const kept = structuredClone(disk.kept);
+  const second = connect(37, disk);
+  await second.turnOff();
+  expect(disk.kept).toEqual(kept);
+  await second.connected('two');
+  expect(second.sent[0]).toEqual({ kind: 'catchUp', seen: [] });
+  // The first one had arrived. A file was only in memory, so its message waits for its person.
+  await second.says(people, talk(), messages(2, JANE, { id: ONE }), { kind: 'caughtUp' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(second.sent.filter(({ kind }) => kind === 'send')).toEqual([{ kind: 'send', id: TWO, conversation: TALK, text: 'Two' }]);
+  await second.says(messages(3, JANE, { id: TWO }));
+  expect(second.feed.snapshot().state.outbox.map(({ id, text, unsent }) => [id, text, unsent])).toEqual([[THREE, 'The log', true]]);
+  expect(second.fetchFile).not.toHaveBeenCalled();
+  expect(disk.kept.messages?.map(({ id }) => id)).toEqual([THREE]);
+  // Nobody else on this Mac sends it, and none of it is left then.
+  const other = connect(37, disk, SAM);
+  await other.connected('three');
+  expect([other.feed.snapshot().state.outbox, disk.kept]).toEqual([[], {}]);
+  // Nor is it when its person turns chat off.
+  disk.kept = kept;
+  const third = connect(37, disk);
+  third.drop();
+  await third.feed.hint();
+  await third.turnOff();
+  expect(disk.kept).toEqual({});
+  for (const { feed } of [first, second, other, third]) feed.close();
 });
 
 it('lets everything else go on in between, however much a server sends at once', async () => {

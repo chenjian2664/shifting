@@ -14,7 +14,11 @@
 import { applied, CHAT_REPOSITORY, checkedChatAction, hiddenBy, MOST_FILE, NO_CHAT, receivedChat, SEAL_BYTES, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatFrame, type ChatLink,
   type ChatMemoDevice, type ChatMessage, type ChatOutgoing, type ChatSnapshot, type ChatState, type ChatUpdate } from './chat';
 import { ChatFiles, refusal, type ChatFilesHost } from './chatFiles';
+import type { RemoteServerStatus } from './contracts';
 import { Memo, sealedFile } from './memo';
+
+/** What hadn't gone yet, and whose it is: it mustn't go to another server, or as someone else. */
+export type ChatUnsent = { server: string; from: number; messages: ChatOutgoing[] };
 
 export type ChatFeedHost = {
   /** One operation on the helper that keeps the server connection. */
@@ -29,6 +33,8 @@ export type ChatFeedHost = {
   repositories: () => Promise<string[]>;
   /** A new message for this person, with what they let a notification show. */
   notify: (message: ChatMessage, conversation: ChatConversation, showText: boolean, group?: string) => void;
+  /** Keeps on this Mac's disk what hasn't gone yet, as a crash gives no warning; it holds nothing when nothing waits. */
+  unsent: { read: () => Partial<ChatUnsent>; write: (next: Partial<ChatUnsent>) => void };
 };
 
 /** How often chat is looked at without a hint, which a helper that stopped can't give; asking also starts it again. */
@@ -66,6 +72,8 @@ export class ChatFeed {
   private partial = Buffer.alloc(0);
   /** It caught up once since chat came on, so what comes now is new to this Mac's person. */
   private caughtUp = false;
+  /** Whose messages are kept on disk, once what waited there from the last time is here. */
+  private whose: Omit<ChatUnsent, 'messages'> | null = null;
   private hinted = false;
   private draining: Promise<void> | null = null;
   /** Frames go out one at a time, in the order they were said. */
@@ -171,6 +179,9 @@ export class ChatFeed {
       if (event.kind === 'run' || event.kind === 'link' && event.link !== 'connected') this.went.clear();
       if (event.kind === 'link' && event.link === 'off') {
         this.caughtUp = false;
+        // Someone turned it off; as Shifting starts, its helper may only not have answered yet.
+        if (before.link !== 'unknown') this.keep({});
+        this.whose = null;
         for (const { stop } of this.sending.values()) stop.abort();
         this.files.forget();
         this.memo.forget();
@@ -178,6 +189,7 @@ export class ChatFeed {
       if (before.outbox !== this.state.outbox) {
         const waiting = new Set(filesOf(this.state));
         this.files.release(filesOf(before).filter(file => !waiting.has(file)));
+        if (event.kind !== 'uploaded') this.keepOutbox();
       }
       if (event.kind === 'caughtUp') {
         this.caughtUp = true;
@@ -209,12 +221,38 @@ export class ChatFeed {
   /** A connection asks for what this Mac missed, and says what it works in once that's known: GitHub may take its time. */
   private async begin(): Promise<void> {
     this.files.startOver();
+    if (this.whose === null) await this.restore();
     void this.host.repositories().then(repositories => {
       const names = [...new Set(repositories.map(name => name.toLowerCase()))].filter(name => CHAT_REPOSITORY.test(name)).slice(0, MOST_REPOSITORIES);
       return this.send({ kind: 'repositories', repositories: names });
     }).catch(() => undefined);
     const seen = Object.values(this.state.conversations).filter(held => held.change > 0).map(held => ({ conversation: held.id, change: held.change }));
     await this.send({ kind: 'catchUp', seen }).catch(() => undefined);
+  }
+
+  /**
+   * What hadn't gone when Shifting last ran is back in the outbox before this Mac hears what it missed, which takes out what did arrive. Files
+   * were only in memory, so a message with some waits for its person.
+   */
+  private async restore(): Promise<void> {
+    const now = (await this.host.helper('serverStatus').catch(() => null))?.server as RemoteServerStatus | undefined;
+    const me = now?.account?.github?.id;
+    if (now === undefined || me === undefined) return;
+    const { server, from, messages = [] } = this.host.unsent.read();
+    this.apply((server === now.host && from === me ? messages : []).flatMap(({ unsent, why, there: _there, ...message }): ChatEvent[] =>
+      [{ kind: 'sending', message }, ...unsent || message.files !== undefined ? [{ kind: 'unsent', id: message.id, why } as const] : []]));
+    this.whose = { server: now.host, from: me };
+    this.keepOutbox();
+  }
+
+  private keepOutbox(): void {
+    if (this.whose !== null) this.keep(this.state.outbox.length === 0 ? {} : { ...this.whose, messages: this.state.outbox });
+  }
+
+  /** A full disk costs only this. */
+  private keep(next: Partial<ChatUnsent>): void {
+    try { this.host.unsent.write(next); }
+    catch (error) { console.warn('Unable to keep what chat hasn’t sent yet', error); }
   }
 
   /** One thing the window asks for. A message goes to the outbox first, and stays there until the server sends it back; an edit settles once it does. */
@@ -277,6 +315,11 @@ export class ChatFeed {
   /** Something isn't on the server yet, and only this Mac has it. */
   get sendingStill(): boolean {
     return this.state.outbox.some(waiting => !waiting.unsent);
+  }
+
+  /** What's still on its way has files, which a quit loses: words are kept. */
+  get sendingFiles(): boolean {
+    return this.state.outbox.some(waiting => !waiting.unsent && waiting.files !== undefined);
   }
 
   private waiting(id: string): ChatOutgoing | undefined {
