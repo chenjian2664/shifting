@@ -8,7 +8,7 @@ body:
       value: |
         * Check whether the issue is already reported before opening a new one.
         * Do not share passwords, personal access tokens, OAuth tokens, private repository URLs, email contents, Slack message contents, or other sensitive data.
-        * If this may be a security issue, do not file a public issue.
+        * If this may be a security issue, do not file a public issue. [Report it privately](https://github.com/shifting-labs/shifting/security/advisories/new).
 
   - type: input
     id: version

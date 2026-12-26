@@ -83,4 +83,4 @@ GitHub and model requests go to the services you connect.
 
 Building from source or contributing? See [CONTRIBUTING.md](CONTRIBUTING.md).
 Released under the [Apache License 2.0](LICENSE). It covers the code, not the
-name Shifting or its logo.
+name Shifting or its logo. Found a security hole? [Report it privately](SECURITY.md).
