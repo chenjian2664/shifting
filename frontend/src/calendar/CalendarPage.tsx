@@ -204,7 +204,16 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // The conversation shown in the column takes the composer's words; anything else starts a new one there.
   const talking = column === 'assistant' && conversation !== null;
   const box = talking ? conversation : CALENDAR;
-  const draft = useUnsentWords(box), about = useUnsentAbout(box);
+  const draft = useUnsentWords(box), kept = useUnsentAbout(box);
+  // What is asked about waits with the words. Before there are any it goes along, from one box of the page to the next.
+  const [named, setNamed] = useState<About | null>(null);
+  const about = kept ?? named;
+  const put = (text: string, next: About | null) => {
+    const written = text.trim() !== '';
+    keepUnsentWords(box, text);
+    keepUnsentAbout(box, written ? next : null);
+    setNamed(written ? null : next);
+  };
   const here = useRef<string | null>(box);
   // One that holds nothing yet is nowhere to be opened again, so its words go where a new one is begun once it is left.
   const bare = useRef(false);
@@ -372,8 +381,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   }), [send, screen]);
   const askAssistant = (text: string) => {
     const words = { conversation: talking ? conversation : crypto.randomUUID(), text, about, begins: !talking || empty };
-    keepUnsentWords(box, '');
-    keepUnsentAbout(box, null);
+    put('', null);
     setHistory(false);
     if (talking) { deliver(words); return; }
     setConversation(words.conversation);
@@ -385,10 +393,10 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     askRef.current = subject => {
       setFolded(false);
       const name = subject.title || '(no title)';
-      keepUnsentAbout(box, { kind: 'event', name, detail: subject.detail, words: `About the event "${name}", ${subject.detail}: ` });
+      put(draft, { kind: 'event', name, detail: subject.detail, words: `About the event "${name}", ${subject.detail}: ` });
       window.setTimeout(() => composer.current?.focus());
     };
-  }, [askRef, box, setFolded]);
+  });
   // What the Calendar shows goes with a message sent from it, so the Assistant knows the view and the day.
   useEffect(() => setCalendarScreen(screen), [screen]);
   // A new conversation's first message goes once the column reads that conversation.
@@ -425,8 +433,8 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     </>,
     sheet: sheetView, side, folded, foot: (column === 'day' || assistantOn) && <div className="cal-foot">
       {column === 'day' && <SummarizeChips onSummarize={summarize} />}
-      {assistantOn && <CalendarComposer draft={draft} about={about} onLeaveOut={() => keepUnsentAbout(box, null)} placeholder={PLACEHOLDERS[column]} suggestion={column === 'day' ? DAY_SUGGESTION : null} reach={column === 'day'} busy={talking && (assistant.sending || assistant.busy)}
-        error={assistant.error} inputRef={composer} onDraft={text => keepUnsentWords(box, text)} onSend={askAssistant} />}
+      {assistantOn && <CalendarComposer draft={draft} about={about} onLeaveOut={() => put(draft, null)} placeholder={PLACEHOLDERS[column]} suggestion={column === 'day' ? DAY_SUGGESTION : null} reach={column === 'day'} busy={talking && (assistant.sending || assistant.busy)}
+        error={assistant.error} inputRef={composer} onDraft={text => put(text, about)} onSend={askAssistant} />}
     </div>,
   };
   // The event's form covers this page alone, so the page itself keeps what is under it out of reach.

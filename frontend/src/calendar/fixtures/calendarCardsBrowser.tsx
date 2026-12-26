@@ -713,6 +713,17 @@ async function keepsWordsWithTheirConversation(): Promise<void> {
     await until(() => page.calls.length === 6, 'A question about an event');
     assert(about() === '' && page.calls[5].endsWith(': And this one?'), `It took that along: ${about()} ${page.calls[5]}`);
 
+    // Before anything is written about it, what is asked about goes along with the user, but not with words that wait elsewhere.
+    for (const way of ['New conversation', 'Back']) {
+      await askAbout('Planning');
+      changeInput(box(), 'x');
+      changeInput(box(), '');
+      await page.press(button(way, page.host));
+      assert(about() === 'Planning' && box().value === '', `${way}: the question is still about it: ${about()} ${box().value}`);
+    }
+    await page.goAndComeBack();
+    assert(about() === '', `A page opened anew has none of that: ${about()}`);
+
     // On a page opened anew, the one that has words waiting is picked from the history while Shifting can't read it.
     const begun = page.calls[1].split('|')[0];
     window.bridge.listCalendarConversations = async () => [{ id: begun, title: 'Move my 2 pm', updatedAt: at('08:00'), running: false }];
