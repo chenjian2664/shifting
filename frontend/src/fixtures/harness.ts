@@ -65,9 +65,11 @@ export function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-/** Settles until the condition holds: a load that chains requests and effects can outlast one settle on a slow machine. */
+const clock = performance.now.bind(performance);
+/** Settles until the condition holds: a load that chains requests and effects can outlast one settle on a slow machine. A fast screen draws its frames in half the time, so it waits by the clock too. */
 export async function until(condition: () => boolean, message: string): Promise<void> {
-  for (let frame = 0; frame < 120 && !condition(); frame++) await settle();
+  const patient = clock() + 4_000;
+  for (let frame = 0; (frame < 120 || clock() < patient) && !condition(); frame++) await settle();
   assert(condition(), message);
 }
 
