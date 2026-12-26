@@ -260,6 +260,14 @@ export async function returns(): Promise<void> {
   await tell({ kind: 'link', link: 'connected' }, { kind: 'state', ...PEOPLE, friends: [{ github: JANE, shared: 0 }] });
   await until(() => document.querySelector('.browser-rail__places') !== null, `On chats: ${text()}`);
   assert(window.location.hash === `#/chats/${JANE.id}`, `The chat they came for: ${window.location.hash}`);
+  leave();
+  // Set up with GitLab alone, chat that's on keeps its place, though GitHub isn't connected here.
+  setup = { ...setup, step: 'COMPLETE' };
+  bridge.listHostingAccounts = async () => [{ provider: 'GITLAB', connected: true }];
+  show(<App />);
+  const places = () => [...document.querySelectorAll('.browser-rail__places .app-sidebar__item')].map(place => place.getAttribute('aria-label') ?? place.textContent);
+  await until(() => places().includes('Workspaces'), `All of Shifting: ${text()}`);
+  same(places(), ['Workspaces', 'Recent', 'Pull requests', 'Work items', 'Circles', 'Calendar', 'Chats'], 'Chats is still there');
 }
 
 export function dark(on: boolean): void {

@@ -111,6 +111,9 @@ describe('places in the column', () => {
     expect(column('home')).toContain('aria-label="Chats" title="Chats (⌘9)"');
     expect(railPlaces({ githubConnected: true, jiraConnected: true, googleConnected: true }).map(place => place.page))
       .toEqual(['home', 'work', 'workspaces', 'recent', 'pulls', 'work-items', 'teams', 'calendar', 'gmail', 'chats']);
+    // Chat that's on is listed for someone who set Shifting up with GitLab alone.
+    expect(railPlaces({ githubConnected: false, jiraConnected: false, googleConnected: false, chatOn: true }).map(place => place.page))
+      .toEqual(['workspaces', 'recent', 'pulls', 'work-items', 'teams', 'calendar', 'chats']);
     // Someone an invite led here, before the rest is set up.
     expect(railPlaces({ githubConnected: false, jiraConnected: false, googleConnected: false, chatsOnly: true }).map(place => place.page)).toEqual(['chats']);
   });

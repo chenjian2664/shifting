@@ -41,6 +41,8 @@ type PlaceFlags = {
   googleConnected: boolean;
   /** Someone an invite led here has their chats before the rest is set up, so nothing else is listed. */
   chatsOnly?: boolean;
+  /** Chat is on, so it's listed without GitHub in the app too. */
+  chatOn?: boolean;
 };
 
 type Place = { page: AppPage; label: string; glyph: ReactNode };
@@ -60,7 +62,7 @@ export function railPlaces(flags: PlaceFlags): Place[] {
     { page: 'calendar', label: 'Calendar', glyph: icon(Calendar) },
     flags.googleConnected && { page: 'gmail', label: 'Gmail', glyph: icon(Mail) },
     // Last, so the places above keep their shortcuts. The Mac app keeps the chat, so its window onto a Cloud host has none.
-    flags.githubConnected && !isMacHostWindow() && chats,
+    (flags.githubConnected || flags.chatOn === true) && !isMacHostWindow() && chats,
   ];
   return places.filter(place => place !== false);
 }

@@ -182,8 +182,9 @@ function AppContent() {
   const jiraConnected = anyJiraConnected(jiraConnections);
   const { status: googleStatus } = useGoogle(window.bridge);
   const googleConnected = (googleStatus?.accounts.length ?? 0) > 0;
-  const placeFlags = useMemo(() => ({ githubConnected, jiraConnected, googleConnected, chatsOnly }),
-    [githubConnected, jiraConnected, googleConnected, chatsOnly]);
+  const chatOn = useChat(state => state.link !== 'off' && state.link !== 'unknown');
+  const placeFlags = useMemo(() => ({ githubConnected, jiraConnected, googleConnected, chatsOnly, chatOn }),
+    [githubConnected, jiraConnected, googleConnected, chatsOnly, chatOn]);
   const [initialPr, setInitialPr] = useState<{ repo: string; number: number } | undefined>();
   const [initialWorkspacePrNumber, setInitialWorkspacePrNumber] = useState<number | null>(null);
   const [initialIssueNumber, setInitialIssueNumber] = useState<number | null>(null);
@@ -1203,8 +1204,7 @@ function AppContent() {
       {!inSettings && <BrowserRail state={railBrowser} groups={browserGroups} onOpenGroup={openGroup}
         onGroupBeside={groupId => { setBeside(true); saveBeside(true); openGroup(groupId); }} onGroupError={setBrowserError}
         peek={railPeek} onPeek={setRailPeek} error={browserError} last={usedLast} onOpenLast={openUsed}
-        places={<RailPlaces current={currentPlace} onNavigate={openPlace} githubConnected={githubConnected} jiraConnected={jiraConnected}
-          googleConnected={googleConnected} chatsOnly={chatsOnly} />}
+        places={<RailPlaces current={currentPlace} onNavigate={openPlace} {...placeFlags} />}
         tools={<RailTools current={currentPlace} onNavigate={openPlace} githubConnected={githubConnected} chatsOnly={chatsOnly} />}
         onNewPage={space => browserAction(window.bridge.newInAppBrowserPage(space))}
         onClosePrivate={() => browserAction(window.bridge.closePrivateInAppBrowserPages())}
