@@ -529,14 +529,15 @@ export async function run() {
         waiting: [{ deviceID: TRAVEL, name: 'Travel Mac', kind: 'mac', askedAt: Date.now() - 60_000, expiresAt: Date.now() + DAY, confirmed: false }],
         devices: [{ deviceID: STUDIO, name: 'Studio Mac', kind: 'mac', joinedAt: Date.now() - 2 * DAY, thisDevice: true, online: true },
           { deviceID: PHONE, name: 'Jane’s iPhone', kind: 'phone', joinedAt: Date.now() - DAY, approvedBy: 'Studio Mac', thisDevice: false, online: false }] };
+      // The helper answers before the server has let the device in.
+      const letIn = () => {
+        const mine = status?.account, [asking] = mine?.waiting.splice(0) ?? [];
+        mine?.devices.push({ deviceID: asking.deviceID, name: asking.name, kind: 'mac', joinedAt: Date.now(), approvedBy: 'Studio Mac', thisDevice: false, online: true });
+      };
       await mount(connected(account), {
         decide: (deviceID, choice) => {
           const mine = status?.account;
-          if (mine === undefined) return;
-          const asking = mine.waiting.find(device => device.deviceID === deviceID);
-          mine.waiting = mine.waiting.filter(device => device.deviceID !== deviceID);
-          if (choice === 'approve' && asking !== undefined) mine.devices.push({ deviceID, name: asking.name, kind: 'mac', joinedAt: Date.now(), approvedBy: 'Studio Mac', thisDevice: false, online: true });
-          if (choice === 'remove') mine.devices = mine.devices.filter(device => device.deviceID !== deviceID);
+          if (mine !== undefined && choice === 'remove') mine.devices = mine.devices.filter(device => device.deviceID !== deviceID);
         },
       });
       const compares = () => calls.filter(call => call === `compare ${TRAVEL}`).length;
@@ -554,14 +555,30 @@ export async function run() {
       button('Approve').click();
       await until(() => text().includes('Type the six digits Travel Mac shows') && !text().includes('731 204'), 'Then only Travel Mac shows them, to type here');
       assert(document.activeElement === document.querySelector('.remote-digits') && !calls.some(call => call.startsWith('approve')), 'The caret is where they go, and nothing is approved yet');
-      const field = element<HTMLInputElement>('.remote-digits');
+      let field = element<HTMLInputElement>('.remote-digits');
       const typed = async (digits: string) => { changeInput(field, digits); await settle(); return field.value; };
       assert(await typed('73120') === '731 20' && button('Approve').disabled, 'It takes all six');
       assert(await typed('731 209x') === '731 209' && !button('Approve').disabled, 'As they’re shown or not');
       button('Approve').click(); await settle();
       assert(text().includes('These aren’t the right digits. Look at Travel Mac again, and decline it if it really shows these.') && field.getAttribute('aria-invalid') === 'true'
         && !calls.some(call => call.startsWith('approve')), 'Others let nothing in');
-      assert(await typed('731204') === '731 204' && text().includes('Type the six digits Travel Mac shows') && compares() === compared, 'With the digits in, it asks no more');
+      // One wrong digit is mended where it stands, also over the space that comes and goes.
+      const mend = async (at: number, key: string) => {
+        field.focus(); field.setSelectionRange(at, at);
+        document.execCommand(key === '⌫' ? 'delete' : key === '⌦' ? 'forwardDelete' : 'insertText', false, key); await settle();
+        return `${field.value.slice(0, field.selectionStart ?? 0)}|${field.value.slice(field.selectionStart ?? 0)}`;
+      };
+      assert(await typed('741204') === '741 204' && await mend(2, '⌫') === '7|12 04' && await mend(1, '3') === '73|1 204', 'The caret stays where a digit is mended');
+      assert(await mend(4, '⌫') === '731| 204' && await mend(3, '⌫') === '73|2 04' && await mend(2, '1') === '731| 204', `Also beside the space: ${field.value}`);
+      assert(await mend(3, '⌦') === '731 |204' && await mend(4, '⌦') === '731 |04', `And from in front of it: ${field.value}`);
+      // After a break the server compares anew, with other digits.
+      await typed('999999'); button('Approve').click(); await settle();
+      waiting.digits = '482913';
+      await until(() => text().includes('482 913') && document.querySelector('.remote-digits') === null, 'Its person compares again');
+      button('Approve').click(); await until(() => document.querySelector('.remote-digits') !== null, 'and types again');
+      field = element<HTMLInputElement>('.remote-digits');
+      assert(field.value === '' && !text().includes('These aren’t the right digits'), `What was typed for the others is gone: ${field.value}`);
+      assert(await typed('482913') === '482 913' && text().includes('Type the six digits Travel Mac shows') && compares() === compared, 'With the digits in, it asks no more');
       const helper = Promise.withResolvers<void>();
       answers = helper.promise;
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
@@ -569,8 +586,9 @@ export async function run() {
       button('Approve').click(); await settle();
       assert(calls.filter(call => call.startsWith('approve')).length === 1, 'A second press asks nothing more');
       helper.resolve();
-      await until(() => calls.includes(`approve ${TRAVEL} 731204`) && !text().includes('Waiting for you') && text().includes('Travel Mac Approved by Studio Mac'),
-        'Approving lets it in');
+      await until(() => calls.includes(`approve ${TRAVEL} 482913`) && button('Approve').disabled, 'Once answered, the digits are used up, and it waits for the server');
+      letIn();
+      await until(() => !text().includes('Waiting for you') && text().includes('Travel Mac Approved by Studio Mac'), 'Approving lets it in');
       button('Remove', row('Jane’s iPhone')).click(); await settle();
       assert(text().includes('can’t use this Mac any more. Remove it on your other Macs too: this server doesn’t tell them.'), 'A server that tells the others nothing says so');
       if (status?.account !== undefined) status.account.hasBook = true;

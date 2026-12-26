@@ -131,6 +131,8 @@ export function JoinReview({ review, macName, busy, onCancel, onJoin }: {
   </SettingsCard>;
 }
 
+const digitsIn = (text: string) => text.replace(/\D/g, '').slice(0, 6);
+
 /**
  * A device asking to join: the digits to compare, which stay until this Mac's person goes on with Approve, then a field for the ones the other
  * shows. That those match is only the server's word: one that put a device of its own between the two would say so before anyone compared.
@@ -143,11 +145,13 @@ function AskingDevice({ device, most, now, busy, act }: {
   const [wrong, setWrong] = useState(false);
   /** The digits its person compared: with others, as after a break, they compare again. */
   const [compared, setCompared] = useState<string>();
+  /** The digits it was approved by, which are good for once: the row goes when the server has let it in. */
+  const [sent, setSent] = useState<string>();
   const { name, kind, digits, confirmed } = device;
   const types = most === undefined && digits !== undefined && confirmed && compared === digits;
   const approve = () => {
-    if (!types) return setCompared(digits);
-    return typed === digits ? act.decide(device.deviceID, 'approve', typed) : setWrong(true);
+    if (!types) { setTyped(''); setWrong(false); return setCompared(digits); }
+    return typed === digits ? act.decide(device.deviceID, 'approve', typed).then(done => { if (done) setSent(digits); }) : setWrong(true);
   };
   return <TileRow tile={<DeviceTile kind={kind} />} title={`${name} wants to join your account`}
     sub={most !== undefined ? `Your account has ${most} devices, the most it can have. Remove one below to let it in.`
@@ -156,11 +160,18 @@ function AskingDevice({ device, most, now, busy, act }: {
           {kind === 'host' && digits !== undefined && !confirmed ? <>On the host, run <code>docker compose exec host shifting-host confirm {digits}</code></>
             : `${types ? `Type the six digits ${name} shows` : confirmed ? `Approve it if ${name} shows the same digits` : `Choose They match on ${name} if it shows the same digits`} · asked ${ago(device.askedAt, now)}`}</>}>
     {types ? <input autoFocus className="setw-input remote-digits" inputMode="numeric" autoComplete="off" placeholder="000 000" aria-label={`The digits ${name} shows`}
-      aria-invalid={wrong} value={typed.length > 3 ? spaced(typed) : typed} onChange={event => { setTyped(event.target.value.replace(/\D/g, '').slice(0, 6)); setWrong(false); }}
-      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.closest('.setw-row')?.querySelector<HTMLButtonElement>('.setw-btn-primary:not(:disabled)')?.click(); }} />
+      aria-invalid={wrong} value={typed.length > 3 ? spaced(typed) : typed} onChange={({ target, nativeEvent }) => {
+        const next = digitsIn(target.value), before = digitsIn(target.value.slice(0, target.selectionStart ?? undefined)).length;
+        // The space comes and goes by itself, and the caret would go to the end with it. ⌦ in front of it steps over it, as ⌫ does behind it.
+        const caret = before > 3 || before === 3 && next.length > 3 && (nativeEvent as InputEvent).inputType === 'deleteContentForward' ? before + 1 : before;
+        target.value = next.length > 3 ? spaced(next) : next;
+        target.setSelectionRange(caret, caret);
+        setTyped(next); setWrong(false);
+      }}
+      onKeyDown={event => { if (event.key === 'Enter' && !event.repeat) event.currentTarget.closest('.setw-row')?.querySelector<HTMLButtonElement>('.setw-btn-primary:not(:disabled)')?.click(); }} />
       : most === undefined && digits !== undefined && <output aria-label="Code" className="remote-code">{spaced(digits)}</output>}
     <Outline busy={busy} onClick={() => act.decide(device.deviceID, 'decline')}>Decline</Outline>
-    <Primary busy={busy} disabled={most !== undefined || digits === undefined || !confirmed || types && typed.length < 6} onClick={approve}>Approve</Primary>
+    <Primary busy={busy} disabled={most !== undefined || digits === undefined || !confirmed || sent === digits || types && typed.length < 6} onClick={approve}>Approve</Primary>
   </TileRow>;
 }
 
