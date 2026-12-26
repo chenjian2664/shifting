@@ -1097,9 +1097,12 @@ export function ReviewLineComposer({
   // Of words that did not come through this box nobody knows what is pasted.
   const partsOf = (had: Pasted) => had.body === body ? had.parts : body.trim() === '' ? [] : sentPastes.get(body.trim()) ?? [body];
   const parts = partsOf(pasted);
-  /** Whether words of others ever stood here. ⌘Z can bring them back, also into a box that was emptied. */
-  const mixed = useRef(false);
-  mixed.current ||= parts.length > 0;
+  /** The words that stood here without a paste in them, and all that was ever pasted. ⌘Z and Discard bring either back, also into a box that was emptied. */
+  const own = useRef(new Set<string>()), ever = useRef(new Set<string>());
+  if (parts.length === 0) own.current.add(body);
+  for (const part of parts) ever.current.add(part);
+  // Where some of it can be back, all of it counts again.
+  const comesBack = (words: string) => setPasted({ body, parts: own.current.has(words) ? [] : [...ever.current] });
   const ask = () => askAgent?.onSend(quotePastes(body, parts));
   if (askAgent?.sending) return <p className="pr-local-review__note" role="status">Sending…</p>;
   const postNow = () => {
@@ -1126,7 +1129,11 @@ export function ReviewLineComposer({
       textareaRef={bodyRef}
       header={<CommentHeading viewer={viewer}>{heading}</CommentHeading>}
       isPrivate={askAgent !== undefined && !canReview}
-      onPasted={(text, back) => { if (!back || mixed.current) setPasted(had => ({ body, parts: [...partsOf(had), text] })); }}
+      onPasted={(text, back) => {
+        if (back) comesBack(text);
+        // A name never stands in marks, so the words around it stay the user's.
+        else if (quotePastes(text, [text]) !== text) setPasted(had => ({ body, parts: [...partsOf(had), text] }));
+      }}
       statusMessage={[askAgent?.disabledReason, canReview ? reviewDisabledReason : null].filter(Boolean).join(' ')}
       error={error}
       busy={staging.busy}
@@ -1142,7 +1149,7 @@ export function ReviewLineComposer({
       onCancel={() => { if (!body.trim()) onCancel(); }}
       betterWords={review && <BetterWordsButton text={body} textareaRef={bodyRef} repository={review.repo}
         workspaceId={review.workspaceId}
-        disabled={preview || staging.busy}
+        disabled={preview || staging.busy} onDiscard={comesBack}
         onError={failure => onError(failure === null ? null : errorMessage(failure))} />}>
       {canReview ? <>
         <Button variant="outline" type="button" disabled={staging.busy} onClick={onCancel}>Cancel</Button>

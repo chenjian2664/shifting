@@ -23,6 +23,8 @@ type BetterWordsButtonProps = {
   workspaceId?: string;
   disabled?: boolean;
   onError?: (failure: unknown | null) => void;
+  /** Hears of the words from before as they come back. */
+  onDiscard?: (words: string) => void;
 };
 
 export function replaceTextareaText(textarea: HTMLTextAreaElement, text: string) {
@@ -59,6 +61,7 @@ export default function BetterWordsButton({
   workspaceId,
   disabled = false,
   onError,
+  onDiscard,
 }: BetterWordsButtonProps) {
   const [improving, setImproving] = useState(false);
   const [original, setOriginal] = useState<string | null>(null);
@@ -147,6 +150,7 @@ export default function BetterWordsButton({
     if (original === null) return;
     onError?.(null);
     const textarea = textareaRef.current;
+    onDiscard?.(original);
     if (textarea === null || !replaceTextareaText(textarea, original)) {
       onError?.(new Error('Could not restore the original comment.'));
       return;

@@ -867,17 +867,34 @@ export const run = () => runScenarios([
       const clipboardData = new DataTransfer();
       clipboardData.setData('text/plain', text);
       field().dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+      // Under a real hand the event is through, and drawn, before the words are in.
+      await settle();
       await writes(text);
     };
     // The code editor keeps its drafts on the disk.
     const leavesNothing = (when: string) => assert(wordsOf(detail()).read('codeComment:pasted') === undefined, `${when}: nothing is kept of words that went`);
     const posts = async () => { textButton('Comment now', page.host).click(); await waits(20); leavesNothing('Posted'); };
     const comesBack = async () => { await writes('x'); await does('delete'); textButton('Edit', page.host).click(); await settle(); await settle(); };
+    const better = async () => {
+      Object.assign(window.bridge, { betterWords: async () => 'Nicer words.' });
+      button('Better words', page.host).click(); await until(() => field().value === 'Nicer words.', 'Better words must come');
+    };
+    const discards = async () => { button('Discard', page.host).click(); await settle(); };
+    // ⌘Z takes back what was typed or pasted since the caret moved.
+    const goesTo = (at: number) => field().setSelectionRange(at, at);
+    // A name is picked out by the user, so it never stands in marks, nor do the words around it.
+    const named = 'Rename it to parseRow and push', names = async () => { await writes('Rename it to '); await pastes('parseRow'); await writes(' and push'); };
     for (const [where, view] of [['the changes', line], ['the code', () => <Code save={tell} />]] as const) {
       for (const [what, act, wanted] of [
         ['own words, undone and done again', async () => { await writes(own); await does('undo'); await does('redo'); }, own],
         ['a paste, undone and done again', async () => { await pastes(theirs); await does('undo'); await does('redo'); }, `“${theirs}”`],
-        ['a paste that was changed, erased and brought back', async () => { await writes(`${own} `); await pastes(theirs); await writes('!'); await does('selectAll'); await does('delete'); await does('undo'); }, `“${own} ${theirs}!”`],
+        ['a paste that was erased and brought back', async () => { await writes(`${own} `); await pastes(theirs); await writes('!'); await does('selectAll'); await does('delete'); await does('undo'); }, `${own} “${theirs}”!`],
+        ['a slip of the hand beside a paste, undone', async () => { await writes(`${own} `); await pastes(theirs); goesTo(3); await writes('x'); await does('undo'); }, `${own} “${theirs}”`],
+        ['a wrong paste, undone', async () => { await writes(own); goesTo(0); await pastes(theirs); await does('undo'); }, own],
+        ['a wrong paste beside own words with a pasted name, undone', async () => { await names(); goesTo(0); await pastes(theirs); await does('undo'); }, named],
+        ['a slip in own words with a pasted name, undone after a paste was posted', async () => { await pastes(theirs); await posts(); await names(); goesTo(3); await writes('x'); await does('undo'); }, named],
+        ['a paste that Discard brings back into an emptied box', async () => { await pastes(theirs); await better(); await does('selectAll'); await does('delete'); await discards(); }, `“${theirs}”`],
+        ['a paste that Discard brings back once its better words were posted', async () => { await pastes(theirs); await better(); await posts(); await discards(); }, `“${theirs}”`],
         ['own words after a paste was posted', async () => { await pastes(theirs); await posts(); await writes(own); }, own],
         ['a posted paste that is done again', async () => { await pastes(theirs); await posts(); await does('undo'); await does('redo'); }, null],
         ['own words that were not posted', async () => { github.refuses = 'You are offline.'; await writes(`${own}\n`); await posts(); await comesBack(); }, own],
@@ -891,7 +908,7 @@ export const run = () => runScenarios([
         const shows = field().value;
         textButton('Send to agent', page.host).click(); await settle();
         const got = told.at(-1) ?? '';
-        assert(wanted === null ? shows === '' || got === `“${shows}”` : got === wanted, `In ${where}, ${what}: the box said ${JSON.stringify(shows)}, the agent got ${JSON.stringify(got)}`);
+        assert(wanted === null ? shows === '' || got === shows.replaceAll(theirs, `“${theirs}”`) : got === wanted, `In ${where}, ${what}: the box said ${JSON.stringify(shows)}, the agent got ${JSON.stringify(got)}`);
         leavesNothing(`In ${where}, ${what}`);
       }
     }
