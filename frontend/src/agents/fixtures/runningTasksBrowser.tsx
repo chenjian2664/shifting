@@ -237,7 +237,7 @@ export async function run() {
   window.localStorage.setItem('shifting.attention.pinned.v1', JSON.stringify([{ key: 'task:solo', title: solo.title, target: { kind: 'task', workspaceId: 'ws-2', taskId: 'solo' } }]));
   Object.assign(window, { bridge: {
     listRunningTasks: () => Promise.resolve(snapshot),
-    getAgentTask: (id: string, workspaceId: string) => Promise.resolve({ id, workspaceId, version: 3, archivedAt: null, title: solo.title, generatedBranch: 'shifting/export-csv', developmentCi: null }),
+    getAgentTask: (id: string, workspaceId: string) => Promise.resolve({ id, workspaceId, version: 3, archivedAt: null, laneId: 'claude', title: solo.title, generatedBranch: 'shifting/export-csv', developmentCi: null }),
     tasksKeptIn: (workspaceId: string, ids: string[]) => Promise.resolve(workspaceId === 'ws-2' && ids.join() === 'solo'
       ? [{ kind: 'pull', name: 'owner/repo#40', title: 'Export history', facts: '', state: 'open', address: 'https://github.com/owner/repo/pull/40', workspaceId: null }] : []),
     deleteAgentTask: (id: string, workspaceId: string) => { deleted.push(`${id}@${workspaceId}`); snapshot = []; return Promise.resolve(); },
