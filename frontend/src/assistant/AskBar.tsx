@@ -106,6 +106,10 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const [chosen, setChosen] = useState(-1);
   // What the user picked for words still to come, in place of the guess.
   const [picked, setPicked] = useState<AssistantIntent | null>(null);
+  // How words that were refused were asked, null for the bar's own guess, and where. It waits with them.
+  const [asked, setAsked] = useKept<{ way: AssistantIntent | null; screen: string | null } | null>('ask-bar', 'asked', null);
+  const askedNow = useRef(asked);
+  askedNow.current = asked;
   // The repository a task starts in, when it isn't the one on screen.
   const [runsIn, setRunsIn] = useKept<string | null>('ask-bar', 'runs in', null);
   // Each ask for the caret, which the field takes once it is drawn.
@@ -166,7 +170,13 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   // Commands and words for an agent go where they say, so there is nothing to guess or offer.
   const commanded = (suggestions.list !== null && suggestions.list !== false) || /^[@/]/.test(typed);
   const intents: AssistantIntent[] = [...screen?.startsWith('task:') === true ? ['THIS_TASK' as const] : [], 'TASK', 'BRIEF', 'ANSWER'];
-  const guess = commanded ? null : picked !== null && intents.includes(picked) ? picked : typed === '' ? null : intentChoices(typed, screen)[0];
+  // Words that were refused are asked again the way they were, also on another page. "This task" is only the one they were asked on, so
+  // the next one is not what they are for either.
+  const before = asked && (asked.way ?? intentChoices(typed, asked.screen)[0]);
+  const elsewhere = before === 'THIS_TASK' && asked?.screen !== screen;
+  const way = picked ?? (elsewhere ? null : before);
+  const guess = commanded ? null : way !== null && intents.includes(way) ? way : typed === '' ? null : intentChoices(typed, elsewhere ? null : screen)[0];
+  useLayoutEffect(() => { if (typed === '') setAsked(null); }, [typed, setAsked]);
   // What to do with the thing pointed at, the newest conversations, or the ones typed words match. While letters show, the list gives way, so
   // nothing on the page is under it. Unfolded with no answer, it stays while the caret is elsewhere in the island, and while it folds.
   const choices: Choice[] = pointing || commanded || open || !(focused || closing) ? []
@@ -279,6 +289,10 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     const place = runsIn !== null && runsIn !== onScreenRepo && (intent === 'TASK' || intent === 'BRIEF') ? `In ${runsIn}: ` : '';
     if (!chatEnabled || text === '' || sending) return;
     const lead = withAbout(about, place);
+    // Any way but the bar's own guess goes with the words, a draft first for example. What only takes them along, such as a conversation
+    // to go on with, leaves the way they had.
+    const own = picked === null && intent === intentChoices(typed, screen)[0];
+    const again = words === undefined && intent !== undefined ? { way: own ? null : intent, screen } : picked === null && asked !== null ? asked : { way: picked, screen };
     // A question that could not go is asked again where it was going, so one that did arrive, and may stand there by now, is not asked twice.
     const into = given ?? (error !== null && items.every(item => item.kind !== 'USER' || item.text === lead + text) ? conversation : crypto.randomUUID());
     setConversation(into);
@@ -290,14 +304,15 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
       target: target === null ? undefined : { ref: target.ref, label: target.label, excerpt: target.excerpt },
       back: () => {
         // Its own page, with nothing over it, has a box for words and what they are about. A picked title, a file or what was pointed at stays whole only in the bar.
-        if (conversationFromRoute(window.location.hash) === into && document.querySelector('.app-content[inert]') === null && files.length === 0 && (target ?? picked) === null && place === '' && shownPicks(draft).picks.length === 0) {
+        if (conversationFromRoute(window.location.hash) === into && document.querySelector('.app-content[inert]') === null && files.length === 0 && (target ?? again.way) === null && place === '' && shownPicks(draft).picks.length === 0) {
           giveBack(into, draft, [], about);
           return;
         }
         giveBack(NEW, draft, files, about);
         setHiddenScreen(now => now ?? hiddenScreen);
         setTarget(now => now ?? target);
-        setPicked(now => now ?? picked);
+        // Words that were refused before these may wait there too, and keep theirs. With none there is nothing to ask again.
+        if (draft.trim() !== '' && (askedNow.current?.way ?? null) === null) setAsked(again);
         // The field comes back with them, over the reason they did not go, unless the user is in another conversation by now. Put away, it takes no caret.
         if (here.current !== into) return;
         setOpen(false);

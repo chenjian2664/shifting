@@ -34,7 +34,7 @@ import { answering, item, long } from './answering';
 import '../../index.css';
 
 const frame = () => new Promise(done => requestAnimationFrame(done));
-const press = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+const press = (target: Element, key: string, metaKey = false) => target.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey, bubbles: true, cancelable: true }));
 /** Return by itself, not the second of a double press. */
 const enter = (field: Element) => { otherKey(field); return press(field, 'Enter'); };
 const field = () => element<HTMLTextAreaElement>('.ask-bar__field textarea');
@@ -43,14 +43,17 @@ const scroller = () => element('.ask-bar__scroll');
 const bubbles = () => [...document.querySelectorAll('.agt-user__bubble')].map(each => each.textContent).join('|');
 const MAIL: About = { kind: 'mail', name: 'Nightly build', detail: 'from Ana', words: 'About the mail “Nightly build” from Ana: ' };
 
+/** Goes on to another page, with the bar over it. */
+let goTo: (onScreen: string | null) => void;
 const NIGHTLY: AssistantSummaryDto = { id: 'c9', title: 'The nightly build', updatedAt: new Date().toISOString(), running: false };
 /** The bar over a page, as the app docks it. */
-async function openBar(talk: ReturnType<typeof answering>): Promise<() => void> {
+async function openBar(talk: ReturnType<typeof answering>, onScreen: string | null = null): Promise<() => void> {
   window.bridge = { ...composerReads, ...talk.bridge, listWorkspaces: async () => [] } as unknown as Bridge;
   const { root, dispose } = createFixtureRoot();
-  flushSync(() => root.render(<div className="browser-workspace"><div className="ask-dock">
-    <AskBar chatEnabled notices={[]} onScreen={null} onLeaveWebPage={() => {}} onPage={() => {}} onOpened={() => {}} onActive={() => {}} />
+  goTo = next => flushSync(() => root.render(<div className="browser-workspace"><div className="ask-dock">
+    <AskBar chatEnabled notices={[]} onScreen={next} onLeaveWebPage={() => {}} onPage={() => {}} onOpened={() => {}} onActive={() => {}} />
   </div></div>));
+  goTo(onScreen);
   focusAskBar(true);
   await until(() => document.querySelector('.ask-bar__field textarea') !== null, 'The bar opens');
   // It widens on its way to the middle.
@@ -63,6 +66,12 @@ async function ask(talk: ReturnType<typeof answering>, into: HTMLTextAreaElement
   changeInput(into, text);
   enter(into);
   await until(() => talk.sent.length > count, `“${text}” goes`);
+}
+
+/** Leaves the answer for a new question. */
+async function asksAnew(): Promise<void> {
+  button('New question').click();
+  await until(() => document.querySelector('.ask-bar__field textarea') !== null, 'The field is back');
 }
 
 async function growsToTheAnswer(): Promise<void> {
@@ -126,6 +135,18 @@ async function comesBackWhole(): Promise<void> {
     talk.refuse('The backend is busy');
     await until(() => panel() === null && field().value === 'Start a task for this', 'They are back beside it');
     assert(document.querySelector('.ask-bar__field .ctx-chip__name')?.textContent === 'Nightly build', 'About the same mail');
+
+    window.location.hash = '';
+    changeInput(field(), 'Fix the retry wait');
+    press(field(), 'Tab');
+    await until(() => talk.sent.length === 3, 'Tab asks for a draft first');
+    window.location.hash = conversationRoute(talk.sent[2].conversation);
+    talk.refuse('The backend is busy');
+    await until(() => panel() === null && field().value === 'Fix the retry wait', 'Refused, the words are back in the bar');
+    enter(field());
+    await until(() => talk.sent.length === 4, 'Asked again');
+    assert(talk.sent[2].intent === 'BRIEF' && talk.sent[3].intent === 'BRIEF', `Return drafts it first, and starts nothing at once: ${talk.sent[3].intent}`);
+    talk.take();
   }
   finally { window.location.hash = ''; keepUnsentWords(NEW, ''); dispose(); }
 }
@@ -145,6 +166,81 @@ async function comesBackOverItsPage(): Promise<void> {
     assert(document.querySelector('.ask-bar__field .ctx-chip__name')?.textContent === 'Nightly build', 'with what they are about');
   }
   finally { page.remove(); window.location.hash = ''; keepUnsentWords(NEW, ''); dispose(); }
+}
+
+/** Words that were refused wait in the bar with the way they were asked, whatever the user does meanwhile. */
+async function asksAgainAsBefore(): Promise<void> {
+  const talk = answering([], [NIGHTLY]), task = 'task:w1/raise-the-limit', other = 'task:w1/fix-the-retry';
+  let dispose = await openBar(talk);
+  const refused = async (then: () => Promise<void> | void = () => {}) => {
+    talk.refuse('The backend is busy');
+    await settle();
+    await then();
+    focusAskBar(true);
+    await until(() => (document.querySelector<HTMLTextAreaElement>('.ask-bar__field textarea')?.value ?? '') !== '', 'Its words wait in the bar');
+  };
+  const folds = async () => { press(field(), 'Escape'); await until(() => document.querySelector('.ask-bar__field.is-resting') !== null, 'It folds'); };
+  /** With words that were refused in the field, goes on with another conversation, which refuses them too. */
+  const goesOnElsewhere = async () => {
+    const count = talk.sent.length;
+    changeInput(field(), 'Fix the nightly retry');
+    await until(() => document.querySelector('.ask-bar__choice') !== null, 'A conversation about it is offered');
+    element<HTMLButtonElement>('.ask-bar__choice').click();
+    await until(() => talk.sent.length > count, 'They go there');
+    talk.refuse('The backend is busy');
+    await until(() => panel() === null, 'which refuses them, too');
+  };
+  /** How the words are asked by Return, after they were asked in some way and refused. The last is what was lit in the empty field before they were written. */
+  const plays: [string, string, string | null, (words: HTMLTextAreaElement) => void, () => Promise<void> | void, () => Promise<void> | void, string, string?][] = [
+    ['a draft first, folded since', 'Fix the retry wait', null, words => press(words, 'Tab'), () => {}, folds, 'BRIEF'],
+    ['a draft first, refused behind Settings', 'Fix the retry wait', null, words => press(words, 'Tab'), () => dispose(), async () => { dispose = await openBar(talk); }, 'BRIEF'],
+    ['a draft first, and other words since', 'Fix the retry wait', null, words => press(words, 'Tab'), () => {}, () => { changeInput(field(), ''); changeInput(field(), 'What is on today?'); }, 'ANSWER'],
+    ['for this task, and another one is open since', 'How long does the retry wait?', task, () => button('This task').click(), () => goTo(other), () => {}, 'ANSWER'],
+    ['as a new task, and one is open since', 'Raise the limit to 20 MB', null, words => enter(words), () => goTo(other), () => {}, 'TASK'],
+    ['for this task', 'How long does the retry wait?', task, () => button('This task').click(), () => {}, () => {}, 'THIS_TASK'],
+    ['for this task with words that are no question, and another one is open since', 'Cover the empty case too', task, words => enter(words), () => goTo(other), () => {}, 'TASK'],
+    ['for an answer alone though New task was lit', 'How long does the retry wait?', null, words => press(words, 'Enter', true), () => {}, () => {}, 'ANSWER', 'New task'],
+    ['a draft first, and refused once more in another conversation', 'Fix the retry wait', null, words => press(words, 'Tab'), () => {}, goesOnElsewhere, 'BRIEF'],
+  ];
+  try {
+    for (const [what, words, onScreen, asks, goesOn, since, wanted, first] of plays) {
+      goTo(onScreen);
+      if (first !== undefined) button(first).click();
+      changeInput(field(), words);
+      await settle();
+      const count = talk.sent.length;
+      asks(field());
+      await until(() => talk.sent.length > count, `${what}: it goes`);
+      await goesOn();
+      await refused(since);
+      const before = talk.sent.length;
+      enter(field());
+      await until(() => talk.sent.length === before + 1, `${what}: asked again`);
+      assert(talk.sent[before].intent === wanted, `Asked ${what}, Return asks ${talk.sent[before].intent}, not ${wanted}`);
+      talk.take();
+      await until(() => document.querySelector('.assistant-sending') === null, `${what}: taken`);
+      await asksAnew();
+    }
+
+    // Two are on their way, and only the first was to be drafted first. Refused, they wait together.
+    goTo(null);
+    const count = talk.sent.length;
+    changeInput(field(), 'Fix the retry wait');
+    press(field(), 'Tab');
+    await until(() => talk.sent.length === count + 1, 'The first goes');
+    await asksAnew();
+    element<HTMLButtonElement>('.ask-bar__choice').click();
+    await until(() => panel() !== null, 'Another conversation is looked at');
+    await asksAnew();
+    await ask(talk, field(), 'Raise the limit to 20 MB');
+    await refused();
+    await until(() => field().value.includes('Fix the retry wait') && field().value.includes('Raise the limit'), `Both are back: ${field().value}`);
+    enter(field());
+    await until(() => talk.sent.length === count + 3, 'They go again');
+    assert(talk.sent[count + 2].intent === 'BRIEF', `Nothing of what was to be drafted first starts at once: ${talk.sent[count + 2].intent}`);
+    talk.take();
+  }
+  finally { keepUnsentWords(NEW, ''); dispose(); }
 }
 
 async function comesBackToTheField(): Promise<void> {
@@ -846,7 +942,8 @@ async function opensNoListByItself(): Promise<void> {
 export const run = () => runScenarios([
   ['The bar says what an answer takes, and grows to it', growsToTheAnswer],
   ['A question that could not go is back in the field', comesBackToTheField],
-  ['With a picked title or repository it is back there also while its own page is open', comesBackWhole],
+  ['With a picked title, a repository or as a draft first it is back there also while its own page is open', comesBackWhole],
+  ['Refused words are asked again as they were, whatever the user did meanwhile', asksAgainAsBefore],
   ['They are back in the bar, too, while something lies over that page', comesBackOverItsPage],
   ['Where nobody sees that in the bar, the window tells of it', tellsOfItWhereNobodySeesIt],
   ['A question that did arrive is not asked twice', asksOnceThoughItsAnswerWasLost],

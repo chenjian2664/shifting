@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { AssistantItemDto, AssistantLogLineDto, AssistantSummaryDto, Bridge } from '../../types';
+import type { AssistantIntent, AssistantItemDto, AssistantLogLineDto, AssistantSummaryDto, Bridge } from '../../types';
 
 /** One thing in a conversation, with only what it is about filled in. */
 export function item(kind: AssistantItemDto['kind'], text: string, extra: Partial<AssistantItemDto> = {}): AssistantItemDto {
@@ -27,7 +27,7 @@ export const long = (name: string): string => Array.from({ length: 40 }, (_, lin
  */
 export function answering(items: AssistantItemDto[] = [], conversations: AssistantSummaryDto[] = []) {
   const now = { running: false, steps: [] as string[], log: [] as AssistantLogLineDto[], items, /** Why it can't be read. */ failing: null as string | null };
-  const sent: { conversation: string; text: string; key: string; /** What of it the user typed. */ typed: string }[] = [];
+  const sent: { conversation: string; text: string; key: string; intent?: AssistantIntent; /** What of it the user typed. */ typed: string }[] = [];
   let answer = Promise.withResolvers<void>();
   const settled = (how: (one: PromiseWithResolvers<void>) => void) => { how(answer); answer = Promise.withResolvers(); };
   const read = () => { window.dispatchEvent(new Event('focus')); };
@@ -43,8 +43,8 @@ export function answering(items: AssistantItemDto[] = [], conversations: Assista
         return { id, model: 'Opus', waiting: [], rows: {}, assessing: 0, ...held, items: [...held.items] };
       },
       listAssistantConversations: async () => conversations,
-      sendAssistantMessage: async (conversation, text, _visible, _onScreen, key, _shared, _ask, _intent, _target, _added, typed) => {
-        sent.push({ conversation, text, key, typed });
+      sendAssistantMessage: async (conversation, text, _visible, _onScreen, key, _shared, _ask, intent, _target, _added, typed) => {
+        sent.push({ conversation, text, key, intent, typed });
         await answer.promise;
         Object.assign(now, { running: true, items: [...now.items, item('USER', text, { key })] });
         return { itemId: 'u1' };

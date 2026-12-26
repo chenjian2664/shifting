@@ -24,5 +24,5 @@ it('asks from the bar in front of the reader, and keeps a task’s card beside i
       const results = await window.webContents.executeJavaScript('AskDock.run()');
     ` });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(21);
+  expect(results).toHaveLength(22);
 }, deadline(40_000));

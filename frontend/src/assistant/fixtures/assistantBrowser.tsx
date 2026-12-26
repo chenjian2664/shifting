@@ -658,6 +658,7 @@ async function pointsAtThingsOnThePage(): Promise<void> {
   const hints = () => [...document.querySelectorAll('.point-hint')].map(hint => hint.textContent);
   const chip = () => view.host.querySelector('[aria-label="Leave what you pointed at out"]')?.closest('.ctx-chip')?.textContent ?? null;
   const verbs = () => [...view.host.querySelectorAll('.ask-bar__choice .ask-bar__choice-title')].map(each => each.textContent);
+  const lit = () => [...view.host.querySelectorAll('.ask-bar__field [aria-pressed="true"]')].map(each => each.textContent).join();
   const pointables = () => [...page.host.querySelectorAll<HTMLElement>('div[style] > div')];
   const cover = document.createElement('div');
   try {
@@ -698,6 +699,12 @@ async function pointsAtThingsOnThePage(): Promise<void> {
     await until(() => hints().length === 3, 'And again');
     pointables()[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
     await until(() => chip() !== null, 'A click picks');
+    const { sendAssistantMessage } = window.bridge;
+    window.bridge.sendAssistantMessage = async (...args) => { view.calls.sent.push(args); throw new Error('The backend is busy'); };
+    element<HTMLButtonElement>('.ask-bar__choice', view.host).click();
+    await until(() => view.host.querySelector('.assistant-error') !== null && chip() !== null, 'Its verb was refused, with no words of the user’s own');
+    window.bridge.sendAssistantMessage = sendAssistantMessage;
+    assert(field().value === '' && lit() === '', `and picks nothing for the next ones: ${lit()}`);
     assert(chip() === '#87 Retry uploads after a timeout' && JSON.stringify(verbs()) === '["Explain this pull request","Start a task on this pull request"]',
       `What was clicked, with its own verbs: ${chip()} ${JSON.stringify(verbs())}`);
     field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', repeat: true, bubbles: true, cancelable: true }));
