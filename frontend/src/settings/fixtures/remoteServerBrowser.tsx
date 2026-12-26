@@ -277,6 +277,14 @@ export async function run() {
       await until(() => calls.slice(-2).join() === `leave,sign in ${server.host}` && has('Open again'), 'Signing in again forgets the last try and opens the browser');
       button('Cancel').click(); await settle();
       assert(text().includes('Off. Your iPhone reaches this Mac') && has('Turn on'), 'What happened before is gone');
+      // Turn on and Cancel stand in one place, one after the other.
+      const pressAgain = async (label: string) => { button(label).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); await settle(); };
+      await pressAgain('Turn on');
+      assert(has('Turn on') && calls.at(-1) === `sign in ${server.host}`, 'The second press of a double click on Cancel turns nothing on');
+      const before = signIns;
+      button('Turn on').click(); await settle();
+      await pressAgain('Cancel');
+      assert(signIns === before + 1 && has('Open again'), 'Nor does one on Turn on cancel it');
     },
     async 'has chat from the first connection, as an account there comes with it'() {
       const account: RemoteAccount = { email: 'sam@example.com', admin: false, mostDevices: 10, github: GITHUB[2], waiting: [], devices: [] };

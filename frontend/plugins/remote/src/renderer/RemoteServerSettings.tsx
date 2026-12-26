@@ -14,6 +14,7 @@
 
 import { SettingsCard, SettingsRow } from '@shifting/ui/settings';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, Mail, Server, TriangleAlert, User } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -441,6 +442,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
   const signIn = async (host: string) => {
     opened.current = [];
     setStep('browser');
+    pressedAway();
     if (status !== null && !await act.leave() || !await openSignIn(host)) setStep('start');
   };
 
@@ -503,7 +505,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
   }
   else if (out && service !== null && step === 'browser') {
     const again = () => openSignIn(service);
-    const cancel = () => setStep('start');
+    const cancel = () => { setStep('start'); pressedAway(); };
     body = guide?.waiting(again, cancel) ?? <StartCard service={serverName(service, ours)} happened={null} busy={busy} onSignIn={again} onCancel={cancel} onOwn={own} />;
   }
   else if (out && service !== null && step !== 'own') {
