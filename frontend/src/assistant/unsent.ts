@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import type { About } from '../ContextChip';
 import { forgetKept, useKept } from '../home/hold';
 import { keptMap } from '../home/keptMap';
@@ -38,15 +38,16 @@ export function keepUnsentWords(id: string, text: string): void {
 /** What the words of a box are about, such as an event or a mail, as its chip says. It waits with them, or Enter would ask about something else. */
 const subjects = keptMap('shifting.assistant-about', 50, (value): value is About => typeof value === 'object' && value !== null && 'words' in value);
 
-export const useUnsentAbout = (id: string): About | null => useSyncExternalStore(subjects.subscribe, () => subjects.get(id) ?? null, () => null);
+export function useUnsentAbout(id: string): About | null {
+  // The box comes up, and nothing was asked yet about what its chip says: that does not wait.
+  useLayoutEffect(() => { if ((words.get(id) ?? '').trim() === '') subjects.delete(id); }, [id]);
+  return useSyncExternalStore(subjects.subscribe, () => subjects.get(id) ?? null, () => null);
+}
 
 export function keepUnsentAbout(id: string, about: About | null): void {
   if (about === null) subjects.delete(id);
   else subjects.set(id, about);
 }
-
-/** A box comes up, and nothing was asked yet about what its chip says: that does not wait. */
-export function dropBareAbout(id: string): void { if ((words.get(id) ?? '').trim() === '') subjects.delete(id); }
 
 const keys = new Map<string, { text: string; key: string }>();
 /** What a task's words go under: the same key until they went, so a send repeated after its answer was lost arrives once. */

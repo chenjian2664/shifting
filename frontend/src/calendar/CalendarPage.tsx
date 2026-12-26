@@ -23,7 +23,7 @@ import { errorMessage } from '../errorMessage';
 import { useLoaded } from '../settings/saves';
 import { googleHost, type AskAboutGoogle } from '../integrations/google';
 import { useHandled } from '../home/useHandled';
-import { dropBareAbout, giveBack, keepUnsentAbout, keepUnsentWords, moveUnsentWords, useUnsentAbout, useUnsentWords } from '../assistant/unsent';
+import { giveBack, keepUnsentAbout, keepUnsentWords, moveUnsentWords, useUnsentAbout, useUnsentWords } from '../assistant/unsent';
 import { unsentWords } from '../pulls/ReviewDrafts';
 import { useAssistant } from '../assistant/useAssistant';
 import { useMedals } from '../assistant/useMedals';
@@ -210,7 +210,6 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const bare = useRef(false);
   useLayoutEffect(() => {
     here.current = box;
-    dropBareAbout(box);
     return () => {
       here.current = null;
       if (bare.current) moveUnsentWords(box, CALENDAR);

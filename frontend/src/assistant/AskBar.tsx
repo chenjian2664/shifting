@@ -39,7 +39,7 @@ import { MAXIMUM_EXCERPT, VERBS, pointable, pointableAt, verbText, type PointTar
 import type { CardHost } from './ResultCards';
 import { Opening } from './Replying';
 import Transcript, { Digests } from './Transcript';
-import { NEW, dropBareAbout, giveBack, keepUnsentAbout, keepUnsentFiles, keepUnsentWords, useUnsentAbout, useUnsentFiles, useUnsentWords } from './unsent';
+import { NEW, giveBack, keepUnsentAbout, keepUnsentFiles, keepUnsentWords, useUnsentAbout, useUnsentFiles, useUnsentWords } from './unsent';
 import { useDigests } from './useDigests';
 import { useAssistant } from './useAssistant';
 import { useReading } from './useReading';
@@ -125,12 +125,10 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const files = useUnsentFiles(NEW);
   const replyFiles = useUnsentFiles(conversation);
   const about = useUnsentAbout(NEW);
-  // Both wait with words that were not sent. A bar that comes up without any begins anew.
+  const replyAbout = useUnsentAbout(conversation);
+  // The repository waits with words that were not sent, as what they are about does. A bar that comes up without any begins anew.
   const bare = useRef(draft.trim() === '');
-  useLayoutEffect(() => {
-    dropBareAbout(NEW);
-    if (bare.current) setRunsIn(null);
-  }, [setRunsIn]);
+  useLayoutEffect(() => { if (bare.current) setRunsIn(null); }, [setRunsIn]);
   const [hiddenScreen, setHiddenScreen] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
@@ -287,9 +285,9 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     setOutgoing({ conversation: into, text, lead, screen, intent, files,
       target: target === null ? undefined : { ref: target.ref, label: target.label, excerpt: target.excerpt },
       back: () => {
-        // Its own page has a box for words alone. A picked title, a file or what they are about stays whole only in the bar.
-        if (conversationFromRoute(window.location.hash) === into && files.length === 0 && (about ?? target ?? picked) === null && shownPicks(draft).picks.length === 0) {
-          giveBack(into, draft);
+        // Its own page, with nothing over it, has a box for words and what they are about. A picked title, a file or what was pointed at stays whole only in the bar.
+        if (conversationFromRoute(window.location.hash) === into && document.querySelector('.app-content[inert]') === null && files.length === 0 && (target ?? picked) === null && place === '' && shownPicks(draft).picks.length === 0) {
+          giveBack(into, draft, [], about);
           return;
         }
         giveBack(NEW, draft, files, about);
@@ -311,8 +309,9 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const followUp = () => {
     const text = reply.trim();
     if (text === '' || sending) return;
-    setOutgoing({ conversation, text, screen, files: replyFiles, back: () => giveBack(conversation, text, replyFiles) });
+    setOutgoing({ conversation, text, lead: replyAbout?.words, screen, files: replyFiles, back: () => giveBack(conversation, text, replyFiles, replyAbout) });
     keepUnsentWords(conversation, '');
+    keepUnsentAbout(conversation, null);
     keepUnsentFiles(conversation, () => []);
   };
 
@@ -573,7 +572,11 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
             </div>
             {notes.map((note, index) => <div key={index} className="assistant-waiting-line">{note}</div>)}
             {(replyAdded.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{replyAdded.error ?? error ?? failure}</p>}
-            <Composer variant="thin" inputRef={replyInput} header={replyAdded.chips} onPaste={replyAdded.paste}
+            <Composer variant="thin" inputRef={replyInput} onPaste={replyAdded.paste}
+              header={<>
+                <AboutChip about={replyAbout} onRemove={() => { keepUnsentAbout(conversation, null); replyInput.current?.focus(); }} />
+                {replyAdded.chips}
+              </>}
               add={<AttachButton title="Add files or photos (⌘U)" enabled={!sending} onAttach={replyAdded.attach} />}
               aria-label="Ask a follow-up" placeholder="Ask a follow-up" value={reply} maxLength={16 * 1024} busy={sending}
               onChange={event => keepUnsentWords(conversation, event.target.value)} onSubmit={followUp} submitEnabled={reply.trim() !== '' && !sending} showSubmit={!stops}

@@ -15,7 +15,8 @@ import { flushSync } from 'react-dom';
 import { composerReads } from '../../fixtures/composerReads';
 import { assert, button, changeInput, controlTimers, element, press as pressOn, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import type { AssistantSummaryDto, Bridge } from '../../types';
+import type { About } from '../../ContextChip';
+import type { AssistantSummaryDto, Bridge, WorkspaceDto } from '../../types';
 import { refreshRunningTasks } from '../../agents/RunningTasks';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import { Send } from 'lucide-react';
@@ -36,6 +37,7 @@ const field = () => element<HTMLTextAreaElement>('.ask-bar__field textarea');
 const panel = () => document.querySelector<HTMLElement>('.ask-bar__panel');
 const scroller = () => element('.ask-bar__scroll');
 const bubbles = () => [...document.querySelectorAll('.agt-user__bubble')].map(each => each.textContent).join('|');
+const MAIL: About = { kind: 'mail', name: 'Nightly build', detail: 'from Ana', words: 'About the mail “Nightly build” from Ana: ' };
 
 /** The bar over a page, as the app docks it. */
 async function openBar(talk: ReturnType<typeof answering>): Promise<() => void> {
@@ -87,7 +89,7 @@ async function growsToTheAnswer(): Promise<void> {
   finally { watching = false; dispose(); }
 }
 
-/** Its page has a box for words alone, so what goes with them comes back to the bar also while that page is open. */
+/** Its page has a box for words and what they are about, so what else goes with them comes back to the bar also while that page is open. */
 async function comesBackWhole(): Promise<void> {
   const talk = answering();
   const dispose = await openBar(talk);
@@ -102,8 +104,38 @@ async function comesBackWhole(): Promise<void> {
     assert(field().value === 'Look at On merge, email eve@demo.example #12', `The bar has it back: ${field().value}`);
     changeInput(field(), field().value.slice(0, -1));
     await until(() => field().value === 'Look at ', `It is still somebody else’s title, and goes whole: ${field().value}`);
+
+    window.location.hash = '';
+    window.bridge.listWorkspaces = async () => [{ id: 'w1', monitoredOwner: 'owner', monitoredRepo: 'repo' }] as WorkspaceDto[];
+    button('Repository: Any repository').click();
+    await until(() => document.querySelector('[role="option"][aria-selected="false"]') !== null, 'A repository to start it in');
+    element('[role="option"][aria-selected="false"]').click();
+    openAssistant({ about: MAIL });
+    await ask(talk, field(), 'Start a task for this');
+    assert(talk.sent[1].text === `${MAIL.words}In owner/repo: Start a task for this`, `It is said with them: ${talk.sent[1].text}`);
+    window.location.hash = conversationRoute(talk.sent[1].conversation);
+    talk.refuse('The backend is busy');
+    await until(() => panel() === null && field().value === 'Start a task for this', 'They are back beside it');
+    assert(document.querySelector('.ask-bar__field .ctx-chip__name')?.textContent === 'Nightly build', 'About the same mail');
   }
   finally { window.location.hash = ''; keepUnsentWords(NEW, ''); dispose(); }
+}
+
+/** Nobody sees the box of its page while a task from the work list lies over that. */
+async function comesBackOverItsPage(): Promise<void> {
+  const talk = answering(), dispose = await openBar(talk), page = document.createElement('main');
+  page.className = 'app-content';
+  page.inert = true;
+  document.body.append(page);
+  try {
+    openAssistant({ about: MAIL });
+    await ask(talk, field(), 'Who broke it?');
+    window.location.hash = conversationRoute(talk.sent[0].conversation);
+    talk.refuse('The backend is busy');
+    await until(() => panel() === null && field().value === 'Who broke it?', 'Refused, they are back in the bar over it');
+    assert(document.querySelector('.ask-bar__field .ctx-chip__name')?.textContent === 'Nightly build', 'with what they are about');
+  }
+  finally { page.remove(); window.location.hash = ''; keepUnsentWords(NEW, ''); dispose(); }
 }
 
 async function comesBackToTheField(): Promise<void> {
@@ -198,7 +230,7 @@ async function keepsWhatIsWrittenMeanwhile(): Promise<void> {
     await settle();
     assert(field().value === 'And who broke it?', `And takes nothing along: ${field().value}`);
     // Settings has no bar. What the words are about waits with them.
-    openAssistant({ about: { kind: 'mail', name: 'Nightly build', detail: 'from Ana', words: 'About the mail “Nightly build” from Ana: ' } });
+    openAssistant({ about: MAIL });
     await until(() => document.querySelector('.ctx-chip__name')?.textContent === 'Nightly build', 'They are about a mail');
     dispose();
     dispose = await openBar(talk);
@@ -283,16 +315,31 @@ async function tellsWhereTheUserIs(): Promise<void> {
     await until(() => panel() === null, 'Back to the field');
     assert(field().value === 'Why is the build failing?' && document.querySelector('.assistant-error')?.textContent === 'The backend is busy', `Its words wait in the field, under the reason: ${field().value}`);
 
-    // On the page of its own conversation the box is there.
+    // On the page of its own conversation the box is there, and has what the words are about.
     const count = talk.sent.length;
+    openAssistant({ about: MAIL });
+    await settle();
     enter(field());
     await until(() => talk.sent.length > count, 'Asked again');
-    const { conversation } = talk.sent[count];
+    const { conversation } = talk.sent[count], box = () => element<HTMLTextAreaElement>('.ask-bar__panel textarea');
+    const chip = () => document.querySelector('.ask-bar__panel .ctx-chip__name')?.textContent ?? '';
     window.location.hash = conversationRoute(conversation);
     talk.refuse('The backend is busy');
     await until(() => readUnsentWords(conversation) === 'Why is the build failing?', `Its words are in that page’s box: ${readUnsentWords(NEW)}`);
-    assert(readUnsentWords(NEW) === '', 'And in no other');
-    keepUnsentWords(conversation, '');
+    assert(readUnsentWords(NEW) === '' && box().value === 'Why is the build failing?' && chip() === 'Nightly build', `And in no other, so the bar has them under that answer: ${box().value} about ${chip()}`);
+    enter(box());
+    await until(() => talk.sent.length === count + 2, 'They go from there');
+    const [first, again] = talk.sent.slice(count);
+    assert(again.key === first.key && again.text === `${MAIL.words}Why is the build failing?` && again.typed === 'Why is the build failing?' && chip() === '', `As the same question about the same: ${JSON.stringify(again)}`);
+    talk.refuse('The backend is busy');
+    await until(() => box().value === 'Why is the build failing?' && chip() === 'Nightly build', 'Refused, both are back');
+    button('Leave out Nightly build').click();
+    await until(() => chip() === '' && document.activeElement === box(), '× leaves that out, and the keyboard is in the box');
+    enter(box());
+    await until(() => talk.sent.length === count + 3, 'Without it');
+    assert(talk.sent[count + 2].text === 'Why is the build failing?', `The words go alone: ${talk.sent[count + 2].text}`);
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null, 'They are taken');
   }
   finally { window.location.hash = hash; keepUnsentWords(NEW, ''); dispose(); }
 }
@@ -731,7 +778,8 @@ async function opensNoListByItself(): Promise<void> {
 export const run = () => runScenarios([
   ['The bar says what an answer takes, and grows to it', growsToTheAnswer],
   ['A question that could not go is back in the field', comesBackToTheField],
-  ['With a picked title it is back there also while its own page is open', comesBackWhole],
+  ['With a picked title or repository it is back there also while its own page is open', comesBackWhole],
+  ['They are back in the bar, too, while something lies over that page', comesBackOverItsPage],
   ['Once the bar has folded, the window tells of it', tellsOfItOnceFolded],
   ['A question that did arrive is not asked twice', asksOnceThoughItsAnswerWasLost],
   ['What is written while a question goes is kept', keepsWhatIsWrittenMeanwhile],

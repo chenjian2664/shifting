@@ -27,7 +27,7 @@ export const long = (name: string): string => Array.from({ length: 40 }, (_, lin
  */
 export function answering(items: AssistantItemDto[] = [], conversations: AssistantSummaryDto[] = []) {
   const now = { running: false, steps: [] as string[], log: [] as AssistantLogLineDto[], items, /** Why it can't be read. */ failing: null as string | null };
-  const sent: { conversation: string; text: string; key: string }[] = [];
+  const sent: { conversation: string; text: string; key: string; /** What of it the user typed. */ typed: string }[] = [];
   let answer = Promise.withResolvers<void>();
   const settled = (how: (one: PromiseWithResolvers<void>) => void) => { how(answer); answer = Promise.withResolvers(); };
   const read = () => { window.dispatchEvent(new Event('focus')); };
@@ -43,8 +43,8 @@ export function answering(items: AssistantItemDto[] = [], conversations: Assista
         return { id, model: 'Opus', waiting: [], rows: {}, assessing: 0, ...held, items: [...held.items] };
       },
       listAssistantConversations: async () => conversations,
-      sendAssistantMessage: async (conversation, text, _visible, _onScreen, key) => {
-        sent.push({ conversation, text, key });
+      sendAssistantMessage: async (conversation, text, _visible, _onScreen, key, _shared, _ask, _intent, _target, _added, typed) => {
+        sent.push({ conversation, text, key, typed });
         await answer.promise;
         Object.assign(now, { running: true, items: [...now.items, item('USER', text, { key })] });
         return { itemId: 'u1' };

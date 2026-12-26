@@ -19,6 +19,8 @@ import type { AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantS
 import { uploadLine } from '../../agents/pageBlocks';
 import { assert, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
+import type { About } from '../../ContextChip';
+import { keepUnsentAbout, keepUnsentWords } from '../unsent';
 import { answering, item, long } from './answering';
 import '../../index.css';
 
@@ -328,6 +330,41 @@ async function givesBackWhatDidNotGo() {
   finally { talk.dispose(); }
 }
 
+async function asksAboutWhatItsWordsAreAbout() {
+  const event: About = { kind: 'event', name: 'Planning', detail: 'Friday', words: 'About the event "Planning", Friday: ' };
+  const chip = () => document.querySelector('.assistant-page .ctx-chip__name')?.textContent ?? '';
+  // Written in the Calendar, which shows the same conversation.
+  keepUnsentWords('c1', 'Who is coming?');
+  keepUnsentAbout('c1', event);
+  const talk = talkWith([item('USER', 'What changed?'), item('REPLY', 'Two things.')]);
+  const send = async () => { const count = talk.sent.length; box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await until(() => talk.sent.length > count, 'They go'); };
+  try {
+    await until(() => pageText().includes('Two things.'), 'A conversation');
+    assert(box().value === 'Who is coming?' && chip() === 'Planning', `Its box has the words and what they are about: ${box().value} about ${chip()}`);
+    await send();
+    assert(chip() === '' && box().value === '', `Which goes with them: ${chip()}`);
+    talk.refuse('The backend is busy');
+    await until(() => box().value === 'Who is coming?' && chip() === 'Planning', 'And comes back with them');
+    await send();
+    assert(talk.sent[1].key === talk.sent[0].key && talk.sent[1].text === `${event.words}Who is coming?` && talk.sent[1].typed === 'Who is coming?', `They are about it each time: ${JSON.stringify(talk.sent)}`);
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null, 'They are taken');
+    await talk.ask('And when?');
+    assert(talk.sent[2].text === 'And when?', `The next ones are not: ${talk.sent[2].text}`);
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null, 'They are taken too');
+    // Nothing was asked about it, so it does not wait for whoever comes back.
+    keepUnsentAbout('c1', event);
+    await until(() => chip() === 'Planning', 'The Calendar names it again');
+    window.location.hash = '#/assistant';
+    await until(() => document.querySelector('.assistant-page__list') !== null, 'The list');
+    window.location.hash = '#/assistant/c1';
+    await until(() => pageText().includes('Two things.'), 'And back');
+    assert(chip() === '', `It is gone: ${chip()}`);
+  }
+  finally { talk.dispose(); }
+}
+
 async function standsWhileYouAreAway() {
   const talk = talkWith([item('USER', 'What changed?'), item('REPLY', 'Two things.')]);
   const away = async () => {
@@ -409,6 +446,7 @@ export const run = () => runScenarios([
   ['A question stands there at once, and says what is read for its answer', saysWhatItReads],
   ['An answer starts at its first line, and is offered to whoever reads further up', keepsThePlaceOfTheReader],
   ['A question that could not go comes back to its box, once', givesBackWhatDidNotGo],
+  ['Words waiting in its box go with what they are about, and come back with it', asksAboutWhatItsWordsAreAbout],
   ['A question on its way stands there when you come back', standsWhileYouAreAway],
   ['A failed answer is tried again once', triesAFailedAnswerAgain],
   ['A conversation that could not be read says so', saysWhenItCannotBeRead],

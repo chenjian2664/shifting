@@ -19,6 +19,7 @@ import BotFace from '../BotFace';
 import { AttachButton } from '../agents/AddWork';
 import RoleModel from '../agents/RoleModel';
 import Composer, { StopButton } from '../Composer';
+import { AboutChip } from '../ContextChip';
 import { useRunningTasks } from '../agents/RunningTasks';
 import type { RunningTask } from '../agents/runningTaskModel';
 import { IconButton } from '../cards/Card';
@@ -33,7 +34,7 @@ import { dropFiles, useMessageFiles, type MessageFile } from './MessageFiles';
 import { openReceipt } from './openReceipt';
 import { Opening } from './Replying';
 import Transcript from './Transcript';
-import { giveBack, keepUnsentWords, useUnsentWords } from './unsent';
+import { giveBack, keepUnsentAbout, keepUnsentWords, useUnsentAbout, useUnsentWords } from './unsent';
 import { useAssistant } from './useAssistant';
 import { useReading } from './useReading';
 import '../css/assistant.css';
@@ -60,7 +61,7 @@ export default function AssistantPage({ notices, chatEnabled }: { notices: AppNo
  */
 function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: AppNotice[]; chatEnabled: boolean }) {
   const { view: chat, unread, conversations, error, sending, busy, send, stop, stopping, retry, refresh } = useAssistant(true, id);
-  const draft = useUnsentWords(id);
+  const draft = useUnsentWords(id), about = useUnsentAbout(id);
   const [failure, setFailure] = useState<string | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   const scroller = useRef<HTMLDivElement>(null);
@@ -101,9 +102,10 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
     const text = draft.trim();
     if (!chatEnabled || text === '' || sending) return;
     keepUnsentWords(id, '');
+    keepUnsentAbout(id, null);
     setFiles([]);
-    void send(text, [], null, undefined, undefined, undefined, files).then(sent => {
-      if (!sent) giveBack(id, text);
+    void send(text, [], null, undefined, undefined, undefined, files, about?.words).then(sent => {
+      if (!sent) giveBack(id, text, [], about);
       if (sent || left.current) dropFiles(files);
       else setFiles(now => [...files, ...now]);
     });
@@ -139,7 +141,11 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
                 value={draft} maxLength={16 * 1024} busy={sending}
                 onChange={event => keepUnsentWords(id, event.target.value)} onSubmit={submit} submitEnabled={draft.trim() !== '' && !sending} showSubmit={!running || draft.trim() !== ''}
                 submitLabel={busy ? 'Send after the current reply' : 'Send to the Assistant'} submitTitle={busy ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
-                header={added.chips} onPaste={added.paste} add={shape === 'thin' && attach}
+                header={<>
+                  <AboutChip about={about} onRemove={() => { keepUnsentAbout(id, null); input.current?.focus(); }} />
+                  {added.chips}
+                </>}
+                onPaste={added.paste} add={shape === 'thin' && attach}
                 notice={<>
                   {files.length > 0 && <p className="assistant-page__files" role="note">Files aren’t kept when you leave this page.</p>}
                   {(added.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{added.error ?? error ?? failure}</p>}
