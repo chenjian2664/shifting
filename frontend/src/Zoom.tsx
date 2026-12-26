@@ -113,8 +113,8 @@ export function ZoomScrim({ onClose, hidden }: { onClose: () => void; hidden?: b
 }
 
 /**
- * Takes the keyboard into a card or a page while it is `open`, and gives it back to what had it. One that was put away and comes back has the
- * caret in the words it was left in.
+ * Takes the keyboard into a card or a page while it is `open`, and gives it back to what had it, unless the user pressed something beside it,
+ * which has it by then. One that was put away and comes back has the caret in the words it was left in.
  */
 export function useKeyboardIn(root: RefObject<HTMLElement | null>, open = true): void {
   const words = useRef<HTMLElement | null>(null);
@@ -128,7 +128,8 @@ export function useKeyboardIn(root: RefObject<HTMLElement | null>, open = true):
     page.addEventListener('focusin', follow);
     return () => {
       page.removeEventListener('focusin', follow);
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+      const now = document.activeElement;
+      if (before instanceof HTMLElement && before.isConnected && (now === document.body || page.contains(now))) before.focus({ preventScroll: true });
     };
   }, [open, root]);
 }

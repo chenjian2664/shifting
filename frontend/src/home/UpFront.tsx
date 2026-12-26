@@ -780,8 +780,8 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       if (!event.metaKey || event.key !== 'Enter' || event.repeat || event.defaultPrevented || tab !== 'decide' || desk) return;
       const at = event.target instanceof Element ? event.target : document.body;
       if (at.closest('textarea, input, [contenteditable="true"]') !== null) return;
-      // Home pressed in the bar at the left keeps the keyboard there, where ⌘↵ means nothing else.
-      if (isUnderLayer() || at !== document.body && at.closest('.browser-rail') === null && head.current?.closest('main')?.contains(at) !== true) return;
+      // Home pressed in the bar at the left keeps the keyboard there, and so does Back in the window's own row. ⌘↵ means nothing else in either.
+      if (isUnderLayer() || at !== document.body && at.closest('.browser-rail, .window-bar') === null && head.current?.closest('main')?.contains(at) !== true) return;
       const primary = head.current?.querySelector<HTMLButtonElement>('.assistant-button.is-primary:not(:disabled)')
         ?? head.current?.querySelector<HTMLButtonElement>('.assistant-choice.is-picked:not(:disabled)');
       if (primary === null || primary === undefined) return;

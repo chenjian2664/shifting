@@ -42,7 +42,7 @@ testBrowserScenarios([{
   fixture: { prefix: 'shifting-work-rows-', entry: 'src/fixtures/workRowsBrowser.tsx', global: 'WorkRows', styles: true, width: 1460, height: 900, timeoutMs: 40_000 },
 }, {
   name: 'brings cards over the page, on each other and back',
-  expected: 6,
+  expected: 7,
   timeout: 90_000,
   fixture: { prefix: 'shifting-cards-', entry: 'src/fixtures/cardsBrowser.tsx', global: 'Cards', styles: true, width: 1460, height: 900, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
 }, {

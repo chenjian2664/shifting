@@ -141,6 +141,16 @@ export async function run(): Promise<ScenarioResult[]> {
     button('Enter full screen', top()).click();
     assert(sizing() === undefined && top().getBoundingClientRect().top === 0, 'and fills the window at once');
     passed.push({ name: 'with Reduce Motion' });
+    escape(); await settle(); await finish();
+
+    app.pinnedRow(8).focus();
+    app.openPin(8);
+    await until(() => document.activeElement?.ariaLabel?.endsWith('#8') === true && document.activeElement.role === 'dialog', 'A page opened from a row has the keyboard');
+    const place = button('Recent', element('.browser-rail__places'));
+    place.focus(); place.click();
+    await until(() => [...document.querySelectorAll('.pulls-page--overlay')].every(each => !each.checkVisibility()), 'A place in the column closes it');
+    assert(document.activeElement === place, `and keeps the keyboard, so the next Return does not open that row again: ${document.activeElement?.className}`);
+    passed.push({ name: 'left by the column' });
     return passed;
   }
   finally { app.dispose(); }

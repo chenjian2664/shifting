@@ -2889,14 +2889,16 @@ async function handsOneDecisionOver(): Promise<void> {
       over.dispose();
     }
     assert(heard.length === 0, `Nor one pressed in what else is not Home: ${heard.join()}`);
-    const rail = createFixtureRoot('div');
-    rail.host.className = 'browser-rail';
-    flushSync(() => rail.root.render(<button type="button">Home</button>));
-    press(element('button', rail.host));
-    await settle();
-    assert(barNote(view.host) === 'Sending: Keep it for one more release', `Home pressed in the bar at the left keeps the keyboard there, and one means the card: ${barNote(view.host)}`);
-    await takeBack(barUndo(view.host));
-    rail.dispose();
+    for (const [name, bar] of [['Home in the bar at the left', 'browser-rail'], ['Back in the window’s own row', 'window-bar']]) {
+      const rail = createFixtureRoot('div');
+      rail.host.className = bar;
+      flushSync(() => rail.root.render(<button type="button">{name}</button>));
+      press(element('button', rail.host));
+      await settle();
+      assert(barNote(view.host) === 'Sending: Keep it for one more release', `${name} keeps the keyboard once pressed, and one means the card: ${barNote(view.host)}`);
+      await takeBack(barUndo(view.host));
+      rail.dispose();
+    }
     press(element('.upfront__tab.is-decide', view.host));
     await settle();
     assert(barNote(view.host) === 'Sending: Keep it for one more release', `One pressed on Home does: ${barNote(view.host)}`);
