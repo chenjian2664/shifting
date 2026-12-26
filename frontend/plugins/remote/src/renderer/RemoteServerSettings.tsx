@@ -668,7 +668,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
     {asking?.kind === 'server' && hosted && <SignOutDialog service={shown} name={status.name} account={status.account} busy={busy} failure={error} work={act.leave} onClose={close} />}
     {asking?.kind === 'startOver' && hosted
       && <StartOverDialog name={status.name} devices={asking.devices} busy={busy} work={act.startOver} onClose={close} />}
-    {asking?.kind === 'account' && hosted && <DeleteAccountDialog service={shown} devices={asking.devices} busy={busy} work={act.deleteAccount} onClose={close} />}
+    {asking?.kind === 'account' && hosted && <DeleteAccountDialog service={shown} devices={asking.devices} chat={status.hasChat === true} busy={busy} work={act.deleteAccount} onClose={close} />}
     {asking?.kind === 'server' && !hosted && <AskDialog title={`Remove ${shown}?`} confirmLabel="Remove server" danger busy={busy} failure={error}
       work={act.leave} onClose={close}>
       <p className="remote-text">{status?.name ?? macName} stops using this server and forgets it.{client ? '' : ' Your iPhones keep reaching it through iCloud and the Wi-Fi link.'}</p>

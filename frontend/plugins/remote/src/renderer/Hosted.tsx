@@ -141,12 +141,15 @@ export function SignOutDialog({ service, name, account, ...ask }: {
   </AskDialog>;
 }
 
-/** `devices` by name, this Mac first. */
-export function DeleteAccountDialog({ service, devices, ...ask }: { service: string; devices: string[]; busy: boolean; work: () => Promise<boolean>; onClose: () => void }) {
+/** `devices` by name, this Mac first; `chat` where the service has it, and with it the memo. */
+export function DeleteAccountDialog({ service, devices, chat, ...ask }: {
+  service: string; devices: string[]; chat: boolean; busy: boolean; work: () => Promise<boolean>; onClose: () => void;
+}) {
   return <AskDialog title={`Delete your ${service} account?`} confirmLabel="Delete account" danger
     failure={`Your account wasn’t deleted. ${service} didn’t answer. Check your connection, then try again.`} {...ask}>
     <p className="remote-text">{devices.length === 1 ? `${devices[0]} leaves` : `${listed(devices, 'conjunction')} leave`} at once. {service} deletes your email, {
-      devices.length === 1 ? 'its name' : 'their names'} and any message still waiting. This can’t be undone.</p>
+      devices.length === 1 ? 'its name' : 'their names'}{chat ? ', your chats and your memo, with every picture and file in them. Your direct chats go for the other person too.'
+      : ' and any message still waiting.'} This can’t be undone.</p>
     <p className="remote-text remote-quiet">Your work stays on your Macs, and your iPhones keep reaching them through iCloud.</p>
   </AskDialog>;
 }

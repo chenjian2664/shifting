@@ -186,12 +186,14 @@ it('has the rules of a server anyone may sign up to only on that server', () => 
 
 it('names who leaves the account and what stays before it asks', () => {
   const each = { service: base.host, busy: false, work: vi.fn(), onClose: vi.fn() };
-  const deleting = (...devices: string[]) => words(markup(<DeleteAccountDialog {...each} devices={devices} />));
+  const deleting = (...devices: string[]) => words(markup(<DeleteAccountDialog {...each} chat={false} devices={devices} />));
   expect(deleting('Studio Mac', 'Jane’s iPhone', 'Travel Mac')).toBe('Delete your shifting.example.com account? Studio Mac, Jane’s iPhone and Travel Mac leave at once. '
     + 'shifting.example.com deletes your email, their names and any message still waiting. This can’t be undone. '
     + 'Your work stays on your Macs, and your iPhones keep reaching them through iCloud. Delete account ');
   expect(deleting('Studio Mac')).toContain('Studio Mac leaves at once. shifting.example.com deletes your email, its name and any message still waiting.');
   expect(deleting('A', 'B', 'C', 'D', 'E')).toContain('A, B and 3 others leave at once.');
+  expect(words(markup(<DeleteAccountDialog {...each} chat devices={['Studio Mac']} />))).toContain('shifting.example.com deletes your email, its name, your chats and your memo, '
+    + 'with every picture and file in them. Your direct chats go for the other person too. This can’t be undone.');
   const over = (...devices: string[]) => words(markup(<StartOverDialog {...each} name="Travel Mac" devices={devices} />));
   expect(over('Studio Mac', 'Jane’s iPhone')).toBe('Start over with Travel Mac? Studio Mac and Jane’s iPhone leave your account, and Travel Mac becomes its only device. '
     + 'Do this only if you can’t open either of them. Nothing on them is deleted, and iCloud keeps working. To add one back, sign in on it. Start over ');
