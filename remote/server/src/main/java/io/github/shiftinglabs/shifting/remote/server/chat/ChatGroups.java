@@ -256,7 +256,7 @@ class ChatGroups
         return group.isPresent() || topic.isPresent();
     }
 
-    /** Takes a person out of every group, and back what they wrote there; its place stays, so the threads under it do too. */
+    /** Takes a person out of every group, and back what they wrote there, which everyone hears; its place stays, so the threads under it do too. */
     void forget(String accountId, long now, Out out)
     {
         for (ChatGroupMemberEntity member : groupMembers.findByAccountIdOrderByJoinedAt(accountId)) {
@@ -264,13 +264,16 @@ class ChatGroups
         }
         reactions.deleteNaming(accountId);
         reaches.deleteNaming(accountId);
-        // All at once, however much they wrote. ponytail: a device that's connected shows what it holds of these until its app starts again.
+        // All at once, however much they wrote.
         for (String id : messages.writtenIn(accountId)) {
             ChatConversationEntity conversation = conversations.findById(id).orElseThrow();
             if (conversation.getGroupId().isPresent()) {
                 long change = conversation.nextChange();
                 messages.threadsChanged(id, accountId, change);
                 messages.takeBack(id, accountId, change);
+                List<ChatMemberEntity> seats = members.findByConversationId(id);
+                out.tells.addAll(talk.news(id, change, seats.stream().filter(ChatMemberEntity::isListed).map(ChatMemberEntity::getAccountId).toList()));
+                tellPins(conversation, seats, out);
             }
         }
     }

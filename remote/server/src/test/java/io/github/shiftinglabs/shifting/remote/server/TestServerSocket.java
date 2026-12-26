@@ -2209,15 +2209,42 @@ class TestServerSocket
         assertThat(chats.handle(jane, send(topic, "@lee-example?")).alerts()).isEmpty();
 
         // Sam removed: his words go, their places stay, and the group goes on without him.
-        chats.handle(sam, send(topic, "I'm off"));
-        assertThat(told(devices.removePerson(SAM).orElseThrow(), lee, ChatFrame.Group.class).getLast().people()).extracting(ChatFrame.Group.Member::github)
-                .containsExactly(JANE_GITHUB, leeGitHub);
+        ChatFrame.Send last = send(topic, "I'm off");
+        chats.handle(sam, last);
+        chats.handle(jane, new ChatFrame.Pin(last.id(), true));
+        Chats.Handled removed = devices.removePerson(SAM).orElseThrow();
+        assertThat(told(removed, lee, ChatFrame.Group.class).getLast().people()).extracting(ChatFrame.Group.Member::github).containsExactly(JANE_GITHUB, leeGitHub);
+        // An app that's open hears it, too.
+        assertThat(told(removed, lee, ChatFrame.Messages.class).stream().flatMap(page -> page.messages().stream()).filter(message -> message.id().equals(last.id())))
+                .extracting(ChatFrame.Message::text, ChatFrame.Message::deleted).containsExactly(tuple("", true));
+        assertThat(told(removed, lee, ChatFrame.Pins.class).getLast().pins()).isEmpty();
         Chats.Handled caught = caughtUp(jane);
         assertThat(only(caught, ChatFrame.Group.class).people()).extracting(ChatFrame.Group.Member::github).containsExactly(JANE_GITHUB, leeGitHub);
         assertThat(texts(caught)).doesNotContain("I'm off").contains("Shipping today");
         ChatFrame.Message gone = caught.answers().stream().filter(ChatFrame.Messages.class::isInstance).flatMap(answer -> ((ChatFrame.Messages) answer).messages().stream())
                 .filter(message -> message.deleted()).findFirst().orElseThrow();
         assertThat(gone.from().login()).isEqualTo("ghost");
+    }
+
+    @Test
+    void whoeverIsThereHearsThatAllSomeoneWroteIsGoneHoweverMuchThatWas()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        befriend(jane, sam);
+        UUID group = UUID.randomUUID();
+        chats.handle(jane, new ChatFrame.NewGroup(group, "example/harbor", ImmutableList.of(SAM_GITHUB.id())));
+        UUID topic = told(chats.handle(jane, new ChatFrame.NewTopic(UUID.randomUUID(), group, "Example/Harbor#482")), jane, ChatFrame.Conversation.class).getLast().id();
+        ChatFrame.Send hers = send(topic, "Mine stays");
+        chats.handle(jane, hers);
+        for (int index = 0; index < ChatFrame.MAX_PAGE + 5; index++) {
+            chats.handle(sam, send(topic, "Word " + index));
+        }
+        ChatFrame.Messages page = told(devices.removePerson(SAM).orElseThrow(), jane, ChatFrame.Messages.class).stream()
+                .filter(told -> told.conversation().equals(topic)).toList().getLast();
+        // The newest page takes the place of all her app holds; it asks for what's before as she scrolls.
+        assertThat(page.gap()).isTrue();
+        assertThat(page.messages()).hasSize(ChatFrame.MAX_PAGE).allMatch(message -> message.deleted() && message.text().isEmpty());
     }
 
     @Test

@@ -190,18 +190,32 @@ class ChatMessages
     /** Messages as they were sent or changed, for each of these people. */
     List<Tell> news(String conversationId, List<ChatMessageEntity> changed, Collection<String> accountIds)
     {
+        return news(conversationId, changed, false, accountIds);
+    }
+
+    /** What one change of a conversation did to many messages, for each of these people: all of them, or past a page the newest page, in place of what their devices hold. */
+    List<Tell> news(String conversationId, long change, Collection<String> accountIds)
+    {
+        List<ChatMessageEntity> changed = messages.changedSince(conversationId, "", change - 1, Limit.of(ChatFrame.MAX_PAGE + 1));
+        boolean gap = changed.size() > ChatFrame.MAX_PAGE;
+        List<ChatMessageEntity> page = gap ? messages.before(conversationId, "", Long.MAX_VALUE, Limit.of(ChatFrame.MAX_PAGE)) : changed;
+        return news(conversationId, page.stream().sorted(Comparator.comparingLong(ChatMessageEntity::getNumber)).collect(toImmutableList()), gap, accountIds);
+    }
+
+    private List<Tell> news(String conversationId, List<ChatMessageEntity> changed, boolean gap, Collection<String> accountIds)
+    {
         List<ChatFrame.Message> heard = heard(changed);
         Map<String, ImmutableSet<String>> reached = reaches.findByMessageIdIn(changed.stream().map(ChatMessageEntity::getId).toList()).stream()
                 .collect(Collectors.groupingBy(ChatReachEntity::getAccountId, Collectors.mapping(ChatReachEntity::getMessageId, toImmutableSet())));
-        ChatFrame.Messages news = news(conversationId, heard);
+        ChatFrame.Messages news = news(conversationId, heard, gap);
         return accountIds.stream()
-                .map(id -> new Tell(id, reached.containsKey(id) ? news(conversationId, reaching(id, reached.get(id), heard)) : news))
+                .map(id -> new Tell(id, reached.containsKey(id) ? news(conversationId, reaching(id, reached.get(id), heard), gap) : news))
                 .collect(toImmutableList());
     }
 
-    private static ChatFrame.Messages news(String conversationId, List<ChatFrame.Message> messages)
+    private static ChatFrame.Messages news(String conversationId, List<ChatFrame.Message> messages, boolean gap)
     {
-        return new ChatFrame.Messages(UUID.fromString(conversationId), Optional.empty(), messages, false, Optional.empty());
+        return new ChatFrame.Messages(UUID.fromString(conversationId), Optional.empty(), messages, gap, Optional.empty());
     }
 
     /** The page a device asked for: what comes right before a message, in the conversation or in one of its threads. */
