@@ -27,7 +27,7 @@
 .pull-step:is(.is-told, .is-whole) .pull-details__name { overflow-wrap: anywhere; white-space: normal; }
 .pull-step.is-whole:not(.is-told) .pull-details__name > small { white-space: nowrap; }
 /* Nothing lies over the end of an address, also while the row has the keyboard. */
-.pull-step.is-whole:not(:has(> .pull-step__act), .is-asking) > .pull-details__row { padding-right: calc(24px + var(--space-1)); }
+.pull-step.is-whole:has(> .pull-details__again):not(:has(> .pull-step__act)) > .pull-details__row { padding-right: calc(24px + var(--space-1)); }
 /* All that a step writes, under its row. */
 .pull-step__words { margin: calc(-1 * var(--space-1)) 0 var(--space-1-5) 24px; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .pull-step__says { max-height: 160px; margin: calc(-1 * var(--space-2)) 0 0 24px; overflow-y: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; white-space: pre-wrap; }

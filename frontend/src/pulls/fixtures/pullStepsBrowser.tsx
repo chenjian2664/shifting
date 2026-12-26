@@ -1039,11 +1039,15 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       finally { turn.dispose(); }
       await each({ ...none, tickets: [ticket({ closing: null })] }, beginsAnew);
     }],
-    ['the × of a step stands beside who gets an email, and over none of them', () => each({ ...none, steps: [step({ ...MAIL, to: ['ben@demo.example', 'ann@demo.example', 'eve@other.example'] })] }, async ({ host }) => {
-      const row = element<HTMLButtonElement>('.pull-step .pull-details__row', host), cross = element('[aria-label^="Leave out"]', host), names = document.createRange();
-      names.selectNodeContents(element('.pull-details__name', row).firstChild ?? row);
-      const right = Math.max(...[...names.getClientRects()].map(each => each.right));
-      assert(right <= cross.getBoundingClientRect().left, `The last name ends at ${right}, the × begins at ${cross.getBoundingClientRect().left}`);
+    ['the × of a step stands beside who gets an email, and over none of them, also where two answers stand under them', () => each({ ...none, steps: [
+      step({ ...MAIL, to: ['ben@demo.example', 'ann@demo.example', 'eve@other.example'] }),
+      step({ ...MAIL, to: ['a.very.long.name.of.somebody@a-rather-long-company-name.example'] }, { state: 'FAILED', detail: 'Google sign-in ended' })] }, async ({ host }) => {
+      for (const line of host.querySelectorAll('.pull-step')) {
+        const name = element('.pull-details__name', line).firstChild ?? line, cross = element('[aria-label^="Leave out"]', line).getBoundingClientRect(), names = document.createRange();
+        names.selectNodeContents(name);
+        const right = Math.max(...[...names.getClientRects()].map(each => each.right));
+        assert(right <= cross.left, `${name.textContent} ends at ${right}, the × begins at ${cross.left}`);
+      }
     })],
     ['what is written in a form while older words of it are being saved is kept', async () => {
       let end = () => {};
