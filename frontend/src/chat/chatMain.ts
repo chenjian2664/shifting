@@ -26,18 +26,18 @@ const HOUR_MS = 3_600_000;
  */
 export function publicRepositories(find: (name: string) => Promise<RepositorySearchResultDto[]>): (workspaces: WorkspaceDto[]) => Promise<string[]> {
   // Asked again after an hour, not with each connection: a server that comes and goes would use up GitHub's limit.
-  const asked = new Map<number, { at: number; open: boolean }>();
+  const asked = new Map<number, { at: number; name: string; open: boolean }>();
   const isPublic = async (id: number, name: string) => {
     const last = asked.get(id);
-    if (last !== undefined && Date.now() - last.at < HOUR_MS) return last.open;
+    if (last?.name === name && Date.now() - last.at < HOUR_MS) return last.open;
     try {
       const [found] = await find(name);
       const open = found?.id === id && found.visibility === 'public';
-      asked.set(id, { at: Date.now(), open });
+      asked.set(id, { at: Date.now(), name, open });
       return open;
     }
-    // GitHub can't be read now: what it said last holds until the next connection asks again.
-    catch { return last?.open ?? false; }
+    // It may have turned private since GitHub was last asked, which the next connection does again.
+    catch { return false; }
   };
   return async workspaces => {
     const here = workspaces.filter(each => each.hostingServer.provider === 'GITHUB' && each.hostingServer.webBaseUrl === 'https://github.com')

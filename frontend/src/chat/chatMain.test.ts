@@ -42,13 +42,19 @@ it('names only repositories anyone on GitHub can see, asking about each once an 
   expect(await named(here)).toEqual(['example/open']);
   expect(find).toHaveBeenCalledTimes(7);
   // The next connection asks only about the one that couldn't be read. An hour later each is asked about, since a repository can turn
-  // private; while GitHub can't be reached, what it said last holds.
+  // private; while GitHub can't say, it isn't named.
   find.mockClear();
   expect(await named(here)).toEqual(['example/open']);
   expect(find.mock.calls).toEqual([['example/unread']]);
   await vi.advanceTimersByTimeAsync(3_600_000);
   find.mockRejectedValueOnce(new Error('GitHub can’t be reached'));
+  expect(await named(here)).toEqual([]);
   expect(await named(here)).toEqual(['example/open']);
+  // Under another name it may be private by now.
+  found.secret = [{ id: 1, visibility: 'private' }];
+  expect(await named([follow(1, 'secret')])).toEqual([]);
+  expect(await named(here)).toEqual(['example/open']);
+  await vi.advanceTimersByTimeAsync(3_600_000);
   found.open[0].visibility = 'private';
   expect(await named(here)).toEqual([]);
 });
