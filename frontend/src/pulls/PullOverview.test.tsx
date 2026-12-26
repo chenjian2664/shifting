@@ -968,11 +968,11 @@ describe('PullOverview', () => {
   it('only shows pending replies from the pull request being displayed', () => {
     const pr = pullRequest();
     const activity = timelineActivity({}, { path: 'A.java', comments: [timelineComment({ remoteId: 12, inReplyToId: null })] });
-    const comments = [{ draftItemId: 'mine', path: 'A.java', body: 'Private draft reply', line: 1, side: 'RIGHT' as const,
+    const comments = [{ draftItemId: 'mine', path: 'A.java', body: 'Private draft reply ![Chart](https://example.com/a.png)', line: 1, side: 'RIGHT' as const,
       startLine: null, startSide: null, commitId: null, replyToCommentId: 12 }];
     const render = (target: typeof pr) => renderToStaticMarkup(<ReviewThread pr={pr} activity={activity} onDetailUpdate={() => {}}
       pendingReview={{ target, comments, onChange: () => {} }} />);
-    expect(render(pr)).toContain('Private draft reply');
+    expect(render(pr)).toContain('Private draft reply <a href="https://example.com/a.png">Chart</a>');
     expect(render({ ...pr, number: pr.number + 1 })).not.toContain('Private draft reply');
     expect(render({ ...pr, repo: 'another/repo' })).not.toContain('Private draft reply');
   });

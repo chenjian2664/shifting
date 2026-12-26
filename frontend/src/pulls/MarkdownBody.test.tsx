@@ -819,6 +819,10 @@ describe('what somebody made for whoever reads it', () => {
     expect(drawn(<MarkdownBody posted body={body} />)).toEqual(['https://evil.example/a.png?q=words', shot, 'https://github.com@evil.example/b.png']);
     expect(renderToStaticMarkup(<MarkdownBody body={body} />)).toContain('<a href="https://evil.example/a.png?q=words">Chart</a>');
     expect(drawn(<MarkdownBody posted body={`<details><summary>More</summary>\n\n> ![Chart](https://example.com/a.png)\n\n</details>`} />)).toEqual(['https://example.com/a.png']);
+    // Changed words on their way show the ones that stand there already, not a new one, nor a piece of one.
+    const changed = '![Chart](https://example.com/a.png?q=1) ![New](https://example.com/b.png) ![Piece](https://example.com/a.png)';
+    expect(drawn(<MarkdownBody posted={'Before: ![Chart](https://example.com/a.png?q=1)'} body={changed} />)).toEqual(['https://example.com/a.png?q=1']);
+    expect(drawn(<MarkdownBody posted="" body={changed} />)).toEqual([]);
   });
 
   it('finds out the language of a text’s first few code blocks, as it can have thousands', () => {

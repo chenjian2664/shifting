@@ -542,7 +542,7 @@ function CommentCard({ activity, viewerLogin, privateThreads, pr, onDetailUpdate
         {edit.draft !== null && commentId !== null
           ? <CommentEditor pr={pr} target={target} commentId={commentId}
             body={body} draft={edit.draft} autoFocus={edit.opened} onDraftChange={edit.write} onDetailUpdate={onDetailUpdate} onClose={edit.close} />
-          : <Words><MarkdownBody posted={outgoing === undefined} body={body} repository={pr.repo} /></Words>}
+          : <Words><MarkdownBody posted={activity.outgoing === undefined && (edit.outgoing === undefined || (activity.body ?? false))} body={body} repository={pr.repo} /></Words>}
         {privateThreads !== undefined && threadKey !== null && <PrivateThreadTab threads={privateThreads} threadKey={threadKey} />}
       </div>
       <Reactions reactions={reaction?.reactions ?? activity.payload.reactions} reaction={reaction} />
@@ -845,7 +845,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
       {pendingReplies.map((comment, index) => (
         <ReviewThreadMessage key={index} timestamp={null}
           author={viewerLogin ? <UserAvatar login={viewerLogin} size={20} showLogin /> : <strong>You</strong>}>
-          <Prose><MarkdownBody posted body={comment.body} repository={pr.repo} /></Prose>
+          <Prose><MarkdownBody body={comment.body} repository={pr.repo} /></Prose>
         </ReviewThreadMessage>
       ))}
       {notes}
@@ -906,7 +906,7 @@ function ThreadComment({ comment, mark, fallbackUrl, suggestion, viewerLogin, pr
       {body && (edit.draft !== null && commentId !== null
         ? <CommentEditor pr={pr} target="review_comment" commentId={commentId} body={body} suggestion={suggestion}
           draft={edit.draft} autoFocus={edit.opened} onDraftChange={edit.write} onDetailUpdate={onDetailUpdate} onClose={edit.close} />
-        : <Words><MarkdownBody posted={mark === undefined && edit.outgoing === undefined} body={body} repository={pr.repo} suggestion={suggestion} /></Words>)}
+        : <Words><MarkdownBody posted={mark === undefined && (edit.outgoing === undefined || (comment.body ?? false))} body={body} repository={pr.repo} suggestion={suggestion} /></Words>)}
       {privateThreads !== undefined && threadKey !== null && <PrivateThreadTab threads={privateThreads} threadKey={threadKey} />}
     </ReviewThreadMessage>
   );

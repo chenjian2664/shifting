@@ -2411,7 +2411,7 @@ export async function runDescriptionEdit(mode: 'layout' | 'editing'): Promise<nu
     await settle();
     assert(input().value === draft && card().querySelector('[role="alert"]')?.textContent?.includes('Permission denied'),
       'A failed save must retain the draft and show its error');
-    const more = `${draft}One more line\n`;
+    const more = `${draft}![Chart](https://charts.example/a.png)\n`;
     await click('Save');
     await click('Edit description');
     writes[1].answer.reject(new Error('Permission denied'));
@@ -2419,6 +2419,7 @@ export async function runDescriptionEdit(mode: 'layout' | 'editing'): Promise<nu
     await type(more);
     await click('Save');
     assert(Number(writes.length) === 3 && writes[2].body === more, `Opened again before a save failed, the editor must still save: ${card().querySelector('[role="alert"]')?.textContent}`);
+    assert(card().querySelector('a[href*="charts.example"]') !== null && card().querySelector('img[src*="charts.example"]') === null, 'A picture from another site must stay a link until the host has the words');
     writes[2].answer.reject(new Error('Permission denied'));
     await settle();
     await type(draft);

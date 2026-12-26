@@ -1066,8 +1066,8 @@ function Named({ text, inWord }: { text: string; inWord: boolean }) {
   return people === null ? <span className="md-link">{text}</span> : <>{text}</>;
 }
 
-/** Somebody posted the words where others read them, so they hold nothing that only this Mac knows. */
-const Posted = createContext(false);
+/** Somebody posted the words where others read them, so they hold nothing that only this Mac knows; or the words that stand there still while changed ones go out. */
+const Posted = createContext<boolean | string>(false);
 const GITHUB_PICTURE = /^(?:https:\/\/(?:[\w-]+\.)*(?:github\.com|githubusercontent\.com|githubassets\.com)\/|data:image\/)/;
 
 /**
@@ -1077,7 +1077,7 @@ const GITHUB_PICTURE = /^(?:https:\/\/(?:[\w-]+\.)*(?:github\.com|githubusercont
  */
 function Picture({ src, alt, to }: { src: string; alt: string; to?: string }) {
   const { server } = useHostingPresentation();
-  const isPosted = useContext(Posted);
+  const posted = useContext(Posted), isPosted = typeof posted === 'string' ? posted.split(/[\s()<>"']+/).includes(src) : posted;
   // As the browser reads it, which passes over spaces and line breaks.
   const address = URL.parse(src)?.href ?? '';
   const isDrawn = GITHUB_PICTURE.test(address) || server && address.startsWith(`${server.webBaseUrl}/`) || isPosted && address.startsWith('https:');
@@ -1102,8 +1102,8 @@ export default function MarkdownBody({ body, className = '', repository, resolve
    * links work for any repository.
    */
   typed?: boolean;
-  /** Words that somebody posted on GitHub or Jira, whose pictures load from any site. */
-  posted?: boolean;
+  /** Words that somebody posted on GitHub or Jira, whose pictures load from any site. Of changed ones on their way there, the words as they were: only pictures from those load. */
+  posted?: boolean | string;
 }) {
   const { server, repository: workspaceRepository } = useHostingPresentation();
   const hostingLink = useMemo<WebLinkResolver | undefined>(() => server?.provider !== 'GITLAB' ? undefined : href => {

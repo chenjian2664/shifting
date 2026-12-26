@@ -21,6 +21,8 @@ testBrowserScenarios([{
     // The scenarios take about 20 s on a developer Mac, the fixture's default.
     timeoutMs: 50_000,
     setup: `
+      // Pictures from another site that a scenario draws are not fetched.
+      window.webContents.session.webRequest.onBeforeRequest({ urls: ['https://charts.example/*'] }, (_details, answer) => answer({ cancel: true }));
       window.webContents.on('console-message', details => {
         if (details.message.startsWith('input:')) window.webContents.sendInputEvent(JSON.parse(details.message.slice('input:'.length)));
       });

@@ -1998,7 +1998,7 @@ export function ReviewDialog({
                       disabled={busy || commentPreview} onError={value => setError(value === null ? null : errorMessage(value))} />}>
                     <Button variant="ghost" type="button" disabled={busy} onClick={cancelCommentEdit}>Cancel</Button>
                     <Button type="button" pending={saving === 'edit'} disabled={saving !== 'edit' && (busy || !commentEdit.body.trim())} onClick={() => { void saveComment(save); }}>Save</Button>
-                  </MarkdownEditor> : <MarkdownBody posted body={comment.body} repository={detail.repo} />}
+                  </MarkdownEditor> : <MarkdownBody body={comment.body} repository={detail.repo} />}
                 </ReviewThreadMessage>
               </ReviewThreadCard>;
             })}

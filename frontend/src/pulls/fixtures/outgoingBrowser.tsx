@@ -943,11 +943,26 @@ export const run = () => runScenarios([
     assert(shows() === '0,1', `On its way: ${shows()}`);
     github.refuses = 'You are offline.'; answer.resolve(); await waits(20);
     assert(says(cards()[1]).includes('Not sent') && shows() === '0,1', `Not sent, others never see them: ${shows()}`);
-    need<HTMLButtonElement>('.pr-comment-card .pr-card-actions__trigger').click(); await settle(); textButton('Edit', need('.pr-card-actions.is-open')).click(); await settle();
-    await type(need('textarea[aria-label="Edit comment"]'), words); textButton('Update comment', need('.pr-comment-card')).click(); await waits(20);
+    const edit = async (to: string) => {
+      need<HTMLButtonElement>('.pr-comment-card .pr-card-actions__trigger').click(); await settle(); textButton('Edit', need('.pr-card-actions.is-open')).click(); await settle();
+      await type(need('textarea[aria-label="Edit comment"]'), to); textButton('Update comment', need('.pr-comment-card')).click(); await waits(20);
+    };
+    await edit(words);
     assert(shows() === '0,2', `In an edit: ${shows()}`);
     await writeOn(10, words); button('Comment now', need('.is-review-composer')).click(); await waits(20);
     assert(says(need('.is-review-thread')).includes('Not sent') && need('.is-review-thread').querySelector('a[href*="charts.example"]') !== null && page.host.querySelector('img[src*="charts.example"]') === null, 'And on a line');
+    // A review that waits is on this Mac alone, and an agent can have written in it.
+    page.dispose(); await open(); review = { ...review, items: [{ ...WAITS, body: words }] };
+    flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle(); await look();
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    assert(need('.pr-review-sheet').querySelector('a[href*="charts.example"]') !== null && page.host.querySelector('img[src*="charts.example"]') === null, 'And in a review that waits');
+    // One that stands there already stays while the words around it change.
+    page.dispose(); await open([comment(1, 'jordan', words)]);
+    assert(shows() === '1,0', `The host has it: ${shows()}`);
+    answer = hold();
+    await edit(words.replace('See', 'Compare'));
+    assert(says(cards()[0]).includes('Compare') && shows() === '1,0', `Changed words must leave it alone: ${shows()}`);
+    answer.resolve(); await waits(20);
     page.dispose();
     page = createFixtureRoot();
     flushSync(() => page.root.render(<Issue timeline={[said(1, 'Old words')]} />)); await settle(); await settle();

@@ -36,7 +36,8 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
   /** What is being written, and the description it was opened on. */
   const [draft, setDraft] = useReviewDraft<{ base: string; body: string } | null>('description', null);
   const [opened, setOpened] = useState(false);
-  const [saving, setSaving] = useState(false);
+  /** The description as the host has it, while a new one is on its way there. */
+  const [standing, setStanding] = useState<string | null>(null), saving = standing !== null;
   const [error, setError] = useState<string | null>(null);
   const writeInFlight = useRef(false);
   const body = localBody ?? serverBody;
@@ -53,7 +54,7 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
     const previousLocal = localBody;
     const previousBody = previousLocal ?? detail.body;
     writeInFlight.current = true;
-    setSaving(true);
+    setStanding(previousBody ?? '');
     setError(null);
     setLocalBody(nextBody);
     onDetailUpdate(detail.repo, detail.number, current => ({ ...current, body: nextBody }));
@@ -75,7 +76,7 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
     }
     finally {
       writeInFlight.current = false;
-      setSaving(false);
+      setStanding(null);
     }
   };
 
@@ -94,7 +95,7 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
 
   return {
     body,
-    text: <MarkdownBody posted body={body || 'No description provided.'} repository={detail.repo} tasksDisabled={saving}
+    text: <MarkdownBody posted={standing ?? true} body={body || 'No description provided.'} repository={detail.repo} tasksDisabled={saving}
       onTaskToggle={canEdit ? (taskIndex, checked) => {
         const nextBody = toggleMarkdownTask(body, taskIndex, checked);
         if (nextBody !== body) void persistBody(nextBody);
