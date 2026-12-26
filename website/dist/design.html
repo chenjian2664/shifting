@@ -97,6 +97,24 @@
               <div>SQLite + task files</div>
             </div>
             <p>
+              A task starts wherever the work shows up, and what it came from
+              stays linked to it, so every agent begins with the same facts. The
+              pull request brings everything together, and the next task goes on
+              from its merge.
+            </p>
+            <div
+              class="architecture-flow"
+              aria-label="An issue, ticket, message, email, page or your words lead to a task, the task to a pull request, and its merge to the next task"
+            >
+              <div>Issue, ticket, message, email, page or your words</div>
+              <span aria-hidden="true">→</span>
+              <div>Task</div>
+              <span aria-hidden="true">→</span>
+              <div>Pull request</div>
+              <span aria-hidden="true">→</span>
+              <div>Merge and next task</div>
+            </div>
+            <p>
               Shared agent services coordinate conversations, approvals, and
               local working copies across Codex, Claude Code, and supported
               API-key providers. Claude accounts use isolated profiles.
@@ -109,7 +127,11 @@
                 >architecture document</a
               >
               explains module responsibilities, data ownership, runtime
-              boundaries, and tradeoffs.
+              boundaries, and tradeoffs, and follows a task
+              <a
+                href="https://github.com/shifting-labs/shifting/blob/main/docs/architecture.md#from-any-start-to-one-pull-request"
+                >from any start to one pull request</a
+              >.
             </p>
           </section>
           <section id="boundaries">

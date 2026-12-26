@@ -8,6 +8,7 @@ Set up a workspace, review a change, and build with an agent.
 - [Review pull requests](#pull-requests)
 - [Browse web pages](#web-pages)
 - [Models, accounts, and agent tasks](#models)
+- [Start a task from anywhere](#start-anywhere)
 - [Plan and organize](#issues-and-jira)
 - [Connect integrations](#jira)
 - [Use Shifting on iPhone](#iphone-companion)
@@ -1952,6 +1953,58 @@ and what it printed. Tasks that start together share one sign-in.
 - If a sign-in ends sooner than the hours you set, tests fail. Choose
   **Run now**, then ask the agent to continue.
 
+<a id="start-anywhere"></a>
+
+## Start from anywhere
+
+You don't have to copy a problem into a task. Start the task where you find the
+work, and its agent gets what is written there.
+
+| Where you are | What you press | What goes along |
+| --- | --- | --- |
+| Anywhere in Shifting | **⇧⌘N**, your words, then **Send** | Your words, and what you add with **+** |
+| An [issue](#issues-and-jira) on GitHub or GitLab | **Start task** | Its description and comments |
+| A [Jira ticket](#jira-tickets) | **Start task** | Its description and comments; a To Do ticket moves to In Progress |
+| A local work item, or work in an [Epic](#epics) | **Start development**, or the play icon in the Epic | What the item says |
+| A [Slack message](#slack) on Home | **@Assistant** at the start of the reply box, then your question | The thread; of a long one its first and newest messages |
+| An [email](#gmail-and-google-calendar) | **Ask about this** | The email and the answers to it |
+| A [web page](#web-pages) | **Ask**, say what to do, then **Start a task** | The page's text and links, and what you selected |
+| An open [pull request](#pull-requests) | **Start development**; on your own also **Fix** beside a comment, **Fix conflicts**, and **Fix it** on Home | The change, its description, comments and checks |
+| A merged or closed pull request | **Start the next task** | Its open findings and comments, and what was asked and answered before |
+| **Today** or [**My work**](#my-work) | **Start** or **Start task** | The issue, ticket or work item of that row |
+| Another task | **Start task** on the work it suggests, or a message that begins with **@split-work** | The request that its agent wrote |
+| Any other app | **⌥Space** (**⌘J** in Shifting), then **New task** | Your words, typed or [spoken](#dictation) |
+| Your [iPhone](#iphone-companion) | **+ → New task**, or **Start task** on an issue, ticket or work item | Your words, or that item |
+
+From an email, a web page, or a merged or closed pull request, the box for a new task
+opens, with what goes along as small labels in it. Say what to do and press **Send**.
+On the page of an issue, a ticket, a work item or an open pull request you first choose
+the agent. The play icon in an Epic, **Fix it** on Home and your iPhone take your usual
+one and start at once.
+
+A chat and an artifact have no such button; press **⌘J** there and say it. **Ask about
+this** on a calendar event only answers.
+
+A task from a Slack message looks for the answer: it changes no code and posts nothing.
+**Draft Jira ticket** drafts a ticket from the answer, and **Create in Jira** makes it.
+**Fix it** beside that ticket then starts the task that makes the change.
+
+**⌘J**, **@Assistant** and **Ask** need the Assistant, **Enable Assistant** in **Settings
+→ Agents → Features**. **Assistant can start tasks** below it, off at first, lets it
+start one from your words or from a Slack message. Without that, **Draft first** shows
+the task for you to start, and a message that begins with **@repo-** and a repository's
+name, such as `@repo-harbor`, starts one there.
+
+Some tasks start by themselves: the next one that you planned for
+[when a pull request merges](#decide-what-happens-when-it-merges), and those of your
+[rules](#rules), such as a first version for an issue or ticket newly assigned to you.
+
+The line **Context** under your message names what went along, what that links to and
+what was found out before. The task's pull request shows the rest: under the title
+where it came from, and in the details its tasks, the tickets behind it, the messages
+about it and what happens when it merges. A task that goes on from there knows what
+was asked and answered before.
+
 <a id="agent-tasks"></a>
 
 ## Start an agent task
@@ -2379,8 +2432,6 @@ that expired says so on its row, and each row opens its settings. **Usage** show
 each plan's limits and the tokens your tasks used; **Check resets** on a Claude
 account opens Claude's own usage page, where any limit resets you hold are.
 **Resources** and every settings page sit below them in the same window.
-
-<a id="rules"></a>
 
 ## See what your tasks use
 

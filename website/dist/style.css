@@ -511,6 +511,109 @@ p {
   font-size: 0.875rem;
   line-height: 1.25rem;
 }
+/* Where a task starts: a row of tabs over one picture. start.js opens them; the bar under the open one fills while they go through by themselves. */
+.places {
+  display: grid;
+}
+.places-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 48px 24px;
+}
+.places-tabs {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* What a task becomes stands apart from where it starts. */
+.places-tabs button:nth-last-child(2) {
+  margin-left: auto;
+}
+.places-row button {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 300ms var(--ease),
+    color 300ms var(--ease);
+}
+.places-row button:hover {
+  color: var(--ink);
+}
+.places-row button:focus-visible,
+.place:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.places-row [aria-selected="true"] {
+  border-color: var(--line-strong);
+  background: var(--panel);
+  color: var(--ink);
+}
+.places-row [aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--accent-text);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.places-stop {
+  visibility: hidden;
+}
+.places-stop svg {
+  display: block;
+  width: 16px;
+  height: 20px;
+  fill: currentColor;
+}
+.places.running .places-stop {
+  visibility: visible;
+}
+.places.running [aria-selected="true"]::after {
+  animation: places-pace 5s linear;
+}
+.places.running:is(:hover, :focus-within) [aria-selected="true"]::after {
+  animation-play-state: paused;
+}
+@keyframes places-pace {
+  to { transform: scaleX(1); }
+}
+/* All of them share two rows, words and picture, so nothing moves when another opens. */
+.place {
+  display: grid;
+  grid-area: 2 / 1 / span 2;
+  grid-template-rows: subgrid;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 300ms var(--ease);
+}
+.place.shown {
+  visibility: visible;
+  opacity: 1;
+}
+.place > p {
+  max-width: 78ch;
+  padding: 0 48px 32px;
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}
+.place strong {
+  color: var(--ink);
+  font-weight: 600;
+}
 /* Sections below the first screen rise in once; reveal.js adds these classes. */
 .reveal {
   opacity: 0;
@@ -557,6 +660,15 @@ p {
   .agent-head h2 {
     font-size: 3rem;
   }
+  .places-row {
+    padding: 0 32px 24px;
+  }
+  .places-tabs button:nth-last-child(2) {
+    margin-left: 0;
+  }
+  .place > p {
+    padding: 0 32px 24px;
+  }
   .steps {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -577,6 +689,14 @@ p {
   .agent-head h2 {
     font-size: 2.25rem;
     line-height: 2.5rem;
+  }
+  .places-row {
+    padding: 0 24px 16px;
+  }
+  .place > p {
+    padding: 0 24px 24px;
+    font-size: 1rem;
+    line-height: 1.5rem;
   }
   .steps {
     grid-template-columns: 1fr;
@@ -1189,8 +1309,12 @@ p {
   html {
     scroll-behavior: auto;
   }
-  .cursor {
-    animation: none;
+  .cursor,
+  .places-row [aria-selected="true"]::after {
+    animation: none !important;
+  }
+  .places-stop {
+    display: none;
   }
   /* Keep the fades, drop the movement. */
   .reveal,

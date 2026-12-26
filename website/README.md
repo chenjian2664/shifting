@@ -17,10 +17,16 @@ release-notes link also offers the ZIP. Verify the resolver with
 
 The landing page stays short: a headline with one line, the tools it works
 with, the Assistant's band with its loop, four steps, and links to its guide
-and the design paper, three values, the iPhone row, and the download, each with
-a sentence or less. Framed bands separate the sections, and screenshots sit on
+and the design paper, the places where a task starts, three values, the iPhone
+row, and the download, each with a sentence or two. Framed bands separate the sections, and screenshots sit on
 flat gray panels. Put feature details in the guides, not on the landing page.
 Every page's header links the paper.
+
+The places where a task starts are tabs over one picture (`start.js`). While they
+are in sight they go through once and rest on the pull request. Pointing at them
+or the focus inside holds them; the button beside them or picking one ends it.
+Under reduced motion they stay on the first, and without the script all of them
+show one below the other.
 
 Keep the visual system closed. The dark values at the top of `style.css` are
 tinted toward one blue accent, filled for the call to action and lighter for
@@ -89,9 +95,10 @@ claims.
 
 The `dist/assets/app-*` images show the app's actual React components in its
 dark palette, captured at 2× scale. The landing page shows the Assistant on
-Home and the iPhone app; the Assistant guide shows the open bar and
-dictation; the Agents guide shows the two ways to add a rule; the iPhone guide
-shows the iPhone app.
+Home, the places where a task starts, and the iPhone app; the Assistant guide
+shows the open bar and dictation; the Agents guide shows what a started task
+knows, the pull request it ends in, and the two ways to add a rule; the iPhone
+guide shows the iPhone app.
 `app-development.jpg` and `app-ask-agent.jpg` are the app's own onboarding
 previews (`frontend/src/onboarding/FeaturePreview.tsx` imports them); the
 website does not show them. They show the whole app at 1440 × 900 with the
@@ -132,6 +139,18 @@ next pick, and Start marks it as started. Encode the frames in order as an
 animated WebP at their full 2200 × 1400 size, with each frame's hold and
 quality 70, for example Pillow's `save_all` with `duration` and `method=6`. The
 still is the first frame as a JPEG.
+
+The nine `app-start-*.webp` show the places where a task starts, what its agent
+knows, and the pull request it ends in, all from one made-up story in
+`example/harbor`. They come from `src/startPlacesBrowser.test.ts`: from
+`frontend/`, run it with `SHIFTING_START_PLACES_PICTURES=<folder>` through
+`npx vitest run`. It writes one dark 2× PNG for each, named after it. At the seven
+places a ring stands around what to press; the test then presses it and checks
+that what follows has what stood there: the task that starts, the box of a new
+task, or the message to the Assistant. Encode each at its full 2080 × 1360 size as
+a still WebP with quality 80 and `method=6`.
+The web page in one of them is a stand-in, since the app draws real pages in a
+view of their own.
 
 `app-rules.webp` and its reduced-motion still `app-rules.jpg` show Settings →
 Rules and Add a rule over it. They come from `src/rules/rulesMovieBrowser.test.ts`:

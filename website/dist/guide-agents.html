@@ -52,6 +52,7 @@
             ><a href="#codex-accounts">Codex accounts</a
             ><a href="#codex-gateways">Codex gateways</a
             ><a href="#antigravity-accounts">Antigravity accounts</a
+            ><a href="#start-anywhere">Start from anywhere</a
             ><a href="#agent-tasks">Start an agent task</a
             ><a href="#delivery-and-ci">Delivery and CI</a
             ><a href="#commits-and-backports">Cherry-pick and backport</a
@@ -178,6 +179,149 @@
               so name each account after the one you chose. Repository accounts cannot run in other repositories;
               accounts added in global <strong>Models</strong> settings are shared. Existing tasks keep their original account.</p>
             <p>Removing an account from Shifting keeps its profile, with its sign-in and conversations, on your Mac.</p>
+          </section>
+          <section id="start-anywhere">
+            <h2>Start from anywhere</h2>
+            <p>
+              You don’t have to copy a problem into a task. Start the task where
+              you find the work, and its agent gets what is written there. The
+              <a href="index.html#start-anywhere">front page</a> has pictures of
+              seven of these places.
+            </p>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr><th>Where you are</th><th>What you press</th><th>What goes along</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Anywhere in Shifting</td>
+                    <td><strong>⇧⌘N</strong>, your words, then <strong>Send</strong></td>
+                    <td>Your words, and what you add with <strong>+</strong></td>
+                  </tr>
+                  <tr>
+                    <td>An <a href="guide-planning.html#issues-and-jira">issue</a> on GitHub or GitLab</td>
+                    <td><strong>Start task</strong></td>
+                    <td>Its description and comments</td>
+                  </tr>
+                  <tr>
+                    <td>A <a href="guide-integrations.html#jira">Jira ticket</a></td>
+                    <td><strong>Start task</strong></td>
+                    <td>Its description and comments; a To Do ticket moves to In Progress</td>
+                  </tr>
+                  <tr>
+                    <td>A local work item, or work in an <a href="guide-planning.html#epics">Epic</a></td>
+                    <td><strong>Start development</strong>, or the play icon in the Epic</td>
+                    <td>What the item says</td>
+                  </tr>
+                  <tr>
+                    <td>A <a href="guide-integrations.html#slack">Slack message</a> on Home</td>
+                    <td><strong>@Assistant</strong> at the start of the reply box, then your question</td>
+                    <td>The thread; of a long one its first and newest messages</td>
+                  </tr>
+                  <tr>
+                    <td>An <a href="guide-integrations.html#gmail-and-google-calendar">email</a></td>
+                    <td><strong>Ask about this</strong></td>
+                    <td>The email and the answers to it</td>
+                  </tr>
+                  <tr>
+                    <td>A <a href="guide-reviews.html#web-pages">web page</a></td>
+                    <td><strong>Ask</strong>, say what to do, then <strong>Start a task</strong></td>
+                    <td>The page’s text and links, and what you selected</td>
+                  </tr>
+                  <tr>
+                    <td>An open <a href="guide-reviews.html#pull-requests">pull request</a></td>
+                    <td><strong>Start development</strong>; on your own also <strong>Fix</strong> beside a comment, <strong>Fix conflicts</strong>, and <strong>Fix it</strong> on Home</td>
+                    <td>The change, its description, comments and checks</td>
+                  </tr>
+                  <tr>
+                    <td>A merged or closed pull request</td>
+                    <td><strong>Start the next task</strong></td>
+                    <td>Its open findings and comments, and what was asked and answered before</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Today</strong> or <strong>My work</strong></td>
+                    <td><strong>Start</strong> or <strong>Start task</strong></td>
+                    <td>The issue, ticket or work item of that row</td>
+                  </tr>
+                  <tr>
+                    <td>Another task</td>
+                    <td><strong>Start task</strong> on the work it suggests, or a message that begins with <strong>@split-work</strong></td>
+                    <td>The request that its agent wrote</td>
+                  </tr>
+                  <tr>
+                    <td>Any other app</td>
+                    <td><strong>⌥Space</strong> (<strong>⌘J</strong> in Shifting), then <strong>New task</strong></td>
+                    <td>Your words, typed or <a href="guide-assistant.html#dictation">spoken</a></td>
+                  </tr>
+                  <tr>
+                    <td>Your <a href="guide-iphone.html">iPhone</a></td>
+                    <td><strong>+ → New task</strong>, or <strong>Start task</strong> on an issue, ticket or work item</td>
+                    <td>Your words, or that item</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p>
+              From an email, a web page, or a merged or closed pull request, the
+              box for a new task opens, with what goes along as small labels in
+              it. Say what to do and press <strong>Send</strong>. On the page of an
+              issue, a ticket, a work item or an open pull request you first choose
+              the agent. The play icon in an Epic, <strong>Fix it</strong> on Home
+              and your iPhone take your usual one and start at once.
+            </p>
+            <p>
+              A chat and an artifact have no such button; press
+              <strong>⌘J</strong> there and say it. <strong>Ask about this</strong>
+              on a calendar event only answers.
+            </p>
+            <p>
+              A task from a Slack message looks for the answer: it changes no code
+              and posts nothing. <strong>Draft Jira ticket</strong> drafts a ticket
+              from the answer, and <strong>Create in Jira</strong> makes it.
+              <strong>Fix it</strong> beside that ticket then starts the task that
+              makes the change.
+            </p>
+            <p>
+              <strong>⌘J</strong>, <strong>@Assistant</strong> and
+              <strong>Ask</strong> need the Assistant, <strong>Enable
+              Assistant</strong> in <strong>Settings → Agents → Features</strong>.
+              <strong>Assistant can start tasks</strong> below it, off at first,
+              lets it start one from your words or from a Slack message. Without
+              that, <strong>Draft first</strong> shows the task for you to start,
+              and a message that begins with <strong>@repo-</strong> and a
+              repository’s name, such as <code>@repo-harbor</code>, starts one
+              there.
+            </p>
+            <p>
+              Some tasks start by themselves: the next one that you planned for
+              <a href="#after-the-merge">when a pull request merges</a>, and those
+              of your <a href="#rules">rules</a>, such as a first version for an
+              issue or ticket newly assigned to you.
+            </p>
+            <h3>See what the agent got</h3>
+            <p>
+              The line <strong>Context</strong> under your message names what went
+              along: what the work started from, what that links to, and what was
+              found out before. Click a name to open it.
+            </p>
+            <figure class="app-stage">
+              <a href="assets/app-start-task.webp" target="_blank" rel="noopener" aria-label="Open full-size task with its context">
+                <img src="assets/app-start-task.webp" width="2080" height="1360" loading="lazy" alt="A task that started from a ticket. The line Context under the message names the ticket, the earlier answer, the Slack channel, a wiki page, an issue and a merged pull request." />
+              </a>
+            </figure>
+            <h3>Follow it to the pull request</h3>
+            <p>
+              The pull request shows the rest: under its title where it came from,
+              and beside it the task, what happens when it merges, the tickets and
+              the messages. A task that goes on from there knows what was asked
+              and answered before.
+            </p>
+            <figure class="app-stage">
+              <a href="assets/app-start-result.webp" target="_blank" rel="noopener" aria-label="Open full-size pull request with where it came from">
+                <img src="assets/app-start-result.webp" width="2080" height="1360" loading="lazy" alt="A pull request. The line under its title says that it came from Slack, an earlier answer and a ticket. Beside it: its task, what happens when it merges, the linked issues and the messages." />
+              </a>
+            </figure>
           </section>
           <section id="agent-tasks">
             <h2>Start an agent task</h2>

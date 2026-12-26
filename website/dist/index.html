@@ -17,6 +17,8 @@
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css?v=geist" />
     <script src="reveal.js" defer></script>
+    <script src="start.js" defer></script>
+    <noscript><style>.places-row { display: none } .place { display: block; grid-area: auto; padding-top: 32px; visibility: visible; opacity: 1 }</style></noscript>
     <script src="download.js" defer></script>
   </head>
   <body class="landing">
@@ -89,6 +91,92 @@
             <li><span class="step">03</span><h3>It reports back</h3><p>Questions and results wait on Home, one at a time.</p></li>
             <li><span class="step">04</span><h3>You decide</h3><p>Merges and risky steps happen only when you say so.</p></li>
           </ol>
+        </div>
+      </section>
+      <section class="band" id="start-anywhere" aria-labelledby="start-anywhere-title">
+        <div class="wrap frame agent">
+          <div class="agent-head">
+            <div>
+              <p class="eyebrow">Tasks · ⇧⌘N</p>
+              <h2 id="start-anywhere-title">Start anywhere.</h2>
+            </div>
+            <div>
+              <p>Start a task right where you find the work. The agent reads what is written there, and one pull request keeps it all together.</p>
+              <a class="more" href="guide-agents.html#start-anywhere">See every place <span aria-hidden="true">›</span></a>
+            </div>
+          </div>
+          <div class="places">
+            <div class="places-row">
+              <div class="places-tabs" role="tablist" aria-label="Where a task starts, and what it becomes">
+                <button type="button" role="tab" id="slack-tab" aria-controls="slack-place" aria-selected="true">Slack message</button>
+                <button type="button" role="tab" id="ticket-tab" aria-controls="ticket-place" aria-selected="false" tabindex="-1">Jira ticket</button>
+                <button type="button" role="tab" id="issue-tab" aria-controls="issue-place" aria-selected="false" tabindex="-1">Issue</button>
+                <button type="button" role="tab" id="email-tab" aria-controls="email-place" aria-selected="false" tabindex="-1">Email</button>
+                <button type="button" role="tab" id="page-tab" aria-controls="page-place" aria-selected="false" tabindex="-1">Web page</button>
+                <button type="button" role="tab" id="pull-tab" aria-controls="pull-place" aria-selected="false" tabindex="-1">After a merge</button>
+                <button type="button" role="tab" id="words-tab" aria-controls="words-place" aria-selected="false" tabindex="-1">Your words</button>
+                <button type="button" role="tab" id="task-tab" aria-controls="task-place" aria-selected="false" tabindex="-1">The task</button>
+                <button type="button" role="tab" id="result-tab" aria-controls="result-place" aria-selected="false" tabindex="-1">The pull request</button>
+              </div>
+              <button type="button" class="places-stop" aria-label="Stop" title="Stop"
+                ><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z" /></svg
+              ></button>
+            </div>
+            <div class="place shown" role="tabpanel" id="slack-place" aria-labelledby="slack-tab" tabindex="0">
+              <p><strong>Ask under a Slack message.</strong> On Home, type @Assistant and your question. An agent reads the thread and answers. Turn that into a ticket, and “Fix it” starts the change.</p>
+              <div class="shot">
+                <img src="assets/app-start-slack.webp" width="2080" height="1360" loading="lazy" alt="A message from Slack waits on Home. Under it, the Assistant is asked which limit is right and where it is set." />
+              </div>
+            </div>
+            <div class="place" role="tabpanel" id="ticket-place" aria-labelledby="ticket-tab" tabindex="0">
+              <p><strong>Start from a ticket.</strong> Its description and comments go along, and a To Do ticket moves to In Progress.</p>
+              <div class="shot">
+                <img src="assets/app-start-ticket.webp" width="2080" height="1360" loading="lazy" alt="A Jira ticket about failing uploads, with its description, its comments and the button Start task." />
+              </div>
+            </div>
+            <div class="place" role="tabpanel" id="issue-place" aria-labelledby="issue-tab" tabindex="0">
+              <p><strong>Start from an issue.</strong> The same button on GitHub’s and GitLab’s issues, with the description and the comments.</p>
+              <div class="shot">
+                <img src="assets/app-start-issue.webp" width="2080" height="1360" loading="lazy" alt="The same problem as an issue, with the button Start task in its header." />
+              </div>
+            </div>
+            <div class="place" role="tabpanel" id="email-place" aria-labelledby="email-tab" tabindex="0">
+              <p><strong>Start from an email.</strong> “Ask about this” opens a new task about it. The agent reads the email and the answers to it.</p>
+              <div class="shot">
+                <img src="assets/app-start-email.webp" width="2080" height="1360" loading="lazy" alt="An email that asks for a larger upload limit, with the button Ask about this." />
+              </div>
+            </div>
+            <div class="place" role="tabpanel" id="page-place" aria-labelledby="page-tab" tabindex="0">
+              <p><strong>Start from a web page.</strong> Press “Ask” beside the page, say what to do, and start. Its text and links go along.</p>
+              <div class="shot">
+                <img src="assets/app-start-page.webp" width="2080" height="1360" loading="lazy" alt="A wiki page about upload limits. Beside it, the words for the task and the button Start a task." />
+              </div>
+            </div>
+            <div class="place" role="tabpanel" id="pull-place" aria-labelledby="pull-tab" tabindex="0">
+              <p><strong>Go on from a merge.</strong> “Start the next task” takes along what is still open, and the agent knows what was asked and answered before.</p>
+              <div class="shot">
+                <img src="assets/app-start-pull.webp" width="2080" height="1360" loading="lazy" alt="A merged pull request with an open comment from a reviewer, and the button Start the next task." />
+              </div>
+            </div>
+            <div class="place" role="tabpanel" id="words-place" aria-labelledby="words-tab" tabindex="0">
+              <p><strong>Or just say it.</strong> Press ⌘J, or ⌥Space in any other app, and type or speak.</p>
+              <div class="shot">
+                <img src="assets/app-start-words.webp" width="2080" height="1360" loading="lazy" alt="The Assistant’s bar over Home, with a sentence about the upload page and the button New task." />
+              </div>
+            </div>
+            <div class="place" role="tabpanel" id="task-place" aria-labelledby="task-tab" tabindex="0">
+              <p><strong>The agent knows where it came from.</strong> One line shows what it was given: what the work started from, what that links to, and what was found out before.</p>
+              <div class="shot">
+                <img src="assets/app-start-task.webp" width="2080" height="1360" loading="lazy" alt="The task that started from the ticket. The line Context names the ticket, the earlier answer, the Slack channel, a wiki page, an issue and a merged pull request." />
+              </div>
+            </div>
+            <div class="place" role="tabpanel" id="result-place" aria-labelledby="result-tab" tabindex="0">
+              <p><strong>And it all ends in one pull request.</strong> It shows where it came from and what was said about it. Its merge can tell the channel, close the ticket and start the next task.</p>
+              <div class="shot">
+                <img src="assets/app-start-result.webp" width="2080" height="1360" loading="lazy" alt="The pull request. The line under its title says that it came from Slack, an earlier answer and the ticket. Beside it: its task, what happens when it merges, the linked issues and the messages." />
+              </div>
+            </div>
+          </div>
         </div>
       </section>
       <section class="band" aria-labelledby="why-title">

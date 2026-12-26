@@ -52,6 +52,15 @@ what finished work gained.
 
 [![Home's Decide card sends a reply, answers an agent's question, and merges a pull request one card at a time, then starts Today's next pick](website/dist/assets/app-home.webp)](https://shifting-labs.github.io/shifting/guide-assistant.html)
 
+## Start anywhere, end in one pull request.
+
+Start a task right where you find the work: on an issue, a ticket, a Slack
+message, an email or a web page, or in your own words. The agent gets what
+is written there. The pull request shows where it all came from, and once it
+merges Shifting does what you planned for then.
+
+[![A pull request. The line under its title says that it came from Slack and a ticket. Beside it: its task, what happens when it merges, the linked issues and the messages about it](website/dist/assets/app-start-result.webp)](https://shifting-labs.github.io/shifting/#start-anywhere)
+
 ## Shifting for iPhone.
 
 Decide, follow your agents, and check pull requests away from your desk. The
