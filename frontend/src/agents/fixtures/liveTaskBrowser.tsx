@@ -322,8 +322,8 @@ async function steerGoesAtTheClick(): Promise<void> {
     await settle();
     task.append('user_message', { text: words, attachments: [], deliveryKind: 'STEER' });
     await task.tell();
-    await until(() => bubbles(task.host, 'Steered into the running turn').length === 3, 'The log should have it after all');
-    assert(String(box.value) === `${words} for both` && task.host.querySelector('.agt-notice') === null, `Changed words are another message, and nothing is being checked any more: ${box.value}`);
+    await until(() => bubbles(task.host, 'Steered into the running turn').length === 3 && task.host.querySelector('.agt-notice') === null, 'The log should have it after all, and nothing is being checked any more');
+    assert(String(box.value) === `${words} for both`, `Changed words are another message: ${box.value}`);
   }
   finally { task.dispose(); }
 }
