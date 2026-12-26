@@ -284,9 +284,12 @@ async function onTicket(workspaceId: string, work: () => Promise<unknown>): Prom
 }
 
 /** Sets what happens to a ticket at the end, or that nothing does, as `revision` showed it. */
-export const setTicketRule = (workspaceId: string, number: number | undefined, { kind, key, workItemId }: StepTicket, rule: CloseRule | null, revision: number): Promise<void> =>
-  onTicket(workspaceId, () => number !== undefined ? window.bridge.setPullTicketRule(workspaceId, number, { kind, key, revision }, rule)
+export async function setTicketRule(workspaceId: string, number: number | undefined, { kind, key, workItemId }: StepTicket, rule: CloseRule | null, revision: number): Promise<void> {
+  await onTicket(workspaceId, () => number !== undefined ? window.bridge.setPullTicketRule(workspaceId, number, { kind, key, revision }, rule)
     : window.bridge.setWorkItemCloseRule(workspaceId, workItemId ?? '', revision, rule));
+  // What was typed about it goes with the rule.
+  if (rule === null) unsentWords('ticket', key).write('rule', undefined);
+}
 
 type TicketProps = Changeable & { workspaceId: string; pull: StepPull; ticket: StepTicket };
 
@@ -328,9 +331,7 @@ function RuleRow({ workspaceId, pull, ticket, closing, spelled = false, ...row }
   const { rule, stage, detail } = closing;
   const comments = rule.comment || comment?.state === 'PLANNED' || comment?.state === 'STARTED';
   const name = ticketWords(ticket, { ...rule, comment: comments });
-  const change = { ...shared, title: comments ? ticket.says : ticket.title, words: spelled && comments ? `“${ticket.says}”` : undefined, onOpen: edit,
-    // What was typed about it goes with the rule.
-    onLeaveOut: answer(async () => { await set(null, ticket.revision); unsentWords('ticket', ticket.key).write('rule', undefined); }) };
+  const change = { ...shared, title: comments ? ticket.says : ticket.title, words: spelled && comments ? `“${ticket.says}”` : undefined, onOpen: edit, onLeaveOut: answer(() => set(null, ticket.revision)) };
   const closes = (does: string) => ({ label: does, run: answer(() => onTicket(workspaceId, () => window.bridge.closeWorkItemSource(workspaceId, workItemId ?? ''))) });
   switch (stage) {
     // What really happened, which is less than the rule says when somebody had closed it already.

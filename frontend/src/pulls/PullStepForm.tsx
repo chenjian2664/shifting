@@ -428,16 +428,20 @@ function TaskFields({ action, busy, workspaceId, onChange }: FieldsProps<'TASK'>
 }
 
 /** What a ticket's form holds, for the ticket as `revision` showed it. */
-type RuleFields = { status: string; comment: boolean; mode: CloseRule['mode']; revision: number };
-const sameRule = (one: RuleFields | undefined, other: RuleFields): boolean => sameJson({ ...one, revision: 0 }, { ...other, revision: 0 });
+type RuleFields = { status: string; comment: boolean; mode: CloseRule['mode']; revision: number; /** Typed about a rule, and not to add one. */ ruled: boolean };
+const sameRule = (one: RuleFields | undefined, other: RuleFields): boolean => sameJson({ ...one, revision: 0, ruled: false }, { ...other, revision: 0, ruled: false });
 
 /** What happens to a ticket or an issue once the pull request delivers it. */
 export function TicketRuleForm({ ticket, onSave, onClose }: { ticket: StepTicket; /** Saves it as `revision` showed the ticket. */ onSave: (rule: CloseRule, revision: number) => Promise<void>; onClose: () => void }) {
   const rule = ticket.closing?.rule;
-  const [start] = useState<RuleFields>(() => ({ status: rule?.status ?? '', comment: rule === undefined ? true : rule.comment || ticket.comment !== null, mode: rule?.mode ?? 'AUTO', revision: ticket.revision }));
+  const [start] = useState<RuleFields>(() => ({ status: rule?.status ?? '', comment: rule === undefined ? true : rule.comment || ticket.comment !== null, mode: rule?.mode ?? 'AUTO', revision: ticket.revision, ruled: rule !== undefined }));
   // As in a step's form, a page that closes loses none of it.
   const words = unsentWords('ticket', ticket.key);
-  const [fields, setFields] = useState(() => words.read('rule') as RuleFields | undefined ?? start);
+  const [fields, setFields] = useState(() => {
+    const kept = words.read('rule') as RuleFields | undefined;
+    // What was typed about a rule goes with it, whoever took it away.
+    return kept === undefined || kept.ruled && rule === undefined ? start : kept;
+  });
   const { status, comment, mode, revision } = fields;
   const change = (next: Partial<RuleFields>) => setFields(now => ({ ...now, ...next }));
   useEffect(() => { words.write('rule', sameRule(fields, start) ? undefined : fields); }, [words, fields, start]);

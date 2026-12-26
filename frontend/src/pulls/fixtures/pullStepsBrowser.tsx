@@ -995,20 +995,50 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { turn.dispose(); }
     }],
-    ['what was typed about a ticket goes when its rule is left out', () => each({ ...none, tickets: [ticket()] }, async shown => {
-      const status = () => element<HTMLInputElement>('.pull-step__form input:not([type="checkbox"])', shown.host);
-      element<HTMLButtonElement>('.pull-step .pull-details__row', shown.host).click();
-      await until(() => shown.host.querySelector('.pull-step__form') !== null, 'Its form opens');
-      changeInput(status(), 'Released');
-      await settle();
-      status().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      await until(() => shown.host.querySelector('.pull-step__form') === null, 'It folds');
-      element<HTMLButtonElement>('[aria-label^="Leave out"]', shown.host).click();
-      await until(() => shown.host.querySelector('.pull-step') === null, 'The rule is gone');
-      await choose(shown, 'Set DEMO-7 to Done');
-      assert(status().value === '', `Added again it begins anew: ${status().value}`);
-      button('Cancel', element('.pull-step__form', shown.host)).click();
-    })],
+    ['what was typed about a ticket goes with its rule, left out here or elsewhere, or undone with all that a turn planned', async () => {
+      const status = (host: HTMLElement) => element<HTMLInputElement>('.pull-step__form input:not([type="checkbox"])', host);
+      const types = async (host: HTMLElement) => {
+        element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
+        await until(() => host.querySelector('.pull-step__form') !== null, 'Its form opens');
+        changeInput(status(host), 'Released');
+        await settle();
+      };
+      const folds = async (host: HTMLElement) => {
+        status(host).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await until(() => host.querySelector('.pull-step__form') === null, 'It folds');
+      };
+      const beginsAnew = async (shown: ReturnType<typeof showSteps>) => {
+        await choose(shown, 'Set DEMO-7 to Done');
+        const { value } = status(shown.host);
+        button('Cancel', element('.pull-step__form', shown.host)).click();
+        assert(value === '', `Added again it begins anew: ${value}`);
+      };
+      await each({ ...none, tickets: [ticket()] }, async shown => {
+        await types(shown.host); await folds(shown.host);
+        element<HTMLButtonElement>('[aria-label^="Leave out"]', shown.host).click();
+        await until(() => shown.host.querySelector('.pull-step') === null, 'The rule is gone');
+        await beginsAnew(shown);
+      });
+      for (const open of [true, false]) {
+        await each({ ...none, tickets: [ticket()] }, async shown => {
+          await types(shown.host);
+          if (!open) await folds(shown.host);
+          shown.put({ ...none, tickets: [ticket({ closing: null })] });
+          window.dispatchEvent(new Event(STEPS_CHANGED));
+          await until(() => shown.host.querySelector('.pull-step, .pull-step__form') === null, 'Somebody else took the rule away');
+          await beginsAnew(shown);
+        });
+      }
+      const turn = showTurn([], [ticket()]);
+      try {
+        await until(() => turn.rows().length === 1, 'The ticket shows');
+        await types(turn.host); await folds(turn.host);
+        button('Undo', turn.host).click();
+        await until(() => turn.rows().length === 0, 'The rule is gone, too');
+      }
+      finally { turn.dispose(); }
+      await each({ ...none, tickets: [ticket({ closing: null })] }, beginsAnew);
+    }],
     ['the × of a step stands beside who gets an email, and over none of them', () => each({ ...none, steps: [step({ ...MAIL, to: ['ben@demo.example', 'ann@demo.example', 'eve@other.example'] })] }, async ({ host }) => {
       const row = element<HTMLButtonElement>('.pull-step .pull-details__row', host), cross = element('[aria-label^="Leave out"]', host), names = document.createRange();
       names.selectNodeContents(element('.pull-details__name', row).firstChild ?? row);
