@@ -845,6 +845,33 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { shown.dispose(); }
     }],
+    ['why a step was not saved or answered stands with it, and once the user went on elsewhere the window says it', async () => {
+      const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+      window.addEventListener('shifting:said', hear);
+      let refuse = () => {};
+      const slow = () => new Promise<never>((_resolve, reject) => { refuse = () => reject(new Error('Jira did not answer')); });
+      const shown = showSteps({ ...none, steps: [step(MAIL, { state: 'IDEA' })] }, {}, { addPullStep: slow, answerPullStep: slow }, true);
+      try {
+        for (const [open, words] of [[async () => element('.pull-step', shown.host), 'Nothing was done to that step. Jira did not answer'], [() => choose(shown, 'Start a task'), 'Couldn’t save the step. Jira did not answer']] as const) {
+          await until(shown.isRead, 'The part shows');
+          const host = await open(), text = host.querySelector('textarea');
+          if (text !== null) changeInput(text, 'Read the limit from the plan.');
+          await settle();
+          for (const away of [false, true]) {
+            button('Add', host).click();
+            await settle();
+            if (away) shown.draw({}, false);
+            refuse();
+            await settle();
+            assert(said.join() === (away ? words : ''), `Said ${away ? 'elsewhere' : 'here'}: ${said.join()}`);
+            assert(away || shown.host.querySelector('[role="alert"]')?.textContent === 'Jira did not answer', 'Here it stands in its place');
+          }
+          said.length = 0;
+          shown.draw();
+        }
+      }
+      finally { window.removeEventListener('shifting:said', hear); shown.dispose(); }
+    }],
     ['what is written in a form while older words of it are being saved is kept', async () => {
       let end = () => {};
       const slow = () => new Promise<never>(resolve => { end = () => resolve(undefined as never); });

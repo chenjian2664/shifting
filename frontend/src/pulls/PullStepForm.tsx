@@ -18,6 +18,7 @@ import ComposerModelControls from '../agents/ComposerModelControls';
 import { itemStartProviders, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
 import { sameJson } from '../dataCache';
 import { errorMessage } from '../errorMessage';
+import { say } from '../said';
 import type { JiraConnection } from '../jira/contracts';
 import { laneModels } from '../settings/model';
 import type { PullRequestDetailDto, PullRequestDto, SlackGroupChannelDto, SlackGroupWorkspaceDto } from '../types';
@@ -183,7 +184,12 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
     // What stands here next hears neither the rest of a double click nor the key that is held on.
     pressedAway();
     void run(async () => {
-      await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision);
+      try { await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision); }
+      catch (failure) {
+        // The user went on elsewhere meanwhile. The words wait here, and the window says why they do.
+        if (form.current === null) say(`Couldn’t save the step. ${errorMessage(failure)}`);
+        throw failure;
+      }
       // Something else may have been written since, in a form that was opened again meanwhile. That stays.
       if (said(typed.get(key)?.action ?? action) === said(action)) typed.delete(key);
       onClose();

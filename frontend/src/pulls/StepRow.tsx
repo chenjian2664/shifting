@@ -18,8 +18,10 @@ import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import BotFace from '../BotFace';
+import { errorMessage } from '../errorMessage';
 import { openWebLink, zoomReference } from '../githubReference';
 import { eventTime } from '../home/HomeCard';
+import { say } from '../said';
 import { laneLabel } from '../settings/model';
 import { settingsRoute } from '../settings/routes';
 import { openInSlack, showInSlack } from '../slack/showInSlack';
@@ -182,6 +184,8 @@ function useAnswers({ editing, onEdit, onChanged, off = false }: Changeable) {
     try { await work(); }
     finally { await onChanged(); }
   }, [onChanged]);
+  /** Why an answer did nothing stands in its row. Once the user went on elsewhere, the window says it. */
+  const told = (failure: unknown) => { if (line.current === null) say(`Nothing was done to that step. ${errorMessage(failure)}`); throw failure; };
   // What the key that pressed a button does while it stays down is not for the row that has the keyboard next.
   const press = (work: () => Promise<unknown> | void) => () => { pressedAway(); return run(work); };
   return {
@@ -190,7 +194,7 @@ function useAnswers({ editing, onEdit, onChanged, off = false }: Changeable) {
     edit: () => { pressedAway(); setError(null); onEdit(true); },
     close: () => onEdit(false),
     open: press,
-    answer: (work: () => Promise<unknown>) => press(() => changing(work)),
+    answer: (work: () => Promise<unknown>) => press(() => changing(work).catch(told)),
   };
 }
 
@@ -210,9 +214,9 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   const { shared: answers, changing, edit, close, open, answer } = useAnswers(row);
   const { workspaceId, action, state, moment, detail, result } = step;
   const shared = { ...answers, whole: action.kind === 'EMAIL' };
-  const say = (what: StepAnswer) => window.bridge.answerPullStep(workspaceId, step.id, step.revision, what);
-  const send = answer(() => say('send'));
-  const look = useLook(`${step.revision}`, placeOf(step), { open, found: answer(() => say('found')), again: send });
+  const answering = (what: StepAnswer) => window.bridge.answerPullStep(workspaceId, step.id, step.revision, what);
+  const send = answer(() => answering('send'));
+  const look = useLook(`${step.revision}`, placeOf(step), { open, found: answer(() => answering('found')), again: send });
   if (row.editing && CHANGEABLE.has(state)) {
     const save = (when: StepMoment, next: StepAction, revision: number) => changing(() => window.bridge.changePullStep(workspaceId, step.id, { revision, moment: when, action: next }));
     return <StepForm workspaceId={workspaceId} pull={pull} tickets={tickets} step={step} action={action} onSave={save} onClose={close} />;
@@ -227,7 +231,7 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   const tell = (...parts: (string | null)[]) => parts.filter(part => part !== null).join(' · ') || null;
   const words = full ? stepQuote(action, pull.address) : undefined;
   const change = {
-    ...shared, words, onOpen: edit, onLeaveOut: answer(() => say('leave-out')),
+    ...shared, words, onOpen: edit, onLeaveOut: answer(() => answering('leave-out')),
     title: `${action.kind === 'EMAIL' ? `To ${[...action.to, ...action.cc].join(', ')}\n\n` : ''}${stepText(action, pull.address)}`,
   };
   switch (state) {
