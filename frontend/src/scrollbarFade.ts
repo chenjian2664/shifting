@@ -14,11 +14,9 @@
 
 // Styled scrollbars lose macOS's overlay fade, so a scroller shows its thumb while it moves and fades it out once it rests.
 const fades = new WeakMap<Element, Animation>();
-const keyframes = [
-    { '--scrollbar-thumb-shown': 1 },
-    { '--scrollbar-thumb-shown': 1, offset: 2 / 2.8 },
-    { '--scrollbar-thumb-shown': 0 },
-];
+const keyframes = [{ '--scrollbar-thumb-shown': 1 }, { '--scrollbar-thumb-shown': 0 }];
+// The rest is a delay, not a part of the fade: the page is drawn for every frame of an animation, but for none of the wait before it.
+const timing: KeyframeAnimationOptions = { delay: 2000, duration: 800, fill: 'backwards' };
 
 document.addEventListener('scroll', event => {
     const scroller = event.target instanceof Element ? event.target : document.scrollingElement;
@@ -30,6 +28,6 @@ document.addEventListener('scroll', event => {
         fade.currentTime = 0;
         fade.play();
     } else {
-        fades.set(scroller, scroller.animate(keyframes, 2800));
+        fades.set(scroller, scroller.animate(keyframes, timing));
     }
 }, { capture: true, passive: true });

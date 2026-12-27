@@ -24,6 +24,7 @@ import GettingReady from './GettingReady';
 import FirstStart, { CloudGate } from './onboarding/CloudStart';
 import Opening from './Opening';
 import './index.css';
+import './endlessMotion';
 import './scrollbarFade';
 
 const container = document.getElementById('root');
