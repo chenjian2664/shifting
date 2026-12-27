@@ -27,6 +27,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -68,7 +69,7 @@ final class PullRequestDetailMapper
                         .collect(toImmutableList()),
                 raw.assignees(),
                 raw.milestone(),
-                reviewers(raw, stored.reviews()),
+                reviewers(stored),
                 raw.additions(),
                 raw.deletions(),
                 raw.changedFiles(),
@@ -190,25 +191,40 @@ final class PullRequestDetailMapper
                 .orElse(null);
     }
 
-    private static List<PullRequestDetail.Reviewer> reviewers(PrRawDetail raw, List<PrReviewState> reviews)
+    private static List<PullRequestDetail.Reviewer> reviewers(StoredPrDetail stored)
     {
-        Map<String, PrReviewState> latest = latestReviews(reviews);
         Map<String, PullRequestDetail.Reviewer> out = new LinkedHashMap<>();
-        for (String login : raw.requestedReviewers()) {
+        for (String login : stored.raw().requestedReviewers()) {
             out.put(login, new PullRequestDetail.Reviewer(login, null, "PENDING"));
         }
-        latest.forEach((login, review) -> out.put(login, new PullRequestDetail.Reviewer(login, review.avatarUrl(), review.state())));
-        out.remove(raw.author());
+        latestReviews(stored.reviews()).forEach((login, review) -> out.put(login, new PullRequestDetail.Reviewer(login, review.avatarUrl(),
+                out.containsKey(login) && askedSinceTheirReview(login, stored) ? "PENDING" : review.state())));
+        out.remove(stored.raw().author());
         return ImmutableList.copyOf(out.values());
     }
 
+    /** A review sent from here is stored before the next read takes its author off the requested ones, so the times decide. */
+    private static boolean askedSinceTheirReview(String login, StoredPrDetail stored)
+    {
+        Instant reviewed = stored.reviews().stream()
+                .filter(review -> login.equals(review.login()))
+                .map(PrReviewState::submittedAt)
+                .filter(Objects::nonNull)
+                .max(Instant::compareTo)
+                .orElse(Instant.EPOCH);
+        return stored.timeline().stream()
+                .anyMatch(event -> "review_requested".equals(event.event()) && login.equalsIgnoreCase(event.payload().requestedReviewer()) && time(event).isAfter(reviewed));
+    }
+
+    /** Each person's latest review. A comment, which is also what GitHub files a reply in a thread as, takes no verdict back. */
     private static Map<String, PrReviewState> latestReviews(List<PrReviewState> reviews)
     {
         Map<String, PrReviewState> latest = new LinkedHashMap<>();
         reviews.stream()
                 .filter(review -> review.login() != null && review.state() != null)
                 .sorted(Comparator.comparing(review -> Optional.ofNullable(review.submittedAt()).orElse(Instant.EPOCH)))
-                .forEach(review -> latest.put(review.login(), review));
+                .forEach(review -> latest.merge(review.login(), review,
+                        (last, next) -> GithubReviewState.COMMENTED.equals(next.state()) && !"PENDING".equals(last.state()) ? last : next));
         return latest;
     }
 

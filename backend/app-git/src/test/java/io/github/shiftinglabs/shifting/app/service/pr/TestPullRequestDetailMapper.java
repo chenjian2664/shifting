@@ -27,8 +27,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestPullRequestDetailMapper
@@ -200,6 +202,42 @@ class TestPullRequestDetailMapper
         assertThat(detail.checkRuns()).extracting(PullRequestDetail.CheckRun::category)
                 .containsExactly("failing", "successful");
         assertThat(detail.unavailableSections()).containsExactly("reviewThreads");
+    }
+
+    @Test
+    void namesEachReviewerByTheirVerdictUntilTheyAreAskedAgain()
+    {
+        PrReviewState approved = review("carol", "APPROVED", "2026-08-20T10:00:00Z");
+        PrReviewState reply = review("carol", "COMMENTED", "2026-08-20T12:00:00Z");
+        // A reply in a thread takes no approval back, and one that is all there is counts as a comment.
+        assertThat(reviewers(ImmutableList.of(approved, reply, review("bob", "COMMENTED", "2026-08-20T12:00:00Z")))).containsExactly("carol APPROVED", "bob COMMENTED");
+        assertThat(PullRequestDetailMapper.countApprovals(ImmutableList.of(approved, reply))).isOne();
+        // The next verdict does, and so does being asked for another review after it.
+        assertThat(reviewers(ImmutableList.of(approved, review("carol", "CHANGES_REQUESTED", "2026-08-20T11:00:00Z"), reply))).containsExactly("carol CHANGES_REQUESTED");
+        assertThat(reviewers(ImmutableList.of(approved), requested("carol", "2026-08-20T09:00:00Z"))).containsExactly("carol APPROVED");
+        assertThat(reviewers(ImmutableList.of(approved), requested("carol", "2026-08-20T11:00:00Z"))).containsExactly("carol PENDING");
+        // Only the ones GitHub still waits for.
+        assertThat(reviewers(ImmutableList.of(review("bob", "APPROVED", "2026-08-20T10:00:00Z")), requested("bob", "2026-08-20T11:00:00Z")))
+                .containsExactly("carol PENDING", "bob APPROVED");
+    }
+
+    /** Who reviews a pull request that waits for carol. */
+    private static List<String> reviewers(List<PrReviewState> reviews, PrTimelineEvent... timeline)
+    {
+        StoredPrDetail stored = new StoredPrDetail(richRaw(), reviews, ImmutableList.copyOf(timeline), ImmutableList.of(), ImmutableList.of(), false);
+        return PullRequestDetailMapper.toPullRequestDetail(12L, "owner/repo", 42, stored, false, Optional.empty()).reviewers().stream()
+                .map(reviewer -> reviewer.login() + " " + reviewer.state())
+                .collect(toImmutableList());
+    }
+
+    private static PrReviewState review(String login, String state, String submittedAt)
+    {
+        return new PrReviewState(null, login, null, false, state, Instant.parse(submittedAt), null, null, null);
+    }
+
+    private static PrTimelineEvent requested(String login, String at)
+    {
+        return new PrTimelineEvent(1L, "review_requested", "alice", Instant.parse(at), null, PrTimelinePayload.builder().requestedReviewer(login).build(), Optional.empty());
     }
 
     private static PrCheckRunState check(String name, String status, String conclusion)
