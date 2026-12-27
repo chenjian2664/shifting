@@ -163,7 +163,7 @@ export async function runFindings() {
     assert(panel.textContent?.includes('A dismissed result') === false && panel.textContent?.includes('An unconfirmed result') === false,
       'Dismissed and unconfirmed results are not presented as findings');
     assert(openedCount() === 0, 'Rendering findings does not contact GitHub');
-    button(findings()[0], 'Open local work item').click(); await settle();
+    button(findings()[0], 'Open work item').click(); await settle();
     assert(view.opened.length === 0, 'A finding opens locally without contacting GitHub');
     assert(window.location.hash.includes('work=local-finding'), 'The full finding is opened as a work item');
     assert(view.calls.includes(`local:check-1:${finding.id}`), 'The selected finding supplies its durable source identity');
@@ -189,7 +189,8 @@ export async function run() {
   const empty = mount(false, { ...page, memories: [] });
   try {
     await settle();
-    assert(!empty.host.querySelector('.mem-section__bar'), 'An empty memory list has no filters');
+    assert(!empty.host.querySelector('.mem-filter, .mem-sources, [aria-label="Kind"]') && empty.host.querySelector('.mem-use__button')?.textContent === 'Used in reviews and tasks',
+      'An empty memory list has no filters, but still says who gets memory');
     element<HTMLButtonElement>('.mem-empty button', empty.host, 'Learn is available with no memories').click(); await settle();
     assert(document.activeElement?.id === 'mem-tab-learn' && empty.host.querySelector('#mem-panel-learn') !== null,
       'The empty-state action opens and focuses the Learn tab');
@@ -224,9 +225,16 @@ export async function run() {
     assert(recipes !== undefined, 'Recipe filter exists');
     recipes.click(); await settle();
     assert(view.host.querySelectorAll('.mem-row').length === 1, 'Filter applied');
+    const sources = () => [...view.host.querySelectorAll<HTMLButtonElement>('.mem-source-choice')];
+    assert(sources().map(each => each.ariaLabel).join() === '18 yours,18 from pages', `Every source there is has its count: ${sources().map(each => each.ariaLabel).join()}`);
+    sources()[1].click(); await settle();
+    assert(sources()[1].getAttribute('aria-pressed') === 'true' && view.host.querySelectorAll('.mem-row').length === 1, 'One keeps its own, beside the other filters');
+    sources()[1].click(); await settle();
+    assert(sources()[1].getAttribute('aria-pressed') === 'false', 'and pressed again it lets go');
     for (const id of ['outcomes', 'learn', 'needs', 'specs', 'replays', 'guidelines', 'memories']) {
       tab(id).click(); await settle(); selected(id);
       assert(scroll.scrollTop === 0, 'Switching sections resets the scroll');
+      assert(view.host.querySelectorAll('[data-slot="button"][data-variant="default"]').length <= 1, `One button leads at most: ${id}`);
     }
     assert(view.host.querySelectorAll('.mem-row').length === 1, 'Memory filters survive tab switching');
     for (const [key, expected] of [['ArrowLeft', 'guidelines'], ['Home', 'memories'], ['ArrowRight', 'outcomes'], ['End', 'guidelines']]) {
@@ -235,8 +243,9 @@ export async function run() {
       await settle(); selected(expected);
       assert(document.activeElement === tab(expected), 'Keyboard navigation moves focus');
     }
-    const check = view.host.querySelector<HTMLButtonElement>('.rcp-head__actions button');
-    check?.click(); await settle(); selected('specs');
+    assert(view.host.querySelector('.rcp-head__actions') === null, 'A check is started from its own section');
+    tab('specs').click(); await settle();
+    element<HTMLButtonElement>('.rcp-head__actions button', view.host).click(); await settle(); selected('specs');
     assert(view.host.querySelector('[role="dialog"]') !== null, 'Check action opens drawer');
     view.host.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click(); await settle(); selected('specs');
     assert(!view.calls.includes('harvest') && !view.calls.includes('check'), 'Navigation starts no agent runs');
@@ -263,7 +272,7 @@ export async function runOutcomes() {
     const grow = rows()[0];
     assert(grow?.textContent?.includes('Growing · plugin/storage') === true && grow.textContent.includes('Contributor, rising'), 'A growing area leads');
     assert(rows().length === 5, 'Every note shows');
-    assert(element<HTMLButtonElement>('#mem-tab-outcomes', view.host).textContent?.includes('5') === true, 'The tab counts the notes');
+    assert([...view.host.querySelectorAll('[role="tab"]')].every(each => !/\d/.test(each.textContent ?? '')), 'With nothing that needs you no section has a number');
     const groups = [...view.host.querySelectorAll('.mem-group__label')].map(label => label.textContent);
     assert(groups.join() === 'Growing areas · 1,Reviews · 2,Development tasks · 2', 'Notes group by the agents that get them');
     const after = () => rows().slice(1);
@@ -301,16 +310,23 @@ export async function runWaits() {
   const tab = async (id: string) => { element<HTMLButtonElement>(`#mem-tab-${id}`, view.host).click(); await settle(); };
   try {
     await until(() => says('Couldn’t load memoryThe backend did not answer'), 'The page says why it could not be read');
-    fails = false; press(button('Try again', view.host));
-    await until(() => view.host.querySelector('#mem-tab-replays') !== null, 'Another try reads it');
     await tab('replays');
+    const replaysTab = element<HTMLButtonElement>('#mem-tab-replays', view.host);
+    assert(replaysTab.ariaSelected === 'true' && view.host.querySelector('h1')?.className === 'sr-only', 'Its views stand there all the while, and one can be picked');
+    fails = false; press(button('Try again', view.host));
+    replaysTab.focus();
+    await until(() => !says('Couldn’t load memory'), 'Another try reads it');
+    assert(document.activeElement === replaysTab, 'What was read leaves the keyboard on the view that was picked');
     assert(says('Couldn’t load replaysAgents are still starting') && !says('No replay yet'), 'Replays that could not be read are not none');
     press(button('Try again', view.host));
     await until(() => says('No replay yet'), 'Read again, there are none');
 
     const saving = Promise.withResolvers<void>();
     window.bridge.saveMemorySwitches = async (_workspace, next) => { await saving.promise; reviews = next.reviews; return { ...page, switches: next }; };
-    const box = (label: string) => [...view.host.querySelectorAll<HTMLLabelElement>('.mem-switches label')].find(each => each.textContent === label)?.querySelector('input');
+    await tab('memories');
+    const use = element<HTMLButtonElement>('.mem-use__button', view.host);
+    press(use); await settle();
+    const box = (label: string) => [...view.host.querySelectorAll<HTMLLabelElement>('.mem-use__panel label')].find(each => each.textContent === label)?.querySelector('input');
     const picked = box('Reviews');
     assert(picked != null, 'The switches are there');
     picked.focus(); picked.click(); await settle();
@@ -318,6 +334,9 @@ export async function runWaits() {
     saving.resolve();
     await until(() => box('Development tasks')?.disabled === false, 'Saved, both can change again');
     assert(!picked.checked, 'and it holds');
+    assert(use.textContent === 'Not used in reviews' && use.classList.contains('is-off'), `The line warns that reviews get none: ${use.textContent}`);
+    press(use); await settle();
+    assert(view.host.querySelector('.mem-use__panel') === null, 'Its button puts the choice away');
 
     await tab('learn');
     const reading = Promise.withResolvers<never>();
@@ -407,7 +426,8 @@ export async function runUndo() {
     await until(() => drawerOf(view.host) === null && undo() !== undefined, 'A memory is deleted, with Undo');
     const saving = Promise.withResolvers<MemoryPageDto>();
     window.bridge.saveMemorySwitches = () => saving.promise;
-    element<HTMLInputElement>('.mem-switches input', view.host).click(); await settle();
+    press(element('.mem-use__button', view.host)); await settle();
+    element<HTMLInputElement>('.mem-use__panel input', view.host).click(); await settle();
     undo()?.click(); await settle();
     assert(calls.join() === 'delete m0', 'While something else is being saved, Undo waits for it');
     saving.resolve(known);

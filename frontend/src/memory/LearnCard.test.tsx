@@ -41,16 +41,16 @@ const render = (value: MemoryPageDto, build: ContextBuildViewDto) => renderToSta
 
 describe('LearnCard', () => {
   it('offers Learn from my PRs and says how far earlier harvests read', () => {
-    expect(render(page(null), idle)).toContain('Reads the newest closed pull requests you wrote or reviewed, up to 30');
+    expect(render(page(null), idle)).toContain('Reads the closed pull requests you wrote or reviewed, up to 30 a run');
     const markup = render(page(null, 31201), idle);
-    expect(markup).toContain('Learned through #31201');
+    expect(markup).toContain('Learned up to #31201');
     expect(markup).toContain('Learn from my PRs</span>');
     expect(markup).toContain('Starts 1 run · reads the maintainer threads it finds and saves rules · Codex · Sol');
     expect(markup).toContain('Learn from one closed pull request<input type="search"');
     expect(markup).toContain('placeholder="Number, link or title words"');
-    expect(markup).toContain('learns on its own from every pull request closed the day before');
+    expect(markup).toContain('Each day it also learns from every pull request closed the day before');
     const daily = render({ ...page(null), harvest: { ...page(null).harvest, learnedThrough: '2026-10-01', skipped: ['2026-09-28'] } }, idle);
-    expect(daily).toContain('learned through 2026-10-01.');
+    expect(daily).toContain('every day up to Oct 1, 2026 · 1 day skipped');
     expect(daily).toContain('Skipped 2026-09-28: more than 30 closed');
   });
 

@@ -275,8 +275,8 @@ export function SpecFinding({ data, actions, busy, check, candidate }: {
           placeholder="Why this is fine here, as a rule agents get for this file, such as a deviation kept on purpose" />}
       </div>
       : <div className="rcp-finding__actions">
-        <WaitButton size="sm" busy={busy} disabled={candidate.draft === null} onClick={() => actions.openIssue(check, candidate)}>
-          <Icon name="link" size={14} />Open local work item</WaitButton>
+        <WaitButton size="sm" variant="outline" busy={busy} disabled={candidate.draft === null} onClick={() => actions.openIssue(check, candidate)}>
+          <Icon name="link" size={14} />Open work item</WaitButton>
         {candidate.draft !== null && <Button variant="secondary" size="sm" type="button"
           onClick={() => void copied(candidate.draft?.body ?? '', 'Issue body copied')}>Copy body</Button>}
         <button type="button" className="rcp-link" onClick={() => setDismissing(true)}>Dismiss</button>

@@ -13,10 +13,9 @@
  */
 import { Button, Failure, Spinner, WaitButton } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
-import { BookOpen, Bot, Check, ChevronRight, FileText, GitPullRequest, Globe, Quote, Sprout, SquareTerminal, ThumbsDown, ThumbsUp, TriangleAlert, User, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { BookOpen, Check, ChevronRight, FileText, GitPullRequest, Globe, Quote, Sprout, SquareTerminal, ThumbsDown, ThumbsUp, TriangleAlert, User, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog';
-import RepoAvatar from '../RepoAvatar';
 import Toast from '../Toast';
 import '../css/memory.css';
 import '../css/repository-context.css';
@@ -33,11 +32,12 @@ import { useNow } from '../useNow';
 import { workItemRoute } from '../workitems/contracts';
 import { workspaceReviewTaskRoute } from '../workspaces/model';
 import { MemoryDrawer } from './MemoryDrawer';
+import { CardLine, MemoryUse, RunCard, SourceChoices } from './MemoryTools';
 import { ReplayDrawer, ReplaysSection } from './ReplaysSection';
 import { findingGroupLabel } from './contracts';
 import type { MemoryDto, MemoryKind, MemoryPageDto, MemoryPullDto } from './contracts';
 import {
-  age,flagged,fromTask,
+  age,flagged,
   kilobytes,
   KIND_LABEL,
   matches,MEMORY_CHANGED,memoryFlags,sourceChip,titleRepeated,type MemoryKindFilter,type MemorySourceFilter,
@@ -151,11 +151,35 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
     if (drawer?.kind === 'memory' && page?.memories.some(memory => memory.id === drawer.id) === false) setDrawer(null);
   }, [drawer, page]);
 
+  // Its views stand there before anything is read, each with its number and its spinner once that is known.
+  const run = build?.build ?? null;
+  const needs = page?.memories.filter(flagged) ?? [];
+  const tabs = <div className="mem-page-tabs" data-tabs="page" role="tablist" aria-label="Memory sections">
+    {TABS.map(([id, label], index) => <button type="button" key={id} id={`mem-tab-${id}`} role="tab"
+      aria-selected={tab === id} aria-controls={`mem-panel-${id}`} tabIndex={tab === id ? 0 : -1}
+      title={id === 'guidelines' && page?.head != null ? `As of ${shortSha(page.head)}` : undefined}
+      onClick={() => setTab(id)}
+      onKeyDown={event => {
+        const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length
+          : event.key === 'ArrowLeft' ? (index + TABS.length - 1) % TABS.length
+            : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : null;
+        if (next === null) return;
+        event.preventDefault();
+        setTab(TABS[next][0]);
+        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+      }}>
+      {label}{id === 'needs' && needs.length > 0 && <span className="mem-page-tab__needs">{needs.length}</span>}
+      {((id === 'learn' && (run?.kind === 'HARVEST' || run?.kind === 'FOLD') && run.outcome === 'RUNNING') || (id === 'guidelines' && run?.kind === 'GUIDES' && run.outcome === 'RUNNING')
+        || (id === 'specs' && checks !== null && activeCheck(checks) !== null) || (id === 'replays' && replays?.some(replayRunning)))
+        && <Spinner size={12} label="Running" />}
+    </button>)}
+  </div>;
   if (page === null || checks === null || build === null) {
-    return <div className="rcp"><div className="rcp-scroll"><div className="rcp-inner">
-      <h1 className="rcp-page-title">Memory</h1>
-      <Unread what="memory" error={loadError} read={read} />
-    </div></div></div>;
+    return <div className="rcp"><div className="rcp-content">
+      <div className="mem-page-header"><div className="rcp-inner mem-inner"><h1 className="sr-only">Memory</h1>{tabs}</div></div>
+      <div className="rcp-scroll mem-page-scroll"><div className="rcp-inner mem-inner mem-panel" id={`mem-panel-${tab}`} role="tabpanel" aria-labelledby={`mem-tab-${tab}`}>
+        <Unread what="memory" error={loadError} read={read} /></div></div>
+    </div></div>;
   }
 
   const data: SpecCheckData = { workspaceId, repository, checks, build, model: modelLine(models), now };
@@ -196,12 +220,10 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
     if (event.key === 'Escape' && drawer !== null && !event.defaultPrevented) { close(); event.preventDefault(); }
   };
   const openUrl = (url: string): void => void window.bridge.openInAppBrowser(url);
-  const run = build.build;
   const task = run?.task ?? null;
   const settle = (operation: () => Promise<ContextBuildViewDto>) => perform(async () => { setBuild(await operation()); });
   const ordered = checks.toSorted((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
   const memories = page.memories;
-  const needs = memories.filter(flagged);
   const visible = memories.filter(memory => matches(memory, kind, source, query));
   const selected = drawer?.kind === 'memory' ? memories.find(memory => memory.id === drawer.id) ?? null : null;
   const replay = drawer?.kind === 'replay' ? replays?.find(item => item.id === drawer.id) ?? null : null;
@@ -214,8 +236,6 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
       return (held ?? []).map(item => item.id === next.id ? next : item);
     });
   });
-  const count = (predicate: (memory: MemoryDto) => boolean) => memories.filter(predicate).length;
-  const switches = page.switches;
   const fresh = new Set(page.harvest.last?.outcome === 'DONE' || page.harvest.last?.outcome === 'FULL' ? page.harvest.last.saved : []);
   const learn = (pull: number | null) => perform(async () => {
     const started = await window.bridge.startMemoryHarvest(workspaceId, { requestKey: crypto.randomUUID(), expectedBuildSequence: build.buildRequestSequence,
@@ -253,55 +273,16 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   const outcomeCount = page.outcomes.reviews.length + page.outcomes.development.length + page.outcomes.growing.length;
   const hideNote = (key: string, hidden: boolean, who: string) => change(() => window.bridge.hideMemoryOutcome(workspaceId, key, hidden),
     () => say(hidden ? `${who} no longer get this note` : `${who} get this note again`));
-  const counts: Partial<Record<MemoryTab, number>> = { memories: memories.length, outcomes: outcomeCount, needs: needs.length, specs: checks.length,
-    replays: replays?.length, guidelines: page.guidelines.length };
   return <div className="rcp" onKeyDown={onKeyDown}>
     <div className="rcp-content" inert={drawer !== null}>
       <div className="mem-page-header">
         <div className="rcp-inner mem-inner">
-          <div className="rcp-head">
-            <h1>Memory</h1>
-            <div className="rcp-head__meta">
-              <span className="rcp-repo"><RepoAvatar owner={workspace.monitoredOwner} repo={workspace.monitoredRepo} size={18} />{repository}</span>
-              {page.head !== null && <span className="mem-head">{shortSha(page.head)}</span>}
-              <Chip icon={<BookOpen size={14} />} count={count(memory => memory.kind === 'RULE')} title="rules" />
-              <Chip icon={<SquareTerminal size={14} />} count={count(memory => memory.kind === 'RECIPE')} title="recipes" />
-              <Chip icon={<FileText size={14} />} count={count(memory => memory.kind === 'SPEC')} title="specs" />
-              <Chip icon={<GitPullRequest size={14} />} count={count(memory => memory.sources.some(item => item.pullRequest !== null))} title="from pull requests" />
-              <Chip icon={<User size={14} />} count={count(memory => memory.origin.user)} title="yours" />
-              <Chip icon={<Bot size={14} />} count={count(fromTask)} title="from tasks and reviews" />
-              <Chip icon={<Globe size={14} />} count={count(memory => memory.sources.some(item => item.kind === 'PAGE'))} title="from pages" />
-              <Chip icon={<TriangleAlert size={14} />} count={needs.length} title="need you" warn />
-            </div>
-            {availability.development && <div className="rcp-head__actions">
-              <Button size="sm" type="button" onClick={() => open({ kind: 'spec', directory: null })}><Icon name="bolt" size={14} />
-                Check against spec</Button>
-            </div>}
-          </div>
-          <div className="mem-switches" role="group" aria-label="Agents that get memory">
-            <span className="mem-muted">Agents use memory in</span>
-            <MemorySwitch on={switches.reviews} busy={busy} onSave={reviews => saveSwitches({ ...switches, reviews })}>Reviews</MemorySwitch>
-            <MemorySwitch on={switches.development} busy={busy} onSave={development => saveSwitches({ ...switches, development })}>Development tasks</MemorySwitch>
-          </div>
-          <div className="mem-page-tabs" data-tabs="page" role="tablist" aria-label="Memory sections">
-            {TABS.map(([id, label], index) => <button type="button" key={id} id={`mem-tab-${id}`} role="tab"
-              aria-selected={tab === id} aria-controls={`mem-panel-${id}`} tabIndex={tab === id ? 0 : -1}
-              onClick={() => setTab(id)}
-              onKeyDown={event => {
-                const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length
-                  : event.key === 'ArrowLeft' ? (index + TABS.length - 1) % TABS.length
-                    : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : null;
-                if (next === null) return;
-                event.preventDefault();
-                setTab(TABS[next][0]);
-                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-              }}>
-              {label}{(counts[id] ?? 0) > 0 && <span className="mem-page-tab__count">{counts[id]}</span>}
-              {((id === 'learn' && (run?.kind === 'HARVEST' || run?.kind === 'FOLD') && run.outcome === 'RUNNING') || (id === 'guidelines' && run?.kind === 'GUIDES' && run.outcome === 'RUNNING')
-                || (id === 'specs' && activeCheck(checks) !== null) || (id === 'replays' && replays?.some(replayRunning)))
-                && <Spinner size={12} label="Running" />}
-            </button>)}
-          </div>
+          <h1 className="sr-only">Memory</h1>
+          {tabs}
+          {availability.development && tab === 'specs' && <div className="rcp-head__actions">
+            <Button size="sm" type="button" onClick={() => open({ kind: 'spec', directory: null })}><Icon name="bolt" size={14} />
+              Check against spec</Button>
+          </div>}
           {/* Over what scrolls, since what was pressed may be far down. */}
           {actionError !== null && drawer === null && !asking && <div className="rcp-error" role="alert">{actionError}
             <button type="button" className="rcp-link" onClick={() => setActionError(null)}>Dismiss</button></div>}
@@ -309,19 +290,21 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
       </div>
       <div className="rcp-scroll mem-page-scroll" ref={scroll}>
         <div className="rcp-inner mem-inner mem-panel" id={`mem-panel-${tab}`} role="tabpanel" aria-labelledby={`mem-tab-${tab}`} tabIndex={0}>
-          {tab === 'learn' && <LearnCard page={page} data={data} busy={busy} onLearn={learn} onSearch={searchPulls} onStop={actions.stop}
-            onDelete={id => change(() => window.bridge.deleteMemory(workspaceId, id), () => say('Memory deleted', id))}
-            onOpen={id => open({ kind: 'memory', id })} />}
-          {tab === 'learn' && <FoldCard page={page} data={data} busy={busy} onFold={fold} onStop={actions.stop}
-            onUndo={id => change(() => window.bridge.undoMemoryFold(workspaceId, id), () => say('Undone · the rules are back'))} />}
+          {tab === 'learn' && <section className="mem-section is-cards" aria-label="Learn from PRs">
+            <LearnCard page={page} data={data} busy={busy} onLearn={learn} onSearch={searchPulls} onStop={actions.stop}
+              onDelete={id => change(() => window.bridge.deleteMemory(workspaceId, id), () => say('Memory deleted', id))}
+              onOpen={id => open({ kind: 'memory', id })} />
+            <FoldCard page={page} data={data} busy={busy} onFold={fold} onStop={actions.stop}
+              onUndo={id => change(() => window.bridge.undoMemoryFold(workspaceId, id), () => say('Undone · the rules are back'))} />
+          </section>}
           {tab === 'specs' && run !== null && run.kind === 'CHECK' && run.outcome === 'RUNNING' && <div className="rcp-status" role="status" aria-live="polite"><div className="rcp-status__row">
             <span className="rcp-status__icon rcp-tone--blue"><Spinner /></span>
             <div className="rcp-status__main">
               <div className="rcp-status__headline">Checking {checks.find(check => check.id === run.checkId)?.directory ?? 'a directory'}</div>
               {activeCheck(checks) !== null && <div className="rcp-status__text">{checkProgress(activeCheck(checks) as ContextSpecCheckDto)}</div>}
-              <RunProgress run={run} busy={busy} onStop={actions.stop}>
-                {run.pendingApprovals > 0 && <div className="rcp-alert">This check is waiting for approval. Checks cannot be steered; stop it to end the pending request.</div>}
-              </RunProgress>
+              <RunFeed run={run} />
+              {run.pendingApprovals > 0 && <div className="rcp-alert">This check is waiting for approval. Checks cannot be steered; stop it to end the pending request.</div>}
+              <div className="rcp-actions"><StopRun run={run} busy={busy} onStop={actions.stop} /></div>
             </div>
           </div></div>}
           {run !== null && run.outcome !== 'RUNNING' && task !== null && !build.canStart && <div className="rcp-alert">
@@ -342,7 +325,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
           </div>}
 
           {tab === 'needs' && <section className="mem-section" aria-label="Needs you">
-            <h2 className="mem-section__title">Needs you · {needs.length}</h2>
+            <h2 className="sr-only">Needs you · {needs.length}</h2>
             {needs.length === 0 ? <div className="rcp-empty">No memories need your attention.</div> : <div className="mem-box">{needs.map(memory => {
               const flag = memoryFlags(memory)[0];
               return <button type="button" key={memory.id} className="mem-need" onClick={() => open({ kind: 'memory', id: memory.id })}>
@@ -356,22 +339,19 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
           </section>}
 
           {tab === 'memories' && <section className="mem-section" aria-label="Memories">
-            {memories.length > 0 && <div className="mem-section__bar">
-              <div data-tabs="choice" role="group" aria-label="Kind">
-                {(['ALL', ...KINDS] as MemoryKindFilter[]).map(value => <button type="button" key={value} aria-pressed={kind === value}
-                  onClick={() => setKind(value)}>
-                  {value === 'ALL' ? 'All' : KIND_LABEL[value].many} <span className="mem-muted">{value === 'ALL' ? memories.length : count(memory => memory.kind === value)}</span>
-                </button>)}
-              </div>
-              <select aria-label="Source" className="mem-select" value={source} onChange={event => setSource(event.target.value as MemorySourceFilter)}>
-                <option value="ANY">Any source</option>
-                <option value="PR">From pull requests</option>
-                <option value="USER">Yours</option>
-                <option value="TASK">From tasks and reviews</option>
-                <option value="PAGE">From pages</option>
-              </select>
-              <input type="search" aria-label="Filter memories" placeholder="Filter memories" className="mem-filter" value={query} onChange={event => setQuery(event.target.value)} />
-            </div>}
+            <div className="mem-section__bar">
+              {memories.length > 0 && <>
+                <input type="search" aria-label="Filter memories" placeholder="Search memories" className="mem-filter" value={query} onChange={event => setQuery(event.target.value)} />
+                <div data-tabs="choice" role="group" aria-label="Kind">
+                  {(['ALL', ...KINDS] as MemoryKindFilter[]).map(value => <button type="button" key={value} aria-pressed={kind === value}
+                    onClick={() => setKind(value)}>
+                    {value === 'ALL' ? 'All' : KIND_LABEL[value].many} <span className="mem-muted">{memories.filter(memory => matches(memory, value, 'ANY', '')).length}</span>
+                  </button>)}
+                </div>
+                <SourceChoices memories={memories} value={source} onChange={setSource} />
+              </>}
+              <MemoryUse switches={page.switches} busy={busy} onSave={saveSwitches} />
+            </div>
             {memories.length === 0
               ? <div className="mem-empty">
                 <span>No rules, recipes or specs saved yet.</span>
@@ -388,15 +368,15 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
                   const items = visible.filter(memory => memory.kind === group);
                   if (items.length === 0) return null;
                   return <div className="mem-group" key={group}>
-                    <div className="mem-group__label">{KIND_LABEL[group].many} · {items.length}</div>
-                    <div className="mem-box">{items.map(memory => <MemoryRow key={memory.id} memory={memory} now={now} fresh={fresh.has(memory.id)}
+                    {kind === 'ALL' && <div className="mem-group__label">{KIND_LABEL[group].many}</div>}
+                    <div className="mem-list">{items.map(memory => <MemoryRow key={memory.id} memory={memory} now={now} fresh={fresh.has(memory.id)}
                       selected={selected?.id === memory.id} onOpen={() => open({ kind: 'memory', id: memory.id })} />)}</div>
                   </div>;
                 })}
           </section>}
 
           {tab === 'outcomes' && <section className="mem-section" aria-label="Outcomes">
-            <h2 className="mem-section__title">From outcomes · {outcomeCount}</h2>
+            <h2 className="sr-only">From outcomes · {outcomeCount}</h2>
             <div className="mem-muted">Agents get these lines with their memory: reviews learn which findings you use and authors act on, development tasks how your merged
               changes went over the last 90 days, and both where you are growing, so they explain instead of deciding for you.</div>
             {outcomeCount === 0
@@ -433,7 +413,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
           </section>}
 
           {tab === 'specs' && <section className="mem-section" aria-label="Spec checks">
-            <h2 className="mem-section__title">Spec checks · {ordered.length}</h2>
+            <h2 className="sr-only">Spec checks · {ordered.length}</h2>
             {ordered.length === 0
               ? <div className="rcp-empty">No spec check yet. A check reads the pages a directory’s code links, decides which are specifications, and reproduces each
                 gap it finds with a test. Only a gap whose test fails is reported, and each specification it used becomes a memory.</div>
@@ -525,16 +505,6 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   </div>;
 }
 
-/** Whether one kind of agent gets memory. The pick shows at once and takes no other until it is saved. */
-function MemorySwitch({ on, busy, onSave, children }: { on: boolean; busy: boolean; onSave: (on: boolean) => Promise<boolean>; children: string }) {
-  const [picked, setPicked] = useState<boolean | null>(null);
-  return <label><input type="checkbox" checked={picked ?? on} disabled={busy && picked === null} onChange={event => {
-    if (picked !== null) return;
-    setPicked(event.target.checked);
-    void onSave(event.target.checked).then(() => setPicked(null));
-  }} />{children}</label>;
-}
-
 const OUTCOME_TONES = {
   keep: { label: 'Keep doing', Icon: ThumbsUp }, change: { label: 'Change', Icon: ThumbsDown }, grow: { label: 'Growing', Icon: Sprout },
 } as const;
@@ -554,12 +524,6 @@ function OutcomeRow({ tone, title, count, tip, hidden, who, busy, onHide }: {
   </div>;
 }
 
-/** An icon and a count; the sentence is on hover, and a zero shows nothing. */
-function Chip({ icon, count, title, warn = false }: { icon: ReactNode; count: number; title: string; warn?: boolean }) {
-  if (count === 0) return null;
-  return <span className={`mem-chip${warn ? ' mem-warn' : ''}`} title={`${count} ${title}`}>{icon}{count}</span>;
-}
-
 function MemoryRow({ memory, now, fresh, selected, onOpen }: { memory: MemoryDto; now: number; fresh: boolean; selected: boolean; onOpen: () => void }) {
   const chip = sourceChip(memory);
   const flag = memoryFlags(memory)[0];
@@ -568,7 +532,7 @@ function MemoryRow({ memory, now, fresh, selected, onOpen }: { memory: MemoryDto
       {!titleRepeated(memory) && <span className="mem-row__title">{memory.title}</span>}
       <span className="mem-row__text">{memory.text}</span>
       <span className="mem-row__meta">
-        {memory.scope.length === 0 ? <span className="mem-scope">Repository</span> : memory.scope.map(path => <span key={path} className="mem-scope is-path">{path}</span>)}
+        {memory.scope.map(path => <span key={path} className="mem-scope is-path">{path}</span>)}
         <span className="mem-source-chip">{chip.kind === 'PR' ? <GitPullRequest size={14} aria-hidden="true" /> : chip.kind === 'USER' ? <User size={14} aria-hidden="true" />
           : chip.kind === 'COMMAND' ? <SquareTerminal size={14} aria-hidden="true" /> : <Globe size={14} aria-hidden="true" />}
           <span>{chip.label}</span>{chip.more !== '' && <span className="mem-muted">{chip.more}</span>}</span>
@@ -596,34 +560,28 @@ export function LearnCard({ page, data, busy, onLearn, onSearch, onStop, onDelet
   const availability = useAgentAvailability(data.workspaceId);
   const run = data.build.build;
   const last = page.harvest.last;
-  const cursor = page.harvest.cursor;
-  const harvesting = run !== null && run.kind === 'HARVEST' && run.outcome === 'RUNNING';
   const saved = last === null || (last.outcome !== 'DONE' && last.outcome !== 'FULL') ? [] : last.saved.map(id => page.memories.find(memory => memory.id === id)).filter(memory => memory !== undefined);
-  const blocked = data.model.blocker !== null;
-  return <section className="mem-learn" aria-label="Learn">
-    <span className="mem-learn__icon"><GitPullRequest size={16} aria-hidden="true" /></span>
-    <div className="mem-learn__main">
-      {harvesting && run !== null ? <>
-        <div className="mem-learn__title"><Spinner />{last?.label ?? 'Learning'}{last !== null && ` · reading ${plural(last.threads, 'maintainer thread')} in ${plural(last.pulls, 'pull request')}`}</div>
-        <RunProgress run={run} busy={busy} onStop={onStop} />
-      </> : <>
-        <div className="mem-learn__title">Learn from pull requests</div>
-        <div className="mem-muted">{cursor === null
-          ? 'Reads the newest closed pull requests you wrote or reviewed, up to 30, and saves the rules their maintainers asked for.'
-          : `Learned through #${cursor.number}. The next run reads the pull requests you wrote or reviewed that closed after it, up to 30.`}</div>
-        <div className="mem-muted">Each day it also learns on its own from every pull request closed the day before, within the daily token cap in
-          Settings → Usage{page.harvest.learnedThrough === null ? '.' : `; learned through ${page.harvest.learnedThrough}.`}
-          {page.harvest.skipped.length > 0 && ` Skipped ${page.harvest.skipped.slice(-3).join(', ')}: more than 30 closed, so learn those days by hand.`}</div>
-        {last !== null && last.outcome !== 'RUNNING' && <LastRun last={last} saved={saved} busy={busy} onDelete={onDelete} onOpen={onOpen} />}
-        {availability.development && <><div className="rcp-actions"><WaitButton size="sm" busy={busy} disabled={!data.build.canStart || blocked}
-          onClick={() => onLearn(null)}><Icon name="bolt" size={14} />Learn from my PRs</WaitButton></div>
-        <RunLine workspaceId={data.workspaceId} blocked={blocked}>{data.model.blocker
-          ?? `Starts 1 run · reads the maintainer threads it finds and saves rules · ${data.model.label}`}</RunLine>
-        <PullSearch busy={busy} disabled={!data.build.canStart || blocked} onSearch={onSearch} onLearn={onLearn} /></>}
-        {!availability.development && <AgentSetupNotice workspaceId={data.workspaceId} />}
-      </>}
-    </div>
-  </section>;
+  const { cursor, learnedThrough, skipped } = page.harvest;
+  if (run !== null && run.kind === 'HARVEST' && run.outcome === 'RUNNING') {
+    return <RunCard label="Learn" icon={<GitPullRequest size={16} aria-hidden="true" />} action={<StopRun run={run} busy={busy} onStop={onStop} />}
+      title={<><Spinner />{last?.label ?? 'Learning'}{last !== null && ` · reading ${plural(last.threads, 'maintainer thread')} in ${plural(last.pulls, 'pull request')}`}</>}>
+      <RunFeed run={run} />
+    </RunCard>;
+  }
+  const reads = 'Reads the closed pull requests you wrote or reviewed, up to 30 a run, and saves the rules their maintainers asked for. '
+    + 'Each day it also learns from every pull request closed the day before, within the daily token cap in Settings, Usage.';
+  const byHand = skipped.length === 0 ? '' : ` Skipped ${skipped.slice(-3).join(', ')}: more than 30 closed, so learn those days by hand.`;
+  return <RunCard label="Learn" icon={<GitPullRequest size={16} aria-hidden="true" />} title="Learn from pull requests"
+    action={availability.development && <StartRun data={data} busy={busy} what="reads the maintainer threads it finds and saves rules" onStart={() => onLearn(null)}>Learn from my PRs</StartRun>}>
+    <CardLine about={`${reads}${byHand}`}>
+      {cursor === null ? 'Nothing learned yet' : `Learned up to #${cursor.number}`}{learnedThrough !== null && `, every day up to ${shortDate(learnedThrough, data.now)}`}
+      {skipped.length > 0 && ` · ${plural(skipped.length, 'day')} skipped`}</CardLine>
+    {last !== null && last.outcome !== 'RUNNING' && <LastRun last={last} saved={saved} busy={busy} onDelete={onDelete} onOpen={onOpen} />}
+    {availability.development ? <>
+      <Blocked data={data} />
+      <PullSearch busy={busy} disabled={!data.build.canStart || data.model.blocker !== null} onSearch={onSearch} onLearn={onLearn} />
+    </> : <AgentSetupNotice workspaceId={data.workspaceId} />}
+  </RunCard>;
 }
 
 /**
@@ -636,35 +594,26 @@ export function FoldCard({ page, data, busy, onFold, onStop, onUndo }: {
   const availability = useAgentAvailability(data.workspaceId);
   const run = data.build.build;
   const { last, entries } = page.folds;
-  const blocked = data.model.blocker !== null;
-  const folding = run !== null && run.kind === 'FOLD' && run.outcome === 'RUNNING';
-  return <div className="mem-learn" role="group" aria-label="Folds">
-    <span className="mem-learn__icon"><BookOpen size={16} aria-hidden="true" /></span>
-    <div className="mem-learn__main">
-      {folding && run !== null ? <>
-        <div className="mem-learn__title"><Spinner />Folding learned rules</div>
-        <RunProgress run={run} busy={busy} onStop={onStop} />
-      </> : <>
-        <div className="mem-learn__title">Fold learned rules</div>
-        <div className="mem-muted">Once a month, merges rules Learn saved that ask the same thing into one general rule with all their sources, after
-          retiring rules 20 turns received that no finding cited. Your rules and specs are never folded.</div>
-        {last !== null && last.outcome === 'DONE' && <div className="mem-learn__last"><div>The last fold made {plural(last.folded, 'general rule')}
-          {last.retired > 0 && <span className="mem-muted"> · {plural(last.retired, 'unused rule')} retired</span>}</div></div>}
-        {last !== null && last.outcome === 'FAILED' && <div className="mem-learn__last mem-warn">The last fold did not finish; what it folded stays, with Undo.</div>}
-        {availability.development && <><div className="rcp-actions"><WaitButton size="sm" busy={busy} disabled={!data.build.canStart || blocked}
-          onClick={onFold}><Icon name="bolt" size={14} />Fold now</WaitButton></div>
-        <RunLine workspaceId={data.workspaceId} blocked={blocked}>{data.model.blocker
-          ?? `Starts 1 run · merges rules that ask the same thing · ${data.model.label}`}</RunLine></>}
-      </>}
-      {entries.length > 0 && <div className="mem-box mem-learn__saved">{entries.map(entry => <div className="mem-learn__item" key={entry.id}>
-        <span className="mem-learn__text">{entry.kind === 'FOLDED'
-          ? <>Folded {entry.removed.map(line => line.split(' · ')[0]).join(', ')} into {entry.into ?? 'a general rule'}</>
-          : <>Retired {entry.removed.join('; ')}</>}
-          <span className="mem-muted"> · {shortDate(entry.at, data.now)}</span></span>
-        <WaitButton variant="link" className="h-auto p-0 text-destructive" busy={busy} title={entry.removed.join('\n')} onClick={() => onUndo(entry.id)}>Undo</WaitButton>
-      </div>)}</div>}
-    </div>
-  </div>;
+  const running = run !== null && run.kind === 'FOLD' && run.outcome === 'RUNNING';
+  return <RunCard label="Folds" icon={<BookOpen size={16} aria-hidden="true" />} title={running ? <><Spinner />Folding learned rules</> : 'Fold learned rules'}
+    action={running ? <StopRun run={run} busy={busy} onStop={onStop} />
+      : availability.development && <StartRun data={data} busy={busy} what="merges rules that ask the same thing" quiet onStart={onFold}>Fold now</StartRun>}>
+    {running ? <RunFeed run={run} /> : <>
+      <CardLine about="After it retired rules that 20 turns received and no finding cited. The new rule keeps all their sources. Your rules and specs are never folded.">
+        Once a month, rules that ask the same thing become one</CardLine>
+      {last?.outcome === 'DONE' && <div className="mem-learn__last"><div>The last fold made {plural(last.folded, 'general rule')}
+        {last.retired > 0 && <span className="mem-muted"> · {plural(last.retired, 'unused rule')} retired</span>}</div></div>}
+      {last?.outcome === 'FAILED' && <div className="mem-learn__last mem-warn">The last fold did not finish; what it folded stays, with Undo.</div>}
+      {availability.development && <Blocked data={data} />}
+    </>}
+    {entries.length > 0 && <div className="mem-learn__saved">{entries.map(entry => <div className="mem-learn__item" key={entry.id}>
+      <span className="mem-learn__text">{entry.kind === 'FOLDED'
+        ? <>Folded {entry.removed.map(line => line.split(' · ')[0]).join(', ')} into {entry.into ?? 'a general rule'}</>
+        : <>Retired {entry.removed.join('; ')}</>}
+        <span className="mem-muted"> · {shortDate(entry.at, data.now)}</span></span>
+      <WaitButton variant="link" className="h-auto p-0" busy={busy} title={entry.removed.join('\n')} onClick={() => onUndo(entry.id)}>Undo</WaitButton>
+    </div>)}</div>}
+  </RunCard>;
 }
 
 /** Learn from one pull request: the closed ones a typed number or title words name, each with Learn. */
@@ -693,7 +642,7 @@ function PullSearch({ busy, disabled, onSearch, onLearn }: {
     </label>
     {error !== null && <Failure line className="px-0" title="Couldn’t search pull requests" why={error} onRetry={search} />}
     {found !== null && found.pulls.length === 0 && <div className="mem-muted">No closed pull request matches “{found.query}”.</div>}
-    {found !== null && found.pulls.length > 0 && <div className="mem-box">{found.pulls.map(pull => <div className="mem-learn__item mem-pull" key={pull.number}>
+    {found !== null && found.pulls.length > 0 && <div className="mem-learn__saved">{found.pulls.map(pull => <div className="mem-learn__item" key={pull.number}>
       <span className="mem-pull__title"><span className="mem-muted">#{pull.number}</span> {pull.title}</span>
       <span className="mem-muted">{pull.merged ? 'merged' : 'closed'}</span>
       <WaitButton variant="link" className="h-auto p-0" busy={busy} disabled={disabled} onClick={() => onLearn(pull.number)}>Learn</WaitButton>
@@ -701,16 +650,32 @@ function PullSearch({ busy, disabled, onSearch, onLearn }: {
   </div>;
 }
 
-/** What a running turn did last, then Stop. */
-function RunProgress({ run, busy, onStop, children }: { run: ContextRun; busy: boolean; onStop: (taskId: string) => Promise<boolean>; children?: ReactNode }) {
-  return <>
-    {run.activity.length > 0 && <div className="rcp-feed">{run.activity.slice(-3).map((line, index) =>
-      <div className={`rcp-feed__line rcp-tone--${line.tone === 'FAILED' ? 'red' : 'green'}`} key={index}>
-        <span className="rcp-feed__mark">{line.tone === 'FAILED' ? <X size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}</span><span className="rcp-feed__text">{line.text}</span></div>)}</div>}
-    {children}
-    <div className="rcp-actions"><WaitButton variant="outline" size="sm" className="text-destructive" busy={busy} disabled={run.activeTurn?.cancellationRequestedAt != null}
-      onClick={() => onStop(run.taskId)}>Stop</WaitButton></div>
-  </>;
+/** What a running turn did last. */
+function RunFeed({ run }: { run: ContextRun }) {
+  return run.activity.length > 0 && <div className="rcp-feed">{run.activity.slice(-3).map((line, index) =>
+    <div className={`rcp-feed__line rcp-tone--${line.tone === 'FAILED' ? 'red' : 'green'}`} key={index}>
+      <span className="rcp-feed__mark">{line.tone === 'FAILED' ? <X size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}</span><span className="rcp-feed__text">{line.text}</span></div>)}</div>;
+}
+
+function StopRun({ run, busy, onStop }: { run: ContextRun; busy: boolean; onStop: (taskId: string) => Promise<boolean> }) {
+  return <WaitButton variant="outline" size="sm" className="text-destructive" busy={busy} disabled={run.activeTurn?.cancellationRequestedAt != null}
+    onClick={() => onStop(run.taskId)}>Stop</WaitButton>;
+}
+
+/** Starts a run, with what it costs before the button. A tab has one that is not `quiet`. */
+function StartRun({ data, busy, what, quiet = false, onStart, children }: {
+  data: SpecCheckData; busy: boolean; what: string; quiet?: boolean; onStart: () => Promise<boolean>; children: string;
+}) {
+  const blocked = data.model.blocker !== null;
+  return <span className="mem-learn__start">
+    {!blocked && <small title={`Starts 1 run · ${what} · ${data.model.label}`}>1 run · {data.model.label}</small>}
+    <WaitButton size="sm" variant={quiet ? 'outline' : undefined} busy={busy} disabled={!data.build.canStart || blocked} onClick={onStart}><Icon name="bolt" size={14} />{children}</WaitButton>
+  </span>;
+}
+
+/** Why no run can start with the agent this workspace has. */
+function Blocked({ data }: { data: SpecCheckData }) {
+  return data.model.blocker !== null && <RunLine workspaceId={data.workspaceId} blocked>{data.model.blocker}</RunLine>;
 }
 
 function LastRun({ last, saved, busy, onDelete, onOpen }: {
@@ -733,7 +698,7 @@ function LastRun({ last, saved, busy, onDelete, onOpen }: {
 /** What a run saved, each opening its memory, with Delete. */
 function SavedList({ saved, busy, onDelete, onOpen }: { saved: MemoryDto[]; busy: boolean; onDelete: (id: string) => Promise<boolean>; onOpen: (id: string) => void }) {
   if (saved.length === 0) return null;
-  return <div className="mem-box mem-learn__saved">{saved.map(memory => <div className="mem-learn__item" key={memory.id}>
+  return <div className="mem-learn__saved">{saved.map(memory => <div className="mem-learn__item" key={memory.id}>
     <button type="button" className="mem-learn__text" onClick={() => onOpen(memory.id)}>{memory.title}</button>
     <WaitButton variant="link" className="h-auto p-0 text-destructive" busy={busy} onClick={() => onDelete(memory.id)}>Delete</WaitButton>
   </div>)}</div>;
@@ -750,36 +715,23 @@ export function GuidesCard({ page, data, busy, onRead, onStop, onDelete, onOpen 
   const availability = useAgentAvailability(data.workspaceId);
   const run = data.build.build;
   const { last, unread } = page.guides;
-  const blocked = data.model.blocker !== null;
   if (run !== null && run.kind === 'GUIDES' && run.outcome === 'RUNNING') {
-    return <div className="mem-learn" role="group" aria-label="Read guides">
-      <span className="mem-learn__icon"><BookOpen size={16} aria-hidden="true" /></span>
-      <div className="mem-learn__main">
-        <div className="mem-learn__title"><Spinner />Reading {plural(last?.files.length ?? 0, 'guide file')}</div>
-        <RunProgress run={run} busy={busy} onStop={onStop} />
-      </div>
-    </div>;
+    return <RunCard label="Read guides" icon={<BookOpen size={16} aria-hidden="true" />} title={<><Spinner />Reading {plural(last?.files.length ?? 0, 'guide file')}</>}
+      action={<StopRun run={run} busy={busy} onStop={onStop} />}><RunFeed run={run} /></RunCard>;
   }
   const saved = last?.outcome === 'DONE' ? last.saved.map(id => page.memories.find(memory => memory.id === id)).filter(memory => memory !== undefined) : [];
-  return <div className="mem-learn" role="group" aria-label="Read guides">
-    <span className="mem-learn__icon"><BookOpen size={16} aria-hidden="true" /></span>
-    <div className="mem-learn__main">
-      <div className="mem-learn__title">Read guides into memory</div>
-      <div className="mem-muted">{unread.length === 0
-        ? last === null ? 'No contributor guide, agent instructions or lint and test configuration found at the monitored head.'
-          : 'Every guide file at the monitored head has been read.'
-        : `${plural(unread.length, 'guide file')} new or changed since the last read: ${unread.slice(0, 3).join(', ')}${unread.length > 3 ? `, +${unread.length - 3} more` : ''}`}</div>
-      {last !== null && last.outcome === 'DONE' && <div className="mem-learn__last"><div>Read {plural(last.files.length, 'guide file')}
-        {[`${last.saved.length} saved`, last.removed > 0 ? `${last.removed} earlier ${last.removed === 1 ? 'one' : 'ones'} deleted` : '']
-          .filter(part => part !== '').map(part => <span key={part} className="mem-muted"> · {part}</span>)}</div></div>}
-      {last !== null && last.outcome === 'FAILED' && <div className="mem-learn__last mem-warn">The last read did not finish; what it saved is kept, and the next
-        read reads those files again.</div>}
-      <SavedList saved={saved} busy={busy} onDelete={onDelete} onOpen={onOpen} />
-      {availability.development && <><div className="rcp-actions"><WaitButton size="sm" busy={busy} disabled={!data.build.canStart || blocked}
-        onClick={onRead}><Icon name="bolt" size={14} />Read guides</WaitButton></div>
-      <RunLine workspaceId={data.workspaceId} blocked={blocked}>{data.model.blocker
-        ?? `Starts 1 run · saves conventions as specs and commands as recipes · ${data.model.label}`}</RunLine></>}
-      {!availability.development && <AgentSetupNotice workspaceId={data.workspaceId} />}
-    </div>
-  </div>;
+  return <RunCard label="Read guides" icon={<BookOpen size={16} aria-hidden="true" />} title="Read guides into memory"
+    action={availability.development && <StartRun data={data} busy={busy} what="saves conventions as specs and commands as recipes" quiet onStart={onRead}>Read guides</StartRun>}>
+    <div className="mem-muted">{unread.length === 0
+      ? last === null ? 'No contributor guide, agent instructions or lint and test configuration found at the monitored head.'
+        : 'Every guide file at the monitored head has been read.'
+      : `${plural(unread.length, 'guide file')} new or changed since the last read: ${unread.slice(0, 3).join(', ')}${unread.length > 3 ? `, +${unread.length - 3} more` : ''}`}</div>
+    {last?.outcome === 'DONE' && <div className="mem-learn__last"><div>Read {plural(last.files.length, 'guide file')}
+      {[`${last.saved.length} saved`, last.removed > 0 ? `${last.removed} earlier ${last.removed === 1 ? 'one' : 'ones'} deleted` : '']
+        .filter(part => part !== '').map(part => <span key={part} className="mem-muted"> · {part}</span>)}</div></div>}
+    {last?.outcome === 'FAILED' && <div className="mem-learn__last mem-warn">The last read did not finish; what it saved is kept, and the next
+      read reads those files again.</div>}
+    <SavedList saved={saved} busy={busy} onDelete={onDelete} onOpen={onOpen} />
+    {availability.development ? <Blocked data={data} /> : <AgentSetupNotice workspaceId={data.workspaceId} />}
+  </RunCard>;
 }
