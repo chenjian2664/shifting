@@ -73,6 +73,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.core.domain.Activity;
 import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
@@ -85,6 +86,7 @@ import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.LocalRun;
 import io.github.shiftinglabs.shifting.persistence.sqlite.NativeSql;
+import io.github.shiftinglabs.shifting.persistence.sqlite.entity.ActivityEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.DecisionEventEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
@@ -1103,6 +1105,33 @@ class TestSqliteAgentStores
         assertThat(steps.listByTask(kept.id().toString())).hasSize(2);
         // Nothing shows the words of this one any more.
         assertThat(steps.listByTask(other.id().toString())).extracting(PullRequestStep::id).containsExactly("of-its-pull-request-" + other.id());
+    }
+
+    @Test
+    void aDeletedTaskTakesItsLinesOfTheActivityLedgerAlong()
+    {
+        Instant now = Instant.parse("2026-08-16T00:00:00Z");
+        AgentTask deleted = newTask(now);
+        AgentTask other = newTask(now);
+        taskStore.insert(deleted);
+        taskStore.insert(other);
+        String kept = "PROMPTED:task:" + other.id() + "@2026-08-16";
+        for (Activity.Verb verb : ImmutableList.of(Activity.Verb.PROMPTED, Activity.Verb.ANSWERED, Activity.Verb.TASK_DONE)) {
+            entityManager.persist(activity(verb + ":task:" + deleted.id() + "@2026-08-16", verb, "task:" + deleted.id(), now));
+        }
+        entityManager.persist(activity(kept, Activity.Verb.PROMPTED, "task:" + other.id(), now));
+        entityManager.persist(activity("REVIEWED:owner/repo#7@2026-08-16", Activity.Verb.REVIEWED, "owner/repo#7", now));
+        entityManager.flush();
+
+        taskStore.delete(deleted.id());
+
+        assertThat(entityManager.createQuery("select e.id from ActivityEntity e", String.class).getResultList())
+                .containsExactlyInAnyOrder(kept, "REVIEWED:owner/repo#7@2026-08-16");
+    }
+
+    private static ActivityEntity activity(String key, Activity.Verb verb, String subject, Instant now)
+    {
+        return ActivityEntity.of(new Activity(key, now, verb, Optional.of("owner/repo"), subject, "Raise the limit"));
     }
 
     private static PullRequestStep sent(String id, String taskId, Optional<String> pull, Instant now)

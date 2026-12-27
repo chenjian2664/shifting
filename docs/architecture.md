@@ -675,7 +675,8 @@ for one goes with the next refresh of the lists, as its reason says.
 ### When a task is deleted
 
 Deleting a task removes its conversation, what Home and the Assistant saved of it, the
-private talks about it and its links. What only the user can end refuses that before
+private talks about it, its lines in the activity ledger and its links. A gain it earned
+stays, with the task's title. What only the user can end refuses that before
 anything is gone: a turn at work, a run in its editor, a review of the task's checkout
 or a rebase. The agent's own copies of the conversation and of its private talks go
 with it, except Antigravity's. When the task has a pull request, four things stay in

@@ -244,6 +244,8 @@ public class SqliteAgentTaskStore
         rebases.deleteByAgentTaskId(id);
         recentTouches.deleteByItemKey("task:" + id);
         recentTexts.deleteByItemKey("task:" + id);
+        // The activity ledger copied the first line of the message or the task's title. Its keys are the action, the item and the day.
+        entities.createQuery("DELETE FROM ActivityEntity row WHERE row.id LIKE :lines").setParameter("lines", "%:task:" + id + "@%").executeUpdate();
         reviewThreads.deleteByTaskId(id);
         // A development task's local runs go with it; an Agent review's runs outlive its task, like the review's other records.
         entities.createQuery("DELETE FROM LocalRunOutputEntity output WHERE output.id IN (SELECT run.id FROM LocalRunEntity run WHERE run.taskId = :taskId)"
