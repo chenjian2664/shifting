@@ -210,7 +210,7 @@ class TestHostedItems
         doReturn(new StoredPrDetail(raw("Stream uploads to disk", "stream", "", "owner/repo", 12), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
                 ImmutableList.of("checks", "comments", "reviews", "reviewThreads"), false)).when(items.hostContents).discussion(any(), eq(12), any(), any());
         assertThat(items.open("#12", COMMENTS, 0)).startsWith("owner/repo#12 “Stream uploads to disk” · pull request, open · read now; could not be read: reviews, comments, "
-                + "review threads\n");
+                + "review threads; its checks were not looked at\n");
 
         items.hostIssue(items.target(), 31, "Blank error", "");
         when(items.hostIssues.detail(items.target(), 31)).thenReturn(said(31, Optional.empty()));

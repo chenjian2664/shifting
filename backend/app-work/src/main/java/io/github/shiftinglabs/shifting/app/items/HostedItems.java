@@ -80,6 +80,7 @@ import static io.github.shiftinglabs.shifting.app.items.ItemText.day;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.labels;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.visible;
+import static io.github.shiftinglabs.shifting.core.domain.StoredPrDetail.CHECKS;
 import static io.github.shiftinglabs.shifting.core.domain.StoredPrDetail.COMMENTS;
 import static io.github.shiftinglabs.shifting.core.domain.StoredPrDetail.REVIEWS;
 import static io.github.shiftinglabs.shifting.core.domain.StoredPrDetail.REVIEW_THREADS;
@@ -423,7 +424,9 @@ class HostedItems
         int failed = state.startsWith("open") ? CheckProgress.failed(detail.checkRuns()) : 0;
         String checks = failed == 0 ? "" : ", " + failed + (failed == 1 ? " failed check" : " failed checks");
         return new Item(WorkLink.pullRequest(repository.id(), number), ref(viewer, PULL_REQUEST, name, raw.title(), state + checks + verdicts),
-                age + unread(PARTS.entrySet().stream().filter(part -> detail.unavailableSections().contains(part.getKey())).map(Map.Entry::getValue).collect(joining(", "))),
+                age + unread(PARTS.entrySet().stream().filter(part -> detail.unavailableSections().contains(part.getKey())).map(Map.Entry::getValue).collect(joining(", ")))
+                        // Nothing about them would read as if none had failed.
+                        + (state.startsWith("open") && detail.checkRuns().isEmpty() && detail.unavailableSections().contains(CHECKS) ? "; its checks were not looked at" : ""),
                 !open(viewer, repository), viewer.own(repository.fullPath()) ? ownership.makers(viewer.workspaceId(), number) : ImmutableSet.of(),
                 Optional.of(repository.fullPath()),
                 ImmutableList.of("By " + raw.author() + " · " + quoted(Strings.nullToEmpty(raw.headRef())) + " into " + quoted(Strings.nullToEmpty(raw.baseRef()))
