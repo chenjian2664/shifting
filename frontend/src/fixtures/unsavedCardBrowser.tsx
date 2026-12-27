@@ -245,6 +245,15 @@ export async function runCases(): Promise<{ name: string; error?: string }[]> {
       zoomReference(pull(8)); await shows('recent · page 7 · card Task · card 8', 'Another card lies over it'); await inView(false, 'and covers it');
       key('Escape'); await shows('recent · page 7 · card Task', 'That card closes'); await inView(true, 'and the editor comes back');
       webPages.open('docs'); await shows('recent · page 7 · card Task · docs', 'A web page lies over it'); await inView(false, 'and covers it');
+      button('Show beside the app').click(); await inView(true, 'Beside the app it leaves the editor in sight');
+      const beside = element('.inapp-browser-overlay.is-beside'), reaching = document.createElement('div');
+      reaching.setAttribute('role', 'dialog'); reaching.textContent = 'Downloads';
+      Object.assign(reaching.style, { position: 'fixed', top: '200px', right: '8px', width: '240px', height: '200px' });
+      beside.append(reaching); await settle(); await settle();
+      assert(editor.visible, 'also with a panel of its own open');
+      reaching.remove(); reaching.style.right = `${beside.getBoundingClientRect().width - 40}px`;
+      beside.append(reaching); await inView(false, 'until that panel reaches over it');
+      reaching.remove(); await inView(true, 'and the editor comes back');
       windowButton('Back').click(); await shows('recent · page 7 · card Task', 'which Back leaves'); await inView(true, 'and the editor comes back');
       place('Calendar').click(); await settle(); await asks(); await inView(false, 'A dialog covers it');
       await answer('Cancel'); await inView(true, 'and the editor comes back');
