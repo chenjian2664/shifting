@@ -13,6 +13,7 @@
  */
 import { ChevronRight, Fingerprint, KeyRound, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { shortDate } from '@shifting/ui/displayText';
 import { useMenu } from '@shifting/ui/useMenu';
 import { host } from './webAddress';
 import type { InAppBrowserTab, SavedLogin } from './types';
@@ -73,7 +74,7 @@ export function FillList({ tab, run, onClose, onManage }: {
     {logins?.map(login => <button key={login.id} type="button" className="slate-menu__item" onClick={() => { onClose(); run(window.bridge.fillPassword(tab.id, login.id)); }}>
       <span className="fill-list__avatar" aria-hidden="true">{[...login.username || '?'][0].toUpperCase()}</span>
       <span className="fill-list__text"><span>{login.username || 'No name'}</span>
-        <span className="fill-list__sub">Saved {new Date(login.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></span>
+        <span className="fill-list__sub">Saved {shortDate(login.savedAt)}</span></span>
     </button>)}
     {logins?.length === 0 && <p className="slate-menu__about">No saved sign-in for this site.</p>}
     <div className="fill-list__foot"><Fingerprint size={14} aria-hidden="true" />Touch ID before filling</div>

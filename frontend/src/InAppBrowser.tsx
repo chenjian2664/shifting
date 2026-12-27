@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppWindow, ArrowLeft, ArrowRight, ChevronLeft, Columns2, Ellipsis, EyeOff, Globe, KeyRound, Link, Maximize2, Minimize2, Pin, RotateCw, Sparkle, Star, X } from 'lucide-react';
+import { AppWindow, ArrowLeft, ArrowRight, ChevronLeft, Columns2, Ellipsis, EyeOff, Globe, KeyRound, Maximize2, Minimize2, Pin, RotateCw, Sparkle, Star, X } from 'lucide-react';
 import { readPageOpening, type PageOpening } from './pageOpening';
 import type { BrowserSpace, InAppBrowserTab, MarkedText, RecentRowDto } from './types';
 import { SpaceTile } from './BrowserTiles';
@@ -31,11 +31,10 @@ import { CertificateWarning, PasskeyPicker, SiteSignIn } from './PageDialogs';
 import type { AskedPage } from './agents/preparedInput';
 import AskColumn, { ASK_MIN_WIDTH, PAGE_MIN_WIDTH, clampAskWidth, readAskWidth } from './AskColumn';
 import { DownloadsButton, DownloadsPanel, useWebDownloads } from './WebDownloads';
-import { copied } from './said';
 import { zoomLabel } from './zoomSteps';
 import { useFocusBreakSurface } from './focus/background';
 import PictureArea, { type Area, type HeldPicture } from './PictureArea';
-import { AddPageButton, GroupRail, TypeChip, type BrowserGroup } from './BrowserGroup';
+import { AddPageButton, GroupMark, GroupRail, TypeChip, type BrowserGroup } from './BrowserGroup';
 
 type Props = {
   tab: InAppBrowserTab;
@@ -307,21 +306,23 @@ export default function InAppBrowser({ tab, overPage = false, group = null, tabs
         <div className="inapp-browser__nav" role="group" aria-label="In-app browser navigation">
           <button type="button" className="inapp-browser__nav-btn" onClick={() => run(window.bridge.inAppGoBack(tab.id))}
             disabled={!tab.canGoBack} title="Back" aria-label="Back"><ArrowLeft size={16} /></button>
-          <button type="button" className="inapp-browser__nav-btn" onClick={() => run(window.bridge.inAppGoForward(tab.id))}
-            disabled={!tab.canGoForward} title="Forward" aria-label="Forward"><ArrowRight size={16} /></button>
+          {(!beside || tab.canGoForward) && <button type="button" className="inapp-browser__nav-btn" onClick={() => run(window.bridge.inAppGoForward(tab.id))}
+            disabled={!tab.canGoForward} title="Forward" aria-label="Forward"><ArrowRight size={16} /></button>}
           {tab.loading
             ? <button type="button" className="inapp-browser__nav-btn" onClick={() => run(window.bridge.inAppStop(tab.id))}
               title="Stop loading" aria-label="Stop loading"><X size={16} /></button>
             : <button type="button" className="inapp-browser__nav-btn" onClick={() => run(window.bridge.inAppReload(tab.id))}
               disabled={!tab.url} title="Reload (⌘R)" aria-label="Reload"><RotateCw size={16} /></button>}
         </div>
-        {group === null && (tab.private
-          ? <span className="inapp-browser__space is-private" title="A private page: its sign-ins and site data go when the last private page closes">
+        {group !== null ? <span className="inapp-browser__space" title={`${group.space.name}, a group of pages`}>
+          <GroupMark size={14} /><span className="inapp-browser__label">{group.space.name}</span>
+        </span>
+          : tab.private ? <span className="inapp-browser__space is-private" title="A private page: its sign-ins and site data go when the last private page closes">
             <EyeOff size={14} aria-hidden="true" /><span className="inapp-browser__label">Private</span>
           </span>
           : space && <span className="inapp-browser__space" title={`This page uses the sign-ins of the ${space.name} space`}>
             <SpaceTile space={space} spaces={spaces} /><span className="inapp-browser__label">{space.name}</span>
-          </span>)}
+          </span>}
         <WebAddressForm key={tab.id} url={tab.url} autoFocus={!tab.url && !tab.history && !tab.bookmarks}
           placeholder={tab.history ? 'History' : tab.bookmarks ? 'Bookmarks' : undefined}
           onNavigate={url => window.bridge.inAppNavigate(tab.id, url)} onSuggesting={setSuggesting}
@@ -347,15 +348,13 @@ export default function InAppBrowser({ tab, overPage = false, group = null, tabs
             {markOpen && <BookmarkBox tab={tab} run={run} onClose={closeMark} />}
           </span>}
           {tab.type === 'slack' && tab.url && <TypeChip tab={tab} open={typeOpen} onOpen={setTypeOpen} run={run} />}
-          {tab.url && <button type="button" className="web-address__tool" aria-label="Copy link" title="Copy link (⇧⌘C)" onClick={() => void copied(tab.url)}><Link size={14} /></button>}
         </WebAddressForm>
         {group !== null && !tab.pinned && <AddPageButton tab={tab} group={group} run={run} />}
-        {group === null && <button type="button" className={`inapp-browser__open-external${tab.pinned ? ' is-pinned' : ''}`}
-          disabled={!tab.url || tab.private}
+        {group === null && <button type="button" className="inapp-browser__nav-btn" disabled={!tab.url || tab.private}
           onClick={() => run(window.bridge.pinInAppBrowserTab(tab.id, !tab.pinned))}
           title={tab.private ? 'A private page can\'t be pinned' : tab.pinned ? 'Unpin this page so you can close it permanently' : 'Pin this page to the left bar and keep it after restarting'}
           aria-pressed={tab.pinned} aria-label={tab.pinned ? 'Unpin page' : 'Pin page'}>
-          <Pin size={16} /><span className="inapp-browser__label">{tab.pinned ? 'Pinned' : 'Pin'}</span>
+          <Pin size={16} fill={tab.pinned ? 'currentColor' : 'none'} />
         </button>}
         {!tab.private && <button type="button" className={`inapp-browser__ask${askOpen ? ' is-open' : ''}`} aria-label="Ask about this page" aria-pressed={askOpen}
           title="Ask about this page (⇧⌘A)" onClick={toggleAsk}><Sparkle size={14} aria-hidden="true" /><span className="inapp-browser__label">Ask</span></button>}

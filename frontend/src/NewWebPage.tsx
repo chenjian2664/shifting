@@ -102,11 +102,11 @@ export default function NewWebPage({ tabId, spaceId, spaces, groups = [], onOpen
             {(all ? pages : pages.slice(0, SHOWN)).map(page => {
               const host = new URL(page.url).host.replace(/^www\./, '');
               const title = page.title || page.url;
-              const pageSpace = spaces.length > 1 ? spaces.find(space => space.id === page.spaceId) : undefined;
+              const elsewhere = page.spaceId === spaceId ? undefined : spaces.find(space => space.id === page.spaceId);
               return <div role="listitem" key={`${page.spaceId} ${page.url}`}>
                 <ItemRow label={`${title}, ${host}`} onOpen={() => run(open(page))} icon={<PageIcon tab={page} />}
-                  title={title} meta={<span className="web-recent__host" title={page.url}>{host}</span>} marks={pageSpace && <SpaceTile space={pageSpace} spaces={spaces} />}
-                  age={<span className="web-recent__end"><AddToGroup page={page} groups={groups} onAdded={added} /><CardAge at={page.visitedAt} /></span>} />
+                  title={title} meta={<span className="web-recent__host" title={page.url}>{host}</span>}
+                  age={<span className="web-recent__end">{elsewhere && <SpaceTile space={elsewhere} spaces={spaces} />}<AddToGroup page={page} groups={groups} onAdded={added} /><CardAge at={page.visitedAt} /></span>} />
               </div>;
             })}
           </div>

@@ -94,16 +94,17 @@ function PageRow({ tab, space, active, expanded, dropBefore, onSelect, onPageMen
             <PageIcon tab={tab} />
             {expanded && <span className="browser-rail__label">{label}</span>}
           </button>
-          {expanded && (tab.audible || tab.muted) && <button type="button" className="browser-rail__tool browser-rail__sound"
-            onClick={() => onMute(tab.id, !tab.muted)} aria-pressed={tab.muted}
-            title={tab.muted ? 'Unmute this page' : 'Mute this page'} aria-label={`${tab.muted ? 'Unmute' : 'Mute'} ${label}`}>
-            {tab.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-          </button>}
           {expanded && <button type="button" className="browser-rail__tool" onClick={rename.start}
             title="Rename this page" aria-label={`Rename ${label}`}><Pencil size={14} /></button>}
           {expanded && (!tab.pinned || active) && <button type="button" className="browser-rail__tool browser-rail__close" data-again="close-page" onClick={() => onClose(tab.id)}
             title={tab.pinned ? 'Minimize page and keep pin' : 'Close page'} aria-label={`${tab.pinned ? 'Minimize' : 'Close'} ${label}`}>
             <X size={14} aria-hidden="true" />
+          </button>}
+          {/* Last, so it keeps its place at the end of the row when the others come. */}
+          {expanded && (tab.audible || tab.muted) && <button type="button" className="browser-rail__tool browser-rail__sound"
+            onClick={() => onMute(tab.id, !tab.muted)} aria-pressed={tab.muted}
+            title={tab.muted ? 'Unmute this page' : 'Mute this page'} aria-label={`${tab.muted ? 'Unmute' : 'Mute'} ${label}`}>
+            {tab.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>}
         </>}
     </div>
@@ -116,7 +117,7 @@ function LastUsed({ thing, expanded, onOpen }: { thing: UsedThing; expanded: boo
   return (
     <div className="browser-rail__last">
       <button type="button" className="browser-rail__page" onClick={onOpen} title={`${name}\nUsed last · ⌃Tab`} aria-label={`Switch to ${name}`}>
-        {thing.kind === 'work' ? <span className="browser-rail__icon"><WorkIcon row={thing.row} quiet={false} /></span> : <PageIcon tab={thing.tab} />}
+        {thing.kind === 'work' ? <span className="browser-rail__icon"><WorkIcon row={thing.row} /></span> : <PageIcon tab={thing.tab} />}
         {expanded && <span className="browser-rail__label">{name}</span>}
         <span className="browser-rail__swap"><ArrowLeftRight size={9} strokeWidth={3} aria-hidden="true" /></span>
       </button>
@@ -233,7 +234,8 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
         const open = !folded.includes(space.id);
         return (
           <section key={space.id} className="browser-rail__space" aria-label={`${space.name} space`}>
-            <div className="browser-rail__space-head">
+            {/* Among the icons alone every tile opens something, so a space has one only where none of its pages shows. */}
+            {(expanded || !open || own.length === 0) && <div className="browser-rail__space-head">
               <button type="button" className="browser-rail__space-fold" aria-expanded={open} onClick={() => fold(space.id)}
                 title={`${open ? 'Fold' : 'Show'} ${space.name}: its pages share its sign-ins`}>
                 <SpaceTile space={space} spaces={state.spaces} />
@@ -243,7 +245,7 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
               </button>
               {expanded && <button type="button" className="browser-rail__tool browser-rail__space-new" onClick={() => onNewPage(space.id)}
                 title={`Open a new page in ${space.name}`} aria-label={`New page in ${space.name}`}><Plus size={14} /></button>}
-            </div>
+            </div>}
             {/* A folded space still shows the page you are on. */}
             {pages(open ? own : own.filter(tab => tab.id === state.activeTabId), space.id, `${space.name}: `)}
           </section>

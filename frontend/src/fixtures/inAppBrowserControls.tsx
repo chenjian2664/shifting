@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
+import { weekdayDate } from '@shifting/ui/displayText';
 import InAppBrowser from '../InAppBrowser';
 import Said from '../said';
 import type { BookmarkList, Bridge, BrowserSpace, ComposerItemDto, ComposerItemKind, FindResult, InAppBrowserTab, PullState, RecentWebPage, WebDownload } from '../types';
@@ -351,7 +352,7 @@ async function historyPage() {
   try {
     await until(() => titles().length === 4, 'History lists the visits');
     const days = [...document.querySelectorAll('.web-history__day')].map(day => day.getAttribute('aria-label'));
-    assert(JSON.stringify(days) === JSON.stringify(['Today', 'Yesterday', new Date(noon(5)).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })]),
+    assert(JSON.stringify(days) === JSON.stringify(['Today', 'Yesterday', weekdayDate(noon(5))]),
       `Visits group by day: ${days.join()}`);
     assert(document.activeElement === element('[aria-label="Search history"]'), 'The search box has focus, not the address');
     assert(element<HTMLInputElement>('[aria-label="Web address"]').placeholder === 'History', 'The address names the page');
@@ -534,14 +535,25 @@ async function pageMenu() {
     assert(button('Zoom 110%, reset').textContent === '110%', 'A zoomed page shows its zoom in the address');
     button('Zoom 110%, reset').click();
     await until(() => browser.actions.includes('zoom docs reset'), 'Clicking the zoom resets it');
-    button('Copy link').click();
-    await until(() => copied[0] === page.url, 'The address copies with one click');
-    await until(() => document.querySelector('.sh-toast')?.textContent === 'Link copied', 'It says the link is copied');
+    const read = () => document.querySelector('.web-address__read')?.textContent;
+    assert(read() === 'example.com/docs' && element<HTMLInputElement>('.web-address__input').value === page.url, `At rest the field reads the site and the page: ${read()}`);
+    // A hidden window tells of no focus.
+    const focus = async (type: 'focusin' | 'focusout') => { element('.web-address__input').dispatchEvent(new FocusEvent(type, { bubbles: true })); await settle(); };
+    await focus('focusin');
+    assert(read() === undefined, 'In use it has its whole address');
+    await focus('focusout');
     button('Page menu').click();
     await until(() => document.querySelector('[role="menu"]') !== null, 'The page menu opens');
     await until(() => !browser.mounted() && document.querySelector('.inapp-browser__frozen') !== null, 'A picture of the page stands in while the menu covers it');
-    const item = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-      .find(entry => entry.querySelector('.slate-menu__label')?.textContent?.startsWith(label));
+    const items = () => [...document.querySelectorAll<HTMLButtonElement>('.page-menu:not([data-leaving]) [role="menuitem"]')];
+    const item = (label: string) => items().find(entry => entry.querySelector('.slate-menu__label')?.textContent?.startsWith(label));
+    assert(items().slice(0, 6).map(entry => entry.ariaLabel ?? entry.querySelector('.slate-menu__label')?.textContent).join() === 'Copy link,Copy as Markdown link,Zoom out,Zoom in,Find in page,Print…',
+      'It begins with the link, Zoom, Find and Print, and asks for no type');
+    item('Copy link')?.click();
+    await until(() => copied[0] === page.url, 'Its first row copies the address');
+    await until(() => document.querySelector('.sh-toast')?.textContent === 'Link copied', 'It says the link is copied');
+    button('Page menu').click();
+    await until(() => item('Copy link') !== undefined, 'The menu opens again');
     assert(item('Open in Personal') !== undefined && item('Open in Work') === undefined, 'The menu opens the page in the other space only');
     assert(bareButtons(), 'Menu items draw without the native button border');
     (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -587,7 +599,7 @@ async function suggestions() {
     await until(() => rows().join() === 'Release chat,Release checklist,release', 'Open pages, then bookmarks and history once they arrive, then the search');
     assert([...document.querySelectorAll('.address-suggest__heading')].map(heading => heading.textContent).join() === 'Open pages,Bookmarks',
       'Each kind has its heading');
-    assert(document.querySelector('.web-address__extras') === null, 'The copy and zoom buttons hide while typing');
+    assert(document.querySelector('.web-address__extras') === null, 'The zoom, key and star hide while typing');
     await until(() => !browser.mounted() && document.querySelector('.inapp-browser__frozen') !== null, 'The page is pictured under the list');
     const key = (value: string) => address.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
     key('ArrowDown');
@@ -628,7 +640,7 @@ async function workInTheAddressBar() {
     release();
     await until(() => titles() === 'Release chat,Release checklist,Build release notes,Check the release build,release', `Work follows the pages: ${titles()}`);
     assert(document.querySelector('.address-suggest__row.is-active')?.textContent?.endsWith('Search Google') === true, 'The marked row stays marked when work arrives');
-    assert(document.querySelectorAll('.address-suggest__sub')[2]?.textContent === 'owner/repo#4182 · Merged', 'A pull request says where it is and its state');
+    assert(document.querySelectorAll('.address-suggest__sub')[2]?.textContent === 'owner/repo #4182 · Merged', 'A pull request says where it is and its state');
     key('ArrowUp');
     await settle();
     element<HTMLFormElement>('[aria-label="Open web page"]').requestSubmit();
@@ -998,8 +1010,7 @@ async function groupRail() {
     await settle();
     tiles[3].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await settle();
-    const slackItem = item('.group-rail__menu', 'Slack');
-    assert(slackItem?.disabled === true && slackItem.textContent?.includes('Only for a slack.com address'), 'A page that isn\'t Slack can\'t be made Slack, and says why');
+    assert(item('.group-rail__menu', 'Slack') === undefined && item('.group-rail__menu', 'Plain') === undefined, 'A page that isn\'t Slack has no type to choose');
     item('.group-rail__menu', 'Remove from group')?.click();
     await settle();
     assert(element('.sh-confirm-dialog').textContent?.includes('The page closes'), 'Removing a plain page says it closes');

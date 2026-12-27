@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { GitPullRequest, Search } from 'lucide-react';
+import { refText } from '@shifting/ui/displayText';
 import { PageIcon } from './BrowserTiles';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { WorkIcon, workState } from './recent/WorkIcon';
@@ -36,7 +37,7 @@ export function suggest(text: string, pages: WebPages, currentId: string, work: 
 const HEADINGS: Partial<Record<Suggestion['kind'], string>> = { pull: 'Pull request', page: 'Open pages', mark: 'Bookmarks', visit: 'History', work: 'Work' };
 
 function workPlace(row: RecentRowDto): string {
-  const place = row.type === 'JIRA' ? row.subtitle : row.number === null ? row.repo : `${row.repo}#${row.number}`;
+  const place = row.type === 'JIRA' ? row.subtitle : row.number === null ? row.repo : refText(`${row.repo}#${row.number}`);
   return [place, workState(row)?.label].filter(Boolean).join(' · ');
 }
 

@@ -59,6 +59,13 @@ export function host(url: string, bare = false): string {
   catch { return url; }
 }
 
+/** A secure address as it is read: its site, then the rest. Any other gives null and is read whole, so that nobody misses its "http". */
+export function readAddress(url: string): { site: string; rest: string } | null {
+  if (!url.startsWith('https://')) return null;
+  const { pathname, search, hash } = new URL(url), rest = pathname + search + hash;
+  return { site: host(url, true), rest: rest === '/' ? '' : rest };
+}
+
 /** Whether the address is this Mac itself, whose plain http never crosses the network, so it is not "Not secure". */
 export function onThisMac(url: string): boolean {
   const hostname = URL.parse(url)?.hostname ?? '';

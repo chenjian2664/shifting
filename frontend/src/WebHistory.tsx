@@ -13,6 +13,7 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { Search } from 'lucide-react';
+import { clock, weekdayDate } from '@shifting/ui/displayText';
 import { useState } from 'react';
 import { PageIcon, SpaceTile } from './BrowserTiles';
 import { ItemRow } from './cards/Card';
@@ -30,7 +31,7 @@ export function dayLabel(at: string, now = new Date()): string {
   const days = Math.round((new Date(now.toDateString()).getTime() - new Date(day.toDateString()).getTime()) / 86_400_000);
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';
-  return day.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  return weekdayDate(day);
 }
 
 /** Shifting's History page: the last 30 days of pages, searchable, by day. */
@@ -77,12 +78,12 @@ export default function WebHistory({ spaces, run }: { spaces: BrowserSpace[]; ru
             {day.pages.map(page => {
               const host = new URL(page.url).host.replace(/^www\./, '');
               const title = page.title || page.url;
-              const pageSpace = spaces.length > 1 ? spaces.find(option => option.id === page.spaceId) : undefined;
+              // The first space is where pages are by default, so only another one is worth a word.
+              const elsewhere = space === EVERY_SPACE ? spaces.slice(1).find(option => option.id === page.spaceId) : undefined;
               return <div role="listitem" key={`${page.spaceId} ${page.visitedAt} ${page.url}`}>
                 <ItemRow label={`${title}, ${host}`} onOpen={() => run(window.bridge.openInAppBrowser(page.url, page.spaceId))} icon={<PageIcon tab={page} />}
                   title={title} meta={<span className="web-recent__host" title={page.url}>{host}</span>}
-                  marks={pageSpace && <SpaceTile space={pageSpace} spaces={spaces} />}
-                  age={<time className="card-age" dateTime={page.visitedAt}>{new Date(page.visitedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>} />
+                  age={<span className="web-recent__end">{elsewhere && <SpaceTile space={elsewhere} spaces={spaces} />}<time className="card-age" dateTime={page.visitedAt}>{clock(page.visitedAt)}</time></span>} />
               </div>;
             })}
           </div>

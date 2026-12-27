@@ -18,7 +18,7 @@ import { useMenu } from '@shifting/ui/useMenu';
 import { ChevronDown, Columns2, Ellipsis, EyeOff, FolderPlus, Layers, LogIn, Pencil, Plus, Radio, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageIcon } from './BrowserTiles';
-import { MenuItem, TypeItems } from './PageMenu';
+import { MenuItem, TypeItems, TypeSection } from './PageMenu';
 import { SlackMark } from './slack/SlackMark';
 import { fitsType, GROUP_LIMIT, GROUP_PAGE_LIMIT, groupPageName, groupPageState, PAGE_TYPES, typeFor, unreadOf, type GroupPageState } from './browserGroups';
 import { useRenameDraft } from './renameDraft';
@@ -104,8 +104,6 @@ export function GroupRail({ group, activeId, menuOf, onMenuOf: setMenuOf, removi
   const full = pages.length >= GROUP_PAGE_LIMIT;
   // ponytail: the group's own menu (rename, beside the app, remove) stays on its row in the app rail.
   return <nav className="group-rail" aria-label={`${space.name} pages`}>
-    <span className="group-rail__name" title={space.name}>{space.name}</span>
-    <span className="group-rail__sep" aria-hidden="true" />
     <div className="group-rail__pages" role="tablist" aria-orientation="vertical" aria-label="Pages" onKeyDown={moveTab}>
       {pages.map(tab => {
         const name = groupPageName(tab);
@@ -121,9 +119,7 @@ export function GroupRail({ group, activeId, menuOf, onMenuOf: setMenuOf, removi
             <PageMark tab={tab} />
           </button>
           {menuOf === tab.id && <div ref={menu} className="group-rail__menu page-menu slate-menu" data-soft="menu" role="menu" aria-label={name}>
-            <div className="slate-menu__heading" role="presentation">Type</div>
-            <TypeItems tab={tab} run={run} onDone={() => setMenuOf(null)} />
-            <hr className="slate-menu__line" />
+            <TypeSection tab={tab} run={run} onDone={() => setMenuOf(null)} />
             <MenuItem icon={<Trash2 size={14} />} label="Remove from group" onSelect={() => { setMenuOf(null); setRemoving(tab); }} />
           </div>}
         </span>;
@@ -331,7 +327,7 @@ export function GroupCards({ groups, onOpen }: { groups: BrowserGroup[]; onOpen:
           unread.length > 0 ? 'new messages' : signedOut.length > 0 ? 'needs signing in' : null].filter(Boolean).join(' · ');
         return <span key={space.id} className="web-groups__slot">
           <button type="button" className="web-groups__card" aria-label={`${space.name} group, ${meta}`} onClick={() => onOpen(space.id)}>
-            <span className={`group-row__icon${ring}`}><GroupTile pages={pages} /></span>
+            <span className={`group-row__icon${ring}`}><GroupTile pages={pages} name={space.name} /></span>
             <span className="web-groups__name">{space.name}</span>
             <span className="web-groups__meta">{meta}</span>
           </button>
@@ -357,7 +353,7 @@ export function AddToGroup({ page, groups, onAdded }: { page: RecentWebPage; gro
     <Button variant="ghost" size="sm" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Add ${page.title || page.url} to a group`}
       onClick={() => setOpen(!open)}><FolderPlus size={14} aria-hidden="true" />Add to group</Button>
     {open && <div ref={menu} className="web-recent__menu page-menu slate-menu" data-soft="menu" role="menu" aria-label="Add to group">
-      {groups.map(({ space, pages }) => <MenuItem key={space.id} icon={<GroupTile pages={pages} />} label={space.name}
+      {groups.map(({ space, pages }) => <MenuItem key={space.id} icon={<GroupTile pages={pages} name={space.name} />} label={space.name}
         detail={`${pages.length} of ${GROUP_PAGE_LIMIT}`} disabled={pages.length >= GROUP_PAGE_LIMIT}
         onSelect={() => { setOpen(false); onAdded(window.bridge.addBrowserGroupPage(space.id, page.url, typeFor(page.url))); }} />)}
       {groups.length > 0 && <hr className="slate-menu__line" />}
@@ -368,10 +364,10 @@ export function AddToGroup({ page, groups, onAdded }: { page: RecentWebPage; gro
   </span>;
 }
 
-/** A group's mark: its first four pages' marks in a square, like a folder of pages, so it never reads as one page. */
-export function GroupTile({ pages }: { pages: InAppBrowserTab[] }) {
-  return <span className="group-tile" aria-hidden="true">
-    {[0, 1, 2, 3].map(index => <span key={index} className="group-tile__mini">{pages[index] !== undefined && <PageMark tab={pages[index]} />}</span>)}
+/** A group's mark: its first four pages' marks in a square, like a folder of pages, so it never reads as one page. Without a page it has its letter. */
+export function GroupTile({ pages, name }: { pages: InAppBrowserTab[]; name: string }) {
+  return <span className={`group-tile${pages.length === 0 ? ' is-letter' : ''}`} aria-hidden="true">
+    {pages.length === 0 ? <WorkspaceTile name={name} /> : pages.slice(0, 4).map(tab => <span key={tab.id} className="group-tile__mini"><PageMark tab={tab} /></span>)}
   </span>;
 }
 
@@ -410,11 +406,11 @@ export function GroupRow({ group, active, expanded, onOpen, onBeside, onError, o
   return <div className={`browser-rail__row group-row${active ? ' is-active' : ''}${accept && over ? ' is-drop' : ''}`} onContextMenu={event => { event.preventDefault(); setMenu(true); }}
     {...accept ? { onDragOver: drop, onDrop: drop, onDragLeave: (event: DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false); } } : {}}>
     {rename.editing
-      ? <span className="browser-rail__page"><span className="browser-rail__icon group-row__icon"><GroupTile pages={pages} /></span>
+      ? <span className="browser-rail__page"><span className="browser-rail__icon group-row__icon"><GroupTile pages={pages} name={space.name} /></span>
         <input className="browser-rail__rename" {...rename.inputProps} aria-label="Group name" /></span>
       : <button type="button" className="browser-rail__page" onClick={onOpen} title={tip} aria-current={active ? 'page' : undefined}
         aria-label={`${space.name} group${unread.length > 0 ? ', new messages' : ''}${signedOut.length > 0 ? ', needs signing in' : ''}`}>
-        <span className={`browser-rail__icon group-row__icon${ring}`}><GroupTile pages={pages} /></span>
+        <span className={`browser-rail__icon group-row__icon${ring}`}><GroupTile pages={pages} name={space.name} /></span>
         {expanded && <span className="browser-rail__label">{space.name}</span>}
       </button>}
     {expanded && !rename.editing && <button type="button" className="browser-rail__tool" aria-label={`${space.name} group menu`} aria-haspopup="menu" aria-expanded={menu}

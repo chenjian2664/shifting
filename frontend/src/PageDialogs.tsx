@@ -13,6 +13,7 @@
  */
 import { Fingerprint, Lock, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
+import { shortDate } from '@shifting/ui/displayText';
 import type { InAppBrowserTab } from './types';
 
 type Run = (action: Promise<void>) => void;
@@ -92,7 +93,7 @@ export function CertificateWarning({ tab, run, onBack }: { tab: InAppBrowserTab;
     </div>
     {details && <div className="cert-warning__details">
       <dl><dt>Site</dt><dd>{warning.host}</dd><dt>Issued by</dt><dd>{warning.issuer || 'Unknown'}</dd>
-        <dt>Valid until</dt><dd>{until.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}{until.getTime() < Date.now() ? ' (expired)' : ''}</dd></dl>
+        <dt>Valid until</dt><dd>{shortDate(until, true)}{until.getTime() < Date.now() ? ' (expired)' : ''}</dd></dl>
       <p>Continue only if you know this site and why its certificate is wrong. Shifting trusts it until you quit.</p>
       <button type="button" className="sh-button" onClick={() => run(window.bridge.continueWithCertificate(tab.id))}>Continue to {warning.host}</button>
     </div>}

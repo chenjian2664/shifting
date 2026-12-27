@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { describe, expect, it } from 'vitest';
-import { httpsFirst, normalizeWebAddress, onThisMac, typedWebAddress } from './webAddress';
+import { httpsFirst, normalizeWebAddress, onThisMac, readAddress, typedWebAddress } from './webAddress';
 
 describe('typed browser addresses', () => {
   it.each([
@@ -54,6 +54,12 @@ describe('address-bar text', () => {
   it.each(['', '   ', 'javascript:alert(1)', 'file:///etc/passwd'])('still rejects %s', text => {
     expect(() => typedWebAddress(text)).toThrow();
   });
+});
+
+it('reads a secure address as its site and the rest, and any other whole', () => {
+  expect(readAddress('https://www.example.com/runbooks/retry?page=2#limits')).toEqual({ site: 'example.com', rest: '/runbooks/retry?page=2#limits' });
+  expect(readAddress('https://example.com:8443/')).toEqual({ site: 'example.com:8443', rest: '' });
+  expect([readAddress('http://example.com/'), readAddress('')]).toEqual([null, null]);
 });
 
 it('tries https first only for addresses that can have a public certificate', () => {

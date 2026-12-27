@@ -15,7 +15,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { SuggestionList, suggest, type Suggestion } from './AddressSuggestions';
 import { foundKey, pullShortcut, useWork } from './search/everything';
 import type { Bookmark, InAppBrowserTab, RecentRowDto, RecentWebPage } from './types';
-import { typedWebAddress } from './webAddress';
+import { readAddress, typedWebAddress } from './webAddress';
 
 type Props = {
   url?: string;
@@ -135,9 +135,11 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to open this web page.'); }
   }
 
+  // At rest the site leads; in use the field has its own whole address.
+  const read = !focused && draft === null ? readAddress(url) : null;
   return (
     <div className="web-address">
-      <form className="web-address__form" onSubmit={event => { void submit(event); }} aria-label="Open web page">
+      <form className={`web-address__form${read === null ? '' : ' is-read'}`} onSubmit={event => { void submit(event); }} aria-label="Open web page">
         {lead && <span className="web-address__lead">{lead}</span>}
         <input
           ref={input}
@@ -177,6 +179,7 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
             event.currentTarget.blur();
           }}
         />
+        {read !== null && <span className="web-address__read" aria-hidden="true" style={room ? { right: room + 8 } : undefined}>{read.site}<span>{read.rest}</span></span>}
         {hasExtras && <span ref={extras} className="web-address__extras">{children}</span>}
         {showing && <SuggestionList id={listId} items={items} active={active} text={draft ?? ''} onPick={pick} />}
       </form>

@@ -43,6 +43,16 @@ export function TypeItems({ tab, run, onDone }: { tab: InAppBrowserTab; run: (ac
     disabled={type === 'slack' && !slack} onSelect={() => pick(type)} />)}</>;
 }
 
+/** The part of a page's menu that asks for its type. Only a Slack page has one to choose. */
+export function TypeSection(props: Parameters<typeof TypeItems>[0]) {
+  if (props.tab.type !== 'slack' && !fitsType('slack', props.tab.url)) return null;
+  return <>
+    <div className="slate-menu__heading" role="presentation">Type</div>
+    <TypeItems {...props} />
+    <hr className="slate-menu__line" />
+  </>;
+}
+
 /** The page menu (⋯): actions for the page that don't need a toolbar button of their own. */
 export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSettings, beside, besideFits, onBeside, attachTo, attachBlocked, onAttachPicture, onAttachText, onClose }: {
   tab: InAppBrowserTab;
@@ -79,11 +89,18 @@ export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSett
     <MenuItem icon={<FileText size={14} />} label="Copy as Markdown link" disabled={!web}
       onSelect={pick(() => void copied(markdownLink(tab.name ?? tab.title, tab.url), 'Markdown link copied'))} />
     <hr className="slate-menu__line" />
-    {web && !tab.private && <>
-      <div className="slate-menu__heading" role="presentation">Type</div>
-      <TypeItems tab={tab} run={run} onDone={onClose} />
-      <hr className="slate-menu__line" />
-    </>}
+    <div className="page-menu__zoom" role="group" aria-label="Zoom">
+      <span className="slate-menu__label">Zoom</span>
+      <button type="button" role="menuitem" className="page-menu__step" aria-label="Zoom out" title="Zoom out (⌘−)" disabled={!web}
+        onClick={() => run(window.bridge.zoomInAppPage(tab.id, 'out'))}><Minus size={14} /></button>
+      <span className="page-menu__level" aria-live="polite">{zoomLabel(tab.zoom)}</span>
+      <button type="button" role="menuitem" className="page-menu__step" aria-label="Zoom in" title="Zoom in (⌘+)" disabled={!web}
+        onClick={() => run(window.bridge.zoomInAppPage(tab.id, 'in'))}><Plus size={14} /></button>
+    </div>
+    <MenuItem icon={<Search size={14} />} label="Find in page" keys="⌘F" disabled={!web} onSelect={() => { onClose(); onFind(); }} />
+    <MenuItem icon={<Printer size={14} />} label="Print…" keys="⌘P" disabled={!web} onSelect={pick(() => window.bridge.printInAppPage(tab.id))} />
+    <hr className="slate-menu__line" />
+    {web && !tab.private && <TypeSection tab={tab} run={run} onDone={onClose} />}
     <MenuItem icon={<ScanLine size={14} />} label="Attach picture to a task…" detail={attachTo === null ? attachBlocked : `To ${attachTo}`}
       disabled={!web || attachTo === null} onSelect={() => { onClose(); onAttachPicture(); }} />
     <MenuItem icon={<FileText size={14} />} label="Attach page text to a task" detail={attachTo === null ? attachBlocked : `To ${attachTo}`}
@@ -98,17 +115,6 @@ export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSett
       onSelect={pick(() => window.bridge.openInOtherBrowser(tab.url, browser.path))} />)}
     {browsers?.length === 0 && <MenuItem icon={<ExternalLink size={14} />} label="Open in default browser" disabled={!web}
       onSelect={pick(() => window.bridge.openExternal(tab.url))} />}
-    <hr className="slate-menu__line" />
-    <div className="page-menu__zoom" role="group" aria-label="Zoom">
-      <span className="slate-menu__label">Zoom</span>
-      <button type="button" role="menuitem" className="page-menu__step" aria-label="Zoom out" title="Zoom out (⌘−)" disabled={!web}
-        onClick={() => run(window.bridge.zoomInAppPage(tab.id, 'out'))}><Minus size={14} /></button>
-      <span className="page-menu__level" aria-live="polite">{zoomLabel(tab.zoom)}</span>
-      <button type="button" role="menuitem" className="page-menu__step" aria-label="Zoom in" title="Zoom in (⌘+)" disabled={!web}
-        onClick={() => run(window.bridge.zoomInAppPage(tab.id, 'in'))}><Plus size={14} /></button>
-    </div>
-    <MenuItem icon={<Search size={14} />} label="Find in page" keys="⌘F" disabled={!web} onSelect={() => { onClose(); onFind(); }} />
-    <MenuItem icon={<Printer size={14} />} label="Print…" keys="⌘P" disabled={!web} onSelect={pick(() => window.bridge.printInAppPage(tab.id))} />
     <hr className="slate-menu__line" />
     <MenuItem icon={<EyeOff size={14} />} label="New private page" keys="⇧⌘P" onSelect={pick(() => window.bridge.newPrivateInAppBrowserPage())} />
     <MenuItem icon={<RotateCcw size={14} />} label="Reopen closed page" keys="⇧⌘T" onSelect={pick(() => window.bridge.reopenClosedInAppPage())} />

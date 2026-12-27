@@ -28,7 +28,7 @@ import { UpdateAction } from '../updates/UpdateButton';
 import type { AppUpdateState } from '../updates/contracts';
 import type { Bridge, BrowserPasswordImport, BrowserSpace, InAppBrowserState, InAppBrowserTab, SlackGroupWorkspaceDto } from '../types';
 import type { RemoteServerStatus } from '@shifting/remote/contracts';
-import { arrived, assert, button, changeInput, element, runScenarios, settle, until } from './harness';
+import { arrived, assert, button, changeInput, choose, element, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
 import '../index.css';
 import '../css/assistant.css';
@@ -251,26 +251,29 @@ async function spacesSettings() {
   } satisfies Partial<Bridge> as unknown as Bridge;
   flushSync(() => fixture.root.render(<BrowserSpacesCard />));
   try {
-    await until(() => document.querySelector('[aria-label="Rename Work"]') !== null, 'The card lists the spaces');
-    assert(document.querySelector('[aria-label="Delete Work"]') === null, 'The only space can not be deleted');
+    await until(() => document.querySelector('[aria-label="More for Work"]') !== null, 'The card lists the spaces');
+    button('More for Work').click(); await settle();
+    const last = [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === 'Delete…');
+    assert(last?.ariaDisabled === 'true' && last.getAttribute('title') === 'The last space stays', 'The only space can not be deleted, and its menu says so');
+    button('More for Work').click(); await settle();
     button('Add a space').click();
     await until(() => document.querySelector('#browser-space-name') !== null, 'Add a space asks for a name');
     assert(button('Add space').disabled, 'A space needs a name');
     changeInput(element<HTMLInputElement>('#browser-space-name'), 'Personal');
     await settle();
     button('Add space').click();
-    await until(() => document.querySelector('[aria-label="Delete Personal"]') !== null, 'The new space is listed and can be deleted');
-    assert(element('.setw-row', element('[aria-label="Delete Personal"]').closest('.setw-card') ?? document).textContent?.includes('1 page') === true,
+    await until(() => document.querySelector('[aria-label="More for Personal"]') !== null, 'The new space is listed');
+    assert(button('More for Personal').closest('.setw-row')?.textContent?.includes('1 page') === true,
       'Each space counts its pages');
     button('Links open in').click();
     await settle();
     [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(option => option.textContent?.includes('Personal'))?.click();
     await until(() => button('Links open in').textContent?.includes('Personal') === true, 'Links can open in a chosen space');
-    button('Delete Personal').click();
+    await choose('Delete…', 'More for Personal');
     await until(() => document.querySelector('.setw-dialog') !== null, 'Deleting asks first');
     assert(element('.setw-dialog').textContent?.includes('signed out of every site in it') === true, 'The dialog says the space signs out');
     button('Delete space').click();
-    await until(() => document.querySelector('[aria-label="Delete Personal"]') === null, 'The deleted space leaves the card');
+    await until(() => document.querySelector('[aria-label="More for Personal"]') === null, 'The deleted space leaves the card');
     assert(calls.join() === 'add Personal,links personal,remove personal', `Settings changes go through the browser: ${calls.join()}`);
   }
   finally { fixture.dispose(); }
@@ -347,7 +350,7 @@ async function passwordsSettings() {
       'Lock now hides passwords and asks again next time');
     changeInput(element<HTMLInputElement>('[aria-label="Search passwords"]'), 'ADMIN');
     await until(() => document.querySelectorAll('.setw-card')[1].querySelectorAll('.setw-row').length === 1, 'Search matches names');
-    button('Delete the sign-in for sso.example.com').click();
+    await choose('Delete…', 'More for sso.example.com');
     await until(() => document.querySelector('.setw-dialog') !== null, 'Delete asks first');
     button('Delete').click();
     await until(() => calls.includes('remove l2'), 'Delete removes the sign-in');
@@ -701,9 +704,12 @@ async function stillIcons() {
   }
   const rail = () => element('.browser-rail');
   const names = () => button(rail().classList.contains('is-peek') ? 'Hide names' : 'Show names');
-  /** Where each icon stands, by the row it is in. */
+  /** Where each icon stands, by the row it is in. The tile of an open space comes only with its name. */
   const icons = () => new Map([...rail().querySelectorAll('.app-sidebar__item > :first-child svg, .account-photo, .account-button svg, .browser-rail__icon, .space-tile, .cloud-mark, .browser-rail__peek > svg, .browser-rail__error > svg, .browser-rail__private .browser-rail__space-fold > svg, .browser-rail__swap')]
-    .filter(icon => icon.closest('.group-tile__mini') === null).map((icon, index) => { const { left, top, width, height } = icon.getBoundingClientRect(); return [`${index} ${icon.closest('button, [title]')?.ariaLabel ?? icon.closest('button, [title]')?.getAttribute('title') ?? ''}`, [left + width / 2, top + height / 2]] as const; }));
+    .filter(icon => icon.closest('.group-tile__mini') === null && icon.closest('.browser-rail__space-fold[aria-expanded="true"]') === null).map((icon, index) => {
+      const { left, top, width, height } = icon.getBoundingClientRect();
+      return [`${index} ${icon.closest('button, [title]')?.ariaLabel ?? icon.closest('button, [title]')?.getAttribute('title') ?? ''}`, { x: left + width / 2, y: top + height / 2, inSpace: icon.closest('.browser-rail__space') !== null }] as const;
+    }));
   const pointer = (type: string, target: Element, from: Element | null) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, relatedTarget: from }));
   const enter = () => pointer('pointerover', names(), document.body), leave = (to: Element = document.body) => pointer('pointerout', names(), to);
   const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
@@ -713,7 +719,7 @@ async function stillIcons() {
     await until(() => document.querySelector('.cloud-mark') !== null && document.querySelector('.update-glyph') !== null, 'The column is all there');
     const folded = icons();
     assert(folded.size >= 20, `Every icon is measured: ${folded.size}`);
-    for (const [name, [x]] of folded) if (!name.includes('Switch to')) assert(Math.abs(x - 20) <= 0.5, `Folded, ${name} stands in the middle: ${x}`);
+    for (const [name, { x }] of folded) if (!name.includes('Switch to')) assert(Math.abs(x - 20) <= 0.5, `Folded, ${name} stands in the middle: ${x}`);
 
     enter(); await wait(60); leave(button('Open a new web page')); await wait(200);
     assert(peeks.length === 0, 'A pointer that only passes by opens nothing');
@@ -725,8 +731,9 @@ async function stillIcons() {
     way.pause(); way.currentTime = 40;
     const width = rail().getBoundingClientRect().width;
     assert(width > 60 && width < 210 && element('.browser-rail__pages').getBoundingClientRect().width === 212, `Half way, the names stand there and the edge is at ${width}`);
-    const same = (now: Map<string, readonly [number, number]>, when: string) => {
-      const moved = [...folded].flatMap(([name, [x, y]], index) => { const [left, top] = [...now.values()][index] ?? [0, 0]; return Math.abs(left - x) <= 0.5 && Math.abs(top - y) <= 0.5 ? [] : [`${name}: ${x},${y} to ${left},${top}`]; });
+    // The names of the spaces take lines of their own, so what is in them makes room for those.
+    const same = (now: ReturnType<typeof icons>, when: string, named = true) => {
+      const moved = [...folded].flatMap(([name, { x, y, inSpace }], index) => { const at = [...now.values()][index]; return at !== undefined && Math.abs(at.x - x) <= 0.5 && (named && inSpace || Math.abs(at.y - y) <= 0.5) ? [] : [`${name}: ${x},${y} to ${at?.x},${at?.y}`]; });
       assert(now.size === folded.size && moved.length === 0, `${when} no icon moves: ${moved.join(' | ')}`);
     };
     same(icons(), 'On the way');
@@ -740,7 +747,7 @@ async function stillIcons() {
     const closing = rail().getAnimations().find(each => (each as CSSTransition).transitionProperty === 'width');
     assert(closing === undefined || Number(closing.effect?.getComputedTiming().duration) <= 80, 'in 80 ms at most');
     await until(() => !rail().classList.contains('is-expanded'), 'Then they are gone');
-    same(icons(), 'Closed again');
+    same(icons(), 'Closed again', false);
     names().click(); await arrive();
     assert(rail().getBoundingClientRect().width === 220, 'A press opens it at once');
     names().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -840,13 +847,14 @@ async function groupsInRail() {
   try {
     render(false, groups);
     const slackRow = button('Slack group, new messages, needs signing in');
-    assert(slackRow.querySelectorAll('.group-tile__mini').length === 4, 'Folded, a group is a square of four page marks');
+    assert(slackRow.querySelectorAll('.group-tile__mini').length === 2, 'Folded, a group is a square of its pages’ marks');
     assert(element<HTMLImageElement>('.group-tile__mini img', slackRow).src === live.workspaceIcon, 'The group preview shows its Slack workspace icon');
     assert(slackRow.querySelector('.group-row__icon.is-unread') !== null, 'New items in one of its pages ring it blue, ahead of the sign-in');
     assert(getComputedStyle(element('.group-row__icon.is-unread .group-tile')).boxShadow !== 'none', 'The ring is drawn');
     assert(!/\d/.test(slackRow.textContent ?? ''), 'The tile shows no number');
     assert((slackRow.getAttribute('title') ?? '').includes('Acme: 2 new'), `Its tooltip has the count: ${slackRow.getAttribute('title')}`);
     assert(button('Docs group').querySelector('.group-row__icon.is-unread, .group-row__icon.is-out') === null, 'A quiet group has no ring');
+    assert(element('.group-tile', button('Docs group')).textContent === 'D', 'and without a page it shows its letter');
     assert(document.querySelector('[aria-label="#release (Channel) - Acme - 2 new items - Slack (pinned)"]') === null, 'A group\'s pages stay out of the column');
     assert(document.querySelector('[aria-label="Page a"]') !== null, 'Ordinary pages still show');
     const docsRow = button('Docs group').closest('.browser-rail__row') as HTMLElement;
@@ -917,19 +925,14 @@ async function slackPagesSettings() {
   flushSync(() => fixture.root.render(<div className="setw-page"><SlackPagesSettings /></div>));
   try {
     await until(() => document.querySelector('.sgs-trow [aria-label="Select release"]') !== null, 'Settings reads the workspaces and channels');
-    const places = [...document.querySelectorAll('.sgs-place')].map(place => place.textContent).join(', ');
-    assert(places === 'Team chat, Pages outside groups, Without a page', `Workspaces sit under the group of their Slack page: ${places}`);
-    const under = (place: string) => {
-      const heading = [...document.querySelectorAll('.sgs-place')].find(found => found.textContent === place);
-      return heading?.nextElementSibling?.querySelector('.sgs-workspace__name')?.textContent;
-    };
-    assert(under('Team chat') === 'Acme' && under('Pages outside groups') === 'Initech' && under('Without a page') === 'Globex', 'Each workspace is under its own heading');
-    assert(element('.sgs-workspace.is-on').textContent?.includes('Live'), 'A workspace with a Slack page is live');
-    assert(document.querySelector('[aria-label="Check Globex every"]') !== null, 'A workspace without a page has its schedule');
-    assert(element('.sgs-detail').textContent?.includes('@release-crew'), 'Team mentions read from Slack show');
-    const reach = element<HTMLSelectElement>('select[aria-label="release reaches Home"]');
-    reach.value = 'CATCH_UP';
-    reach.dispatchEvent(new Event('change', { bubbles: true }));
+    const said = (name: string) => button(name).closest('.setw-row')?.querySelector('.setw-row-sub')?.textContent;
+    assert(said('Acme') === 'Live · in the group Team chat' && said('Initech') === 'Live' && said('Globex')?.startsWith('No page open') === true,
+      `Each workspace says whether a page shows it, and in which group: ${['Acme', 'Initech', 'Globex'].map(said).join(' | ')}`);
+    assert(button('Acme').ariaCurrent === 'true', 'The first one is picked');
+    assert(document.querySelector('[aria-label="Check Globex every"]') !== null && document.querySelector('[aria-label="Check Acme every"]') === null, 'A workspace without a page has its schedule');
+    assert(document.body.textContent?.includes('@release-crew') === true, 'Team mentions read from Slack show');
+    button('release reaches Home').click(); await settle();
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent === 'Catch-up')?.click();
     await until(() => changes.length === 1, 'A channel\'s rule is saved');
     assert(changes[0] === 'T1 {"channels":{"C1":{"reach":"CATCH_UP","days":["MONDAY"]}}}', `A catch-up starts on Mondays: ${changes[0]}`);
     await until(() => document.querySelector('[aria-label="release on monday"]') !== null, 'A catch-up shows its days');
@@ -950,7 +953,7 @@ async function slackPagesSettings() {
     assert([...document.querySelectorAll('.sgs button')].every(entry => getComputedStyle(entry).borderTopStyle !== 'outset'), 'Its buttons keep no native frame');
 
     refuses = 'Slack did not answer';
-    [...document.querySelectorAll<HTMLButtonElement>('.sgs-workspace__pick')].find(entry => entry.textContent?.includes('Initech'))?.click();
+    button('Initech').click();
     const table = () => element('.sgs-table').textContent ?? '';
     await until(() => table().includes('Couldn’t load the channels'), 'Channels that could not be read say so');
     assert(table().includes('Slack did not answer') && !element('.sgs-detail').textContent?.includes('0'), `and why, and are not counted as none: ${element('.sgs-detail').textContent}`);
@@ -960,11 +963,11 @@ async function slackPagesSettings() {
     button('Check now').click();
     await until(() => button('Check now').dataset.shows === 'spinner', 'Check now waits in its place');
     checking.resolve();
-    await until(() => document.querySelector('.sgs-workspaces [role="alert"] > span')?.textContent === 'Not checked. Slack did not answer', 'and says why it did not');
+    await until(() => document.querySelector('.sgs [role="alert"] > span')?.textContent === 'Not checked. Slack did not answer', 'and says why it did not');
     assert(checks === 1, 'It was pressed once');
     refuses = null;
     button('Try again', element('.sgs-table')).click();
-    await until(() => element('.sgs-detail').textContent?.includes('0 channels') === true, 'Read, there are none, and now that is said');
+    await until(() => document.querySelector('.sgs-table [role="alert"]') === null && document.querySelectorAll('.sgs-table [aria-label^="Select "]').length === 1, 'Read, there are none');
   }
   finally { fixture.dispose(); }
 }
