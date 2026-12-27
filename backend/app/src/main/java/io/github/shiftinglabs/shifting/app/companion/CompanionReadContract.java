@@ -359,7 +359,8 @@ public final class CompanionReadContract
 
     public record IssueComment(String author, Optional<Long> at, String body) {}
 
-    public record IssueLink(int number, String title, boolean closed) {}
+    /** {@code repository} as {@code owner/name}, only when it isn't the issue's own. */
+    public record IssueLink(int number, String title, boolean closed, Optional<String> repository) {}
 
     /** A pull request's commits, oldest first, read by a Cloud host: GitHub lists at most 250. */
     public record PullRequestCommits(int version, long generatedAt, String repository, int number, List<Commit> commits, boolean truncated)

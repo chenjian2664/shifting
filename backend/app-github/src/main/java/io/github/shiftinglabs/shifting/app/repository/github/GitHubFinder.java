@@ -104,7 +104,8 @@ public class GitHubFinder
 
     public record IssueComment(String author, Optional<Instant> at, String body) {}
 
-    public record IssueLink(int number, String title, boolean closed) {}
+    /** {@code repository} as {@code owner/name}, only when it isn't the issue's own. */
+    public record IssueLink(int number, String title, boolean closed, Optional<String> repository) {}
 
     /** An issue's page: its latest comments, oldest first, and the pull requests that close it. */
     public record IssueDetail(FoundIssue issue, String body, Optional<String> url, List<IssueComment> comments, List<String> assignees,
@@ -162,7 +163,8 @@ public class GitHubFinder
                 nodes(found.thread()).stream().map(comment -> new IssueComment(login(comment.author()), comment.createdAt(), comment.body())).collect(toImmutableList()),
                 nodes(found.assignees()).stream().map(Login::login).collect(toImmutableList()), found.milestone().map(Milestone::title),
                 nodes(found.closedByPullRequestsReferences()).stream().filter(link -> link.within(scope.with(repository)))
-                        .map(link -> new IssueLink(link.number(), link.title(), !"OPEN".equals(link.state())))
+                        .map(link -> new IssueLink(link.number(), link.title(), !"OPEN".equals(link.state()),
+                                link.repository().map(LinkedRepository::nameWithOwner).filter(name -> !name.equalsIgnoreCase(repository))))
                         .collect(toImmutableList()))));
     }
 

@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.CheckC
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.FoundIssue;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.IssueComment;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.IssueDetail;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.IssueLink;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.PullRequestInvolvement;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubFinder.PullRequestPage;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
@@ -149,12 +150,13 @@ final class TestCompanionGitHubReader
                 .collect(toImmutableList());
         when(finder.issue(eq("pat"), eq("owner/app"), eq(12), any()))
                 .thenReturn(Optional.of(new IssueDetail(issue, "\"".repeat(40_000), Optional.of("https://github.com/owner/app/issues/12"),
-                comments, List.of("alex"), Optional.empty(), List.of())));
+                comments, List.of("alex"), Optional.empty(), List.of(new IssueLink(9, "Raise the limit", false, Optional.of("other/tools"))))));
         Issue page = reader.issue("owner/app", 12);
         assertThat(page.truncated()).isTrue();
         assertThat(page.body()).hasSize(16 * 1024);
         assertThat(page.comments()).hasSizeBetween(1, 29);
         assertThat(page.comments().getLast().body()).startsWith("29 ").hasSize(2048);
+        assertThat(page.linked()).containsExactly(new CompanionReadContract.IssueLink(9, "Raise the limit", false, Optional.of("other/tools")));
 
         when(finder.issue(anyString(), anyString(), anyInt(), any())).thenReturn(Optional.empty());
         assertThatThrownBy(() -> reader.issue("owner/gone", 1)).isInstanceOf(ResponseStatusException.class);

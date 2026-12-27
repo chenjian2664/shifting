@@ -170,7 +170,7 @@ final class ConnectedPullRequestRenderTests: XCTestCase {
     let other = try ReadQuery.pullRequest(workspaceID: XCTUnwrap(PhoneRepository(provider: .github, serverHost: "github.com", name: "example/other")).workspaceID, number: 12)
     await relaunched.load(other, macID: fixture.mac.id, store: fresh)
     guard case let .pullRequest(page) = relaunched.reads.state(other, macID: fixture.mac.id).data else { return XCTFail("No pull request shown") }
-    XCTAssertEqual(page.facts?.linked, [HostingLink(number: 4, title: "Focus is lost", closed: false)])
+    XCTAssertEqual(page.facts?.linked, [HostingLink(number: 4, title: "Focus is lost", closed: false, repository: "example/project")])
     let interests = await cloud.interests
     XCTAssertEqual(interests.map(\.query), [.catalog])
     sync.accountChanged(store: store)

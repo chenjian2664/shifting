@@ -128,6 +128,8 @@ struct HostingLink: Codable, Equatable, Sendable {
   let number: Int
   let title: String
   let closed: Bool
+  /// `owner/name`, when it is in another repository than the page that links it; an older Mac or server never says.
+  var repository: String?
 }
 
 /// A reviewer and their latest review: APPROVED, CHANGES_REQUESTED, COMMENTED, or DISMISSED; nil on GitLab, which lists

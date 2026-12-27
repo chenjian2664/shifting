@@ -70,8 +70,8 @@ extension Feed {
   }
 
   /// Where a tapped link to a pull request or issue opens in the app, with the pull request tab it names: in the repository a Mac
-  /// lists under its host and name, else in one on exactly the host of one of this iPhone's sign-ins, read for `macID`. Nil for any
-  /// other link, which leaves the app.
+  /// lists under its host and name, `macID`'s own first, else in one on exactly the host of one of this iPhone's sign-ins, read for
+  /// `macID`. Nil for any other link, which leaves the app.
   func page(for url: URL, on macID: UUID?) -> (link: HomeLink, tab: PullRequestScreen.Tab?)? {
     for provider in [HostingAccount.Provider.github, .gitlab] {
       guard let link = ItemLink(url, provider: provider) else { continue }
@@ -81,7 +81,8 @@ extension Feed {
         return $0.provider == provider.rawValue && server.caseInsensitiveCompare(host) == .orderedSame
           && $0.name.caseInsensitiveCompare(link.repository) == .orderedSame
       }
-      if let repository = listed.first(where: store.canRead) ?? listed.first {
+      let readable = listed.filter(store.canRead)
+      if let repository = readable.first(where: { $0.macID == macID }) ?? readable.first ?? listed.first {
         return open(link, macID: repository.macID, workspaceID: repository.id, repository: repository.name)
       }
     }
@@ -107,6 +108,25 @@ extension Feed {
       shell.open(pullRequest: pull)
     } else if let reason = target.reason {
       overlays.show(toast: reason)
+    }
+  }
+
+  /// Opens an item in another repository than the page that links it, which `workspaceID` names, as a tapped link to it does: in the
+  /// repository a Mac lists, else with this iPhone's sign-in for its host, else in the browser.
+  func open(elsewhere item: HostingLink, pullRequest: Bool, from workspaceID: String, on macID: UUID, shell: Shell, overlays: Overlays) {
+    guard let name = item.repository, let host = sync.repository(workspaceID, macID: macID)?.serverHost,
+          let url = URL(string: "https://\(host.isEmpty ? "github.com" : host)/\(name)/\(pullRequest ? "pull" : "issues")/\(item.number)")
+    else {
+      if let reason = HomeLink.unavailable.reason {
+        overlays.show(toast: reason)
+      }
+      return
+    }
+    overlays.dismiss()
+    switch page(for: url, on: macID)?.link {
+    case let .pullRequest(pull): shell.open(pullRequest: pull)
+    case let .issue(route): shell.show(route)
+    default: shell.openOutside(url)
     }
   }
 

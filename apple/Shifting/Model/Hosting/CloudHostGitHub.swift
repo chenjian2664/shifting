@@ -223,7 +223,10 @@ struct ReadIssue: Decodable, Equatable, Sendable {
     try comments.forEach { try ReadBounds.text($0.body, 2048) }
     try ReadBounds.count(assignees, 20)
     try ReadBounds.count(linked, 10)
-    guard issue.number == number, url.map({ $0.hasPrefix("https://") && $0.count <= 2048 }) ?? true else { throw PairingError.invalidData }
+    // A linked item's repository becomes part of its page's address.
+    guard issue.number == number, url.map({ $0.hasPrefix("https://") && $0.count <= 2048 }) ?? true,
+          linked.compactMap(\.repository).allSatisfy({ PhoneRepository(provider: .github, serverHost: "github.com", name: $0) != nil })
+    else { throw PairingError.invalidData }
   }
 
   var detail: HostingIssueDetail {

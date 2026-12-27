@@ -206,7 +206,8 @@ public class CompanionGitHubReader
         return new Issue(1, clock.millis(), repository, number, issue(detail.issue()), body, detail.url().filter(url -> url.startsWith("https://") && url.length() <= 2048),
                 List.copyOf(comments), detail.assignees().stream().limit(20).map(login -> text(login, 256)).collect(toImmutableList()),
                 detail.milestone().map(title -> text(title, 256)),
-                detail.linked().stream().limit(10).map(link -> new IssueLink(link.number(), text(link.title(), 2000), link.closed())).collect(toImmutableList()), truncated);
+                detail.linked().stream().limit(10).map(link -> new IssueLink(link.number(), text(link.title(), 2000), link.closed(), link.repository()))
+                        .collect(toImmutableList()), truncated);
     }
 
     private static FoundIssue issue(GitHubFinder.FoundIssue issue)

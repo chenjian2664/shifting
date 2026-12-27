@@ -414,5 +414,38 @@ struct ShellAlertTests {
     #expect(try tap("https://github.com/other/tools/pull/78/files", on: SampleData.studio) == "pull studio phone|GITHUB|github.com|other/tools 78 files")
     #expect(try tap("https://github.com/other/tools/issues/79/", on: SampleData.studio) == "issue studio phone|GITHUB|github.com|other/tools other/tools 79")
     #expect(try tap("https://github.example.com/other/tools/pull/78", on: SampleData.studio) == nil)
+
+    // What a pull request's or issue's Details sheet links in another repository opens the same way, and closes the sheet: the page's own
+    // Mac first when several list it, and the browser for a host without a sign-in here.
+    let (studio, travel) = (SampleData.studio, SampleData.travel)
+    var outside: [String] = []
+    func open(_ number: Int, _ repository: String, pullRequest: Bool, from workspace: String = "app", on mac: UUID = SampleData.studio, says reason: String? = nil) -> NavigationPath {
+      let (shell, overlays) = (Shell(), Overlays())
+      shell.openOutside = { outside.append($0.absoluteString) }
+      overlays.sheet { EmptyView() }
+      feed.open(elsewhere: HostingLink(number: number, title: "Linked", closed: false, repository: repository), pullRequest: pullRequest, from: workspace, on: mac,
+                shell: shell, overlays: overlays)
+      #expect(overlays.toast?.text == reason && (overlays.current == nil) == (reason == nil), "\(repository)#\(number)")
+      // Its timer would go on into other tests.
+      if let toast = overlays.toast {
+        overlays.hide(toast: toast.id)
+      }
+      return shell.assistantPath
+    }
+    #expect(open(7, "Sample/Docs", pullRequest: false) == NavigationPath([HostIssueRoute(macID: studio, workspaceID: "docs", repository: "sample/docs", number: 7)]))
+    for (mac, page) in [(studio, "app"), (travel, "engine")] {
+      let listed = HostIssueRoute(macID: mac, workspaceID: "engine", repository: "sample/engine", number: 7)
+      #expect(open(7, "sample/engine", pullRequest: false, from: page, on: mac) == NavigationPath([listed]))
+    }
+    let shown = Shell()
+    try shown.open(pullRequest: #require(store.pullRequests.first { $0.number == 142 }))
+    #expect(open(142, "sample/app", pullRequest: true, from: "engine", on: travel) == shown.assistantPath)
+    #expect(open(79, "other/tools", pullRequest: false)
+      == NavigationPath([HostIssueRoute(macID: studio, workspaceID: "phone|GITHUB|github.com|other/tools", repository: "other/tools", number: 79)]))
+    #expect(open(78, "other/tools", pullRequest: true, from: "phone|GITHUB|github.com|other/repo").count == 1 && outside.isEmpty)
+    #expect(open(78, "other/tools", pullRequest: true, from: "phone|GITHUB|github.example.com|other/repo").isEmpty)
+    #expect(open(79, "other/tools", pullRequest: false, from: "phone|GITHUB|github.example.com|other/repo").isEmpty)
+    #expect(outside == ["https://github.example.com/other/tools/pull/78", "https://github.example.com/other/tools/issues/79"])
+    #expect(open(7, "sample/docs", pullRequest: false, from: "gone", says: "Its Mac couldn’t show this item.").isEmpty)
   }
 }

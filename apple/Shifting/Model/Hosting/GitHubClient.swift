@@ -597,12 +597,15 @@ struct GitHubClient: HostingClient {
   /// The items linked to one in `repository`. GitHub also names those in private repositories this sign-in can read; they stay out
   /// unless the user watches the repository or the page is in it. One GitHub does not call public counts as private.
   private func links(_ found: Connection<Linked>?, on repository: String) -> [HostingLink] {
-    (found?.nodes ?? []).compactMap(\.self).filter { item in
-      guard let home = item.repository else { return false }
+    (found?.nodes ?? []).compactMap(\.self).compactMap { item in
+      guard let home = item.repository else { return nil }
       let isHome = { (name: String) in name.caseInsensitiveCompare(home.nameWithOwner) == .orderedSame }
-      return home.visibility == "PUBLIC" || isHome(repository)
-        || watched.contains { isHome($0.repository) && $0.provider == account.provider.rawValue && $0.serverHost.lowercased() == account.serverHost }
-    }.map(\.link)
+      guard home.visibility == "PUBLIC" || isHome(repository)
+        || watched.contains(where: { isHome($0.repository) && $0.provider == account.provider.rawValue && $0.serverHost.lowercased() == account.serverHost })
+      else { return nil }
+      // Merged counts as closed.
+      return HostingLink(number: item.number, title: item.title, closed: item.state != "OPEN", repository: isHome(repository) ? nil : home.nameWithOwner)
+    }
   }
 
   private func graphQL<T: Decodable>(_ query: String, _ variables: [String: Any?]) async throws -> T {
@@ -638,16 +641,13 @@ struct GitHubClient: HostingClient {
   private struct Login: Decodable { let login: String }
   private struct Connection<Node: Decodable>: Decodable { let nodes: [Node?] }
   private struct Milestone: Decodable { let title: String }
-  /// An issue or pull request another one names; merged counts as closed.
+  /// An issue or pull request another one names.
   private struct Linked: Decodable {
     struct Repository: Decodable { let nameWithOwner: String; let visibility: String? }
     let number: Int
     let title: String
     let state: String
     let repository: Repository?
-    var link: HostingLink {
-      HostingLink(number: number, title: title, closed: state != "OPEN")
-    }
   }
 
   private struct PageInfo: Decodable { let hasNextPage: Bool; let endCursor: String? }

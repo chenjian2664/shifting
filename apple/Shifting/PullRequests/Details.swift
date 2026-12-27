@@ -67,7 +67,9 @@ struct DetailsSheet: View {
           Button { open?(item) } label: {
             SheetRow {
               DesignIcon(linkedPullRequests ? "git-pull-request" : "circle-dot", size: 16).foregroundStyle(item.closed ? Slate.mergedText : Slate.successText)
-              (Text(item.title) + Text(verbatim: " #\(item.number)").foregroundStyle(Slate.mutedForeground)).lineLimit(2)
+              // Another repository's name is never cut off, so the row can't pass for one of this repository's.
+              (Text(item.title) + Text(verbatim: " \(item.repository ?? "")#\(item.number)").foregroundStyle(Slate.mutedForeground))
+                .lineLimit(item.repository == nil ? 2 : nil)
                 .frame(maxWidth: .infinity, alignment: .leading)
               if open != nil {
                 DesignIcon("chevron-right", size: 16).foregroundStyle(Slate.mutedForeground)

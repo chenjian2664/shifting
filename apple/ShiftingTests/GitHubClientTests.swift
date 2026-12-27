@@ -135,14 +135,15 @@ struct GitHubClientTests {
     #expect(detail.issue == found && detail.body == "Steps" && detail.url == "https://github.com/example/project/issues/8")
     #expect(detail.comments.map(\.author) == ["ghost"] && detail.comments.first?.body == "Seen too")
     #expect(detail.assignees == ["author-user"] && detail.milestone == "Next")
-    // Only the issue's own repository and public ones show, and a private one the user watches on this host.
-    #expect(detail.linked == [9, 14].map { HostingLink(number: $0, title: "Add the date", closed: true) })
+    // Only the issue's own repository and public ones show, and a private one the user watches on this host. Another repository is named.
+    #expect(detail.linked == [HostingLink(number: 9, title: "Add the date", closed: true),
+                              HostingLink(number: 14, title: "Add the date", closed: true, repository: "example/public")])
     func watching(_ name: String, on host: String = "github.com", _ provider: String = "GITHUB") -> ReadWorkspace {
       ReadWorkspace(id: name, name: name, repository: name, watched: true, hostingAccountID: nil, hostingRepositoryID: nil, provider: provider, serverHost: host, lastMetadataSyncAt: nil)
     }
     var watcher = client(token)
     watcher.watched = [watching("example/watched"), watching("example/secret", on: "github.example.com"), watching("example/inside", "GITLAB")]
-    #expect(try await watcher.issue(repository: "example/project", number: 8).linked.map(\.number) == [9, 10, 14])
+    #expect(try await watcher.issue(repository: "Example/Project", number: 8).linked.map(\.repository) == [nil, "Example/Watched", "example/public"])
   }
 
   @Test func readsWhatAChatLinksWhicheverKindItIsWithEachCommentsOwnAddress() async throws {
@@ -188,7 +189,8 @@ struct GitHubClientTests {
         "latestReviews": {"nodes": [{"state": "APPROVED", "author": {"login": "a"}}, {"state": "CHANGES_REQUESTED", "author": {"login": "b"}}, {"state": "APPROVED", "author": null}]},
         "assignees": {"nodes": [{"login": "maintainer"}]}, "milestone": null, "closingIssuesReferences": {"nodes": [
           {"number": 4, "title": "Slow cart", "state": "OPEN", "repository": {"nameWithOwner": "example/project", "visibility": "INTERNAL"}},
-          {"number": 5, "title": "Secret", "state": "OPEN", "repository": {"nameWithOwner": "example/secret", "visibility": "PRIVATE"}}]},
+          {"number": 5, "title": "Secret", "state": "OPEN", "repository": {"nameWithOwner": "example/secret", "visibility": "PRIVATE"}},
+          {"number": 6, "title": "Slow list", "state": "CLOSED", "repository": {"nameWithOwner": "example/shared", "visibility": "PUBLIC"}}]},
         "checkSuites": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
           {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "FAILURE", "startedAt": "2033-05-18T03:00:00Z", "completedAt": "2033-05-18T03:10:00Z",
            "databaseId": 77, "detailsUrl": "https://github.example.com/example/project/actions/runs/5/job/77"},
@@ -208,7 +210,8 @@ struct GitHubClientTests {
                                                     mergedBy: "maintainer", mergeCommit: "0f9a8e7",
                                                     canDeleteBranch: true,
                                                     reviewers: [HostingReviewer(login: "a", state: "APPROVED"), HostingReviewer(login: "b", state: "CHANGES_REQUESTED")],
-                                                    assignees: ["maintainer"], linked: [HostingLink(number: 4, title: "Slow cart", closed: false)]))
+                                                    assignees: ["maintainer"], linked: [HostingLink(number: 4, title: "Slow cart", closed: false),
+                                                                                     HostingLink(number: 6, title: "Slow list", closed: true, repository: "example/shared")]))
   }
 
   @Test func timelineMarksResolvedThreadsAndKeepsReviewOrder() async throws {

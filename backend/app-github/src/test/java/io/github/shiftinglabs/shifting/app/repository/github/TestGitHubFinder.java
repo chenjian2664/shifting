@@ -99,7 +99,8 @@ final class TestGitHubFinder
                   "thread":{"nodes":[{"author":{"login":"sam"},"createdAt":"2026-12-02T11:00:00Z","body":"Same here."}]},
                   "assignees":{"nodes":[{"login":"alex"}]},"milestone":{"title":"1.0"},
                   "closedByPullRequestsReferences":{"nodes":[{"number":7,"title":"Fix the upload","state":"MERGED",
-                      "repository":{"nameWithOwner":"owner/app","visibility":"PRIVATE"}},
+                      "repository":{"nameWithOwner":"Owner/App","visibility":"PRIVATE"}},
+                    {"number":9,"title":"Raise the limit","state":"OPEN","repository":{"nameWithOwner":"other/tools","visibility":"PUBLIC"}},
                     {"number":8,"title":"Secret plan","state":"OPEN","repository":{"nameWithOwner":"company/secret","visibility":"PRIVATE"}}]}}}}}
                 """, MediaType.APPLICATION_JSON));
         graphServer.expect(requestTo(ENDPOINT)).andRespond(withSuccess("{\"data\":{\"repository\":null}}", MediaType.APPLICATION_JSON));
@@ -109,7 +110,7 @@ final class TestGitHubFinder
 
         assertThat(finder.issue("pat", "owner/app", 12, PUBLIC_ONLY)).contains(new IssueDetail(issue, "Large files fail.", Optional.of("https://github.com/owner/app/issues/12"),
                 List.of(new IssueComment("sam", Optional.of(Instant.parse("2026-12-02T11:00:00Z")), "Same here.")), List.of("alex"), Optional.of("1.0"),
-                List.of(new IssueLink(7, "Fix the upload", true))));
+                List.of(new IssueLink(7, "Fix the upload", true, Optional.empty()), new IssueLink(9, "Raise the limit", false, Optional.of("other/tools")))));
 
         assertThat(finder.issue("pat", "owner/gone", 1, PUBLIC_ONLY)).isEmpty();
     }

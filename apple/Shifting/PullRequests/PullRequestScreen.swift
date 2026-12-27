@@ -639,6 +639,11 @@ struct PullRequestScreen: View {
       DetailsSheet(repository: request.repository, reviewers: reviewers, assignees: facts?.assignees ?? [], labels: facts?.labels ?? [],
                    milestone: facts?.milestone, linkedTitle: "Closes", linkedPullRequests: false, linked: facts?.linked ?? [],
                    open: store.isPreview ? nil : { item in
+                     if item.repository != nil {
+                       Feed(store: store, sync: sync).open(elsewhere: item, pullRequest: false, from: request.workspaceID, on: request.macID, shell: shell,
+                                                           overlays: overlays)
+                       return
+                     }
                      overlays.dismiss()
                      shell.show(HostIssueRoute(macID: request.macID, workspaceID: request.workspaceID, repository: request.repository, number: item.number))
                    })

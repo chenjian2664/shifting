@@ -1723,9 +1723,12 @@ struct CompanionSyncServiceTests {
           "endedAt": NSNull(), "headSha": head, "requestedReviewers": [], "viewerRequested": false, "reviewRequester": NSNull(), "checks": "passing",
           "checkCounts": ["passed": 2, "failed": 0, "pending": 0], "comments": 1, "labels": ["bug"], "reviewDecision": NSNull(),
         ]]]
-      case .issue("owner/workspace-1", 12):
-        return ["version": 1, "generatedAt": now, "truncated": false, "repository": "owner/workspace-1", "number": 12, "issue": issue, "body": "Large files fail.",
-                "url": NSNull(), "comments": [["author": "sam", "at": now, "body": "Same here."]], "assignees": [], "milestone": NSNull(), "linked": []]
+      case let .issue("owner/workspace-1", number) where [12, 13].contains(number):
+        // An older server names no repository; this one names another than the page's, which 13 does with an address.
+        let linked: [[String: Any]] = [["number": 7, "title": "Fix the upload", "closed": true],
+                                       ["number": 8, "title": "Raise the limit", "closed": false, "repository": number == 12 ? "owner/other" : "owner/other?tab=files"]]
+        return ["version": 1, "generatedAt": now, "truncated": false, "repository": "owner/workspace-1", "number": number, "issue": issue.merging(["number": number]) { $1 }, "body": "Large files fail.",
+                "url": NSNull(), "comments": [["author": "sam", "at": now, "body": "Same here."]], "assignees": [], "milestone": NSNull(), "linked": linked]
       case .pullRequestCommits("owner/workspace-1", 7):
         return ["version": 1, "generatedAt": now, "truncated": false, "repository": "owner/workspace-1", "number": 7,
                 "commits": [["sha": head, "title": "Fix the upload", "author": "alex", "at": now]]]
@@ -1768,6 +1771,9 @@ struct CompanionSyncServiceTests {
     #expect(found.viewer == "alex" && found.pullRequests.map(\.pullRequest.number) == [7] && found.pullRequests.first?.pullRequest.checks == .passing)
     let issue = try await service.issue(12, workspaceID: "workspace-1", macID: fixture.mac.id, store: store)
     #expect(issue.issue.title == "Uploads fail" && issue.comments.map(\.body) == ["Same here."])
+    #expect(issue.linked == [HostingLink(number: 7, title: "Fix the upload", closed: true),
+                             HostingLink(number: 8, title: "Raise the limit", closed: false, repository: "owner/other")])
+    await #expect(throws: (any Error).self) { try await service.issue(13, workspaceID: "workspace-1", macID: fixture.mac.id, store: store) }
 
     // A private review's commits, a check's steps and log, and a link's lines are the host's reads too, with no sign-in on this iPhone.
     let commits = try await service.commits(workspaceID: "workspace-1", number: 7, macID: fixture.mac.id, store: store)
