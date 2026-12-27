@@ -66,12 +66,16 @@ class TestLookUp
                 link(WorkLink.task(maker.id().toString()), CAME_FROM, key, "DEMO-7 Uploads fail over 10 MB")));
         when(items.links.to(key)).thenReturn(ImmutableList.of(link(WorkLink.task(maker.id().toString()), CAME_FROM, key, "DEMO-7 Uploads fail over 10 MB")));
 
+        AgentTask next = items.saved(task("workspace", "Tell the guests"));
+        String request = WorkLink.pullRequest(8, 12);
+        when(items.links.to(request)).thenReturn(ImmutableList.of(link(WorkLink.task(next.id().toString()), CAME_FROM, request, "owner/repo#12 Stream uploads to disk")));
+
         String made = "task:" + maker.id();
-        assertThat(items.open("DEMO-7")).contains("Went on in: " + made + " “Stream uploads” · task, open\n");
+        assertThat(items.open("DEMO-7")).contains("Worked on in: " + made + " “Stream uploads” · task, open\n");
         assertThat(items.open(made)).contains("Pull requests: owner/repo#12 “Stream uploads to disk” · pull request, open\n",
                 "Came from: DEMO-7 “Uploads fail over 10 MB” · ticket, In progress\n");
         assertThat(items.open("owner/repo#12")).contains("Came from: DEMO-7 “Uploads fail over 10 MB” · ticket, In progress\n",
-                "Worked on in: " + made + " “Stream uploads” · task, open\n");
+                "Worked on in: " + made + " “Stream uploads” · task, open\n", "Went on in: task:" + next.id() + " “Tell the guests” · task, open\n");
     }
 
     @Test

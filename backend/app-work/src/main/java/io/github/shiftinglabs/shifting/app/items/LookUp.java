@@ -483,20 +483,25 @@ public class LookUp
     private Links links(Viewer viewer, Item item, boolean own)
     {
         boolean request = WorkLink.repositoryId(item.key()).isPresent();
+        List<WorkLink> pointing = links.to(item.key());
+        // A start from its page is as good as one from its card. What came from a pull request or a task is another round of work.
+        Set<String> tasks = request || OWN.contains(AgendaRefs.kind(item.name())) ? item.tasks()
+                : Stream.concat(item.tasks().stream(), pointing.stream().filter(link -> link.kind() == CAME_FROM).flatMap(link -> WorkLink.taskId(link.from()).stream()))
+                        .collect(toImmutableSet());
         // What a pull request came from is what its tasks came from. A task knows its own start, also one in another repository.
         Stream<Item.Link> before = Stream.concat(Stream.of(item.key()), request ? item.tasks().stream().map(WorkLink::task) : Stream.of())
                 .flatMap(key -> origins.of(key, Optional.of(item.key())).stream()).filter(link -> own || link.workspaceId().equals(viewer.workspaceId()))
                 .filter(link -> !item.tasks().contains(WorkLink.taskId(link.to()).orElse(""))).map(link -> new Item.Link(CAME, name(viewer, link.to(), link.title())));
-        Stream<Item.Link> by = item.tasks().stream().map(task -> new Item.Link(WORKED, AgendaRefs.task(task)));
+        Stream<Item.Link> by = tasks.stream().map(task -> new Item.Link(WORKED, AgendaRefs.task(task)));
         List<WorkLink> saved = links.from(item.key());
         Stream<Item.Link> made = saved.stream().filter(link -> link.kind() == WORKS_ON).map(link -> new Item.Link(REQUESTS, name(viewer, link.to(), link.title())));
         Stream<Item.Link> opened = Stream.of(NAMED, READ).flatMap(kind -> saved.stream().filter(link -> link.kind() == kind))
                 .map(link -> new Item.Link(link.kind() == READ ? OPENED : "The user named", name(viewer, link.to(), link.title())));
-        Stream<Item.Link> after = Stream.of(CAME_FROM, NAMED).flatMap(kind -> links.to(item.key()).stream().filter(link -> link.kind() == kind))
-                .filter(link -> !item.tasks().contains(WorkLink.taskId(link.from()).orElse("")))
+        Stream<Item.Link> after = Stream.of(CAME_FROM, NAMED).flatMap(kind -> pointing.stream().filter(link -> link.kind() == kind))
+                .filter(link -> !tasks.contains(WorkLink.taskId(link.from()).orElse("")))
                 .map(link -> new Item.Link(link.kind() == NAMED ? NAMED_IN : WENT_ON, name(viewer, link.from(), "")));
         // A repair reads as well, and so do tasks of other repositories. None of them opens here.
-        Stream<Item.Link> readIn = links.to(item.key()).reversed().stream().filter(link -> link.kind() == READ)
+        Stream<Item.Link> readIn = pointing.reversed().stream().filter(link -> link.kind() == READ)
                 .map(link -> new Item.Link(READ_IN, name(viewer, link.from(), ""))).filter(link -> found(viewer, link.name()).isPresent()).limit(READERS);
         List<String> text = names(viewer, String.join("\n", item.ref().title(), String.join("\n", item.facts()), item.text()), item.home());
         List<String> comments = names(viewer, String.join("\n", item.comments()), item.home());

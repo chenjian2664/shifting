@@ -87,10 +87,10 @@ class TestTickets
         assertThat(answer).startsWith("DEMO-7 “Uploads fail over 10 MB” · ticket, In progress · read now\n").contains(
                 "Story · for nobody\nhttps://demo.atlassian.net/browse/DEMO-7\n",
                 "2 comments with part=comments · 7 links with part=links\n",
-                "Worked on in: task:" + first.id() + " “Why do uploads fail?” · task, open\n",
+                // One started from its card, the other from its page.
+                "Worked on in: task:" + first.id() + " “Why do uploads fail?” · task, open; task:" + followUp.id() + " “Stream uploads” · task, open\n",
                 "Parent: DEMO-3 “Uploads epic” · ticket, In progress\n",
                 "Pull requests that name it: owner/repo#12 “DEMO-7: Stream uploads to disk” · pull request, open; owner/repo#15 “Raise the limit” · pull request, open\n",
-                "Went on in: task:" + followUp.id() + " “Stream uploads” · task, open\n",
                 // UTF-8 is no ticket, for Shifting knows no project of that name.
                 "Mentioned in description: DEMO-9 “Blank error on a large upload” · ticket, In progress\n",
                 "Its text names: owner/repo#31\n",

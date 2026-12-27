@@ -39,6 +39,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
@@ -851,6 +852,20 @@ class TestStartList
                 """.formatted(maker.id(), before.id()),
                 "The user asked:\n  Stream them\n\nThe agent's last answer:\n  Renamed, as DEMO-3 asks.\n", "task:" + maker.id() + ", its comments, newest first:\n",
                 "The user:\n  No temporary files, the disk is slow\nThe agent:\n  They go through memory.").doesNotContain("Try it");
+    }
+
+    /** A start from an issue's card is in a table of its own, and one from its page or from the phone is a saved link. */
+    @Test
+    void theLastRoundIsToldWhereverThatStarted()
+    {
+        AgentTask before = saved("Why is it blank?", -60, "Find the reason", "The proxy closes them.");
+        String issue = WorkItemLink.issueIdentity("github.com", 7031);
+        items.hostIssue(items.target(), 31, "Blank error on a large upload", "It shows a blank page");
+        items.kept.add(link(WorkLink.task(before.id().toString()), CAME_FROM, issue, "owner/repo#31 Blank error on a large upload"));
+        cameFrom(issue, "owner/repo#31 Blank error on a large upload");
+
+        assertThat(read(sent(SentWords.typed("Fix it")))).contains("Earlier work on it\n- task:" + before.id(),
+                "The user asked:\n  Find the reason\n\nThe agent's last answer:\n  The proxy closes them.\n");
     }
 
     @Test
