@@ -12,21 +12,21 @@
  * limitations under the License.
  */
 import { Button, Failure, Loading, Spinner, WaitButton } from '@shifting/ui/slate';
-import { AlertTriangle, Check, LogOut } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { LogOut, RefreshCw, Trash2 } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { McpLaneDto, ModelSettingsDto, SlackAgentDto, SlackWorkspaceDto } from '../types';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { errorMessage } from '../errorMessage';
 import { ProviderIcon, providerBrand } from '../agents/ProviderIcon';
 import { modelOptions } from '../settings/ModelsPage';
-import { SelectPill, SettingsCard, SettingsRow } from '../settings/primitives';
+import { AccountRow, AddAction, AddMenu, MoreMenu, SelectPill, SettingsCard, SettingsRow, type MoreItem } from '../settings/primitives';
 import { useMcpLanes } from '../settings/mcpLanes';
 import { SlackMark } from './SlackMark';
 import { publishSlackView, useSlackView } from './slackWorkspaces';
 import '../css/slack-settings.css';
 import { WorkspaceFace } from './SlackFace';
 
-type SlackAction = 'Sign in' | 'Reconnect' | 'Sign out' | 'Remove' | 'Cancel' | 'Try again';
+type SlackAction = 'Sign in' | 'Sign in again' | 'Sign out' | 'Remove' | 'Cancel' | 'Try again';
 
 // Twin of SlackServer.MAX_WORKSPACES.
 const MAX_WORKSPACES = 5;
@@ -34,12 +34,17 @@ const MAX_WORKSPACES = 5;
 const DEFAULT_AGENT = '__default__';
 
 export type SlackAccountRow = {
-  title: string;
-  sub: string;
-  tile: 'slack' | 'warn' | 'busy';
-  signedIn: boolean;
-  /** The first is the row's main action. */
-  actions: SlackAction[];
+  /** Who is signed in, or where the sign-in stands. */
+  name: string;
+  /** What is wrong with it, if anything. */
+  wrong?: string;
+  whose: string;
+  /** Something is on its way. */
+  busy?: true;
+  /** The one thing to do now. */
+  action?: SlackAction;
+  /** What else can be done. */
+  more?: (keyof typeof MORE)[];
 };
 
 /** An agent as Settings → Models names it: the model, then the account. */
@@ -53,41 +58,39 @@ export function codexLane(laneId: string): boolean {
 }
 
 /** What a Codex workspace's row says: Shifting signs in to nothing, so reading who the user is says whether Codex reaches Slack. */
-export function codexAccountRow(workspace: SlackWorkspaceDto, failure: string | undefined): SlackAccountRow {
-  const row = (title: string, sub: string, tile: SlackAccountRow['tile'], actions: SlackAction[], signedIn = false) => ({ title, sub, tile, actions, signedIn });
-  const { agent, profile } = workspace;
+export function codexAccountRow({ agent, profile }: SlackWorkspaceDto, failure: string | undefined): SlackAccountRow {
   if (profile !== null) {
-    return row(`Signed in as ${profile.name}`, [profile.workspace, `with ${agent.label} · Slack app in Codex`].filter(part => part !== '').join(' · '), 'slack', ['Remove'], true);
+    return { name: profile.name, whose: [profile.workspace, `with ${agent.label}`, 'Slack app in Codex'].filter(part => part !== '').join(' · '), more: ['Remove'] };
   }
-  if (failure === undefined) return row('Connecting', `Reading Slack with ${agent.label}`, 'busy', []);
-  return row('Slack is not connected in Codex', `Connect Slack in the Codex app's Apps, then try again. ${failure}`, 'warn', ['Try again', 'Remove']);
+  if (failure === undefined) return { name: 'Connecting', whose: `Reading Slack with ${agent.label}`, busy: true };
+  return { name: 'Slack', wrong: 'Not connected in Codex', whose: `Connect Slack in the Codex app's Apps, then try again. ${failure}`, action: 'Try again', more: ['Remove'] };
 }
 
 /** What a Slack workspace's account row says for its agent's sign-in, before anything was checked too. */
-export function slackAccountRow(workspace: SlackWorkspaceDto, lane: McpLaneDto | undefined, checking: boolean): SlackAccountRow {
-  const row = (title: string, sub: string, tile: SlackAccountRow['tile'], actions: SlackAction[] = [], signedIn = false) => ({ title, sub, tile, actions, signedIn });
-  const agent = workspace.agent;
-  if (!agent.claude) return row('Slack needs a Claude account', `${agent.label} can't sign in to Slack. Choose a Claude account below.`, 'warn', ['Remove']);
-  const found = lane?.servers.find(server => server.serverId === workspace.serverId);
-  if (lane?.unavailable != null) return row(`${agent.label} is not ready`, lane.unavailable, 'warn', ['Try again']);
-  if (checking || found === undefined) return row('Checking Slack', `With ${agent.label}`, 'busy');
-  const profile = workspace.profile;
-  const who = profile === null ? null : [profile.name, profile.workspace].filter(part => part !== '').join(' · ');
+export function slackAccountRow({ serverId, agent, profile }: SlackWorkspaceDto, lane: McpLaneDto | undefined, checking: boolean): SlackAccountRow {
+  const name = profile?.name ?? 'Slack', workspace = profile?.workspace ?? '';
+  if (!agent.claude) return { name, wrong: 'Needs a Claude account', whose: `${agent.label} can't sign in to Slack. Choose a Claude account below.`, more: ['Remove'] };
+  if (lane?.unavailable != null) return { name, wrong: `${agent.label} is not ready`, whose: lane.unavailable, action: 'Try again' };
+  const found = lane?.servers.find(server => server.serverId === serverId);
+  if (checking || found === undefined) return { name: 'Checking Slack', whose: `With ${agent.label}`, busy: true };
   switch (found.state) {
     case 'CONNECTED':
-      return profile === null
-        ? row('Signed in', 'Reading who you are in Slack', 'busy', ['Reconnect', 'Sign out'], true)
-        : row(`Signed in as ${profile.name}`, [profile.workspace, `with ${agent.label}`].filter(part => part !== '').join(' · '), 'slack',
-          ['Reconnect', 'Sign out'], true);
+      return profile === null ? { name: 'Signed in', whose: 'Reading who you are in Slack', busy: true, more: ['Sign in again', 'Sign out'] }
+        : { name, whose: [workspace, `with ${agent.label}`].filter(part => part !== '').join(' · '), more: ['Sign in again', 'Sign out'] };
     case 'SIGN_IN_NEEDED':
-      return who === null
-        ? row('Not signed in', `Sign in through ${agent.label} so @Slack can read this workspace.`, 'slack', ['Sign in', 'Remove'])
-        : row('Sign-in expired', who, 'warn', ['Reconnect', 'Sign out']);
-    case 'WAITING': return row('Waiting for the browser', 'Finish signing in to Slack on the page that opened.', 'busy', ['Cancel']);
-    case 'FAILED': return row('Slack could not be reached', found.detail ?? 'Try again in a moment.', 'warn', ['Try again']);
-    case 'UNKNOWN': return row('Not checked yet', `With ${agent.label}`, 'slack', ['Try again']);
+      return profile === null ? { name: 'Not signed in', whose: `Sign in through ${agent.label} so @Slack can read this workspace.`, action: 'Sign in', more: ['Remove'] }
+        : { name, wrong: 'Signed out', whose: workspace, action: 'Sign in', more: ['Sign out'] };
+    case 'WAITING': return { name: 'Waiting for the browser', whose: 'Finish signing in to Slack on the page that opened.', busy: true, action: 'Cancel' };
+    case 'FAILED': return { name, wrong: 'Could not be reached', whose: found.detail ?? 'Try again in a moment.', action: 'Try again' };
+    case 'UNKNOWN': return { name: 'Not checked yet', whose: `With ${agent.label}`, action: 'Try again' };
   }
 }
+
+const MORE: Record<'Sign in again' | 'Sign out' | 'Remove', Pick<MoreItem, 'icon' | 'destructive'>> = {
+  'Sign in again': { icon: <RefreshCw aria-hidden="true" /> },
+  'Sign out': { icon: <LogOut aria-hidden="true" />, destructive: true },
+  Remove: { icon: <Trash2 aria-hidden="true" />, destructive: true },
+};
 
 /** Settings → Slack: every Slack workspace `@Slack` reads, each with its sign-in and its agent, plus Add and Remove. */
 export function SlackConnections({ onOpenModels }: { onOpenModels: () => void }) {
@@ -215,6 +218,12 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
   // The Messages model's Codex account first, when it is one.
   const nextCodex = freeCodex.find(option => laneOfOption(option.value) === view.laneId) ?? freeCodex[0];
   const canAddCodex = nextCodex !== undefined && view.workspaces.length < MAX_WORKSPACES;
+  const adds: { label: string; icon: ReactNode; run: () => Promise<void> }[] = [
+    ...view.claude && view.workspaces.length < MAX_WORKSPACES ? [{ label: 'Sign in with Claude', icon: <ProviderIcon id="claude" size={16} />, run: add }] : [],
+    ...canAddCodex ? [{ label: 'Through the Codex app', icon: <ProviderIcon id="codex" size={16} />, run: () => addCodex(nextCodex.value) }] : [],
+  ];
+  const addAnother = adds.length > 1 ? <AddMenu label="Add a Slack workspace" busy={busy} items={adds} />
+    : adds.length === 1 ? <AddAction pictures label="Add a Slack workspace" busy={busy} onClick={adds[0].run} /> : undefined;
   const problem = error ?? laneError;
   return (
     <>
@@ -222,21 +231,13 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
 
       {view.workspaces.length === 0 && (
         <SettingsCard>
-          <div className="setw-row">
-            <span className="slack-tile"><SlackMark /></span>
-            <div className="setw-row-main">
-              <div className="setw-row-title">Slack is not added</div>
-              <div className="setw-row-sub">{view.claude || canAddCodex
-                ? 'Add Slack so @Slack in the Assistant can read it. Home\'s Slack cards come from Slack pages in the browser.'
-                : `Messages uses ${view.laneLabel}. Slack works with Claude or Codex accounts, so choose one for Messages first.`}</div>
-            </div>
-            <div className="setw-row-controls">
-              {view.claude && <WaitButton size="sm" className="setw-btn" busy={busy} onClick={add}>Add Slack</WaitButton>}
-              {canAddCodex && <WaitButton size="sm" variant={view.claude ? 'outline' : 'default'} className="setw-btn" busy={busy}
-                onClick={() => addCodex(nextCodex.value)}>Add with Codex</WaitButton>}
-              {!view.claude && !canAddCodex && <Button type="button" size="sm" variant="outline" className="setw-btn" onClick={onOpenModels}>Open Models</Button>}
-            </div>
-          </div>
+          <SettingsRow icon={<span className="setw-tile"><SlackMark size={16} /></span>} title="Slack is not added"
+            subtitle={view.claude || canAddCodex ? 'Add Slack so @Slack in the Assistant can read it. Home\'s Slack cards come from Slack pages in the browser.'
+              : `Messages uses ${view.laneLabel}. Slack works with Claude or Codex accounts, so choose one for Messages first.`}>
+            {view.claude && <WaitButton variant="outline" className="setw-btn" busy={busy} onClick={add}>Add Slack</WaitButton>}
+            {canAddCodex && <WaitButton variant="outline" className="setw-btn" busy={busy} onClick={() => addCodex(nextCodex.value)}>Add with Codex</WaitButton>}
+            {!view.claude && !canAddCodex && <Button type="button" variant="outline" className="setw-btn" onClick={onOpenModels}>Open Models</Button>}
+          </SettingsRow>
         </SettingsCard>
       )}
 
@@ -246,37 +247,17 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
           : slackAccountRow(workspace, laneOf(workspace), isChecking(workspace.serverId, workspace.agent.laneId));
         // Each Slack workspace goes by its own name once there are two.
         const name = view.workspaces.length < 2 ? 'Account' : workspace.profile?.workspace || 'New Slack workspace';
-        const canAdd = index === 0 && view.claude && view.workspaces.length < MAX_WORKSPACES;
         const agentValue = workspace.agent.explicit ? `${workspace.agent.laneId}::${workspace.agent.model}` : DEFAULT_AGENT;
+        const { action, more = [] } = row;
         return (
           <Fragment key={workspace.serverId}>
-            <div className="setw-section">
-              <span className="setw-section-title">{name}</span>
-              {canAdd && <WaitButton size="sm" variant="outline" className="setw-btn" busy={busy} onClick={add}>Add Slack workspace</WaitButton>}
-              {index === 0 && canAddCodex && <WaitButton size="sm" variant="outline" className="setw-btn" busy={busy}
-                onClick={() => addCodex(nextCodex.value)}>Add with Codex</WaitButton>}
-            </div>
-            <SettingsCard>
-              <div className="setw-row">
-                <span className={`slack-tile${row.tile === 'warn' ? ' is-warn' : ''}`}>
-                  {row.tile === 'warn' ? <AlertTriangle size={16} aria-hidden="true" />
-                    : row.tile === 'busy' ? <Spinner size={16} />
-                      : workspace.profile?.workspace ? <WorkspaceFace name={workspace.profile.workspace} /> : <SlackMark />}
-                </span>
-                <div className="setw-row-main">
-                  <div className="setw-row-title">{row.signedIn && row.tile === 'slack' && <Check size={14} className="slack-ok" aria-hidden="true" />}{row.title}</div>
-                  <div className="setw-row-sub">{row.sub}</div>
-                </div>
-                <div className="setw-row-controls">
-                  {row.actions.map((action, actionIndex) => (
-                    <WaitButton key={action} size="sm" className="setw-btn" busy={busy}
-                      variant={action === 'Sign out' || action === 'Remove' ? 'ghost' : actionIndex === 0 && !row.signedIn ? 'default' : 'outline'}
-                      onClick={() => run(action, workspace)}>
-                      {action === 'Sign out' && <LogOut size={14} aria-hidden="true" />}{action}
-                    </WaitButton>
-                  ))}
-                </div>
-              </div>
+            <div className="setw-section"><span className="setw-section-title">{name}</span></div>
+            <SettingsCard footer={index === view.workspaces.length - 1 ? addAnother : undefined}>
+              <AccountRow name={row.name} wrong={row.wrong} whose={row.whose}
+                picture={workspace.profile?.workspace && !row.busy ? <WorkspaceFace name={workspace.profile.workspace} /> : <span className="setw-tile">{row.busy ? <Spinner size={16} /> : <SlackMark size={16} />}</span>}>
+                {action !== undefined && <WaitButton variant="outline" className="setw-btn" busy={busy} onClick={() => run(action, workspace)}>{action}</WaitButton>}
+                {more.length > 0 && <MoreMenu label="More for this Slack account" busy={busy} items={more.map(each => ({ label: each, ...MORE[each], run: () => run(each, workspace) }))} />}
+              </AccountRow>
               <SettingsRow title="Agent" subtitle={workspace.codex ? 'Reads this workspace for @Slack through its Slack app' : 'Signs in to this workspace and reads it for @Slack'}>
                 <SelectPill wide ariaLabel={`Agent for ${name === 'Account' ? 'Slack' : name}`} value={agentValue}
                   label={workspace.agent.explicit ? agentName(workspace.agent) : `Default · ${agentName(workspace.agent)}`}
@@ -292,19 +273,11 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
       })}
 
       {view.workspaces.length > 0 && (
-        <>
-          <SettingsCard>
-            <div className="setw-row">
-              <div className="setw-row-main">
-                <div className="setw-row-title">Remove Slack</div>
-                <div className="setw-row-sub">Signs out of every Slack workspace @Slack reads. A Slack group in the browser keeps its own sign-ins.</div>
-              </div>
-              <div className="setw-row-controls">
-                <Button type="button" size="sm" variant="outline" className="setw-btn" disabled={busy} onClick={() => { setError(null); setRemoving(true); }}>Remove</Button>
-              </div>
-            </div>
-          </SettingsCard>
-        </>
+        <SettingsCard>
+          <SettingsRow title="Remove Slack" subtitle="Signs out of every Slack workspace @Slack reads. A Slack group in the browser keeps its own sign-ins.">
+            <Button type="button" variant="outline" className="setw-btn" disabled={busy} onClick={() => { setError(null); setRemoving(true); }}>Remove</Button>
+          </SettingsRow>
+        </SettingsCard>
       )}
       {removing && (
         <ConfirmDialog title="Remove Slack?" confirmLabel="Remove" destructive pending={busy} error={error} onConfirm={() => void removeAll()} onCancel={() => setRemoving(false)}>

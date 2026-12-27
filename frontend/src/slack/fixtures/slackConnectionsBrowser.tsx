@@ -130,14 +130,16 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     }],
     ['each workspace picks a Claude agent', async () => {
       const { host, calls } = current = mount({ ...VIEW, workspaces: [PLATFORM, PARTNER] });
-      await until(() => host.textContent?.includes('Signed in as Sam Rivera') === true, 'Each workspace shows who is signed in');
+      await until(() => host.textContent?.includes('Sam Rivera') === true, 'Each workspace shows who is signed in');
       assert(host.textContent?.includes('Partner Co · with Claude') === true, 'The row names the agent');
       button('Agent for Partner Co', host).click(); await settle();
       const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
       assert(options.some(option => option.textContent?.includes('Default')), 'Default is offered');
       assert(!options.some(option => option.textContent?.includes('GPT-6')), 'Only Claude accounts are offered');
-      const work = options.find(option => option.textContent?.includes('Sonnet') && option.textContent.includes('Work'));
-      assert(work !== undefined, 'Another Claude account is offered'); work.click();
+      // Each account's name stands once, over its models.
+      const heading = [...document.querySelectorAll('[role="listbox"] .slate-menu__heading')].find(each => each.textContent === 'Claude · Work');
+      const work = heading?.nextElementSibling;
+      assert(work instanceof HTMLButtonElement && work.textContent?.includes('Sonnet'), 'Another Claude account is offered'); work.click();
       await until(() => calls.agents.length === 1, 'The choice is saved');
       assert(JSON.stringify(calls.agents[0]) === JSON.stringify(['slack-2', { configId: 'claude-account-work', model: 'sonnet' }]), 'The chosen account and model are saved');
       await until(() => button('Agent for Partner Co', host).textContent?.includes('Sonnet · Claude · Work') === true, 'The pill names the new agent');
@@ -161,14 +163,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       button('Add with Codex', host).click();
       await until(() => calls.codex.length === 1, 'The Codex workspace is added');
       assert(JSON.stringify(calls.codex[0]) === JSON.stringify({ configId: 'codex', model: 'gpt-6' }), 'It uses the Codex account');
-      await until(() => host.textContent?.includes('Slack is not connected in Codex') === true, 'The row says Slack is not connected in Codex');
+      await until(() => host.textContent?.includes('Not connected in Codex') === true, 'The row says Slack is not connected in Codex');
       assert(host.querySelector('.setw-error') === null, 'The failed read shows on the row, not over the page');
       assert(calls.signIns.length === 0, 'Nothing signs in here');
       calls.codexReady = true;
       button('Try again', host).click();
-      await until(() => host.textContent?.includes('Signed in as Sam Rivera') === true, 'The row names who is signed in');
-      assert(host.textContent?.includes('with Codex · Slack app in Codex') === true, 'The row says it goes through the Codex app');
-      assert(!host.textContent?.includes('Add with Codex'), 'The one Codex account already reaches a workspace');
+      await until(() => host.textContent?.includes('Sam Rivera') === true, 'The row names who is signed in');
+      assert(host.textContent?.includes('Platform Co · with Codex · Slack app in Codex') === true, 'The row says it goes through the Codex app');
+      assert(!host.textContent?.includes('Through the Codex app'), 'The one Codex account already reaches a workspace');
       button('Agent for Slack', host).click(); await settle();
       const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
       assert(options.some(option => option.textContent?.includes('GPT-6')), 'Codex models are offered');
