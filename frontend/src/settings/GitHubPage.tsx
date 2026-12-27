@@ -11,14 +11,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Copy, KeyRound, LogOut } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { say } from '../said';
 import type { AppPreferencesDto, GitHubAccountDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
+import { HostMark } from '../RepoAvatar';
 import UserAvatar from '../UserAvatar';
-import { SaveButton, SaveState, SelectPill, SettingsCard, SettingsRow, StatusDot } from './primitives';
+import { AccountRow, MoreMenu, SaveButton, SaveState, SelectPill, SettingsCard, SettingsRow } from './primitives';
 import { settingsRoute } from './routes';
 import type { Loaded } from './saves';
 import { Unread } from './Unread';
@@ -50,30 +51,16 @@ export default function GitHubPage({ account: { value: account, keep, error, rea
 
       <div className="setw-section"><span className="setw-section-title">Account</span></div>
       {account === null ? <SettingsCard><Unread what="your GitHub account" error={error} read={read} line /></SettingsCard> : <SettingsCard>
-        <SettingsRow
-          title={
-            <>
-              {login === null ? null : <UserAvatar login={login} size={30} />}
-              <span>{configured ? (login ?? 'Connected') : 'Not connected'}</span>
-              <StatusDot tone={configured ? 'ok' : 'idle'} />
-            </>
-          }
-          subtitle={configured
-            ? (account.source === 'GITHUB_CLI' ? 'GitHub CLI login' : 'Personal access token')
-            : 'Paste a personal access token to connect'}
-        >
-          {configured && !editing && (
-            <>
-              <Button variant="outline" type="button" className="setw-btn" autoFocus={editing === false} onClick={() => setEditing(true)}>Update…</Button>
-              <Button variant="destructive" type="button" className="setw-btn is-danger" onClick={() => { disconnect.setError(null); setAsking(true); }}>Disconnect</Button>
-            </>
-          )}
-        </SettingsRow>
-        {configured && !editing && token && <SaveState>{({ failure }) => <div className="setw-row setw-token-row">
-          <div className="setw-token setw-mono">{token}</div>
-          <SaveButton variant="outline" className="setw-btn" unsaved="Not copied." onClick={() => window.bridge.copyGitHubToken().then(() => say('Token copied'))}>Copy</SaveButton>
-          {failure}
-        </div>}</SaveState>}
+        <AccountRow picture={login === null ? <span className="setw-tile"><HostMark gitlab={false} size={16} /></span> : <UserAvatar login={login} size={32} />}
+          name={configured ? login ?? 'GitHub account' : 'No GitHub account yet'}
+          whose={!configured ? 'Connect one to see its pull requests, issues and checks here.' : account.source === 'GITHUB_CLI' ? 'Signed in with the GitHub CLI'
+            : <>Personal access token{token && <> · <span className="setw-mono">{token}</span></>}</>}>
+          {configured && !editing && <MoreMenu label="More for your GitHub account" autoFocus={editing === false} items={[
+            ...token ? [{ label: 'Copy token', icon: <Copy aria-hidden="true" />, unsaved: 'Not copied.', run: () => window.bridge.copyGitHubToken().then(() => say('Token copied')) }] : [],
+            { label: 'Use another token…', icon: <KeyRound aria-hidden="true" />, run: () => setEditing(true) },
+            { label: 'Disconnect…', icon: <LogOut aria-hidden="true" />, destructive: true, run: () => { disconnect.setError(null); setAsking(true); } },
+          ]} />}
+        </AccountRow>
         {(!configured || editing) && <TokenForm onSave={next => change(() => window.bridge.savePat(next)).then(() => setEditing(false))} onCancel={configured ? () => setEditing(false) : undefined} />}
       </SettingsCard>}
 
@@ -85,7 +72,7 @@ export default function GitHubPage({ account: { value: account, keep, error, rea
             onSelect={count => onPreferences({ prWarmCount: count === '10' ? 10 : 30 })} />
         </SettingsRow>
       </SettingsCard>
-      <div className="setw-footnote">Discovers PR updates across your repositories and keeps details ready for the selected number of recent PRs per repository. Changed details refresh every 10 minutes; other PRs load when opened. Notifications are checked every minute; recent PR and issue updates every 2 minutes. <a href={settingsRoute('general')}>Manage quiet hours in General</a>.</div>
+      <div className="setw-footnote">Updates pause during your <a href={settingsRoute('general')}>quiet hours</a>.</div>
 
       {asking && <ConfirmDialog title="Disconnect GitHub?" confirmLabel="Disconnect" destructive pending={disconnect.busy} error={disconnect.error} onCancel={() => setAsking(false)}
         onConfirm={() => void disconnect.run(async () => { await change(() => window.bridge.deleteGitHubToken()); setAsking(false); })}>

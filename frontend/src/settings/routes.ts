@@ -27,11 +27,11 @@ export type SettingsSection =
   | 'appearance'
   | 'browser'
   | 'shortcuts'
+  | 'dictation'
+  | 'rules'
+  | 'assistant'
   | 'models'
   | 'mcp'
-  | 'rules'
-  | 'workflow'
-  | 'features'
   | 'github'
   | 'gitlab'
   | 'jira'
@@ -51,8 +51,6 @@ export type SettingsEntry = {
   label: string;
   /** The path segment after the group, e.g. `models` in `#/settings/agents/models`. */
   slug: string;
-  /** Row titles this page renders, so the sidebar search can match a setting the user remembers by name. */
-  rows: string[];
 };
 
 const GROUP_SLUGS: Record<SettingsGroup, string> = {
@@ -63,79 +61,31 @@ const GROUP_SLUGS: Record<SettingsGroup, string> = {
   Workspace: 'workspace',
 };
 
-const MODEL_ROWS = ['Development', 'Review', 'Providers', 'Check all', 'Add Codex account', 'Add Claude account', 'Add Antigravity account', 'DeepSeek'];
-
 const ALL_SETTINGS_ENTRIES: SettingsEntry[] = [
-  { section: 'profile', group: 'Account', label: 'Profile', slug: 'profile', rows: ['Name', 'Photo', 'Signed in as you', 'GitHub', 'GitLab',
-    'Google', 'Slack', 'Jira', 'Claude', 'Codex', 'Devices', 'iPhone'] },
-  { section: 'usage', group: 'Account', label: 'Usage', slug: 'usage', rows: ['Plan limits', 'Tokens', 'Balance'] },
-  { section: 'resources', group: 'Account', label: 'Resources', slug: 'resources', rows: ['CPU', 'Memory', 'Disk', 'Your time', 'Tasks', 'Free up disk space', 'This Mac', 'Load'] },
-  { section: 'workflow', group: 'Agents', label: 'Workflow', slug: 'workflow', rows: ['Automation', 'Auto-Draft PR', 'Auto-CI fix', 'Auto-Review fix', 'Auto-merge', 'Auto-merge delay', 'CI repair agent'] },
-  { section: 'features', group: 'Agents', label: 'Features', slug: 'features', rows: ['Today', 'Working days',
-    "Use my calendar's busy times", 'Assistant', 'Enable Assistant', 'Assistant can start tasks', 'Assistant can answer tasks',
-    'Assistant can change Epics and work items', 'Assistant can change pull requests', 'Focus window',
-    'Voice', 'Enable dictation', 'Send when I stop talking', 'Countdown', 'Spoken language', 'Written language'] },
-  {
-    section: 'general',
-    group: 'App',
-    label: 'General',
-    slug: 'general',
-    rows: ['Setup guide', 'Focus breaks', 'Break reminders', 'Break companion', 'Chubby orange cat', 'Windows update', 'Focus time', 'Break time', 'Background refresh', 'Quiet hours',
-      'Keep detailed task runtime', 'Lid closed', 'When you close the lid', 'Sleep permission', 'Keep recent activity', 'Clear history', 'Recent'],
-  },
-  { section: 'appearance', group: 'App', label: 'Appearance', slug: 'appearance', rows: ['Theme', 'Open pages', 'Zoom', 'Full screen'] },
-  { section: 'remote-access', group: 'App', label: 'iPhone access', slug: 'iphone', rows: ['Remote access', 'iCloud', 'Pair an iPhone', 'Paired iPhones', 'Mac name'] },
-  { section: 'remote-server', group: 'App', label: pageName(cloudServer()), slug: 'remote', rows: ['Remote server', 'Your own server', 'Invite or setup line', 'Add this Mac', 'Server address',
-    'Your email', 'Waiting for you', 'Invite codes', 'Your devices', 'Delete your account', 'People', 'Invite someone'] },
-  { section: 'chat', group: 'App', label: 'Chat', slug: 'chat', rows: ['Turn on chat', 'Rules', 'Email the admins', 'Who can message you', 'Who can send you friend requests',
-    'Let people find you by GitHub username', 'Show when you’ve read a message', 'Cover offensive messages from people who aren’t friends', 'Blocked', 'Direct messages', 'Show message text in notifications'] },
-  { section: 'browser', group: 'App', label: 'Browser', slug: 'browser', rows: ['Default web browser', 'Sign-in spaces', 'Links open in', 'Saved passwords', 'Offer to save passwords', 'Import passwords', 'Passkeys', 'Site permissions', 'Websites', 'Repositories', 'Save files to', 'Ask where to save each file', 'History', 'Clear browsing data', 'Page zoom', 'Sleep unused pages'] },
-  { section: 'shortcuts', group: 'App', label: 'Keyboard shortcuts', slug: 'shortcuts', rows: ['Navigation', 'Home', 'Workspaces', 'Circles', 'Recent', 'Pull requests', 'Assistant', 'Find', 'Task overview', 'Editor', 'Jira', 'Mail'] },
-  {
-    section: 'models',
-    group: 'Agents',
-    label: 'Models',
-    slug: 'models',
-    rows: [...MODEL_ROWS, 'API keys', 'Add API key'],
-  },
-  { section: 'mcp', group: 'Agents', label: 'MCP servers', slug: 'mcp', rows: ['Add server', 'Sign in', 'Sign out', 'Reconnect', 'Tools', 'Repositories'] },
-  { section: 'rules', group: 'Agents', label: 'Rules', slug: 'rules', rows: ['On', 'Watching', 'Answer your reviewers', 'Fix failing checks and conflicts',
-    'Rerun checks that failed by chance', 'Merge approved pull requests', 'Prepare reviews', 'Send back work that breaks your rules', 'Start on issues assigned to you',
-    'Removed rules', 'Write your own rule', 'Paste a rule file', 'Assistant', 'Today’s picks', 'Read what people ask', 'Decide for me', 'Quiet finishes',
-    'What makes a pull request good', 'How you work', 'Add a rule', 'Skills', 'Your instructions', 'Brief'] },
-  {
-    section: 'github',
-    group: 'Integrations',
-    label: 'GitHub',
-    slug: 'github',
-    rows: ['Account', 'PR details kept ready', 'Notification summaries'],
-  },
-  { section: 'gitlab', group: 'Integrations', label: 'GitLab', slug: 'gitlab', rows: ['Accounts', 'GitLab server', 'Personal access token'] },
-  { section: 'google', group: 'Integrations', label: 'Google Workspace', slug: 'google', rows: ['Gmail', 'Calendar', 'Connector', 'Install', 'Repair', 'Accounts', 'Add account', 'Sign in', 'Reconnect', 'Remove'] },
-  { section: 'jira', group: 'Integrations', label: 'Jira', slug: 'jira', rows: ['Accounts', 'Add account', 'Reconnect', 'Sites', 'Repositories'] },
-  { section: 'slack', group: 'Integrations', label: 'Slack', slug: 'slack', rows: ['Slack pages', 'Workspaces', 'Check now', 'DMs', 'Channels', 'Account', 'Sign in', 'Reconnect', 'Sign out', 'Groups that mean me'] },
-  {
-    section: 'ws-repository',
-    group: 'Workspace',
-    label: 'Repository',
-    slug: 'repository',
-    rows: ['Linked upstream', 'Related workspaces', 'Repo line', 'Default target branch'],
-  },
-  {
-    section: 'ws-agents',
-    group: 'Workspace',
-    label: 'Model overrides',
-    slug: 'agents',
-    rows: MODEL_ROWS,
-  },
-  { section: 'ws-account', group: 'Workspace', label: 'Sign-in', slug: 'sign-in', rows: ['GitHub account', 'GitLab account'] },
-  {
-    section: 'ws-advanced',
-    group: 'Workspace',
-    label: 'Advanced',
-    slug: 'advanced',
-    rows: ['Unwatch workspace', 'Delete local data'],
-  },
+  { section: 'profile', group: 'Account', label: 'Profile', slug: 'profile' },
+  { section: 'usage', group: 'Account', label: 'Usage', slug: 'usage' },
+  { section: 'resources', group: 'Account', label: 'Resources', slug: 'resources' },
+  { section: 'rules', group: 'Agents', label: 'Rules', slug: 'rules' },
+  { section: 'assistant', group: 'Agents', label: 'Assistant', slug: 'assistant' },
+  { section: 'models', group: 'Agents', label: 'Models', slug: 'models' },
+  { section: 'mcp', group: 'Agents', label: 'MCP servers', slug: 'mcp' },
+  { section: 'general', group: 'App', label: 'General', slug: 'general' },
+  { section: 'appearance', group: 'App', label: 'Appearance', slug: 'appearance' },
+  { section: 'remote-access', group: 'App', label: 'iPhone access', slug: 'iphone' },
+  { section: 'remote-server', group: 'App', label: pageName(cloudServer()), slug: 'remote' },
+  { section: 'chat', group: 'App', label: 'Chat', slug: 'chat' },
+  { section: 'browser', group: 'App', label: 'Browser', slug: 'browser' },
+  { section: 'shortcuts', group: 'App', label: 'Keyboard shortcuts', slug: 'shortcuts' },
+  { section: 'dictation', group: 'App', label: 'Dictation', slug: 'dictation' },
+  { section: 'github', group: 'Integrations', label: 'GitHub', slug: 'github' },
+  { section: 'gitlab', group: 'Integrations', label: 'GitLab', slug: 'gitlab' },
+  { section: 'google', group: 'Integrations', label: 'Google Workspace', slug: 'google' },
+  { section: 'jira', group: 'Integrations', label: 'Jira', slug: 'jira' },
+  { section: 'slack', group: 'Integrations', label: 'Slack', slug: 'slack' },
+  { section: 'ws-repository', group: 'Workspace', label: 'Repository', slug: 'repository' },
+  { section: 'ws-agents', group: 'Workspace', label: 'Model overrides', slug: 'agents' },
+  { section: 'ws-account', group: 'Workspace', label: 'Sign-in', slug: 'sign-in' },
+  { section: 'ws-advanced', group: 'Workspace', label: 'Advanced', slug: 'advanced' },
 ];
 
 /**
@@ -145,6 +95,15 @@ const ALL_SETTINGS_ENTRIES: SettingsEntry[] = [
 const CLIENT_HIDDEN: ReadonlySet<SettingsSection> = new Set(['remote-access', 'resources', ...isMacHostWindow() ? ['remote-server', 'chat'] as const : []]);
 
 export const SETTINGS_ENTRIES: SettingsEntry[] = isClientWindow() ? ALL_SETTINGS_ENTRIES.filter(entry => !CLIENT_HIDDEN.has(entry.section)) : ALL_SETTINGS_ENTRIES;
+
+/** Pages that go by another name now: links the Assistant left in a conversation and the page Settings was left on still have the one from before. */
+const FORMER: Record<string, SettingsSection> = { workflow: 'rules', skills: 'rules', features: 'assistant' };
+
+/** The page a saved name stands for, or null when there is none here. */
+export function sectionNamed(name: string): SettingsSection | null {
+  const section = FORMER[name] ?? name;
+  return SETTINGS_ENTRIES.find(entry => entry.section === section)?.section ?? null;
+}
 
 export const SETTINGS_GROUPS: SettingsGroup[] = ['Account', 'App', 'Agents', 'Integrations', 'Workspace'];
 
@@ -195,7 +154,7 @@ export function settingsLocationFromRoute(hash: string): { section: SettingsSect
   const entry = SETTINGS_ENTRIES.find(
     candidate => GROUP_SLUGS[candidate.group] === rest[0] && candidate.slug === rest[1],
   );
-  return entry === undefined ? { section: null, workspaceId: null } : { section: entry.section, workspaceId: null };
+  return { section: entry?.section ?? (rest[1] in FORMER ? sectionNamed(rest[1]) : null), workspaceId: null };
 }
 
 /** Which page settings reopens on. Personal, this Mac, not worth a backend row. */
@@ -203,10 +162,8 @@ const LAST_SECTION_KEY = 'shifting.settings.section';
 
 export function readLastSection(): SettingsSection {
   try {
-    const stored = window.localStorage.getItem(LAST_SECTION_KEY);
-    if (stored !== null && SETTINGS_ENTRIES.some(entry => entry.section === stored)) {
-      return stored as SettingsSection;
-    }
+    const section = sectionNamed(window.localStorage.getItem(LAST_SECTION_KEY) ?? '');
+    if (section !== null) return section;
   }
   catch { /* a private window has no storage; the default is as good an answer */ }
   return 'models';
@@ -215,13 +172,4 @@ export function readLastSection(): SettingsSection {
 export function rememberSection(section: SettingsSection): void {
   try { window.localStorage.setItem(LAST_SECTION_KEY, section); }
   catch { /* storage is a convenience here, never a requirement */ }
-}
-
-/** Sidebar filtering: a page matches when its own label matches, or when one of its rows does. */
-export function matchesSearch(entry: SettingsEntry, query: string): boolean {
-  const trimmed = query.trim().toLowerCase();
-  if (trimmed === '') return true;
-  return entry.label.toLowerCase().includes(trimmed)
-    || entry.group.toLowerCase().includes(trimmed)
-    || entry.rows.some(row => row.toLowerCase().includes(trimmed));
 }

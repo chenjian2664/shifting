@@ -12,19 +12,13 @@
  * limitations under the License.
  */
 
+import { clock } from '@shifting/ui/displayText';
 import type { AgentProviderReadiness, AgentProviderStatus, ModelOptionDto, ModelProviderDto, ModelSettingsDto } from '../types';
 
 /** Half-hour steps across the day, as minutes of day, for the quiet-hours pickers. */
 export const MINUTE_OPTIONS = Array.from({ length: 48 }, (_, index) => index * 30);
 
-export function formatMinuteOfDay(minute: number): string {
-  const hour24 = Math.floor(minute / 60);
-  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  const minutes = String(minute % 60).padStart(2, '0');
-  return `${hour12}:${minutes} ${hour24 < 12 ? 'AM' : 'PM'}`;
-}
-
-type ProviderStatusTone = { label: string; tone: 'is-ok' | 'is-warn' | 'is-neutral' | 'is-danger' };
+export const formatMinuteOfDay = (minute: number): string => clock(new Date(2000, 0, 1, 0, minute));
 
 export function providerAvailable(readiness: AgentProviderReadiness): boolean {
   return readiness === 'READY' || readiness === 'DEGRADED';
@@ -155,7 +149,7 @@ export function providerRemedy(readiness: AgentProviderReadiness, laneId = INTER
   switch (readiness) {
     case 'CLI_MISSING':
       if (isAntigravityLane(laneId)) {
-        return { kind: 'install', title: 'Install Antigravity CLI', detail: 'Choose Install under Settings → Agents → Models → Antigravity CLI, or run this command.', command: AGY_INSTALL_COMMAND };
+        return { kind: 'install', title: 'Install Antigravity CLI', detail: 'Choose Install beside Antigravity in Settings → Agents → Models, or run this command.', command: AGY_INSTALL_COMMAND };
       }
       return laneId === 'claude' || isClaudeAccount(laneId)
         ? { kind: 'install', title: 'Install the CLI', detail: 'Shifting runs the Claude Code you install; it does not install one for you.', command: CLAUDE_INSTALL_COMMAND }
@@ -198,21 +192,15 @@ export function remedyCommand(
   return remedy.command;
 }
 
-/** Maps backend provider readiness to the settings badge; checking wins over any probe result. */
-export function providerStatusLabel(readiness: AgentProviderReadiness, checking: boolean, laneId = ''): ProviderStatusTone {
-  if (checking) return { label: 'Checking…', tone: 'is-neutral' };
+/** How a provider stands, in the words of its row; checking wins over any probe result. */
+export function providerStatusLabel(readiness: AgentProviderReadiness, checking: boolean, laneId = ''): string {
+  if (checking) return 'Checking…';
   switch (readiness) {
-    case 'READY':
-      return { label: 'Ready', tone: 'is-ok' };
-    case 'AUTHENTICATION_REQUIRED':
-      return { label: isCodexAccount(laneId) ? 'Account needs attention' : isDeepSeekKeyLane(laneId) ? 'Key needs attention' : 'Sign in required', tone: 'is-danger' };
-    case 'CLI_MISSING':
-      return { label: 'Not installed', tone: 'is-neutral' };
-    case 'UNSUPPORTED':
-      return { label: 'Unsupported', tone: 'is-danger' };
-    case 'DEGRADED':
-      return { label: 'Limited', tone: 'is-warn' };
-    case 'TEMPORARILY_UNAVAILABLE':
-      return { label: 'Unavailable', tone: 'is-neutral' };
+    case 'READY': return 'Ready';
+    case 'AUTHENTICATION_REQUIRED': return isCodexAccount(laneId) ? 'Account needs attention' : isDeepSeekKeyLane(laneId) ? 'Key needs attention' : 'Sign in required';
+    case 'CLI_MISSING': return 'Not installed';
+    case 'UNSUPPORTED': return 'Unsupported';
+    case 'DEGRADED': return 'Limited';
+    case 'TEMPORARILY_UNAVAILABLE': return 'Unavailable';
   }
 }

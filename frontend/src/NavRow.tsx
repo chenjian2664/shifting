@@ -25,17 +25,24 @@ export type NavRowProps = {
   active: boolean;
   disabled?: boolean;
   title?: string;
-  badge?: { count: number; label: string };
+  /** A number at its end, amber for what waits on the user; quiet for what is only new. */
+  badge?: { count: number; label: string; quiet?: boolean };
   /** A short fact at the row's end, such as a time. */
   meta?: string;
+  /** In a list that a field finds: whether its arrow keys are at this row, and what to do once the pointer or the keyboard is. */
+  lit?: { id: string; on: boolean; onPoint: () => void };
   onClick: () => void;
 };
 
 /** Every row of the column's places and of settings' nav, so they share size and markup. */
-export function NavRow({ label, icon, active, disabled, title, badge, meta, onClick }: NavRowProps) {
+export function NavRow({ label, icon, active, disabled, title, badge, meta, lit, onClick }: NavRowProps) {
   return (
     <button
       type="button"
+      id={lit?.id}
+      data-lit={lit?.on || undefined}
+      onMouseMove={lit?.onPoint}
+      onFocus={lit?.onPoint}
       className={`app-sidebar__item${active ? ' is-active' : ''}`}
       aria-label={badge !== undefined ? `${label}, ${badge.label}` : label}
       aria-current={active ? 'page' : undefined}
@@ -46,7 +53,7 @@ export function NavRow({ label, icon, active, disabled, title, badge, meta, onCl
       <span aria-hidden="true">{icon}</span>
       <span className="app-sidebar__label">{label}</span>
       {meta !== undefined && <span className="app-sidebar__meta" aria-hidden="true">{meta}</span>}
-      {badge !== undefined && <span className="app-sidebar__badge" aria-hidden="true">{badgeCount(badge.count)}</span>}
+      {badge !== undefined && <span className={`app-sidebar__badge${badge.quiet ? ' is-quiet' : ''}`} aria-hidden="true">{badgeCount(badge.count)}</span>}
     </button>
   );
 }

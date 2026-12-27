@@ -735,10 +735,11 @@ export async function run() {
         'New link makes a fresh invite and shows its link');
       assert(element<HTMLInputElement>('#remote-invite-email').value === 'kim@example.com' && calls.includes('invite kim@example.com'), 'It’s for the same email');
       button('Done').click(); await settle();
-      button('Cancel invite', row('kim@example.com')).click();
+      const pick = async (email: string, item: string) => { button(`More for ${email}`).click(); await settle(); button(item, row(email)).click(); await settle(); };
+      await pick('kim@example.com', 'Cancel invite');
       await until(() => calls.includes('uninvite kim@example.com') && !text().includes('kim@example.com'), 'Cancel invite takes it back');
 
-      button('Make admin', row('jane@example.com')).click(); await settle();
+      await pick('jane@example.com', 'Make admin…');
       assert(text().includes('Make jane@example.com an admin?') && text().includes('They never see anyone’s tasks, prompts or code through Shifting.')
         && !calls.includes('admin jane@example.com'), 'Making an admin asks first');
       button('Make admin', element('dialog[open]')).click();
@@ -752,13 +753,13 @@ export async function run() {
       button('Remove device').click();
       await until(() => calls.includes(`remove ${SAM_MAC}`) && !text().includes('Sam’s Mac mini'), 'Confirming removes it');
 
-      button('Remove', row('jane@example.com')).click(); await settle();
+      await pick('jane@example.com', 'Remove…');
       assert(text().includes('Remove jane@example.com?') && text().includes('Their 2 devices are cut off at once, and their iPhones go back to iCloud.'),
         'Removing a person asks first, saying what goes');
       button('Remove person').click();
       await until(() => calls.includes('remove jane@example.com') && !text().includes('jane@example.com'), 'Confirming removes them');
 
-      button('Make member', row('sam@example.com')).click();
+      await pick('sam@example.com', 'Make member');
       await until(() => calls.includes('member sam@example.com') && text().includes('sam@example.com @sam-example · Member') && !text().includes('Step down'),
         'Making the other admin a member leaves you the last admin, who can’t step down');
     },

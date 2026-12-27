@@ -35,18 +35,18 @@ Review it for correctness first, then nits. Draft comments only.`;
 const NOT_A_RULE = 'Add a "does" line to the header';
 
 const SUGGESTIONS: AgentRuleRunDto[] = [
-  { subject: 'acme/warehouse#4533', title: 'Cache block reads', occurredAt: '2026-11-05T11:00:00Z', verdict: 'PENDING', suggestion: true, authorization: null, outcome: null, skipped: 'Daily limit' },
-  { subject: 'acme/warehouse#4532', title: 'Retry flaky uploads', occurredAt: '2026-11-05T10:00:00Z', verdict: 'EDITED', suggestion: true, authorization: null, outcome: null, skipped: null },
-  { subject: 'acme/warehouse#4531', title: 'Split the storage writer', occurredAt: '2026-11-05T09:00:00Z', verdict: 'DISAGREED', suggestion: true, authorization: null, outcome: null, skipped: null },
+  { subject: 'acme/warehouse #4533', title: 'Cache block reads', occurredAt: '2026-11-05T11:00:00Z', verdict: 'PENDING', suggestion: true, authorization: null, outcome: null, skipped: 'Daily limit' },
+  { subject: 'acme/warehouse #4532', title: 'Retry flaky uploads', occurredAt: '2026-11-05T10:00:00Z', verdict: 'EDITED', suggestion: true, authorization: null, outcome: null, skipped: null },
+  { subject: 'acme/warehouse #4531', title: 'Split the storage writer', occurredAt: '2026-11-05T09:00:00Z', verdict: 'DISAGREED', suggestion: true, authorization: null, outcome: null, skipped: null },
 ];
 
 const RUNS: AgentRuleRunDto[] = [
-  { subject: 'acme/warehouse#4524', title: 'Cache block reads', occurredAt: '2026-11-04T09:00:00Z', verdict: 'PENDING', suggestion: false, authorization: null, outcome: null, skipped: null },
-  { subject: 'acme/warehouse#4523', title: 'Retry flaky uploads', occurredAt: '2026-11-03T16:00:00Z', verdict: 'DISAGREED', suggestion: false, authorization: null, outcome: null, skipped: null },
+  { subject: 'acme/warehouse #4524', title: 'Cache block reads', occurredAt: '2026-11-04T09:00:00Z', verdict: 'PENDING', suggestion: false, authorization: null, outcome: null, skipped: null },
+  { subject: 'acme/warehouse #4523', title: 'Retry flaky uploads', occurredAt: '2026-11-03T16:00:00Z', verdict: 'DISAGREED', suggestion: false, authorization: null, outcome: null, skipped: null },
   // It would have prepared this review, but the user is growing there, so it only watched and the user's own review agreed.
-  { subject: 'acme/warehouse#4522', title: 'Split the storage writer', occurredAt: '2026-11-03T12:00:00Z', verdict: 'AGREED', suggestion: false, authorization: null, outcome: null,
+  { subject: 'acme/warehouse #4522', title: 'Split the storage writer', occurredAt: '2026-11-03T12:00:00Z', verdict: 'AGREED', suggestion: false, authorization: null, outcome: null,
     skipped: 'You’re growing in plugin/storage (Contributor, rising), so it only watched' },
-  { subject: 'acme/warehouse#4521', title: 'Fix the page cache', occurredAt: '2026-11-03T10:00:00Z', verdict: 'AGREED', suggestion: false, authorization: null, outcome: null, skipped: null },
+  { subject: 'acme/warehouse #4521', title: 'Fix the page cache', occurredAt: '2026-11-03T10:00:00Z', verdict: 'AGREED', suggestion: false, authorization: null, outcome: null, skipped: null },
 ];
 
 /** The backend's reading, reduced to what these scenarios use: a name line, and refusal without a "does" line. */
@@ -183,6 +183,8 @@ function fixture(initial: AgentRuleDto[] = ALL, skills: AgentSkillDto[] = [], re
       button.click();
       await settle();
     },
+    /** Picks one of the things a rule's … can do with it. */
+    async pick(name: string, item: string) { await this.click(`More for ${name}`); await this.click(item); },
     /** Turns a rule or one of the Assistant's jobs on or off with its switch. */
     async turn(label: string) {
       const toggle = element<HTMLButtonElement>(`[role="switch"][aria-label="${label}"]`, host, `${label} needs a switch`);
@@ -221,7 +223,7 @@ export async function showPreview(opened = false): Promise<void> {
   ], [{ id: 'skill-1', name: 'Run the focused tests before you finish', instructions: 'Run the focused tests before you finish.', enabled: true, scope: 'DEVELOPMENT', builtIn: true }]);
   await settle();
   if (opened) {
-    await view.click('Remove Rerun checks that failed by chance');
+    await view.pick('Rerun checks that failed by chance', 'Remove rule');
     element<HTMLButtonElement>('.setw-rule-more', view.host).click();
     element<HTMLDetailsElement>('.setw-rule-old', view.host).open = true;
     await settle();
@@ -244,8 +246,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await view.type(RULE);
     await view.click('Check rule');
     const said = view.said();
-    assert(said?.includes('When: A review is requested from you · in acme/warehouse') === true
-      && said.includes('Does: An agent reads the change before you do.') && said.includes('Counts when you review it within 3 days'), `Check rule shows what the rule says: ${said}`);
+    assert(said?.includes('WhenA review is requested from you · in acme/warehouse') === true
+      && said.includes('DoesAn agent reads the change before you do.') && said.includes('CountsWhen you review it within 3 days'), `Check rule shows what the rule says: ${said}`);
     await view.type(`${RULE}\nNever post.`);
     assert(view.said() === null, 'Editing the text clears a check of the text before it');
     await view.click('Save rule');
@@ -316,7 +318,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(view.rows('On')[0].includes('7 this week') && view.rows('On')[1].includes('Since Nov 3'), `Its row counts the week, or says since when it is on: ${view.rows('On').join(' | ')}`);
     assert(view.rows('On')[1].includes('tests it and pushes it.'), `A rule that pushes its fixes says so: ${view.rows('On')[1]}`);
     await view.open('Fix failing checks and conflicts');
-    assert(view.said()?.includes('Does: An agent makes the fix on your Mac, tests it and pushes it.') === true, `and so does its box: ${view.said()}`);
+    assert(view.said()?.includes('DoesAn agent makes the fix on your Mac, tests it and pushes it.') === true, `and so does its box: ${view.said()}`);
   }, [{ ...BUILT_IN.answer, mode: 'SUGGEST', lately: 7 }, { ...BUILT_IN.fix, mode: 'AUTO' }]);
 
   await check('says that a rule stopped and why, and has it go on or turns it off', async view => {
@@ -351,12 +353,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await view.open('Send back work that breaks your rules');
     assert(view.title()?.includes('Send back work that breaks your rules in harbor/lakehouse') === true && view.dialog()?.querySelector('textarea') === null
       && view.said()?.includes('in harbor/lakehouse') === true, `Its box says what it does there, with no text to change: ${view.said()}`);
-    await view.click('Done');
+    await view.click('Close');
     // The two share a name, so their switches say the place.
     await view.turn('Send back work that breaks your rules in harbor/lakehouse');
     assert(view.on().length === 1 && view.watching().length === 1 && view.rows('Watching')[0].includes('Everywhere but harbor/lakehouse, where it is on.'),
       `The wider one says what is left for it: ${view.rows('Watching').join(' | ')}`);
-    await view.click('Remove Send back work that breaks your rules in harbor/lakehouse');
+    await view.pick('Send back work that breaks your rules in harbor/lakehouse', 'Remove rule');
     assert(view.rows('On')[0].includes('Removed “Send back work that breaks your rules in harbor/lakehouse”.') && view.rows('Watching')[0].includes('It returns finished work to its task'),
       `Removed, it says which one went: ${view.rows('On').join(' | ')}`);
   }, [{ ...BUILT_IN.check, inRow: 2 }, { ...foundIn(BUILT_IN.check, 'harbor/lakehouse'), inRow: 4 }]);
@@ -366,14 +368,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   }, [BUILT_IN.review, { ...foundIn(BUILT_IN.review, 'harbor/mirror', { name: 'Prepare reviews from riley', authors: ['riley'] }), mode: 'SUGGEST' }]);
 
   await check('removes any rule where it stands, undoes it, and brings one back later', async view => {
-    await view.click('Remove Answer your reviewers');
+    await view.pick('Answer your reviewers', 'Remove rule');
     assert(view.rows('On')[0].includes('Removed “Answer your reviewers”. It won’t do this or ask again.') && backend.rules[0].removed
       && view.host.querySelector('.setw-rule-old') === null, `It stops at once and says so where it stood: ${view.rows('On').join(' | ')}`);
     assert(document.activeElement?.textContent === 'Undo', 'The way back has the focus the removed row had');
     await view.click('Undo');
     assert(view.on().join() === 'Answer your reviewers' && !backend.rules[0].removed, 'Undo has it go on as before');
     backend.refuses = 'The rules could not be saved';
-    await view.click('Remove Prepare reviews');
+    await view.pick('Prepare reviews', 'Remove rule');
     assert(view.alert() === 'Not removed. The rules could not be savedTry again' && view.watching().join() === 'Prepare reviews', `One that could not be removed stays and says why: ${view.alert()}`);
     backend.refuses = null;
     await view.click('Try again');
@@ -394,9 +396,9 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await view.open('Review PRs that need me');
     assert(view.title()?.includes('Edit rule') === true && view.text() === RULE, 'A rule of the user’s own opens as text');
     const record = view.record();
-    assert(record.length === 4 && record[0].startsWith('Not decided yet acme/warehouse#4524Cache block reads')
-      && record[1].startsWith('You didn’t, in time acme/warehouse#4523') && record[3].startsWith('You did it acme/warehouse#4521')
-      && record[2].startsWith('You did it · You’re growing in plugin/storage (Contributor, rising), so it only watched acme/warehouse#4522'),
+    assert(record.length === 4 && record[0].startsWith('Not decided yet acme/warehouse #4524Cache block reads')
+      && record[1].startsWith('You didn’t, in time acme/warehouse #4523') && record[3].startsWith('You did it acme/warehouse #4521')
+      && record[2].startsWith('You did it · You’re growing in plugin/storage (Contributor, rising), so it only watched acme/warehouse #4522'),
     `The box lists each time with what you did: ${record.join(' | ')}`);
     await view.type(RULE.replace('need me', 'ask for me'));
     await view.click('Save rule');
@@ -406,8 +408,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   await check('shows what you did with the work a rule prepared', async view => {
     await view.open('Review PRs that suggest');
     const record = view.record();
-    assert(record.length === 3 && record[0].startsWith('Daily limit acme/warehouse#4533') && record[1].startsWith('You changed it first acme/warehouse#4532')
-      && record[2].startsWith('You didn’t use it acme/warehouse#4531'), `The box shows a skipped one's reason, an edited one and one turned down: ${record.join(' | ')}`);
+    assert(record.length === 3 && record[0].startsWith('Daily limit acme/warehouse #4533') && record[1].startsWith('You changed it first acme/warehouse #4532')
+      && record[2].startsWith('You didn’t use it acme/warehouse #4531'), `The box shows a skipped one's reason, an edited one and one turned down: ${record.join(' | ')}`);
   }, [{ ...own('rule-3', RULE.replace('need me', 'suggest')), mode: 'SUGGEST' }]);
 
   await check('shows what a rule of your own may do by itself before it is turned on, and turns it off once its words change', async view => {
@@ -453,7 +455,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   }, [{ ...own('rule-4', RULE), mode: 'AUTO', version: 2 }]);
 
   await check('switches what the Assistant does beside the rules, one by one', async view => {
-    const rows = view.rows('Assistant');
+    const rows = view.rows('The Assistant, on its own');
     assert(rows.length === 5 && rows[0].startsWith('Today’s picks') && rows[1].startsWith('Read what people ask') && rows[2].startsWith('Decide for me') && rows[3].startsWith('Pushes')
       && rows[4].startsWith('Quiet finishes'), `They have a list of their own, and Decide for me's kinds sit under it: ${rows.join(' | ')}`);
     await view.turn('Quiet finishes');
@@ -461,18 +463,20 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await view.turn('Quiet finishes');
     assert(backend.saved.at(-1)?.quietFinishes === true && view.isOn('Quiet finishes') === true, 'It turns on again');
     await view.turn('Decide for me');
-    assert(!view.rows('Assistant').some(row => row.startsWith('Pushes')), 'Decide for me off hides its kinds');
+    assert(!view.rows('The Assistant, on its own').some(row => row.startsWith('Pushes')), 'Decide for me off hides its kinds');
   });
 
   await check('says what a built-in rule does in words, with nothing to save', async view => {
     await view.open('Answer your reviewers');
     assert(view.title()?.includes('Answer your reviewers') === true && view.dialog()?.querySelector('textarea') === null, 'Its box carries its name, and no text to change');
     const said = view.said() ?? '';
-    assert(said.includes('When: A reviewer comments on your pull request') && said.includes('You send them with one click.') && said.includes('at most 3 times a day') && said.includes('Do it well.'),
+    assert(said.includes('WhenA reviewer comments on your pull request') && said.includes('You send them with one click.') && said.includes('at most 3 times a day') && said.includes('Do it well.'),
       `It says when it works, who sends the answers, how often it starts and what the agent is told: ${said}`);
     assert(!(view.dialog()?.textContent ?? '').includes('Check rule'), 'Nothing rechecks it');
-    await view.click('Done');
-    assert(view.dialog() === null, 'Done closes the box');
+    await view.turn('Answer your reviewers, on');
+    assert(view.isOn('Answer your reviewers') === true && view.dialog() !== null, 'It can be turned on where it says what it does');
+    await view.click('Close');
+    assert(view.dialog() === null, 'Close closes the box');
   });
 
   await check('adds a rule from the form: a suggestion fills it, it says what the rule does, and saves it to watch', async view => {

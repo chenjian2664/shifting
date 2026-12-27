@@ -745,7 +745,7 @@ async function offersSetUpWithChatOff(): Promise<void> {
   try {
     await settle();
     const link = element<HTMLAnchorElement>('.ask-bar a', view.host, 'The bar links to set-up');
-    assert(link.textContent === 'Set up the Assistant' && link.getAttribute('href') === settingsRoute('features') && view.host.querySelector('.ask-bar textarea') === null,
+    assert(link.textContent === 'Set up the Assistant' && link.getAttribute('href') === settingsRoute('assistant') && view.host.querySelector('.ask-bar textarea') === null,
       `It goes to Settings › Features: ${link.textContent} ${link.getAttribute('href')}`);
   }
   finally { view.dispose(); }

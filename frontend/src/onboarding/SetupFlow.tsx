@@ -25,7 +25,7 @@ import { ruleJob } from '../rules/ruleWords';
 import { SaveState, SettingsCard, SettingsRow, Toggle, useSetting } from '../settings/primitives';
 import { useInOrder, useLoaded } from '../settings/saves';
 import { Unread } from '../settings/Unread';
-import { AutomationLevelRow } from '../settings/WorkflowPage';
+import { AutomationLevelRow } from '../settings/TaskAutomation';
 import type { AgentModelSettingDto, AgentRuleDto, AppPreferencesDto, AppThemeDto, AssistantPermissionsDto, DevelopmentAutomationDto, ModelSettingsDto, SetupPreferencesDto, SetupStep } from '../types';
 import AgentSetup from './AgentSetup';
 import ChatStep, { type ChatPhase } from './ChatStep';

@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
-import { useState } from 'react';
+import { Button } from '@shifting/ui/slate';
+import { useRef, useState } from 'react';
 import { clock } from '@shifting/ui/displayText';
 import type {
   AgentModelType,
@@ -23,18 +23,17 @@ import type {
 import RepoAvatar from '../RepoAvatar';
 import { providerName } from '../pulls/PullRequestWorkspace';
 import { RelatedWorkspaceSettings } from '../workspaces/RelatedWorkspaces';
-import { isAntigravityAccount, isClaudeLane, isCodexAccount, isDeepSeekKeyLane } from './model';
-import ProviderRow, { ProvidersHeading, Unchecked } from './ProviderRow';
-import CliAccountsCard, { type CliAccountActions } from './CliAccountsCard';
+import AccountsCard from './AccountsCard';
+import type { CliAccountActions } from './CliAccountDialogs';
 import { AgentModelControls, typeLabel, type ModelChoice } from './ModelsPage';
-import { Badge, NameField, SaveButton, SettingsCard, SettingsRow, Toggle } from './primitives';
+import { Badge, NameField, SaveButton, SaveState, SettingsCard, SettingsRow, Toggle } from './primitives';
 import { Unread } from './Unread';
 
 /** Every workspace page says under its title which workspace it edits, because the picker can point anywhere. */
-function WorkspaceLine({ workspace }: { workspace: WorkspaceDto }) {
+export function WorkspaceLine({ workspace }: { workspace: WorkspaceDto }) {
   return (
     <div className="setw-workspace-line">
-      <RepoAvatar github={workspace.hostingServer.provider !== 'GITLAB'} owner={workspace.selectedOwner} repo={workspace.selectedRepo} size={17} radius={4} />
+      <RepoAvatar github={workspace.hostingServer.provider !== 'GITLAB'} owner={workspace.selectedOwner} repo={workspace.selectedRepo} size={17} />
       <span>{workspace.selectedOwner}/{workspace.selectedRepo}</span>
     </div>
   );
@@ -51,9 +50,7 @@ export function WorkspaceRepositoryPage({ workspace, settings, unread, onRead, o
   onResetTarget: () => Promise<void>;
   onRename: (name: string) => Promise<unknown>;
 }) {
-  const [branch, setBranch] = useState<string | null>(null);
   const target = settings?.commitsTarget;
-  const branchValue = branch ?? target?.branch ?? '';
 
   return (
     <div className="setw-page">
@@ -92,16 +89,9 @@ export function WorkspaceRepositoryPage({ workspace, settings, unread, onRead, o
               otherwise — so it reads as the fixed half of one field rather than a second value. */}
           <span className="setw-branch">
             <span className="setw-mono">{target.remote}/</span>
-            <input
-              className="setw-mono"
-              aria-label="Default target branch"
-              value={branchValue}
-              onChange={event => setBranch(event.target.value)}
-            />
+            <NameField className="setw-mono" aria-label="Default target branch" name={target.branch} onSave={onSaveTarget} />
           </span>
-          <SaveButton className="setw-btn-primary" tells disabled={branchValue.trim() === '' || branchValue === target.branch}
-            onClick={() => onSaveTarget(branchValue.trim()).then(() => setBranch(now => now === branch ? null : now))}>Save</SaveButton>
-          {target.overridden && <SaveButton variant="link" className="px-1" onClick={() => onResetTarget().then(() => setBranch(null))}>Use automatic</SaveButton>}
+          {target.overridden && <SaveButton variant="link" className="px-1" onClick={onResetTarget}>Use automatic</SaveButton>}
         </SettingsRow>}
       </SettingsCard>
     </div>
@@ -134,7 +124,6 @@ export function WorkspaceAgentsPage({
   onSaveSignIn?: (command: string, hours: number) => Promise<void>;
   onRunSignIn?: () => Promise<void>;
 }) {
-  const providers = (models?.providers ?? []).filter(provider => !isClaudeLane(provider.id) && !isCodexAccount(provider.id) && !isAntigravityAccount(provider.id));
   return (
     <div className="setw-page">
       <h1>Model overrides</h1>
@@ -162,25 +151,11 @@ export function WorkspaceAgentsPage({
           <SignInRow setting={settings.signIn} onSave={onSaveSignIn} onRun={onRunSignIn} />
         </SettingsCard>
       </>}
-      <ProvidersHeading checkedAt={models?.checkedAt} checking={checking} onCheck={onCheck} />
-      {(models !== null || checking) && <SettingsCard>
-        {models !== null && <Unchecked why={unchecked} onCheck={onCheck} />}
-        {providers.length === 0 && (checking ? <Loading>Checking providers…</Loading> : <div className="setw-row-empty">No other providers found.</div>)}
-        {providers.map(provider => (
-          <ProviderRow key={provider.id} provider={provider} checking={checking}
-            onCheck={onCheck} onSignIn={isDeepSeekKeyLane(provider.id) ? undefined : onSignIn} />
-        ))}
-      </SettingsCard>}
-      {(accountActions || onAddAntigravityAccount) && <div className="setw-footnote">
-        Accounts added here work only in this repository. Global accounts remain available.
-        Select new accounts for Development and Review in Model overrides.
-      </div>}
-      <CliAccountsCard providerName="Codex" providers={models?.providers ?? []} checking={checking} onCheck={onCheck}
-        onSignIn={onSignIn} repository {...accountActions?.('Codex')} />
-      <CliAccountsCard providers={models?.providers ?? []} checking={checking} onCheck={onCheck}
-        onSignIn={onSignIn} repository {...accountActions?.('Claude')} />
-      <CliAccountsCard providerName="Antigravity" providers={models?.providers ?? []} checking={checking} onCheck={onCheck} onSignIn={onSignIn}
-        onAddProfile={onAddAntigravityAccount} onRemove={onRemoveAntigravityAccount} repository onRestrict={onRestrictAntigravityAccount} />
+      {models !== null && <>
+        <AccountsCard repository providers={models.providers} checkedAt={models.checkedAt} checking={checking} unchecked={unchecked} onCheck={onCheck} onSignIn={onSignIn}
+          accountActions={accountActions} onAddAntigravityAccount={onAddAntigravityAccount} onRemoveAntigravityAccount={onRemoveAntigravityAccount} onRestrictAntigravityAccount={onRestrictAntigravityAccount} />
+        <div className="setw-footnote">An account added here works only in this repository. A Claude account is then used here at once; choose any other above.</div>
+      </>}
     </div>
   );
 }
@@ -203,35 +178,28 @@ function SignInRow({ setting, onSave, onRun }: {
   const parsedHours = Number(hoursValue);
   const validHours = Number.isInteger(parsedHours) && parsedHours >= 1 && parsedHours <= 720;
   const changed = commandValue.trim() !== (setting?.command ?? '') || (setting !== null && parsedHours !== setting.hours);
-  const subtitle = setting === null
-    ? 'Runs in your login shell before an agent starts, when the last sign-in is older than this'
-    : setting.signedInAt === null ? 'Not signed in yet' : `Last signed in ${clock(new Date(setting.signedInAt))}`;
-  return (
-    <SettingsRow title="Sign in before work" subtitle={subtitle}>
-      <input
-        className="setw-input setw-mono"
-        aria-label="Sign-in command"
-        placeholder="./scripts/login.sh"
-        style={{ width: 220 }}
-        value={commandValue}
-        onChange={event => setCommand(event.target.value)}
-      />
-      <input
-        className="setw-input"
-        type="number"
-        min={1}
-        max={720}
-        aria-label="Sign in again after this many hours"
-        style={{ width: 56 }}
-        value={hoursValue}
-        onChange={event => setHours(event.target.value)}
-      />
-      <span className="setw-row-sub">hours</span>
-      <SaveButton className="setw-btn-primary" tells disabled={onSave === undefined || !changed || !validHours}
-        onClick={() => onSave?.(commandValue.trim(), parsedHours).then(() => { setCommand(now => now === command ? null : now); setHours(now => now === hours ? null : now); })}>Save</SaveButton>
-      {setting !== null && onRun !== undefined && <SaveButton variant="ghost" className="setw-btn is-quiet" unsaved="Not signed in." busy={changed} onClick={onRun}>Run now</SaveButton>}
+  const field = useRef<HTMLInputElement>(null);
+  const save = () => onSave?.(commandValue.trim(), parsedHours).then(() => {
+    setCommand(now => now === command ? null : now);
+    setHours(now => now === hours ? null : now);
+    // Save goes now, and the keyboard with it.
+    if (field.current?.parentElement?.contains(document.activeElement)) field.current.focus();
+  });
+  return <>
+    <SettingsRow title="Sign in before work" subtitle={setting === null ? 'A command that runs before an agent starts, such as a package server’s login'
+      : setting.signedInAt === null ? 'Not signed in yet' : `Last signed in ${clock(setting.signedInAt)}`}>
+      {setting !== null && onRun !== undefined && <SaveButton variant="outline" className="setw-btn" unsaved="Not signed in." busy={changed} onClick={onRun}>Run now</SaveButton>}
     </SettingsRow>
-  );
+    <SaveState>{({ mark, failure }) => <div className="setw-row setw-signin">
+      <input ref={field} className="setw-input setw-mono" aria-label="Sign-in command" placeholder="./scripts/login.sh" value={commandValue} onChange={event => setCommand(event.target.value)} />
+      <label className="setw-row-sub">every
+        <input className="setw-input" type="number" min={1} max={720} aria-label="Sign in again after this many hours" value={hoursValue} onChange={event => setHours(event.target.value)} />
+        hours</label>
+      {mark}
+      <span hidden={!changed}><SaveButton className="setw-btn-primary" tells disabled={onSave === undefined || !changed || !validHours} onClick={save}>Save</SaveButton></span>
+      {failure}
+    </div>}</SaveState>
+  </>;
 }
 
 export function WorkspaceAdvancedPage({ workspace, onUnwatch, onDelete }: {
@@ -248,7 +216,7 @@ export function WorkspaceAdvancedPage({ workspace, onUnwatch, onDelete }: {
           <Button variant="outline" type="button" className="setw-btn" onClick={onUnwatch}>Unwatch</Button>
         </SettingsRow>
         <SettingsRow title="Delete local data" subtitle={`Keeps everything on ${providerName(workspace.hostingServer)}`}>
-          <Button variant="destructive" type="button" className="setw-btn is-danger" onClick={onDelete}>Delete…</Button>
+          <Button variant="outline" type="button" className="setw-btn" onClick={onDelete}>Delete…</Button>
         </SettingsRow>
       </SettingsCard>
     </div>

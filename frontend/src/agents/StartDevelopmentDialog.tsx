@@ -126,7 +126,7 @@ export function LaunchFields({ providers, laneId, model, effort, onSelectLane, o
             return (
               <option key={provider.id} value={provider.id} disabled={!available}>
                 {provider.label || laneLabel(provider.id)}
-                {available ? '' : ` — ${providerStatusLabel(provider.readiness, false).label}`}
+                {available ? '' : ` — ${providerStatusLabel(provider.readiness, false)}`}
               </option>
             );
           })}

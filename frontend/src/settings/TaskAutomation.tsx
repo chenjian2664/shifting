@@ -46,17 +46,18 @@ function LevelSlider({ value, onChange }: LevelProps) {
   </div>;
 }
 
-export default function WorkflowPage({ automation, preferences, providers }: {
+/** The first section of Settings → Rules: how far a task goes by itself once its agent is done. */
+export default function TaskAutomation({ automation, preferences, providers }: {
   automation: LoadedSettings<DevelopmentAutomationDto>;
   preferences: LoadedSettings<AppPreferencesDto>;
   providers: Known<ModelProviderDto[]>;
 }) {
   const { value, change } = automation;
   const mergeDelay = preferences.value?.autoMergeDelayMinutes;
-  return <div className="setw-page">
-    <h1>Workflow</h1>
-    {value === null ? <Unread {...automation} what="your automation" /> : <>
-      <SettingsCard>
+  return <section aria-label="When an agent finishes a task">
+    <div className="setw-section"><span className="setw-section-title">When an agent finishes a task</span><span className="setw-section-note">Each step includes the ones before it</span></div>
+    <SettingsCard>
+      {value === null ? <Unread {...automation} what="your automation" line /> : <>
         <AutomationLevelRow value={value.level} onChange={level => change({ level })} />
         {includesLevel(value.level, 'CI_FIX') && (providers.value === null ? <Unread {...providers} what="your agents" line />
           : <CiProviderRow value={value.ciLaneId} providers={providers.value} onChange={ciLaneId => change({ ciLaneId })} />)}
@@ -66,9 +67,8 @@ export default function WorkflowPage({ automation, preferences, providers }: {
             options={MERGE_DELAYS.map(minutes => ({ value: String(minutes), label: delayLabel(minutes) }))}
             onSelect={minutes => preferences.change({ autoMergeDelayMinutes: Number(minutes) })} />
         </SettingsRow>)}
-      </SettingsCard>
-      <p className="setw-footnote">Each step includes the ones before it. You can override this default before a new task starts.</p>
-      {includesLevel(value.level, 'CI_FIX') && <p className="setw-footnote">CI monitoring has no time limit. It allows up to 3 repairs per run and 3 reruns per revision.</p>}
-    </>}
-  </div>;
+      </>}
+    </SettingsCard>
+    {value !== null && includesLevel(value.level, 'CI_FIX') && <div className="setw-footnote">You can choose another step before a task starts. A failed run is repaired up to 3 times.</div>}
+  </section>;
 }

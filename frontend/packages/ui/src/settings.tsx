@@ -11,12 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Check } from 'lucide-react';
+import { Check, Ellipsis, Plus, TriangleAlert } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { Button } from './slate/button';
 import { Spinner } from './slate/spinner';
 import { WaitButton } from './slate/wait-button';
 import { QUIET_MS, useWaiting } from './slate/waiting';
+import { useMenu } from './useMenu';
 import { spendKey } from './usePopoverDismiss';
 
 type Asked = {
@@ -150,20 +151,121 @@ export function SettingsRow({ icon, title, badge, subtitle, children }: {
   );
 }
 
+/** Whose an account is, in its second line. Only what is wrong with it is said besides, first and in amber; that all is well needs no word. */
+export function AccountLine({ wrong, children }: { wrong: ReactNode; children?: ReactNode }) {
+  const told = wrong !== null && wrong !== undefined;
+  return <>{told && <span className="setw-warns"><TriangleAlert size={14} aria-hidden="true" />{wrong}</span>}{told && children ? ' · ' : ''}{children}</>;
+}
+
+/** An account that Shifting is signed in with, wherever it is listed: its picture, its name, whose it is, and its button where it needs one. */
+export function AccountRow({ picture, name, wrong = null, whose, children }: {
+  /** 32 px wide. */
+  picture: ReactNode;
+  name: ReactNode;
+  wrong?: ReactNode;
+  whose?: ReactNode;
+  children?: ReactNode;
+}) {
+  return <SettingsRow icon={picture} title={name} subtitle={<AccountLine wrong={wrong}>{whose}</AccountLine>}>{children}</SettingsRow>;
+}
+
+type AddLine = {
+  label: string;
+  /** The rows over it begin with a picture, so the plus stands under those and its words under the names. */
+  pictures?: boolean;
+  /** Something else on the page is under way. */
+  busy?: boolean;
+};
+
+/** Whether what was started last still runs, for a button that waits in its place for the promise `start` gets; and `start`. */
+function useStarted(): [boolean, (answer: unknown) => void] {
+  const [runs, setRuns] = useState(false);
+  return [runs, answer => {
+    if (!(answer instanceof Promise)) return;
+    setRuns(true);
+    const stop = () => setRuns(false);
+    answer.then(stop, stop);
+  }];
+}
+
+/** It takes no press while something runs, but keeps its words, its place and the focus; what it started itself has a spinner in the plus's place. */
+function AddButton({ label, pictures = false, busy = false, runs, onClick, ...props }: AddLine & { runs: boolean } & Pick<ComponentProps<'button'>, 'onClick' | 'aria-haspopup' | 'aria-expanded'>) {
+  const waiting = useWaiting(runs), off = busy || runs;
+  return <button type="button" className={pictures ? 'has-pictures' : undefined} aria-disabled={off || undefined} aria-busy={runs || undefined} {...props} onClick={off ? undefined : onClick}>
+    {waiting ? <Spinner size={14} /> : <Plus size={14} aria-hidden="true" />}<span>{label}</span></button>;
+}
+
+/** The last line of a card, which adds one more. */
+export function AddAction({ onClick, ...line }: AddLine & { onClick: () => unknown }) {
+  const [runs, start] = useStarted();
+  return <AddButton {...line} runs={runs} onClick={() => start(onClick())} />;
+}
+
+export type MoreItem = {
+  label: string;
+  icon: ReactNode;
+  /** One that answers with a promise is a change of the row's, which then says that it takes a while and why it was not kept. */
+  run: () => unknown;
+  /** Leads the reason of a change that was not kept, such as "Not removed." */
+  unsaved?: string;
+  /** Said once it was done, where the row may look the same before and after, such as "Checked". */
+  tells?: string;
+  destructive?: boolean;
+  /** Why it is off now. */
+  disabled?: string;
+};
+type Choices = { label: string; items: MoreItem[]; busy?: boolean };
+
+/** What else can be done with a row, behind one … at its end: its rare actions, and the one that takes it away last. */
+export function MoreMenu({ label, items, busy = false, autoFocus }: Choices & { autoFocus?: boolean }) {
+  const [open, setOpen] = useState(false);
+  /** What was picked is under way: its menu is gone, so the … waits in its place, and nothing else of the row is picked meanwhile. */
+  const [waits, start] = useStarted();
+  const { run, pressed } = useContext(SaveContext);
+  return <span className="setw-more">
+    <Button variant="ghost" size="icon-sm" type="button" aria-label={label} title="More" aria-haspopup="menu" aria-expanded={open} pending={waits} disabled={busy || pressed && !waits} autoFocus={autoFocus}
+      onClick={() => setOpen(now => !now)}><Ellipsis aria-hidden="true" /></Button>
+    {open && <ItemMenu label={label} items={items} onPick={({ run: change, unsaved, tells }) => start(run({ change, unsaved, tells }, 'button'))} onClose={() => setOpen(false)} />}
+  </span>;
+}
+
+/** An AddAction whose list takes several kinds, and which asks for the kind first. */
+export function AddMenu({ label, items, busy = false }: Choices) {
+  const [open, setOpen] = useState(false);
+  const [runs, start] = useStarted();
+  return <span className="setw-more is-add">
+    <AddButton pictures label={label} busy={busy} runs={runs} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(now => !now)} />
+    {open && <ItemMenu label={label} items={items} onPick={item => start(item.run())} onClose={() => setOpen(false)} />}
+  </span>;
+}
+
+function ItemMenu({ label, items, onPick, onClose }: Omit<Choices, 'busy'> & { onPick: (item: MoreItem) => void; onClose: () => void }) {
+  const menu = useMenu<HTMLDivElement>(onClose, true);
+  // In the top layer, where neither the page's scrolling nor the next rows cover it.
+  const show = useCallback((host: HTMLDivElement) => {
+    host.showPopover();
+    const close = menu(host);
+    return () => {
+      // Its picture stays where it stood while it leaves.
+      const { offsetTop: top, offsetLeft: left } = host;
+      host.style.inset = `${top}px auto auto ${left}px`;
+      close();
+    };
+  }, [menu]);
+  return <div ref={show} className="setw-more__menu slate-menu" data-soft="menu" role="menu" aria-label={label} popover="manual">
+    {items.map(item => <button key={item.label} type="button" role="menuitem"
+      className={`slate-menu__item${item.destructive === true ? ' is-danger' : ''}`} aria-disabled={item.disabled !== undefined || undefined} title={item.disabled}
+      onClick={item.disabled !== undefined ? undefined : () => { onClose(); onPick(item); }}>
+      {item.icon}<span className="slate-menu__label">{item.label}</span></button>)}
+  </div>;
+}
+
 export function Badge({ children, tone }: { children: ReactNode; tone?: 'warn' }) {
   return <span className={`setw-badge${tone === 'warn' ? ' is-warn' : ''}`}>{children}</span>;
 }
 
 export function StatusDot({ tone }: { tone: 'ok' | 'warn' | 'bad' | 'idle' }) {
   return <span className={`setw-dot${tone === 'idle' ? '' : ` is-${tone}`}`} />;
-}
-
-/** The readiness badge's tone as a dot: the prototype shows a dot, the model layer speaks in badges. */
-export function dotTone(badgeTone: string): 'ok' | 'warn' | 'bad' | 'idle' {
-  if (badgeTone === 'is-ok') return 'ok';
-  if (badgeTone === 'is-warn') return 'warn';
-  if (badgeTone === 'is-danger') return 'bad';
-  return 'idle';
 }
 
 export function Toggle({ on, label, disabled, onChange }: {

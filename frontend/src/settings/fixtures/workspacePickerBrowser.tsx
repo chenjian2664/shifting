@@ -16,6 +16,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import AppSidebar from '../../AppSidebar';
 import type { WorkspaceDto, WorkspaceRelationshipsDto, WorkspaceSettingsDto } from '../../types';
+import { findSettings } from '../searchTitles';
 import SettingsWindow from '../SettingsWindow';
 import '../../css/base.css';
 import '../../css/settings-window.css';
@@ -23,7 +24,6 @@ import { assert, changeInput, element, press } from '../../fixtures/harness';
 import { errorMessage } from '../../errorMessage';
 
 const settle = () => new Promise<void>(resolve => setTimeout(() => requestAnimationFrame(() => resolve()), 0));
-
 
 function workspace(id: string, owner: string, repo: string) {
   return {
@@ -69,7 +69,7 @@ function stubBridge(reads: string[]) {
  * SettingsWindow alone would no longer exercise the picker — settings shares the
  * app sidebar instead of carrying one of its own.
  */
-function Harness({ exits }: { exits: () => void }) {
+function Harness({ exits, opened }: { exits: () => void; opened: string[] }) {
   const [workspaceId, setWorkspaceId] = useState('ws-1');
   const picked = (WORKSPACES.find(candidate => candidate.id === workspaceId) ?? WORKSPACES[0]) as WorkspaceDto;
   return (
@@ -81,7 +81,7 @@ function Harness({ exits }: { exits: () => void }) {
           github: false,
           workspaces: WORKSPACES as WorkspaceDto[],
           workspaceId: picked.id,
-          onSection: () => {},
+          onSection: section => { opened.push(section); },
           onWorkspace: setWorkspaceId,
           onExit: exits,
         }}
@@ -100,11 +100,14 @@ function fixture(reads: string[], onExit: () => void = () => {}) {
   host.style.cssText = 'display:flex;height:600px;width:1200px;overflow:hidden';
   document.body.append(host);
   const root = createRoot(host);
-  flushSync(() => root.render(<Harness exits={onExit} />));
+  /** The pages of the settings asked for. */
+  const opened: string[] = [];
+  flushSync(() => root.render(<Harness exits={onExit} opened={opened} />));
 
   return {
     host,
     writes,
+    opened,
     text: () => host.textContent ?? '',
     sidebar: () => host.querySelector<HTMLElement>('.app-sidebar'),
     async click(label: string) {
@@ -174,17 +177,19 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(target(view) === 'main', 'The chosen workspace settings must be shown');
   });
 
-  await check('switching workspace clears repository drafts before saving another target', async view => {
+  await check('a branch typed for one workspace is saved for that one, and never for the one picked next', async view => {
     await view.type('Default target branch', 'release-for-first');
     await view.click('Workspace being edited');
     await view.pick('owner/charts');
     await settle();
 
     assert(target(view) === 'main', 'The target must come from the chosen workspace');
-    assert(view.writes.length === 0, 'Switching workspaces must not save drafts');
+    assert(JSON.stringify(view.writes) === JSON.stringify([{ workspaceId: 'ws-1', value: 'release-for-first' }]), `What was typed is saved where it was typed: ${JSON.stringify(view.writes)}`);
     await view.type('Default target branch', 'release-for-second');
-    await view.click('Save');
-    assert(JSON.stringify(view.writes) === JSON.stringify([{ workspaceId: 'ws-2', value: 'release-for-second' }]), 'Only the new workspace draft may be saved');
+    assert(view.writes.length === 1, 'Nothing is saved while it is typed');
+    element('[aria-label="Default target branch"]', view.host).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    assert(JSON.stringify(view.writes.slice(1)) === JSON.stringify([{ workspaceId: 'ws-2', value: 'release-for-second' }]), 'Return saves the other one for the workspace that is open');
   });
 
   await check('the workspace menu is not clipped by the sidebar it opens in', async view => {
@@ -208,9 +213,22 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await settle();
     assert(view.menu() === null && document.activeElement?.getAttribute('aria-label') === 'Workspace being edited', 'Escape returns to the workspace control');
-    await view.type('Search account and settings', 'Codex');
-    await view.click('Clear settings search');
+    await view.type('Search account and settings', 'sign');
     const search = element<HTMLInputElement>('input[aria-label="Search account and settings"]', view.host);
+    search.focus();
+    const rows = [...view.host.querySelectorAll<HTMLElement>('.is-found > .app-sidebar__item')];
+    const lit = () => rows.flatMap((row, index) => row.dataset.lit === undefined ? [] : [index]).join();
+    const press = async (key: string) => { search.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); await settle(); };
+    assert(rows.length > 1 && lit() === '0' && search.getAttribute('aria-activedescendant') === rows[0].id, `The nearest setting is lit: ${rows.length}, ${lit()}`);
+    await press('ArrowDown');
+    assert(lit() === '1' && search.getAttribute('aria-activedescendant') === rows[1].id && document.activeElement === search, `The arrows move the light, not the keyboard: ${lit()}`);
+    await press('ArrowUp'); await press('ArrowUp');
+    assert(lit() === String(rows.length - 1), `and go round: ${lit()}`);
+    rows[1].dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); await settle();
+    assert(lit() === '1', `The pointer moves the same one: ${lit()}`);
+    await press('Enter');
+    assert(view.opened.join() === findSettings('sign')[1].entry.section, `Return opens the one that is lit: ${view.opened.join()}`);
+    await view.click('Clear settings search');
     assert(document.activeElement === search && search.value === '', 'Clearing keeps focus in settings search');
   });
 

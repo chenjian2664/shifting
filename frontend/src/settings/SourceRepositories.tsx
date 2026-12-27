@@ -48,7 +48,7 @@ export function RepositoryChoice({ label, workspaces, publicIds = [], all, chose
     {!all && <ul>
       {workspaces.map(space => <li key={space.id}><label>
         <input type="checkbox" checked={chosen.includes(space.id)} onChange={event => tick(space.id, event.target.checked)} />
-        <RepoAvatar github={space.hostingServer.provider !== 'GITLAB'} owner={space.monitoredOwner} repo={space.monitoredRepo} size={16} radius={4} />
+        <RepoAvatar github={space.hostingServer.provider !== 'GITLAB'} owner={space.monitoredOwner} repo={space.monitoredRepo} size={16} />
         <span className="setw-repos__name" title={workspaceName(space, workspaces)}>{workspaceName(space, workspaces)}</span>
         {publicIds.includes(space.id) && <span className="setw-repos__tail">public</span>}
       </label></li>)}

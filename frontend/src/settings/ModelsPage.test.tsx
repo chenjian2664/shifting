@@ -147,17 +147,19 @@ describe('models page', () => {
       settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false }, agents: SETTINGS.agents, reviewer: false, signIn }} />);
     const none = render(null);
     expect(none).toContain('>Sign in before work<');
-    expect(none).toContain('when the last sign-in is older than this');
+    expect(none).toContain('A command that runs before an agent starts');
     expect(none).toMatch(/aria-label="Sign in again after this many hours"[^>]*value="12"/);
     expect(none).not.toContain('Run now');
     const saved = render({ command: './scripts/login.sh', hours: 8, signedInAt: null });
     expect(saved).toMatch(/aria-label="Sign-in command"[^>]*value=".\/scripts\/login.sh"/);
     expect(saved).toContain('Not signed in yet');
     expect(saved).toContain('>Run now<');
+    // Save comes once something is changed.
+    expect(saved).toMatch(/<span hidden="">.*?>Save<.*?<\/span>/);
     expect(render({ command: './scripts/login.sh', hours: 8, signedInAt: '2026-12-21T09:00:00Z' })).toContain('Last signed in ');
   });
 
-  it('offers Install on the missing Antigravity CLI row only, not on its accounts', () => {
+  it('offers Install on the row of a missing Antigravity only, not on its accounts', () => {
     const missing = { ...SETTINGS.providers[0], readiness: 'CLI_MISSING' as const, version: null };
     const settings = { ...SETTINGS, providers: [
       { ...missing, id: 'antigravity', label: 'Antigravity' },
@@ -167,6 +169,18 @@ describe('models page', () => {
       onCheck={vi.fn()} onChoose={vi.fn()} onInherit={vi.fn()} onAddKey={vi.fn()} onRemoveKey={vi.fn()} />);
     expect(html.match(/>Install</g)).toHaveLength(1);
     expect(html).toContain('Not installed · Install agy, then check again');
+  });
+
+  it('warns of an agent that works only in part, and asks for no sign-in', () => {
+    const lines = (readiness: 'READY' | 'DEGRADED', checking = false) => {
+      const html = renderToStaticMarkup(<ModelsPage settings={{ ...SETTINGS, apiKeys: [], providers: [{ ...SETTINGS.providers[0], id: 'claude', label: 'Claude', readiness, diagnostic: 'sam@example.com', version: '2.1.0' }] }}
+        checking={checking} unchecked={null} onCheck={vi.fn()} onSignIn={vi.fn()} onChoose={vi.fn()} onInherit={vi.fn()} onAddKey={vi.fn()} onRemoveKey={vi.fn()} />);
+      expect(html).not.toContain('>Sign in<');
+      return html.split('<div class="setw-row-sub">').at(-1)?.split('</div>')[0].replace(/<svg.*?<\/svg>/, '!');
+    };
+    expect(lines('DEGRADED')).toBe('<span class="setw-warns">!Limited</span> · sam@example.com · v2.1.0');
+    expect(lines('READY')).toBe('Ready · sam@example.com · v2.1.0');
+    expect(lines('DEGRADED', true)).toBe('Checking… · sam@example.com · v2.1.0');
   });
 
   it('shows the upgrade command for a CLI below the minimum, since Shifting never upgrades it', () => {
@@ -194,16 +208,30 @@ describe('models page', () => {
     expect(markup).not.toContain('aria-label="Browser effort"');
   });
 
-  it('shows provider status and account controls without footnotes', () => {
-    expect(markup).toContain('Codex CLI');
-    expect(markup).not.toContain('DeepSeek · personal CLI');
-    expect(markup.match(/DeepSeek · personal/g)).toHaveLength(1);
-    expect(markup).toContain('v0.153.4');
-    expect(markup).toContain('sk-4f••••2a1');
-    expect(markup).toContain('Add API key');
-    expect(markup).toContain('Add Codex account');
-    expect(markup).toContain('Add Claude account');
-    expect(markup).toContain('Add Antigravity account');
+  it('lists every account in one card, a key with its last letters, and adds one at its foot', () => {
+    expect(markup.match(/>Accounts</g)).toHaveLength(1);
+    expect(markup).toContain('>Codex<');
+    expect(markup).not.toContain(' CLI');
+    expect(markup.match(/>DeepSeek · personal</g)).toHaveLength(1);
+    expect(markup).toContain('Ready · v0.153.4');
+    expect(markup).toContain('sk-4f••••2a1</span> · Ready');
+    expect(markup.match(/>Add an account</g)).toHaveLength(1);
     expect(markup).not.toContain('setw-footnote');
+  });
+
+  it('says what is wrong with an account first and in amber, and nothing in amber while all is well', () => {
+    expect(markup).not.toContain('setw-warns');
+    const page = (provider: Partial<ModelSettingsDto['providers'][number]>) => renderToStaticMarkup(<ModelsPage settings={{ ...SETTINGS, providers: [{ ...SETTINGS.providers[0], ...provider }] }} checking={false} unchecked={null}
+      onCheck={vi.fn()} onChoose={vi.fn()} onInherit={vi.fn()} onAddKey={vi.fn()} onRemoveKey={vi.fn()} />);
+    expect(page({ readiness: 'AUTHENTICATION_REQUIRED' })).toMatch(/class="setw-warns"><svg.*?<\/svg>Sign in required</);
+    expect(page({ id: 'codex-account-1', label: 'Codex · Work', readiness: 'AUTHENTICATION_REQUIRED', diagnostic: 'Signed out by OpenAI.' })).toMatch(/class="setw-warns"><svg.*?<\/svg>Signed out by OpenAI</);
+    expect(page({ readiness: 'CLI_MISSING' })).not.toContain('setw-warns');
+  });
+
+  it('names the account over its models, and says of each what it is good at', () => {
+    const described = { ...SETTINGS.providers[0].models[0], description: 'Most capable' };
+    const [option, plain] = modelOptions({ ...SETTINGS, providers: [{ ...SETTINGS.providers[0], label: 'Codex · Work', models: [described, SETTINGS.providers[0].models[1]] }] });
+    expect(option).toMatchObject({ label: 'Sol', note: 'Most capable', group: 'Codex · Work' });
+    expect(plain.note).toBeUndefined();
   });
 });

@@ -44,7 +44,7 @@ export function WorkPlaceCard() {
   };
   return <>
     <div className="setw-section"><span className="setw-section-title">Where work runs</span></div>
-    <SettingsCard footer={<div className="setw-foot-row"><span>Switching starts Shifting again the other way. What each keeps stays where it is.</span></div>}>
+    <SettingsCard>
       {PLACES.map(({ place, title, sub }) => <div key={place} className="setw-row">
         {place === 'host' ? <CloudMark size={32} /> : <span className="setw-tile"><Laptop size={16} strokeWidth={1.7} aria-hidden="true" /></span>}
         <div className="setw-row-main"><div className="setw-row-title">{title}</div><div className="setw-row-sub">{sub}</div></div>
@@ -52,6 +52,7 @@ export function WorkPlaceCard() {
           : <Button variant="outline" type="button" className="setw-btn" onClick={() => { setError(null); setAsking(place); }}>Switch</Button>}</div>
       </div>)}
     </SettingsCard>
+    <div className="setw-footnote">Switching starts Shifting again. What each keeps stays where it is.</div>
     {asking !== null && <Dialog title={asking === 'host' ? 'Run your work on your own server?' : 'Run your work on this Mac?'} confirmLabel="Switch"
       pending={busy} error={error} onCancel={() => setAsking(null)} onConfirm={() => switchTo(asking)}>
       <p>{asking === 'host'
@@ -69,23 +70,26 @@ const PART_ROWS: ReadonlyArray<{ name: PartName; title: string; Icon: typeof Bot
 
 /** The parts on this Mac: each one's size, or when it comes, and a download in progress; the engine stays, the others can go. */
 export function PartRows({ parts, onRemove }: { parts: PartInfo[]; onRemove: (name: PartName) => Promise<unknown> }) {
-  return <SettingsCard footer={<div className="setw-foot-row"><span>Parts update with Shifting. Removing one frees its space; it downloads again when you use it.</span></div>}>
-    {PART_ROWS.flatMap(({ name, title, Icon, here, later }) => {
-      const part = parts.find(each => each.name === name);
-      if (part === undefined) return [];
-      const progress = part.progress;
-      const sub = progress?.state === 'downloading' ? `Downloading${progress.total > 0 ? ` · ${bytes(progress.received) || '0 MB'} of ${bytes(progress.total)}` : '…'}`
-        : progress?.state === 'checking' ? 'Checking…'
-        : part.ready ? here(bytes(part.installed) || '—')
-        : progress?.state === 'failed' ? progress.error ?? 'The download stopped.' : later;
-      return [<SaveState key={name}>{({ failure }) => <div className="setw-row">
-        <span className="setw-tile"><Icon size={16} strokeWidth={1.7} aria-hidden="true" /></span>
-        <div className="setw-row-main"><div className="setw-row-title">{title}</div><div className="setw-row-sub">{sub}</div>{failure}</div>
-        {part.ready && <div className="setw-row-controls">{name === 'engine' ? <span className="setw-row-sub">In use</span>
-          : <SaveButton variant="outline" className="setw-btn" unsaved="Not removed." onClick={() => onRemove(name)}>Remove</SaveButton>}</div>}
-      </div>}</SaveState>];
-    })}
-  </SettingsCard>;
+  return <>
+    <SettingsCard>
+      {PART_ROWS.flatMap(({ name, title, Icon, here, later }) => {
+        const part = parts.find(each => each.name === name);
+        if (part === undefined) return [];
+        const progress = part.progress;
+        const sub = progress?.state === 'downloading' ? `Downloading${progress.total > 0 ? ` · ${bytes(progress.received) || '0 MB'} of ${bytes(progress.total)}` : '…'}`
+          : progress?.state === 'checking' ? 'Checking…'
+          : part.ready ? here(bytes(part.installed) || '—')
+          : progress?.state === 'failed' ? progress.error ?? 'The download stopped.' : later;
+        return [<SaveState key={name}>{({ failure }) => <div className="setw-row">
+          <span className="setw-tile"><Icon size={16} strokeWidth={1.7} aria-hidden="true" /></span>
+          <div className="setw-row-main"><div className="setw-row-title">{title}</div><div className="setw-row-sub">{sub}</div>{failure}</div>
+          {part.ready && <div className="setw-row-controls">{name === 'engine' ? <span className="setw-row-sub">In use</span>
+            : <SaveButton variant="ghost" className="setw-btn is-quiet" unsaved="Not removed." onClick={() => onRemove(name)}>Remove</SaveButton>}</div>}
+        </div>}</SaveState>];
+      })}
+    </SettingsCard>
+    <div className="setw-footnote">Removing one frees its space; it downloads again when you use it.</div>
+  </>;
 }
 
 /** Settings › General, for work on this Mac: the parts it downloaded, which a full copy of Shifting carries instead. */

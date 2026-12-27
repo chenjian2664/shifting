@@ -44,6 +44,21 @@ const latest: ModelSettingsDto = {
     { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', description: '', efforts: ['high'], defaultEffort: 'high' }] }],
 };
 
+/** A model of one account: the open menu names the account once, over its models. */
+function modelOf(account: string, model: string, host: ParentNode): HTMLButtonElement | undefined {
+  let under = '';
+  return [...host.querySelectorAll<HTMLElement>('[role="listbox"] > :is(.slate-menu__heading, [role="option"])')].find((each): each is HTMLButtonElement => {
+    if (!(each instanceof HTMLButtonElement)) { under = each.textContent ?? ''; return false; }
+    return under === account && each.textContent?.includes(model) === true;
+  });
+}
+
+/** Picks something from a row's … or from what a card can add. */
+async function pick(menu: string, item: string, host: ParentNode) {
+  press(button(menu, host)); await settle();
+  press(button(item, host)); await settle();
+}
+
 export async function run(): Promise<{ name: string; error?: string }[]> {
   const results: { name: string; error?: string }[] = [];
   for (const [name, test] of Object.entries({
@@ -105,8 +120,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         }
         else {
           view.host.querySelector<HTMLButtonElement>('[aria-label="Development model"]')?.click(); await settle();
-          const choice = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')]
-            .find(button => button.textContent?.includes('Opus') && button.textContent?.includes('Claude Code'));
+          const choice = modelOf('Claude Code', 'Opus', view.host);
           assert(choice !== undefined, 'Another workspace model can be selected'); choice.click();
         }
         await settle();
@@ -218,14 +232,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           await press('Escape');
           assert(document.activeElement === model && !view.host.querySelector('[role="listbox"]') && writes.length === 0, 'Escape restores focus without saving');
           model.click(); await settle();
-          const choice = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.includes('Opus') && button.textContent?.includes('Claude Code'));
+          const choice = modelOf('Claude Code', 'Opus', view.host);
           assert(choice !== undefined, 'The other model is available'); choice.click(); await settle();
           const effort = element<HTMLButtonElement>('[aria-label="Development effort"]', view.host);
           assert(!effort.disabled && model.textContent?.includes('Opus') === true, 'The new model shows at once, and its effort can be picked');
           effort.click(); await settle();
-          const low = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.trim() === 'low');
+          const low = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.trim() === 'Low');
           assert(low !== undefined, 'The new model offers low effort'); low.click(); await settle();
-          assert(writes.join() === 'claude' && effort.textContent?.includes('low') === true, 'The effort shows at once and waits for the model');
+          assert(writes.join() === 'claude' && effort.textContent?.includes('Low') === true, 'The effort shows at once and waits for the model');
           pending.resolve(); await settle();
           assert(writes.join() === 'claude,claude', 'The effort edit keeps the newly selected model');
           assert(model.textContent?.includes('Opus') === true, 'The saved model stays visible even when its follow-up refresh fails');
@@ -242,7 +256,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       window.bridge.clearWorkspaceAgentModel = async (...args) => { saves.push('global'); return clear(...args); };
       const globalLink = () => [...view.host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Use global');
       view.host.querySelector<HTMLButtonElement>('[aria-label="Development model"]')?.click(); await settle();
-      const option = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.includes('Opus') && button.textContent?.includes('Claude Code'));
+      const option = modelOf('Claude Code', 'Opus', view.host);
       assert(option !== undefined, 'Another model is available'); option.click(); await settle();
       globalLink()?.click(); await settle();
       assert(saves.join() === 'own' && globalLink() === undefined, 'The link goes at once, and what it asks for waits for its turn');
@@ -253,25 +267,24 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     async 'global providers hide repository accounts and their models'(view: View) {
       await settle(); view.finish({ ...withAccount, providers: withAccount.providers.map(provider => provider.id === 'claude'
         ? { ...provider, readiness: 'AUTHENTICATION_REQUIRED', diagnostic: '' } : provider) }); await settle();
-      assert(view.host.textContent?.includes('Claude Code CLI · Default account') === true, 'Default Claude stays in the global providers card');
+      const names = [...view.host.querySelectorAll('.setw-section-title')].map(title => title.textContent);
+      assert(names.join() === 'Default models,Accounts', `All accounts are one list: ${names.join()}`);
+      const claudeRow = [...view.host.querySelectorAll('.setw-row')].find(row => row.querySelector('.setw-row-title')?.textContent === 'Claude');
+      assert(claudeRow?.querySelector('.setw-warns')?.textContent === 'Sign in required', 'The default Claude stays in it, with what is wrong said first');
       assert(!view.host.textContent?.includes('Claude · Work'), 'Named accounts stay out of global provider rows');
-      for (const label of ['Add Codex account', 'Add Claude account', 'Add API key']) {
-        const button = [...view.host.querySelectorAll('.setw-card-foot > button')].find(candidate => candidate.textContent?.trim() === label);
-        assert(button !== undefined && button.parentElement !== null, `${label} is available in a card footer`);
-        const radius = label === 'Add API key' ? '0px' : '13px';
-        for (const target of [button.parentElement, button]) {
-          const style = getComputedStyle(target);
-          assert(style.borderTopLeftRadius === radius && style.borderTopRightRadius === radius, `${label} follows the card’s top corners`);
-        }
-      }
+      const add = button('Add an account', view.host);
+      add.click(); await settle();
+      const kinds = [...element('[role="menu"][aria-label="Add an account"]', view.host).querySelectorAll('[role="menuitem"]')].map(item => item.textContent);
+      assert(kinds.join() === 'Claude account…,Codex account…,Antigravity account…,API key…', `One action at its end asks which kind: ${kinds.join()}`);
+      add.click(); await settle();
+      assert(view.host.querySelector('[role="menu"]') === null && getComputedStyle(add).borderBottomLeftRadius === '13px', 'It follows the card’s bottom corners');
       const signIn = [...view.host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Sign in');
       assert(signIn !== undefined, 'The default account can authenticate'); signIn.click(); await settle();
       assert(view.signIns[0] === 'claude', 'Global sign-in uses only the default profile');
       view.host.querySelector<HTMLButtonElement>('.sh-signin-dialog__button')?.click(); await settle();
       view.host.querySelector<HTMLButtonElement>('[aria-label="Development model"]')?.click(); await settle();
-      const options = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')];
-      assert(!options.some(button => button.textContent?.includes('Claude · Work')), 'Repository accounts cannot be picked as global defaults');
-      const choice = options.find(button => button.textContent?.includes('Opus') && button.textContent?.includes('Claude Code'));
+      assert(modelOf('Claude · Work', '', view.host) === undefined, 'Repository accounts cannot be picked as global defaults');
+      const choice = modelOf('Claude Code', 'Opus', view.host);
       assert(choice !== undefined, 'Default Claude models remain available'); choice.click(); await settle();
       assert(view.chosen[0] === 'claude' && view.added.length === 0, 'Choosing the default never creates another account');
     },
@@ -280,8 +293,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       view.render('ws-agents', 'repo-a'); await settle();
       view.finish({ ...saved, providers: [...saved.providers, claude] }); await settle();
       assert(view.host.textContent?.includes('default@example.com') === true, 'The signed-in email comes from the CLI, separately from the name');
-      const add = [...view.host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Add Claude account');
-      assert(add !== undefined, 'Account setup is available inside the repository'); add.click(); await settle();
+      await pick('Add an account', 'Claude account…', view.host);
       const input = element<HTMLInputElement>('[aria-label="Claude account name"]', view.host, 'Repository setup asks for a name');
       changeInput(input, 'Work'); await settle();
       const signIn = [...view.host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Add and sign in');
@@ -304,8 +316,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         ? { ...provider, readiness: 'READY', diagnostic: 'Signed in as work@example.com' } : provider) }); await settle();
       assert(view.host.textContent?.includes('work@example.com') === true, 'After sign-in the repository displays the actual email');
       view.host.querySelector<HTMLButtonElement>('[aria-label="Development model"]')?.click(); await settle();
-      const choice = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')]
-        .find(button => button.textContent?.includes('Opus') && button.textContent?.includes('Claude · Work'));
+      const choice = modelOf('Claude · Work', 'Opus', view.host);
       assert(choice !== undefined, 'The account can be selected for this repository'); choice.click(); await settle();
       assert(view.workspaceChoices[0]?.join('/') === `repo-a/${account.id}`, 'Only the current repository’s model is changed');
       view.render('ws-agents', 'repo-b'); await settle();
@@ -339,8 +350,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const work = { ...saved.providers[0], id: 'codex-account-work', label: 'Codex · Work', workspaceId: 'repo-a',
         readiness: 'AUTHENTICATION_REQUIRED' as const, signInCommand: 'codex login', diagnostic: 'Sign in as work@example.com' };
       window.bridge.addCodexAccount = async (...args) => { calls.push(args); return { ...saved, providers: [...saved.providers, work] }; };
-      const add = [...view.host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Add Codex account');
-      assert(add !== undefined, 'Codex setup is available in the repository'); add.click(); await settle();
+      await pick('Add an account', 'Codex account…', view.host);
       changeInput(element<HTMLInputElement>('[aria-label="Codex account name"]', view.host, 'Name'), 'Work');
       changeInput(element<HTMLInputElement>('[aria-label="Codex account email"]', view.host, 'Email'), 'work@example.com'); await settle();
       const confirm = [...view.host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent?.trim() === 'Add and sign in');
@@ -355,8 +365,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const configured = { ...saved, providers: [...saved.providers, gateway] };
       const calls: unknown[][] = [];
       window.bridge.addCodexGateway = async (...args) => { calls.push(args); return configured; };
-      const add = [...view.host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Add Codex account');
-      assert(add !== undefined, 'Codex account setup is available'); add.click(); await settle();
+      await pick('Add an account', 'Codex account…', view.host);
       const tokenMode = [...view.host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent?.trim() === 'Gateway token');
       assert(tokenMode !== undefined, 'Gateway token remains an option'); tokenMode.click(); await settle();
       changeInput(element<HTMLInputElement>('[aria-label="Codex account name"]', view.host, 'Name'), 'Work');
@@ -371,7 +380,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(view.host.querySelector('[role="dialog"]') === null, 'Token form is discarded after saving');
       assert(view.host.textContent?.includes('Codex · Work'), 'Saved gateway appears as an account');
       view.host.querySelector<HTMLButtonElement>('[aria-label="Development model"]')?.click(); await settle();
-      assert([...view.host.querySelectorAll('[role="option"]')].some(option => option.textContent?.includes('Codex · Work')), 'Gateway model can be selected');
+      assert(modelOf('Codex · Work', '', view.host) !== undefined, 'Gateway model can be selected');
     },
     async 'an API key stays until it was accepted, and one question stands before it goes'(view: View) {
       const offered = { ...saved, keyProviders: [{ name: 'DeepSeek', models: [] }] };
@@ -384,7 +393,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       let answer = Promise.withResolvers<ModelSettingsDto>();
       window.bridge.addModelApiKey = (...args) => { calls.push(args.join('/')); return answer.promise; };
       window.bridge.removeModelApiKey = alias => { calls.push(alias); return answer.promise; };
-      press(button('Add API key', view.host)); await settle();
+      await pick('Add an account', 'API key…', view.host);
       changeInput(field('API key label'), 'personal'); changeInput(field('API key'), 'sk-test'); await settle();
       press(button('Add key', view.host)); await settle();
       press(button('Add key', view.host)); await settle();
@@ -398,13 +407,13 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       answer.resolve(kept);
       await until(() => dialog() === null && view.host.textContent?.includes('sk-…4f2a') === true, 'Accepted, it has its row and the form is gone');
 
-      press(button('Remove', view.host)); await settle();
+      await pick('More for DeepSeek · personal', 'Remove…', view.host);
       assert(dialog()?.querySelector('h2')?.textContent === 'Remove DeepSeek · personal?' && calls.length === 2, 'Remove asks which key goes, once');
       press(button('Cancel', view.host)); await settle();
-      assert(dialog() === null && calls.length === 2 && document.activeElement === button('Remove', view.host), 'Cancel keeps it');
+      assert(dialog() === null && calls.length === 2 && document.activeElement === button('More for DeepSeek · personal', view.host), 'Cancel keeps it, with the keyboard back where it was');
       answer = Promise.withResolvers();
       window.bridge.getModelSettings = async () => kept;
-      press(button('Remove', view.host)); await settle(); press(button('Remove key', view.host)); await settle();
+      await pick('More for DeepSeek · personal', 'Remove…', view.host); press(button('Remove key', view.host)); await settle();
       answer.reject(new Error('The database is busy.'));
       await until(() => why() === 'The database is busy.', 'One that was not removed says why in the question');
       assert(view.host.textContent?.includes('sk-…4f2a') === true, 'and keeps its row');
@@ -441,8 +450,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await settle(); view.finish(globalAccount); await settle();
       assert(view.host.textContent?.includes('Claude · Work'), 'A global named account is visible in global settings');
       view.render('ws-agents', 'repo-b'); await settle(); view.finish(globalAccount); await settle();
-      const button = [...view.host.querySelectorAll('button')].find(value => value.textContent?.trim() === 'Use only here');
-      assert(button !== undefined, 'A shared account can be made repository-only'); button.click(); await settle();
+      await pick('More for Claude · Work', 'Use only here…', view.host);
       const confirm = [...view.host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(value => value.textContent?.trim() === 'Use only here');
       assert(confirm !== undefined, 'Restriction has a concrete confirmation'); confirm.click(); await settle();
       assert(view.host.querySelector('[aria-label="Development model"]')?.textContent?.includes('Claude · Work'), 'Restriction selects Development');
@@ -461,13 +469,13 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(button !== undefined, `${label} is available`); button.click();
       };
       const defaultRow = [...view.host.querySelectorAll('.setw-row')].find(row => row.textContent?.includes('Default account'));
-      assert(defaultRow !== undefined && !defaultRow.textContent?.includes('Remove'), 'The built-in provider is not removable');
-      click('Remove'); await settle();
+      assert(defaultRow !== undefined && defaultRow.querySelector('[aria-haspopup="menu"]') === null, 'The built-in provider is not removable');
+      await pick('More for Claude · Work', 'Remove…', view.host);
       assert(view.removed.length === 0, 'Removal requires confirmation');
       assert(view.host.querySelector('[role="dialog"]')?.textContent?.includes('this repository') === true, 'Repository scope is explained');
       click('Cancel'); await settle();
       assert(view.removed.length === 0, 'Cancel keeps the account');
-      click('Remove'); await settle();
+      await pick('More for Claude · Work', 'Remove…', view.host);
       assert(view.host.querySelector('[role="dialog"]')?.textContent?.includes('does not sign out') === true, 'Credential retention is explicit');
       click('Remove account'); await settle();
       assert(view.host.querySelector('[role="alert"]')?.textContent?.includes('Removal failed') === true, 'Failure stays in the dialog');
@@ -475,7 +483,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       click('Remove account'); await settle();
       assert(view.removed.join(',') === `${account.id},${account.id}`, 'Only the selected account is removed, including retry');
       assert(view.host.querySelector('[role="dialog"]') === null && !view.host.textContent?.includes('Claude · Work'), 'Success closes the dialog and removes the row');
-      assert(view.host.textContent?.includes('Default account') === true, 'The other account remains');
+      assert([...view.host.querySelectorAll('.setw-row-title')].some(title => title.textContent === 'Claude'), 'The other account remains, and says no more that it is the default of several');
     },
   })) {
     const { host, root, dispose: disposeRoot } = createFixtureRoot();

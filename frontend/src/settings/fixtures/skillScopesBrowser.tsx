@@ -180,8 +180,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(box.readOnly && box.value === SHIPPED.instructions, 'The box shows its words and can’t change them');
     assert(view.dialog()?.querySelector('[role="radiogroup"]') === null
       && ![...view.dialog()?.querySelectorAll('button') ?? []].some(button => ['Remove rule', 'Save rule'].includes(button.textContent?.trim() ?? '')), 'Nothing in it saves or removes');
-    await view.click('Done');
-    assert(view.dialog() === null && store.writes.length === 0, 'Done closes it and saves nothing');
+    await view.click('Close');
+    assert(view.dialog() === null && store.writes.length === 0, 'Close closes it and saves nothing');
     await view.click('Enable Done means tested');
     assert(JSON.stringify(store.writes.at(-1)) === JSON.stringify({ name: SHIPPED.name, instructions: SHIPPED.instructions, enabled: false, scope: 'DEVELOPMENT' })
       && !view.enabled('Done means tested'), 'Its switch turns it off with its words unchanged');

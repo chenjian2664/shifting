@@ -13,7 +13,7 @@
  */
 
 import { Button } from '@shifting/ui/slate';
-import { CircleCheck, CircleX } from 'lucide-react';
+import { Check } from 'lucide-react';
 import React, { useId, useState } from 'react';
 import { Chevron } from '../Chevron';
 import { ProviderIcon } from './ProviderIcon';
@@ -68,11 +68,9 @@ export function ProviderPicker({ providers, selectedId, onSelect, onOpenSettings
           <div className="slate-menu__heading">Provider</div>
           {providers.map((provider) => {
             const available = providerAvailable(provider.readiness);
-            const status = providerStatusLabel(provider.readiness, false, provider.id);
-            const StatusIcon = available ? CircleCheck : CircleX;
             const remedy = providerRemedy(provider.readiness, provider.id);
             return (
-              <div className={`agt-provider-picker__row${available ? '' : ' is-unavailable'}`} key={provider.id}>
+              <div className="agt-provider-picker__row" key={provider.id}>
                 <button
                   type="button"
                   className="slate-menu__item"
@@ -85,7 +83,8 @@ export function ProviderPicker({ providers, selectedId, onSelect, onOpenSettings
                 >
                   <ProviderIcon id={provider.id} size={16} />
                   <span className="slate-menu__label">{provider.label || laneLabel(provider.id)}</span>
-                  <StatusIcon className={`agt-provider-picker__status${available ? ' is-ok' : ' is-danger'}`} size={16} role="img" aria-label={status.label} data-tip={status.label} />
+                  {!available && <span className="slate-menu__note">{providerStatusLabel(provider.readiness, false, provider.id)}</span>}
+                  <span className="slate-menu__check">{provider.id === selectedId && <Check aria-hidden="true" />}</span>
                 </button>
                 {!available && (
                   <div className="agt-provider-picker__remedy">

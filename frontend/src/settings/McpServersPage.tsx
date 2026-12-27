@@ -12,11 +12,11 @@
  * limitations under the License.
  */
 import { Button, Failure, Loading } from '@shifting/ui/slate';
-import { ChevronDown, ChevronLeft, ChevronRight, Globe, Pencil, Plus, SquareTerminal, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Globe, Pencil, Plug, Plus, SquareTerminal, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { McpLaneDto, McpServerDto, McpServerInput, WorkspaceDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
-import { Dialog, SaveButton, SaveState, Segmented } from './primitives';
+import { Dialog, SaveButton, SaveState, Segmented, SettingsRow } from './primitives';
 import { mcpArguments, mcpEnvironment } from './mcpContracts';
 import { plural } from '@shifting/ui/displayText';
 import { settingsRoute } from './routes';
@@ -65,7 +65,7 @@ function signInWords(server: McpServerDto) {
 const UNDONE: Record<LaneAction, string> = { 'Sign in': 'Not signed in.', Cancel: 'Not cancelled.', Reconnect: 'Not reconnected.', 'Sign out': 'Not signed out.' };
 
 function ServerTile({ server }: { server: McpServerDto }) {
-  return <span className="mcp-tile">{server.transport === 'STDIO' ? <SquareTerminal size={16} aria-hidden="true" /> : <Globe size={16} aria-hidden="true" />}</span>;
+  return <span className="setw-tile">{server.transport === 'STDIO' ? <SquareTerminal size={16} aria-hidden="true" /> : <Globe size={16} aria-hidden="true" />}</span>;
 }
 
 export default function McpServersPage({ workspaces: watched, currentWorkspaceId }: { workspaces: Known<WorkspaceDto[]>; currentWorkspaceId?: string }) {
@@ -83,7 +83,8 @@ export default function McpServersPage({ workspaces: watched, currentWorkspaceId
   return <div className="setw-page mcp-page">
     {open === null ? <>
       <div className="mcp-head"><h1>MCP servers</h1>
-        <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing('new')}><Plus size={16} aria-hidden="true" />Add server</Button></div>
+        {servers?.length !== 0 && <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing('new')}><Plus size={16} aria-hidden="true" />Add server</Button>}
+      </div>
       <section className="mcp-card">
         {servers?.map(server => {
           const target = where(server);
@@ -100,7 +101,9 @@ export default function McpServersPage({ workspaces: watched, currentWorkspaceId
           </button>;
         })}
         {servers === null ? <Unread {...unread} what="your MCP servers" line /> : unchecked(servers.map(server => server.id))}
-        {servers?.length === 0 && <div className="mcp-row"><span className="mcp-main is-muted">No servers yet. Add one and every agent gets its tools.</span></div>}
+        {servers?.length === 0 && <SettingsRow icon={<span className="setw-tile"><Plug size={16} aria-hidden="true" /></span>} title="No server yet" subtitle="Add one and every agent gets its tools.">
+          <Button type="button" className="setw-btn-primary" onClick={() => setEditing('new')}>Add server</Button>
+        </SettingsRow>}
       </section>
     </> : <ServerPage server={open} workspaces={workspaces} rows={rowsFor(open)} lanes={lanes} unchecked={unchecked([open.id])} onBack={() => setOpenId(null)}
       onEdit={() => setEditing(open)} onRemove={() => { setError(null); setRemoving(open); }} />}
@@ -112,7 +115,7 @@ export default function McpServersPage({ workspaces: watched, currentWorkspaceId
         if (editing === 'new') setOpenId(rows.find(server => !before.has(server.id))?.id ?? null);
         else void lanes.recheck([editing.id]);
       }} />}
-    {removing && <Dialog title={`Remove ${removing.name}?`} confirmLabel="Remove server" pending={busy} error={error} onCancel={() => setRemoving(null)}
+    {removing && <Dialog title={`Remove ${removing.name}?`} confirmLabel="Remove server" danger pending={busy} error={error} onCancel={() => setRemoving(null)}
       onConfirm={() => void run(async () => { await keep(() => window.bridge.removeMcpServer(removing.id)); setRemoving(null); setOpenId(null); })}>
       <p className="mcp-hint">Every agent loses its tools and signs out of it. Tasks that use it keep running without it.</p>
     </Dialog>}
@@ -139,7 +142,7 @@ function ServerPage({ server, workspaces, rows, lanes, unchecked, onBack, onEdit
       <ServerTile server={server} />
       <h1 className="mcp-cut" title={server.name}>{server.name}</h1>
       <Button variant="outline" type="button" className="setw-btn" onClick={onEdit}><Pencil size={16} aria-hidden="true" />Edit</Button>
-      <Button variant="outline" type="button" className="setw-btn mcp-remove" onClick={onRemove}><Trash2 size={16} aria-hidden="true" />Remove</Button>
+      <Button variant="outline" type="button" className="setw-btn" onClick={onRemove}><Trash2 size={16} aria-hidden="true" />Remove</Button>
     </div>
     <section className="mcp-card">
       {facts.map(([key, value, mono]) => <div key={key} className="mcp-kv"><span>{key}</span><span className={`mcp-cut${mono ? ' is-mono' : ''}`} title={value}>{value}</span></div>)}
@@ -155,7 +158,7 @@ function ServerPage({ server, workspaces, rows, lanes, unchecked, onBack, onEdit
         const action = row.action;
         return <SaveState key={lane.laneId}>{({ failure }) => <div className="mcp-lane">
           <div className="mcp-row">
-            <span className={`mcp-tile${row.kind === 'failed' ? ' is-bad' : ''}`}><AgentMark lane={lane} /></span>
+            <span className={`setw-tile${row.kind === 'failed' ? ' is-bad' : ''}`}><AgentMark lane={lane} /></span>
             <span className="mcp-main">
               <span className="mcp-title"><span className="mcp-cut">{name}</span>{via && <span className="mcp-cut is-muted">{via}</span>}</span>
               <span className="mcp-state" title={row.say || undefined}><LaneIcon kind={row.kind} size={14} /><span className={row.kind === 'unavailable' ? 'mcp-cut' : 'mcp-fixed'}>{row.word}</span>

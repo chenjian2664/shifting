@@ -47,15 +47,4 @@ describe('provider picker accessibility', () => {
     expect(source).toContain("event.key === 'ArrowDown'");
     expect(source).toContain('useMenu(');
   });
-
-  it('shows readiness as a named yes/no icon and the current lane as a filled row', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/agents/ProviderPicker.tsx'), 'utf8');
-    expect(source).toContain('available ? CircleCheck : CircleX');
-    expect(source).toContain("available ? ' is-ok' : ' is-danger'");
-    expect(source).toContain('aria-label={status.label}');
-    expect(source).not.toContain('slate-menu__check');
-
-    const css = readFileSync(resolve(process.cwd(), 'src/css/agents.css'), 'utf8');
-    expect(css).toMatch(/\.agt-provider-picker__card \.slate-menu__item\[aria-pressed="true"\]:not\(\[data-lit\]\) \{ background: var\(--hover\);/);
-  });
 });

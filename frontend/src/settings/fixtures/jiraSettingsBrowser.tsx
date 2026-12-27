@@ -51,7 +51,16 @@ const button = (label: string, scope: ParentNode = document) => {
   const result = [...scope.querySelectorAll<HTMLButtonElement>('button')].find(value => value.textContent?.trim() === label || value.getAttribute('aria-label') === label);
   assert(result !== undefined, `Missing button: ${label}`); return result;
 };
-const row = (id: string) => { const value = requiredElement(`[data-connection-id="${id}"]`, document, `Missing account: ${id}`); return value; };
+/** An account's row, which stands where the account does among the others. */
+const row = (id: string) => {
+  const value = document.querySelectorAll('.jira-account__avatar')[accounts.findIndex(account => account.id === id)]?.closest<HTMLElement>('.setw-row');
+  assert(value != null, `Missing account: ${id}`); return value;
+};
+/** What is said of an account, with the code its sign-in asks for. */
+const says = (id: string) => { const next = row(id).nextElementSibling; return `${row(id).textContent} ${next?.matches('.jira-account__pairing') ? next.textContent : ''}`; };
+const menuOf = (id: string) => requiredElement<HTMLButtonElement>('[aria-haspopup="menu"]', row(id), `Missing menu: ${id}`);
+async function pick(id: string, item: string) { menuOf(id).click(); await settled(); button(item, row(id)).click(); await settled(); }
+const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]');
 const input = (label: string) => { const element = [...document.querySelectorAll('label')].find(value => value.textContent === label); const result = document.getElementById(element?.htmlFor ?? ''); assert(result instanceof HTMLInputElement, `Missing input: ${label}`); return result; };
 async function settled() { await settle(); await settle(); }
 async function advancePoll(by?: number) {
@@ -112,16 +121,17 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   const results = await runScenarios(Object.entries({
     async 'keeps an unused Jira integration in its empty state'() {
       await mountPreview([], false);
-      assert(document.body.textContent?.includes('No Jira accounts connected') && !document.body.textContent?.includes('Loading accounts'), 'An unused integration finishes loading into its empty state');
+      assert(document.body.textContent?.includes('No Jira account yet') && !document.body.textContent?.includes('Loading accounts'), 'An unused integration finishes loading into its empty state');
       assert(!document.querySelector('[role="alert"]') && !button('Add account').disabled, 'No integration is a normal state and adding an account remains available');
       assert(accounts.length === 0 && tokenRequests.length === 0 && opened.length === 0, 'Opening settings does not start sign-in');
       assert(reads === 1 && refreshIds.length === 0 && jobs.size === 0, 'An unused integration does not poll');
     },
     async 'adds an account in the browser and completes without a manual check'() {
       await mountPreview([]); assert(document.querySelector('[aria-label="Settings navigation"] .is-active')?.textContent === 'Jira', 'Jira lives in the shared Settings navigation'); assert(!document.querySelector('input[type="url"]'), 'No service URL is requested');
-      button('Sign in with browser').click(); await settled(); assert(opened[0] === pending.authorizationUrl, 'Browser sign-in opens the sign-in page in Shifting');
-      assert(row('new').textContent?.includes('ABCD1234'), 'Pairing code remains visible');
-      button('Reopen sign-in', row('new')).click(); await settled(); assert(opened.length === 2, 'Closed browser can reopen the same sign-in');
+      button('Add account').click(); await settled(); assert(opened.length === 0 && dialog()?.textContent?.includes('API token'), 'Adding one asks how');
+      button('Sign in with Jira').click(); await settled(); assert(opened[0] === pending.authorizationUrl, 'Browser sign-in opens the sign-in page');
+      assert(dialog() === null && says('new').includes('Waiting for the browser') && says('new').includes('ABCD1234'), 'The question is over, and the row waits with the pairing code in sight');
+      await pick('new', 'Open the sign-in page'); assert(opened.length as number === 2, 'Closed browser can reopen the same sign-in');
       const before = reads; await advancePoll();
       assert(row('new').textContent?.includes('alex@example.org') && document.body.textContent?.includes('company.atlassian.net · All repositories'), 'Verified account and site appear automatically');
       assert(Number(jobs.size) === 0 && refreshIds.length === 1, 'Connected is terminal for polling');
@@ -136,8 +146,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(Number(jobs.size) === 0 && !document.body.textContent?.includes('ABCD1234'), 'Expiry stops polling and clears the old code');
     },
     async 'preserves reconnect identity and reports a retained grant error'() {
-      await mountPreview([connected]); button('Reconnect', row('work')).click(); await settled();
-      assert(row('work').textContent?.includes('alex@example.org') && row('work').textContent?.includes('WXYZ5678'), 'Reconnect retains identity while waiting');
+      await mountPreview([connected]); await pick('work', 'Sign in again');
+      assert(says('work').includes('Alex Chen') && says('work').includes('WXYZ5678'), 'Another sign-in keeps whose the row is while it waits');
       nextRefresh = async value => ({ ...connected, id: value.id, error: 'The selected account did not match. Your original connection was kept.' });
       await advancePoll(); assert(refreshIds[0] === 'work', 'Reconnect polls the original connection ID');
       assert(row('work').textContent?.includes('original connection was kept'), 'A retained connected state does not hide the failure');
@@ -148,16 +158,16 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await mountPreview([{ ...connected, duplicateOf: 'duplicate' }, second, { ...connected, id: 'duplicate', duplicateOf: 'work' }]);
       assert(document.body.textContent?.includes('alex@example.org') && document.body.textContent?.includes('sam@example.org'), 'Account identities distinguish the same site');
       assert(row('work').textContent?.includes('Already connected'), 'Duplicate sign-in is an explicit advisory');
-      button('Remove', row('duplicate')).click(); await settled(); assert(removed.length === 0, 'Remove first describes the local effect');
-      assert(row('duplicate').textContent?.includes('saved ticket context will remain'), 'Remove explains saved task context');
+      await pick('duplicate', 'Remove…'); assert(removed.length === 0 && dialog()?.querySelector('.setw-dialog-head')?.textContent?.startsWith('Remove Alex Chen?'), 'Remove asks first');
+      assert(dialog()?.textContent?.includes('Tasks that began with one keep what they saved of it'), 'Remove explains saved task context');
       const { disconnectJira } = window.bridge; let refuse: ((failure: Error) => void) | undefined; window.bridge.disconnectJira = () => new Promise((_done, reject) => { refuse = reject; });
-      button('Remove connection', row('duplicate')).click(); await settled();
-      assert(button('Remove connection', row('duplicate')).ariaBusy === 'true' && button('Keep connection', row('duplicate')).disabled && button('Reconnect', row('work')).disabled, 'Only the pressed button waits, and the others are off');
+      button('Remove account').click(); await settled();
+      assert(button('Remove account').ariaBusy === 'true' && button('Cancel').disabled && menuOf('work').disabled, 'Only the pressed button waits, and the others are off');
       refuse?.(new Error('The helper stopped')); await settled();
-      assert(document.querySelector('[role="alert"]')?.textContent === 'The helper stopped' && button('Remove connection', row('duplicate')).ariaBusy === null, 'A refusal says why and leaves the question');
+      assert(dialog()?.querySelector('[role="alert"]')?.textContent === 'The helper stopped' && button('Remove account').ariaBusy !== 'true', 'A refusal says why and leaves the question');
       window.bridge.disconnectJira = disconnectJira;
-      button('Remove connection', row('duplicate')).click(); await settled();
-      assert(removed[0] === 'duplicate' && !row('work').textContent?.includes('Already connected'), 'Removing a duplicate refreshes surviving row metadata');
+      button('Remove account').click(); await settled();
+      assert(dialog() === null && removed[0] === 'duplicate' && !row('work').textContent?.includes('Already connected'), 'Removing a duplicate refreshes surviving row metadata');
     },
     async 'cancels timers and ignores an in-flight result after leaving settings'() {
       await mountPreview([pending]); assert(Number(jobs.size) === 1, 'Pending account starts a timer');
@@ -170,85 +180,87 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     async 'bounds a browser cancellation wait and allows a deliberate final check'() {
       await mountPreview([pending]); nextRefresh = async value => value;
       await advancePoll(10 * 60_000); assert(Number(jobs.size) === 0 && refreshIds.length === 0, 'Automatic checks stop after ten minutes');
-      assert(document.body.textContent?.includes('Automatic checking paused'), 'No false expiry or successful connection is claimed');
-      nextRefresh = async value => ({ ...connected, id: value.id }); button('Check status').click(); await settled();
-      assert(row('new').textContent?.includes('Connected'), 'User can check a late browser completion');
+      assert(document.body.textContent?.includes('Finish signing in in your browser, then check here'), 'No false expiry or successful connection is claimed');
+      nextRefresh = async value => ({ ...connected, id: value.id }); button('Check').click(); await settled();
+      assert(row('new').textContent?.includes('alex@example.org'), 'User can check a late browser completion');
     },
     async 'does not overlap manual checks or apply their result after leaving'() {
       await mountPreview([pending]); await advancePoll(10 * 60_000);
       let finish: ((value: JiraConnection) => void) | undefined;
       nextRefresh = () => new Promise(resolve => { finish = resolve; });
-      const check = button('Check status'); check.click(); await settled(); check.click(); await settled();
-      assert(refreshIds.length === 1 && check.ariaBusy === 'true' && button('Remove', row('new')).disabled, 'Manual check runs once and waits in its button');
+      const check = button('Check'); check.click(); await settled(); check.click(); await settled();
+      assert(refreshIds.length === 1 && check.ariaBusy === 'true' && menuOf('new').disabled, 'Manual check runs once and waits in its button');
       const before = changedEvents; unmount(); finish?.({ ...connected, id: 'new' }); await settled();
       assert(changedEvents === before, 'Manual result cannot restore a card after navigation');
     },
     async 'connects a personal token without a configured browser sign-in service'() {
-      await mountPreview([connected], false); assert(!button('Add account').disabled, 'A personal token does not require the sign-in service');
-      assert(!document.body.textContent?.includes('Sign in with browser') && !document.body.textContent?.includes('not available in this installation'), 'Unavailable browser sign-in does not block token entry');
-      assert(!button('Reconnect', row('work')).disabled, 'An existing OAuth account keeps its saved service');
-      button('Add account').click(); await settled();
-      changeInput(input('Jira site'), 'https://company.atlassian.net'); changeInput(input('Atlassian account email'), 'alex@example.org'); changeInput(input('API token'), 'fixture-token'); await settled();
+      await mountPreview([connected], false); assert(!button('Add an account').disabled, 'A personal token does not require the sign-in service');
+      assert(!menuOf('work').disabled, 'An existing OAuth account keeps its saved service');
+      button('Add an account').click(); await settled();
+      assert(!dialog()?.textContent?.includes('Browser') && !document.body.textContent?.includes('not available in this installation'), 'Unavailable browser sign-in does not block token entry');
+      changeInput(input('Jira site'), 'https://company.atlassian.net'); changeInput(input('Email'), 'alex@example.org'); changeInput(input('API token'), 'fixture-token'); await settled();
       assert(input('API token').type === 'password' && !document.body.textContent?.includes('fixture-token'), 'Token is masked and absent from readable page text');
-      const page = document.querySelector('.jira-settings'); assert(page instanceof HTMLElement && page.scrollWidth <= page.clientWidth, 'Token form fits the settings pane');
       let finish: ((value: JiraConnection) => void) | undefined; nextToken = () => new Promise(resolve => { finish = resolve; });
-      button('Connect account').click(); await settled();
-      assert(input('API token').value === '' && input('API token').disabled && button('Cancel').disabled && button('Connect account').ariaBusy === 'true', 'Submit clears the token immediately and disables the form while validating');
-      document.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settled();
+      button('Connect').click(); await settled();
+      assert(input('API token').value === '' && input('API token').disabled && button('Cancel').disabled && button('Connect').ariaBusy === 'true', 'Submit clears the token immediately and disables the form while validating');
+      button('Connect').click(); await settled();
       assert(tokenRequests.length === 1 && tokenRequests[0].request.token === 'fixture-token', 'Only one explicit submit sends the entered token');
       finish?.(tokenConnected); await settled();
-      assert(row('token-account').textContent?.includes('API token') && row('token-account').textContent?.includes('company.atlassian.net'), 'Verified token account and site appear');
-      assert(!document.querySelector('input[type="password"]') && opened.length === 0 && refreshIds.length === 0 && jobs.size === 0, 'Connecting a token neither opens OAuth nor schedules refresh');
+      assert(row('token-account').textContent?.includes('alex@example.org · Engineering') && document.body.textContent?.includes('company.atlassian.net'), 'Verified token account and site appear');
+      assert(dialog() === null && opened.length === 0 && refreshIds.length === 0 && jobs.size === 0, 'Connecting a token neither opens OAuth nor schedules refresh');
+    },
+    async 'asks for a Jira Cloud site and an address before it sends a token'() {
+      await mountPreview([], false); button('Add account').click(); await settled();
+      changeInput(input('Jira site'), 'http://company.example.org'); changeInput(input('Email'), 'alex@example.org'); changeInput(input('API token'), 'fixture-token'); await settled();
+      button('Connect').click(); await settled();
+      assert(tokenRequests.length === 0 && input('API token').value === 'fixture-token' && !input('Jira site').validity.valid, 'Another address is not sent a token, and what was typed stays');
     },
     async 'clears a cancelled token and links directly to personal token creation'() {
       await mountPreview([], false); button('Add account').click(); await settled(); changeInput(input('API token'), 'cancelled-fixture-token'); await settled();
-      button('Create API token').click(); await settled(); assert(opened[0] === 'https://id.atlassian.com/manage-profile/security/api-tokens', 'Creation opens the account token page');
+      button('Create one').click(); await settled(); assert(opened[0] === 'https://id.atlassian.com/manage-profile/security/api-tokens', 'Creation opens the account token page');
       button('Cancel').click(); await settled(); button('Add account').click(); await settled();
       assert(input('API token').value === '' && tokenRequests.length === 0, 'Cancelling discards the secret without submitting it');
-      assert(document.body.textContent?.includes('stored encrypted on this Mac') && document.body.textContent?.includes('does not refresh automatically'), 'Local storage and manual replacement are explained');
-      const permissions = document.querySelector<HTMLDetailsElement>('.jira-token-form details'); assert(permissions !== null && !permissions.open, 'Required token permissions stay compact by default');
+      assert(dialog()?.textContent?.includes('Stored encrypted on this Mac. It does not renew itself.'), 'Local storage and manual replacement are explained');
+      const permissions = requiredElement<HTMLDetailsElement>('.jira-token-permissions'); assert(!permissions.open, 'Required token permissions stay compact by default');
       permissions.querySelector('summary')?.click(); await settled();
-      assert(permissions.open && permissions.textContent?.includes('Create API token with scopes') && permissions.querySelectorAll('li').length === 9, 'Expandable help explains Jira token creation and all required permissions');
+      assert(permissions.open && permissions.querySelectorAll('li').length === 9, 'Expandable help lists all required permissions');
     },
     async 'retains the original account after a failed token replacement and allows retry'() {
-      await mountPreview([tokenConnected], false); button('Replace token', row('token-account')).click(); await settled();
+      await mountPreview([tokenConnected], false); await pick('token-account', 'Use another token…');
       assert(input('Jira site').readOnly && input('Jira site').value === 'https://company.atlassian.net', 'Replacement keeps the bound site');
-      assert(input('Atlassian account email').value === 'alex@example.org' && input('API token').value === '', 'Replacement prefills email but never retrieves the saved token');
+      assert(input('Email').value === 'alex@example.org' && input('API token').value === '', 'Replacement prefills email but never retrieves the saved token');
       nextToken = async () => { throw new Error('The selected account did not match. Your original connection was kept.'); };
-      changeInput(input('API token'), 'wrong-account-fixture-token'); await settled(); button('Save replacement').click(); await settled();
+      changeInput(input('API token'), 'wrong-account-fixture-token'); await settled(); button('Save').click(); await settled();
       assert(tokenRequests[0].id === tokenConnected.id && input('API token').value === '' && !input('API token').disabled, 'Failed replacement clears its secret and keeps the form editable');
-      assert(document.body.textContent?.includes('original connection was kept') && row('token-account').textContent?.includes('Connected') && removed.length === 0, 'Replacement failure retains the existing connection');
-      nextToken = async () => tokenConnected; changeInput(input('API token'), 'replacement-fixture-token'); await settled(); button('Save replacement').click(); await settled();
-      assert(tokenRequests.length === 2 && !document.querySelector('input[type="password"]') && accounts.length === 1, 'Retry replaces the same account without adding a duplicate');
+      assert(dialog()?.textContent?.includes('original connection was kept') && row('token-account').querySelector('.setw-warns') === null && removed.length === 0, 'Replacement failure retains the existing connection');
+      nextToken = async () => tokenConnected; changeInput(input('API token'), 'replacement-fixture-token'); await settled(); button('Save').click(); await settled();
+      assert(tokenRequests.length === 2 && dialog() === null && accounts.length === 1, 'Retry replaces the same account without adding a duplicate');
     },
     async 'shares confirmed quiet hours through General from both integration pages'() {
-      await mountPreview([], false);
+      await mountPreview([connected], false);
       const fromJira = requiredElement<HTMLAnchorElement>(`a[href="${settingsRoute('general')}"]`, document, 'Jira links to General quiet hours'); fromJira.click(); await settled();
-      assert(document.querySelector('h1')?.textContent === 'General' && document.body.textContent?.includes('Code hosting and Jira · this Mac’s local time'), 'Quiet hours describe both integrations and the clock they use');
-      assert(button('Quiet hours start').textContent?.includes('11:00 PM') && button('Quiet hours end').textContent?.includes('7:00 AM'), 'Existing saved time boundaries are preserved');
-      assert(document.body.textContent?.includes('Manual refresh'), 'Quiet hours leave manual refresh available');
+      assert(document.querySelector('h1')?.textContent === 'General' && document.querySelectorAll('[aria-label="Pause background refresh during quiet hours"]').length === 1, 'Both integrations share the one setting in General');
+      assert(button('Quiet hours start').textContent?.includes('23:00') && button('Quiet hours end').textContent?.includes('07:00'), 'Existing saved time boundaries are preserved');
+      assert(document.body.textContent?.includes('You can still refresh by hand'), 'Quiet hours leave manual refresh available');
       let finish: ((value: QuietHoursDto) => void) | undefined; nextQuietSave = () => new Promise(resolve => { finish = resolve; });
-      button('Quiet hours start').click(); await settled(); button('10:30 PM').click(); await settled();
+      button('Quiet hours start').click(); await settled(); button('22:30').click(); await settled();
       assert(!button('Quiet hours start').disabled && !button('Pause background refresh during quiet hours').disabled, 'Nothing around it goes pale while it is saved');
-      assert(button('Quiet hours start').textContent?.includes('10:30 PM'), 'What was picked shows at once');
+      assert(button('Quiet hours start').textContent?.includes('22:30'), 'What was picked shows at once');
       assert(quietWrites.length === 1 && quietWrites[0].startMinute === 1350 && quietWrites[0].endMinute === 420, 'One shared API updates only the selected boundary');
-      button('Quiet hours end').click(); await settled(); button('7:30 AM').click(); await settled();
-      assert(quietWrites.length === 1 && button('Quiet hours end').textContent?.includes('7:30 AM'), 'Another change shows at once too, and waits its turn');
+      button('Quiet hours end').click(); await settled(); button('07:30').click(); await settled();
+      assert(quietWrites.length === 1 && button('Quiet hours end').textContent?.includes('07:30'), 'Another change shows at once too, and waits its turn');
       finish?.(quietWrites[0]); await settled();
       assert(Number(quietWrites.length) === 2 && quietWrites[1].startMinute === 1350 && quietWrites[1].endMinute === 450, 'It is saved over the first one, so both are kept');
       finish?.(quietWrites[1]); await settled();
       button('GitHub').click(); await settled();
-      assert(!document.querySelector('[aria-label="Quiet hours start"]') && !document.querySelector('[aria-label="Background refresh interval"]'), 'GitHub uses the shared quiet hours and fixed refresh cadences');
-      const cadence = document.querySelector('.setw-footnote')?.textContent ?? '';
-      assert(cadence.includes('Changed details refresh every 10 minutes') && cadence.includes('Notifications are checked every minute; recent PR and issue updates every 2 minutes'),
-        'The GitHub page distinguishes discovery, notification, and detail refresh cadences');
+      assert(!document.querySelector('[aria-label="Quiet hours start"]') && !document.querySelector('[aria-label="Background refresh interval"]'), 'GitHub uses the shared quiet hours');
       assert(button('PR details kept ready').textContent?.includes('30 PRs'), 'The default keeps thirty recent PRs ready');
       button('PR details kept ready').click(); await settled(); button('10 PRs').click(); await settled();
       assert(button('PR details kept ready').textContent?.includes('10 PRs'), 'The lower detail warm count persists through the existing preferences API');
       const fromGithub = requiredElement<HTMLAnchorElement>(`a[href="${settingsRoute('general')}"]`, document, 'GitHub links to the same General setting'); fromGithub.click(); await settled();
-      assert(button('Quiet hours start').textContent?.includes('10:30 PM'), 'The confirmed setting persists across navigation');
+      assert(button('Quiet hours start').textContent?.includes('22:30'), 'The confirmed setting persists across navigation');
       const pane = document.querySelector('.setw-page'); assert(pane instanceof HTMLElement && pane.scrollWidth <= pane.clientWidth, 'Quiet hours fit a narrow settings pane');
-      button('Jira').click(); await settled(); assert(document.body.textContent?.includes('every 10 minutes'), 'Jira keeps its separate ten-minute refresh cadence');
+      button('Jira').click(); await settled(); requiredElement(`a[href="${settingsRoute('general')}"]`, document, 'Jira still says where its quiet hours are');
     },
     async 'says once why the accounts could not be read, and nothing of it when they were'() {
       await mountPreview([connected]); button('General').click(); await settled();

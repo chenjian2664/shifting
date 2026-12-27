@@ -302,7 +302,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const news = useReading(scroller, conversation, chat, blocked === null && !history);
   // Each time Ask is asked or its box comes back, after a question that waits in it.
   useEffect(() => { if (blocked === null && !history) caretAtEnd(input); }, [asked, blocked, history]);
-  const settings = (section: 'features' | 'models') => onLeave(() => { window.location.hash = settingsRoute(section); });
+  const settings = (section: 'assistant' | 'models') => onLeave(() => { window.location.hash = settingsRoute(section); });
 
   return (
     <aside className={`ask${takeover ? ' is-takeover' : ''}`} style={takeover ? undefined : { flexBasis: width }} aria-label="Ask about this page" onKeyDown={columnKey}
@@ -320,7 +320,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
         </>}
         <button type="button" className="ask-icon" aria-label="Close Ask" title="Close Ask (⇧⌘A)" onClick={onClose}><X size={16} aria-hidden="true" /></button>
       </div>
-      {blocked !== null ? <Blocked kind={blocked} onSettings={() => settings(blocked === 'off' ? 'features' : 'models')} />
+      {blocked !== null ? <Blocked kind={blocked} onSettings={() => settings(blocked === 'off' ? 'assistant' : 'models')} />
         : history ? <Earlier conversations={conversations} read={chat !== null} unread={unread} current={conversation} onRetry={refresh} onChoose={choose} />
           : <>
             <div ref={scroller} className="ask-body">

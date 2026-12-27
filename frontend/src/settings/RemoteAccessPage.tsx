@@ -14,7 +14,9 @@
 import type { RemoteAccount, RemoteServerStatus } from '@shifting/remote/contracts';
 import { LostPhone, RemoteHostProvider, RemoveDevice, mayRemove } from '@shifting/remote/renderer';
 import { Button, Spinner, WaitButton } from '@shifting/ui/slate';
-import { Cloud, Server, Smartphone, TriangleAlert, Wifi } from 'lucide-react';
+import { clock, shortDate } from '@shifting/ui/displayText';
+import { ago } from '@shifting/ui/relativeTime';
+import { Plus, Smartphone, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CompanionView } from '../companion/contracts';
 import { errorMessage } from '../errorMessage';
@@ -22,19 +24,16 @@ import { copied } from '../said';
 import { useAsyncAction } from '../useAsyncAction';
 import { useLidClosed } from './LidClosedCard';
 import { lidClosedStopsPhones, type LidClosedStatus } from './lidClosedModel';
-import { Dialog, NameField, SaveButton, SaveState, SettingsCard, SettingsRow, Toggle } from './primitives';
+import { Dialog, NameField, SaveButton, SettingsCard, SettingsRow, Toggle } from './primitives';
 import { remoteHost } from './RemoteServerPage';
 import { settingsRoute } from './routes';
 import { Unread } from './Unread';
 
-/** "just now", "3 min ago", "2 h ago", or the day after a day. */
-export function reachedAgo(at: number, now: number): string {
-  const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
-  return `on ${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-}
+/** When it was last reached, or the day once that is a day ago. */
+const reachedAgo = (at: number, now: number): string => (now - at < 86_400_000 ? ago(at, now) : `on ${shortDate(at)}`);
+
+/** What iPhones sync takes far less, so more says that something is wrong. */
+const TOO_MUCH = 100_000_000;
 
 /** What the server says of this Mac now: null without one, and when it can't be read. */
 const readServer = () => window.bridge.getRemoteServer().catch(() => null);
@@ -45,17 +44,10 @@ const deviceOf = (account: RemoteAccount | undefined, { phoneID }: CompanionView
 /** Its person's account, where this Mac can take the iPhone off it. */
 const goesFrom = (account: RemoteAccount | undefined, phone: CompanionView['phones'][number]) => account !== undefined && deviceOf(account, phone) !== undefined && mayRemove(account) ? account : null;
 
-/** A paired phone's route: on the Wi-Fi link or this Mac's server now, or when it last reached this Mac through iCloud. */
-function PhoneRoute({ phone, now }: { phone: CompanionView['phones'][number]; now: number }) {
-  const direct = phone.linked || phone.onServer;
-  return <div className="setw-route-line">
-    <span className={`setw-route${direct ? ' is-link' : ''}`}>
-      {phone.linked ? <Wifi size={12} aria-hidden /> : phone.onServer ? <Server size={12} aria-hidden /> : <Cloud size={12} aria-hidden />}
-      {phone.linked ? 'Connected over Wi-Fi now' : phone.onServer ? 'Connected over the internet now'
-        : phone.reachedAt === null ? 'iCloud' : `Last reached ${reachedAgo(phone.reachedAt, now)} · iCloud`}
-    </span>
-    {phone.pairedAt !== null && <span>Paired {new Date(phone.pairedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
-  </div>;
+/** How a paired phone reaches this Mac now, or when it last did, and since when it is paired. */
+function PhoneRoute({ phone: { linked, onServer, reachedAt, pairedAt }, now }: { phone: CompanionView['phones'][number]; now: number }) {
+  return <>{linked ? 'Connected over Wi-Fi' : onServer ? 'Connected over the internet' : reachedAt === null ? 'Not seen yet' : `Seen ${reachedAgo(reachedAt, now)}`}
+    {pairedAt !== null && ` · paired ${shortDate(pairedAt)}`}</>;
 }
 
 export function RemoteAccessContents({ value, busy, name, now, allow, rename, renamePhone, check, invite, approve, revoke, openLocalNetwork, lidClosed = null }: {
@@ -87,65 +79,53 @@ export function RemoteAccessContents({ value, busy, name, now, allow, rename, re
   return <div className="setw-page">
     <h1>iPhone access</h1>
     {value.message !== null && <div className={value.availability === 'error' ? 'setw-error' : 'setw-row-empty'} role={value.availability === 'error' ? 'alert' : 'status'}>{value.message}</div>}
-    <SettingsCard footer={unavailable ? <div className="setw-foot-row"><span>This build cannot connect to iCloud. Use a signed Shifting companion build.</span></div> : undefined}>
-      <SettingsRow title="Allow iPhone access" subtitle="Paired iPhones can see and answer this Mac’s work. The work still runs on this Mac. Off also stops the Wi-Fi link.">
+    <SettingsCard>
+      <SettingsRow title="Allow iPhone access" subtitle="Paired iPhones see and answer this Mac’s work.">
         <Toggle label="Allow iPhone access" on={value.enabled} disabled={!value.enabled && unavailable} onChange={allow} />
       </SettingsRow>
-      <SettingsRow title="Mac name"><NameField aria-label="Mac name" name={name} maxLength={120} onSave={rename} /></SettingsRow>
-      <SettingsRow title="iCloud connection" subtitle={connecting ? <span className="setw-link-note">
-        <Spinner />
-        {value.lastSyncedAt === null ? 'Connecting to iCloud. The first sync can take a while.' : 'Connecting to iCloud…'}
-      </span> : value.lastSyncedAt === null ? 'No successful sync yet.'
-        : <span className="setw-link-note"><span className="setw-dot is-ok" />Connected · last sync {new Date(value.lastSyncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}>
-        <SaveButton variant="outline" className="setw-btn" unsaved="Not checked." busy={busy || unavailable} onClick={check}>Check connection</SaveButton>
-      </SettingsRow>
-      {value.contentBytes !== null && <SettingsRow title="Synced storage" subtitle={value.contentBytes > 100_000_000
-        ? 'More than 100 MB was found, which points to a problem. Shifting removed copies it can rebuild.' : undefined}>
-        <span className="setw-row-value">{Math.round(value.contentBytes / 1_000_000)} MB in iCloud</span>
-      </SettingsRow>}
-      {value.enabled && <SettingsRow title="Wi-Fi link" subtitle={value.localNetworkDenied
-        ? <span className="setw-link-note is-warn"><TriangleAlert size={14} aria-hidden />Local Network is off for Shifting, so iPhones reach this Mac only through iCloud</span>
-        : 'iPhones on the same Wi-Fi connect directly; elsewhere they use iCloud'}>
-        {value.localNetworkDenied && <SaveButton variant="outline" className="setw-btn" unsaved="Not opened." onClick={openLocalNetwork}>Open Privacy Settings…</SaveButton>}
-      </SettingsRow>}
-      {value.enabled && lidClosed !== null && lidClosedStopsPhones(lidClosed) && <SettingsRow title="Lid closed"
-        subtitle="This Mac sleeps when you close the lid, so iPhones can’t reach it then.">
-        <Button variant="outline" type="button" className="setw-btn" onClick={() => { window.location.hash = settingsRoute('general'); }}>Change…</Button>
-      </SettingsRow>}
     </SettingsCard>
-    {value.enabled && <>
-      <div className="setw-section"><span className="setw-section-title">Pair an iPhone</span></div>
-      <SettingsCard footer={<div className="setw-foot-row"><span>Enter the pairing code in the iPhone app, then approve that phone here. Codes expire after five minutes.</span></div>}>
-        <SettingsRow title={invitation === null ? 'New pairing code' : 'Pairing code ready'} subtitle={invitation === null ? busy && connecting ? 'You can create a code once iCloud connects.' : 'A code can pair one phone.' : `Expires ${new Date(invitation.expiresAt).toLocaleTimeString()}`}>
-          <SaveButton variant="outline" className="setw-btn" unsaved="Not created." busy={busy || unavailable} onClick={invite}>{invitation === null ? 'Create code' : 'Replace code'}</SaveButton>
-        </SettingsRow>
-        {invitation !== null && <SettingsRow title="Enter this code on your iPhone">
-          <output aria-label="Six-digit pairing code" className="setw-pair-code">{invitation.code}</output>
-          <Button variant="outline" type="button" className="setw-btn" onClick={() => void copied(invitation.code, 'Code copied')}>Copy code</Button>
+    {unavailable && <div className="setw-footnote">This build cannot connect to iCloud. Use a signed Shifting companion build.</div>}
+    {(value.enabled || value.phones.length > 0) && <>
+      <div className="setw-section"><span className="setw-section-title">iPhones</span></div>
+      <SettingsCard>
+        {phone !== null && <SettingsRow icon={<span className="setw-tile is-warning"><Smartphone size={16} aria-hidden="true" /></span>} title={`${phone.name} wants to pair`}
+          subtitle={<details><summary>Connection details</summary>Phone key: {phone.fingerprint}</details>}>
+          <SaveButton className="setw-btn-primary" unsaved="Not approved." busy={busy} onClick={() => approve(phone)}>Approve</SaveButton>
         </SettingsRow>}
-        {phone !== null && <SettingsRow title={`Approve ${phone.name}?`} subtitle={<>
-          Approve the iPhone you are pairing to connect it to this Mac.
-          <details><summary>Connection details</summary>Phone key: {phone.fingerprint}</details>
-        </>}>
-          <SaveButton className="setw-btn-primary" unsaved="Not approved." busy={busy} onClick={() => approve(phone)}>Approve iPhone</SaveButton>
+        {value.phones.map(each => <SettingsRow key={each.grantID} icon={<span className="setw-tile"><Smartphone size={16} aria-hidden="true" /></span>}
+          title={<NameField aria-label="iPhone name" className="setw-phone-name" name={each.name} maxLength={120} onSave={next => renamePhone(each.grantID, next)} />}
+          subtitle={<PhoneRoute phone={each} now={now} />}>
+          <WaitButton variant="ghost" className="setw-btn is-quiet" busy={busy || reading} onClick={() => remove(each)}>Remove</WaitButton>
+        </SettingsRow>)}
+        {value.enabled && <SettingsRow icon={<span className="setw-tile"><Plus size={16} aria-hidden="true" /></span>} title={invitation === null ? 'Pair an iPhone' : 'Enter this code in the iPhone app'}
+          subtitle={invitation !== null ? `For one iPhone, until ${clock(invitation.expiresAt)}. Then approve it here.`
+            : busy && connecting ? 'You can create a code once iCloud connects.' : 'With a code you enter in the iPhone app'}>
+          {invitation !== null && <>
+            <output aria-label="Six-digit pairing code" className="setw-pair-code">{invitation.code}</output>
+            <Button variant="outline" type="button" className="setw-btn" onClick={() => void copied(invitation.code, 'Code copied')}>Copy</Button>
+          </>}
+          <SaveButton variant="outline" className="setw-btn" unsaved="Not created." busy={busy || unavailable} onClick={invite}>{invitation === null ? 'Create code' : 'New code'}</SaveButton>
         </SettingsRow>}
       </SettingsCard>
     </>}
-    <div className="setw-section"><span className="setw-section-title">Paired iPhones</span></div>
+    <div className="setw-section"><span className="setw-section-title">Connection</span></div>
     <SettingsCard>
-      {value.phones.length === 0 ? <div className="setw-row-empty">No iPhones paired.</div> : value.phones.map(phone => <SaveState key={phone.grantID}>
-        {({ mark, failure }) => <div className="setw-row setw-phone">
-          <span className="setw-phone-tile"><Smartphone size={16} aria-hidden /></span>
-          <div className="setw-row-main">
-            <div className="setw-row-title"><NameField aria-label="iPhone name" className="setw-phone-name" name={phone.name} maxLength={120} onSave={name => renamePhone(phone.grantID, name)} /></div>
-            <div className="setw-row-sub"><PhoneRoute phone={phone} now={now} /></div>
-            {failure}
-          </div>
-          <div className="setw-row-controls">{mark}
-            <WaitButton variant="destructive" className="setw-btn is-danger" busy={busy || reading} onClick={() => remove(phone)}>Remove</WaitButton>
-          </div>
-        </div>}
-      </SaveState>)}
+      {value.enabled && value.localNetworkDenied && <SettingsRow title="Wi-Fi link"
+        subtitle={<span className="setw-link-note is-warn"><TriangleAlert size={14} aria-hidden="true" />Local Network is off for Shifting, so iPhones come only through iCloud</span>}>
+        <SaveButton variant="outline" className="setw-btn" unsaved="Not opened." onClick={openLocalNetwork}>Open Privacy Settings…</SaveButton>
+      </SettingsRow>}
+      {value.enabled && lidClosed !== null && lidClosedStopsPhones(lidClosed) && <SettingsRow title="Lid closed" subtitle="This Mac sleeps when you close the lid, so iPhones can’t reach it then.">
+        <Button variant="outline" type="button" className="setw-btn" onClick={() => { window.location.hash = settingsRoute('general'); }}>Change…</Button>
+      </SettingsRow>}
+      <SettingsRow title="Mac name"><NameField aria-label="Mac name" name={name} maxLength={120} onSave={rename} /></SettingsRow>
+      {value.enabled && <SettingsRow title="iCloud connection"
+        subtitle={connecting ? <span className="setw-link-note"><Spinner />{value.lastSyncedAt === null ? 'Connecting to iCloud. The first sync can take a while.' : 'Connecting to iCloud…'}</span>
+          : value.lastSyncedAt === null ? 'No successful sync yet' : `Last sync ${clock(value.lastSyncedAt)}`}>
+        <SaveButton variant="outline" className="setw-btn" unsaved="Not checked." busy={busy || unavailable} onClick={check}>Check</SaveButton>
+      </SettingsRow>}
+      {value.enabled && value.contentBytes !== null && value.contentBytes > TOO_MUCH && <SettingsRow title="Synced storage" subtitle="More than 100 MB was found, which points to a problem. Shifting removed copies it can rebuild.">
+        <span className="setw-row-value">{Math.round(value.contentBytes / 1_000_000)} MB in iCloud</span>
+      </SettingsRow>}
     </SettingsCard>
     {removing !== null && <RemovePhone {...removing} now={now} onRemove={() => revoke(removing.phone.grantID)} onClose={() => setRemoving(null)} />}
   </div>;

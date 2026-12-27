@@ -391,7 +391,7 @@ export function run() {
       mic()?.click();
       await until(() => strip().includes('Shifting can’t use the microphone.'), 'A blocked start says why');
       button('Open Voice settings', host).click();
-      assert(window.location.hash === settingsRoute('features'), 'The strip opens the Voice setting');
+      assert(window.location.hash === settingsRoute('dictation'), 'The strip opens the Voice setting');
       const input = await listening('d6');
       await send({ id: 'd6', type: 'done', text: '' });
       assert(strip().includes('No speech heard') && input.value === DRAFT, 'Silence inserts nothing');

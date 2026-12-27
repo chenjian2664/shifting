@@ -11,13 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
 import { useRef, useState } from 'react';
 import type { ModelProviderDto } from '../types';
-import ProviderRow from './ProviderRow';
-import { isAntigravityAccount, isClaudeAccount, isClaudeLane, isCodexAccount, type CliAccountLogin } from './model';
-import { AddAction, Badge, Dialog, Segmented, SettingsCard } from './primitives';
+import type { CliAccountLogin } from './model';
+import { Dialog, Segmented } from './primitives';
 
 type AccountHandlers = {
   onAdd: (label: string, login: CliAccountLogin) => Promise<void>;
@@ -25,52 +23,10 @@ type AccountHandlers = {
   onRestrict: (laneId: string) => Promise<void>;
 };
 export type CliAccountActions = (provider: 'Claude' | 'Codex') => AccountHandlers;
+/** The agents that can have several accounts. */
+export type CliAccountKind = 'Claude' | 'Codex' | 'Antigravity';
 
-/** Repository account setup; model overrides select the login used by its new tasks. */
-type CliProvider = 'Claude' | 'Codex' | 'Antigravity';
-
-export default function CliAccountsCard({ providerName = 'Claude', providers, checking, onCheck, onSignIn, onAdd, onAddProfile, onRemove, repository = false, onRestrict }: {
-  providerName?: CliProvider;
-  providers: ModelProviderDto[];
-  checking: boolean;
-  onCheck: () => Promise<void>;
-  onSignIn?: (providerId: string) => void;
-  /** Antigravity's add: a name for a new profile, which then signs in on its own. */
-  onAddProfile?: (label: string) => Promise<void>;
-  repository?: boolean;
-} & Partial<AccountHandlers>) {
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<ModelProviderDto | null>(null);
-  const [restricting, setRestricting] = useState<ModelProviderDto | null>(null);
-  const isAccount = providerName === 'Claude' ? isClaudeAccount : providerName === 'Codex' ? isCodexAccount : isAntigravityAccount;
-  const accounts = providers.filter(provider => providerName === 'Claude' ? isClaudeLane(provider.id) : isAccount(provider.id));
-  const canAdd = (providerName === 'Antigravity' ? onAddProfile : onAdd) !== undefined;
-  if (accounts.length === 0 && !canAdd) return null;
-  return <>
-    {(accounts.length > 0 || repository) && <div className="setw-section"><span className="setw-section-title">{providerName} accounts</span></div>}
-    <SettingsCard footer={!canAdd ? undefined : <AddAction label={`Add ${providerName} account`} onClick={() => setAdding(true)} />}>
-      {accounts.map(provider => (
-        <ProviderRow key={provider.id} provider={provider} checking={checking} account onSignIn={onSignIn} onCheck={onCheck}>
-          <Badge>{provider.workspaceId == null ? 'global' : 'this repository'}</Badge>
-          {repository && onRestrict !== undefined && isAccount(provider.id) && provider.workspaceId == null && (
-            <Button variant="outline" type="button" className="setw-btn" disabled={checking} onClick={() => setRestricting(provider)}>Use only here</Button>
-          )}
-          {onRemove !== undefined && isAccount(provider.id) && <Button variant="ghost" type="button" className="setw-btn is-quiet" aria-label={'Remove ' + provider.label}
-            disabled={checking} onClick={() => setRemoving(provider)}>Remove</Button>}
-        </ProviderRow>
-      ))}
-    </SettingsCard>
-    {repository && canAdd && providerName === 'Claude' && <div className="setw-footnote">
-      Adding a Claude account automatically selects it for Development and Review here.
-    </div>}
-    {adding && providerName === 'Antigravity' && onAddProfile !== undefined && <AddProfileDialog onAdd={onAddProfile} onCancel={() => setAdding(false)} />}
-    {adding && providerName !== 'Antigravity' && onAdd !== undefined && <AddCliAccountDialog providerName={providerName} onAdd={onAdd} onCancel={() => setAdding(false)} />}
-    {removing !== null && onRemove !== undefined && <RemoveCliAccountDialog providerName={providerName} provider={removing} onRemove={onRemove} onCancel={() => setRemoving(null)} />}
-    {restricting !== null && onRestrict !== undefined && <RestrictCliAccountDialog provider={restricting} onRestrict={onRestrict} onCancel={() => setRestricting(null)} />}
-  </>;
-}
-
-function AddCliAccountDialog({ providerName, onAdd, onCancel }: { providerName: 'Claude' | 'Codex'; onAdd: (label: string, login: CliAccountLogin) => Promise<void>; onCancel: () => void }) {
+export function AddCliAccountDialog({ providerName, onAdd, onCancel }: { providerName: 'Claude' | 'Codex'; onAdd: (label: string, login: CliAccountLogin) => Promise<void>; onCancel: () => void }) {
   const [kind, setKind] = useState<'email' | 'gateway'>('email');
   const [label, setLabel] = useState('');
   const [email, setEmail] = useState('');
@@ -115,7 +71,7 @@ function AddCliAccountDialog({ providerName, onAdd, onCancel }: { providerName: 
   </Dialog>;
 }
 
-function AddProfileDialog({ onAdd, onCancel }: { onAdd: (label: string) => Promise<void>; onCancel: () => void }) {
+export function AddProfileDialog({ onAdd, onCancel }: { onAdd: (label: string) => Promise<void>; onCancel: () => void }) {
   const [label, setLabel] = useState('');
   const { busy, error, run } = useAsyncAction(failure => failure instanceof Error ? failure.message : 'Could not add the Antigravity account');
   const add = () => run(async () => {
@@ -131,8 +87,8 @@ function AddProfileDialog({ onAdd, onCancel }: { onAdd: (label: string) => Promi
   </Dialog>;
 }
 
-function RemoveCliAccountDialog({ providerName, provider, onRemove, onCancel }: {
-  providerName: CliProvider;
+export function RemoveCliAccountDialog({ providerName, provider, onRemove, onCancel }: {
+  providerName: CliAccountKind;
   provider: ModelProviderDto;
   onRemove: (laneId: string) => Promise<void>;
   onCancel: () => void;
@@ -142,7 +98,7 @@ function RemoveCliAccountDialog({ providerName, provider, onRemove, onCancel }: 
     await onRemove(provider.id);
     onCancel();
   });
-  return <Dialog title={`Remove ${provider.label}?`} confirmLabel="Remove account" pending={busy} error={error} onConfirm={() => void remove()} onCancel={onCancel}>
+  return <Dialog title={`Remove ${provider.label}?`} confirmLabel="Remove account" danger pending={busy} error={error} onConfirm={() => void remove()} onCancel={onCancel}>
     <p>This removes the account from {provider.workspaceId == null ? 'Shifting for every repository' : 'this repository'}. Running turns can finish, but existing tasks cannot start another turn with it. Choose another account for new work.</p>
     <p>{providerName === 'Claude'
       ? 'Saved Claude login and session files remain on this Mac. This does not sign out of Claude or delete its credentials; a gateway account’s saved token is deleted.'
@@ -152,7 +108,7 @@ function RemoveCliAccountDialog({ providerName, provider, onRemove, onCancel }: 
   </Dialog>;
 }
 
-function RestrictCliAccountDialog({ provider, onRestrict, onCancel }: { provider: ModelProviderDto; onRestrict: (laneId: string) => Promise<void>; onCancel: () => void }) {
+export function RestrictCliAccountDialog({ provider, onRestrict, onCancel }: { provider: ModelProviderDto; onRestrict: (laneId: string) => Promise<void>; onCancel: () => void }) {
   const { busy, error, run } = useAsyncAction(failure => failure instanceof Error ? failure.message : 'Could not restrict this account');
   const restrict = () => run(async () => {
     await onRestrict(provider.id);

@@ -22,8 +22,9 @@ import { canComplete, canQueue, canSend, canSteer, createTaskCreationTracker, in
 import contracts from './fixtures/agent-contracts-v1.json';
 import events from './fixtures/agent-events-v2.json';
 import { kept } from '../settings/fixtures/kept';
-import WorkflowPage from '../settings/WorkflowPage';
-import { entryFor, matchesSearch, settingsLocationFromRoute, settingsRoute } from '../settings/routes';
+import TaskAutomation from '../settings/TaskAutomation';
+import { settingsLocationFromRoute } from '../settings/routes';
+import { findSettings } from '../settings/searchTitles';
 import type { AgentQueuedInputDto, AgentTaskDto, AgentTaskDefaultsDto, AgentTurnDto, AppPreferencesDto, AutoMergeSummaryDto, DevelopmentAutomationDto, ModelProviderDto } from '../types';
 import { NO_AGENT_CAPABILITIES } from './capabilities';
 import { renderTaskBody } from './fixtures/taskBody';
@@ -250,13 +251,13 @@ it('explains stop using the matching active turn policy instead of mutable task 
 
 it('shows the chosen step with its slider and keeps CI repair for CI steps', () => {
   const preferences = kept<AppPreferencesDto>({ taskRetentionDays: 7, recentRetentionDays: 14, prWarmCount: 30, autoMergeDelayMinutes: 120, focusWindowDays: 2, theme: 'SYSTEM' });
-  const render = (value: DevelopmentAutomationDto) => renderToStaticMarkup(<WorkflowPage automation={kept(value)} providers={kept([])} preferences={preferences} />);
+  const render = (value: DevelopmentAutomationDto) => renderToStaticMarkup(<TaskAutomation automation={kept(value)} providers={kept([])} preferences={preferences} />);
   const page = render(defaults);
   expect(page).toContain('Auto-CI fix');
   expect(page).toContain('mark the draft ready');
   expect(page).toContain('aria-valuetext="Auto-CI fix"');
   expect(page).toContain('Same agent as development');
-  expect(page).toContain('Each step includes the ones before it.');
+  expect(page).toContain('Each step includes the ones before it');
   expect(page).not.toContain('Auto-merge delay');
   const draft = render({ level: 'DRAFT_PR', ciLaneId: null });
   expect(draft).toContain('create or update this task’s draft PR');
@@ -293,28 +294,21 @@ it('puts the slider value under its drawn stop and locks it without a handler', 
   expect(end).toMatch(/<input[^>]*disabled=""/);
 });
 
-it('offers inherited CI repair by default and supported Codex or Claude overrides', () => {
+it('repairs CI with the agent of the task unless one that can is chosen, and says when the chosen one cannot', () => {
   const provider = (id: string, supported: boolean): ModelProviderDto => ({ id, label: id, readiness: 'READY', version: '1', diagnostic: '', signInCommand: null,
     models: [], selectedModel: '', selectedEffort: '', capabilities: { ...NO_AGENT_CAPABILITIES, permissionPolicies: supported ? ['CI_AUTOFIX'] : ['AUTO'] } });
   const providers = [provider('codex', true), provider('claude', true), provider('unsupported', false)];
-  const html = renderToStaticMarkup(<CiProviderRow value={null} providers={providers} onChange={() => {}} />);
-  expect(html).toContain('value="codex"');
-  expect(html).toContain('value="claude"');
-  expect(html).not.toContain('value="unsupported"');
-  expect(html).toContain('value="" selected="">Same agent as development');
-  expect(html).not.toContain('Select a supported agent');
-  expect(html).not.toContain('does not support CI Autofix');
+  const row = (value: string | null) => renderToStaticMarkup(<CiProviderRow value={value} providers={providers} onChange={() => {}} />);
+  expect(row(null)).toContain('>Same agent as development<');
+  expect(row(null)).not.toContain('does not support CI Autofix');
   for (const laneId of ['codex', 'claude']) {
-    const selected = renderToStaticMarkup(<CiProviderRow value={laneId} providers={providers} onChange={() => {}} />);
-    expect(selected).toContain(`value="${laneId}" selected=""`);
-    expect(selected).not.toContain('value="" selected=""');
+    expect(row(laneId)).toContain(`>${laneId}<`);
+    expect(row(laneId)).not.toMatch(/Same agent as development|does not support/);
   }
+  expect(row('unsupported')).toContain('This agent does not support CI Autofix.');
 });
 
-it('makes Workflow discoverable and deep-linkable', () => {
-  expect(settingsRoute('workflow')).toBe('#/settings/agents/workflow');
-  expect(settingsLocationFromRoute('#/settings/agents/workflow')?.section).toBe('workflow');
-  expect(matchesSearch(entryFor('workflow'), 'Auto-Draft PR')).toBe(true);
-  expect(matchesSearch(entryFor('workflow'), 'CI repair agent')).toBe(true);
-  expect(matchesSearch(entryFor('workflow'), 'Auto-merge')).toBe(true);
+it('finds what happens when a task finishes on the Rules page, by the words of its steps and by its address from before', () => {
+  expect(settingsLocationFromRoute('#/settings/agents/workflow')?.section).toBe('rules');
+  for (const words of ['Auto-Draft PR', 'CI repair agent', 'Auto-merge', 'Workflow']) expect(findSettings(words)[0]?.entry.section).toBe('rules');
 });

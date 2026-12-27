@@ -11,7 +11,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { SpaceTile } from '../BrowserTiles';
@@ -19,7 +18,7 @@ import { GroupMark, NewGroupDialog } from '../BrowserGroup';
 import { GROUP_LIMIT } from '../browserGroups';
 import type { BrowserSpace } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
-import { AddAction, Dialog, SelectPill, SettingsCard, SettingsRow } from './primitives';
+import { AddAction, Dialog, MoreMenu, SelectPill, SettingsCard, SettingsRow } from './primitives';
 import { Unread } from './Unread';
 import { useBrowserState } from './useBrowserState';
 
@@ -76,9 +75,10 @@ export function BrowserSpacesCard() {
         const count = pagesIn(space);
         return <SettingsRow key={space.id} title={<span className="setw-space-name"><SpaceTile space={space} spaces={spaces} />{space.name}</span>}
           subtitle={count === 1 ? '1 page' : `${count} pages`}>
-          <Button variant="ghost" size="icon" type="button" aria-label={`Rename ${space.name}`} title="Rename" onClick={() => setNaming(space)}><Pencil size={16} /></Button>
-          {spaces.length > 1 && <Button variant="ghost" size="icon" type="button" aria-label={`Delete ${space.name}`} title="Delete"
-            onClick={() => setRemoving(space)}><Trash2 size={16} /></Button>}
+          <MoreMenu label={`More for ${space.name}`} items={[
+            { label: 'Rename…', icon: <Pencil aria-hidden="true" />, run: () => setNaming(space) },
+            { label: 'Delete…', icon: <Trash2 aria-hidden="true" />, destructive: true, disabled: spaces.length > 1 ? undefined : 'The last space stays', run: () => setRemoving(space) },
+          ]} />
         </SettingsRow>;
       })}
       <SettingsRow title="Links open in" subtitle="Links from Shifting and from other apps. Links on a page stay in its space.">
@@ -90,16 +90,17 @@ export function BrowserSpacesCard() {
     </SettingsCard>
     <div className="setw-section">
       <span className="setw-section-title">Groups</span>
-      <span className="setw-section-note">A group is one entry in the column with up to 8 pages. Its pages stay pinned and keep their own sign-ins; a Slack page is read for Home.</span>
+      <span className="setw-section-note">Up to 8 pages behind one entry, pinned, with sign-ins of their own.</span>
     </div>
     <SettingsCard footer={groups.length < GROUP_LIMIT && <AddAction label="Add a group" onClick={() => setMakingGroup(true)} />}>
       {groups.map(group => {
         const count = pagesIn(group);
         return <SettingsRow key={group.id} title={<span className="setw-space-name"><GroupMark />{group.name}</span>}
           subtitle={count === 1 ? '1 page' : `${count} pages`}>
-          <Button variant="ghost" size="icon" type="button" aria-label={`Rename ${group.name}`} title="Rename" onClick={() => setNaming(group)}><Pencil size={16} /></Button>
-          <Button variant="ghost" size="icon" type="button" aria-label={`Delete ${group.name}`} disabled={count > 0}
-            title={count > 0 ? `Remove its ${count === 1 ? 'page' : `${count} pages`} in the group first` : 'Delete'} onClick={() => setRemoving(group)}><Trash2 size={16} /></Button>
+          <MoreMenu label={`More for ${group.name}`} items={[
+            { label: 'Rename…', icon: <Pencil aria-hidden="true" />, run: () => setNaming(group) },
+            { label: 'Delete…', icon: <Trash2 aria-hidden="true" />, destructive: true, disabled: count > 0 ? `Remove its ${count === 1 ? 'page' : `${count} pages`} in the group first` : undefined, run: () => setRemoving(group) },
+          ]} />
         </SettingsRow>;
       })}
     </SettingsCard>

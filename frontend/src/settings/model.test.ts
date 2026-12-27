@@ -16,12 +16,12 @@ import { MINUTE_OPTIONS, formatMinuteOfDay, isAntigravityAccount, isAntigravityL
   remedyCommand } from './model';
 
 describe('settings model helpers', () => {
-  it('formats minutes of day as 12-hour times', () => {
-    expect(formatMinuteOfDay(0)).toBe('12:00 AM');
-    expect(formatMinuteOfDay(60)).toBe('1:00 AM');
-    expect(formatMinuteOfDay(450)).toBe('7:30 AM');
-    expect(formatMinuteOfDay(720)).toBe('12:00 PM');
-    expect(formatMinuteOfDay(23 * 60 + 30)).toBe('11:30 PM');
+  it('formats minutes of day on the 24-hour clock', () => {
+    expect(formatMinuteOfDay(0)).toBe('00:00');
+    expect(formatMinuteOfDay(60)).toBe('01:00');
+    expect(formatMinuteOfDay(450)).toBe('07:30');
+    expect(formatMinuteOfDay(720)).toBe('12:00');
+    expect(formatMinuteOfDay(23 * 60 + 30)).toBe('23:30');
   });
 
   it('offers every half hour of the day', () => {
@@ -30,14 +30,14 @@ describe('settings model helpers', () => {
     expect(MINUTE_OPTIONS[47]).toBe(23 * 60 + 30);
   });
 
-  it('maps provider readiness to badges and availability, with checking winning', () => {
-    expect(providerStatusLabel('READY', true).label).toBe('Checking…');
-    expect(providerStatusLabel('READY', false)).toEqual({ label: 'Ready', tone: 'is-ok' });
-    expect(providerStatusLabel('AUTHENTICATION_REQUIRED', false).label).toBe('Sign in required');
-    expect(providerStatusLabel('CLI_MISSING', false).label).toBe('Not installed');
-    expect(providerStatusLabel('UNSUPPORTED', false).label).toBe('Unsupported');
-    expect(providerStatusLabel('DEGRADED', false).tone).toBe('is-warn');
-    expect(providerStatusLabel('TEMPORARILY_UNAVAILABLE', false).label).toBe('Unavailable');
+  it('says how a provider stands and whether it is available, with checking winning', () => {
+    expect(providerStatusLabel('READY', true)).toBe('Checking…');
+    expect(providerStatusLabel('READY', false)).toBe('Ready');
+    expect(providerStatusLabel('AUTHENTICATION_REQUIRED', false)).toBe('Sign in required');
+    expect(providerStatusLabel('CLI_MISSING', false)).toBe('Not installed');
+    expect(providerStatusLabel('UNSUPPORTED', false)).toBe('Unsupported');
+    expect(providerStatusLabel('DEGRADED', false)).toBe('Limited');
+    expect(providerStatusLabel('TEMPORARILY_UNAVAILABLE', false)).toBe('Unavailable');
     expect(providerAvailable('READY')).toBe(true);
     expect(providerAvailable('DEGRADED')).toBe(true);
     for (const readiness of ['AUTHENTICATION_REQUIRED', 'CLI_MISSING', 'UNSUPPORTED', 'TEMPORARILY_UNAVAILABLE'] as const) {
@@ -59,7 +59,7 @@ describe('provider remedies', () => {
 
   it('routes named Codex accounts to their own authentication setup', () => {
     expect(laneLabel('codex-account-work')).toBe('Codex');
-    expect(providerStatusLabel('AUTHENTICATION_REQUIRED', false, 'codex-account-work').label).toBe('Account needs attention');
+    expect(providerStatusLabel('AUTHENTICATION_REQUIRED', false, 'codex-account-work')).toBe('Account needs attention');
     expect(providerRemedy('AUTHENTICATION_REQUIRED', 'codex-account-work')).toMatchObject({ kind: 'login', title: 'Check the Codex account', command: null });
     expect(providerRemedy('CLI_MISSING', 'codex-account-work')).toMatchObject({ title: 'Download Codex', command: null });
   });
@@ -92,7 +92,7 @@ describe('provider remedies', () => {
   it('routes DeepSeek key errors to Models settings without a CLI sign-in command', () => {
     expect(isDeepSeekKeyLane('deepseek-key-123')).toBe(true);
     expect(laneLabel('deepseek-key-123')).toBe('DeepSeek');
-    expect(providerStatusLabel('AUTHENTICATION_REQUIRED', false, 'deepseek-key-123').label).toBe('Key needs attention');
+    expect(providerStatusLabel('AUTHENTICATION_REQUIRED', false, 'deepseek-key-123')).toBe('Key needs attention');
     expect(providerRemedy('AUTHENTICATION_REQUIRED', 'deepseek-key-123')).toMatchObject({
       title: 'Check the DeepSeek key', command: null,
     });

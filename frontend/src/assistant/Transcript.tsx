@@ -306,7 +306,7 @@ function Receipt({ item, ended, onOpen, onSettings, onUndo }: {
         <span className="assistant-receipt__lead">{item.text}</span>{detail !== null && ` · ${detail}`}{fix === 'BUTTONS' && <ArrowDown className="assistant-receipt__down" size={12} aria-hidden="true" />}
       </div>
       {turnId !== null && !ended && <StopButton turnId={turnId} />}
-      {fix === 'SETTINGS' && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => onSettings('features')}>Settings</Button>}
+      {fix === 'SETTINGS' && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => onSettings('assistant')}>Settings</Button>}
       {(outcome === 'DONE' || fix === 'OPEN') && (target !== null || page !== null) && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => onOpen(receipt)}>Open</Button>}
       {onUndo !== undefined && <WaitButton variant="outline" size="sm" className="assistant-button" onClick={onUndo}><Undo2 size={12} aria-hidden="true" />Undo</WaitButton>}
     </div>

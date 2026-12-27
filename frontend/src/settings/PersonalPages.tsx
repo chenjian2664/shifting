@@ -13,6 +13,7 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { OPEN_SETUP } from '../onboarding/setup';
 import { readPageOpening, savePageOpening, type PageOpening } from '../pageOpening';
 import type { AppPreferencesDto, AppThemeDto, QuietHoursDto } from '../types';
@@ -26,8 +27,9 @@ import { HistoryDataCard } from './HistoryDataCard';
 import { LidClosedCard } from './LidClosedCard';
 import { PasswordsCard, PasswordsPage } from './PasswordsPages';
 import { ZOOM_STEPS, zoomLabel } from '../zoomSteps';
+import { useAsyncAction } from '../useAsyncAction';
 import { SHORT_MEMORY_SLEEP_MINUTES, SLEEP_MINUTES, sleepLabel } from '../pageSleep';
-import { SaveButton, Segmented, SelectPill, SettingsCard, SettingsRow, TimePill, Toggle, useSetting } from './primitives';
+import { KeptMark, Segmented, SelectPill, SettingsCard, SettingsRow, TimePill, Toggle, useSetting } from './primitives';
 import { isClientWindow } from '../clientWindow';
 import { PartsCard, WorkPlaceCard } from './WorkPlaceCard';
 import { Unread } from './Unread';
@@ -57,9 +59,11 @@ export function daysPill(value: number, choices: number[], ariaLabel: string, on
 function QuietHoursControls({ quiet, onChange }: { quiet: QuietHoursDto; onChange: (next: QuietHoursDto) => Promise<unknown> }) {
   const [shown, change] = useSetting(quiet, onChange);
   return <>
-    <TimePill ariaLabel="Quiet hours start" minute={shown.startMinute} disabled={!shown.enabled} onSelect={startMinute => change({ ...shown, startMinute })} />
-    <span className="setw-row-sub">to</span>
-    <TimePill ariaLabel="Quiet hours end" minute={shown.endMinute} disabled={!shown.enabled} onSelect={endMinute => change({ ...shown, endMinute })} />
+    {shown.enabled && <>
+      <TimePill ariaLabel="Quiet hours start" minute={shown.startMinute} onSelect={startMinute => change({ ...shown, startMinute })} />
+      <span className="setw-row-sub">to</span>
+      <TimePill ariaLabel="Quiet hours end" minute={shown.endMinute} onSelect={endMinute => change({ ...shown, endMinute })} />
+    </>}
     <Toggle on={shown.enabled} label="Pause background refresh during quiet hours" onChange={enabled => change({ ...shown, enabled })} />
   </>;
 }
@@ -76,25 +80,18 @@ export function GeneralPage({ preferences, quietHours, version, onChange, onClea
   return (
     <div className="setw-page">
       <h1>General</h1>
-      <WorkPlaceCard />
-      <PartsCard />
-      <SettingsCard>
-        <SettingsRow title="Setup guide">
-          <Button variant="outline" type="button" className="setw-btn" onClick={() => window.dispatchEvent(new Event(OPEN_SETUP))}>Open setup</Button>
-        </SettingsRow>
-      </SettingsCard>
 
       <FocusBreakSettings />
 
       <div className="setw-section"><span className="setw-section-title">Background refresh</span></div>
       <SettingsCard>
         {quiet === null ? <Unread {...quietHours} what="quiet hours" line /> : <div className="setw-quiet-hours">
-          <SettingsRow title="Quiet hours" subtitle="Code hosting and Jira · this Mac’s local time">
+          <SettingsRow title="Quiet hours" subtitle="Pauses GitHub, GitLab and Jira">
             <QuietHoursControls quiet={quiet} onChange={quietHours.change} />
           </SettingsRow>
         </div>}
-        <div className="setw-foot-row"><span>Manual refresh and notifications still work during quiet hours.</span></div>
       </SettingsCard>
+      {quiet?.enabled === true && <div className="setw-footnote">You can still refresh by hand, and notifications still come.</div>}
 
       <div className="setw-section"><span className="setw-section-title">Tasks</span></div>
       <SettingsCard>
@@ -126,19 +123,30 @@ export function GeneralPage({ preferences, quietHours, version, onChange, onClea
         <SettingsRow title="Clear history"><ClearHistory onClear={onClearRecent} /></SettingsRow>
       </SettingsCard>
 
+      <WorkPlaceCard />
+      <PartsCard />
+      <SettingsCard>
+        <SettingsRow title="Setup guide">
+          <Button variant="outline" type="button" className="setw-btn" onClick={() => window.dispatchEvent(new Event(OPEN_SETUP))}>Open setup</Button>
+        </SettingsRow>
+      </SettingsCard>
       <div className="setw-version">Shifting {version}</div>
     </div>
   );
 }
 
-/** Clears it after a second press. The keyboard goes along: to Cancel while it asks, and back to the button that asked. */
 function ClearHistory({ onClear }: { onClear: () => Promise<void> }) {
-  const [asking, setAsking] = useState<boolean | null>(null);
-  if (asking !== true) return <Button variant="outline" type="button" className="setw-btn" autoFocus={asking === false} onClick={() => setAsking(true)}>Clear…</Button>;
+  const [asking, setAsking] = useState(false);
+  /** How often it was cleared since that was last said. */
+  const [cleared, setCleared] = useState(0);
+  const { busy, error, setError, run } = useAsyncAction();
   return <>
-    <SaveButton variant="destructive" className="setw-btn is-danger" unsaved="Not cleared." tells="Cleared" onClick={() => onClear().then(() => setAsking(false))}>Clear recent history</SaveButton>
-    {/* Nothing changed after all, which also takes back a try that failed. */}
-    <SaveButton variant="outline" className="setw-btn" autoFocus onClick={async () => { setAsking(false); return null; }}>Cancel</SaveButton>
+    {cleared > 0 && <KeptMark key={cleared} word="Cleared" seconds={4} onSeen={() => setCleared(0)} />}
+    <Button variant="outline" type="button" className="setw-btn" onClick={() => { setError(null); setAsking(true); }}>Clear…</Button>
+    {asking && <ConfirmDialog title="Clear recent history?" confirmLabel="Clear history" destructive pending={busy} error={error} onCancel={() => setAsking(false)}
+      onConfirm={() => void run(async () => { await onClear(); setAsking(false); setCleared(count => count + 1); })}>
+      Recent begins anew. Nothing you opened is deleted.
+    </ConfirmDialog>}
   </>;
 }
 
@@ -163,7 +171,6 @@ export function AppearancePage({ preferences, onChange }: {
           />
         </SettingsRow>
       </SettingsCard>
-      <div className="setw-footnote">System follows your Mac’s appearance.</div>
       <PageOpeningCard />
     </div>
   );
@@ -212,7 +219,6 @@ export function BrowserPage() {
         <SleepRow />
         <CloseUnusedRow />
       </SettingsCard>
-      <div className="setw-footnote">Saved on this Mac.</div>
       <HistoryDataCard />
     </div>
   );

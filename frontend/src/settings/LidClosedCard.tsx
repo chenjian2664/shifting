@@ -44,14 +44,15 @@ export function LidClosedLine({ status }: { status: LidClosedStatus }) {
 type Changes = { status: LidClosedStatus } & Pick<Loaded<LidClosedStatus>, 'keep'>;
 
 export function LidClosedContents({ status, keep }: Changes) {
-  return <SettingsCard footer={status.mode === 'SLEEP' ? undefined : <div className="setw-foot-row">
-    <span>Shifting lets this Mac sleep at 20% battery or when it gets too hot. A closed Mac in a bag still warms up.</span>
-  </div>}>
-    <SettingsRow title="When you close the lid" subtitle={<LidClosedLine status={status} />}><LidModes status={status} keep={keep} /></SettingsRow>
-    {status.permitted && <SettingsRow title="Sleep permission" subtitle="Shifting can change this Mac’s sleep setting without asking for your password.">
-      <RemovePermission keep={keep} />
-    </SettingsRow>}
-  </SettingsCard>;
+  return <>
+    <SettingsCard>
+      <SettingsRow title="When you close the lid" subtitle={<LidClosedLine status={status} />}><LidModes status={status} keep={keep} /></SettingsRow>
+      {status.permitted && <SettingsRow title="Sleep permission" subtitle="Shifting can change this Mac’s sleep setting without asking for your password.">
+        <RemovePermission keep={keep} />
+      </SettingsRow>}
+    </SettingsCard>
+    {status.mode !== 'SLEEP' && <div className="setw-footnote">Shifting lets this Mac sleep at 20% battery or when it gets too hot. A closed Mac in a bag still warms up.</div>}
+  </>;
 }
 
 /** Keeping the Mac awake needs a permission macOS asks a password for, so the first pick of it asks before anything is saved. */

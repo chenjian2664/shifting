@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
+import { NO_AGENT_CAPABILITIES } from '../../agents/capabilities';
 import { FocusBreakProvider } from '../../focus/FocusBreakProvider';
 import { PasswordsPage } from '../PasswordsPages';
 import { HistoryDataCard } from '../HistoryDataCard';
@@ -72,7 +73,7 @@ export async function runReduced() {
         now.answer = Promise.resolve();
         press(button('Clear…'), 'keys'); await settle();
         assert(document.activeElement === button('Cancel'), 'With the keyboard alone, it asks with Cancel first');
-        press(button('Clear recent history'), 'keys');
+        press(button('Clear history'), 'keys');
         await until(() => document.querySelector('.setw-save')?.textContent === 'Cleared', 'Cleared says so');
         assert(document.activeElement === button('Clear…'), 'with the keyboard back on the button that asked');
       }
@@ -145,6 +146,7 @@ export async function run() {
         getWorkspaceSettings: branch('main'), listWorkspaces: [repository], getWorkspaceRelationships: { links: [], related: [], line: [] },
         getDefaultBrowser: { isDefault: true, canSet: true }, getDownloadSettings: { folder: '/Users/someone/Downloads', ask: false }, getDefaultPageZoom: 1, getPageSleep: 60, getCloseUnusedPages: true,
         getInAppBrowserState: { tabs: [], activeTabId: null, spaces: [], linksSpace: null }, listPasswords: { logins: [], never: [], trusted: [], offers: true },
+        getAgentRules: [], getAgentSkills: [], getAssistantPermissions: { todayPicks: true }, getBriefRules: { builtIn: [], good: '', work: '' },
         getPasswordCheckUp: { marks: {}, leaksCheckedAt: null }, listSiteSettings: [], getSourceLimits: [], listBookmarks: { items: [], lastFolder: null },
         getDevelopmentAutomation: { level: 'MERGE', ciLaneId: 'claude' }, refreshModelSettings: { agents: [], providers: [], apiKeys: [], keyProviders: [], checkedAt: null },
       };
@@ -152,13 +154,13 @@ export async function run() {
       Object.defineProperty(window, 'bridge', { configurable: true, value: new Proxy({}, { get: (_, name: string) => name.startsWith('on') ? () => () => {}
         : async () => { if (name === failing || !(name in held)) throw new Error(`${name} did not answer`); return held[name]; } }) });
       for (const [section, call, title, shows] of [
-        ['features', 'checkVoice', 'Couldn’t check this Mac', 'No microphone found'],
-        ['workflow', 'refreshModelSettings', 'Couldn’t load your agents', 'This agent does not support CI Autofix.'],
-        ['workflow', 'getAppPreferences', 'Couldn’t load the auto-merge delay', 'Time to stop an eligible merge.'],
-        ['gitlab', 'listHostingAccounts', 'Couldn’t load your GitLab accounts', 'Browser sign-in'],
-        ['ws-account', 'getWorkspaceHosting', 'Couldn’t load this workspace’s account', 'The token is stored encrypted on this Mac.'],
-        ['ws-account', 'listHostingAccounts', 'Couldn’t load GitHub accounts', 'The token is stored encrypted on this Mac.'],
-        ['ws-repository', 'getWorkspaceRelationships', 'Couldn’t load related workspaces', 'No related workspaces'],
+        ['dictation', 'checkVoice', 'Couldn’t check this Mac', 'No microphone found'],
+        ['rules', 'refreshModelSettings', 'Couldn’t load your agents', 'This agent does not support CI Autofix.'],
+        ['rules', 'getAppPreferences', 'Couldn’t load the auto-merge delay', 'Time to stop an eligible merge.'],
+        ['gitlab', 'listHostingAccounts', 'Couldn’t load your GitLab accounts', 'No GitLab account yet'],
+        ['ws-account', 'getWorkspaceHosting', 'Couldn’t load this workspace’s account', 'Choose an account'],
+        ['ws-account', 'listHostingAccounts', 'Couldn’t load this workspace’s account', 'Choose an account'],
+        ['ws-repository', 'getWorkspaceRelationships', 'Couldn’t load related workspaces', 'No related workspace yet'],
         ['browser', 'getDefaultBrowser', 'Couldn’t load your default browser', 'Shifting is your default browser'],
         ['browser', 'getInAppBrowserState', 'Couldn’t load your sign-in spaces', 'Add a space'],
         ['browser', 'getDownloadSettings', 'Couldn’t load the download settings', 'Save files to'],
@@ -192,7 +194,7 @@ export async function run() {
       } });
       const view = createFixtureRoot(), says = (words: string) => view.host.textContent?.includes(words) === true;
       try {
-        flushSync(() => view.root.render(<SettingsWindow section="features" workspace={null} onWorkspacesChanged={() => {}} />));
+        flushSync(() => view.root.render(<SettingsWindow section="dictation" workspace={null} onWorkspacesChanged={() => {}} />));
         await until(() => view.host.querySelector('[aria-label="Spoken language"]') !== null, 'The languages are read');
         button('Spoken language', view.host).click(); await settle(); button('German', view.host).click();
         await until(() => says('Couldn’t load the languagesNo list for German'), 'Those of another spoken language could not be, and why');
@@ -214,13 +216,14 @@ export async function run() {
       try {
         flushSync(() => view.root.render(<SettingsWindow section="ws-repository" workspace={repository} onWorkspacesChanged={() => {}} />));
         await until(() => view.host.querySelector('[aria-label="Default target branch"]') !== null, 'The branch is read');
-        changeInput(field(), 'release'); await settle(); button('Save', view.host).click(); await settle();
+        const enter = async () => { field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle(); };
+        changeInput(field(), 'release'); await settle(); await enter();
         changeInput(field(), 'release-2'); await wait(200);
         saving.resolve();
         await until(() => view.host.querySelector('[aria-label="Saved"]') !== null, 'The first name is saved');
-        assert(saved === 'release' && field().value === 'release-2' && !button('Save', view.host).disabled, `and the next one waits for its own: ${field().value}`);
-        button('Save', view.host).click();
-        await until(() => saved === 'release-2' && button('Save', view.host).disabled, 'which takes it');
+        assert(saved === 'release' && field().value === 'release-2', `and what was typed meanwhile stays: ${field().value}`);
+        await enter();
+        await until(() => saved === 'release-2' && field().value === 'release-2', 'Return saves it too');
       }
       finally { view.dispose(); }
     }],
@@ -230,6 +233,7 @@ export async function run() {
       Object.defineProperty(window, 'bridge', { configurable: true, value: {
         getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences, getAgentRules: async () => [], getAgentSkills: async () => [],
         getAssistantPermissions: async () => ({ todayPicks: true }), getPasswordCheckUp: async () => ({ marks: {}, leaksCheckedAt: null }),
+        getDevelopmentAutomation: async () => ({ level: 'DRAFT_PR', ciLaneId: null }), refreshModelSettings: async () => ({ agents: [], providers: [], apiKeys: [], keyProviders: [] }),
         listPasswords: read({ logins: [], never: [], trusted: [], offers: true }), listSiteSettings: read([]), listWorkspaces: read([]), getGitHubAccount: read({ configured: false, source: 'PERSONAL_ACCESS_TOKEN' }),
       } });
       for (const [page, what, empty] of [
@@ -237,7 +241,7 @@ export async function run() {
         [<SitePermissionsCard />, 'site permissions', 'No site has its own settings'],
         [<RepositorySettings section="ws-repository" />, 'your workspaces', 'Watch a repository to get workspace settings.'],
         [<RepositorySettings section="rules" />, 'your pull request rules', 'Watch a repository to judge its pull requests'],
-        [<SettingsWindow section="github" workspace={null} onWorkspacesChanged={() => {}} />, 'your GitHub account', 'Not connected'],
+        [<SettingsWindow section="github" workspace={null} onWorkspacesChanged={() => {}} />, 'your GitHub account', 'No GitHub account yet'],
       ] as const) {
         const view = createFixtureRoot(), says = (words: string) => view.host.textContent?.includes(words) === true;
         fails = true;
@@ -353,16 +357,19 @@ export async function run() {
       finally { view.dispose(); }
       assert(sent.at(-1) === 'Maps', `A page that goes, as with a shortcut, leaves its field too: ${sent.join()}`);
     }],
-    ['Say why the history was not cleared, and offer it anew once it was', async () => {
+    ['Say why the history was not cleared where it was asked, and say it was, once', async () => {
       const { now, dispose } = await openGeneral();
       const history = () => [...document.querySelectorAll('.setw-row')].find(each => each.textContent?.startsWith('Clear history'));
+      const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]');
       try {
         now.answer = Promise.reject(new Error('The disk is full'));
-        button('Clear…').click(); await settle(); button('Clear recent history').click();
-        await until(() => history()?.querySelector('[role="alert"] > span')?.textContent === 'Not cleared. The disk is full', 'The row says why, with a word of its own');
+        press(button('Clear…')); await settle();
+        assert(history()?.querySelector('.is-danger, [data-variant="destructive"]:not(dialog *)') === null, 'The page has no red button, only the question');
+        button('Clear history', dialog() ?? undefined).click();
+        await until(() => dialog()?.querySelector('[role="alert"]')?.textContent === 'The disk is full', 'The question says why, and stays');
         now.answer = Promise.resolve();
-        button('Try again').click();
-        await until(() => history()?.textContent === 'Clear historyClearedClear…', 'Cleared, it says so and asks first again');
+        button('Clear history', dialog() ?? undefined).click();
+        await until(() => history()?.textContent === 'Clear historyClearedClear…', `Cleared, it says so and asks first again: ${history()?.textContent}`);
         assert(document.activeElement === button('Clear…'), `with the keyboard where it can go on: ${document.activeElement?.outerHTML.slice(0, 80)}`);
       }
       finally { dispose(); }
@@ -403,13 +410,13 @@ export async function run() {
       try {
         const show = (section: 'github' | 'appearance') => flushSync(() => view.root.render(<SettingsWindow section={section} workspace={null} onWorkspacesChanged={() => {}} />));
         show('github');
-        await until(() => says('Not connected'), 'There is no token yet');
+        await until(() => says('No GitHub account yet'), 'There is no token yet');
         const refusing = Promise.withResolvers<void>(); answer = refusing.promise;
         await type('first-token'); press(button('Save')); await settle(); press(button('Save')); await settle();
         assert(asked.join() === 'first-token' && field()?.value === 'first-token' && button('Save').ariaBusy === 'true', 'One press sends it once, and it stays in its field meanwhile');
         refusing.reject(new Error('GitHub refused this token.'));
         await until(() => why() === 'Not saved. GitHub refused this token.', 'The form says why it was refused');
-        assert(field()?.value === 'first-token' && says('Not connected'), 'and keeps it');
+        assert(field()?.value === 'first-token' && says('No GitHub account yet'), 'and keeps it');
         const taking = Promise.withResolvers<void>(); answer = taking.promise;
         await type('second-token'); press(button('Save')); await settle();
         show('appearance'); await settle(); show('github'); await settle();
@@ -417,16 +424,17 @@ export async function run() {
         taking.resolve();
         await until(() => field() === null && says('ghp_••••'), 'and whoever comes back meanwhile sees that it was taken');
         answer = Promise.resolve();
-        press(button('Update…')); await settle();
+        const pick = async (item: string) => { press(button('More for your GitHub account')); await settle(); press(button(item)); await settle(); };
+        await pick('Use another token…');
         assert(document.activeElement === field(), 'Another one is typed right away');
         await type('third-token'); press(button('Cancel')); await settle();
-        assert(document.activeElement === button('Update…'), 'Cancel gives the keyboard back');
-        press(button('Update…')); await settle();
+        assert(document.activeElement === button('More for your GitHub account'), 'Cancel gives the keyboard back');
+        await pick('Use another token…');
         assert(field()?.value === '', 'and forgets what was typed');
         await type('fourth-token'); press(button('Save'));
-        await until(() => field() === null && document.activeElement === button('Update…'), 'So does another one that was taken');
+        await until(() => field() === null && document.activeElement === button('More for your GitHub account'), 'So does another one that was taken');
         const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]');
-        press(button('Disconnect')); await settle();
+        await pick('Disconnect…');
         assert(dialog()?.querySelector('h2')?.textContent === 'Disconnect GitHub?' && asked.join() === 'first-token,second-token,fourth-token', 'Disconnect asks first');
         answer = Promise.reject(new Error('The disk is full'));
         press(button('Disconnect', dialog() ?? undefined));
@@ -434,7 +442,7 @@ export async function run() {
         assert(document.activeElement === button('Disconnect', dialog() ?? undefined), 'and leaves the keyboard on the button that tries again');
         answer = Promise.resolve();
         press(button('Disconnect', dialog() ?? undefined));
-        await until(() => dialog() === null && says('Not connected'), 'and closes once it did');
+        await until(() => dialog() === null && says('No GitHub account yet'), 'and closes once it did');
       }
       finally { view.dispose(); }
     }],
@@ -453,14 +461,16 @@ export async function run() {
         flushSync(() => view.root.render(<SettingsWindow section="ws-repository" workspace={repository} onWorkspacesChanged={() => {}} />));
         await until(() => document.querySelector('[aria-label="Default target branch"]') !== null, 'The branch is read');
         answer = Promise.reject(new Error('No such branch'));
-        changeInput(field('Default target branch'), 'relaese'); await settle(); press(button('Save'));
+        const enter = () => field('Default target branch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        field('Default target branch').focus();
+        changeInput(field('Default target branch'), 'relaese'); await settle(); enter();
         await until(() => row('Default target branch').querySelector('[role="alert"] > span')?.textContent === 'Not saved. No such branch', 'The row says why');
-        assert(field('Default target branch').value === 'relaese' && !button('Save').disabled, 'What was typed stays, to be put right');
+        assert(field('Default target branch').value === 'relaese', 'What was typed stays, to be put right');
         changeInput(field('Default target branch'), 'main'); await settle(); press(button('Try again'));
         await until(() => row('Default target branch').querySelector('[role="alert"]') === null, 'With the saved branch back in the field, another try only takes the reason away');
         assert(sent.join() === 'relaese' && !kept('Default target branch'), `and saves nothing: ${sent.join()}`);
         answer = Promise.resolve();
-        changeInput(field('Default target branch'), 'release'); await settle(); press(button('Save'));
+        changeInput(field('Default target branch'), 'release'); await settle(); enter();
         await until(() => kept('Default target branch'), 'Saved, a check says so, also after a quick answer');
         assert(saved === 'release' && row('Default target branch').querySelector('[role="alert"]') === null, 'and the reason is gone');
         await until(() => !kept('Default target branch'), 'The check goes by itself');
@@ -617,10 +627,12 @@ export async function run() {
       const writes: DevelopmentAutomationDto[] = [];
       let saved: DevelopmentAutomationDto = { level: 'DRAFT_PR', ciLaneId: null };
       let fail = false;
+      const agents = [['codex', true], ['claude', true], ['other', false]].map(([id, repairs]) => ({ id, label: id, readiness: 'READY', version: '1', diagnostic: '', models: [], selectedModel: '', selectedEffort: '',
+        capabilities: { ...NO_AGENT_CAPABILITIES, permissionPolicies: repairs ? ['CI_AUTOFIX'] : [] } }));
       Object.defineProperty(window, 'bridge', { configurable: true, value: {
-        getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences,
-        getModelSettings: async () => ({ agents: [], providers: [], apiKeys: [], keyProviders: [] }),
-        refreshModelSettings: async () => ({ agents: [], providers: [], apiKeys: [], keyProviders: [] }),
+        getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences, getAgentRules: async () => [], getAgentSkills: async () => [], getAssistantPermissions: async () => ({ todayPicks: true }),
+        getModelSettings: async () => ({ agents: [], providers: agents, apiKeys: [], keyProviders: [] }),
+        refreshModelSettings: async () => ({ agents: [], providers: agents, apiKeys: [], keyProviders: [] }),
         getDevelopmentAutomation: async () => saved,
         saveDevelopmentAutomation: async (value: DevelopmentAutomationDto) => {
           writes.push(value);
@@ -632,7 +644,7 @@ export async function run() {
       const view = createFixtureRoot();
       const slider = () => element<HTMLInputElement>('input[aria-label="Automation"]', view.host);
       try {
-        flushSync(() => view.root.render(<SettingsWindow section="workflow" workspace={null} onWorkspacesChanged={() => {}} />));
+        flushSync(() => view.root.render(<SettingsWindow section="rules" workspace={null} onWorkspacesChanged={() => {}} />));
         await settle(); changeInput(slider(), '1'); await settle();
         changeInput(slider(), '2'); await settle();
         assert(writes.length === 1, 'Automation saves run in order');
@@ -645,6 +657,11 @@ export async function run() {
         await until(() => view.host.textContent?.includes('Automation unavailable') === true, 'The latest save failure stays visible');
         await settle();
         assert(slider().value === '2', 'The latest save failure restores the stored choice');
+        fail = false; button('CI repair agent', view.host).click(); await settle();
+        const offered = [...view.host.querySelectorAll('[role="listbox"][aria-label="CI repair agent"] [role="option"]')].map(option => option.textContent);
+        assert(offered.join() === 'Same agent as development,codex,claude', `Only agents that can repair CI are offered: ${offered.join()}`);
+        button('claude', view.host).click();
+        await until(() => saved.ciLaneId === 'claude', 'One of them is saved');
       }
       finally { view.dispose(); }
     }],

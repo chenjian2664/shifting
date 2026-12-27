@@ -85,12 +85,12 @@ export async function run(): Promise<{ name: string }[]> {
     await until(() => document.querySelector('output[aria-label="Six-digit pairing code"]')?.textContent === '123456', 'The six-digit code is ready to enter on the phone');
     assert(approvals === 0 && value.phones.length === 0, 'Creating an invitation does not approve a phone');
     publish({ pendingPhone: { invitationID: 'invitation', claimID: 'claim', name: 'My iPhone', fingerprint: '1234 abcd', expiresAt: Date.now() + 300_000 } });
-    await until(() => button('Approve iPhone') !== undefined, 'The candidate needs explicit approval');
+    await until(() => button('Approve') !== undefined, 'The candidate needs explicit approval');
     const details = document.querySelector('details');
-    assert(details !== null && !details.open, 'Connection details are collapsed during normal approval');
+    assert(details !== null && !details.open, 'Its identity is folded away during normal approval');
     details.querySelector('summary')?.click();
-    assert(details.open && details.textContent?.includes('1234 abcd'), 'The fingerprint is available in optional connection details');
-    button('Approve iPhone')?.click();
+    assert(details.open && details.textContent?.includes('1234 abcd'), 'The fingerprint is there for who wants to compare it');
+    button('Approve')?.click();
     await until(() => value.phones.length === 1 && button('Remove') !== undefined, 'The approved phone is listed');
     assert(Number(approvals) === 1, 'Only the approval click grants access');
     assert(document.documentElement.scrollWidth <= window.innerWidth, 'Settings has no horizontal overflow');
@@ -227,9 +227,9 @@ export async function run(): Promise<{ name: string }[]> {
     await until(() => decided.join() === `remove ${lost} ${made} ${TAKEN}` && dialog() === '', 'The account hears it');
     assert(Number(revokes) === 2, 'Its pairing ends by what the account says then');
 
-    button('Check connection')?.click();
+    button('Check')?.click();
     await until(() => checks === 1, 'The connection is checked');
-    assert(button('Check connection')?.getAttribute('aria-busy') === 'true' && button('Create code')?.disabled === true, 'It waits in its own button, and what stands beside it is off');
+    assert(button('Check')?.getAttribute('aria-busy') === 'true' && button('Create code')?.disabled === true, 'It waits in its own button, and what stands beside it is off');
     failCheck?.(new Error('The helper on this Mac did not answer.'));
     await until(() => document.querySelector('[role="alert"] > span')?.textContent === 'Not checked. The helper on this Mac did not answer.', 'A check that failed says why on its row');
     button('Try again')?.click();

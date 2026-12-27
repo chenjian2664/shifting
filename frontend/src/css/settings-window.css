@@ -32,13 +32,15 @@
   margin-top: var(--window-row-height);
   height: calc(100% - var(--window-row-height));
   overflow: auto;
-  padding: var(--space-4) var(--space-6) var(--space-6);
+  /* The bar's 9px are kept free on both sides, so the column stands still from page to page. */
+  scrollbar-gutter: stable both-edges;
+  padding: var(--space-4) calc(var(--space-6) - 9px) var(--space-6);
 }
 
 /* A fixed reading column, centred in whatever width the pane has: settings owns the
    whole window now, so left-aligning it would strand every extra pixel on the right. */
 .setw-page {
-  max-width: 700px;
+  max-width: var(--page-w, 700px);
   margin: 0 auto;
 }
 
@@ -53,6 +55,7 @@
   gap: var(--space-2);
   margin: calc(-1 * var(--space-2)) 0 var(--space-4);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
 }
 
@@ -67,17 +70,22 @@
   margin: 0 0 var(--space-2);
 }
 
-.setw-section-title { flex: 1; }
+/* What a section is stands right beside its title; its tools stand at the column's end. */
+.setw-section > button { margin-left: auto; }
+.setw-section > button + button { margin-left: 0; }
 .setw-space-name { display: inline-flex; align-items: center; gap: var(--space-2); }
-.setw-crumbs { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.setw-crumbs { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .setw-crumbs a { color: inherit; }
 .setw-search-field { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1-5); padding: 0 var(--space-2-5); height: 32px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--background); color: var(--muted-foreground); }
 .setw-search-field input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--foreground); }
-.password-value { color: var(--muted-foreground); }
-.password-count { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.password-show { padding-inline: var(--space-2); color: var(--muted-foreground); font-weight: 400; letter-spacing: normal; }
+.password-risk { color: var(--warning-text); }
+.password-risk.is-leaked { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--destructive-text); vertical-align: top; }
+.password-count { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 .setw-section-note {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: 400;
   color: var(--muted-foreground);
 }
@@ -86,6 +94,7 @@
 
 .setw-version {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   margin: var(--space-4) var(--space-0-5) 0;
 }
@@ -97,6 +106,7 @@
   border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   margin-bottom: var(--space-3);
 }
 
@@ -179,9 +189,9 @@
 .setw-row-controls > .setw-save { position: absolute; right: calc(100% - var(--space-2)); }
 .setw-save.is-kept { animation: leave var(--fade-out) var(--kept-for) both; }
 /* With a word it takes its room, or it would lie over the row's own words in a narrow window. */
-.setw-row-controls > .setw-save.has-word { display: inline-flex; position: static; width: auto; gap: var(--space-1); font-size: var(--font-size-sm); white-space: nowrap; }
+.setw-row-controls > .setw-save.has-word { display: inline-flex; position: static; width: auto; gap: var(--space-1); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 .setw-unsaved { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1-5); margin-top: var(--space-0-5); color: var(--destructive-text); font-size: var(--font-size-sm);
-  line-height: 18px; overflow-wrap: anywhere; animation: appear var(--fade-in); }
+  line-height: 16px; overflow-wrap: anywhere; animation: appear var(--fade-in); }
 /* As tall as its line. */
 .setw-unsaved > button { margin: -3px calc(-1 * var(--space-2)); }
 
@@ -199,7 +209,8 @@
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
 }
 
-.setw-card-foot button {
+/* All but what is in a menu one of them opens. */
+.setw-card-foot button:where(:not([role])) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -208,6 +219,7 @@
   border: none;
   background: transparent;
   font-size: var(--ui-font-size);
+  line-height: 20px;
   font-weight: 500;
   color: var(--foreground);
   cursor: pointer;
@@ -220,7 +232,12 @@
   border-radius: var(--radius-xl);
 }
 
-/* A footer that reports rather than acts: a muted line with one button beside it. */
+/* Under a list of accounts the plus stands in the pictures' place, so its words begin where the names do. */
+.setw-card-foot .has-pictures { gap: var(--space-3); }
+.has-pictures > :first-child { flex: none; margin-inline: 9px; }
+.setw-card-foot button[aria-busy='true'] { cursor: progress; }
+
+/* A footer with something to do and a word on it: a muted line with one button beside it. */
 .setw-foot-row {
   display: flex;
   align-items: center;
@@ -232,6 +249,7 @@
   flex: 1;
   min-width: 0;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
 }
 
@@ -245,6 +263,7 @@
   border: none;
   background: transparent;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--foreground);
   cursor: pointer;
   padding: var(--space-1);
@@ -252,6 +271,7 @@
 
 .setw-badge {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: 600;
   color: var(--foreground);
   background: var(--muted);
@@ -279,7 +299,11 @@
 .setw-dot.is-warn { background: var(--warning); }
 .setw-dot.is-bad { background: var(--destructive); }
 
-/* iPhone access: how the Mac's Wi-Fi link stands, and each phone's route as a pill. */
+/* What is wrong with an account, said before whose it is. */
+.setw-warns { color: var(--warning-text); }
+.setw-warns > svg { margin-right: var(--space-1); vertical-align: -2px; }
+
+/* Where a connection or a sign-in stands, behind its mark. */
 .setw-link-note {
   display: flex;
   align-items: center;
@@ -288,33 +312,9 @@
 
 .setw-link-note.is-warn { color: var(--warning-text); }
 
-.setw-route-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.setw-route {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 20px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-  background: var(--fill);
-}
-
-.setw-route.is-link {
-  color: var(--success-text);
-  background: var(--success-subtle);
-}
-
 .setw-row-value { color: var(--muted-foreground); }
 
-.setw-phone-tile, .setw-tile {
+.setw-tile {
   width: 30px;
   height: 30px;
   border-radius: var(--radius-md);
@@ -350,6 +350,7 @@
   gap: var(--space-1-5);
   margin-top: var(--space-1);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
 }
 
@@ -397,12 +398,11 @@
   border-radius: var(--radius-md);
   padding: var(--space-1-5) var(--space-2);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   outline: none;
   color: var(--foreground);
   background: var(--background);
 }
-
-.setw-input:focus { border-color: var(--ring); }
 
 .setw-pair-code {
   font-family: var(--font-mono);
@@ -430,6 +430,7 @@
 
 .setw-branch > span {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   white-space: nowrap;
 }
@@ -441,8 +442,20 @@
   background: transparent;
   padding: var(--space-1-5) var(--space-2) var(--space-1-5) 0;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--foreground);
 }
+
+/* ── A row's … and its menu, and a card's Add that asks for the kind first ──── */
+
+.setw-more { display: inline-flex; flex: none; margin-right: calc(-1 * var(--space-1-5)); anchor-scope: --settings-more; }
+.setw-more > button { color: var(--muted-foreground); anchor-name: --settings-more; }
+.setw-more > button:is(:hover, [aria-expanded='true']) { color: var(--foreground); }
+.setw-more > button[aria-expanded='true'] { background: var(--selection-fill); }
+.setw-more__menu { position: fixed; inset: auto; top: calc(anchor(bottom) + var(--space-0-5)); right: anchor(right); min-width: 176px; margin: 0; position-anchor: --settings-more; position-try-fallbacks: flip-block; }
+.setw-more.is-add { display: block; margin: 0; border-radius: inherit; }
+.setw-more.is-add > button { border-radius: inherit; color: var(--foreground); }
+.setw-more.is-add > .setw-more__menu { right: auto; left: calc(anchor(left) + var(--space-3)); min-width: 200px; }
 
 /* ── Select pill and its popover ──────────────────────────────────────────── */
 
@@ -458,6 +471,7 @@
   border-radius: var(--radius-md);
   background: var(--background);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: 500;
   color: var(--foreground);
   cursor: pointer;
@@ -481,6 +495,8 @@
   position-visibility: anchors-visible;
 }
 
+/* Whose the rows under it are stays in sight while they scroll. */
+.setw-menu > .slate-menu__heading { position: sticky; z-index: 1; top: calc(-1 * var(--space-1)); margin-inline: calc(-1 * var(--space-1)); padding-inline: var(--space-3); background: var(--popover); }
 .setw-menu.is-wide { width: 290px; }
 .setw-menu.is-left { right: auto; left: anchor(left); }
 
@@ -489,6 +505,7 @@
   margin-top: 1px;
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   white-space: normal;
 }
 
@@ -501,6 +518,7 @@
   background: var(--muted);
   color: var(--foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -520,7 +538,7 @@
   color: var(--foreground);
   font: inherit;
   border: 1px solid var(--border);
-  width: 480px;
+  width: 440px;
   max-width: calc(100% - 48px);
   background: var(--popover);
   border-radius: var(--radius-xl);
@@ -533,7 +551,7 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-5) var(--space-5) 0;
-  font-size: var(--font-size-xl);
+  font-size: var(--font-size-title);
   font-weight: var(--font-weight-semibold);
   line-height: 24px;
 }
@@ -556,7 +574,9 @@
 .setw-dialog-close:hover { background: var(--hover); }
 
 /* Each side of the scroll boundary contributes half the space before the actions. */
-.setw-dialog-body { min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-5) var(--space-2); overflow-wrap: break-word; }
+.setw-dialog-body { min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-5); overflow-wrap: break-word; }
+.setw-dialog-body > :first-child { margin-top: 0; }
+.setw-dialog-body > p:last-child { margin-bottom: 0; }
 .setw-field-label { display: block; }
 
 /* A tick box keeps its own size and corners; :where leaves the rule as weak as it was. */
@@ -568,12 +588,12 @@
   border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-2-5);
   font-size: var(--ui-font-size);
+  line-height: 20px;
   outline: none;
   font-family: inherit;
 }
 
 .setw-dialog-body textarea { line-height: 1.5; resize: vertical; padding: var(--space-2) var(--space-2-5); }
-.setw-dialog-body input:where(:not([type='checkbox'], [type='radio'])):focus, .setw-dialog-body textarea:focus { border-color: var(--ring); }
 .setw-dialog-body > * + .setw-field-label { margin-top: var(--space-4); }
 
 /* Which repositories may use something, in a dialog. */
@@ -582,7 +602,7 @@
 .setw-repos label { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; cursor: pointer; }
 .setw-repos input { flex: none; }
 .setw-repos__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setw-repos__tail { margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.setw-repos__tail { margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 /* A Jira site or a website: its row, and the dialog that chooses its repositories. */
 .setw-source-icon { flex: none; color: var(--muted-foreground); }
@@ -599,10 +619,11 @@
 .setw-source__tasks .setw-link { margin-left: calc(-1 * var(--space-1)); }
 .setw-source__tasks li { display: flex; align-items: baseline; gap: var(--space-2); }
 .setw-source__tasks li > a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setw-source__tasks li > span { flex: none; max-width: 45%; overflow: hidden; font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
+.setw-source__tasks li > span { flex: none; max-width: 45%; overflow: hidden; font-size: var(--font-size-sm); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 
 .setw-dialog-hint {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   margin-top: var(--space-2);
   display: flex;
@@ -612,11 +633,15 @@
 
 .setw-rule-text { font-family: var(--font-mono); font-size: var(--font-size-sm); }
 .setw-rule-actions { margin-top: var(--space-2); }
-.setw-rule-check { margin-top: var(--space-2-5); font-size: var(--font-size-sm); line-height: 1.6; color: var(--muted-foreground); }
+.setw-rule-check { margin-top: var(--space-2-5); font-size: var(--font-size-sm); line-height: 16px; color: var(--muted-foreground); }
+.setw-rule-facts { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--space-1-5) var(--space-3); margin: 0 0 var(--space-3); font-size: var(--ui-font-size); line-height: 20px; }
+.setw-rule-facts > dt { color: var(--muted-foreground); }
+.setw-rule-facts > dd { margin: 0; color: var(--foreground); }
+.setw-rule-turn { display: flex; align-items: center; gap: var(--space-2); font-size: var(--ui-font-size); line-height: 20px; cursor: pointer; }
 .setw-rule-instructions { margin: var(--space-2) 0; padding: var(--space-2) var(--space-2-5); border-left: 2px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
-.setw-rule-run-outcome { display: block; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.setw-rule-run-outcome { display: block; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .setw-rule-name { color: var(--foreground); }
-.setw-rule-record { margin-top: var(--space-3); max-height: 180px; overflow-y: auto; font-size: var(--font-size-sm); color: var(--muted-foreground); }
+.setw-rule-record { margin-top: var(--space-3); max-height: 180px; overflow-y: auto; font-size: var(--font-size-sm); line-height: 16px; color: var(--muted-foreground); }
 .setw-rule-record-title { margin-bottom: var(--space-1); }
 .setw-rule-run { display: flex; align-items: center; gap: var(--space-1-5); padding: var(--space-0-5) 0; }
 .setw-rule-run-verdict { flex: none; display: inline-flex; }
@@ -641,6 +666,7 @@
   color: var(--foreground);
   font: inherit;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   cursor: pointer;
 }
 .setw-chip:hover:not(:disabled, .is-picked) { background: var(--hover); }
@@ -648,7 +674,7 @@
 .setw-chip.is-picked { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
 .setw-rule-items { gap: var(--space-1-5); margin-bottom: var(--space-1-5); }
 .setw-rule-where { display: flex; gap: var(--space-1-5); }
-.setw-rule-where label { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--space-1); font-size: var(--font-size-sm); color: var(--muted-foreground); }
+.setw-rule-where label { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--space-1); font-size: var(--font-size-sm); line-height: 16px; color: var(--muted-foreground); }
 .setw-rule-example {
   display: flex;
   flex-direction: column;
@@ -669,8 +695,7 @@
 .setw-dim { color: var(--muted-foreground); }
 .setw-dialog-hint.is-text { display: block; }
 
-/* The Rules page: a section's note stands right beside its title, and a rule's row opens what it says from anywhere but its controls. */
-.setw-rules .setw-section-title { flex: none; }
+/* The Rules page: a rule's row opens what it says from anywhere but its controls. */
 .setw-row:has(.setw-rule-open) { position: relative; min-height: 60px; }
 .setw-row:has(.setw-rule-open:hover) { background: var(--hover); }
 .setw-rules .setw-card > .setw-row:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
@@ -680,9 +705,8 @@
 .setw-rule-open:focus-visible { outline: none; }
 .setw-rule-open:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
 .setw-row:has(.setw-rule-open) > .setw-row-controls { position: relative; z-index: 1; gap: var(--space-4); }
-.setw-rules .setw-row-controls > [data-size='icon'] { margin: 0 calc(-1 * var(--space-2)); color: var(--muted-foreground); }
-.setw-rules .setw-row-controls > [data-size='icon']:hover { color: var(--foreground); }
-.setw-rule-far { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.setw-rules .setw-row-controls > .setw-more { margin-left: calc(-1 * var(--space-1-5)); }
+.setw-rule-far { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
 .setw-rule-place { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .setw-rule-dots { display: inline-flex; gap: 3px; }
 .setw-rule-dots > i { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--border); }
@@ -690,16 +714,17 @@
 .setw-row:has(.setw-rule-gone) { min-height: 60px; background: var(--fill); }
 .setw-rule-gone { color: var(--muted-foreground); font-weight: var(--font-weight-regular); }
 .setw-rule-more { display: block; width: 100%; min-height: 40px; padding: 0 var(--space-4) 0 calc(var(--space-4) + 16px + var(--space-3)); border: 0; border-top: 1px solid var(--border);
-  border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px); background: none; color: var(--muted-foreground); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); line-height: 16px; text-align: left; cursor: pointer; }
 .setw-rule-more:hover { background: var(--hover); color: var(--foreground); }
 .setw-rule-more:focus-visible { outline-offset: -2px; }
 .setw-rule-old { margin-top: var(--space-3); }
 .setw-rule-old > summary { display: inline-flex; min-height: 32px; align-items: center; gap: var(--space-2-5); padding: 0 var(--space-2) 0 0; border-radius: var(--radius-sm); color: var(--muted-foreground);
-  font-size: 13px; list-style: none; cursor: pointer; }
+  font-size: var(--font-size-sm);
+  line-height: 16px; list-style: none; cursor: pointer; }
 .setw-rule-old > summary:hover { color: var(--foreground); }
 .setw-rule-old[open] > summary { margin-bottom: var(--space-1); }
 .setw-rule-old[open] > summary > svg { transform: rotate(90deg); }
-.setw-rule-own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2-5); margin: var(--space-4) 0 var(--space-8); font-size: 13px; }
+.setw-rule-own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2-5); margin: var(--space-4) 0 var(--space-8); font-size: var(--ui-font-size); line-height: 20px; }
 .setw-dialog-hint.is-text svg { vertical-align: -2px; }
 .setw-dialog-hint .setw-link { padding: 0; text-decoration: underline; color: inherit; }
 
@@ -734,6 +759,7 @@
   flex: 1;
   min-width: 0;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   background: var(--fill);
   border: 1px solid var(--border);
@@ -749,6 +775,14 @@
 .setw-token-row > input { flex: 1; min-width: 0; }
 .setw-token-row > .setw-unsaved { flex-basis: 100%; margin: calc(-1 * var(--space-1)) 0 0; }
 
+/* A repository's sign-in command has a line of its own under what it is for. */
+.setw-signin { flex-wrap: wrap; padding-top: 0; }
+.setw-row + .setw-signin { border-top: 0; }
+.setw-signin > .setw-input { min-width: 0; flex: 1; }
+.setw-signin > label { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
+.setw-signin > label > input { width: 56px; }
+.setw-signin > .setw-unsaved { flex-basis: 100%; }
+
 /* The daily agenda's working days: one round toggle per weekday. */
 .setw-days { display: inline-flex; gap: var(--space-1); }
 .setw-day {
@@ -759,6 +793,7 @@
   border-radius: 50%;
   background: var(--background);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   cursor: pointer;
 }
@@ -772,9 +807,11 @@
 
 /* ── Type ─────────────────────────────────────────────────────────────────── */
 
+/* In the window row, over its page: a title and its tools begin and end where the column does, but keep clear of the window's buttons. */
 .app-content > .setw-scroll > .setw-page > :is(h1, .mcp-head, .usage-head) {
+  --edge: calc((100% - var(--page-w, 700px)) / 2);
   position: absolute;
-  inset: var(--space-1) var(--space-6) auto var(--window-row-inset, var(--space-6));
+  inset: var(--space-1) max(var(--space-6), var(--edge)) auto max(var(--window-row-inset, var(--space-6)), var(--edge));
   margin: 0;
   letter-spacing: normal;
 }
@@ -800,7 +837,7 @@
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
-  line-height: 18px;
+  line-height: 16px;
   letter-spacing: normal;
 }
 
@@ -829,13 +866,14 @@
 :root .setw-card-foot:only-child { border-radius: calc(var(--radius-xl) - 1px); }
 :root .setw-card-foot > button { border-radius: inherit; }
 
-:root .setw-card-foot button {
+:root .setw-card-foot button:where(:not([role])) {
   padding: var(--card-pad-y) var(--space-4);
   color: var(--foreground);
   font-size: var(--ui-font-size);
+  line-height: 20px;
 }
 
-:root .setw-card-foot button:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
+:root .setw-card-foot button:where(:not([role])):hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 :root .setw-foot-row { gap: var(--space-2); padding: var(--card-pad-y) var(--space-4); }
 :root .setw-foot-row button { padding: 0 var(--space-3); }
 
@@ -859,13 +897,6 @@
 
 .setw-error > .setw-btn { margin-left: auto; }
 .setw-error > .setw-btn + .setw-btn { margin-left: 0; }
-
-:root .related-card-heading {
-  padding: var(--card-pad-y) var(--space-4);
-  border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0;
-  background: none;
-  font-size: var(--ui-font-size);
-}
 
 /* ── Buttons ──────────────────────────────────────────────────────────────── */
 
@@ -896,6 +927,8 @@
 
 :root .setw-btn.is-quiet { border-color: transparent; background: transparent; color: var(--muted-foreground); }
 :root .setw-btn.is-quiet:hover:not(:disabled) { color: var(--foreground); }
+/* A quiet word at a row's end ends where the controls over it do. */
+.setw-row-controls > .is-quiet:last-child { margin-right: calc(-1 * var(--space-3)); }
 
 :root :is(.setw-btn-primary, .setw-btn-primary:disabled) {
   border-color: transparent;
@@ -906,6 +939,7 @@
 :root .setw-link {
   color: var(--primary);
   font-size: var(--ui-font-size);
+  line-height: 20px;
   font-weight: 500;
   text-underline-offset: 4px;
 }
@@ -916,7 +950,7 @@
 /* ── Badge, status and keys ───────────────────────────────────────────────── */
 
 /* Secondary is the neutral or good state; outline is the one waiting on something. */
-:root :is(.setw-badge, .setw-route) {
+:root .setw-badge {
   height: auto;
   padding: var(--space-0-5) var(--space-2);
   border: 1px solid transparent;
@@ -928,7 +962,7 @@
   line-height: 16px;
 }
 
-:root :is(.setw-badge.is-warn, .setw-route:not(.is-link)) {
+:root .setw-badge.is-warn {
   border-color: var(--border);
   background: none;
   color: var(--foreground);
@@ -947,16 +981,17 @@
   color: var(--foreground);
   font-family: var(--font-sans);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: 500;
 }
 
-:root :is(.setw-avatar, .setw-phone-tile, .setw-tile) {
+:root :is(.setw-avatar, .setw-tile) {
   border-radius: var(--radius-sm);
   background: var(--muted);
   color: var(--foreground);
 }
 
-:root :is(.setw-phone-tile, .setw-tile) { width: 32px; height: 32px; border: 1px solid var(--border); }
+:root .setw-tile { width: 32px; height: 32px; border: 1px solid var(--border); }
 
 /* A row's tile, tinted when its state needs attention, as on Remote server. */
 :root .setw-tile.is-good { border-color: transparent; background: color-mix(in oklab, var(--success-text) 10%, transparent); color: var(--success-text); }
@@ -967,6 +1002,22 @@
 .setw-note { display: flex; align-items: flex-start; gap: var(--space-1-5); }
 .setw-note > svg { flex: none; margin-top: var(--space-0-5); }
 :root .setw-note.is-bad { color: var(--destructive-text); }
+
+/* ── A setting the search led to ──────────────────────────────────────────── */
+
+/* Its light lasts as long as landing.ts keeps the mark. */
+[data-landed] { border-radius: var(--radius-md); animation: settings-landed 2s ease-out; }
+@keyframes settings-landed { 0%, 55% { background-color: var(--selection-fill); } }
+
+/* ── Keyboard shortcuts: a list to look a key up in ───────────────────────── */
+
+.keys-page section + section { margin-top: var(--space-4); }
+.keys-page .setw-card { margin-bottom: 0; padding-block: var(--space-1); }
+.setw-row.keys-row { min-height: 32px; box-sizing: border-box; padding-block: var(--space-1); border-top: 0; }
+.keys-row > .keys-name { flex: 1; min-width: 0; font-weight: var(--font-weight-regular); }
+.keys-when { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.keys-chords { display: flex; flex: none; gap: var(--space-3); }
+.keys-chord { display: inline-flex; gap: var(--space-0-5); }
 
 /* ── Switch and days ──────────────────────────────────────────────────────── */
 
@@ -1007,6 +1058,7 @@
   background: var(--control);
   color: var(--foreground);
   font-size: var(--ui-font-size);
+  line-height: 20px;
 }
 
 :root .setw-day.is-on {
@@ -1046,13 +1098,13 @@
 ) {
   height: var(--control-height);
   padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--input);
   border-radius: var(--control-radius);
-  background: var(--control);
-  box-shadow: none;
+  background-color: var(--control);
   color: var(--foreground);
   font-size: var(--ui-font-size);
+  line-height: 20px;
 }
+:root :is(.setw-dialog-body, .hosting-accounts) select:not([multiple]) { padding-right: 34px; }
 
 /* The rule above is as specific as its most specific choice, an input:not(…); :root twice ties it, so a text box keeps its rows. */
 :root:root .setw-input.is-invalid { border-color: var(--destructive); box-shadow: 0 0 0 3px color-mix(in oklab, var(--destructive) 20%, transparent); }
@@ -1098,7 +1150,7 @@
   box-shadow: none;
 }
 
-:root .setw-branch > input { color: var(--foreground); font-size: var(--ui-font-size); }
+:root .setw-branch > input { color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
 
 /* A field drawn by its wrapper shows the focus ring there, not on the bare input inside. */
 :root :is(.setw-branch, .setw-search-field, .app-sidebar__search, .wi-search):focus-within {
@@ -1152,7 +1204,7 @@
   width: 16px;
   height: 16px;
   flex: none;
-  opacity: 0.5;
+  color: var(--muted-foreground);
 }
 
 /* Profile: who you are, a card of what Shifting is signed in to as you, then your devices. Each row opens its settings page. */
@@ -1171,7 +1223,7 @@
 /* Settings → Browser → Passwords → Import from…: where the passwords are now, macOS's prompt drawn small, and what came in. */
 .pwimp-lede { margin: 0 0 var(--space-3); color: var(--muted-foreground); }
 .pwimp-sources { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.pwimp-group { padding: var(--space-2) var(--space-3-5) var(--space-1); border-top: 1px solid var(--border); background: var(--fill); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 500; }
+.pwimp-group { padding: var(--space-2) var(--space-3-5) var(--space-1); border-top: 1px solid var(--border); background: var(--fill); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-weight: 500; }
 .pwimp-group:first-child { border-top: 0; }
 .pwimp-source { display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: var(--card-pad-y) var(--space-3-5); border: 0; border-top: 1px solid var(--border); background: none; color: inherit;
   font: inherit; text-align: left; cursor: pointer; }
@@ -1180,20 +1232,21 @@
 .pwimp-radio { width: 16px; height: 16px; flex: none; box-sizing: border-box; border: 1px solid var(--muted-foreground); border-radius: 50%; }
 .pwimp-source.is-on .pwimp-radio { border: 5px solid var(--brand); }
 .pwimp-tile { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: var(--radius-md); background: var(--fill); color: var(--muted-foreground);
-  font-size: var(--font-size-sm); font-weight: 600; }
+  font-size: var(--font-size-sm);
+  line-height: 16px; font-weight: 600; }
 .pwimp-text { display: flex; flex: 1; min-width: 0; flex-direction: column; }
-.pwimp-detail { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 17px; }
+.pwimp-detail { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .pwimp-os { display: flex; gap: var(--space-3-5); margin-bottom: var(--space-3-5); padding: var(--card-pad-y) var(--space-4); border: 1px dashed var(--input); border-radius: var(--radius-lg); background: var(--fill); }
 .pwimp-lock { display: grid; width: 40px; height: 40px; flex: none; place-items: center; border-radius: var(--radius-lg); background: var(--card); color: var(--muted-foreground); box-shadow: var(--shadow-sm); }
-.pwimp-os-body { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--space-2); font-size: var(--font-size-sm); line-height: 18px; }
+.pwimp-os-body { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--space-2); font-size: var(--font-size-sm); line-height: 16px; }
 .pwimp-tag { align-self: flex-start; padding: 1px var(--space-2); border-radius: var(--radius-full); background: var(--card); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 18px; }
-.pwimp-os-field { height: 28px; box-sizing: border-box; padding: var(--space-1) var(--space-2); border: 1px solid var(--input); border-radius: var(--radius-sm); background: var(--card); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.pwimp-os-field { height: 28px; box-sizing: border-box; padding: var(--space-1) var(--space-2); border: 1px solid var(--input); border-radius: var(--radius-sm); background: var(--card); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .pwimp-os-buttons { display: flex; justify-content: flex-end; gap: var(--space-1-5); }
 .pwimp-os-buttons > span { height: 24px; padding: 0 var(--space-2-5); border: 1px solid var(--input); border-radius: var(--radius-sm); background: var(--card); font-size: var(--font-size-sm); line-height: 22px; }
 .pwimp-os-buttons > .is-default { border-color: var(--brand); font-weight: 600; box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand) 25%, transparent); }
 .pwimp-steps { display: flex; flex-direction: column; gap: var(--space-3); margin: 0 0 var(--space-3); padding: 0; list-style: none; }
 .pwimp-steps > li { display: flex; align-items: flex-start; gap: var(--space-3); }
-.pwimp-num { display: grid; width: 24px; height: 24px; flex: none; place-items: center; border-radius: 50%; background: var(--fill); font-size: var(--font-size-sm); font-weight: 600; }
+.pwimp-num { display: grid; width: 24px; height: 24px; flex: none; place-items: center; border-radius: 50%; background: var(--fill); font-size: var(--font-size-sm); line-height: 16px; font-weight: 600; }
 .pwimp-step { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding-top: var(--space-0-5); }
 .pwimp-big { margin-bottom: var(--space-3); font-size: var(--font-size-h3); line-height: 32px; font-weight: 600; }
 .pwimp-lines { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-3); }
@@ -1203,4 +1256,4 @@
 .pwimp-notice-icon { display: grid; width: 26px; height: 26px; flex: none; place-items: center; border-radius: var(--radius-sm); background: color-mix(in oklab, var(--warning) 35%, var(--card));
   color: var(--warning-text); }
 .password-allowed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2-5); }
-.password-allowed > .setw-btn { height: 28px; padding: 0 var(--space-2-5); font-size: var(--font-size-sm); }
+.password-allowed > .setw-btn { height: 28px; padding: 0 var(--space-2-5); font-size: var(--font-size-sm); line-height: 16px; }

@@ -449,7 +449,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
       void window.bridge.discardDictation(view.id);
       setView(idle);
     },
-    openSettings: () => { window.location.hash = settingsRoute('features'); },
+    openSettings: () => { window.location.hash = settingsRoute('dictation'); },
     keyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
       if (event.key === 'Escape' && (turningOn || ready && owner === me)) {
         event.preventDefault();

@@ -11,17 +11,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
 import { useState } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useAsyncAction } from '../useAsyncAction';
 import { Plus } from 'lucide-react';
 import { ProviderIcon } from '../agents/ProviderIcon';
 import type { AgentModelSettingDto, AgentModelType, ModelApiKeyDto, ModelSettingsDto } from '../types';
-import ProviderRow, { ProvidersHeading, Unchecked } from './ProviderRow';
-import CliAccountsCard, { type CliAccountActions } from './CliAccountsCard';
-import { isAntigravityAccount, isClaudeAccount, isCodexAccount, isDeepSeekKeyLane, providerStatusLabel } from './model';
-import { AddAction, Dialog, Segmented, SelectPill, SettingsCard, SettingsRow, StatusDot, dotTone, useSetting, type PillOption } from './primitives';
+import AccountsCard from './AccountsCard';
+import type { CliAccountActions } from './CliAccountDialogs';
+import { effortLabel, isAntigravityAccount, isClaudeAccount, isCodexAccount, isDeepSeekKeyLane } from './model';
+import { Dialog, Segmented, SelectPill, SettingsCard, SettingsRow, useSetting, type PillOption } from './primitives';
 
 /** Chosen when Review should follow Development instead of naming its own model. */
 const INHERIT_VALUE = '__inherit__';
@@ -38,7 +37,7 @@ export function modelOptions(settings: ModelSettingsDto): PillOption[] {
       options.push({
         value: optionValue(provider.id, model.id),
         label: model.name,
-        note: provider.label,
+        note: model.description || undefined,
         icon: <ProviderIcon id={provider.id} />,
         group: provider.label,
       });
@@ -141,7 +140,7 @@ export function AgentModelControls({ agent: saved, settings, inheritLabel, inher
           }
           const { configId, model } = splitOption(value);
           const option = options.find(each => each.value === value);
-          change({ ...agent, explicit: true, configId, model, modelLabel: option?.label ?? model, label: option?.note ?? agent.label,
+          change({ ...agent, explicit: true, configId, model, modelLabel: option?.label ?? model, label: option?.group ?? agent.label,
             effort: effortAfterModelChange(settings, configId, model, agent.effort ?? null) });
         }}
       />
@@ -150,8 +149,8 @@ export function AgentModelControls({ agent: saved, settings, inheritLabel, inher
           quiet
           ariaLabel={`${typeLabel(agent.type)} effort`}
           value={agent.effort ?? ''}
-          label={agent.effort ?? 'default'}
-          options={efforts.map(effort => ({ value: effort, label: effort }))}
+          label={agent.effort == null ? 'Default' : effortLabel(agent.effort)}
+          options={efforts.map(effort => ({ value: effort, label: effortLabel(effort) }))}
           onSelect={effort => change({ ...agent, explicit: true, effort })}
         />
       )}
@@ -252,39 +251,9 @@ export default function ModelsPage({ settings, checking, unchecked, onCheck, onS
         )}
       </SettingsCard>
 
-      <ProvidersHeading checkedAt={settings.checkedAt} checking={checking} onCheck={onCheck} />
-      <SettingsCard footer={<AddAction label="Add API key" onClick={() => setAddingKey(true)} />}>
-        <Unchecked why={unchecked} onCheck={onCheck} />
-        {globalSettings.providers.length === 0 && (checking ? <Loading>Checking providers…</Loading> : <SettingsRow title="Providers have not been checked yet" />)}
-        {globalSettings.providers.filter(provider => !isDeepSeekKeyLane(provider.id) && !isClaudeAccount(provider.id) && !isCodexAccount(provider.id)
-          && !isAntigravityAccount(provider.id)).map(provider => (
-          <ProviderRow key={provider.id} provider={provider} checking={checking} onSignIn={onSignIn} onCheck={onCheck} />
-        ))}
-        {settings.apiKeys.map(key => {
-          const lane = settings.providers.find(provider => isDeepSeekKeyLane(provider.id) && provider.label === `${key.provider} · ${key.alias}`);
-          const status = lane === undefined ? null : providerStatusLabel(lane.readiness, checking, lane.id);
-          return <SettingsRow
-            key={key.id}
-            title={<><ProviderIcon id={key.provider} />{`${key.provider} · ${key.alias}`}</>}
-            subtitle={
-              <span className="setw-status">
-                <StatusDot tone={status === null ? 'ok' : dotTone(status.tone)} />
-                <span className="setw-mono">{key.maskedKey}</span>
-                {status !== null && <span title={lane?.diagnostic || undefined}> · {status.label}</span>}
-              </span>
-            }
-          >
-            <Button variant="ghost" type="button" className="setw-btn is-quiet" onClick={() => setRemovingKey(key)}>Remove</Button>
-          </SettingsRow>;
-        })}
-      </SettingsCard>
-
-      <CliAccountsCard providerName="Codex" providers={globalSettings.providers} checking={checking} onCheck={onCheck}
-        onSignIn={onSignIn} {...accountActions?.('Codex')} />
-      <CliAccountsCard providers={globalSettings.providers.filter(provider => isClaudeAccount(provider.id))} checking={checking}
-        onCheck={onCheck} onSignIn={onSignIn} {...accountActions?.('Claude')} />
-      <CliAccountsCard providerName="Antigravity" providers={globalSettings.providers} checking={checking} onCheck={onCheck}
-        onSignIn={onSignIn} onAddProfile={onAddAntigravityAccount} onRemove={onRemoveAntigravityAccount} />
+      <AccountsCard providers={globalSettings.providers} apiKeys={settings.apiKeys} checkedAt={settings.checkedAt} checking={checking} unchecked={unchecked} onCheck={onCheck} onSignIn={onSignIn}
+        accountActions={accountActions} onAddAntigravityAccount={onAddAntigravityAccount} onRemoveAntigravityAccount={onRemoveAntigravityAccount}
+        onAddKey={() => setAddingKey(true)} onRemoveKey={setRemovingKey} />
 
       {addingKey && <AddKeyDialog keyProviders={settings.keyProviders} onAdd={onAddKey} onClose={() => setAddingKey(false)} />}
       {removingKey !== null && <RemoveKeyDialog apiKey={removingKey} onRemove={onRemoveKey} onClose={() => setRemovingKey(null)} />}

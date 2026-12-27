@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, SegmentedControl } from '@shifting/ui/slate';
-import { Check, ChevronDown, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, X } from 'lucide-react';
 import { Fragment, type ReactNode, useId, useRef, useState } from 'react';
 import { useConfirm, useModalDialog } from '../useModalDialog';
 import { useSetting } from '@shifting/ui/settings';
@@ -20,9 +20,9 @@ import { useMenu } from '@shifting/ui/useMenu';
 import { formatMinuteOfDay, MINUTE_OPTIONS } from './model';
 import '../css/confirm-dialog.css';
 
-const TIME_OPTIONS = MINUTE_OPTIONS.map(minute => ({ value: String(minute), label: formatMinuteOfDay(minute) }));
-
-export { SaveState, SaveButton, KeptMark, SettingsCard, SettingsRow, Badge, StatusDot, dotTone, NameField, Toggle, useSetting } from '@shifting/ui/settings';
+export {
+  SaveState, SaveButton, KeptMark, SettingsCard, SettingsRow, AccountLine, AccountRow, AddAction, AddMenu, MoreMenu, Badge, StatusDot, NameField, Toggle, useSetting, type MoreItem,
+} from '@shifting/ui/settings';
 
 export type SegmentedOption<T extends string> = { value: T; label: string; disabled?: boolean };
 
@@ -41,7 +41,7 @@ export function Segmented<T extends string>({ value, options, label, size, onCha
 export type PillOption = {
   value: string;
   label: string;
-  /** Right-aligned muted text, used for the provider a model comes from. */
+  /** Quieter words at its end, such as what a model is good at. */
   note?: string;
   /** Drawn before the label, such as the provider's logo beside a model. */
   icon?: ReactNode;
@@ -146,17 +146,7 @@ export function TimePill({ minute, ariaLabel, disabled, onSelect }: {
   onSelect: (minute: number) => unknown;
 }) {
   return <SelectPill quiet ariaLabel={ariaLabel} value={String(minute)} label={formatMinuteOfDay(minute)} disabled={disabled}
-    options={TIME_OPTIONS} onSelect={value => onSelect(Number(value))} />;
-}
-
-/** The card-footer add action shared by Models, Skills and Remotes. */
-export function AddAction({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick}>
-      <Plus size={14} />
-      <span>{label}</span>
-    </button>
-  );
+    options={MINUTE_OPTIONS.map(each => ({ value: String(each), label: formatMinuteOfDay(each) }))} onSelect={value => onSelect(Number(value))} />;
 }
 
 /**
@@ -197,9 +187,10 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled = false,
       onCancel={event => { event.preventDefault(); if (!pending) onCancel(); }} onKeyDown={confirm.onKeyDown}>
         <div className="setw-dialog-head">
           <span id={titleId}>{title}</span>
-          <button type="button" className="setw-dialog-close" aria-label="Close" disabled={pending} onClick={onCancel}>
+          {/* Where a Cancel stands, it is the way out. */}
+          {cancelLabel === null && <button type="button" className="setw-dialog-close" aria-label="Close" disabled={pending} onClick={onCancel}>
             <X size={16} color="var(--muted-foreground)" />
-          </button>
+          </button>}
         </div>
         <div className="setw-dialog-body">{children}</div>
         {error !== null && <p className="dialog-error" role="alert">{error}</p>}

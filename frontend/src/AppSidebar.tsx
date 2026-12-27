@@ -11,10 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Activity, useRef, useState, type ReactNode } from 'react';
+import { Activity, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity as ActivityIcon, Bot, ChevronLeft, ChevronRight, ChevronsUpDown, CircleUser, Cloud, Gauge, Globe, KeyRound, FolderGit2, Keyboard, ListChecks, MessageSquare, PanelLeft,
-  ScrollText, Search, Settings, Plug, Server, Smartphone, Sparkle, Sun, Tags, ToggleRight, TriangleAlert, X,
+  Activity as ActivityIcon, Bot, Check, ChevronLeft, ChevronRight, ChevronsUpDown, CircleUser, Cloud, Gauge, Globe, KeyRound, FolderGit2, Keyboard, MessageSquare, Mic, PanelLeft,
+  ScrollText, Search, Settings, Plug, Server, Smartphone, Sparkle, Sun, Tags, TriangleAlert, X,
 } from 'lucide-react';
 import { Failure } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
@@ -28,8 +28,9 @@ import {
   SETTINGS_ENTRIES,
   SETTINGS_GROUPS,
   type SettingsSection,
-  matchesSearch,
 } from './settings/routes';
+import { landOn } from './settings/landing';
+import { findSettings, type Found } from './settings/searchTitles';
 import { workspaceRoute } from './workspaces/model';
 import { useRunningTasks } from './agents/RunningTasks';
 import { NavRow, type NavRowProps } from './NavRow';
@@ -63,11 +64,11 @@ const SETTINGS_ICONS: Record<SettingsSection, ReactNode> = {
   appearance: <Sun size={16} aria-hidden="true" />,
   browser: <Globe size={16} aria-hidden="true" />,
   shortcuts: <Keyboard size={16} aria-hidden="true" />,
-  models: <Sparkle size={16} aria-hidden="true" />,
-  workflow: <ListChecks size={16} aria-hidden="true" />,
-  features: <ToggleRight size={16} aria-hidden="true" />,
-  mcp: <Plug size={16} aria-hidden="true" />,
+  dictation: <Mic size={16} aria-hidden="true" />,
   rules: <ScrollText size={16} aria-hidden="true" />,
+  assistant: <Sparkle size={16} color="var(--brand-text)" aria-hidden="true" />,
+  models: <Bot size={16} aria-hidden="true" />,
+  mcp: <Plug size={16} aria-hidden="true" />,
   jira: <JiraIcon size={16} />,
   slack: <SlackMark size={16} />,
   google: <GoogleMark size={16} />,
@@ -146,13 +147,30 @@ export default function AppSidebar({
   run?: (place: HTMLElement | null) => void;
 }) {
   const [query, setQuery] = useState('');
+  /** Which of the settings found is lit. */
+  const [lit, setLit] = useState(0);
   const me = useUserProfile(settings?.github === true);
   const settingsSearch = useRef<HTMLInputElement>(null);
+  const settingsList = useRef<HTMLElement>(null);
+  const searches = query.trim() !== '';
+  // The page that is open is always in sight in the list; a workspace's together with the picker that says whose it is.
+  useEffect(() => {
+    const list = settingsList.current;
+    if (list === null) return undefined;
+    // Also when the list gets its height only later, or another one.
+    const sized = new ResizeObserver(() => {
+      const row = list.querySelector('[aria-current="page"]');
+      (row?.closest('[data-group="Workspace"]') ?? row)?.scrollIntoView({ block: 'nearest' });
+    });
+    sized.observe(list);
+    return () => sized.disconnect();
+  }, [settings?.section, searches]);
   const row = ({ key, ...props }: NavRowProps & { key: string }) => <NavRow key={key} {...props} />;
 
   const settingsBody = settings === undefined ? null : (() => {
-    const search = query.trim().toLowerCase();
-    const visible = SETTINGS_ENTRIES.filter(entry => matchesSearch(entry, query));
+    const found = searches ? findSettings(query) : null, count = found?.length ?? 0;
+    const ask = (next: string) => { setQuery(next); setLit(0); };
+    const go = ({ entry, names }: Found) => { settings.onSection(entry.section); if (names.length > 0) landOn(names); };
     const picked = settings.workspaces.find(candidate => candidate.id === settings.workspaceId)
       ?? settings.workspaces[0]
       ?? null;
@@ -172,22 +190,37 @@ export default function AppSidebar({
             value={query}
             placeholder="Search settings"
             aria-label="Search account and settings"
-            onChange={event => setQuery(event.target.value)}
+            aria-activedescendant={count > 0 ? `setting-found-${lit}` : undefined}
+            onChange={event => ask(event.target.value)}
             onKeyDown={event => {
-              if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); }
+              if (event.key === 'Escape' && query) { event.preventDefault(); ask(''); }
+              if (event.nativeEvent.isComposing || found?.[lit] === undefined) return;
+              const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+              if (step !== 0) { event.preventDefault(); setLit((lit + step + count) % count); }
+              if (event.key === 'Enter') { event.preventDefault(); go(found[lit]); }
             }}
           />
           {query && <button type="button" className="work-filter__clear" aria-label="Clear settings search"
-            onClick={() => { setQuery(''); settingsSearch.current?.focus(); }}>
+            onClick={() => { ask(''); settingsSearch.current?.focus(); }}>
             <X size={14} aria-hidden="true" />
           </button>}
         </div>
-        <nav className="app-sidebar__nav app-sidebar__nav--scroll" aria-label="Settings navigation">
-          {SETTINGS_GROUPS.map(group => {
-            const entries = visible.filter(entry => entry.group === group);
+        <nav ref={settingsList} className={`app-sidebar__nav app-sidebar__nav--scroll${found !== null ? ' is-found' : ''}`} aria-label="Settings navigation">
+          {/* Each setting by its own name, its page beside it. */}
+          {found?.map((each, index) => row({
+            key: `${each.entry.section} ${each.title ?? ''}`,
+            label: each.title ?? each.entry.label,
+            icon: SETTINGS_ICONS[each.entry.section],
+            meta: each.title === undefined ? undefined : each.entry.label,
+            active: false,
+            lit: { id: `setting-found-${index}`, on: index === lit, onPoint: () => setLit(index) },
+            onClick: () => go(each),
+          }))}
+          {found === null && SETTINGS_GROUPS.map(group => {
+            const entries = SETTINGS_ENTRIES.filter(entry => entry.group === group);
             if (entries.length === 0) return null;
             return (
-              <div key={group}>
+              <div key={group} data-group={group}>
                 {group !== 'Account' && <div className="app-sidebar__brand">{group}</div>}
                 {group === 'Workspace' && (
                   <div className="app-sidebar__picker">
@@ -218,14 +251,13 @@ export default function AppSidebar({
                   key: entry.section,
                   label: entry.label,
                   icon: SETTINGS_ICONS[entry.section],
-                  meta: entry.label.toLowerCase().includes(search) ? undefined : entry.rows.find(label => label.toLowerCase().includes(search)),
                   active: entry.section === settings.section,
                   onClick: () => settings.onSection(entry.section),
                 }))}
               </div>
             );
           })}
-          {visible.length === 0 && (
+          {found?.length === 0 && (
             <div className="app-sidebar__empty">Nothing matches “{query}”.</div>
           )}
         </nav>
@@ -267,12 +299,15 @@ function WorkspaceSwitcher({ workspace }: { workspace: WorkspaceDto }) {
           {(all ?? [workspace]).map(candidate => (
             <button type="button" key={candidate.id} role="option" aria-selected={candidate.id === workspace.id} className="slate-menu__item"
               onClick={() => go(workspaceRoute(candidate.id))}>
+              <span className="slate-menu__check">{candidate.id === workspace.id && <Check aria-hidden="true" />}</span>
               <RepoAvatar github={candidate.hostingServer.provider !== 'GITLAB'} owner={candidate.monitoredOwner} repo={candidate.monitoredRepo} size={16} />
               <span className="slate-menu__label">{candidate.name}</span>
             </button>
           ))}
           {all === null && unread !== null && <Failure line title="Couldn’t load your workspaces" why={unread} onRetry={read} />}
+          <hr className="slate-menu__line" />
           <button type="button" role="option" aria-selected={false} className="slate-menu__item" onClick={() => go('#/workspaces')}>
+            <span className="slate-menu__check" />
             <FolderGit2 aria-hidden="true" />
             <span className="slate-menu__label">All workspaces</span>
           </button>

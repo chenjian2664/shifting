@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Bot, ChevronRight, CircleUser, ExternalLink, Laptop, Smartphone } from 'lucide-react';
+import { ago } from '@shifting/ui/relativeTime';
 import { Button, Loading } from '@shifting/ui/slate';
 import { GoogleMark } from '@shifting/google/renderer';
 import type { GoogleStatus } from '@shifting/google/contracts';
@@ -108,14 +109,6 @@ export function signIns(reads: ProfileReads): SignIn[] {
   return rows;
 }
 
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-function seen(at: number, now: number): string {
-  const minutes = Math.round((at - now) / 60_000);
-  if (minutes > -60) return relative.format(minutes, 'minute');
-  if (minutes > -24 * 60) return relative.format(Math.round(minutes / 60), 'hour');
-  return relative.format(Math.round(minutes / (24 * 60)), 'day');
-}
-
 /** Profile, the first page of the Account window: who you are, what Shifting is signed in to as you, and your devices. */
 export default function ProfilePage() {
   const [reads, setReads] = useState<ProfileReads | null>(null);
@@ -186,7 +179,7 @@ export function ProfileView({ profile, reads, unread, onRead, now }: {
         <div className="setw-card">
           {link('mac', 'remote-access', <Laptop size={16} />, reads?.companion?.macName ?? 'This Mac', 'This Mac')}
           {phones.map(phone => link(phone.grantID, 'remote-access', <Smartphone size={16} />, phone.name,
-            phone.reachedAt === null ? 'Paired' : `Paired · seen ${seen(phone.reachedAt, now)}`))}
+            phone.reachedAt === null ? 'Paired' : `Paired · seen ${ago(phone.reachedAt, now)}`))}
           {unread.iPhones !== null && <Unread what="your iPhones" error={unread.iPhones} read={onRead} line />}
         </div>
       </section>}

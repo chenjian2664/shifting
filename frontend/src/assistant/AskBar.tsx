@@ -403,7 +403,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     return (
       <div className="ask-bar">
         <div className="ask-bar__island">
-          <a className="ask-bar__field is-resting" href={settingsRoute('features')} title="Turn on the Assistant in Settings">
+          <a className="ask-bar__field is-resting" href={settingsRoute('assistant')} title="Turn on the Assistant in Settings">
             <Sparkle size={16} className="ask-bar__mark" aria-hidden="true" /><span className="ask-bar__hint">Set up the Assistant</span>
           </a>
         </div>

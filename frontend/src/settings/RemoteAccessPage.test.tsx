@@ -47,22 +47,24 @@ it('keeps the Mac name editable with access on and off', () => {
 it('keeps unavailable and unpaired builds honest', () => {
   const html = render({ availability: 'unavailable' });
   expect(html).toContain('This build cannot connect to iCloud');
-  expect(html).toContain('No iPhones paired');
+  // Off and without a phone there is nothing to list yet.
+  expect(html).not.toContain('>iPhones<');
   expect(html).not.toContain('Create code');
-  expect(html).not.toContain('Approve iPhone');
+  expect(html).not.toContain('Approve');
 });
 
 it('requires separate explicit approval and hides expired invitations and claims', () => {
   const value: Partial<CompanionView> = { enabled: true, invitation: { invitationID: 'invite', issuedAt: 1, expiresAt: 101, code: '123456' },
     pendingPhone: { invitationID: 'invite', claimID: 'claim', name: 'My iPhone', fingerprint: '1234 abcd', expiresAt: 101 } };
-  expect(render(value)).toContain('Approve My iPhone?');
-  expect(render(value)).toContain('Approve the iPhone you are pairing to connect it to this Mac.');
+  expect(render(value)).toContain('My iPhone wants to pair');
+  // The phone that waits comes before the ones that are paired and the code.
+  expect(render(value).indexOf('>Approve<')).toBeLessThan(render(value).indexOf('Enter this code in the iPhone app'));
   expect(render(value)).toContain('<details><summary>Connection details</summary>Phone key: 1234 abcd</details>');
   expect(render(value)).toContain('123456');
   if (!value.invitation || !value.pendingPhone) throw new Error('Missing fixture');
   const html = render({ ...value, invitation: { ...value.invitation, expiresAt: 99 }, pendingPhone: { ...value.pendingPhone, expiresAt: 99 } });
   expect(html).not.toContain('123456');
-  expect(html).not.toContain('Approve iPhone');
+  expect(html).not.toContain('Approve');
 });
 
 it('shows each phone on the Wi-Fi link, on the server or when it last reached this Mac, and the Mac\'s Local Network', () => {
@@ -74,30 +76,30 @@ it('shows each phone on the Wi-Fi link, on the server or when it last reached th
     { grantID: 'd', phoneID: 'd', name: 'Travel iPhone', pairedAt: null, reachedAt: now, linked: false, onServer: true },
   ];
   const html = render({ enabled: true, phones }, now);
-  expect(html).toContain('Connected over Wi-Fi now');
-  expect(html.match(/Connected over the internet now/g)).toHaveLength(1);
-  expect(html).toContain('Paired Nov 2');
-  expect(html).toContain('Last reached 3 min ago · iCloud');
-  expect(html).toContain('iPhones on the same Wi-Fi connect directly; elsewhere they use iCloud');
-  expect(html).toContain('Off also stops the Wi-Fi link.');
-  expect(html).not.toContain('Open Privacy Settings');
+  expect(html).toContain('Connected over Wi-Fi · paired Nov 2');
+  expect(html.match(/Connected over the internet/g)).toHaveLength(1);
+  expect(html).toContain('Seen 3m ago');
+  expect(html).toContain('Not seen yet');
+  // The Wi-Fi link says something only while it doesn't work.
+  expect(html).not.toMatch(/Wi-Fi link|Open Privacy Settings/);
   const denied = render({ enabled: true, phones, localNetworkDenied: true }, now);
-  expect(denied).toContain('Local Network is off for Shifting, so iPhones reach this Mac only through iCloud');
+  expect(denied).toContain('Local Network is off for Shifting, so iPhones come only through iCloud');
   expect(denied).toContain('Open Privacy Settings…');
-  expect(render({ enabled: false })).not.toContain('Wi-Fi link</div>');
 });
 
-it('says what iPhone access shares, the iCloud connection and the synced storage, and removes a phone in red', () => {
+it('says what iPhone access shares and the iCloud connection, the synced storage only once it is too much, and removes a phone with a quiet word', () => {
   const now = Date.UTC(2026, 10, 25, 12);
   const html = render({ enabled: true, lastSyncedAt: now, contentBytes: 38_200_000,
     phones: [{ grantID: 'a', phoneID: 'a', name: 'Work iPhone', pairedAt: null, reachedAt: null, linked: false, onServer: false }] }, now);
-  expect(html).toContain('Paired iPhones can see and answer this Mac’s work.');
-  expect(html).toContain('Connected · last sync');
-  expect(html).toContain('38 MB in iCloud');
-  expect(html).toContain('setw-btn is-danger');
+  expect(html).toContain('Paired iPhones see and answer this Mac’s work.');
+  expect(html).toContain('Last sync ');
+  expect(html).not.toContain('MB in iCloud');
+  expect(render({ enabled: true, contentBytes: 138_200_000 })).toContain('138 MB in iCloud');
+  // Red is only the last button of the question that follows.
+  expect(html).not.toContain('is-danger');
   expect(html).toContain('<input aria-label="iPhone name" maxLength="120" class="setw-phone-name" value="Work iPhone"/>');
-  expect(html.indexOf('>iCloud connection<')).toBeLessThan(html.indexOf('>Wi-Fi link<'));
-  expect(render({ enabled: true })).toContain('No successful sync yet.');
+  expect(html.indexOf('value="Work iPhone"')).toBeLessThan(html.indexOf('>iCloud connection<'));
+  expect(render({ enabled: true })).toContain('No successful sync yet');
 });
 
 it('shows the iCloud sync that turning access on waits for', () => {
@@ -105,9 +107,9 @@ it('shows the iCloud sync that turning access on waits for', () => {
   expect(turningOn).toContain('Connecting to iCloud. The first sync can take a while.');
   expect(turningOn).toContain('slate-spinner');
   expect(turningOn).toContain('You can create a code once iCloud connects.');
-  expect(turningOn).not.toContain('No successful sync yet.');
+  expect(turningOn).not.toContain('No successful sync yet');
   expect(render({ enabled: true, availability: 'connecting', lastSyncedAt: 1 }, 100, null, true)).toContain('Connecting to iCloud…');
   const ready = render({ enabled: true, availability: 'ready', lastSyncedAt: 1 });
   expect(ready).not.toContain('slate-spinner');
-  expect(ready).toContain('A code can pair one phone.');
+  expect(ready).toContain('With a code you enter in the iPhone app');
 });

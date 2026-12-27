@@ -69,7 +69,7 @@ export async function run(): Promise<ScenarioResult[]> {
       const warn = element('.profile-warn', page);
       assert(warn.textContent === 'Sign-in expired · alex.rivera@example.org', 'The expired Google account is named');
       assert(warn.closest('a')?.getAttribute('href') === '#/settings/integrations/google', 'Its row opens Google Workspace settings');
-      assert(page.textContent?.includes('Paired · seen 2 minutes ago') === true, 'The iPhone says when it was last seen');
+      assert(page.textContent?.includes('Paired · seen 2m ago') === true, 'The iPhone says when it was last seen');
       element<HTMLButtonElement>('.profile-me button', page).click();
       await until(() => opened.length === 1, 'Edit on GitHub opened nothing');
       assert(opened[0] === 'https://github.com/settings/profile', 'Edit on GitHub opens the profile settings');

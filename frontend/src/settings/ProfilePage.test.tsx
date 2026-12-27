@@ -79,7 +79,7 @@ describe('profile', () => {
     expect(page).toContain('href="#/settings/agents/models"');
     expect(page).toContain('<span class="profile-warn">Sign-in expired · b@example.com</span>');
     expect(page).toContain('Studio');
-    expect(page).toContain('Paired · seen 2 minutes ago');
+    expect(page).toContain('Paired · seen 2m ago');
     expect(page).toContain('href="#/settings/app/iphone"');
   });
 

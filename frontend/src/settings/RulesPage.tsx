@@ -12,11 +12,11 @@
  * limitations under the License.
  */
 import { Button, Failure, WaitButton } from '@shifting/ui/slate';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BellOff, Check, ChevronRight, CircleCheck, CircleSlash, Clock, Eye, MessageCircleQuestion, Minus, Pencil, PencilLine, Plus, ShieldCheck, Sunrise, Trash2, Undo2, X, type LucideIcon,
 } from 'lucide-react';
-import { plural, shortDate } from '@shifting/ui/displayText';
+import { plural, refText, shortDate } from '@shifting/ui/displayText';
 import type { BriefRulesDto, BuiltInRuleDto } from '../artifacts/contracts';
 import { errorMessage } from '../errorMessage';
 import AddRuleDialog, { changeStandards, FOLLOWERS, instructionName, RULE_EVENTS, RULE_KINDS, ruleLines, type RuleKind, type RuleWorkspace } from '../rules/AddRuleDialog';
@@ -26,7 +26,7 @@ import type {
   AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentRuleVerdict, AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel,
   AssistantDecisionRecordDto,
 } from '../types';
-import { AddAction, Badge, Dialog, SaveButton, Segmented, SettingsCard, SettingsRow, Toggle, type SegmentedOption } from './primitives';
+import { AddAction, Badge, Dialog, MoreMenu, SaveButton, SaveState, Segmented, SettingsCard, SettingsRow, Toggle, type SegmentedOption } from './primitives';
 import { settingsRoute } from './routes';
 import { Unread } from './Unread';
 import { useLoaded, useLoadedSettings, type Loaded, type Known } from './saves';
@@ -138,7 +138,9 @@ function askedToTurnOn(): string | null {
  * Every rule, by what it is for: what Shifting does for the user, what it only watches them do by hand until it asks, what makes a pull
  * request good, and how agents should work. Each of the first two has a switch and can be removed; nobody has to write one.
  */
-export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSkillToggle, onSkillRemove }: {
+export default function RulesPage({ leading, rules, skills, workspaces, onSkillSave, onSkillToggle, onSkillRemove }: {
+  /** What comes before the rules: how far a task goes by itself once it is done. */
+  leading?: ReactNode;
   rules: Loaded<AgentRuleDto[]>;
   skills: Loaded<AgentSkillDto[]>;
   /** The watched repositories, null until they are read. A pull request rule can apply to one alone; keep the array stable, since a new one reads the rules again. */
@@ -182,6 +184,15 @@ export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSk
     : why(rule)?.says ?? (rule.builtIn ? elsewhere(rule, on) ?? ruleJob(rule).does
     : [RULE_EVENTS[rule.rule.event], filters(rule.rule), sendsItself(rule)?.brief ?? '', rule.able ? '' : 'Shifting can’t do this yet, it only counts'].filter(part => part !== '').join(' · '));
 
+  const turn = (rule: AgentRuleDto, next: boolean) => {
+    if (!next) return rules.keep(() => window.bridge.watchAgentRule(rule.id));
+    if (!lookFirst(rule)) return rules.keep(() => window.bridge.turnOnAgentRule(rule.id, 'TURN_ON', rule.version));
+    setTurning(rule);
+    return undefined;
+  };
+  /** The rule whose dialog is open, as it stands by now: its switch is in there too. */
+  const opened = editing === null || editing === 'new' ? null : known.find(({ id }) => id === editing.id) ?? editing;
+
   const row = (rule: AgentRuleDto) => {
     const { id, version, rule: { name } } = rule;
     const label = ruleLabel(rule);
@@ -193,26 +204,24 @@ export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSk
     }
     const { icon: Icon } = ruleJob(rule);
     const isOn = rule.mode !== 'OBSERVE';
-    const turn = (next: boolean) => {
-      if (!next) return rules.keep(() => window.bridge.watchAgentRule(id));
-      if (!lookFirst(rule)) return rules.keep(() => window.bridge.turnOnAgentRule(id, 'TURN_ON', version));
-      setTurning(rule);
-      return undefined;
-    };
     const stopped = why(rule);
     return <SettingsRow key={id} icon={<Icon size={16} aria-hidden="true" />} subtitle={says(rule)}
       title={<button type="button" className="setw-rule-open" aria-haspopup="dialog" onClick={() => setEditing(rule)}>{name}</button>}>
       {stopped !== null ? <SaveButton variant="outline" onClick={() => rules.keep(() => window.bridge.turnOnAgentRule(id, 'KEEP', version))}>{stopped.keep}</SaveButton>
         : isOn ? <span className="setw-rule-far">{lately(rule)}</span> : <InRow rule={rule} />}
-      {rule.able && <Toggle on={isOn} label={label} onChange={turn} />}
-      <SaveButton variant="ghost" size="icon" aria-label={`Remove ${label}`} title="Remove this rule" unsaved="Not removed."
-        onClick={() => { setJustRemoved(ids => [...ids, id]); return rules.keep(() => window.bridge.removeAgentRule(id)); }}><Trash2 aria-hidden="true" /></SaveButton>
+      {rule.able && <Toggle on={isOn} label={label} onChange={next => turn(rule, next)} />}
+      <MoreMenu label={`More for ${label}`} items={[
+        { ...rule.builtIn || rule.found ? { label: 'What it does', icon: <Eye aria-hidden="true" /> } : { label: 'Edit…', icon: <Pencil aria-hidden="true" /> }, run: () => setEditing(rule) },
+        { label: 'Remove rule', icon: <Trash2 aria-hidden="true" />, destructive: true, unsaved: 'Not removed.',
+          run: () => { setJustRemoved(ids => [...ids, id]); return rules.keep(() => window.bridge.removeAgentRule(id)); } },
+      ]} />
     </SettingsRow>;
   };
 
   return (
     <div className="setw-page setw-rules">
       <h1>Rules</h1>
+      {leading}
 
       <section aria-label="On">
         <div className="setw-section"><span className="setw-section-title">On</span><span className="setw-section-note">Shifting does these for you</span></div>
@@ -251,8 +260,8 @@ export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSk
         </div>
       </>}
 
-      <section aria-label="Assistant">
-        <div className="setw-section"><span className="setw-section-title">Assistant</span><span className="setw-section-note">What it reads and answers for you</span></div>
+      <section aria-label="The Assistant, on its own">
+        <div className="setw-section"><span className="setw-section-title">The Assistant, on its own</span><span className="setw-section-note">What it reads and answers for you</span></div>
         <SettingsCard><AssistantSwitches /></SettingsCard>
       </section>
 
@@ -292,7 +301,8 @@ export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSk
 
       {editing !== null && (
         <RuleDialog
-          rule={editing === 'new' ? null : editing}
+          rule={opened}
+          onTurn={opened === null ? undefined : next => turn(opened, next)}
           onCancel={() => setEditing(null)}
           onSave={async text => { await rules.keep(() => editing === 'new' ? window.bridge.addAgentRule(text) : window.bridge.updateAgentRule(editing.id, text)); setEditing(null); }}
         />
@@ -335,17 +345,19 @@ function AssistantSwitches() {
 /** What a rule says, in words: when and where, what it then does, and what of the user's counts as doing it by hand. */
 function RuleSays({ rule, mode = 'OBSERVE' }: Pick<AgentRuleDto, 'rule'> & Partial<Pick<AgentRuleDto, 'mode'>>) {
   const where = filters(rule);
-  return <>
-    <div>When: {RULE_EVENTS[rule.event]}{where === '' ? '' : ` · ${where}`}</div>
-    <div>Does: {ruleJob({ rule, mode }).does}</div>
-    {rule.action === 'ANSWER' && <div>Starts 5 minutes after the last comment on the code by someone who can push, at most 3 times a day.</div>}
-    <div>Counts when {RULE_AGREEMENTS[rule.agreement]} within {rule.withinDays} days</div>
-  </>;
+  return <dl className="setw-rule-facts">
+    <dt>When</dt><dd>{RULE_EVENTS[rule.event]}{where === '' ? '' : ` · ${where}`}</dd>
+    <dt>Does</dt><dd>{ruleJob({ rule, mode }).does}</dd>
+    {rule.action === 'ANSWER' && <><dt>Starts</dt><dd>5 minutes after the last comment on the code by someone who can push, at most 3 times a day</dd></>}
+    <dt>Counts</dt><dd>When {RULE_AGREEMENTS[rule.agreement]} within {rule.withinDays} days</dd>
+  </dl>;
 }
 
 /** One rule: what it says and its record. Only one the user wrote opens as text to change; the words of the others are Shifting's. */
-function RuleDialog({ rule, onSave, onCancel }: {
+function RuleDialog({ rule, onTurn, onSave, onCancel }: {
   rule: AgentRuleDto | null;
+  /** Turns it on, or back to only watching. */
+  onTurn?: (on: boolean) => unknown;
   onSave: (text: string) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -370,7 +382,12 @@ function RuleDialog({ rule, onSave, onCancel }: {
   return (
     <Dialog
       title={fixed ? ruleLabel(rule) : rule === null ? 'Paste a rule' : 'Edit rule'}
-      confirmLabel={fixed ? 'Done' : 'Save rule'}
+      confirmLabel={fixed ? 'Close' : 'Save rule'}
+      cancelLabel={fixed ? null : undefined}
+      destructive={fixed && rule.able && onTurn !== undefined ? <SaveState>{({ mark, failure }) => <>
+        <label className="setw-rule-turn"><Toggle on={rule.mode !== 'OBSERVE'} label={`${ruleLabel(rule)}, on`} onChange={onTurn} />{rule.mode === 'OBSERVE' ? 'Only watching' : 'On'}{mark}</label>
+        {failure}
+      </>}</SaveState> : undefined}
       pending={busy}
       error={error}
       confirmDisabled={!fixed && !ready}
@@ -379,7 +396,7 @@ function RuleDialog({ rule, onSave, onCancel }: {
     >
       {fixed ? <div className="setw-rule-check" aria-label="What the rule says">
         <RuleSays rule={rule.rule} mode={rule.mode} />
-        <div className="setw-rule-instructions">{rule.rule.body}</div>
+        {rule.rule.body.trim() !== '' && <div className="setw-rule-instructions">{rule.rule.body}</div>}
       </div> : <>
         <textarea
           className="setw-rule-text"
@@ -411,7 +428,7 @@ function RuleDialog({ rule, onSave, onCancel }: {
                 <span className={`setw-rule-run-verdict is-${verdict.tone}`} role="img" aria-label={verdict.label} title={verdict.label}>
                   <verdict.icon size={12} />
                 </span>
-                <span className="setw-rule-run-subject">{run.subject}</span>
+                <span className="setw-rule-run-subject">{refText(run.subject)}</span>
                 <span className="setw-rule-run-title">{run.title}{run.authorization !== null && <span className="setw-rule-run-outcome">{verdict.label}</span>}</span>
                 <span className="setw-rule-run-date">{shortDate(run.occurredAt)}</span>
               </div>
@@ -420,7 +437,7 @@ function RuleDialog({ rule, onSave, onCancel }: {
         </div>
       )}
       <div className="setw-dialog-hint">
-        {fixed ? 'Came with Shifting, so its words stay as they are. Write your own rule to have it done another way.'
+        {fixed ? 'To have it done another way, write a rule of your own.'
           : rule === null ? 'It only watches until you turn it on.'
             : rule.mode === 'AUTO' ? 'A new name changes nothing else. Any other change turns it off, until you look at it and turn it on again.'
               : 'A changed header starts its count again, and turns it off. A new name or new instructions change nothing else.'}
@@ -512,7 +529,7 @@ function InstructionDialog({ skill, onSave, onCancel, onRemove }: {
   // A name the user gave keeps; one taken from the instruction follows it.
   const name = skill.name === instructionName(skill.instructions) ? instructionName(text) : skill.name;
   // A built-in instruction's words are Shifting's, so its box shows them and saves nothing.
-  if (skill.builtIn) return <Dialog title="Built-in rule" confirmLabel="Done" onConfirm={onCancel} onCancel={onCancel}>
+  if (skill.builtIn) return <Dialog title="Built-in rule" confirmLabel="Close" cancelLabel={null} onConfirm={onCancel} onCancel={onCancel}>
     <div className="setw-field-label">{skill.name}</div>
     <textarea aria-label="Instruction" rows={5} value={skill.instructions} readOnly />
     <div className="setw-dialog-hint">{FOLLOWERS[skill.scope].hint} while it’s on. To change its words, switch it off and add your own.</div>

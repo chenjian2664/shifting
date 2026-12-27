@@ -152,7 +152,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
                 </>}
                 trailingActions={running && draft.trim() === '' && <StopButton variant={shape} label="Stop this reply" stopping={stopping} onStop={stop} />}
                 end={<RoleModel type="DEVELOPMENT" />}>{shape === 'fat' && attach}</Composer>
-            ) : <p className="assistant-page__off">Turn on the Assistant in <a href={settingsRoute('features')}>Settings</a> to reply here.</p>}
+            ) : <p className="assistant-page__off">Turn on the Assistant in <a href={settingsRoute('assistant')}>Settings</a> to reply here.</p>}
           </div>
         </section>
         <aside className="assistant-page__side" aria-label="Started here">

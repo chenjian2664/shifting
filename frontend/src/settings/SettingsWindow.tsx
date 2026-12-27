@@ -27,8 +27,9 @@ import McpServersPage from './McpServersPage';
 import SlackPage from './SlackPage';
 import RulesPage from './RulesPage';
 import ShortcutsPage from './ShortcutsPage';
-import WorkflowPage from './WorkflowPage';
-import FeaturesPage from './FeaturesPage';
+import TaskAutomation from './TaskAutomation';
+import AssistantSettings from './AssistantSettings';
+import DictationPage from './DictationPage';
 import RemoteAccessPage from './RemoteAccessPage';
 import RemoteServerPage from './RemoteServerPage';
 import ChatSettings from '../chat/ChatSettings';
@@ -46,7 +47,7 @@ import {
 import { isWorkspaceSection, type SettingsSection } from './routes';
 import { Unread } from './Unread';
 import { useInOrder, useLoaded, useLoadedSettings, type Known } from './saves';
-import type { CliAccountActions } from './CliAccountsCard';
+import type { CliAccountActions } from './CliAccountDialogs';
 import UsagePage from '../usage/UsagePage';
 import ProfilePage from './ProfilePage';
 import ResourcesPage from '../resources/ResourcesPage';
@@ -67,7 +68,7 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
   const [signingIn, setSigningIn] = useState<{ laneId: string; providerName: string } | null>(null);
 
   const preferences = useLoadedSettings(() => window.bridge.getAppPreferences(), next => window.bridge.saveAppPreferences(next));
-  const automation = useLoadedSettings(() => window.bridge.getDevelopmentAutomation(), next => window.bridge.saveDevelopmentAutomation(next), section === 'workflow');
+  const automation = useLoadedSettings(() => window.bridge.getDevelopmentAutomation(), next => window.bridge.saveDevelopmentAutomation(next), section === 'rules');
   const quietHours = useLoadedSettings(() => window.bridge.getQuietHours(), next => window.bridge.saveQuietHours(next), section === 'general');
   const inOrder = useInOrder();
   const [version, setVersion] = useState('');
@@ -145,7 +146,7 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
   useEffect(() => { workspaceRef.current = workspaceId_; }, [workspaceId_]);
 
   useEffect(() => {
-    if (section !== 'models' && section !== 'ws-agents' && section !== 'workflow') return;
+    if (section !== 'models' && section !== 'ws-agents' && section !== 'rules') return;
     let active = true;
     setUnchecked(null);
     void loadModels().then(() => { if (active && section === 'ws-agents') void refreshWorkspaceSettings(); });
@@ -315,12 +316,13 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
               onRemoveKey={alias => saveModels(() => window.bridge.removeModelApiKey(alias))}
             />
           ) : null)}
-          {section === 'features' && <FeaturesPage preferences={preferences} />}
-          {section === 'workflow' && <WorkflowPage automation={automation} preferences={preferences}
-            providers={{ value: modelsScope === modelWorkspaceId ? models?.providers ?? null : null, error: unchecked?.why ?? null, read: () => loadModels(true) }} />}
+          {section === 'assistant' && <AssistantSettings preferences={preferences} />}
+          {section === 'dictation' && <DictationPage />}
           {section === 'mcp' && <McpServersPage workspaces={workspaces} currentWorkspaceId={workspace?.id} />}
           {section === 'rules' && (
             <RulesPage
+              leading={<TaskAutomation automation={automation} preferences={preferences}
+                providers={{ value: modelsScope === modelWorkspaceId ? models?.providers ?? null : null, error: unchecked?.why ?? null, read: () => loadModels(true) }} />}
               rules={rules}
               skills={skills}
               workspaces={{ ...workspaces, value: ruleWorkspaces }}
