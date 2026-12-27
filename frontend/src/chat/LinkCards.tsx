@@ -21,22 +21,19 @@ import CodeExcerpt from '../pulls/CodeExcerpt';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { checkTotals } from '../pulls/MergeBox';
 import { reviewThreadSuggestion, threadCodeLines } from '../pulls/PullOverview';
-import { pullRequestState } from '../pulls/PullRequestStateIcon';
+import { PullRequestStateIcon, pullRequestState } from '../pulls/PullRequestStateIcon';
 import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from '../pulls/ReviewThreadCard';
 import type { PullRequestDetailDto, PullTimelineCommentDto, PullTimelinePayloadDto } from '../types';
 import UserAvatar from '../UserAvatar';
-import { chatLinks, type ChatLink } from './links';
+import { chatLinks, MOST_CARDS, type ChatLink } from './links';
 import { joinCode, joinRoute } from './model';
 import { usePreview } from './previews';
 
 type ItemLink = Exclude<ChatLink, { kind: 'page' }>;
 
-/** A message that links more leaves the rest to the side panel, so a pasted list never fills the chat. */
-const MOST_CARDS = 3;
-
-/** A card for each pull request, issue and review comment a message links, as GitHub has it now. What you can't see stays a link. */
-export default function LinkCards({ text }: { text: string }) {
-  const links = useMemo(() => chatLinks(text).filter(link => link.kind !== 'page').slice(0, MOST_CARDS), [text]);
+/** A card for each pull request, issue and review comment a message links, or of those only what `keys` names, as GitHub has it now. What you can't see stays a link. */
+export default function LinkCards({ text, keys }: { text: string; /** A key a line. */ keys?: string }) {
+  const links = useMemo(() => chatLinks(text).filter((link): link is ItemLink => link.kind !== 'page' && (keys === undefined || keys.split('\n').includes(link.key))).slice(0, MOST_CARDS), [text, keys]);
   const code = joinCode(text);
   return <>{links.map(link => <LinkCard key={link.key} link={link} />)}
     {code !== null && <div className="chat-embed"><a className="chat-pick" href={joinRoute(code)}><UsersRound size={16} aria-hidden="true" /><span className="chat-two"><span>Invite to a group</span>
@@ -93,6 +90,12 @@ function CommentCard({ link, detail, payload, comment, onOpen }: { link: ItemLin
 
 export function IssueIcon({ state, size = 16 }: { state: string; size?: number }) {
   return <CircleDot size={size} className={`chat-issue is-${state.toLowerCase()}`} aria-hidden="true" />;
+}
+
+/** How what is linked stands, as an icon that stays neutral until it is read. */
+export function ItemIcon({ preview, size = 16 }: { preview: GitHubReferencePreview | null | undefined; size?: number }) {
+  return preview?.kind === 'issue' ? <IssueIcon size={size} state={preview.issue.state} />
+    : <PullRequestStateIcon size={size} pullRequest={preview == null ? null : { state: pullState(preview.detail), draft: preview.detail.draft }} />;
 }
 
 /** The review comment a link names, in its thread; null when the pull request no longer has it. */

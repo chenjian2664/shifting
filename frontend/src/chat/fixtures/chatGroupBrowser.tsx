@@ -150,7 +150,7 @@ export async function thread(): Promise<void> {
   assert(text('.chat-thread .chat-log').includes('Per mirror, with 30 s as the default.'), 'Its replies');
   assert(!text('.chat-pane .chat-log').includes('Per mirror'), 'Which stay out of the topic');
   await until(() => document.querySelector('.chat-also') !== null, 'A review comment can be answered on GitHub too');
-  assert(text('.chat-also') === 'Also reply on GitHub, on harbor/mirror#482', `It names where: ${text('.chat-also')}`);
+  assert(text('.chat-also') === 'Also reply on GitHub, on harbor/mirror #482', `It names where: ${text('.chat-also')}`);
 
   // GitHub takes no files from an app.
   const picked = new DataTransfer();
@@ -182,7 +182,7 @@ export async function thread(): Promise<void> {
   assert(element<HTMLInputElement>('.chat-also input').checked, 'The tick stays from reply to reply');
   for (const repo of ['other/place', 'harbor/mirror']) {
     await tell({ kind: 'messages', conversation: GENERAL, messages: [{ ...REVIEW, change: ++number, text: REVIEW.text.replace('harbor/mirror', repo) }], gap: false });
-    await until(() => document.querySelector('.chat-also')?.textContent?.endsWith(`on ${repo}#482`) === true, `The box names ${repo}`);
+    await until(() => document.querySelector('.chat-also')?.textContent?.endsWith(`on ${repo} #482`) === true, `The box names ${repo}`);
     assert(!element<HTMLInputElement>('.chat-also input').checked, `The tick was not for ${repo}`);
     const here = await reply('This one is for us here.', false);
     await tell({ kind: 'messages', conversation: GENERAL, messages: [here], gap: false });

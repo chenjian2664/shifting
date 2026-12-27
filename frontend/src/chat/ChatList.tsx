@@ -86,12 +86,9 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin, onSetUp }:
   // What waits for you apart from the chats, and from whom.
   const waits = (route: string, icon: ReactNode, name: string, names: string[]) => {
     const people = [...new Set(names)];
-    return <a className="chat-requests-row" href={route} aria-current={route.endsWith(`/${target}`) ? 'page' : undefined}>
-      <span className="chat-tile">{icon}</span>
-      <span className="chat-two"><span>{name}</span>
-        <span className="chat-muted chat-small chat-cut">{people.length > 2 ? `${people.slice(0, 2).join(', ')} and ${people.length - 2} more` : people.length === 0 ? 'Nothing waiting' : people.join(' and ')}</span></span>
-      {names.length > 0 && <span className="slate-convo-unread" aria-label={`${names.length} waiting`}>{names.length}</span>}
-    </a>;
+    // A square is a place, a disc somebody.
+    return <ConversationItem href={route} active={route.endsWith(`/${target}`)} avatar={<span className="chat-tile is-place">{icon}</span>} name={name} unread={names.length}
+      preview={people.length > 2 ? `${people.slice(0, 2).join(', ')} and ${people.length - 2} more` : people.length === 0 ? 'Nothing waiting' : people.join(' and ')} />;
   };
   return <nav className="chat-list" aria-label="Chats" data-beside={target === undefined ? undefined : ''} onKeyDown={event => rowKeys(event, '.chat-list__scroll :is(a, button)')}>
     <div className="chat-list__head">

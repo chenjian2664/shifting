@@ -13,7 +13,7 @@
  */
 import { expect, it } from 'vitest';
 import { cpuTime } from '../fixtures/cpuTime';
-import { chatLinks } from './links';
+import { chatLinks, linkParts } from './links';
 
 const shown = (text: string) => chatLinks(text).map(link => link.kind === 'page' ? [link.title, link.where] : [link.key, link.reference.number]);
 const REPO = 'https://github.com/owner/repo';
@@ -35,6 +35,15 @@ it('leaves out code, repeats, and what only looks like a link', () => {
   expect(shown(`\`\`\`\n${REPO}/pull/3`)).toEqual([]);
   expect(shown('#12, a/b/c#1, owner/repo#0, owner/repo#12a, https://, https://%')).toEqual([]);
   expect(shown('https://example.com/ https://www.example.com/a/retry?x=1')).toEqual([['example.com', 'example.com'], ['a/retry', 'example.com']]);
+});
+
+it('cuts a text into its words and its links, and loses nothing of it', () => {
+  const text = `The fix is ${REPO}/pull/12, after\n  ${REPO}/issues/13.\nNotes: https://example.com/a/retry?x=1\nNot this: https://github.com@example.net/owner/repo/pull/14`;
+  const parts = linkParts(text);
+  expect(parts.map(part => typeof part === 'string' ? part : part.shown).join('')).toBe(text);
+  // An address that names somebody before its site can look like another site's, so it stays words.
+  expect(parts.flatMap(part => typeof part === 'string' ? [] : [[part.kind, part.key]])).toEqual([['item', 'owner/repo#12'], ['item', 'owner/repo#13'], ['page', 'https://example.com/a/retry?x=1']]);
+  expect(linkParts('No link at all.')).toEqual(['No link at all.']);
 });
 
 it('reads a text made to be slow at once', () => {

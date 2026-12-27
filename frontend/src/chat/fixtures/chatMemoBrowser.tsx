@@ -83,10 +83,10 @@ export async function run(): Promise<{ passed: true }> {
   flushSync(() => root.render(<ChatsPage />));
   await until(() => document.querySelectorAll('.chat-memo .slate-msg').length === 7 && document.querySelector('.chat-embed:not(:empty)') !== null, 'The notes, but for one that’s deleted');
 
-  same([texts('.chat-memo .slate-msg-divider'), texts('.chat-memo .slate-msg-gutter-time')], [['Yesterday', 'Today'], ['4:48 PM', '5:35 PM', '8:50 AM', '10:12 AM', '10:40 AM', '10:58 AM', '11:20 AM']], 'Each under its day, beside its time');
+  same([texts('.chat-memo .slate-msg-divider'), texts('.chat-memo .slate-msg-gutter-time')], [['Yesterday', 'Today'], ['16:48', '17:35', '08:50', '10:12', '10:40', '10:58', '11:20']], 'Each under its day, beside its time');
   assert(document.querySelector('.chat-memo .chat-bubble, .chat-memo .slate-msg-author, .chat-memo .is-mine, .slate-msg-divider[data-tone="new"]') === null, 'No bubbles, no faces, nothing new');
-  same(texts('.chat-list__scroll .slate-convo-name, .chat-requests-row > .chat-two > span:first-child').slice(0, 3), ['Memo', 'Friend requests', 'kenji-mori'], 'First in the list');
-  same([texts('.chat-memo-row .slate-convo-preview'), texts('.chat-memo-row .slate-convo-time')], [['What to say on Thursday: start with the mirror that answered “come back tomorrow”.'], ['11:20 AM']], 'Its last note, without “You”');
+  same(texts('.chat-list__scroll .slate-convo-name').slice(0, 3), ['Memo', 'Friend requests', 'kenji-mori'], 'First in the list');
+  same([texts('.chat-memo-row .slate-convo-preview'), texts('.chat-memo-row .slate-convo-time')], [['What to say on Thursday: start with the mirror that answered “come back tomorrow”.'], ['11:20']], 'Its last note, without “You”');
   // Beside it, what this Mac finds in the notes; the server, which can't, isn't asked.
   same([texts('.chat-links__group > h2'), document.querySelectorAll('.chat-links__pictures > button').length, texts('.chat-links__file .chat-two')], [['Pull requests', 'Pictures', 'Files'], 4, ['staging-heap.zipToday · 19 MB', 'checklist-1.8.mdToday · 2.1 KB']], 'In your memo');
   same(did.filter(action => action.kind !== 'older'), [], 'Nothing asked but the rest of it');
@@ -135,7 +135,7 @@ export async function lock(): Promise<void> {
 export async function write(): Promise<void> {
   await press('Escape');
   assert(document.querySelector('.chat-memo__devices') === null, 'It closes');
-  same([field().placeholder, texts('.agt-compose .chat-muted.chat-small, .chat-foot .chat-muted.chat-small')], ['Write a note, or drop anything here', ['Enter to add · # links a pull request or issue']], 'What the box says');
+  same([field().placeholder, texts('.chat-foot .agt-compose__row')], ['Write a note, or drop anything here · # for pull requests', []], 'What the box says');
   field().focus();
   changeInput(field(), 'Ask Kim about the cap');
   await press('Enter');
@@ -187,7 +187,7 @@ export async function find(): Promise<void> {
 
 export async function kept(): Promise<void> {
   await click(button('Kept at the top'));
-  same([texts('.chat-beside h2'), texts('.chat-hit')], [['Kept at the top'], ['Today, 11:20 AMWhat to say on Thursday: start with the mirror that answered “come back tomorrow”.']], 'All that’s kept there');
+  same([texts('.chat-beside h2'), texts('.chat-hit')], [['Kept at the top'], ['Today, 11:20What to say on Thursday: start with the mirror that answered “come back tomorrow”.']], 'All that’s kept there');
   await click(button('Close', element('.chat-beside')));
   const full = Array.from({ length: 50 }, (_, index) => ({ message: index === 0 ? NOTES[7] : note(1000 + index, NOON, `Kept ${index}`), by: DANA, at: NOON }));
   await tell({ kind: 'pins', conversation: MEMO, pins: full });
@@ -199,7 +199,7 @@ export async function kept(): Promise<void> {
   await tell({ kind: 'pins', conversation: MEMO, pins: full.slice(0, 1) });
   await click(button('Open latency.png', row(NOTES[4])));
   await until(() => document.querySelector('.agt-image-viewer') !== null, 'A picture large');
-  same([texts('.agt-image-viewer__who'), texts('.agt-image-viewer__at')], [['MemoToday, 10:12 AM'], ['2 of 4']], 'Among all of the memo’s');
+  same([texts('.agt-image-viewer__who'), texts('.agt-image-viewer__at')], [['MemoToday, 10:12'], ['2 of 4']], 'Among all of the memo’s');
   await press('Escape');
 }
 

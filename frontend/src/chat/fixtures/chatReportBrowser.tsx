@@ -62,6 +62,8 @@ const tell = async (...events: ChatEvent[]) => { state = events.reduce(applyChat
 const people = (more: Partial<ChatPeople>) => tell({ kind: 'state', ...PEOPLE, ...state.people, ...more });
 const last = <K extends ChatAction['kind']>(kind: K) => did.findLast(action => action.kind === kind) as (ChatAction & { kind: K }) | undefined;
 const texts = (selector: string) => [...document.querySelectorAll(selector)].map(each => each.textContent ?? '');
+/** What waits apart from the chats: its name, whom it is from and how many. */
+const waits = () => [...document.querySelectorAll('.chat-list .slate-convo:has(.chat-tile)')].map(row => ['name', 'preview', 'unread'].map(part => row.querySelector(`.slate-convo-${part}`)?.textContent ?? ''));
 const said = (id: string) => document.getElementById(id)?.querySelector('.chat-bubble')?.textContent;
 const same = (found: unknown, expected: unknown, what: string) => assert(JSON.stringify(found) === JSON.stringify(expected), `${what}: ${JSON.stringify(found)}`);
 const click = async (target: HTMLElement) => { flushSync(() => target.click()); await settle(); };
@@ -88,7 +90,7 @@ export async function run(): Promise<{ passed: true }> {
   made.host.style.cssText = 'position:fixed;inset:0;display:block';
   flushSync(() => root.render(<><ChatsPage /><Said /></>));
   await until(() => document.querySelectorAll('.slate-msg').length === 5, 'The chat');
-  same(texts('.chat-requests-row .chat-two > span:first-child'), ['Friend requests'], 'Someone who isn’t an admin has no reports');
+  same(waits().map(each => each[0]), ['Friend requests'], 'Someone who isn’t an admin has no reports');
 
   // Your own words can’t be reported, nor an admin’s where there’s no other.
   const menu = async (id: string) => {
@@ -190,7 +192,7 @@ const DONE = [MINE, { id: ID(71), about: LEO, verdict: 'dismiss' as const, by: S
 
 export async function admin(): Promise<void> {
   await people({ admins: [DANA.id, MIRA.id], reports: { waiting: WAITING, done: DONE }, incoming: [] });
-  same(texts('.chat-requests-row .chat-two').at(-1), 'Reportsgrumpy-dev-99 and fast-coin-offers', 'Its row');
+  same(waits().at(-1), ['Reports', 'grumpy-dev-99 and fast-coin-offers', '2'], 'Its row');
   await go('#/chats/reports');
   same(texts('.chat-request__who .chat-small'), ['Insults, threats or hate · harbor/mirror, General · 4m ago', 'Spam or a scam, Something else · a message to leo-brandt · 1h ago'], 'What, where and when');
   same(texts('.chat-reports__words'), MESSAGES.map(each => each.text), 'The words, as they were written');
@@ -220,12 +222,12 @@ export async function decide(): Promise<void> {
   await people({ admins: [DANA.id, MIRA.id, GRUMPY.id], reports: { waiting: [{ ...WAITING[0], subject: 'deleted' }], done: [] } });
   same(texts('.chat-request__actions button'), ['Dismiss'], 'All that’s left to do');
   await people({ reports: { waiting: [], done: [MINE] } });
-  assert(texts('.chat-requests-row .chat-two').at(-1) === 'ReportsNothing waiting' && texts('.chat-requests').join().includes('No report is waiting.'), 'With none waiting the ones suspended are still there');
+  assert(waits().at(-1)?.join() === 'Reports,Nothing waiting,' && texts('.chat-requests').join().includes('No report is waiting.'), 'With none waiting the ones suspended are still there');
 }
 
 export async function settings(): Promise<void> {
   flushSync(() => root.render(<div className="settings-fixture" style={{ height: '100%', overflow: 'auto' }}><ChatSettings /></div>));
-  await until(() => document.querySelector('.chat-server .chat-good') !== null, 'The server');
+  await until(() => element('.settings-fixture').textContent?.includes('Connected') === true, 'The server');
   await click(textButton('Email the admins'));
   same(opened, ['mailto:admins@example.com'], 'Whom it goes to');
   await click(element('[aria-label="Cover offensive messages from people who aren’t friends"]'));
@@ -237,13 +239,13 @@ export async function settings(): Promise<void> {
   window.bridge.chat = async () => { refused++; throw new Error('The server did not answer'); };
   await click(textButton('Unblock'));
   await until(() => document.querySelector('[role="alert"]') !== null, 'One who could not be unblocked');
-  same(texts('.chat-server [role="alert"] > span'), ['Not unblocked. The server did not answer'], 'It says so on their row');
+  same(texts('.setw-row [role="alert"] > span'), ['Not unblocked. The server did not answer'], 'It says so on their row');
   assert(document.querySelectorAll('[role="alert"]').length === 1, 'and nowhere else');
   await tell({ kind: 'link', link: 'connecting' });
   assert(textButton('Unblock').disabled, 'Without a connection nobody can be');
   await click(textButton('Try again'));
   await until(() => refused === 2, 'Another try then is one');
-  same(texts('.chat-server [role="alert"] > span'), ['Not unblocked. The server did not answer'], 'and says why again, instead of only taking the reason away');
+  same(texts('.setw-row [role="alert"] > span'), ['Not unblocked. The server did not answer'], 'and says why again, instead of only taking the reason away');
   await tell({ kind: 'link', link: 'connected' });
   window.bridge.chat = asks;
   await click(textButton('Try again'));

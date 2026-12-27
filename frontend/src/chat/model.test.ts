@@ -15,7 +15,7 @@ import { expect, it } from 'vitest';
 import { NO_CHAT, type ChatConversation, type ChatMessage, type ChatPeople, type ChatState } from '@shifting/remote/contracts';
 import { cpuTime } from '../fixtures/cpuTime';
 import { topicAbout } from './links';
-import { canReport, CHAT_ROUTE, chatList, cleaned, conversationWith, dayLabel, eventText, friendsWithout, groupLink, joinCode, keptFor, keptWords, listTime, logRows, nothingIn, peopleHere, person, placeOf, preview, topicsOf, typedLogin, waitingCount, wordsOf, type ListFilter } from './model';
+import { canReport, CHAT_ROUTE, chatList, cleaned, conversationWith, dayLabel, eventText, firstLinks, friendsWithout, groupLink, joinCode, keptFor, keptWords, listTime, logRows, nothingIn, peopleHere, person, placeOf, preview, topicsOf, typedLogin, waitingCount, wordsOf, type ListFilter } from './model';
 import type { ReviewLine } from './reviewLines';
 
 const JANE = { id: 1002, login: 'jane-example' };
@@ -170,4 +170,17 @@ it('reads a username however it’s pasted, and words without what the server tu
   expect(cleaned('  \u001b[31mred\u0007\tand\nplain \ud83d')).toBe('[31mred\tand\nplain');
   expect(['#/chats', '#/chats/requests', '#/chats/1003', '#/chats/0', '#/chats/jane', '#/chats/join/short', '#/chats/topic/0b1c2d3e-1111-4222-8333-444455556666'].map(route => CHAT_ROUTE.exec(route)?.[1] ?? CHAT_ROUTE.test(route)))
     .toEqual([true, 'requests', '1003', false, false, false, 'topic/0b1c2d3e-1111-4222-8333-444455556666']);
+});
+
+it('gives what a message links a card the first time in a day, and from then on leaves it to the words', () => {
+  const say = (number: number, at: number, text: string) => message(number, at, SAM, { text });
+  const cards = (messages: ChatMessage[], topic?: string, hidden: string[] = []) => [...firstLinks(messages, topic, each => hidden.includes(each.id))].map(([id, keys]) => [id, ...keys.split('\n')]);
+  const day = [say(1, NOON - 1440 * MINUTE, 'owner/repo#1'), say(2, NOON - 9 * MINUTE, 'See owner/repo#1.'), say(3, NOON - 8 * MINUTE, 'No link'), say(4, NOON - 7 * MINUTE, 'https://github.com/Owner/Repo/pull/1/files and owner/repo#2')];
+  expect(cards(day)).toEqual([['message-1', 'owner/repo#1'], ['message-2', 'owner/repo#1'], ['message-4', 'owner/repo#2']]);
+  // What the topic is about stands over the chat, so it has none in there.
+  expect(cards(day, 'owner/repo#1 Cap the wait')).toEqual([['message-4', 'owner/repo#2']]);
+  // One whose words are kept from you shows no card, so the next one does.
+  expect(cards(day, undefined, ['message-2'])).toEqual([['message-1', 'owner/repo#1'], ['message-2', 'owner/repo#1'], ['message-4', 'owner/repo#1', 'owner/repo#2']]);
+  // Three at most: the fourth of a list still gets its card where it comes up by itself.
+  expect(cards([say(1, NOON, 'owner/repo#1 owner/repo#2 owner/repo#3 owner/repo#4'), say(2, NOON, 'owner/repo#4')])).toEqual([['message-1', 'owner/repo#1', 'owner/repo#2', 'owner/repo#3'], ['message-2', 'owner/repo#4']]);
 });

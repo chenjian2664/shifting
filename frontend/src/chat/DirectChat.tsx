@@ -61,13 +61,13 @@ export default function DirectChat({ githubID }: { githubID: number }) {
   return <><ChatPane label={`Chat with ${login}`}>
     <header className="chat-head">
       <BackToChats />
-      <Avatar login={login} size={36} />
+      <Avatar login={login} size={24} />
       <div className="chat-two"><h2>{login}</h2><span className="chat-muted chat-small chat-cut">
         {[profile?.name ?? null, who.shared === undefined ? null : inCommon(who.shared)].filter(part => part !== null).join(' · ')}</span></div>
       <BesideButtons side={side} onSide={setSide} disabled={conversation === undefined} />
       <Button type="button" variant="ghost" size="icon-sm" aria-label="Open GitHub profile" title="Open GitHub profile" onClick={() => openProfile(login)}><ExternalLink size={16} aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="More" title="More" aria-haspopup="menu"
-        onClick={event => setMenu(menu === null ? { label: 'Chat', items: chatItems, anchor: event.currentTarget } : null)}><Ellipsis size={16} aria-hidden="true" /></Button>
+        onClick={event => setMenu(menu === null ? { label: 'Chat', items: [...(conversation === undefined ? [] : foldedItems(event.currentTarget, setSide)), ...chatItems], anchor: event.currentTarget } : null)}><Ellipsis size={16} aria-hidden="true" /></Button>
     </header>
     {error !== null && <p className="chat-error chat-head__error" role="alert">{error}</p>}
     <Talk key={githubID} name={login} conversation={conversation} githubID={githubID} empty={coming ?? `${nothingIn(state.people, conversation, `No messages with ${login} yet`)}.`} deleting={`It goes for ${login} too.`}
@@ -82,15 +82,31 @@ export default function DirectChat({ githubID }: { githubID: number }) {
     : side === 'pins' ? <PinsPanel conversation={conversation} onClose={() => setSide(null)} /> : conversation !== undefined && <InThisChat conversation={conversation} />}</>;
 }
 
+const FIND = 'Search in this chat';
+const PINS = 'Pinned messages';
+
+/** What `BesideButtons` opens, for the head's menu where the window is too small for them, so the name keeps its place. `more` is the menu's button. */
+export function foldedItems(more: HTMLElement, onSide: (side: 'search' | 'pins') => void): RowMenuItem[] {
+  const folded = (name: string) => more.closest('.chat-head')?.querySelector(`.chat-head__fold > [aria-label="${name}"]`)?.checkVisibility() === false;
+  const items: RowMenuItem[] = [
+    ...(folded(FIND) ? [{ label: FIND, icon: <Search aria-hidden="true" />, run: () => onSide('search') }] : []),
+    ...(folded(PINS) ? [{ label: PINS, icon: <Pin aria-hidden="true" />, run: () => onSide('pins') }] : []),
+  ];
+  return items.length === 0 ? items : [...items, 'separator'];
+}
+
 /** Opens what's beside a chat, or your `own` memo, or closes it again. */
 export function BesideButtons({ side, onSide, own = false, disabled = false }: { side: unknown; onSide: (side: 'search' | 'pins' | null) => void; own?: boolean; disabled?: boolean }) {
-  const [find, pins] = own ? ['Search in your memo', 'Kept at the top'] : ['Search in this chat', 'Pinned messages'];
-  return <>
-    <Button type="button" variant="ghost" size="icon-sm" aria-label={find} title={`${find} (⌘F)`} aria-pressed={side === 'search'} disabled={disabled}
-      onClick={() => onSide(side === 'search' ? null : 'search')}><Search size={16} aria-hidden="true" /></Button>
-    <Button type="button" variant="ghost" size="icon-sm" aria-label={pins} title={pins} aria-pressed={side === 'pins'} disabled={disabled}
-      onClick={() => onSide(side === 'pins' ? null : 'pins')}><Pin size={16} aria-hidden="true" /></Button>
+  const [find, pins] = own ? ['Search in your memo', 'Kept at the top'] : [FIND, PINS];
+  // A memo has no menu to fold them into, and a short name.
+  const place = own ? undefined : 'chat-head__fold';
+  const buttons = <>
+    <span className={place}><Button type="button" variant="ghost" size="icon-sm" aria-label={find} title={`${find} (⌘F)`} aria-pressed={side === 'search'} disabled={disabled}
+      onClick={() => onSide(side === 'search' ? null : 'search')}><Search size={16} aria-hidden="true" /></Button></span>
+    <span className={place}><Button type="button" variant="ghost" size="icon-sm" aria-label={pins} title={pins} aria-pressed={side === 'pins'} disabled={disabled}
+      onClick={() => onSide(side === 'pins' ? null : 'pins')}><Pin size={16} aria-hidden="true" /></Button></span>
   </>;
+  return own ? <span>{buttons}</span> : buttons;
 }
 
 /** What you set of a chat or a whole group for yourself: at the top of your list, and quiet. `what` names it where its menu has more. */

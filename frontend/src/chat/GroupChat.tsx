@@ -14,20 +14,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, EyeOff, Hash, LogOut, MessageSquare, PanelRight, Pencil, Plus, UsersRound, X } from 'lucide-react';
 import type { ChatConversation, ChatGroup, ChatMessage } from '@shifting/remote/contracts';
-import { badgeCount, plural } from '@shifting/ui/displayText';
+import { badgeCount, plural, refText } from '@shifting/ui/displayText';
 import { Button, ChannelAvatar } from '@shifting/ui/slate';
-import type { GitHubReference } from '../githubReference';
-import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
+import { openGitHubReference, type GitHubReference } from '../githubReference';
+import { checkTotals } from '../pulls/MergeBox';
 import { RenameField, RowMenu, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
 import { AskedDialog, type Asked } from './AskedDialog';
 import { PinsPanel, SearchPanel } from './Beside';
 import { NewTopic } from './ChatDialogs';
 import { useChat, useChatAct } from './chatStore';
-import { BackToChats, BesideButtons, ChatPane, earlyChat, keepItems } from './DirectChat';
+import { BackToChats, BesideButtons, ChatPane, earlyChat, foldedItems, keepItems } from './DirectChat';
 import { replyOnGitHub, threadStart } from './githubReplies';
 import GroupDetails from './GroupDetails';
 import InThisChat from './InThisChat';
-import { IssueIcon, linkedComment, pullState } from './LinkCards';
+import { ItemIcon, linkedComment, stateWord } from './LinkCards';
 import { linksOf, topicAbout } from './links';
 import { calls, cleaned, nothingIn, routeOf, topicsOf } from './model';
 import { usePreview, usePreviews } from './previews';
@@ -61,6 +61,7 @@ export default function GroupChat({ topicID }: { topicID: string }) {
   const admin = group.people.some(each => each.github.id === you && each.admin);
   const general = topic.id === group.general;
   const { name } = topic.topic;
+  const about = topicAbout(name);
   const opened = side === null || typeof side === 'string' ? null : side;
   const find = (id: string) => topic.messages.find(message => message.id === id) ?? topic.past?.messages.find(message => message.id === id);
   // Another topic's stays out of this one; a message no longer held, after a long time away, stands as it was.
@@ -87,15 +88,16 @@ export default function GroupChat({ topicID }: { topicID: string }) {
       <BesideButtons side={side} onSide={setSide} />
       <Button type="button" variant="ghost" size="icon-sm" aria-label="Group details" title="Group details" aria-pressed={side === 'details'} onClick={() => setSide(side === 'details' ? null : 'details')}><PanelRight size={16} aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="More" title="More" aria-haspopup="menu"
-        onClick={event => setMenu(menu === null ? { label: 'Group', items, anchor: event.currentTarget } : null)}><Ellipsis size={16} aria-hidden="true" /></Button>
+        onClick={event => setMenu(menu === null ? { label: 'Group', items: [...foldedItems(event.currentTarget, setSide), ...items], anchor: event.currentTarget } : null)}><Ellipsis size={16} aria-hidden="true" /></Button>
     </header>
     <nav className="chat-topics" aria-label="Topics">
       <div className="chat-topics__all" data-tabs="page" data-size="sm">{topicsOf(state, group).map(each => <TopicTab key={each.id} topic={each} active={each.id === topic.id} />)}</div>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="New topic" title="New topic: a pull request, an issue or a subject" onClick={() => setStarting(true)}><Plus size={16} aria-hidden="true" /></Button>
     </nav>
+    {about !== null && <TopicAbout {...about} />}
     {error !== null && <p className="chat-error chat-head__error" role="alert">{error}</p>}
-    <Talk key={topic.id} name={topicAbout(name)?.short ?? name} conversation={topic} people={people} admin={admin} deleting="It goes for everyone in the group." openThread={under?.id}
-      empty={coming ?? `${nothingIn(state.people, topic, general ? 'No messages yet' : 'No messages about this yet')}.`} placeholder={`Message ${general ? group.name : topicAbout(name)?.short ?? name}`}
+    <Talk key={topic.id} name={about?.short ?? name} conversation={topic} people={people} admin={admin} deleting="It goes for everyone in the group." openThread={under?.id}
+      empty={coming ?? `${nothingIn(state.people, topic, general ? 'No messages yet' : 'No messages about this yet')}.`} placeholder={`Message ${general ? group.name : about?.short ?? name}`}
       onThread={id => { const thread = find(id); if (thread !== undefined) setSide({ topic: topic.id, thread, from: side === 'search' ? side : opened?.from ?? null }); }} />
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
     <AskedDialog asked={asked} onClose={() => setAsked(null)} />
@@ -116,19 +118,34 @@ function TopicTab({ topic, active }: { topic: ChatConversation; active: boolean 
   const name = topic.topic?.name ?? '';
   const about = topicAbout(name);
   const waits = calls(topic);
-  return <a ref={tab} className="chat-topic" href={routeOf(topic)} aria-current={active ? 'page' : undefined} title={name}>
+  return <a ref={tab} className="chat-topic" href={routeOf(topic)} aria-current={active ? 'page' : undefined} title={refText(name)}>
     {about === null ? <Hash size={14} aria-hidden="true" /> : <TopicIcon reference={about.reference} />}
     <span className="chat-cut">{about?.short ?? name}</span>
     {waits > 0 && <span className="slate-convo-unread" aria-label={`${waits} unread`}>{badgeCount(waits)}</span>}
   </a>;
 }
 
+/** What the topic is about, under the tabs: how it stands, its whole title, and the way to it. Until it is read, or where it can't be, the topic's own name says it. */
+function TopicAbout({ reference, short }: { reference: GitHubReference; short: string }) {
+  const place = useRef<HTMLButtonElement>(null);
+  const preview = usePreview(reference, place);
+  const read = preview == null ? null : preview.kind === 'pull' ? preview.detail : preview.issue;
+  const title = read?.title ?? (short.replace(/^#\d+\s*/, '') || short);
+  const checks = preview?.kind === 'pull' ? checkTotals(preview.detail.checkRuns) : null;
+  return <button ref={place} type="button" className="chat-pin chat-about" title={`Open ${title}`} onClick={() => void openGitHubReference(reference, preview)}>
+    <ItemIcon preview={preview} />
+    <span className="chat-cut">{title}</span>
+    <span className="chat-muted chat-small">{reference.repo} #{reference.number}</span>
+    {preview != null && <span className="chat-about__facts chat-muted chat-small">{[read?.author, stateWord(preview)].filter(Boolean).join(' · ')}
+      {checks !== null && checks.failed > 0 ? <span className="chat-error"> · {checks.failed} failing</span> : checks !== null && checks.pending > 0 && ` · ${checks.pending} running`}</span>}
+  </button>;
+}
+
 /** The state of what a topic is about, read while its tab is in view. */
 function TopicIcon({ reference }: { reference: GitHubReference }) {
   const place = useRef<HTMLSpanElement>(null);
   const preview = usePreview(reference, place);
-  return <span ref={place} className="chat-topic__icon">{preview?.kind === 'issue' ? <IssueIcon size={14} state={preview.issue.state} />
-    : <PullRequestStateIcon size={14} pullRequest={preview == null ? null : { state: preview.detail.mergedAt !== null ? 'merged' : pullState(preview.detail), draft: preview.detail.draft }} />}</span>;
+  return <span ref={place} className="chat-topic__icon"><ItemIcon preview={preview} size={14} /></span>;
 }
 
 /** The replies under one message, which stay out of the topic. Under a review comment they can go to GitHub too. */
@@ -140,7 +157,7 @@ function Thread({ under, topic, group, people, admin, onClose }: { under: ChatMe
   const preview = link && previewOf(link.reference);
   // Only a comment you can read is one you can answer; its card in the thread reads it.
   const start = link !== undefined && preview?.kind === 'pull' ? threadStart(linkedComment(preview.detail, link.comment)?.payload) : null;
-  const pull = link && `${link.reference.owner}/${link.reference.repo}#${link.reference.number}`;
+  const pull = link && `${link.reference.owner}/${link.reference.repo} #${link.reference.number}`;
   const target = `${pull} ${start}`;
   // You ticked it for that one alone, and whoever wrote the message can still change what it links.
   if (also !== null && also !== target) setAlso(null);

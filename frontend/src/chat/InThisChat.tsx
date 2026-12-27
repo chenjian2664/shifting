@@ -119,7 +119,7 @@ function ItemRow({ link }: { link: Exclude<ChatLink, { kind: 'page' }> }) {
   const row = useRef<HTMLButtonElement>(null);
   const { reference } = link;
   const preview = usePreview(reference, row, link.kind === 'comment');
-  const name = `${reference.owner}/${reference.repo}#${reference.number}`;
+  const name = `${reference.owner}/${reference.repo} #${reference.number}`;
   const detail = preview?.kind === 'pull' ? preview.detail : null;
   const found = link.kind === 'comment' && detail !== null ? linkedComment(detail, link.comment) : null;
   const line = found === null ? null : found.payload.line ?? found.payload.originalLine;

@@ -54,7 +54,7 @@ export function MergeNext({ approval, detail: read }: { approval: ReviewLine; de
     inSight.current = !covered;
     return () => { inSight.current = false; };
   }, [covered]);
-  const { action, queued, autoMerge, busy, running, local, confirming, setConfirming, error, scheduling, merge, cancelLocal, remove } =
+  const { action, hold, queued, autoMerge, busy, running, local, confirming, setConfirming, error, scheduling, merge, cancelLocal, remove } =
     useMerge(detail, { onRefresh: () => readNow(reference), inSight });
   const { passed, failed, cancelled, pending } = checkTotals(detail.checkRuns);
   const total = passed + failed + cancelled + pending;
@@ -102,8 +102,7 @@ export function MergeNext({ approval, detail: read }: { approval: ReviewLine; de
       {/* Focus starts on Cancel, so a second Enter never merges by accident. */}
       <Button type="button" variant="outline" size="sm" autoFocus disabled={running} onClick={press(takeBack)}>Cancel</Button>
       <Button type="button" size="sm" pending={running} onClick={press(() => void merge('default'))}>Merge</Button></> };
-    if (action?.kind === 'comments') return { mark: STOPPED, title: `${plural(action.count, 'comment')} still open`, under: `Resolve ${action.count === 1 ? 'it' : 'them'} to merge`, end: show };
-    if (action?.kind === 'blocked') return { mark: STOPPED, title: action.reason, under: far, end: show };
+    if (hold !== null) return { mark: STOPPED, title: hold.why, under: action?.kind === 'comments' ? `Resolve ${action.count === 1 ? 'it' : 'them'} to merge` : far, end: show };
     return { mark, title: checking ? 'CI is running' : total > 0 ? 'CI passed' : 'Ready to merge', under: far,
       end: action?.kind === 'when-ready' ? <Button type="button" size="sm" pending={running} onClick={press(() => void merge('when-ready'))}
         title="Use GitHub auto-merge if available. Otherwise Shifting waits for the checks to pass and merges then.">Merge when ready</Button>

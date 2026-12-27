@@ -26,22 +26,24 @@ import { openProfile, PersonCard } from './PersonCard';
 import { Kept, ReportDialog, type Reported } from './Report';
 import { useComing } from './useComing';
 
-/** Who asks to be your friend, who writes without being one, and whom you asked; the person picked shows beside them. */
+/** Who asks to be your friend, who writes without being one, and whom you asked; the person of the card picked shows beside them. */
 export default function Requests() {
   const state = useChat(all => all);
   const { act, error } = useChatAct();
   const coming = useComing();
-  const [picked, setPicked] = useState<number | null>(null);
+  // By its card: one person can have two.
+  const [picked, setPicked] = useState<string | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [menu, setMenu] = useState<OpenRowMenu | null>(null);
   const [reported, setReported] = useState<Reported | null>(null);
   const { incoming = [], outgoing = [] } = state.people ?? {};
   const messages = messageRequests(state);
-  const everyone = [...incoming.map(request => request.person.github), ...messages.map(other), ...outgoing.map(request => request.person.github)];
-  const chosen = everyone.find(each => each.id === picked) ?? everyone[0];
+  const asking = ({ id, person: { github } }: ChatRequest) => ({ id, github });
+  const cards = [...incoming.map(asking), ...messages.map(each => ({ id: each.id, github: other(each) })), ...outgoing.map(asking)];
+  const chosen = cards.find(each => each.id === picked) ?? cards[0];
 
-  const box = (key: string, github: ChatRequest['person']['github'], facts: string[], words: ReactNode, actions: ReactNode) => <article key={key} className="chat-request" data-picked={github.id === chosen?.id ? '' : undefined}>
-    <button type="button" className="chat-request__who" aria-pressed={github.id === chosen?.id} onClick={() => setPicked(github.id)}>
+  const box = (id: string, github: ChatRequest['person']['github'], facts: string[], words: ReactNode, actions: ReactNode) => <article key={id} className="chat-request" data-picked={id === chosen.id ? '' : undefined}>
+    <button type="button" className="chat-request__who" aria-pressed={id === chosen.id} onClick={() => setPicked(id)}>
       <Avatar login={github.login} size={32} />
       <span className="chat-two"><span>{github.login}</span><span className="chat-muted chat-small">{facts.join(' · ')}</span></span>
     </button>
@@ -57,7 +59,7 @@ export default function Requests() {
     <section className="chat-requests" aria-label="Requests">
       <div className="chat-title"><BackToChats /><h1>Requests</h1></div>
       {error !== null && <p className="chat-error" role="alert">{error}</p>}
-      {everyone.length === 0 && (coming ?? <p className="chat-muted">Nobody’s waiting.</p>)}
+      {cards.length === 0 && (coming ?? <p className="chat-muted">Nobody’s waiting.</p>)}
       {incoming.length > 0 && <div className="chat-group">
         <h2>Friend requests <span className="chat-muted">{incoming.length}</span></h2>
         {incoming.map(({ id, person: { github, shared }, note, askedAt, offensive }) => box(id, github, [inCommon(shared), ago(askedAt)],
@@ -84,9 +86,9 @@ export default function Requests() {
           <WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'cancel', request: request.id })}>Cancel request</WaitButton>))}
       </div>}
     </section>
-    {chosen !== undefined && <aside className="chat-side" aria-label={chosen.login}>
-      <PersonCard login={chosen.login} shared={person(state, chosen.id)?.shared}>
-        <Button type="button" variant="outline" size="sm" onClick={() => openProfile(chosen.login)}><ExternalLink size={14} aria-hidden="true" />Open GitHub profile</Button>
+    {chosen !== undefined && <aside className="chat-side" aria-label={chosen.github.login}>
+      <PersonCard login={chosen.github.login} shared={person(state, chosen.github.id)?.shared}>
+        <Button type="button" variant="outline" size="sm" onClick={() => openProfile(chosen.github.login)}><ExternalLink size={14} aria-hidden="true" />Open GitHub profile</Button>
       </PersonCard>
     </aside>}
     <RowMenu menu={menu} onClose={() => setMenu(null)} />

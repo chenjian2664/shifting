@@ -36,10 +36,26 @@ export function chatLinks(text: string): ChatLink[] {
   return [...links.values()];
 }
 
-const held = new WeakMap<ChatMessage, ChatLink[]>();
+/** A text in its order, with what it links apart from its words. An address that names a user first can look like another site's, so it stays text. */
+export function linkParts(text: string): (string | ChatLink & { shown: string })[] {
+  const parts: (string | ChatLink & { shown: string })[] = [];
+  let at = 0;
+  for (const { 0: shown, index } of text.matchAll(LINK)) {
+    const link = /^https?:\/\/[^/?#]*@/i.test(shown) ? null : linkOf(shown);
+    if (link === null) continue;
+    parts.push(text.slice(at, index), { ...link, shown });
+    at = index + shown.length;
+  }
+  return [...parts, text.slice(at)];
+}
+
+/** A message that links more leaves the rest to the side panel, so a pasted list never fills the chat. */
+export const MOST_CARDS = 3;
+
+const held = new WeakMap<object, ChatLink[]>();
 
 /** What a message links, looked for once: a changed one is another object, and a chat holds thousands as each new one comes. */
-export function linksOf(message: ChatMessage): ChatLink[] {
+export function linksOf(message: Pick<ChatMessage, 'text'> & { deleted?: boolean }): ChatLink[] {
   const links = held.get(message) ?? (message.deleted ? [] : chatLinks(message.text));
   held.set(message, links);
   return links;

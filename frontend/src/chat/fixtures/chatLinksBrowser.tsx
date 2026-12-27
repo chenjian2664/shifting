@@ -102,7 +102,7 @@ export async function run(): Promise<{ passed: true }> {
 
   // The panel has each once, under what it turned out to be, the last mentioned first.
   const groups = [...host.querySelectorAll('.chat-links__group')].map(group => [...group.querySelectorAll('h2, .chat-pick .chat-cut:first-child')].map(line => line.textContent));
-  assert(JSON.stringify(groups) === JSON.stringify([['Pull requests', 'Document mirror timeouts and retries', 'Cap the retry wait at 30 seconds'], ['Issues', 'private/secret#7', 'Downloads never retry after a 503'],
+  assert(JSON.stringify(groups) === JSON.stringify([['Pull requests', 'Document mirror timeouts and retries', 'Cap the retry wait at 30 seconds'], ['Issues', 'private/secret #7', 'Downloads never retry after a 503'],
     ['Review comments', 'retry.ts:41'], ['Links', 'posts/retry-budgets', 'Commit 3f2a91c']]), `The panel: ${JSON.stringify(groups)}`);
   // The Assistant's bar at the window's edge stands over the panel, so the name beside it keeps its room.
   host.style.setProperty('--ask-bar-room', '324px');

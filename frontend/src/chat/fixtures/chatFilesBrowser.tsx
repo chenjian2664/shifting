@@ -167,7 +167,7 @@ export async function save(): Promise<void> {
 export async function view(): Promise<void> {
   await click(button('Open mirrors.png', row(TOLD[1])));
   await until(() => document.querySelector('.agt-image-viewer img[src^="blob:"]') !== null, 'The whole picture');
-  same([texts('.agt-image-viewer__who'), texts('.agt-image-viewer__at'), files.splice(0)], [['ana-silvaToday, 9:30 AM'], ['3 of 14'], [['read', MIRRORS.id, MIRRORS.size]]], 'Whose it is, and which');
+  same([texts('.agt-image-viewer__who'), texts('.agt-image-viewer__at'), files.splice(0)], [['ana-silvaToday, 09:30'], ['3 of 14'], [['read', MIRRORS.id, MIRRORS.size]]], 'Whose it is, and which');
 }
 
 export async function around(): Promise<void> {
@@ -341,8 +341,8 @@ export async function space(): Promise<void> {
   await click(textButton('Show', element('.chat-request')));
   assert(document.querySelector('.chat-reports__pictures img') !== null, 'Once they ask');
   flushSync(() => root.render(<div className="settings-fixture" style={{ height: '100%', overflow: 'auto' }}><ChatSettings /></div>));
-  await until(() => document.querySelector('.chat-server .chat-good') !== null, 'The server');
-  assert(texts('.chat-server .chat-two').includes('Pictures and filesYou use 75 MB of your 300 MB'), 'How much they take');
+  await until(() => element('.settings-fixture').textContent?.includes('Connected') === true, 'The server');
+  assert(texts('.setw-row').some(row => row.includes('Pictures and filesYou use 75 MB of your 300 MB')), 'How much they take');
   assert(document.querySelector('[aria-label="Cover pictures and offensive messages from people who aren’t friends"]') !== null, 'The switch says pictures too');
   await click(textButton('See what you sent'));
   same(last('listFiles'), { kind: 'listFiles', which: 'mine', page: 0 }, 'Asked for');

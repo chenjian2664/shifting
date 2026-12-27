@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { hiddenBy, inShort, type ChatConversation, type ChatGroup, type ChatMessage, type ChatOutgoing, type ChatPeople, type ChatPerson, type ChatPin, type ChatState, type RemoteGitHubUser } from '@shifting/remote/contracts';
-import { clock, plural, shortDate } from '@shifting/ui/displayText';
-import { topicAbout, withNumbers } from './links';
+import { clock, plural, shortDate, weekdayName } from '@shifting/ui/displayText';
+import { itemKey, linksOf, MOST_CARDS, topicAbout, withNumbers } from './links';
 import type { ReviewLine } from './reviewLines';
 
 export const CHAT_ROUTE = /^#\/chats(?:\/(memo|requests|reports|[1-9]\d*|topic\/[0-9a-f-]{36}|join\/[A-Za-z0-9_-]{22}))?$/;
@@ -215,7 +215,7 @@ export function dayLabel(at: number, now: number): string {
   const ago = daysAgo(at, now);
   if (ago <= 0) return 'Today';
   if (ago === 1) return 'Yesterday';
-  if (ago < 7) return new Date(at).toLocaleDateString('en-US', { weekday: 'long' });
+  if (ago < 7) return weekdayName(at);
   return shortDate(at, new Date(at).getFullYear() !== new Date(now).getFullYear());
 }
 
@@ -224,7 +224,7 @@ export function listTime(at: number, now: number): string {
   const ago = daysAgo(at, now);
   if (ago <= 0) return clock(at);
   if (ago === 1) return 'Yesterday';
-  return ago < 7 ? new Date(at).toLocaleDateString('en-US', { weekday: 'short' }) : shortDate(at, new Date(at).getFullYear() !== new Date(now).getFullYear());
+  return ago < 7 ? weekdayName(at, 'short') : shortDate(at, new Date(at).getFullYear() !== new Date(now).getFullYear());
 }
 
 /** Its day and time, where nothing around it says the day. */
@@ -266,6 +266,29 @@ export function logRows(messages: ChatMessage[], outbox: ChatOutgoing[], me: Rem
     return { ...row, day, isNew, continued: day === undefined && !isNew && before?.from.id === message.from.id && message.replyTo === undefined
       && said(row) && said(all[index - 1]) && message.sentAt - before.sentAt < SAME_BREATH_MS };
   });
+}
+
+/**
+ * What each message shows a card for, by its id, a key a line: a pull request, issue or comment the first time it comes up in a day. From then
+ * on its link in the words is enough, and so it is for what the topic itself is about, which stands over the chat. One that's `hidden` leaves
+ * the card to the next one too. ponytail: an older message that loads later can take the card over; go by the server's days if that ever shows.
+ */
+export function firstLinks<Said extends Pick<ChatMessage, 'id' | 'text' | 'sentAt'>>(messages: Said[], topic: string | undefined, hidden: (message: Said) => boolean): Map<string, string> {
+  const about = topic === undefined ? null : topicAbout(topic);
+  const cards = new Map<string, string>();
+  let day: number | null = null;
+  let seen = new Set<string>();
+  for (const message of messages) {
+    const links = linksOf(message).filter(link => link.kind !== 'page');
+    if (links.length === 0) continue;
+    const today = dayOf(message.sentAt);
+    if (today !== day) seen = new Set(about === null ? [] : [itemKey(about.reference)]);
+    day = today;
+    const fresh = links.filter(link => !seen.has(link.key)).slice(0, MOST_CARDS).map(link => link.key);
+    if (!hidden(message)) fresh.forEach(key => seen.add(key));
+    if (fresh.length > 0) cards.set(message.id, fresh.join('\n'));
+  }
+  return cards;
 }
 
 /** What a paste may carry that the server turns away: control characters, but line breaks and tabs. */

@@ -197,7 +197,7 @@ export const run = () => runScenarios([
   }],
   ['What stops a merge is said, with a way to the pull request', async () => {
     const stops: [Partial<PullRequestDetailDto>, string][] = [[{ checkRuns: checks(10, 0, 2), recentActivity: [approved, auto] }, 'CI failed | 2 of 12 checks failed'],
-      [{ checkRuns: checks(12, 0), recentActivity: [timelineActivity({ timestamp: at(2) }, { resolved: false }), approved] }, '1 comment still open | Resolve it to merge'],
+      [{ checkRuns: checks(12, 0), recentActivity: [timelineActivity({ timestamp: at(2) }, { resolved: false }), approved] }, '1 unresolved comment | Resolve it to merge'],
       [{ checkRuns: checks(12, 0), mergeableState: 'dirty' }, 'Resolve conflicts first | 12 of 12 checks']];
     for (const [change, says] of stops) {
       const it = await chat(change);

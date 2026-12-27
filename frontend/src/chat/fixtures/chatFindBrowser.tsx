@@ -120,9 +120,9 @@ export async function run(): Promise<{ passed: true }> {
   host.style.cssText = 'position:fixed;inset:0;display:block';
   flushSync(() => root.render(<ChatsPage />));
 
-  // The pinned chats come first, under their own label.
-  await until(() => host.querySelectorAll('.slate-convo').length === 4, 'The list');
-  assert(JSON.stringify(texts('.chat-list__label, .slate-convo-name')) === JSON.stringify(['Pinned', 'harbor/mirror', 'kenji-mori', 'Recent', 'ana-silva', 'leo-brandt']), `Pinned first: ${JSON.stringify(texts('.chat-list__label, .slate-convo-name'))}`);
+  // What waits, then the pinned chats, under their own label.
+  await until(() => host.querySelectorAll('.slate-convo').length === 5, 'The list');
+  assert(JSON.stringify(texts('.chat-list__label, .slate-convo-name')) === JSON.stringify(['Friend requests', 'Pinned', 'harbor/mirror', 'kenji-mori', 'Recent', 'ana-silva', 'leo-brandt']), `Pinned first: ${JSON.stringify(texts('.chat-list__label, .slate-convo-name'))}`);
   assert(texts('.slate-convo-preview').includes('You: Thanks, merged it.'), 'A row says its last words without Markdown’s marks');
 
   // What happened on GitHub stands between the messages, in time.
@@ -134,8 +134,16 @@ export async function run(): Promise<{ passed: true }> {
 
 export async function pins(): Promise<void> {
   assert(texts('.chat-pin').join() === 'PinnedRelease 1.8 is cut tomorrow at 10:00 UTC. Anything still open?1 of 3', `The bar: ${texts('.chat-pin').join()}`);
-  button('Pinned messages').click();
+  // In a smaller window the head has too little room for both buttons once the panel is there. The one that was pressed stays, with the keyboard.
+  const page = element('.chat-page');
+  page.style.width = '1000px';
+  const pinned = button('Pinned messages');
+  pinned.focus();
+  pinned.click();
   await settle();
+  await until(() => !button('Search in this chat').checkVisibility(), 'Search is in the menu');
+  assert(document.activeElement === pinned && pinned.checkVisibility() && pinned.ariaPressed === 'true', `What opened them keeps the keyboard: ${document.activeElement?.ariaLabel}`);
+  page.style.width = '';
   assert(texts('.chat-hit .chat-hit__words + .chat-small').join() === 'Pinned by sam-reyes,Pinned by mira-okafor,Pinned by you', `Who pinned each: ${texts('.chat-hit').join()}`);
   element<HTMLButtonElement>('.chat-hit').click();
   await settle();
@@ -143,7 +151,7 @@ export async function pins(): Promise<void> {
 
 /** A right-click on a chat, and a message's own menu. */
 export async function menus(): Promise<void> {
-  const rowOf = element('.slate-convo');
+  const rowOf = element('.slate-convo:not(:has(.chat-tile))');
   flushSync(() => { rowOf.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
   await settle();
   const items = () => [...document.querySelectorAll<HTMLElement>('.work-menu:popover-open [role=menuitem]')];

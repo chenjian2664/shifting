@@ -81,6 +81,7 @@ button.shared-talk__button:hover, .shared-talk__count:hover { background: var(--
   color: var(--muted-foreground);
   font: inherit;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 /* Open, the copy is part of its conversation, which is the one thing that scrolls. */
