@@ -14,7 +14,7 @@
 
 import { Button, TimelineQuote, WaitButton } from '@shifting/ui/slate';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
-import { Check, CircleMinus, CircleQuestionMark, Clock, GitPullRequest, ListChecks, Send, TriangleAlert } from 'lucide-react';
+import { Check, CircleMinus, CircleQuestionMark, Clock, CodeXml, GitPullRequest, Send, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnswerButtons, useAnswer } from '../assistant/Cards';
 import { useSeeded } from '../dataCache';
@@ -178,7 +178,7 @@ export function StepsDecideCard({ work, answering }: { work: WaitingSteps; answe
   const open = pull !== null ? { label: 'Open the pull request', run: () => zoomReference({ kind: 'pull', ...pull }) }
     : taskId !== null ? { label: 'Open the task', run: () => zoomReference({ kind: 'task', workspaceId, taskId }) } : undefined;
   return <article className="upfront-pick is-sheet is-request steps-decide" aria-label={work.title}>
-    <DecisionHead mark={pull === null ? ListChecks : GitPullRequest} kind={pull === null ? 'Task' : 'Pull request'} title={work.title} open={open}
+    <DecisionHead mark={pull === null ? CodeXml : GitPullRequest} kind={pull === null ? 'Task' : 'Pull request'} title={work.title} open={open}
       facts={pull !== null && <ItemFacts target={{ kind: 'PULL', ...pull, id: null, connectionId: null, cloudId: null }} text="" viewer={viewer?.login} />}
       ask={stepAsk(work.steps[0])} />
     {work.steps.map((step, index) => <Step key={step.id} step={step} led={index === 0} {...answering(step)} />)}

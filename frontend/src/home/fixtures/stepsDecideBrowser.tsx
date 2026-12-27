@@ -252,8 +252,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       })],
       ['has a card for each pull request, one at a time, and names the next', onHome({ waiting: [waitingSteps(LATE, unsure()), OTHER] }, async home => {
         assert(home.host.querySelectorAll('.steps-decide').length === 1 && home.count() === '2', `Two pull requests wait: ${home.count()}`);
-        const next = element('.upfront-next', home.host).textContent;
-        assert(next?.startsWith('Up nextPlanned stepEmail cleo@demo.example that it merged?') === true, `The next is named: ${next}`);
+        const next = element('.upfront-next', home.host);
+        assert(next.textContent === 'Up next:Email cleo@demo.example that it merged?' && next.querySelector('svg')?.getAttribute('aria-label') === 'Planned step', `The next is named: ${next.textContent}`);
       })],
       ['brings a step that failed again to the front with its reason', onHome(again, async home => {
         await home.say('Send');
@@ -309,7 +309,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await home.say('Send');
         await home.pass();
         await until(() => alert(home) === 'Open Slack first', 'The reason shows');
-        assert(step(LATE.question, home.host).textContent?.includes('Merged 3 days ago') === true, 'Why it asks still stands there');
+        assert(step(LATE.question, home.host).textContent?.includes('Merged 3d ago') === true, 'Why it asks still stands there');
         assert(!button('Send', home.host).disabled && !button('Leave out', home.host).disabled && reads === before + 1, `Both buttons work again: ${reads - before}`);
         window.dispatchEvent(new Event(AGENDA_CHANGED));
         await until(() => reads === before + 2, 'Coming back to Home reads it, too');

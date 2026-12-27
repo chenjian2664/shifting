@@ -44,8 +44,5 @@ export function HoldSign({ acting, small, item = '', children = acting.label }: 
   </>;
 }
 
-/** "mirror #503" for the short key "mirror#503". */
-export const spaced = (key: string): string => key.replace(/(?<=\S)#(?=\d+$)/, ' #');
-
 /** After the agent's name: when it gets the user's answer, that it is on its way, and that it is there. The seconds follow the first. */
 export const answerWords = ({ phase }: Acting): string => phase === 'held' ? 'gets your answer in' : phase === 'running' ? 'is getting your answer' : 'has your answer';

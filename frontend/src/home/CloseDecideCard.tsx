@@ -12,10 +12,11 @@
  * limitations under the License.
  */
 
+import { exactTime } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, Check, CircleCheck, CircleMinus, CircleX, ListChecks, RotateCcw } from 'lucide-react';
+import { ArrowUpRight, Check, CircleCheck, CircleMinus, CircleX, ListTodo, RotateCcw } from 'lucide-react';
 import { AnswerButtons, useAnswer } from '../assistant/Cards';
 import { zoomReference } from '../githubReference';
 import { GOALS_CHANGED } from '../workitems/changes';
@@ -86,10 +87,10 @@ export function CloseDecideCard({ work, hold, failed, acting }: {
   const ask: DecisionAsk = refused ? { icon: CircleX, tone: 'bad', text: jira ? `Moving ${source} to ${to} failed.` : `Closing issue ${source} failed.` }
     : { icon: CircleCheck, tone: 'good', text: `${closeVerb(work)}?` };
   return <article className="upfront-pick is-sheet is-request close-decide" aria-label={`${closeVerb(work)}?`}>
-    <DecisionHead mark={ListChecks} kind="Work" title={work.title} open={{ label: 'Open the work', run: open }}
+    <DecisionHead mark={ListTodo} kind="Work" title={work.title} open={{ label: 'Open the work', run: open }}
       facts={(repo !== undefined || merge !== undefined) && <>
         {repo !== undefined && <RepoName repo={repo} />}
-        {merge !== undefined && <span title={new Date(merge.at).toLocaleString()}>{merge.text} {relativeTime(merge.at, { style: 'long' })}</span>}
+        {merge !== undefined && <span title={exactTime(merge.at)}>{merge.text} {relativeTime(merge.at)}</span>}
       </>}
       ask={ask} needs={refused ? undefined : closing.detail} />
     <div ref={answer.ref} className="decision-answer">

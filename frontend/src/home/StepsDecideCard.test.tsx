@@ -29,7 +29,7 @@ describe('StepsDecideCard', () => {
   it('asks what its button does, then shows what goes out and why it asks', () => {
     const html = card(waitingSteps(waitingStep()));
     expect(html).toContain('<span class="decision-card__question">Tell ana in #uploads that it merged?</span>');
-    expect(words(body(html))).toMatch(/An upload over the limit says why now: https:\/\/github\.com\/owner\/repo\/pull\/40 Merged 3 days ago Send Leave out$/);
+    expect(words(body(html))).toMatch(/An upload over the limit says why now: https:\/\/github\.com\/owner\/repo\/pull\/40 Merged 3d ago Send Leave out$/);
     expect(buttons(body(html))).toEqual(['Send', 'Leave out']);
     expect(html).toContain('aria-label="Open the pull request"');
     expect(html).not.toContain('role="alert"');
@@ -40,14 +40,14 @@ describe('StepsDecideCard', () => {
       question: 'Email cleo@demo.example that it merged?' });
     const html = card(waitingSteps(failed));
     expect(words(body(html))).toContain('Google sign-in ended Try again Leave out');
-    expect(html).not.toContain('Merged 3 days ago');
+    expect(html).not.toContain('Merged 3d ago');
   });
 
   it('says once, as an alert, why the last click did nothing', () => {
     const failed = waitingStep({ state: 'FAILED', detail: 'Google sign-in ended', button: 'Try again' });
     expect(words(body(card(waitingSteps(failed), { failed: 'Google sign-in ended' })))).toMatch(/pull\/40 Try again Leave out Google sign-in ended$/);
     const refused = body(card(waitingSteps(waitingStep()), { failed: 'Open Slack first' }));
-    expect(words(refused)).toMatch(/Merged 3 days ago Send Leave out Open Slack first$/);
+    expect(words(refused)).toMatch(/Merged 3d ago Send Leave out Open Slack first$/);
     expect(refused).toMatch(/role="alert"[^>]*>Open Slack first</);
   });
 
@@ -63,7 +63,7 @@ describe('StepsDecideCard', () => {
     const next = waitingStep({ id: 'comment', state: 'FAILED', detail: 'Jira sign-in ended', question: 'Comment on DEMO-7?', words: 'Merged.', button: 'Try again',
       action: { kind: 'TICKET_COMMENT', connectionId: 'c', cloudId: 'cloud', issueId: '10042', key: 'DEMO-7', text: 'Merged.' } });
     const html = body(card(waitingSteps(waitingStep(), next)));
-    expect(words(html)).toMatch(/Merged 3 days ago Send Leave out Comment on DEMO-7\? Merged\. Jira sign-in ended Try again Leave out$/);
+    expect(words(html)).toMatch(/Merged 3d ago Send Leave out Comment on DEMO-7\? Merged\. Jira sign-in ended Try again Leave out$/);
     expect(html.match(/data-variant="default"/g)).toHaveLength(1);
     expect(html).toMatch(/data-variant="outline"[^>]*>Try again</);
   });
@@ -72,7 +72,7 @@ describe('StepsDecideCard', () => {
     const early = { ...waitingSteps(waitingStep({ moment: 'NOW' })), repository: null, number: null, taskId: 'task-1', title: 'Stream uploads' };
     const html = card(early);
     expect(html).toContain('aria-label="Open the task"');
-    expect(words(body(html))).toContain('Planned 3 days ago');
+    expect(words(body(html))).toContain('Planned 3d ago');
     expect(card({ ...early, taskId: null })).not.toContain('aria-label="Open the');
   });
 });

@@ -13,7 +13,7 @@
  */
 import { plural } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { Button, Composer, Failure, Message, MessageList, MessageMore, Spinner, SyncStatus } from '@shifting/ui/slate';
+import { Button, Composer, Failure, Message, MessageList, MessageMore, RefreshButton, Spinner, SyncStatus } from '@shifting/ui/slate';
 import { AlarmClock, ArrowUpRight, AtSign, CalendarClock, Check, Clock, FilePen, Hash, Lock, MessageSquare, Reply, Send, Sparkle, Users } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import type { SlackCardDto, SlackReplyInput, SlackThreadDto, SlackTicketCreatedDto, SlackTicketDraftDto } from '../types';
@@ -30,7 +30,7 @@ import { dropFiles } from '../assistant/MessageFiles';
 import { useQuestionFiles } from '../assistant/questionFiles';
 import { useCardThread } from './askInCard';
 import { SourceIcon } from '../cards/Card';
-import { AiSummary, DecisionHead, FailTile, PersonName, waited, type CardKind } from './HomeCard';
+import { AiSummary, DecisionHead, FailTile, waited, type CardKind } from './HomeCard';
 import { AnswerButtons, useAnswer } from '../assistant/Cards';
 import { comeBack } from '../assistant/model';
 import { SnoozeMenu } from './AttentionList';
@@ -40,7 +40,7 @@ import { retryOf, useKept, usePageHolds, type Acting, type HoldSubject, type Hol
 import { handoffLive, SlackHandoffTalk } from './SlackHandoffTalk';
 import { SlackTicketForm, SlackTicketRow, ticketOf } from './SlackTicket';
 import { mentionAt, mentionPeople, offersAssistant, peopleIn, typedToAssistant, withMentions, type SlackPerson } from './slackMention';
-import { clockTime, stepTime } from './today';
+import { stepTime } from './today';
 import { SLACK_CARDS_CHANGED } from './useSlackCards';
 import type { MoreChoice } from './MoreMenu';
 import { useSlackGroupWorkspaces, useSlackView } from '../slack/slackWorkspaces';
@@ -79,6 +79,17 @@ export function slackVerdict(card: SlackCardDto): string {
   return verdict.length > 160 ? `${verdict.slice(0, 159).trimEnd()}…` : verdict;
 }
 
+/** Who wrote and how, as the card's head says it over the messages themselves; undefined without a message. */
+export function slackWrote(card: SlackCardDto): string | undefined {
+  const { posts, kind } = card;
+  if (posts.length === 0) return undefined;
+  if (kind === 'CATCHUP') return `${plural(posts.length, 'message')} to catch up on`;
+  if (kind === 'DM' && card.channelName === 'DM') return `Sent you ${posts.length === 1 ? 'a message' : `${posts.length} messages`}`;
+  const writers = [...new Set(posts.map(post => post.authorName))];
+  const how = kind === 'MENTION' ? 'mentioned you' : kind === 'GROUP' ? `mentioned ${card.group ?? 'your group'}` : kind === 'THREAD' ? 'replied' : kind === 'CHANNEL' ? 'wrote in the channel' : 'wrote';
+  return `${writers.length > 2 ? `${writers[0]} and ${writers.length - 1} others` : writers.join(' and ')} ${how}`;
+}
+
 type ThreadPost = SlackThreadDto['posts'][number] & { sentAt?: string };
 
 /** The thread in Slack's order, oldest first: its first message, then every reply, the card's own among them. */
@@ -100,15 +111,10 @@ export function slackReplyRuns(card: SlackCardDto, replies: ThreadPost[]): { sho
   return runs;
 }
 
-/** When something was said, as the card's facts say it: "today at 08:12", "yesterday at 17:40", "Dec 17 at 09:05". */
-export function slackWhen(at: number, now: number): string {
-  const day = new Date(at).toDateString();
-  const today = new Date(now);
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).toDateString();
-  return `${day === today.toDateString() ? 'today' : day === yesterday ? 'yesterday' : new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} at ${clockTime(at)}`;
-}
-
 const sentAt = (post: ThreadPost): number => post.sentAt === undefined ? Number(post.ts) * 1000 : Date.parse(post.sentAt);
+
+/** From this many replies folded away the head says how many people and messages there are. */
+const MANY = 3;
 
 /** Replies the thread folds where they fall, behind Slate's link; open or not is kept for the card's item, as every fold is. */
 function FoldedMessages({ item, name, label, hide, hint, children }: { item: string; name: string; label: string; hide: string; hint?: string; children: ReactNode }) {
@@ -140,9 +146,9 @@ export function polishAsk(draft: string): string | null {
 }
 
 /**
- * A Slack thread or DM conversation in Decide, as Slate's SlackThreadCard draws it: where it lives and what happened in it, the ask, then
- * the thread as Slate's message list, its first message on top, the messages for the user highlighted and the other replies folded where
- * they fall, then the composer and Later, Done and more. The thread is read when the card comes up, since Slack's search returns no
+ * A Slack thread or DM conversation in Decide, as Slate's SlackThreadCard draws it: where it lives, who wrote and for how long it has waited,
+ * then the thread as Slate's message list, its first message on top and the replies that are not for the user folded where they fall, then
+ * the composer and Later, Done and more. The thread is read when the card comes up, since Slack's search returns no
  * replies. A draft an agent wrote waits in the composer, marked Drafted. Send posts as the user after the usual five seconds with Undo.
  */
 export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
@@ -432,15 +438,11 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const hasTalk = handoff !== null || talk.messages.length > 0 || talk.running;
   const listId = `slack-mention:${card.key}`;
 
-  // The messages for the user: a mention's own, or any that names them.
-  const own = new Set(card.posts.map(post => post.ts));
-  const forYou = (post: ThreadPost) => own.has(post.ts) && (card.kind === 'MENTION' || card.kind === 'GROUP')
-    || me !== null && (post.text.includes(`<@${me}`) || (post.blocks ?? '').includes(`"user_id":"${me}"`));
   /** Messages under one head while one person writes, as Slack groups them, until five minutes pass. */
   const messages = (posts: ThreadPost[]) => posts.map((post, index) => {
     const before = posts[index - 1];
     const at = new Date(sentAt(post)).toISOString();
-    return <Message key={post.ts} author={post.authorName} time={stepTime(at, now)} dateTime={at} highlighted={forYou(post)}
+    return <Message key={post.ts} author={post.authorName} time={stepTime(at, now)} dateTime={at}
       continued={before !== undefined && before.authorId === post.authorId && Number(post.ts) - Number(before.ts) < 300}
       avatar={<SlackFace serverId={card.serverId} userId={post.authorId} name={post.authorName} className="slack-ava" />}>
       <SlackMessage text={post.text} blocks={post.blocks} names={names} me={me} />
@@ -462,41 +464,33 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
       })}
     </>;
 
-  // The head's facts, from what the card and its thread hold: who started it and when, who wrote to the user and when, then the crowd.
   const latest = card.posts.at(-1);
   const last = ordered.at(-1);
-  const said = card.kind === 'MENTION' ? 'mentioned you' : card.kind === 'GROUP' ? `mentioned ${card.group ?? 'your group'}` : card.kind === 'THREAD' ? 'replied' : 'wrote';
-  // The user is "you", never drawn as a person.
-  const who = (post: ThreadPost) => post.authorId === me ? 'you' : <PersonName login={post.authorName} />;
-  const story = [
-    root !== undefined && root.ts !== latest?.ts && <>Thread by {who(root)} {slackWhen(sentAt(root), now)}</>,
-    latest !== undefined && !catchUp && <>{who(latest)} {said} {slackWhen(sentAt(latest), now).replace(/^today /, '')}</>,
-    root !== undefined && plural(ordered.length - 1, 'reply', 'replies'),
-  ].filter(Boolean);
-  const crowd = [plural(everyone.length, 'person', 'people'), plural(ordered.length, 'message'),
-    last === undefined ? null : `last ${last.ts === card.threadTs || flat ? 'message' : 'reply'} ${relativeTime(sentAt(last), { style: 'long', now }).replace(/^now$/, 'just now')}`];
   const wait = latest === undefined ? undefined : waited(latest.sentAt, now);
+  const since = (at: string | number) => relativeTime(at, { now }).replace(/^now$/, 'just now');
+  // A short thread is seen whole at a glance; what is folded away is counted.
+  const folded = runs.reduce((count, run) => run.shown ? count : count + run.posts.length, 0);
+  const crowd = folded < MANY || last === undefined ? null
+    : [plural(everyone.length, 'person', 'people'), plural(ordered.length, 'message'), `last reply ${since(sentAt(last))}`].join(' · ');
   const syncedAt = synced ?? group?.checkedAt ?? null;
+  const watched = group !== undefined && (group.live || group.everyMinutes > 0);
   const myName = [...card.posts, ...(thread?.posts ?? [])].find(post => post.authorId === me)?.authorName ?? 'you';
 
   return (
     <div className="upfront-pick is-sheet is-request slack-card" role="group" aria-label={`Slack, ${where}, ${kind.label}`}>
       <DecisionHead mark={SlackMark} kind="Slack" tip={workspace === undefined ? where : `${workspace} / ${where}`}
         title={<>{workspace !== undefined && <><span className="slack-card__workspace">{workspace}</span><span className="slack-card__slash">/</span></>}{where}</>}
-        side={group !== undefined && syncedAt !== null && <SyncStatus monitoring={group.live || group.everyMinutes > 0}
-          synced={relativeTime(syncedAt, { style: 'long', now }).replace(/^now$/, 'just now')} onRefresh={refresh} />}
+        side={group !== undefined && syncedAt !== null && (watched
+          ? <RefreshButton aria-label="Refresh now" title={`Monitoring · synced ${since(syncedAt)}. Refresh now`} onRefresh={refresh} />
+          : <SyncStatus synced={since(syncedAt)} onRefresh={refresh} />)}
         open={{ label: 'Open in Slack', run: openHere }}
-        facts={<>
-          {story.length > 0 && <div className="slack-card__story">{story.map((piece, index) => <Fragment key={index}>{index > 0 && ' · '}{piece}</Fragment>)}</div>}
-          <div className="slack-card__crowd">
-            <span className="slack-card__faces" aria-hidden="true">
-              {everyone.slice(0, 4).map(person => <SlackFace key={person.id} serverId={card.serverId} userId={person.id} name={person.name} className="slack-ava" />)}
-            </span>
-            <span>{crowd.filter(piece => piece !== null).join(' · ')}</span>
-            {wait !== undefined && <span className="decision-waiting">{wait}</span>}
-          </div>
-        </>}
-        ask={{ icon: kind.icon, tone: 'needs', text: slackVerdict(card) }} people={people.map(person => person.name)} />
+        facts={crowd !== null && <div className="slack-card__crowd">
+          <span className="slack-card__faces" aria-hidden="true">
+            {everyone.slice(0, 4).map(person => <SlackFace key={person.id} serverId={card.serverId} userId={person.id} name={person.name} className="slack-ava" />)}
+          </span>
+          <span>{crowd}</span>
+        </div>}
+        ask={{ icon: kind.icon, tone: 'needs', text: slackVerdict(card), head: slackWrote(card), aside: wait === undefined ? undefined : <span className="decision-waiting">{wait}</span> }} people={people.map(person => person.name)} />
       {/* A reply goes as the box holds it, and that is none while the box asks the Assistant. */}
       {failed !== undefined && <FailTile why={failed} onRetry={retryOf(lost, REPLY, assistant ? undefined : send)} />}
       <div className="upfront-pick__main">

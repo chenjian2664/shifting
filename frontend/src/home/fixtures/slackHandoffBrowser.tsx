@@ -465,11 +465,11 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       try {
         await until(() => text(element('.decision-card__name', fixture.host)) === 'Demo/#customer-escalations', 'The head names the workspace and the channel');
         assert(!text(element('.decision-card__name', fixture.host)).includes('customer hit a hang'), 'The first message is no title');
-        assert(text(element('.slate-sync', fixture.host)) === 'MonitoringSynced 3 minutes ago', `When the workspace was read: ${text(element('.slate-sync', fixture.host))}`);
+        const read = () => element('[aria-label="Refresh now"]', fixture.host).title;
+        assert(read() === 'Monitoring · synced 3m ago. Refresh now' && fixture.host.querySelector('.slate-sync') === null, `When the workspace was read is in the button's tip: ${read()}`);
         button('Refresh now', fixture.host).click();
-        await until(() => calls.checked === 1 && text(element('.slate-sync', fixture.host)).endsWith('Synced just now'), 'Refresh reads Slack now');
-        await until(() => fixture.host.querySelector('article[data-highlighted] .slate-mention[data-self]')?.textContent === '@Sam Rivera',
-          'The message naming the user is highlighted, its mention of them drawn as theirs');
+        await until(() => calls.checked === 1 && read() === 'Monitoring · synced just now. Refresh now', 'Refresh reads Slack now');
+        await until(() => fixture.host.querySelector('article .slate-mention[data-self]')?.textContent === '@Sam Rivera', 'The mention of the user is drawn as theirs');
         assert(text(fixture.host).includes('Replies in #customer-escalations on Slack as Sam Rivera'), `Where a reply goes: ${text(element('.agt-compose__to', fixture.host))}`);
 
         const box = element<HTMLTextAreaElement>('textarea', fixture.host);
@@ -586,7 +586,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       try {
         await until(() => says(fixture.host) === 'Couldn’t load the whole threadSlack did not answer.Try again', `The card says that more was written: ${says(fixture.host)}`);
         await again(fixture.host, 'getSlackThread');
-        await until(() => text(fixture.host).includes('3 messages'), 'Then the whole thread counts');
+        await until(() => fixture.host.querySelector('.slate-msg-more') !== null, 'Then the replies between fold where they fall');
         if (conversations(fixture.host)?.getAttribute('aria-expanded') !== 'true') conversations(fixture.host)?.click();
         await settle();
         button('Draft Jira ticket', fixture.host).click();
@@ -600,6 +600,24 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => says(fixture.host) === 'Couldn’t summarize itSlack did not answer.Try again', `A catch-up without its summary: ${says(fixture.host)}`);
         await again(fixture.host, 'summarizeSlackCatchUp');
         await until(() => text(fixture.host).includes('Two people talked about the release.'), 'And with it');
+      }
+      finally { fixture.dispose(); }
+    }],
+    ['counts the people and messages of a long thread alone, and says once who wrote', async () => {
+      stub({ asked: [], sent: [] });
+      const { getSlackThread } = window.bridge;
+      let fixture = show({ ...CARD, key: 'slack:C0ESC:1796720008.000100' });
+      const head = () => text(element('.decision-card__head', fixture.host));
+      try {
+        await until(() => fixture.host.querySelector('.slate-msg-more') !== null, 'A short thread is read');
+        assert(fixture.host.querySelector('.slack-card__crowd') === null && head().includes('mentioned you') && !head().includes('customer hit a hang'), `Its head says only who wrote and how: ${head()}`);
+        fixture.dispose();
+
+        const [first] = (await getSlackThread('C0ESC', CARD.threadTs, CARD.serverId)).posts;
+        Object.assign(window.bridge, { getSlackThread: async () => ({ channelId: 'C0ESC', posts: [first, ...Array.from({ length: 11 }, (_, index) => ({ ts: `1796720${100 + index}.000100`, authorId: `U0${index % 4}`, authorName: `Person ${index % 4}`, text: `Reply ${index}` }))] }) });
+        fixture = show({ ...CARD, key: 'slack:C0ESC:1796720009.000100' });
+        await until(() => fixture.host.querySelector('.slack-card__crowd') !== null, 'A long one folds most of its replies');
+        assert(/5 people · 1[23] messages · last reply /.test(head()), `Its head counts them: ${head()}`);
       }
       finally { fixture.dispose(); }
     }],

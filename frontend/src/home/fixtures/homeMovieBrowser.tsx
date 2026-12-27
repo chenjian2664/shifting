@@ -354,8 +354,8 @@ async function* scenes(act: (label: string, after: () => boolean, what: string) 
   await until(() => shown().includes(START.why) && !waits(5), 'The cancelled pick is ready to start again');
   assert(sent.length === 3, 'The cancelled pick never started');
 
-  // The movie's window is under 1800 px, where the tasks beside the bar fold into one count that names them.
-  yield* act('Start', () => host.querySelector('.task-pill')?.getAttribute('title')?.includes(START.title) === true, 'The started work shows beside the bar');
+  // The movie's window is under 1800 px, where the tasks beside the bar fold into one count of what they are at.
+  yield* act('Start', () => host.querySelector('.task-pill')?.getAttribute('title') === '2 at work', 'The started work shows beside the bar');
   assert(sent[3] === START.ref, `Start started the pick: ${sent.join(', ')}`);
   yield 3200;
 }

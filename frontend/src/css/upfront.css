@@ -21,8 +21,8 @@
 
 .upfront__navigation { display: flex; flex: none; align-items: center; gap: var(--space-0-5); margin-left: auto; }
 .upfront__navigation:empty { display: none; }
+.upfront__navigation > .card-iconbtn { width: 28px; height: 28px; }
 
-.upfront__tab-count { font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .upfront__tab-dot { width: 6px; height: 6px; border-radius: var(--radius-sm); background: var(--warning); }
 
 @container home-tabs (width < 560px) {
@@ -76,7 +76,7 @@
 /* Every card's buttons, here and on Today, Updates and Week, stay in sight while the rest of a long card is still below the window. */
 .upfront__body > .is-sheet > :is(.assistant-actions, .upfront-pick__foot),
 .upfront__body .home-today__foot,
-.upfront__body > :is(.home-updates, .home-week) > footer {
+.upfront__body > .home-week > footer {
   position: sticky;
   container-type: scroll-state;
   bottom: var(--home-composer, 0px);
@@ -93,6 +93,7 @@
  * stick. They stop as high above the composer as everywhere else.
  */
 .upfront__body .home-today__foot {
+  container-type: inline-size scroll-state;
   bottom: calc(var(--home-composer, 0px) + var(--card-pad-y));
   margin-bottom: 0;
   padding-bottom: 0;
@@ -109,7 +110,7 @@
 @container scroll-state(stuck: bottom) {
   .upfront__body > .is-sheet > :is(.assistant-actions, .upfront-pick__foot)::before,
   .upfront__body .home-today__foot::before,
-  .upfront__body > :is(.home-updates, .home-week) > footer::before {
+  .upfront__body > .home-week > footer::before {
     content: '';
     position: absolute;
     inset: calc(-1 * var(--space-5)) calc(-1 * var(--space-1)) auto;
@@ -131,15 +132,15 @@
 /* The newest action still waiting, with its Undo, or the one that just ran; it takes the place of where the open card stands. */
 .upfront__bar:has(.upfront__note) > .upfront__spacer { display: none; }
 .upfront__note { display: inline-flex; min-width: 0; max-width: min(100%, 400px); flex: 1 1 200px; margin-left: auto; justify-content: flex-end; align-items: center;
-  gap: var(--space-1-5); color: var(--foreground); font-size: var(--font-size-sm); animation: appear var(--fade-in); }
+  gap: var(--space-1-5); color: var(--foreground); font-size: var(--font-size-sm); line-height: 16px; animation: appear var(--fade-in); }
 .upfront__note + .upfront__navigation { margin-left: 0; }
 /* Where the open card stands in the queue, at the bar's end. */
-.upfront__position { flex: none; padding: 0 var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.upfront__position { flex: none; padding: 0 var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* A list's name, count and contents. */
 .upfront-group { display: flex; min-width: 0; align-items: baseline; gap: var(--space-2); }
-.upfront-group__label { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); letter-spacing: normal; text-transform: none; white-space: nowrap; }
-.upfront-group__count { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.upfront-group__label { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; letter-spacing: normal; text-transform: none; white-space: nowrap; }
+.upfront-group__count { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
 
 .upfront-note {
   display: flex;
@@ -197,8 +198,8 @@
 .upfront-held__icon.is-link { color: var(--brand-text); }
 .upfront-held__outcome { max-width: 55%; min-width: 0; flex: 0 0 auto; overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
 .upfront-held__verdict { min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.upfront-held__key { min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
-.upfront-held__when { flex: none; padding-right: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
+.upfront-held__key { min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.upfront-held__when { flex: none; padding-right: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 .upfront-held__chevron { flex: none; color: var(--muted-foreground); }
 
 .upfront-held__bar { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; }
@@ -235,10 +236,10 @@
 .upfront-detail__option.is-chosen { border-color: color-mix(in oklab, var(--success) 45%, var(--border)); color: var(--foreground); }
 .upfront-detail__option > svg { flex: none; color: var(--success-text); }
 .upfront-detail__dot { width: 14px; height: 14px; flex: none; box-sizing: border-box; border: 1.5px solid var(--muted-foreground); border-radius: 50%; }
-.upfront-detail__tag { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
-.upfront-detail__by { color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.upfront-detail__tag { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
+.upfront-detail__by { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 /* Under a card Decide for me answered: Wrong, or that the user marked it so. */
-.upfront-detail__wrong { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3) var(--card-pad-y) var(--space-9); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.upfront-detail__wrong { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3) var(--card-pad-y) var(--space-9); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 /*
  * One card hands over to the next: the old one's content goes, then the new one's comes in its place, with the row that names the one after.
@@ -249,25 +250,27 @@
 .upfront__body :is(.assistant-actions, .upfront-pick__foot) { transition: opacity var(--motion-fast); }
 .upfront__stack[data-stage='arriving'] :is(.assistant-actions, .upfront-pick__foot) { opacity: 0.5; }
 
-/* The next decision, one bordered row above the frame: what it is, its title, where it stands; a click steps to it. With no next one, the frame starts here. */
-.upfront-next__slot { display: flow-root; height: auto; overflow: clip; overflow-clip-margin: var(--space-1); interpolate-size: allow-keywords; transition: height var(--motion-base), opacity var(--fade-out); }
-.upfront-next__slot[inert] { height: 0; opacity: 0; }
+/* The next decision, the last of the lines over the card: its icon under theirs, then its title. A click steps to it. With no next one, the card starts here. */
+.upfront-next__slot { display: flow-root; height: auto; margin: calc(var(--space-1) - var(--space-3)) 0 0 calc(-1 * var(--space-2)); overflow: clip; overflow-clip-margin: var(--space-1); interpolate-size: allow-keywords;
+  transition: height var(--motion-base), margin-top var(--motion-base), opacity var(--fade-out); }
+/* The opened reviews are a box, which it stands a little further from. */
+.rv-box:not(.is-folded) + .upfront__stack > .upfront-next__slot:not([inert]) { margin-top: calc(-1 * var(--space-1)); }
+.upfront-next__slot[inert] { height: 0; margin-top: 0; opacity: 0; }
 /* Its words went with the old card. */
 .upfront-next__slot[inert] > .upfront-next > * { opacity: 0; }
 .upfront-next {
   display: flex;
   width: 100%;
   height: var(--space-8);
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-2);
   box-sizing: border-box;
   align-items: center;
-  gap: var(--space-2-5);
-  padding: 0 var(--space-3) 0 var(--space-3-5);
-  border: 1px solid var(--border);
+  gap: var(--space-1-5);
+  padding: 0 0 0 var(--space-2);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--card);
-  box-shadow: var(--shadow-xs);
-  color: var(--foreground);
+  background: none;
+  color: var(--muted-foreground);
   font: inherit;
   font-size: var(--ui-font-size);
   line-height: 20px;
@@ -275,11 +278,13 @@
   cursor: pointer;
 }
 
-.upfront-next:hover { background-image: linear-gradient(var(--hover) 0 0); }
-.upfront-next__label, .upfront-next__position { flex: none; color: var(--muted-foreground); font-size: 13px; }
-.upfront-next__kind { display: inline-flex; flex: none; align-items: center; gap: var(--space-1-5); font-weight: var(--font-weight-medium); }
-.upfront-next__kind > svg, .upfront-next__arrow { flex: none; color: var(--muted-foreground); }
-.upfront-next__title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upfront-next:hover { background: var(--hover); }
+.upfront-next > :not(.upfront-next__title) { flex: none; }
+.upfront-next__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upfront-next:is(:hover, :focus-visible) > .upfront-next__title { color: var(--foreground); }
+.upfront-next > .assistant-timer { margin-left: var(--space-1-5); }
+.upfront-next__arrow { margin: 0 var(--space-2) 0 auto; opacity: 0; transition: opacity var(--motion-fast); }
+.upfront-next:is(:hover, :focus-visible) > .upfront-next__arrow { opacity: 1; }
 
 /* A new decision while Today is open: ten seconds, then Decide. */
 .upfront-back {
@@ -302,12 +307,12 @@
 .upfront-back__icon { flex: none; color: var(--warning-text); }
 .upfront-back__lead { flex: none; }
 .upfront-back__verdict { min-width: 0; flex: 1 1 120px; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
-.upfront-back__note { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.upfront-back__note { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .upfront-back__bar { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; }
 .upfront-back__bar > span { display: block; height: 2px; background: var(--warning); transition: width 1s linear; }
 .upfront-back__bar > span.is-paused { transition: none; }
 
-.upfront-back .upfront-button { height: 28px; padding: 0 var(--space-2-5); border-radius: var(--radius-sm); font-size: var(--font-size-sm); }
+.upfront-back .upfront-button { height: 28px; padding: 0 var(--space-2-5); border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: 16px; }
 
 /* Linked items as chips: a click opens the item over Home. */
 .upfront-refs { display: flex; min-width: 0; flex-wrap: wrap; gap: var(--space-1-5); }
@@ -327,6 +332,7 @@
   color: var(--foreground);
   font: inherit;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   cursor: pointer;
 }
 
@@ -340,7 +346,7 @@
 .upfront-ref__title { min-width: 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
 .upfront-ref__open { flex: none; color: var(--muted-foreground); }
 .upfront-ref__hover { display: inline-flex; max-width: 100%; min-width: 0; }
-.upfront-ref__size { display: inline-flex; flex: none; gap: var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.upfront-ref__size { display: inline-flex; flex: none; gap: var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .upfront-ref__size .is-add { color: var(--success-text); }
 .upfront-ref__size .is-del { color: var(--destructive); }
 
@@ -357,9 +363,9 @@
 
 .upfront-pick__main { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2-5); padding: var(--card-pad-y) var(--space-3-5); }
 /* A chore says so quietly beside the step's tag; why is on hover. */
-.upfront-chore { flex: none; font-size: var(--font-size-sm); color: var(--muted-foreground); background: var(--fill); border-radius: var(--radius-sm); padding: 1px var(--space-1-5);
+.upfront-chore { flex: none; font-size: var(--font-size-sm); line-height: 16px; color: var(--muted-foreground); background: var(--fill); border-radius: var(--radius-sm); padding: 1px var(--space-1-5);
   white-space: nowrap; cursor: default; }
-.upfront-pick__refusal { color: var(--destructive); font-size: var(--font-size-sm); }
+.upfront-pick__refusal { color: var(--destructive); font-size: var(--font-size-sm); line-height: 16px; }
 .upfront-pick__foot { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-3-5) var(--card-pad-y); }
 
 .upfront-quiet { display: flex; flex-direction: column; align-items: center; gap: var(--space-1-5); padding: var(--space-5) var(--space-4); text-align: center; }
@@ -422,8 +428,8 @@
 .upfront-list__text { display: flex; min-width: 0; align-items: baseline; gap: var(--space-2); font-size: var(--ui-font-size); white-space: nowrap; }
 .upfront-list__out { max-width: 45%; min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--foreground); text-overflow: ellipsis; }
 .upfront-list__what { min-width: 0; flex: 1 1 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; }
-.upfront-list__key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.upfront-list__when { color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
+.upfront-list__key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.upfront-list__when { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 .upfront-list__text.is-two-line { flex-direction: column; align-items: stretch; gap: 1px; }
 .upfront-list__line { display: flex; min-width: 0; align-items: baseline; gap: var(--space-2); }
 .upfront-list__sub { display: flex; min-width: 0; align-items: center; gap: var(--space-1); }
@@ -493,10 +499,15 @@
 .decision-card__bar-title { min-width: 0; flex: 1; overflow: clip; overflow-clip-margin: var(--space-1); font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
 /* Asked for whole, long words scroll in place rather than cover the card, with room for the ring of a name at the edge. */
 .decision-card__bar-ask { display: flex; min-width: 0; max-height: 40vh; align-items: flex-start; gap: var(--space-2-5); margin: calc(-1 * var(--space-1)); padding: var(--space-1); overflow-y: auto; }
-.decision-card__bar-ask > .decision-card__ask-words { font-size: 13px; line-height: 20px; }
+.decision-card__bar-ask > .decision-card__ask-words { font-size: var(--ui-font-size); line-height: 20px; }
 .decision-card__about { display: flex; flex-direction: column; gap: var(--space-1); }
 .decision-card__title { display: flex; min-width: 0; align-items: flex-start; gap: var(--space-2-5); }
 .decision-card__title > :not(.decision-card__name) { flex: none; }
+/* What follows the name stands on the middle of its first line, and the last ends where the text does: its sign, not the button around it. */
+.decision-card__title > .assistant-timer { height: 24px; }
+.decision-card__title > [data-slot='button'] { margin-block: -2px; }
+.decision-card__title > [data-slot='button']:last-child { margin-right: -6px; }
+.decision-card__title > .decision-card__arrow:last-child { margin-right: -10px; }
 .decision-card__mark { position: relative; display: inline-flex; margin-top: var(--space-1); color: var(--muted-foreground); }
 /* The user's own pull request: a small round mark on the icon's corner. */
 .decision-card__yours { position: absolute; right: -5px; bottom: -5px; display: inline-flex; width: 12px; height: 12px; align-items: center; justify-content: center;
@@ -509,9 +520,7 @@
 :is(.is-decision, .is-request, .is-sheet) .decision-card__open { font-weight: inherit; }
 .decision-card__open:hover { text-decoration: underline; text-underline-offset: 3px; }
 .decision-card__facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-3); padding-left: calc(16px + var(--space-2-5));
-  color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
-.decision-card__facts .is-add { color: var(--success-text); }
-.decision-card__facts .is-del { color: var(--destructive); }
+  color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 button.decision-card__repo { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 button.decision-card__repo:hover { text-decoration: underline; text-underline-offset: 3px; }
 :is(.decision-card__repo, .decision-card__who, .decision-card__checks) { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1-5); color: var(--foreground); }
@@ -525,13 +534,23 @@ button.decision-card__repo:hover { text-decoration: underline; text-underline-of
 .decision-card__ask-icon.is-good { color: var(--success-text); }
 .decision-card__ask-icon.is-muted { color: var(--muted-foreground); }
 .decision-card__ask-words { min-width: 0; flex: 1; margin: 0; font-size: var(--ui-font-size); line-height: 22px; overflow-wrap: anywhere; text-wrap: pretty; }
+.decision-card__ask > .decision-waiting { flex: none; line-height: 22px; }
 .decision-card__ask-words code { padding: 1px var(--space-1-5); border-radius: var(--radius-sm); background: var(--muted); font-family: var(--font-mono);
   font-size: var(--font-size-sm); }
 .decision-activity__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3-5); }
 .decision-activity__head > h3 { margin: 0; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); line-height: 20px; }
-.decision-activity__head > span { color: var(--muted-foreground); font-size: 13px; }
-/* What waits on the user: its line says so in amber, at its end. */
-.decision-waiting { color: var(--warning-text); }
+.decision-activity__meta { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+/* The earlier events that do not fit fold behind a pill at the heading's end, where the count of all of them stood, so it takes no line of its own. */
+.decision-activity { position: relative; }
+.decision-activity:has(> .decision-timeline > .slate-tl-more) .decision-activity__meta { display: none; }
+.decision-activity > .decision-timeline, .decision-activity > .decision-timeline > .slate-tl-more { position: static; }
+.decision-activity > .decision-timeline > .slate-tl-more { margin: 0; padding: 0; }
+.decision-activity > .decision-timeline > .slate-tl-more::before, .decision-activity > .decision-timeline > .slate-tl-more > .slate-tl-node { display: none; }
+.decision-activity > .decision-timeline > .slate-tl-more > .slate-tl-body { position: absolute; top: calc(-1 * var(--space-0-5)); right: 0; }
+/* Over the question alone there is no activity to head. */
+.decision-activity:has(> .decision-timeline > .slate-tl-current:only-child) > .decision-activity__head { display: none; }
+/* What waits on the user says since when in amber, at the end of its line, and nowhere else on its card. */
+.decision-waiting { color: var(--warning-text); font-size: var(--font-size-sm); line-height: inherit; }
 /*
  * What waits on the user ends the activity in a box of its own, as a comment has: its icon and its ask, then all it holds at the box's full
  * width. The box's edge draws itself once in amber when the answer has come into view (useAnswer), then stays.
@@ -549,14 +568,13 @@ button.decision-card__repo:hover { text-decoration: underline; text-underline-of
 :is(.is-decision, .is-request) button { font-weight: var(--font-weight-regular); }
 
 /* A card's AI summary and its long parts, right under the head. */
-.is-request .home-summary__label { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: 13px; line-height: 20px; }
+.is-request .home-summary__label { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--ui-font-size); line-height: 20px; }
 .home-summary__label svg { color: var(--brand-text); }
 .is-request .home-summary > p { font-size: var(--ui-font-size); line-height: 22px; }
 
 /* A request's own content in its event, the Assistant's read under it, then the answer. */
 .request-body { display: flex; min-width: 0; flex-direction: column; gap: var(--space-3); }
-.request-body .home-merge { flex-direction: column; }
-.request-read { display: flex; align-items: center; gap: var(--space-1-5); margin: 0; font-size: 13px; line-height: 20px; }
+.request-read { display: flex; align-items: center; gap: var(--space-1-5); margin: 0; font-size: var(--ui-font-size); line-height: 20px; }
 .request-read > svg { flex: none; color: var(--brand-text); }
 
 /*
@@ -573,6 +591,9 @@ button.decision-card__repo:hover { text-decoration: underline; text-underline-of
 }
 .decision-answer .slate-choice-title { font-weight: var(--font-weight-regular); }
 .decision-answer > .assistant-actions { margin: 0; gap: var(--space-2); }
+/* The words and the arrow of the last button end where the text does. */
+.decision-answer .assistant-spacer ~ [data-slot='button']:last-child { margin-right: calc(-1 * var(--space-2-5)); }
+.decision-answer .assistant-spacer ~ [data-slot='button']:last-child > .lucide-arrow-up-right { margin-right: -4px; }
 /* The field sits right over the buttons. */
 .decision-answer > .answer-field + .assistant-actions { margin-top: calc(var(--space-1-5) - var(--space-2-5)); }
 /* One answer is the way forward the agent proposes: a filled row to agree to, not a choice. */
@@ -581,17 +602,21 @@ button.decision-card__repo:hover { text-decoration: underline; text-underline-of
 .decision-proposal__icon { flex: none; margin-top: var(--space-1); color: var(--foreground); }
 .decision-proposal__words { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: var(--space-0-5); font-size: var(--ui-font-size); line-height: 22px;
   text-wrap: pretty; }
-.decision-proposal__note { color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.decision-proposal__note { color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; }
 .decision-proposal__tag { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm);
   line-height: 22px; white-space: nowrap; }
 .decision-proposal__tag > svg { color: var(--brand-text); }
-/* While the answer is below the window, a button at the window's bottom edge takes the user to it. It holds no room of its own. */
-.decision-jump { position: sticky; bottom: calc(var(--home-composer, 0px) + var(--space-4)); z-index: 2; display: flex; height: 0; justify-content: center;
+/* While its buttons are out of sight, a button over the composer takes the user to them, on a fade, so it never lies on words. It holds no room of its own. */
+.decision-jump { position: sticky; bottom: calc(var(--home-composer, 0px) + var(--space-2)); z-index: 2; display: flex; height: 0; justify-content: center;
   margin-top: calc(-1 * var(--space-3)); }
+.decision-jump::before { position: absolute; right: calc(-1 * var(--space-6)); bottom: calc(-1 * var(--space-5)); left: calc(-1 * var(--space-6)); height: 88px; background: linear-gradient(transparent, var(--card) 55%); content: ''; pointer-events: none; }
 .decision-jump > button { position: absolute; bottom: 0; max-width: 100%; box-shadow: var(--shadow-md); }
 /* What waits on the user is said on it, on one line. */
 .decision-jump.is-ask > button > svg:first-child { color: var(--warning-text); }
 .decision-jump.is-ask > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* It leaves the words of an answer alone while they are written. What has the keyboard there stays over the box, the buttons under a field too. */
+.home-main:has(.decision-answer :focus) { scroll-padding-bottom: calc(var(--home-composer, 0px) + var(--space-5) + var(--space-14)); }
+.home-main:has(.decision-answer textarea:focus) .decision-jump { display: none; }
 
 /* A sheet's actions: the answer first, Later and Dismiss after it as plain words, and what to open last. */
 .assistant-actions.is-sheet, .upfront-pick.is-sheet > .upfront-pick__foot { gap: var(--space-1); }
@@ -607,7 +632,7 @@ button.decision-card__repo:hover { text-decoration: underline; text-underline-of
 
 /* A Slack question an agent works on, out of the queue until it needs the user; a click brings its card back. */
 .upfront__handoff { display: inline-flex; min-width: 0; height: var(--control-height-sm); align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border: 0; border-radius: var(--control-radius);
-  background: transparent; color: var(--foreground); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
+  background: transparent; color: var(--foreground); font: inherit; font-size: var(--font-size-sm); line-height: 16px; cursor: pointer; }
 .upfront__handoff:hover { background: var(--hover); }
 .upfront__handoff > .slate-spinner { color: var(--info-text); }
 .upfront__handoff > svg { flex: none; }

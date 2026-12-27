@@ -71,29 +71,8 @@
   padding: var(--card-pad-y) var(--space-4);
 }
 
-.repo-avatar {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  font-weight: 600;
-  line-height: 1;
-  user-select: none;
-}
-
-.repo-avatar__image {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: opacity 120ms ease;
-}
-
 /* ── Needs attention ─────────────────────────────────────────────
-   A header with the source tabs over one box of rows (the shared rows in cards.css). */
+   A header with the source tabs over a plain list (the shared rows in cards.css). */
 .atn-section.is-workspace {
   margin-top: var(--space-4);
 }
@@ -103,14 +82,10 @@
 .atn-checks > svg { flex: none; }
 .atn-checks > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .atn-checks.is-pass > svg { color: var(--success-text); }
-.atn-checks.is-run > svg { color: var(--warning-text); }
+.atn-checks.is-run > svg { color: var(--muted-foreground); }
 .atn-checks.is-fail > svg { color: var(--destructive); }
 
-/* A two-line row: who, where and the latest event share the second line, the event giving way first. */
-.item-row.is-compact .item-row__meta:empty {
-  display: none;
-}
-
+/* A second line of several things: the latest event gives way first. */
 .item-row__line {
   flex-wrap: nowrap;
   min-width: 0;
@@ -135,6 +110,7 @@
 
 /* A compact header in regular weight: the label, then the Homes' source tabs or the count on Circles' Needs you. */
 .atn-head {
+  container: attention-head / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -144,6 +120,7 @@
 
 .atn-head__label {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   letter-spacing: normal;
   text-transform: none;
   color: var(--muted-foreground);
@@ -152,6 +129,7 @@
 
 .atn-count {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   white-space: nowrap;
 }
@@ -166,54 +144,12 @@
   cursor: pointer;
 }
 
+/* Its arrow ends under the ages, past the button's own edge. */
 .atn-my-prs__toggle {
-  margin-left: auto;
+  margin: 0 -7px 0 auto;
 }
 
 .atn-filters { margin-left: var(--space-1); }
-
-/* Toggles sit beside the segmented tabs, so they read as checkbox chips instead. */
-.atn-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 1px var(--space-2) 1px var(--space-1-5);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--card);
-  font: var(--control-font);
-  min-height: 24px;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.atn-toggle::before {
-  content: '';
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-  border: 1px solid var(--muted-foreground);
-  border-radius: var(--radius-sm);
-}
-
-.atn-toggle:hover {
-  border-color: var(--border);
-  color: var(--foreground);
-}
-
-.atn-toggle.is-active {
-  border-color: var(--foreground);
-  background: var(--selection-fill);
-  color: var(--foreground);
-}
-
-.atn-toggle.is-active::before {
-  border-color: var(--foreground);
-  background: var(--primary);
-  /* The tick is cut out of the box, so it shows in either theme. */
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat exclude, linear-gradient(black 0 0);
-}
 
 /* A ticket's status move: where it was, struck through, then where it is. */
 .atn-detail__status {
@@ -256,12 +192,38 @@
   grid-column: 1 / -1;
 }
 
+/* The person whose work it is, and the circle they are in. */
+.atn-lead { display: inline-flex; align-items: center; gap: var(--space-2-5); }
+.atn-circle { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1-5); white-space: nowrap; }
+.atn-circle > .cir-avatar.is-dot { width: 8px; height: 8px; border-radius: 50%; }
+.atn-circle > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* A list of people's work names them in columns where there is room, else under the title. */
+.atn-row__who { display: none; }
+@container item-list (width >= 760px) {
+  .atn-row.is-people { --item-columns: 16px minmax(0, 1fr) 312px 56px; }
+  .atn-row.is-people > .card-age { grid-area: 1 / 4 / 4; }
+  .atn-row.is-people > .card-actions { grid-area: 1 / 3 / 4 / 5; justify-self: end; }
+  .atn-row__who {
+    display: grid;
+    grid-area: 1 / 3;
+    grid-template-columns: 148px 148px;
+    align-items: center;
+    column-gap: var(--space-4);
+    color: var(--muted-foreground);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+  }
+  .atn-row.is-people:is(:hover, :focus-within) .atn-circle { visibility: hidden; }
+  .atn-row.is-people :is(.item-row__latest.is-lead, .atn-lead) { display: none; }
+}
+
 .atn-detail {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   font-size: var(--font-size-sm);
-  line-height: 17px;
+  line-height: 16px;
   color: var(--foreground);
 }
 
@@ -381,6 +343,7 @@
 .atn-group {
   margin-top: var(--space-2-5);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
 }
 
@@ -396,8 +359,8 @@
 .atn-row.is-new::before {
   content: '';
   position: absolute;
-  top: 17px;
-  left: var(--space-1);
+  top: 15px;
+  left: 3px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -413,24 +376,6 @@
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 20px);
   overflow: auto;
-}
-
-.hp-avatar-btn {
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.hp-avatar-btn:hover .avatar--profile {
-  opacity: 0.85;
-}
-
-.avatar--profile {
-  border-radius: 50%;
-  display: block;
 }
 
 .hp-loading,
@@ -502,11 +447,13 @@
 .home-heatmap__popover-title {
   font-weight: 600;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--foreground);
 }
 .home-heatmap__popover-date {
   flex: 1;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
 }
 .home-heatmap__popover-close {
@@ -581,6 +528,7 @@
   justify-content: space-between;
   margin-top: var(--space-2);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
 }
 
@@ -597,6 +545,7 @@
 
 .home-heatmap__legend-label {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   margin: 0 var(--space-1);
 }
@@ -611,136 +560,26 @@
 /* Section title (used by PullRequestPreview) */
 
 /* Edit profile modal */
-/* ── Contribution card ──────────────────────────────────────────────
-   Lead card: graph left, compact bio right. */
+/* ── Your year, on Circles ── */
 .home-contrib {
-  padding: 0;
+  display: flex;
   overflow: hidden;
-  container-type: inline-size;
+  padding: var(--space-3) var(--space-4);
 }
 
-.home-contrib__top {
+.home-contrib > .home-heatmap {
   display: flex;
-  align-items: stretch;
-}
-
-.home-contrib__graph {
-  flex: 1;
   min-width: 0;
-  padding: var(--card-pad-y) var(--space-4);
-  display: flex;
-}
-
-.home-contrib__graph > .home-heatmap {
   flex: 1;
-  margin-top: 0;
-  display: flex;
   flex-direction: column;
+  margin-top: 0;
 }
 
-.home-contrib__graph .home-heatmap__footer {
-  margin-top: auto;
-  padding-top: var(--space-2);
+.home-contrib .home-heatmap__footer {
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
-}
-
-.home-contrib__bio {
-  width: 190px;
-  flex-shrink: 0;
-  border-left: 1px solid var(--border);
-  padding: var(--card-pad-y) var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.home-contrib__bio-id {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.home-contrib__bio-names {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.home-contrib__bio-name {
-  font-size: var(--ui-font-size);
-  font-weight: 600;
-  color: var(--foreground);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.home-contrib__bio-login {
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-}
-
-.home-contrib__bio-text {
-  font-size: var(--ui-font-size);
-  color: var(--muted-foreground);
-  line-height: 1.45;
-  margin: 0;
-}
-
-.home-contrib__bio-stats,
-.home-contrib__bio-meta {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-1);
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-}
-
-.home-contrib__bio-stats b,
-.home-contrib__bio-meta b {
-  color: var(--foreground);
-  font-weight: 600;
-}
-
-.home-contrib__bio-meta {
-  border-top: 1px solid var(--border);
+  margin-top: auto;
   padding-top: var(--space-2);
-}
-
-@container (max-width: 900px) {
-  .home-contrib__top {
-    flex-direction: column;
-  }
-
-  .home-contrib__graph {
-    flex: none;
-  }
-
-  .home-contrib__bio {
-    width: auto;
-    border-top: 1px solid var(--border);
-    border-left: 0;
-    flex-flow: row wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .home-contrib__bio-text {
-    flex: 1 1 180px;
-  }
-
-  .home-contrib__bio-stats,
-  .home-contrib__bio-meta {
-    flex: 0 0 auto;
-  }
-
-  .home-contrib__bio-meta {
-    border-top: 0;
-    border-left: 1px solid var(--border);
-    padding-top: 0;
-    padding-left: var(--space-3);
-  }
 }
 
 /* ── Inbox ──────────────────────────────────────────────────────────
@@ -749,7 +588,16 @@
 
 .host-mark { flex: none; color: var(--foreground); }
 
-/* The session summary and paging controls sit at the right of the header. */
+/* What a page puts at the right end of the header. */
+.atn-head__tools { display: inline-flex; margin-left: auto; }
+.atn-head__side + .atn-head__tools { margin-left: 0; }
+/* Two filter words in a narrow list leave no room for the words of its button: the sign alone, with its name in the tip. */
+@container attention-head (width < 640px) {
+  .filter-words:has(> .filter-toggle + .filter-toggle) ~ .atn-head__tools > .is-new { width: 28px; }
+  .filter-words:has(> .filter-toggle + .filter-toggle) ~ .atn-head__tools .epic-menu__words { display: none; }
+}
+
+/* The session summary sits at the right of the header. */
 .atn-head__side {
   display: flex;
   min-width: 0;
@@ -767,12 +615,12 @@
   gap: var(--space-1);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   white-space: nowrap;
 }
 
 .atn-head__hidden > svg { color: var(--muted-foreground); }
-.atn-head__dot { color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.atn-head__rule { width: 1px; height: 12px; background: var(--border); }
+.atn-head__dot { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 .atn-head__link {
   display: inline-flex;
@@ -787,6 +635,11 @@
   white-space: nowrap;
   cursor: pointer;
 }
+
+/* More of the list is asked for where it ends; the words stand on the rows' edge. */
+.atn-more { display: flex; gap: var(--space-1); margin: var(--space-1) 0 0 calc(-1 * var(--space-2)); }
+.atn-more > .atn-head__link { height: 28px; padding: 0 var(--space-2); border-radius: var(--control-radius); color: var(--action-foreground); }
+.atn-more > .atn-head__link:hover { background: var(--hover); color: var(--foreground); }
 
 /* What was handled this session, opened from the head: each line its state and a way to bring it back. */
 .atn-tray {
@@ -824,8 +677,8 @@
   cursor: pointer;
 }
 
-.atn-tray__key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.atn-tray__state { flex: none; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
+.atn-tray__key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.atn-tray__state { flex: none; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 
 .atn-tray__row > .atn-tray__back {
   display: grid;

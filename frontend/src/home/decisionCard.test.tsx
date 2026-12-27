@@ -157,10 +157,10 @@ describe('The question’s context', () => {
 
   it('says how long it has waited in minutes, hours, then days', () => {
     const now = Date.parse('2026-12-21T12:00:00Z');
-    expect(waited('2026-12-21T11:59:50Z', now)).toBe('waiting 1 min');
-    expect(waited('2026-12-19T13:00:00Z', now)).toBe('waiting 47 h');
-    expect(waited('2026-12-19T12:00:00Z', now)).toBe('waiting 2 days');
-    expect(waited('2026-12-09T02:00:00Z', now)).toBe('waiting 12 days');
+    expect(waited('2026-12-21T11:59:50Z', now)).toBe('waiting 1m');
+    expect(waited('2026-12-19T13:00:00Z', now)).toBe('waiting 47h');
+    expect(waited('2026-12-19T12:00:00Z', now)).toBe('waiting 2d');
+    expect(waited('2026-12-09T02:00:00Z', now)).toBe('waiting 12d');
     expect(waited('2026-12-21T12:01:00Z', now)).toBeUndefined();
   });
 

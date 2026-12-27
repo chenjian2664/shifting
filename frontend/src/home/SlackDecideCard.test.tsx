@@ -15,8 +15,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SlackCardDto, SlackThreadDto } from '../types';
 import { publishSlackView } from '../slack/slackWorkspaces';
-import { SlackDecideCard, polishAsk, slackKind, slackReplyRuns, slackThread, slackVerdict, slackWhen, slackWhere } from './SlackDecideCard';
-import { clockTime } from './today';
+import { SlackDecideCard, polishAsk, slackKind, slackReplyRuns, slackThread, slackVerdict, slackWhere, slackWrote } from './SlackDecideCard';
+import { clock } from '@shifting/ui/displayText';
 
 const NOW = Date.parse('2026-12-08T10:42:00Z');
 const post = (ts: string, authorId: string, authorName: string, text: string, sentAt: string) =>
@@ -48,6 +48,17 @@ describe('Slack card words', () => {
     expect(slackVerdict({ ...MENTION, kind: 'GROUP', group: '@oncall', posts: [team] })).toBe('Priya Natarajan-Whitfield: @oncall  pager went off');
   });
 
+  it('says who wrote and how, without the words themselves', () => {
+    const by = (...names: string[]) => names.map((name, index) => ({ ...MENTION.posts[0], ts: `${index}`, authorId: name, authorName: name }));
+    expect(slackWrote(MENTION)).toBe('Priya Natarajan-Whitfield mentioned you');
+    expect(slackWrote({ ...MENTION, kind: 'GROUP', group: '@oncall', posts: by('Ana', 'Leo', 'Ana') })).toBe('Ana and Leo mentioned @oncall');
+    expect(slackWrote({ ...MENTION, kind: 'THREAD', posts: by('Ana', 'Leo', 'Kim') })).toBe('Ana and 2 others replied');
+    expect(slackWrote({ ...MENTION, kind: 'CHANNEL' })).toBe('Priya Natarajan-Whitfield wrote in the channel');
+    expect(slackWrote({ ...MENTION, kind: 'CATCHUP', posts: by('Ana', 'Leo') })).toBe('2 messages to catch up on');
+    expect([slackWrote(DM), slackWrote({ ...DM, posts: DM.posts.slice(0, 1) })]).toEqual(['Sent you 2 messages', 'Sent you a message']);
+    expect(slackWrote({ ...MENTION, posts: [] })).toBeUndefined();
+  });
+
   it('puts the thread in Slack\'s order and folds only the replies the card does not show, where they fall', () => {
     const reply = (ts: string, authorName: string) => ({ ts, authorId: `U0${authorName.toUpperCase()}`, authorName, text: `${authorName} says` });
     // The card is about two replies; the thread's first message and the others come from reading the thread.
@@ -61,10 +72,6 @@ describe('Slack card words', () => {
     expect(ordered[2].sentAt).toBe('2026-12-08T10:05:00Z');
     expect(slackReplyRuns(card, ordered.slice(1)).map(run => `${run.shown ? 'shown' : 'folded'} ${run.posts.map(each => each.authorName).join(',')}`))
       .toEqual(['folded Alex', 'shown Raunaq', 'folded Sam', 'shown Michael', 'folded Jo']);
-    // The facts say when as a day and a clock time.
-    expect(slackWhen(NOW, NOW)).toBe(`today at ${clockTime(NOW)}`);
-    expect(slackWhen(NOW - 86_400_000, NOW)).toBe(`yesterday at ${clockTime(NOW - 86_400_000)}`);
-    expect(slackWhen(NOW - 3 * 86_400_000, NOW)).toBe(`${new Date(NOW - 3 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} at ${clockTime(NOW - 3 * 86_400_000)}`);
     // Unread, the thread is the card's own posts.
     expect(slackThread(card, null).map(each => each.ts)).toEqual(card.posts.map(each => each.ts));
   });
@@ -82,7 +89,7 @@ describe('SlackDecideCard', () => {
   const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const card = (value: SlackCardDto, failed?: string) => renderToStaticMarkup(<SlackDecideCard card={value} now={NOW} hold={() => {}} more={() => null} failed={failed} />);
 
-  it('names the workspace and channel in the head, never the first message, then what happened and who is in it', () => {
+  it('names the workspace and channel in the head, never the first message, then who wrote and for how long it has waited', () => {
     publishSlackView({ laneId: 'lane', laneLabel: 'Messages', claude: true, workspaces: [{ serverId: 'T0ACME', codex: false,
       profile: { userId: 'U0SAM', name: 'Sam', workspace: 'Acme' }, agent: { laneId: 'lane', label: 'Messages', model: 'm', modelLabel: 'M', explicit: false, claude: true } }] });
     const html = card(MENTION);
@@ -90,15 +97,19 @@ describe('SlackDecideCard', () => {
     expect(words(title)).toBe('Acme / #release');
     expect(title).not.toContain('confirm');
     expect(html).toContain('aria-label="Slack"');
-    expect(words(html)).toContain(`Priya Natarajan-Whitfield mentioned you at ${clockTime('2026-12-08T10:00:00Z')}`);
-    expect(words(html)).toContain('1 person · 1 message · last message 42 minutes ago waiting 42 min');
-    // The ask is the message the card is about, its sender drawn as a person.
-    expect(html).toMatch(/decision-card__question"><span class="person-name">Priya Natarajan-Whitfield<\/span>: @sam can you confirm/);
+    // The message stands right under the head, which names its sender as a person; a thread seen whole counts nobody.
+    const [head, bar] = html.split('decision-card__bar"');
+    expect(head).toMatch(/decision-card__question"><span class="person-name">Priya Natarajan-Whitfield<\/span> mentioned you<\/span>/);
+    expect(words(head)).toContain('mentioned you waiting 42m');
+    expect(head).not.toContain('confirm');
+    expect(words(html)).not.toContain('1 person');
+    // Once the messages scroll away, the line that stays quotes them.
+    expect(bar).toMatch(/decision-card__question"><span class="person-name">Priya Natarajan-Whitfield<\/span>: @sam can you confirm/);
   });
 
-  it('shows the messages in Slate\'s list in their senders\' words, the one for the user highlighted, with Done and Later, and no bold', () => {
+  it('shows the messages in Slate\'s list in their senders\' words, with Done and Later, and no bold', () => {
     const html = card(MENTION);
-    expect(html).toContain('<article data-slot="message" data-highlighted="" class="slate-msg">');
+    expect(html).toContain('<article data-slot="message" class="slate-msg">');
     expect(html).toContain('<span data-slot="mention" class="slate-mention">@sam</span>');
     expect(html).toContain('<code>4.12</code>');
     expect(html).toContain('Done');
@@ -135,7 +146,7 @@ describe('SlackDecideCard', () => {
   it('keeps one sender\'s DM lines together and times each', () => {
     const html = card(DM);
     expect(html.match(/data-continued=""/g)).toHaveLength(1);
-    expect(html).toContain(`>${clockTime('2026-12-08T10:38:00Z')}</time>`);
-    expect(html).toContain(`>${clockTime('2026-12-08T10:40:00Z')}</time>`);
+    expect(html).toContain(`>${clock('2026-12-08T10:38:00Z')}</time>`);
+    expect(html).toContain(`>${clock('2026-12-08T10:40:00Z')}</time>`);
   });
 });

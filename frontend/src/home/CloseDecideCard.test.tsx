@@ -35,7 +35,7 @@ const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' 
 describe('CloseDecideCard', () => {
   it('names the work, its repository and the merge that finished it, asks to close the issue, and offers Close or Not now', () => {
     const html = renderToStaticMarkup(<CloseDecideCard work={READY} hold={hold} />);
-    expect(words(html)).toContain('Cache parsed manifests between builds O owner/project #479 merged 1 hour ago Close issue #6311? All linked work is done.');
+    expect(words(html)).toContain('Cache parsed manifests between builds P owner/project #479 merged 1h ago Close issue #6311? All linked work is done.');
     expect(html).toContain('aria-label="Open the work"');
     expect(html).toMatch(/is-primary[^>]*>.*?Close #6311<\/button>/);
     expect(words(html)).toMatch(/Close #6311 Not now Open$/);

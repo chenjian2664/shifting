@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { refText } from '@shifting/ui/displayText';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { TriangleAlert, X } from 'lucide-react';
@@ -18,7 +19,7 @@ import { Button } from '@shifting/ui/slate';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { place, toastStack } from '../Toast';
 import { WORK_HOLD, actingOf, again, close, failedWords, useAwayHolds, type Held } from './hold';
-import { HoldSign, spaced } from './HoldSign';
+import { HoldSign } from './HoldSign';
 import { showDecide } from './UpFront';
 
 /** How long a toast says that its action ran. */
@@ -54,7 +55,7 @@ function HoldToast({ held, onPage }: { held: Held; onPage: (route: string) => vo
     const timer = setTimeout(() => close(key), TOLD_MS);
     return () => clearTimeout(timer);
   }, [phase, key]);
-  const acting = actingOf(held), item = spaced(itemKey);
+  const acting = actingOf(held), item = refText(itemKey);
   /** Goes to the card or the row the action stopped on. */
   const show = () => {
     const work = key.startsWith(WORK_HOLD);
