@@ -12,10 +12,11 @@
  * limitations under the License.
  */
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LockKeyhole, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import GitLabWorkspaceSetup from './hosting/GitLabWorkspaceSetup';
 import { Segmented } from './settings/primitives';
+import { useLoaded } from './settings/saves';
 import RepoAvatar from './RepoAvatar';
 import { Clickable } from './cards/Card';
 import type {
@@ -29,6 +30,7 @@ import { useAsyncAction } from './useAsyncAction';
 import { useModalDialog } from './useModalDialog';
 import { useSearch } from './useSearch';
 import { errorMessage } from './errorMessage';
+import { unusualBranch } from './workspaces/model';
 
 type Props = {
   defaultProvider?: 'GITHUB' | 'GITLAB';
@@ -85,7 +87,7 @@ export function WatchRepositoryConfirmation({ preview, topology, ready, adding, 
   return (
     <div className="modal-preview">
       <div className="modal-preview__title-row">
-        <RepoAvatar owner={preview.monitoredRepository.owner} repo={preview.monitoredRepository.repo} size={32} radius={8} />
+        <RepoAvatar owner={preview.monitoredRepository.owner} repo={preview.monitoredRepository.repo} size={32} />
         <div>
           <span className="modal-preview__name">{fullName(preview.monitoredRepository)}</span>
           <div className="modal-preview__sub">
@@ -172,7 +174,13 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
   const [selectedRepositoryId, setSelectedRepositoryId] = useState<number | null>(initialRepositoryId ?? null);
   const search = useSearch(searchRepositories, provider === 'GITHUB' && selectedRepositoryId === null);
   const { query } = search;
-  const repos = search.found ?? [];
+  const { value: workspaces } = useLoaded(() => window.bridge.listWorkspaces());
+  // The search knows a workspace by the repository it was made from; one that is followed through a personal fork is watched just as well.
+  const watchedIn = (id: number) => workspaces?.find(each => each.hostingServer.provider === 'GITHUB' && each.monitoredRepositoryId === id)?.id ?? null;
+  // What is watched already goes last, and leads to its workspace.
+  const repos = (search.found ?? []).map(repo => ({ ...repo, workspaceId: repo.existingWorkspaceId ?? watchedIn(repo.id),
+    about: [repo.description, unusualBranch(repo.defaultBranch)].filter(Boolean).join(' · ') }))
+    .toSorted((left, right) => Number(left.workspaceId !== null) - Number(right.workspaceId !== null));
   const [topology, setTopology] = useState<WatchRepositoryTopology>();
   const [preview, setPreview] = useState<WatchRepositoryPreviewDto | null>(null);
   const [previewLoading, setPreviewLoading] = useState(initialRepositoryId !== undefined);
@@ -245,6 +253,8 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
     }
   });
 
+  const open = (workspaceId: string) => { onClose(); onOpenWorkspace(workspaceId); };
+
   const back = () => {
     // Opened for this one, there is no search behind it.
     if (initialRepositoryId !== undefined) { onClose(); return; }
@@ -264,7 +274,7 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
             <X aria-hidden="true" />
           </Button>
         </div>
-        {provider === 'GITLAB' && <GitLabWorkspaceSetup initialWorkspace={initialWorkspace} onAdded={workspace => { onAdded(workspace); onClose(); }} />}
+        {provider === 'GITLAB' && <GitLabWorkspaceSetup initialWorkspace={initialWorkspace} workspaces={workspaces} onOpenWorkspace={open} onAdded={workspace => { onAdded(workspace); onClose(); }} />}
         {provider === 'GITHUB' && selectedRepositoryId === null && (
           <>
             <div className="modal__search-row">
@@ -280,21 +290,19 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
             <div className="modal__list">
               {search.error !== null ? <Failure title="Couldn’t search your repositories" why={search.error} onRetry={search.again} />
                 : search.searching ? <Loading className="px-5 py-6 text-center">Searching…</Loading> : repos.map(repo => (
-                <Clickable className="modal-repo-row" key={repo.id} onOpen={() => choose(repo.id)}>
-                  <RepoAvatar owner={repo.repository.owner} repo={repo.repository.repo} size={28} radius={7} />
+                <Clickable className="modal-repo-row" key={repo.id} onOpen={() => { if (repo.workspaceId === null) choose(repo.id); else open(repo.workspaceId); }}>
+                  <RepoAvatar owner={repo.repository.owner} repo={repo.repository.repo} size={28} />
                   <div className="modal-repo-row__text">
                     <div className="modal-repo-row__head">
                       <span className="modal-repo-row__name">{repo.fullName}</span>
+                      {repo.visibility !== 'public' && <LockKeyhole size={12} role="img" aria-label="Private" />}
                       {repo.fork && repo.upstream ? (
                         <span className="modal-chip is-fork">⑂ fork of {fullName(repo.upstream)}</span>
                       ) : null}
                     </div>
-                    <div className="modal-repo-row__meta">
-                      {repo.visibility} · branch {repo.defaultBranch}
-                      {repo.description ? ` · ${repo.description}` : ''}
-                    </div>
+                    {repo.about !== '' && <div className="modal-repo-row__meta">{repo.about}</div>}
                   </div>
-                  <ChevronRight size={16} aria-hidden="true" />
+                  {repo.workspaceId === null ? <ChevronRight size={16} aria-hidden="true" /> : <span className="modal-repo-row__watching">Watching</span>}
                 </Clickable>
               ))}
               {!search.searching && search.error === null && repos.length === 0 && (
@@ -334,10 +342,7 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
                 error={error}
                 onBack={back}
                 onWatch={command => { void add(command); }}
-                onOpenWorkspace={workspaceId => {
-                  onClose();
-                  onOpenWorkspace(workspaceId);
-                }}
+                onOpenWorkspace={open}
               />
             )}
           </>

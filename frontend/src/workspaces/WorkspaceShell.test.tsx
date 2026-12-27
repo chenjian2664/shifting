@@ -25,8 +25,8 @@ import { issueAttentionItem } from '../home/attention';
 import { jiraAttentionItem } from '../jira/attention';
 import { jiraIssueLocation } from '../jira/contracts';
 import { jiraIssue } from '../jira/fixtures/jira';
-import type EpicDrawer from './EpicDrawer';
-import { RetiredWorkspaceCards, WorkspaceCards } from './WorkspacesPage';
+import type EpicMenu from './EpicMenu';
+import WorkspaceRows, { RetiredRows } from './WorkspaceRows';
 import UnwatchWorkspaceDialog from './UnwatchWorkspaceDialog';
 import WorkspaceShell from './WorkspaceShell';
 
@@ -39,6 +39,20 @@ function workspaceView(props: Parameters<typeof WorkspaceShell>[0]) {
   const surface = shell.type as (props: Parameters<typeof WorkspaceShell>[0]) => ReactElement;
   const view = surface(shell.props);
   return (view.props as { children: ReactElement }).children;
+}
+
+/** The first element in a tree whose props fit. */
+function find<T>(node: ReactNode, has: (props: Record<string, unknown>) => boolean): ReactElement<T> | undefined {
+  if (!isValidElement(node)) return undefined;
+  const props = node.props as Record<string, unknown> & { children?: ReactNode };
+  if (has(props)) return node as ReactElement<T>;
+  return Children.toArray(props.children).map(child => find<T>(child, has)).find(found => found !== undefined);
+}
+
+/** What the menu of the first of these rows offers. */
+function choicesOf(rows: ReactElement) {
+  const menu = find<{ options: { label: string; run: () => void }[] }>(rows, props => Array.isArray(props.options));
+  return (label: string) => menu?.props.options.find(option => option.label === label) as { run: () => void };
 }
 
 /** Captures what a surface asks to zoom; the app itself listens for the same event. */
@@ -77,7 +91,7 @@ describe('watched repository workspace UI', () => {
 
   it('shows the durable ID and state on Workspaces', () => {
     const value = { ...workspace('FORK'), upstreamDefaultBranch: 'master' };
-    const list = renderToStaticMarkup(<WorkspaceCards
+    const list = renderToStaticMarkup(<WorkspaceRows
       workspaces={[value]}
       onOpen={() => {}}
     />);
@@ -86,23 +100,25 @@ describe('watched repository workspace UI', () => {
     expect(list).toContain('aria-label="upstream/project"');
     expect(list).not.toContain('src="https://github.com/upstream.png');
     expect(list).not.toContain('contributor.png');
-    expect(list).toContain('class="ws-card-path">master · follows upstream/project</div>');
-    expect(list).not.toContain('main · follows');
-    // Nothing has synced yet, so the card reports the queued state.
-    expect(list.match(/>Queued for sync</g)).toHaveLength(1);
-    expect(list).not.toContain('No open PRs');
+    expect(list).toContain('title="upstream/project · master"');
+    expect(list).toContain('>follows upstream/project</span>');
+    // The usual branch goes without saying.
+    expect(list).not.toMatch(/>[^<]*master[^<]*follows/);
+    // Nothing has synced yet, so the row reports the queued state.
+    expect(list.match(/>Waits for its sync</g)).toHaveLength(1);
+    expect(list).not.toContain(' open<');
   });
 
   it('shows review work and active cherry-picks without a dashboard of zero counts', () => {
     const value = workspace('DIRECT');
     const render = (activity: { openPrs: number; needsYou: number; tasks: number; runningTask: string | null; spark: null }) =>
-      renderToStaticMarkup(<WorkspaceCards workspaces={[value]} activity={{ [value.id]: activity }} onOpen={() => {}} />);
+      renderToStaticMarkup(<WorkspaceRows workspaces={[value]} activity={{ [value.id]: activity }} onOpen={() => {}} />);
     const active = render({ openPrs: 4, needsYou: 1, tasks: 2, runningTask: 'release-branch', spark: null });
-    expect(active).toContain('4 open PRs');
+    expect(active).toContain('4 open<');
     expect(active).toContain('1 to review');
-    expect(active).toContain('2 active cherry-picks · release-branch');
+    expect(active).toMatch(/title="release-branch">.*?2 cherry-picks<\/span>/);
     const quiet = render({ openPrs: 0, needsYou: 0, tasks: 0, runningTask: null, spark: null });
-    expect(quiet).toContain('No open PRs');
+    expect(quiet).not.toContain(' open<');
     expect(quiet).not.toContain('to review');
     expect(quiet).not.toContain('cherry-picks');
   });
@@ -137,22 +153,19 @@ describe('watched repository workspace UI', () => {
     const onOpen = vi.fn();
     const onUnwatch = vi.fn();
     const onDelete = vi.fn();
-    const cards = WorkspaceCards({ workspaces: [value], onOpen, onUnwatch, onDelete });
-    const card = cards.props.children[0] as ReactElement<{ children: ReactElement[] }>;
-    const actions = card.props.children[7] as ReactElement<{ children: ReactElement<ButtonHTMLAttributes<HTMLButtonElement>>[] }>;
-    const html = renderToStaticMarkup(cards);
+    const rows = WorkspaceRows({ workspaces: [value], onOpen, onUnwatch, onDelete });
+    const html = renderToStaticMarkup(rows);
+    const choice = choicesOf(rows);
 
     expect(html).toMatch(/<a[^>]*aria-label="Open upstream\/project"[^>]*><\/a>/);
-    expect(html).toContain('aria-label="Unwatch upstream/project"');
-    expect(html).toContain('aria-label="Delete contributor/project local data"');
-    expect(html).toContain('Move to Retired and keep all local data');
+    expect(html).toContain('aria-label="More for upstream/project"');
 
-    actions.props.children[0].props.onClick?.({} as MouseEvent<HTMLButtonElement>);
+    choice('Unwatch, keep its data').run();
     expect(onUnwatch).toHaveBeenCalledWith(value);
     expect(onDelete).not.toHaveBeenCalled();
     expect(onOpen).not.toHaveBeenCalled();
 
-    actions.props.children[1].props.onClick?.({} as MouseEvent<HTMLButtonElement>);
+    choice('Delete its data on this Mac…').run();
     expect(onDelete).toHaveBeenCalledWith(value);
     expect(onOpen).not.toHaveBeenCalled();
   });
@@ -170,36 +183,35 @@ describe('watched repository workspace UI', () => {
     const onOpen = vi.fn();
     const onWatch = vi.fn();
     const onDelete = vi.fn();
-    const cards = RetiredWorkspaceCards({ workspaces: [value], onOpen, onWatch, onDelete });
-    const card = cards.props.children[0] as ReactElement<{ children: ReactElement[] }>;
-    const actions = card.props.children[3] as ReactElement<{ children: ReactElement<ButtonHTMLAttributes<HTMLButtonElement>>[] }>;
-    const html = renderToStaticMarkup(cards);
+    const rows = RetiredRows({ workspaces: [value], onOpen, onWatch, onDelete });
+    const html = renderToStaticMarkup(rows);
+    const choice = choicesOf(rows);
 
     expect(html).toContain('My saved Repository tasks');
-    expect(html).toContain('owner/repository · main');
-    expect(html).toContain('Local tasks and files kept');
-    expect(html).not.toMatch(/queued|syncing|cloning|Retry|ws-chip|ws-spark/);
+    expect(html).toContain('Their tasks and files are still on this Mac.');
+    expect(html).not.toMatch(/queued|syncing|cloning|Retry/i);
     expect(onOpen).not.toHaveBeenCalled();
     expect(onWatch).not.toHaveBeenCalled();
     expect(onDelete).not.toHaveBeenCalled();
 
-    actions.props.children[0].props.onClick?.({} as MouseEvent<HTMLButtonElement>);
+    const press = (part: ReactElement<ButtonHTMLAttributes<HTMLElement>> | undefined) => part?.props.onClick?.({ preventDefault: () => {} } as MouseEvent<HTMLElement>);
+    press(find(rows, props => props.href !== undefined));
     expect(onOpen).toHaveBeenCalledWith('original-upstream-workspace');
     expect(onWatch).not.toHaveBeenCalled();
     expect(onDelete).not.toHaveBeenCalled();
 
-    actions.props.children[1].props.onClick?.({} as MouseEvent<HTMLButtonElement>);
+    press(find(rows, props => props.children === 'Watch again'));
     expect(onWatch).toHaveBeenCalledWith(value);
     expect(onDelete).not.toHaveBeenCalled();
 
-    actions.props.children[2].props.onClick?.({} as MouseEvent<HTMLButtonElement>);
+    choice('Delete its data on this Mac…').run();
     expect(onDelete).toHaveBeenCalledWith(value);
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
-  it('shows retired fork metadata from upstream and keeps Delete tied to the physical checkout', () => {
+  it('names a retired fork by its upstream, whatever its own name', () => {
     const value = { ...workspace('FORK'), name: 'Saved release work', upstreamDefaultBranch: 'master' };
-    const html = renderToStaticMarkup(<RetiredWorkspaceCards
+    const html = renderToStaticMarkup(<RetiredRows
       workspaces={[value]}
       onOpen={vi.fn()}
       onWatch={vi.fn()}
@@ -207,17 +219,16 @@ describe('watched repository workspace UI', () => {
     />);
 
     expect(html).toContain('Saved release work');
-    expect(html).toContain('title="upstream/project">upstream/project · master</div>');
+    expect(html).toContain('title="upstream/project"');
     expect(html).toContain('aria-label="upstream/project"');
     expect(html).toContain('aria-label="Open upstream/project"');
-    expect(html).toContain('aria-label="Watch upstream/project again"');
-    expect(html).toContain('aria-label="Delete contributor/project local data"');
-    expect(html).not.toContain('contributor/project · main');
+    expect(html).toContain('aria-label="More for upstream/project"');
+    expect(html).not.toContain('contributor/project');
     expect(html).not.toContain('contributor.png');
   });
 
   it('explains where unwatched repositories are kept when Retired is empty', () => {
-    const html = renderToStaticMarkup(<RetiredWorkspaceCards workspaces={[]} onOpen={vi.fn()} onWatch={vi.fn()} onDelete={vi.fn()} />);
+    const html = renderToStaticMarkup(<RetiredRows workspaces={[]} onOpen={vi.fn()} onWatch={vi.fn()} onDelete={vi.fn()} />);
 
     expect(html).toContain('No retired workspaces. Unwatching keeps your local data.');
     expect(html).not.toContain('<button');
@@ -246,7 +257,7 @@ describe('watched repository workspace UI', () => {
     expect(tasks).not.toContain('Show all tasks');
     expect(tasks).toContain('aria-label="Repository: upstream/project"');
     const home = renderToStaticMarkup(<WorkspaceShell {...props} tab="home" />);
-    expect(home).toContain('<h1>Overview</h1>');
+    expect(home).toMatch(/<h1 class="sr-only">Overview<\/h1>/);
     expect(home).toContain('aria-label="Repository: upstream/project"');
     expect(home).toContain('aria-label="Open tasks"');
     expect(home).toContain('aria-label="Describe a task"');
@@ -284,7 +295,7 @@ describe('watched repository workspace UI', () => {
     vi.stubGlobal('window', { location: { hash: `#/workspaces/${value.id}/issues?source=issues` } });
     const issues = renderToStaticMarkup(<WorkspaceShell {...props} tab="issues" />);
 
-    expect(pulls).toContain('aria-label="Search pull requests by title, number, or author"');
+    expect(pulls).toContain('aria-label="Find a pull request"');
     expect(issues).toContain('aria-label="Source"');
     expect(issues).toContain('aria-selected="true" tabindex="0">GitHub');
     expect(issues).toContain('aria-label="Filters"');
@@ -314,8 +325,8 @@ describe('watched repository workspace UI', () => {
     const zoomed = captureZoom();
     const onSelectPullRequest = vi.fn();
     const onSelectTab = vi.fn();
-    let home: ReactElement<{ onOpenPullRequest: (number: number) => void }> | undefined;
-    let drawer: ReactElement<Parameters<typeof EpicDrawer>[0]> | undefined;
+    let home: ReactElement<{ onOpenPullRequest: (number: number) => void; epics: ReactElement<Parameters<typeof EpicMenu>[0]> }> | undefined;
+    let menu: ReactElement<Parameters<typeof EpicMenu>[0]> | undefined;
     function CaptureHome() {
       const view = workspaceView({
         taskAttention,
@@ -331,7 +342,7 @@ describe('watched repository workspace UI', () => {
         onSelectIssue: () => {},
       });
       home = find(view, props => typeof props.onOpenPullRequest === 'function');
-      drawer = find(view, props => props.concluded !== undefined);
+      menu = home?.props.epics;
       return view;
     }
     renderToStaticMarkup(<CaptureHome />);
@@ -340,8 +351,8 @@ describe('watched repository workspace UI', () => {
     home?.props.onOpenPullRequest(42);
     const issue = issueAttentionItem({ id: 9, epicId: 'ISSUE:github.com:9', number: 9, title: 'Epic', developmentTask: null, body: '', author: 'carol', authorAvatarUrl: '', htmlUrl: '',
       labels: [], assignees: [], commentCount: 0, createdAt: '2026-10-01T08:00:00Z', updatedAt: '2026-10-01T08:00:00Z' }, 'upstream/project', 'workspace-id');
-    drawer?.props.onOpen(issue);
-    drawer?.props.onOpen(jiraAttentionItem(jiraIssue));
+    menu?.props.onOpen(issue);
+    menu?.props.onOpen(jiraAttentionItem(jiraIssue));
     expect(zoomed()).toEqual([
       { kind: 'pull', repo: 'upstream/project', number: 42, workspaceId: 'workspace-id' },
       { kind: 'issue', repo: 'upstream/project', number: 9, workspaceId: 'workspace-id', work: true },
@@ -350,13 +361,6 @@ describe('watched repository workspace UI', () => {
     expect(onSelectPullRequest).not.toHaveBeenCalled();
     expect(onSelectTab).not.toHaveBeenCalled();
   });
-
-  function find<T>(node: ReactNode, has: (props: Record<string, unknown>) => boolean): ReactElement<T> | undefined {
-    if (!isValidElement(node)) return undefined;
-    const props = node.props as Record<string, unknown> & { children?: ReactNode };
-    if (has(props)) return node as ReactElement<T>;
-    return Children.toArray(props.children).map(child => find<T>(child, has)).find(found => found !== undefined);
-  }
 
   const tasksTab = (overrides: Partial<Parameters<typeof WorkspaceShell>[0]> = {}) => workspaceView({
     taskAttention,

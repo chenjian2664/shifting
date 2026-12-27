@@ -1,17 +1,20 @@
 /* Workspaces list and per-workspace shell. */
 
 .ws-page { display: flex; flex-direction: column; height: 100%; }
-/* The head and its tabs stay put; the workspaces scroll under them. */
-.ws-page > :is(.ws-head, .ws-tabs) { flex: none; }
-/* Its scrollbar's 9px track is kept and taken out of the right padding, so the cards end where the head does. */
-.ws-page__body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 0 calc(var(--space-6) - 9px) 30px var(--space-6); }
+/* The head stays put; the workspaces scroll under it. Its scrollbar's 9px track is kept and taken out of the right padding, so the rows end where the head does. */
+.ws-page__body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: var(--space-2) calc(var(--space-6) - 9px) 30px var(--space-6); }
 
-.ws-head { display: flex; align-items: baseline; gap: var(--space-3); }
+.ws-head { display: flex; }
 
 /* The workspace's name and tabs over each of its pages; the page fills what is left. */
 .ws-frame { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .ws-frame__body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+/* The workspace's bar says where one is, so the rows of views under it have no fill. */
+.ws-frame__body [data-tabs='page']::before { background: none; }
 .ws-bar { container: workspace-bar / inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); min-height: 48px; box-sizing: border-box; padding: var(--space-2) var(--space-6); border-bottom: var(--divider-width) solid var(--border); }
+/* It keeps one row down to a window of 1100px. Where it can't, its tabs start on the page's edge and not after the window's buttons. */
+.ws-bar { --row-start: var(--space-6); --row-gap: var(--space-2); }
+.ws-bar > :first-child { margin-left: calc(var(--window-row-inset, var(--space-6)) - var(--space-6)); }
 .ws-bar__name { display: inline-flex; min-width: 0; height: 32px; align-items: center; gap: var(--space-2); font-size: var(--ui-font-size); white-space: nowrap; }
 .ws-bar__name > span { overflow: hidden; text-overflow: ellipsis; }
 .ws-bar__owner { color: var(--muted-foreground); }
@@ -19,25 +22,16 @@
 .ws-bar__count { padding: 0 var(--space-1-5); border-radius: var(--radius-full); background: var(--warning-subtle); color: var(--warning-text); font-size: var(--font-size-sm); font-weight: 600; line-height: 18px; }
 
 @container workspace-bar (max-width: 610px) {
-  .ws-bar > .ws-bar__tabs > button { padding-inline: var(--space-1-5); font-size: var(--font-size-sm); }
+  .ws-bar > .ws-bar__tabs > button { padding-inline: var(--space-1-5); font-size: var(--font-size-sm); line-height: 16px; }
+}
+/* With the work list away the row begins with the window's buttons: the owner's name gives way to them and the tabs stand closer. */
+@container workspace-bar (width < 1000px) { .is-banded .ws-bar__owner { display: none; } }
+@container workspace-bar (610px < width < 1000px) {
+  .is-banded .ws-bar > .ws-bar__tabs > button { padding-inline: var(--space-1-5); font: var(--action-font); }
 }
 
-.ws-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: var(--space-2) var(--space-6) var(--space-3); }
-.ws-tabs [aria-pressed] > span { font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.ws-tabs [aria-pressed] > span { font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
 .ws-watch { margin-left: auto; }
-.ws-retired-note { grid-area: status; margin: 0; font-size: var(--font-size-sm); color: var(--muted-foreground); }
-
-.ws-spacer { flex: 1; }
-
-.ws-error {
-  margin-top: var(--space-3-5);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in oklab, var(--destructive) 40%, transparent);
-  border-radius: var(--radius-sm);
-  background: var(--destructive-subtle);
-  color: var(--destructive);
-  font-size: var(--ui-font-size);
-}
 
 .ws-empty,
 .ws-lede {
@@ -47,68 +41,58 @@
   color: var(--muted-foreground);
 }
 
-.ws-grid {
-  container: repositories / inline-size;
-}
-
-.ws-card {
+/* Repositories, a line each. The numbers stand under each other; where nothing waits or is open, the name takes that room. */
+.ws-lines { container: repositories / inline-size; display: flex; flex-direction: column; gap: 2px; margin-inline: calc(-1 * var(--space-3)); }
+.ws-lines__note { margin: 0 0 var(--space-1); padding-inline: var(--space-3); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.ws-line {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.1fr) minmax(0, 1fr) auto;
-  grid-template-areas: "title activity status actions" "path commits status actions";
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
   min-width: 0;
-  padding: var(--card-pad-y) var(--space-2);
-  border-bottom: var(--divider-width) solid var(--border);
-}
-
-.ws-card.is-retired {
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
-  grid-template-areas: "title status actions" "path status actions";
-}
-
-.ws-card:first-child { border-top: var(--divider-width) solid var(--border); }
-.ws-card:has(.ws-card__hit:hover) { background: var(--hover); }
-.ws-card.is-failed .ws-card-foot__text { color: var(--destructive); }
-
-/* The whole card is the link; action buttons sit above it as siblings. */
-.ws-card__hit {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  border-radius: var(--control-radius);
-}
-
-.ws-card__hit:focus-visible { outline-offset: -2px; }
-
-.ws-card-actions {
-  grid-area: actions;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-1);
-}
-
-.ws-card-actions button {
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
+  min-height: 40px;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr) 88px 72px 184px 28px;
   align-items: center;
-  justify-content: center;
-  min-height: var(--control-height-sm);
-  padding: 0 var(--space-2);
-  border-radius: var(--control-radius);
-  border: 0;
-  background: transparent;
+  column-gap: var(--space-4);
+  padding: var(--space-1-5) var(--space-3);
+  border-radius: var(--radius-md);
   color: var(--muted-foreground);
-  font: var(--action-font);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
+  font-size: var(--font-size-sm); line-height: inherit;
+  font-variant-numeric: tabular-nums;
 }
+.ws-line.is-retired { grid-template-columns: minmax(0, 1fr) auto 28px; }
+.ws-line:has(> .ws-line__hit:hover) { background: var(--hover); }
+/* The whole line is the link; its buttons sit above it. */
+.ws-line__hit { position: absolute; inset: 0; z-index: 1; border-radius: var(--radius-md); }
+.ws-line__hit:focus-visible { outline-offset: -2px; }
+.ws-line :is(.star-button, .ws-line__retry, .ws-line__more, .ws-line__again) { position: relative; z-index: 2; }
+.ws-line :is(.ws-line__more, .ws-line__again) { color: var(--muted-foreground); }
+.ws-line:not(:hover, :focus-within) > .ws-line__more:not([aria-expanded='true']) { opacity: 0; }
 
-.ws-card-actions button:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
-.ws-card-actions button.is-danger:hover { color: var(--destructive-text); background: var(--destructive-subtle); }
+.ws-line__title { display: flex; min-width: 0; align-items: center; gap: var(--space-2); }
+.ws-line__title > .repo-avatar { flex: none; margin-right: var(--space-1); }
+.ws-line__title > .star-button { flex: none; margin: calc(-1 * var(--space-1)); }
+.ws-line__name { min-width: 0; overflow: hidden; color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.ws-line__name > span { color: var(--muted-foreground); }
+.ws-line__note { min-width: 0; flex: 0 4 auto; overflow: hidden; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.ws-line__note.has-icon { display: inline-flex; align-items: center; gap: var(--space-1); }
+.ws-line__note.is-failed { flex: none; color: var(--destructive-text); }
+.ws-line__retry { flex: none; height: 24px; }
+
+.ws-line__asks { color: var(--foreground); text-align: right; white-space: nowrap; }
+:is(.ws-line__open, .ws-line__commits) { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; }
+.ws-line:has(> .ws-line__asks:empty) > .ws-line__title { grid-column: span 2; }
+.ws-line:has(> .ws-line__asks:empty + .ws-line__open:empty) > .ws-line__title { grid-column: span 3; }
+.ws-line__asks:empty, .ws-line__asks:empty + .ws-line__open:empty { display: none; }
+.ws-line__commits > span:last-child { flex: 1; text-align: right; }
+.ws-line__bars { display: inline-flex; height: 16px; flex: none; align-items: flex-end; gap: 2px; }
+.ws-line__bars > i { width: 3px; border-radius: 1px; background: color-mix(in oklab, var(--muted-foreground) 32%, transparent); }
+.ws-line__bars > i.is-week { background: var(--muted-foreground); }
+
+@container repositories (width < 760px) {
+  .ws-line:not(.is-retired) { grid-template-columns: minmax(0, 1fr) 72px 68px 120px 28px; column-gap: var(--space-2); }
+  .ws-line__bars, .ws-line__what { display: none; }
+  .ws-line__note.is-old { flex: none; }
+}
 
 .wss-delete-confirmation {
   display: grid;
@@ -125,128 +109,6 @@
   background: var(--popover);
   color: var(--foreground);
   font: inherit;
-}
-
-.ws-card-title {
-  grid-area: title;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.ws-card-name {
-  font-size: var(--ui-font-size);
-  font-weight: var(--font-weight-semibold);
-  color: var(--foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ws-topo {
-  flex: none;
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-}
-
-/* Keep the star beside its repository and above the row link. */
-.ws-card-title .star-button { position: relative; z-index: 2; margin-block: calc(-1 * var(--space-1)); }
-
-.ws-card-path {
-  grid-area: path;
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ws-card-path.is-running {
-  grid-area: auto / 1 / auto / -1;
-  color: var(--action-foreground);
-}
-
-.ws-stats {
-  grid-area: activity;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-3);
-  font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
-  color: var(--muted-foreground);
-}
-
-.ws-stats strong { color: var(--foreground); font-weight: var(--font-weight-semibold); }
-
-.ws-card-spark {
-  grid-area: commits;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-}
-
-.ws-spark {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-0-5);
-  height: 20px;
-}
-
-.ws-spark > span {
-  display: block;
-  width: 3px;
-  border-radius: 1.5px;
-  background: var(--fill);
-}
-
-.ws-spark > span.is-recent { background: var(--primary); }
-
-.ws-card-spark__label {
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-  padding-bottom: 1px;
-}
-
-.ws-card-foot {
-  grid-area: status;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.ws-card-foot__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-}
-
-.ws-card-foot__text {
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-  max-width: calc(100% - 14px);
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-
-@container repositories (width < 800px) {
-  .ws-card:not(.is-retired) {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
-    grid-template-areas: "title activity actions" "path commits actions" "status status actions";
-  }
-}
-
-@container repositories (width < 530px) {
-  .ws-card:not(.is-retired), .ws-card.is-retired {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "title" "path" "activity" "commits" "status" "actions";
-    gap: 0;
-    padding: var(--card-pad-y) 0;
-  }
-  .ws-card-title, .ws-card-path, .ws-stats, .ws-card-spark, .ws-card-foot, .ws-retired-note { margin-bottom: var(--space-1); }
 }
 
 /* ── Shell tab pages ─────────────────────────────────────── */

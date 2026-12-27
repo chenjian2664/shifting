@@ -14,9 +14,9 @@
 import { Button } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Pencil, Trash2 } from 'lucide-react';
+import { ArrowRight, FolderGit2, Pencil, Trash2 } from 'lucide-react';
 import type { RelatedWorkspaceDto, RepoLineNodeDto, WorkspaceDto, WorkspaceRelationshipDto, WorkspaceRelationshipsDto } from '../types';
-import { Badge, SaveButton, SaveState, Segmented, SelectPill, SettingsCard } from '../settings/primitives';
+import { AccountLine, AddAction, Badge, MoreMenu, Segmented, SelectPill, SettingsCard, SettingsRow } from '../settings/primitives';
 import { Unread } from '../settings/Unread';
 import RepoAvatar from '../RepoAvatar';
 import { relatedWorkspaceRoute, workspaceHasReadableCode } from './model';
@@ -93,60 +93,50 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
   const [existing, setExisting] = useState(false);
   const { busy, error, setError, run } = useAsyncAction();
   const guidanceId = useId();
-  const addButton = <Button variant="outline" type="button" className="setw-btn" disabled={data === null || busy}
-    onClick={() => { setEditing({ workspaceId: '', kind: '', guidance: '', backportByDefault: false }); setExisting(false); setError(null); }}>+ Add related workspace</Button>;
+  const start = () => { setEditing({ workspaceId: '', kind: '', guidance: '', backportByDefault: false }); setExisting(false); setError(null); };
   // Links other workspaces saved to this one; deeper downstream repos only show in the line.
   const linkedHere = data?.related.filter(item => (item.position === 'DOWNSTREAM' || item.position === 'DEPENDENT')
     && (data.line.find(node => node.workspaceId === item.workspaceId)?.parentWorkspaceId ?? workspace.id) === workspace.id) ?? [];
+  const linked = (data?.links.length ?? 0) + linkedHere.length > 0;
+  const face = (other: WorkspaceDto | undefined) => other === undefined ? <span className="setw-tile"><FolderGit2 size={16} aria-hidden="true" /></span>
+    : <RepoAvatar owner={other.monitoredOwner} repo={other.monitoredRepo} size={32} />;
+  const trouble = (why: string | null) => why !== null && <div><AccountLine wrong={`${why}. New work there won’t start.`} /></div>;
   return <div className="related-settings">
-    <SettingsCard footer={<div className="setw-foot-row"><span>Links are saved here and also show in the other workspace. A Fork lets Commits read and cherry-pick from it. PR routing doesn’t change.</span></div>}>
-      <div className="related-card-heading"><strong>Related workspaces</strong>
-        {!!data?.links.length && <Badge>{data.links.length}</Badge>}
-        {!!(data?.links.length || linkedHere.length) && editing === null && addButton}
-      </div>
+    <div className="setw-section"><span className="setw-section-title">Related workspaces</span><span className="setw-section-note">Where agents here also look</span></div>
+    <SettingsCard footer={linked && editing === null ? <AddAction label="Add a related workspace" onClick={start} /> : undefined}>
       {data !== null && data.line.length > 1 && <RepoLine line={data.line} workspaces={data.workspaces} current={workspace.id} />}
       {(data === null || loadError !== null) && <Unread what="related workspaces" error={loadError} read={read} line />}
       {error !== null && <div className="setw-error" role="alert">{error}</div>}
-      {data?.links.length === 0 && linkedHere.length === 0 && editing === null && <div className="related-empty">
-        <strong>No related workspaces</strong><p>Add a Fork or Dependency so agents in {workspace.name} know where else to look.</p>{addButton}
-      </div>}
+      {data !== null && !linked && editing === null && <SettingsRow icon={face(undefined)} title="No related workspace yet"
+        subtitle={`Add a fork or a dependency, so agents in ${workspace.name} know where else to look.`}>
+        <Button variant="outline" type="button" className="setw-btn" onClick={start}>Add workspace</Button>
+      </SettingsRow>}
       {data?.links.filter(link => !existing || link.workspaceId !== editing?.workspaceId).map(link => {
         const destination = data.workspaces.find(item => item.id === link.workspaceId);
         const unavailable = unavailableReason(link, destination);
         const name = destination?.name ?? link.workspaceId;
-        return <SaveState key={link.workspaceId}>{({ failure }) => <div className="related-row">
-          {destination && <RepoAvatar owner={destination.monitoredOwner} repo={destination.monitoredRepo} size={28} />}
-          <div className="related-row-main">
-            <div className="related-row-title"><strong>{name}</strong><span className={`related-badge is-${link.kind.toLowerCase()}`}>{link.kind === 'FORK' ? 'Fork' : 'Dependency'}</span>
-              {unavailable && <span className="related-badge is-unavailable">Unavailable</span>}</div>
-            {link.backportByDefault && <div className="related-guidance">Upstream in {workspace.name}’s repo line</div>}
-            {link.guidance && <div className="related-guidance">{link.guidance}</div>}
-            {unavailable && <div className="related-unavailable">{unavailable}. New work there won’t start.</div>}
-            {failure}
-          </div>
-          <div className="related-row-actions"><ViewLinks workspaceId={workspace.id} relatedWorkspaceId={link.workspaceId} unavailable={unavailable} />
-            <span className="related-edit-actions">
-              <SaveButton variant="ghost" size="icon-xs" aria-label={`Edit ${name}`} title="Edit" busy={busy}
-                onClick={() => { setEditing(link); setExisting(true); setError(null); }}><Pencil aria-hidden="true" /></SaveButton>
-              <SaveButton variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} title="Remove" unsaved="Not removed."
-                onClick={() => window.bridge.removeWorkspaceRelationship(workspace.id, link.workspaceId).then(tellChanged)}><Trash2 aria-hidden="true" /></SaveButton>
-            </span>
-          </div>
-        </div>}</SaveState>;
+        return <SettingsRow key={link.workspaceId} icon={face(destination)} title={name} badge={<Badge>{link.kind === 'FORK' ? 'Fork' : 'Dependency'}</Badge>} subtitle={unavailable === null && !link.backportByDefault && !link.guidance ? undefined : <>
+          {trouble(unavailable)}
+          {link.backportByDefault && <div>Upstream in {workspace.name}’s repo line</div>}
+          {link.guidance && <div className="related-guidance">{link.guidance}</div>}
+        </>}>
+          <ViewLinks workspaceId={workspace.id} relatedWorkspaceId={link.workspaceId} unavailable={unavailable} />
+          <MoreMenu label={`More for ${name}`} busy={busy} items={[
+            { label: 'Edit…', icon: <Pencil aria-hidden="true" />, run: () => { setEditing(link); setExisting(true); setError(null); } },
+            { label: 'Remove', icon: <Trash2 aria-hidden="true" />, destructive: true, unsaved: 'Not removed.', run: () => window.bridge.removeWorkspaceRelationship(workspace.id, link.workspaceId).then(tellChanged) },
+          ]} />
+        </SettingsRow>;
       })}
       {linkedHere.map(link => {
         const other = data?.workspaces.find(item => item.id === link.workspaceId);
         const unavailable = unavailableReason(link, other);
         const name = other?.name ?? link.workspaceId;
-        return <div className="related-row is-incoming" key={link.workspaceId}>
-          {other && <RepoAvatar owner={other.monitoredOwner} repo={other.monitoredRepo} size={28} />}
-          <div className="related-row-main">
-            <div className="related-row-title"><strong>{name}</strong><span className="related-badge">{positionLabel[link.position]}</span>
-              {unavailable && <span className="related-badge is-unavailable">Unavailable</span>}</div>
-            <div className="related-guidance">{link.position === 'DOWNSTREAM' ? `Takes changes from ${workspace.name}` : `Uses ${workspace.name}`}. Edit it in {name}.</div>
-          </div>
-          <div className="related-row-actions"><ViewLinks workspaceId={workspace.id} relatedWorkspaceId={link.workspaceId} unavailable={unavailable} /></div>
-        </div>;
+        return <SettingsRow key={link.workspaceId} icon={face(other)} title={name} badge={<Badge>{positionLabel[link.position]}</Badge>} subtitle={<>
+          {trouble(unavailable)}
+          <div>{link.position === 'DOWNSTREAM' ? `Takes changes from ${workspace.name}` : `Uses ${workspace.name}`}. Edit it in {name}.</div>
+        </>}>
+          <ViewLinks workspaceId={workspace.id} relatedWorkspaceId={link.workspaceId} unavailable={unavailable} />
+        </SettingsRow>;
       })}
       {editing !== null && <form className="related-form" onSubmit={event => {
         event.preventDefault();
@@ -193,5 +183,6 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
         </div>
       </form>}
     </SettingsCard>
+    {linked && <div className="setw-footnote">A link also shows in the other workspace. From a fork, Commits can read and cherry-pick.</div>}
   </div>;
 }

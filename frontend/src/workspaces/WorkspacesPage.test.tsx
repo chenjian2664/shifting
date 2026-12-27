@@ -22,14 +22,14 @@ describe('workspaces page', () => {
     const cold = renderToStaticMarkup(<WorkspacesPage onOpen={() => {}} />);
     expect(cold).toContain('Loading workspaces…');
     expect(cold).not.toContain('Watch a repository');
-    expect(cold).not.toContain('<span>0</span>');
+    expect(cold).not.toContain('ws-tabs__count');
 
     setCached('workspaces:watched', [workspace('watched-id')]);
     setCached('workspaces:retired', [workspace('retired-id')]);
     const seeded = renderToStaticMarkup(<WorkspacesPage onOpen={() => {}} />);
     expect(seeded).not.toContain('Loading workspaces…');
-    expect(seeded).toContain('Watched <span>1</span>');
-    expect(seeded).toContain('Retired <span>1</span>');
+    expect(seeded).toContain('Watched <span class="ws-tabs__count">1</span>');
+    expect(seeded).toContain('Retired <span class="ws-tabs__count">1</span>');
     expect(seeded).toContain('data-workspace-id="watched-id"');
   });
 });

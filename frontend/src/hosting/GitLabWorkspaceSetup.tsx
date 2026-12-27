@@ -18,9 +18,16 @@ import ErrorDetails from '../ErrorDetails';
 import { Clickable } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
 import type { HostingConnectionDto, HostingRepositoryDto, WorkspaceDto } from '../types';
+import { unusualBranch } from '../workspaces/model';
 import GitLabAccounts from './GitLabAccounts';
 
-export default function GitLabWorkspaceSetup({ initialWorkspace, onAdded }: { initialWorkspace?: WorkspaceDto; onAdded: (workspace: WorkspaceDto) => void }) {
+export default function GitLabWorkspaceSetup({ initialWorkspace, workspaces, onAdded, onOpenWorkspace }: {
+  initialWorkspace?: WorkspaceDto;
+  /** What is watched already, null until that is known. */
+  workspaces: WorkspaceDto[] | null;
+  onAdded: (workspace: WorkspaceDto) => void;
+  onOpenWorkspace: (workspaceId: string) => void;
+}) {
   const [account, setAccount] = useState<HostingConnectionDto | null>(null);
   const [query, setQuery] = useState(initialWorkspace ? `${initialWorkspace.selectedOwner}/${initialWorkspace.selectedRepo}` : '');
   const [repositories, setRepositories] = useState<HostingRepositoryDto[]>([]);
@@ -55,6 +62,11 @@ export default function GitLabWorkspaceSetup({ initialWorkspace, onAdded }: { in
     finally { setAdding(null); }
   };
 
+  const watchedIn = ({ remoteId }: HostingRepositoryDto) => workspaces?.find(each => each.hostingServer.webBaseUrl === account?.instance.webBaseUrl
+    && [each.selectedRepositoryId, each.monitoredRepositoryId].some(id => String(id) === remoteId))?.id ?? null;
+  const rows = repositories.map(repository => ({ ...repository, workspaceId: watchedIn(repository) }))
+    .toSorted((left, right) => Number(left.workspaceId !== null) - Number(right.workspaceId !== null));
+
   return <>
     <div className="hosting-watch-accounts">
       <GitLabAccounts selected={account?.account.id} server={initialWorkspace?.hostingServer} onSelect={selectAccount} autoSelectFirst disabled={adding !== null} />
@@ -67,15 +79,17 @@ export default function GitLabWorkspaceSetup({ initialWorkspace, onAdded }: { in
       {error !== null && <ErrorDetails message={error} className="modal__empty" />}
       <div className="modal__list">
         {loading ? <Loading className="px-5 py-6 text-center">Searching…</Loading>
-          : unread !== null ? <Failure className="py-6" title="Couldn’t search your projects" why={unread} onRetry={search} /> : repositories.map(repository => {
-          const slash = repository.fullPath.lastIndexOf('/');
-          return <Clickable className="modal-repo-row" key={repository.id} label={`Watch ${repository.fullPath}`} onOpen={() => { void watch(repository); }}>
-            <RepoAvatar owner={repository.fullPath.slice(0, slash)} repo={repository.fullPath.slice(slash + 1)} size={28} radius={7} github={false} />
+          : unread !== null ? <Failure className="py-6" title="Couldn’t search your projects" why={unread} onRetry={search} /> : rows.map(repository => {
+          const slash = repository.fullPath.lastIndexOf('/'), { workspaceId } = repository;
+          const about = repository.defaultBranch === null ? 'No default branch' : unusualBranch(repository.defaultBranch);
+          return <Clickable className="modal-repo-row" key={repository.id} label={workspaceId === null ? `Watch ${repository.fullPath}` : `${repository.fullPath}, watching`}
+            onOpen={() => { if (workspaceId === null) void watch(repository); else onOpenWorkspace(workspaceId); }}>
+            <RepoAvatar owner={repository.fullPath.slice(0, slash)} repo={repository.fullPath.slice(slash + 1)} size={28} github={false} />
             <div className="modal-repo-row__text">
               <div className="modal-repo-row__head"><span className="modal-repo-row__name">{repository.fullPath}</span></div>
-              <div className="modal-repo-row__meta">{repository.defaultBranch === null ? 'No default branch' : `branch ${repository.defaultBranch}`}</div>
+              {about !== null && <div className="modal-repo-row__meta">{about}</div>}
             </div>
-            <span className="modal-repo-row__pill">{waits && adding === repository.id ? <Spinner label="Watching" /> : 'Watch'}</span>
+            {workspaceId !== null ? <span className="modal-repo-row__watching">Watching</span> : <span className="modal-repo-row__pill">{waits && adding === repository.id ? <Spinner label="Watching" /> : 'Watch'}</span>}
           </Clickable>;
         })}
         {!loading && repositories.length === 0 && unread === null && <div className="modal__empty">

@@ -184,9 +184,10 @@ it('preserves watch progress on background clicks and keeps explicit cancellatio
     global: 'WatchRepositoryTests',
     styles: true,
     charset: true,
-    body: "const results = await window.webContents.executeJavaScript('(async () => [...await WatchRepositoryTests.run(), ...await WatchRepositoryTests.runStrategies()])()');",
+    body: "const results = await window.webContents.executeJavaScript('(async () => [...await WatchRepositoryTests.run(), ...await WatchRepositoryTests.runStrategies(), ...await WatchRepositoryTests.runWatched()])()');",
   });
   expect(results).toEqual(['background clicks preserve progress', 'explicit cancellation discards a late preview', 'preview caches belong to each repository and dialog',
     'watch from review confirms and refreshes', 'a failed search or routing says why and tries again',
-    'workflow switching reuses pending and completed previews', 'workflow switching ignores stale previews', 'workflow errors recover without changing consent']);
+    'workflow switching reuses pending and completed previews', 'workflow switching ignores stale previews', 'workflow errors recover without changing consent',
+    'a watched repository goes last, says so and opens its workspace']);
 }, deadline(30_000));

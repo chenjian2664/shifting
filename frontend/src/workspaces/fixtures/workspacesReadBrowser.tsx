@@ -70,7 +70,7 @@ export async function run() {
         answer = Promise.withResolvers(); answer.resolve([workspaceFixture({ id: 'one', name: 'owner/repo', monitoredOwner: 'owner', monitoredRepo: 'repo' })]);
         button('Try again').click();
         await until(() => document.querySelector('[data-workspace-id="one"]') !== null, 'and then the workspaces are there');
-        assert(document.querySelector('.slate-state') === null && words().includes('Watched 1') && words().includes('Retired 0'), `with their counts: ${words()}`);
+        assert(document.querySelector('.slate-state') === null && words().includes('Watched 1') && !words().includes('Retired 0'), `with their counts, but no zero: ${words()}`);
       }
       finally { view.dispose(); }
     }],
@@ -94,9 +94,11 @@ export async function run() {
         press(retry); await settle(); press(retry); await settle();
         assert(asked.length === 1 && retry.ariaBusy === 'true' && retry.textContent === 'Retry clone' && document.activeElement === retry, 'Retry waits in place, once');
         asked[0].answer.reject(new Error('No room on this Mac')); await settle();
-        assert(element('.ws-card-foot__text').textContent === 'Sync failed just now: No room on this Mac' && retry.ariaBusy === null, `The card says why: ${element('.ws-card-foot__text').textContent}`);
+        const failed = element('.ws-line__note.is-failed');
+        assert(failed.textContent === 'Sync failed' && failed.title === 'Sync failed just now: No room on this Mac' && retry.ariaBusy === null, `The row says that it failed, and its tip why: ${failed.title}`);
 
-        press(button('Unwatch owner/repo')); await settle();
+        press(button('More for owner/repo')); await settle();
+        press(button('Unwatch, keep its data')); await settle();
         const dialog = element<HTMLDialogElement>('dialog');
         press(button('Unwatch', dialog)); await settle();
         assert(button('Unwatch', dialog).ariaBusy === 'true' && button('Cancel', dialog).disabled, 'The question waits');

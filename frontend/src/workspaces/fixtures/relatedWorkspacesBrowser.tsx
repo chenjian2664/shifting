@@ -78,10 +78,12 @@ async function settingsScenario() {
     return found;
   };
   const click = async (label: string) => { button(label).click(); await settle(); };
+  /** One of the choices behind a link's "…". */
+  const more = async (name: string, choice: string) => { await click(`More for ${name}`); await click(choice); };
   try {
     await settle();
-    assert(view.host.textContent?.includes('No related workspaces'), 'Empty state');
-    await click('+ Add related workspace');
+    assert(view.host.textContent?.includes('No related workspace yet'), 'Empty state');
+    await click('Add workspace');
     await click('Related workspace');
     const options = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')];
     assert(options.find(item => item.textContent?.includes('Repository'))?.disabled, 'Self disabled');
@@ -101,7 +103,7 @@ async function settingsScenario() {
     assert(view.host.querySelector('textarea') === null, 'Successful save closes form');
     assert(view.host.querySelectorAll('a[href="#/workspaces/repo/related/iceberg/commits"]').length === 1, 'Settings links keep the current workspace');
     assert(view.host.querySelectorAll('a').length === 2, 'Memory and commits links');
-    await click('Edit Apache Iceberg');
+    await more('Apache Iceberg', 'Edit…');
     await click('Fork');
     const backport = element<HTMLInputElement>('input[type="checkbox"]', view.host, 'Fork exposes a default backport source');
     backport.click(); await settle();
@@ -109,19 +111,19 @@ async function settingsScenario() {
     assert(view.host.textContent?.includes('Upstream in Repository’s repo line'), 'The chosen upstream is saved and shown');
     const removing = Promise.withResolvers<void>(), { removeWorkspaceRelationship: remove } = window.bridge;
     window.bridge.removeWorkspaceRelationship = async (...link) => { await removing.promise; return remove(...link); };
-    await click('Remove Apache Iceberg');
-    assert(element<HTMLButtonElement>('[aria-label="Edit Apache Iceberg"]', view.host).disabled, 'A link on its way out can’t be edited');
+    await more('Apache Iceberg', 'Remove');
+    assert(element<HTMLButtonElement>('[aria-label="More for Apache Iceberg"]', view.host).ariaBusy === 'true', 'A link on its way out waits in its place and can’t be edited');
     removing.resolve();
-    await until(() => view.host.textContent?.includes('No related workspaces') === true, 'Removed link disappears');
+    await until(() => view.host.textContent?.includes('No related workspace yet') === true, 'Removed link disappears');
     view.missingCheckout(); await settle();
     assert(view.host.querySelectorAll('a').length === 0, 'Missing checkout disables links');
     assert(view.host.textContent?.includes('Keep this'), 'Missing checkout keeps guidance');
     view.unavailable(); await settle();
     assert(view.host.textContent?.includes('Workspace unavailable'), 'Unavailable destination keeps saved relationship visible');
-    await click('Remove missing');
+    await more('missing', 'Remove');
     view.downstream(); await settle();
     assert(view.host.textContent?.includes('Takes changes from Repository. Edit it in Apache Iceberg.'), 'A link saved by another workspace shows read-only');
-    assert(view.host.querySelector('[aria-label="Edit Apache Iceberg"]') === null, 'Another workspace’s link cannot be edited here');
+    assert(view.host.querySelector('[aria-label="More for Apache Iceberg"]') === null, 'Another workspace’s link cannot be edited here');
     assert([...view.host.querySelectorAll('.related-line-repo')].map(item => item.textContent).join(' → ') === 'Repository → Apache Iceberg', 'Repo line runs downstream');
     return [{ name: 'settings, server errors, edit, removal and links saved elsewhere' }];
   } finally { view.close(); }
@@ -195,12 +197,14 @@ async function navigationScenario() {
   const ownTab = (label: string) => host.querySelector<HTMLButtonElement>(`[aria-label="Workspace navigation"] [aria-label="${label}"]`);
   const openRelated = (tab: 'commits' | 'context') => { window.location.hash = relatedWorkspaceRoute(repository.id, iceberg.id, tab); };
   const selected = (tab: 'commits' | 'context') => window.location.hash === relatedWorkspaceRoute(repository.id, iceberg.id, tab);
+  /** Whose memory shows: its guidelines say which commit of the repository they are from, here named like it. */
+  const memoryOf = (id: string, within = '') => host.querySelector<HTMLElement>(`${within}#mem-tab-guidelines`)?.title === `As of ${id}`;
   const staysHere = () => {
     assert(host.querySelector('.app-sidebar__ws-name')?.textContent === repository.name, 'Current workspace stays selected');
     assert(!reads.includes(`workspace:${iceberg.id}`), 'App never switches to the related workspace');
   };
   try {
-    await until(() => host.querySelector('.mem-head')?.textContent === repository.id, 'Current workspace loaded');
+    await until(() => memoryOf(repository.id), 'Current workspace loaded');
     assert(host.querySelector('[aria-label="Related workspaces"]') === null, 'Sidebar lists no related workspaces');
     openRelated('commits');
     await until(() => selected('commits') && host.querySelector('.related-view')?.textContent?.includes('iceberg commit') === true, 'Related commits loaded');
@@ -211,17 +215,17 @@ async function navigationScenario() {
     assert(bounds !== undefined && bounds.height > 300 && bounds.bottom <= window.innerHeight, 'Related content fits the main panel');
 
     openRelated('context');
-    await until(() => selected('context') && host.querySelector('.related-view .mem-head')?.textContent === iceberg.id, 'Related memory loaded');
+    await until(() => selected('context') && memoryOf(iceberg.id, '.related-view '), 'Related memory loaded');
     staysHere();
     assert(ownTab('Memory')?.getAttribute('aria-current') === null, 'Current repository memory is not highlighted');
     window.history.back();
     await until(() => selected('commits') && host.querySelector('.related-view')?.textContent?.includes('iceberg commit') === true, 'Back restores related commits');
     window.history.forward();
-    await until(() => selected('context') && host.querySelector('.related-view .mem-head')?.textContent === iceberg.id, 'Forward restores related memory');
+    await until(() => selected('context') && memoryOf(iceberg.id, '.related-view '), 'Forward restores related memory');
     staysHere();
 
     ownTab('Memory')?.click();
-    await until(() => window.location.hash === workspaceRoute(repository.id, 'context') && host.querySelector('.mem-head')?.textContent === repository.id, 'Own memory tab returns to the current repository');
+    await until(() => window.location.hash === workspaceRoute(repository.id, 'context') && memoryOf(repository.id), 'Own memory tab returns to the current repository');
     assert(host.querySelector('.related-view') === null, 'Related panel closes on own tab');
     openRelated('commits');
     await until(() => selected('commits') && host.querySelector('.related-view') !== null, 'Related commits reopen');

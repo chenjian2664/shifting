@@ -46,10 +46,29 @@ function select(host: HTMLElement, id: number) {
   field.value = String(id); field.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function accountCard(host: HTMLElement, login: string): HTMLElement {
-  const card = [...host.querySelectorAll<HTMLElement>('.setw-card')].find(value => value.textContent?.includes(login));
-  assert(card !== undefined, `Missing account card for ${login}`);
-  return card;
+function accountRow(host: HTMLElement, login: string): HTMLElement {
+  const row = [...host.querySelectorAll<HTMLElement>('.setw-row')].find(value => value.querySelector('.setw-row-title')?.textContent === login);
+  assert(row !== undefined, `Missing account row for ${login}`);
+  return row;
+}
+
+/** What is wrong with an account, as its row says in amber. */
+const wrong = (host: HTMLElement, login: string) => accountRow(host, login).querySelector('.setw-warns')?.textContent ?? null;
+
+/** Picks what an account's … can do. */
+async function pick(host: HTMLElement, login: string, item: string) {
+  button(`More for ${login}`, host).click(); await settle();
+  button(item, host).click(); await settle();
+}
+
+/** What a menu's button names, beside the picture. */
+const shown = (picker: Element) => picker.querySelector('.setw-pill-label')?.textContent;
+const dialogOf = (host: HTMLElement) => host.querySelector<HTMLDialogElement>('dialog[open]');
+/** A field of the open dialog, by the words over it. */
+function field(host: HTMLElement, label: string): HTMLInputElement {
+  const words = [...dialogOf(host)?.querySelectorAll('label') ?? []].find(each => each.textContent === label);
+  assert(words?.control instanceof HTMLInputElement, `Missing field: ${label}`);
+  return words.control;
 }
 
 export async function run() {
@@ -387,7 +406,7 @@ export async function run() {
         assert(view.host.querySelector('[role="alert"]') === null && searches.at(-1)?.accountId === 2, 'Recovery lost the selected account');
       } finally { view.dispose(); }
     }],
-    ['Show all GitLab account cards immediately without selecting or changing an account', async () => {
+    ['Show all GitLab accounts in one list, and of each only what is wrong with it', async () => {
       const view = createFixtureRoot();
       const publicServer: HostingServerDto = { provider: 'GITLAB', webBaseUrl: 'https://gitlab.com', apiBaseUrl: 'https://gitlab.com/api/v4' };
       let writes = 0;
@@ -400,12 +419,11 @@ export async function run() {
       try {
         flushSync(() => view.root.render(<GitLabSettings />));
         await until(() => view.host.textContent?.includes('developer-2') === true, 'Saved accounts did not appear');
-        const connected = accountCard(view.host, 'developer-1');
-        const disconnected = accountCard(view.host, 'developer-2');
-        assert(connected.textContent?.includes('https://gitlab.com') && connected.textContent.includes('Connected'), 'Connected account must show its server and status');
-        assert(disconnected.textContent?.includes(SERVER.webBaseUrl) && disconnected.textContent.includes('Disconnected'), 'Disconnected account must remain visible with its server');
-        button('Update…', connected); button('Disconnect', connected); button('Reconnect', disconnected);
-        assert(view.host.querySelector('select') === null && writes === 0, 'Opening settings must not select or change an account');
+        assert(element('.setw-row-sub', accountRow(view.host, 'developer-1')).textContent === 'gitlab.com', `One that works says whose it is and no more: ${accountRow(view.host, 'developer-1').textContent}`);
+        assert(wrong(view.host, 'developer-1') === null && wrong(view.host, 'developer-2') === 'Signed out', 'One that does not says so first');
+        assert(accountRow(view.host, 'developer-2').textContent?.includes('Signed out · gitlab.example.com:8443'), 'and stays with its server');
+        button('Sign in', accountRow(view.host, 'developer-2'));
+        assert(view.host.querySelectorAll('.setw-card').length === 1 && view.host.querySelector('select') === null && writes === 0, 'Opening settings must not select or change an account');
       } finally { view.dispose(); }
     }],
     ['Disconnect only the chosen GitLab account and retain it after a failure', async () => {
@@ -423,15 +441,15 @@ export async function run() {
       try {
         flushSync(() => view.root.render(<GitLabSettings />));
         await until(() => view.host.textContent?.includes('developer-2') === true, 'Accounts did not load');
-        const dialog = () => view.host.querySelector<HTMLDialogElement>('dialog[open]');
-        button('Disconnect', accountCard(view.host, 'developer-2')).click(); await settle();
+        const dialog = () => dialogOf(view.host);
+        await pick(view.host, 'developer-2', 'Disconnect…');
         assert(dialog()?.textContent?.startsWith('Disconnect developer-2?') === true && disconnected.length === 0, 'Disconnect must ask first and name the account');
         button('Disconnect', dialog() ?? view.host).click();
         await until(() => dialog()?.querySelector('[role="alert"]')?.textContent === 'Disconnect failed', 'Disconnect failure was not shown');
-        assert(accountCard(view.host, 'developer-2').textContent?.includes('Connected'), 'Failed disconnect removed the account');
+        assert(wrong(view.host, 'developer-2') === null, 'Failed disconnect removed the account');
         button('Disconnect', dialog() ?? view.host).click();
-        await until(() => dialog() === null && accountCard(view.host, 'developer-2').textContent?.includes('Disconnected') === true, 'Successful disconnect did not update the card');
-        assert(disconnected.join(',') === '2,2' && accountCard(view.host, 'developer-1').textContent?.includes('Connected'), 'Disconnect changed the wrong account');
+        await until(() => dialog() === null && wrong(view.host, 'developer-2') === 'Signed out', 'Successful disconnect did not update the row');
+        assert(disconnected.join(',') === '2,2' && wrong(view.host, 'developer-1') === null, 'Disconnect changed the wrong account');
         assert(view.host.querySelector('[role="alert"]') === null, 'Successful retry retained the error');
       } finally { view.dispose(); }
     }],
@@ -451,26 +469,24 @@ export async function run() {
       try {
         flushSync(() => view.root.render(<GitLabSettings />));
         await until(() => view.host.textContent?.includes('developer-2') === true, 'Accounts did not load');
-        assert(checked.length === 0 && accountCard(view.host, 'developer-1').textContent?.includes('Permissions have not been checked.'),
-          'Opening settings must not inspect credentials automatically');
-        const chosen = () => accountCard(view.host, 'developer-2');
-        button('Check permissions', chosen()).click();
-        await until(() => chosen().textContent?.includes('Missing permissions') === true, 'Missing permission report did not appear');
-        assert(chosen().textContent?.includes('Granted scopes: read_user') && chosen().textContent?.includes(permissions.detail), 'Granted scopes or repair guidance is missing');
-        assert(accountCard(view.host, 'developer-1').textContent?.includes('Permissions have not been checked.'), 'Checking changed the wrong account');
+        assert(checked.length === 0 && wrong(view.host, 'developer-1') === null, 'Opening settings must not inspect credentials automatically');
+        const chosen = () => accountRow(view.host, 'developer-2');
+        await pick(view.host, 'developer-2', 'Check permissions');
+        await until(() => wrong(view.host, 'developer-2') === permissions.detail, 'Missing permission report did not appear');
+        assert(wrong(view.host, 'developer-1') === null, 'Checking changed the wrong account');
 
         permissions = { status: 'UNAVAILABLE', scopes: [], detail: 'This server cannot inspect the token; permissions remain unverified.' };
-        button('Check permissions', chosen()).click();
-        await until(() => chosen().textContent?.includes('Permissions unavailable') === true, 'Unavailable inspection was not distinguished');
-        assert(chosen().textContent?.includes(permissions.detail) && !chosen().textContent?.includes('read_user'), 'Unavailable inspection retained stale scopes');
-        permissions = { status: 'VERIFIED', scopes: ['api'], detail: 'API scope verified; project membership still applies.' };
-        button('Check permissions', chosen()).click();
-        await until(() => chosen().textContent?.includes('Permissions verified') === true, 'Verified report did not appear');
-        assert(chosen().textContent?.includes('Connected') && checked.join(',') === '2,2,2', 'Checks must preserve the connection and target account');
+        button('Check again', chosen()).click();
+        await until(() => wrong(view.host, 'developer-2') === permissions.detail, 'Unavailable inspection was not distinguished');
         failure = true;
-        button('Check permissions', chosen()).click();
+        await pick(view.host, 'developer-2', 'Check permissions');
         await until(() => chosen().querySelector('[role="alert"] > span')?.textContent === 'Not checked. Reconnect this account', 'Check failure did not show its actionable reason');
-        assert(!chosen().textContent?.includes('Permissions verified'), 'A failed recheck must clear its previous verified result');
+        assert(wrong(view.host, 'developer-2') === null, 'A failed recheck must clear what an earlier one found');
+        failure = false;
+        permissions = { status: 'VERIFIED', scopes: ['api'], detail: 'API scope verified; project membership still applies.' };
+        await pick(view.host, 'developer-2', 'Check permissions');
+        await until(() => chosen().querySelector('.setw-save')?.textContent === 'Checked', 'One that is fine says that it was checked');
+        assert(wrong(view.host, 'developer-2') === null && !chosen().textContent?.includes(permissions.detail) && checked.join(',') === '2,2,2,2', 'and nothing else, and only the chosen one was');
       } finally { view.dispose(); }
     }],
     ['Starting a rejected reconnect clears only permission reports on that server', async () => {
@@ -479,9 +495,9 @@ export async function run() {
         const login = Promise.withResolvers<HostingConnectionDto>();
         let logins = 0;
         const publicServer: HostingServerDto = { provider: 'GITLAB', webBaseUrl: 'https://gitlab.com', apiBaseUrl: 'https://gitlab.com/api/v4' };
-        const rows = [account(1), account(2), account(3, publicServer)].map(row => ({
-          ...row, permissions: { status: 'VERIFIED' as const, scopes: ['api'], detail: 'API permission verified.' },
-        }));
+        // Settings says only what is wrong with an account, the list of a dialog also that all is well.
+        const permissions: HostingPermissionsDto = surface === 'settings' ? { status: 'MISSING', scopes: [], detail: 'It lacks the api permission' } : { status: 'VERIFIED', scopes: ['api'], detail: 'API permission verified.' };
+        const rows = [account(1), account(2), account(3, publicServer)].map(row => ({ ...row, permissions }));
         window.bridge = {
           getGitLabCliStatus: readyCli,
           listHostingAccounts: async () => rows,
@@ -492,21 +508,21 @@ export async function run() {
           return <GitLabAccounts selected={selected} onSelect={value => setSelected(value.account.id)} />;
         };
         const cleared = () => surface === 'settings'
-          ? !accountCard(view.host, 'developer-1').textContent?.includes('Permissions verified') && !accountCard(view.host, 'developer-2').textContent?.includes('Permissions verified')
+          ? wrong(view.host, 'developer-1') === null && wrong(view.host, 'developer-2') === null
           : !view.host.textContent?.includes('Permissions verified');
         try {
           flushSync(() => view.root.render(surface === 'settings' ? <GitLabSettings /> : <Selector />));
-          await until(() => view.host.textContent?.includes('Permissions verified') === true, 'Verified account report did not load');
-          if (surface === 'settings') button('Update…', accountCard(view.host, 'developer-1')).click();
+          await until(() => view.host.textContent?.includes(surface === 'settings' ? permissions.detail : 'Permissions verified') === true, 'Account report did not load');
+          if (surface === 'settings') await pick(view.host, 'developer-1', 'Sign in again…');
           else button('Add or reconnect a GitLab account', view.host).click();
           await until(() => view.host.textContent?.includes('Sign in with GitLab') === true, 'Reconnect form did not load');
           if (surface === 'selector') changeInput(element<HTMLInputElement>('[aria-label="GitLab server"]', view.host), SERVER.webBaseUrl);
           await settle(); button('Sign in with GitLab', view.host).click();
-          await until(() => logins === 1 && cleared(), 'Starting reconnect retained stale verified permissions');
+          await until(() => logins === 1 && cleared(), 'Starting reconnect retained a stale report');
           login.reject(new Error("Missing api permission"));
           await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'Missing api permission', 'Reconnect rejection did not appear');
-          assert(cleared(), 'Rejected reconnect restored stale verified permissions');
-          if (surface === 'settings') assert(accountCard(view.host, 'developer-3').textContent?.includes('Permissions verified'), 'Reconnect cleared another server permissions');
+          assert(cleared(), 'Rejected reconnect restored a stale report');
+          if (surface === 'settings') assert(wrong(view.host, 'developer-3') === permissions.detail, 'Reconnect cleared another server permissions');
           else {
             select(view.host, 2); await settle();
             assert(cleared(), 'Reconnect did not clear the other account on its server');
@@ -529,19 +545,18 @@ export async function run() {
       try {
         flushSync(() => view.root.render(<GitLabSettings />));
         await until(() => view.host.textContent?.includes('developer-2') === true, 'Accounts did not load');
-        button('Update…', accountCard(view.host, 'developer-1')).click(); await settle();
-        const publicField = element<HTMLInputElement>('[aria-label="GitLab server"]', view.host);
-        assert(publicField.disabled && publicField.value === publicServer.webBaseUrl, 'Update lost its saved public server');
-        changeInput(element<HTMLInputElement>('[aria-label="GitLab personal access token"]', view.host), 'updated-token');
-        await settle(); button('Connect GitLab', view.host).click();
-        await until(() => view.host.textContent?.includes('updated-developer') === true, 'Updated account was not shown');
+        await pick(view.host, 'developer-1', 'Sign in again…');
+        assert(field(view.host, 'Server').disabled && field(view.host, 'Server').value === publicServer.webBaseUrl, 'Signing in again lost its saved public server');
+        button('Access token', view.host).click(); await settle();
+        changeInput(field(view.host, 'Access token'), 'updated-token');
+        await settle(); button('Connect', view.host).click();
+        await until(() => dialogOf(view.host) === null && view.host.textContent?.includes('updated-developer') === true, 'Updated account was not shown');
         assert(!view.host.textContent?.includes('developer-1'), 'Updating duplicated the previous identity');
-        button('Reconnect', accountCard(view.host, 'developer-2')).click();
-        await until(() => view.host.textContent?.includes('Sign in with GitLab') === true, 'Reconnect did not open sign-in');
-        const privateField = element<HTMLInputElement>('[aria-label="GitLab server"]', view.host);
-        assert(privateField.disabled && privateField.value === SERVER.webBaseUrl, 'Reconnect lost its saved private server');
+        button('Sign in', accountRow(view.host, 'developer-2')).click();
+        await until(() => view.host.textContent?.includes('GitLab’s own page opens in your browser') === true, 'Sign in did not open the question');
+        assert(field(view.host, 'Server').disabled && field(view.host, 'Server').value === SERVER.webBaseUrl, 'Signing in again lost its saved private server');
         button('Sign in with GitLab', view.host).click();
-        await until(() => accountCard(view.host, 'developer-2').textContent?.includes('Connected') === true, 'Reconnected account did not update');
+        await until(() => wrong(view.host, 'developer-2') === null && dialogOf(view.host) === null, 'Reconnected account did not update');
         assert(requests.length === 2 && requests[0].apiBaseUrl === publicServer.apiBaseUrl && requests[1].apiBaseUrl === SERVER.apiBaseUrl, 'Sign-in used the wrong API server');
       } finally { view.dispose(); }
     }],
@@ -555,15 +570,17 @@ export async function run() {
       try {
         flushSync(() => view.root.render(<GitLabSettings />));
         await until(() => view.host.textContent?.includes('developer-2') === true, 'Accounts did not load');
-        button('Reconnect', accountCard(view.host, 'developer-2')).click();
-        await until(() => view.host.textContent?.includes('Sign in with GitLab') === true, 'Reconnect did not open sign-in');
-        button('Sign in with GitLab', view.host).click(); await settle();
+        button('Sign in', accountRow(view.host, 'developer-2')).click();
+        await until(() => view.host.textContent?.includes('GitLab’s own page opens in your browser') === true, 'Sign in did not open the question');
+        button('Sign in with GitLab', view.host).click();
+        await until(() => dialogOf(view.host)?.textContent?.includes('Waiting for GitLab in your browser') === true, 'It says that it waits for the browser');
         button('Cancel', view.host).click(); await settle();
-        button('Update…', accountCard(view.host, 'developer-1')).click(); await settle();
-        const token = element<HTMLInputElement>('[aria-label="GitLab personal access token"]', view.host);
+        await pick(view.host, 'developer-1', 'Sign in again…');
+        button('Access token', view.host).click(); await settle();
+        const token = field(view.host, 'Access token');
         changeInput(token, 'typed-token');
         login.resolve(account(2));
-        await until(() => accountCard(view.host, 'developer-2').textContent?.includes('Connected') === true, 'The other account is signed in after all');
+        await until(() => wrong(view.host, 'developer-2') === null, 'The other account is signed in after all');
         assert(token.isConnected && token.value === 'typed-token', 'What is typed for this one stays');
       } finally { view.dispose(); }
     }],
@@ -581,19 +598,16 @@ export async function run() {
         } as Partial<Bridge> as Bridge;
         try {
           flushSync(() => view.root.render(<GitLabSettings />));
-          if (rows.length > 0) {
-            await until(() => view.host.textContent?.includes('Add GitLab account') === true, 'Add account action did not appear');
-            button('Add GitLab account', view.host).click();
-          }
-          await until(() => view.host.textContent?.includes('Sign in with GitLab') === true, 'New account sign-in did not appear');
+          const add = rows.length > 0 ? 'Add an account' : 'Add account';
+          await until(() => view.host.textContent?.includes(add) === true, 'Add account action did not appear');
+          button(add, view.host).click();
+          await until(() => view.host.textContent?.includes('GitLab’s own page opens in your browser') === true, 'New account sign-in did not appear');
           assert(connections === 0, 'Opening settings must not sign in');
-          const server = element<HTMLInputElement>('[aria-label="GitLab server"]', view.host);
-          assert(!server.disabled && server.value === 'https://gitlab.com', 'New account must allow choosing a server');
+          assert(!field(view.host, 'Server').disabled && field(view.host, 'Server').value === 'https://gitlab.com', 'New account must allow choosing a server');
           button('Sign in with GitLab', view.host).click();
-          await until(() => view.host.textContent?.includes('developer-2') === true, 'Added account did not appear');
-          assert(Number(connections) === 1 && accountCard(view.host, 'developer-2').textContent?.includes('Connected'), 'Added account did not become connected');
-          assert(accountCard(view.host, 'developer-2').textContent?.includes('Permissions unavailable'), 'Unverified sign-in must retain its permission report');
-          if (rows.length > 0) accountCard(view.host, 'developer-1');
+          await until(() => dialogOf(view.host) === null && view.host.textContent?.includes('developer-2') === true, 'Added account did not appear');
+          assert(Number(connections) === 1 && wrong(view.host, 'developer-2') === 'This server cannot inspect the credential scopes.', 'Unverified sign-in must retain its permission report');
+          if (rows.length > 0) accountRow(view.host, 'developer-1');
         } finally { view.dispose(); }
       }
     }],
@@ -614,9 +628,12 @@ export async function run() {
       try {
         flushSync(() => view.root.render(<SettingsWindow section="ws-account" workspace={WORKSPACE} onWorkspacesChanged={() => {}} />));
         await until(() => view.host.querySelector('[aria-label="GitLab account"]') !== null, 'Account picker did not load');
-        const picker = element<HTMLSelectElement>('[aria-label="GitLab account"]', view.host);
-        assert(picker.value === '1' && picker.options.length === 3, 'Binding or same-server filter is incorrect');
-        select(view.host, 2); await until(() => picker.value === '2', 'New binding was not displayed');
+        const picker = element('[aria-label="GitLab account"]', view.host);
+        picker.click(); await settle();
+        const offered = [...view.host.querySelectorAll('[role="listbox"] [role="option"]')].map(option => option.querySelector('.slate-menu__label')?.textContent);
+        assert(shown(picker) === 'developer-1' && offered.join() === 'developer-1,developer-2', `Binding or same-server filter is incorrect: ${shown(picker)}, ${offered.join()}`);
+        view.host.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')[1].click();
+        await until(() => writes.length === 1 && shown(picker) === 'developer-2', 'New binding was not displayed');
         assert(writes.length === 1 && writes[0] === 2, 'Account change must update the workspace binding');
       } finally { view.dispose(); }
     }],
@@ -640,13 +657,15 @@ export async function run() {
       try {
         flushSync(() => view.root.render(<SettingsWindow section="ws-account" workspace={workspace} onWorkspacesChanged={() => {}} />));
         await until(() => view.host.querySelector('[aria-label="GitHub account"]') !== null, 'Account picker did not load');
-        const picker = element<HTMLSelectElement>('[aria-label="GitHub account"]', view.host);
-        assert(picker.value === '4' && picker.options.length === 2, 'Only the workspace server\'s GitHub accounts may be offered');
-        button('Add or reconnect a GitHub account', view.host).click(); await settle();
-        changeInput(element<HTMLInputElement>('[aria-label="GitHub personal access token"]', view.host), 'fake-token');
+        const picker = element('[aria-label="GitHub account"]', view.host);
+        picker.click(); await settle();
+        assert(shown(picker) === 'developer-4' && view.host.querySelectorAll('[role="listbox"] [role="option"]').length === 1, 'Only the workspace server\'s GitHub accounts may be offered');
+        picker.click(); await settle();
+        button('Add a GitHub account', view.host).click(); await settle();
+        changeInput(field(view.host, 'Personal access token'), 'fake-token');
         await settle();
-        button('Connect GitHub', view.host).click();
-        await until(() => writes.length === 1, 'The connected account was not bound');
+        button('Connect', view.host).click();
+        await until(() => writes.length === 1 && dialogOf(view.host) === null, 'The connected account was not bound');
         assert(tokens[0] === 'fake-token' && writes[0] === 5, 'The token must connect an account that the workspace then uses');
       } finally { view.dispose(); }
     }],

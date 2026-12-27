@@ -12,35 +12,24 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import AddRepoModal from '../AddRepoModal';
 import { getCached, getCachedFresh, setCached } from '../dataCache';
 import { pullRequestNeedsReview } from '../pulls/model';
-import { relativeTime } from '@shifting/ui/relativeTime';
-import RepoAvatar from '../RepoAvatar';
-import StarButton, { workspaceCard } from '../starred/StarButton';
 import { say } from '../said';
 import type { CherryPickExecution, PullRequestDto, WorkspaceDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import DeleteWorkspaceDialog from './DeleteWorkspaceDialog';
 import UnwatchWorkspaceDialog from './UnwatchWorkspaceDialog';
-import {
-  commitsPerDay,
-  metadataAgeDays,
-  syncStateColor,
-  workspaceCodeState,
-  workspaceIsUpdating,
-  workspaceMetadataState,
-  workspaceRoute,
-  type SyncState,
-} from './model';
+import { commitsPerDay, workspaceIsUpdating } from './model';
 import { errorMessage } from '../errorMessage';
+import WorkspaceRows, { RetiredRows, type WorkspaceActivity, type WorkspaceFailure } from './WorkspaceRows';
 import '../css/workspaces.css';
 
 const SPARK_DAYS = 12;
 const SPARK_MAX_AGE_MS = 300_000;
-/** How long a clone may sit unfinished before the card offers a retry. */
+/** How long a clone may sit unfinished before its line offers a retry. */
 const SLOW_CLONE_MS = 60_000;
 
 // This page unmounts on every tab switch. These hold the last lists purely to
@@ -53,18 +42,6 @@ const SEED = {
 function sparkKey(workspace: WorkspaceDto): string {
   return `workspace-spark:${workspace.id}:${workspace.monitoredRepositoryId}:${workspace.upstreamDefaultBranch ?? workspace.defaultBranch}`;
 }
-
-type WorkspaceActivity = {
-  openPrs: number | null;
-  needsYou: number;
-  tasks: number;
-  /** Commits per day, oldest first; null until the first sync finishes. */
-  spark: number[] | null;
-  /** Work branch of a cherry-pick still in flight. */
-  runningTask: string | null;
-};
-
-type WorkspaceFailure = { at: number; why: string };
 
 export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: { onOpen: (workspaceId: string) => void; defaultProvider?: 'GITHUB' | 'GITLAB' }) {
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>(() => getCached<WorkspaceDto[]>(SEED.watched) ?? []);
@@ -112,7 +89,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
     let cancelled = false;
     window.bridge.listCherryPickExecutions(30)
       .then(rows => { if (!cancelled) setExecutions(rows); })
-      .catch(() => { /* Cards fall back to no running task. */ });
+      .catch(() => { /* The lines name no running task then. */ });
     return () => { cancelled = true; };
   }, []);
 
@@ -168,7 +145,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
           setCached(key, bars);
           if (!cancelled) setSparks(previous => ({ ...previous, [key]: bars }));
         })
-        .catch(() => { /* Card keeps the flat "activity after first sync" bars. */ });
+        .catch(() => { /* Its line shows no commits then. */ });
     }
     return () => { cancelled = true; };
     // sparks is deliberately omitted: the `!== undefined` guard already stops
@@ -235,18 +212,16 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
     <div className="ws-page">
       <div className="ws-head">
         <h1>Workspaces</h1>
-      </div>
-      <div className="ws-tabs">
-        <div data-tabs="page" role="group" aria-label="Workspace views">
+        <div className="ws-tabs" data-tabs="page" role="group" aria-label="Workspace views">
           <button type="button" aria-pressed={tab === 'watched'} onClick={() => setTab('watched')}>
-            Watched {read && <span>{workspaces.length}</span>}
+            Watched {read && workspaces.length > 0 && <span className="ws-tabs__count">{workspaces.length}</span>}
           </button>
           <button type="button" aria-pressed={tab === 'retired'} onClick={() => setTab('retired')}>
-            Retired {read && <span>{retired.length}</span>}
+            Retired {read && retired.length > 0 && <span className="ws-tabs__count">{retired.length}</span>}
           </button>
         </div>
         {tab === 'watched' && read &&
-          <Button type="button" className="ws-watch" onClick={() => openWatch()}>
+          <Button size="sm" type="button" className="ws-watch" onClick={() => openWatch()}>
             <Plus aria-hidden="true" />Watch a repository
           </Button>}
       </div>
@@ -257,7 +232,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
       {!read && (unread === null ? <Loading className="my-6 p-0 text-center">Loading workspaces…</Loading>
         : <Failure title="Couldn’t load your workspaces" why={unread} onRetry={load} />)}
 
-      {read && (tab === 'watched' ? <WorkspaceCards
+      {read && (tab === 'watched' ? <WorkspaceRows
         workspaces={workspaces}
         onOpen={onOpen}
         activity={activity}
@@ -267,7 +242,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
         onRetry={workspace => { void retrySync(workspace); }}
         onUnwatch={workspace => { unwatching.setError(null); setUnwatchTarget(workspace); }}
         onDelete={setDeleting}
-      /> : <RetiredWorkspaceCards
+      /> : <RetiredRows
         workspaces={retired}
         onOpen={onOpen}
         onWatch={workspace => openWatch(workspace.hostingServer.provider === 'GITLAB' ? undefined : workspace.selectedRepositoryId, workspace)}
@@ -315,175 +290,4 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
 
     </div>
   );
-}
-
-export function RetiredWorkspaceCards({ workspaces, onOpen, onWatch, onDelete }: {
-  workspaces: WorkspaceDto[];
-  onOpen: (workspaceId: string) => void;
-  onWatch: (workspace: WorkspaceDto) => void;
-  onDelete: (workspace: WorkspaceDto) => void;
-}) {
-  if (workspaces.length === 0) {
-    return <div className="ws-empty">No retired workspaces. Unwatching keeps your local data.</div>;
-  }
-  return (
-    <div className="ws-grid">
-      {workspaces.map(workspace => {
-        const repository = `${workspace.monitoredOwner}/${workspace.monitoredRepo}`;
-        return <article className="ws-card is-retired" key={workspace.id} data-workspace-id={workspace.id}>
-          <div className="ws-card-title">
-            <RepoAvatar github={workspace.hostingServer.provider !== 'GITLAB'} owner={workspace.monitoredOwner} repo={workspace.monitoredRepo} size={20} />
-            <span className="ws-card-name">{workspace.name}</span>
-          </div>
-          <div className="ws-card-path" title={repository}>{repository} · {workspace.upstreamDefaultBranch ?? workspace.defaultBranch}</div>
-          <p className="ws-retired-note">Local tasks and files kept</p>
-          <div className="ws-card-actions">
-            <button type="button" aria-label={`Open ${repository}`} onClick={() => onOpen(workspace.id)}>Open</button>
-            <button type="button" aria-label={`Watch ${repository} again`} onClick={() => onWatch(workspace)}>Watch again</button>
-            <button type="button" className="is-danger" aria-label={`Delete ${workspace.selectedOwner}/${workspace.selectedRepo} local data`} title="Delete local data…" onClick={() => onDelete(workspace)}><Trash2 size={15} aria-hidden="true" /></button>
-          </div>
-        </article>;
-      })}
-    </div>
-  );
-}
-
-function Sparkline({ bars }: { bars: number[] }) {
-  const max = Math.max(1, ...bars);
-  return (
-    <div className="ws-spark" aria-hidden="true">
-      {bars.map((value, index) => (
-        <span
-          key={index}
-          className={index >= bars.length - 3 ? 'is-recent' : ''}
-          style={{ height: Math.max(2, Math.round((value / max) * 20)) }}
-        />
-      ))}
-    </div>
-  );
-}
-
-type CardsProps = {
-  workspaces: WorkspaceDto[];
-  onOpen: (workspaceId: string) => void;
-  activity?: Record<string, WorkspaceActivity>;
-  failures?: Record<string, WorkspaceFailure>;
-  retrying?: string[];
-  slow?: Record<string, boolean>;
-  onRetry?: (workspace: WorkspaceDto) => void;
-  onUnwatch?: (workspace: WorkspaceDto) => void;
-  onDelete?: (workspace: WorkspaceDto) => void;
-};
-
-export function WorkspaceCards({
-  workspaces, onOpen, activity = {}, failures = {}, retrying = [], slow = {}, onRetry, onUnwatch, onDelete,
-}: CardsProps) {
-  const now = Date.now();
-  return (
-    <div className="ws-grid">
-      {workspaces.map(workspace => {
-        const name = `${workspace.monitoredOwner}/${workspace.monitoredRepo}`;
-        const defaultBranch = workspace.upstreamDefaultBranch ?? workspace.defaultBranch;
-        const fork = workspace.topology === 'FORK';
-        const failure = failures[workspace.id];
-        const busy = retrying.includes(workspace.id);
-        const stats = activity[workspace.id];
-        const codeState: SyncState = busy ? 'syncing' : failure ? 'failed' : workspaceCodeState(workspace);
-        const metaState = workspaceMetadataState(workspace, now);
-        const status = codeState === 'ready' ? metaState : codeState;
-        const weekly = (stats?.spark ?? []).slice(-7).reduce((total, value) => total + value, 0);
-        const foot = busy ? 'Retrying sync…' : footLine(workspace, codeState, metaState, failure, now);
-        const retryable = onRetry !== undefined && (failure !== undefined || slow[workspace.id] === true);
-        return (
-          <article
-            key={workspace.id}
-            data-workspace-id={workspace.id}
-            className={`ws-card${failure ? ' is-failed' : ''}`}
-          >
-            <a
-              className="ws-card__hit"
-              href={workspaceRoute(workspace.id)}
-              aria-label={`Open ${name}`}
-              title={`${name} · ${defaultBranch}`}
-              onClick={event => { event.preventDefault(); onOpen(workspace.id); }}
-            />
-            <div className="ws-card-title">
-              <RepoAvatar github={workspace.hostingServer.provider !== 'GITLAB'}
-                owner={workspace.monitoredOwner}
-                repo={workspace.monitoredRepo}
-                size={20}
-              />
-              <span className="ws-card-name">{workspace.name}</span>
-              {fork && <span className="ws-topo">Fork</span>}
-              <StarButton card={workspaceCard(workspace)} visits={false} />
-            </div>
-            <div className="ws-card-path">
-              {fork ? `${defaultBranch} · follows ${name}` : name + ' · ' + defaultBranch}
-            </div>
-
-            {stats?.openPrs != null && <div className="ws-stats">
-              <span>{stats.openPrs === 0 ? 'No open PRs' : `${stats.openPrs} open ${stats.openPrs === 1 ? 'PR' : 'PRs'}`}</span>
-              {stats.needsYou > 0 && <strong>{stats.needsYou} to review</strong>}
-            </div>}
-
-            {stats?.spark != null && <div className="ws-card-spark">
-              {stats.spark.some(value => value > 0) && <Sparkline bars={stats.spark} />}
-              <span className="ws-card-spark__label">{weekly} {weekly === 1 ? 'commit' : 'commits'} in 7 days</span>
-            </div>}
-            {stats?.runningTask && <div className="ws-card-path is-running" title={stats.runningTask}>
-              {stats.tasks > 1 ? `${stats.tasks} active cherry-picks · ${stats.runningTask}` : `Cherry-picking ${stats.runningTask}`}
-            </div>}
-
-            <div className="ws-card-foot">
-              <span
-                className="ws-card-foot__dot"
-                style={{ background: syncStateColor(status) }}
-                aria-hidden="true"
-              />
-              <span className="ws-card-foot__text" title={foot}>{foot}</span>
-              <div className="ws-spacer" />
-              {retryable && <Button variant="outline" size="sm" type="button" className="relative z-2" pending={busy} onClick={() => onRetry?.(workspace)}>
-                {workspace.lastCodeSyncAt === null ? 'Retry clone' : 'Retry sync'}</Button>}
-            </div>
-            {(onUnwatch || onDelete) && <div className="ws-card-actions">
-              {onUnwatch && <button
-                type="button"
-                title="Move to Retired and keep all local data"
-                aria-label={`Unwatch ${name}`}
-                onClick={() => onUnwatch(workspace)}
-              >Unwatch</button>}
-              {onDelete && <button
-                type="button"
-                className="is-danger"
-                aria-label={`Delete ${workspace.selectedOwner}/${workspace.selectedRepo} local data`}
-                onClick={() => onDelete(workspace)}
-                title="Delete local data…"
-              ><Trash2 size={15} aria-hidden="true" /></button>}
-            </div>}
-          </article>
-        );
-      })}
-    </div>
-  );
-}
-
-function footLine(
-  workspace: WorkspaceDto,
-  codeState: SyncState,
-  metaState: SyncState,
-  failure: WorkspaceFailure | undefined,
-  now: number,
-): string {
-  if (failure) {
-    const when = relativeTime(failure.at);
-    return `Sync failed ${when === 'now' ? 'just now' : when}: ${failure.why}`;
-  }
-  if (codeState === 'queued') return 'Queued for sync';
-  if (codeState === 'syncing') return 'Cloning repository…';
-  if (metaState === 'syncing') return 'Syncing labels and people…';
-  if (metaState === 'stale') {
-    const days = metadataAgeDays(workspace, now);
-    return 'Contributor data is ' + days + (days === 1 ? ' day old' : ' days old');
-  }
-  return `Synced ${relativeTime(workspace.lastCodeSyncAt)}`;
 }

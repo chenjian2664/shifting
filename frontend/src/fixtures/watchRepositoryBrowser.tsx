@@ -56,6 +56,7 @@ export async function run(): Promise<string[]> {
     searchRepositories: () => search.promise,
     previewWatch: (id: number) => { previews++; return id === 2 ? Promise.resolve(otherPreview) : pendingPreview.promise; },
     watchRepository: (command: WatchRepositoryCommand) => { commands.push(command); return pendingWatch.promise; },
+    listWorkspaces: async () => [],
   } satisfies Partial<Window['bridge']> });
   const { host, root, dispose: disposeRoot } = createFixtureRoot();
   const render = () => flushSync(() => root.render(<AddRepoModal
@@ -144,6 +145,7 @@ export async function run(): Promise<string[]> {
         watched++;
         return workspace;
       },
+      listWorkspaces: async () => [],
       // Start review offers the PR's commits.
       fetchPrDiffCommits: async () => [],
       getModelSettings: async () => PREVIEW_CATALOG,
@@ -173,13 +175,14 @@ export async function run(): Promise<string[]> {
     assert(watched === 0 && host.querySelector('.modal') === null, 'Cancelling must not watch the repository');
     await click('.sm-unwatched .sm-btn');
     await click('.modal-preview__confirm');
-    assert(Number(watched) === 1 && host.textContent?.includes('Start review') && host.querySelector('.modal') === null,
+    assert(Number(watched) === 1 && host.querySelector('[title="Ask an agent to review"]') !== null && host.querySelector('.modal') === null,
       'Watching must refresh the review context and close confirmation');
 
     let offline = true;
     Object.defineProperty(window, 'bridge', { configurable: true, value: {
       searchRepositories: async () => { if (offline) throw new Error('GitHub is offline'); return [result]; },
       previewWatch: async () => { if (offline) throw new Error('GitHub is offline'); return preview; },
+      listWorkspaces: async () => [],
     } satisfies Partial<Window['bridge']> });
     render();
     await until(() => host.querySelector('.slate-state') !== null, 'A failed search says so');
@@ -202,6 +205,47 @@ export async function run(): Promise<string[]> {
 }
 
 
+/** What each repository says about itself, and where one that is watched leads. */
+export async function runWatched(): Promise<string[]> {
+  const found = (id: number, name: string, more: Partial<RepositorySearchResultDto> = {}): RepositorySearchResultDto =>
+    ({ ...result, id, repository: { owner: 'octocat', repo: name }, fullName: `octocat/${name}`, ...more });
+  const gitlab = { provider: 'GITLAB' as const, webBaseUrl: 'https://gitlab.com', apiBaseUrl: 'https://gitlab.com/api/v4' };
+  const project = (id: number, name: string, defaultBranch: string) =>
+    ({ id, instanceId: 1, remoteId: `${id + 100}`, fullPath: `group/${name}`, webUrl: `https://gitlab.com/group/${name}`, httpCloneUrl: '', sshCloneUrl: null as string | null, defaultBranch });
+  const opened: string[] = [];
+  Object.defineProperty(window, 'bridge', { configurable: true, value: {
+    searchRepositories: async () => [found(1, 'own', { existingWorkspaceId: 'own', description: 'Reads tables' }), found(2, 'followed'),
+      found(3, 'other', { description: 'Writes tables', defaultBranch: 'develop', visibility: 'private' }), found(4, 'bare', { defaultBranch: 'master' })],
+    // A personal fork of it is what the workspace was made from.
+    listWorkspaces: async () => [{ ...workspace, id: 'forked', selectedRepositoryId: 9, monitoredRepositoryId: 2 }, { ...workspace, id: 'gitlab', hostingServer: gitlab, selectedRepositoryId: 105, monitoredRepositoryId: 105 }],
+    listHostingAccounts: async () => [{ account: { id: 1, instanceId: 1, remoteId: '7', login: 'octocat' }, instance: { ...gitlab, id: 1 }, connected: true, permissions: null as null }],
+    searchHostingRepositories: async () => [project(5, 'watched', 'main'), project(6, 'new', 'trunk')],
+    createHostingWorkspace: async () => { throw new Error('What is watched is not made again'); },
+  } satisfies Partial<Window['bridge']> });
+  const { host, root, dispose: disposeRoot } = createFixtureRoot();
+  const rows = () => [...host.querySelectorAll<HTMLElement>('.modal-repo-row')];
+  const says = () => rows().map(row => [...row.querySelectorAll('.modal-repo-row__name, svg[aria-label], .modal-repo-row__meta, .modal-repo-row__pill, .modal-repo-row__watching')]
+    .map(part => part.ariaLabel ?? part.textContent).join(', ')).join(' | ');
+  const press = async (row: HTMLElement) => { row.click(); await settle(); };
+  const show = (provider: 'GITHUB' | 'GITLAB') => flushSync(() => root.render(<AddRepoModal key={provider} defaultProvider={provider} onAdded={() => {}}
+    onOpenWorkspace={id => { opened.push(id); }} onClose={() => { root.render(null); }} />));
+  try {
+    show('GITHUB');
+    await until(() => rows().length === 4 && host.querySelectorAll('.modal-repo-row__watching').length === 2, 'The repositories are found');
+    assert(says() === 'octocat/other, Private, Writes tables · branch develop | octocat/bare | octocat/own, Reads tables, Watching | octocat/followed, Watching',
+      `What is watched goes last, and each says only what tells it apart: ${says()}`);
+    await press(rows()[3]);
+    assert(opened.join() === 'forked' && host.childElementCount === 0, `A watched one opens its workspace, and the dialog is gone: ${opened.join()}`);
+    show('GITLAB');
+    await until(() => rows().length === 2 && host.querySelector('.modal-repo-row__watching') !== null, 'The projects are found');
+    assert(says() === 'group/new, branch trunk, Watch | group/watched, Watching', `A project of GitLab does the same: ${says()}`);
+    await press(rows()[1]);
+    assert(opened.join() === 'forked,gitlab' && host.childElementCount === 0, `and opens too: ${opened.join()}`);
+    return ['a watched repository goes last, says so and opens its workspace'];
+  }
+  finally { disposeRoot(); }
+}
+
 export async function runStrategies(): Promise<string[]> {
   const upstream = { owner: 'company', repo: 'private-project' };
   const direct: WatchRepositoryPreviewDto = { ...preview, selectedRepository: upstream, monitoredRepository: upstream,
@@ -221,6 +265,7 @@ export async function runStrategies(): Promise<string[]> {
       pending.push(request);
       return request.promise;
     },
+    listWorkspaces: async () => [],
     watchRepository: async (command: WatchRepositoryCommand) => {
       commands.push(command);
       if (failWatch) throw new Error('Forking is disabled');

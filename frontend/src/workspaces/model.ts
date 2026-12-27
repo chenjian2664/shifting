@@ -25,12 +25,12 @@ export function workspaceHasReadableCode(workspace: WorkspaceDto): boolean {
   return workspace.lastCodeSyncAt !== null;
 }
 
-/* ── Card status ────────────────────────────────────────────────── */
+/* ── Sync ───────────────────────────────────────────────────────── */
 
-/** What a workspace is doing, as the cards and tiles report it. */
-export type SyncState = 'queued' | 'syncing' | 'ready' | 'stale' | 'failed';
+/** What a workspace's sync is doing. */
+export type SyncState = 'queued' | 'syncing' | 'ready' | 'stale';
 
-/** Labels and people are re-read on a slow cadence; past this the card says so. */
+/** Labels and people are re-read on a slow cadence; past this its line says so. */
 const METADATA_STALE_MS = 7 * 86_400_000;
 
 /** Nothing synced yet reads as queued; metadata landing first means the clone
@@ -47,20 +47,13 @@ export function workspaceMetadataState(workspace: WorkspaceDto, now = Date.now()
   return now - Date.parse(workspace.lastMetadataSyncAt) > METADATA_STALE_MS ? 'stale' : 'ready';
 }
 
-export function syncStateColor(state: SyncState): string {
-  return {
-    queued: 'var(--muted-foreground)',
-    syncing: 'var(--info-text)',
-    ready: 'var(--success-text)',
-    stale: 'var(--warning-text)',
-    failed: 'var(--destructive)',
-  }[state];
-}
-
 export function metadataAgeDays(workspace: WorkspaceDto, now = Date.now()): number {
   if (workspace.lastMetadataSyncAt === null) return 0;
   return Math.floor((now - Date.parse(workspace.lastMetadataSyncAt)) / 86_400_000);
 }
+
+/** The default branch where it is worth a word: neither main nor master. */
+export const unusualBranch = (branch: string): string | null => /^(main|master)$/.test(branch) ? null : `branch ${branch}`;
 
 /** Commits per day over the trailing {@code days}, oldest bucket first. */
 export function commitsPerDay(timestamps: string[], days: number, now = Date.now()): number[] {
