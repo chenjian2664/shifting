@@ -56,6 +56,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.stream.IntStream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.CLOUD;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.NOW;
@@ -1007,11 +1008,36 @@ class TestStartList
 
         Reference start = sent(SentWords.typed("Like #12"));
 
-        assertThat(read(start)).contains("Links to\n- DEMO-9 · private, ask the user to name it\n").doesNotContain("secret");
+        assertThat(read(start)).contains("Links to\n- DEMO-9 · private, ask the user to name it\n").doesNotContain("secret", "left out");
         assertThat(start.start().orElseThrow().links()).extracting(WorkRef::name, WorkRef::title, WorkRef::facts)
                 .containsExactly(tuple("DEMO-9", "", "private"));
         // Listing it is no request for it.
         verify(items.gate, never()).refusal(any(), eq("DEMO-9"), any(), any());
+    }
+
+    /** Whoever has a text already sees no reason to open the thing again, so what the list lacks has to stand in it. */
+    @Test
+    void theListSaysWhatItLeavesOut()
+    {
+        items.publicWith("owner/repo#12", "DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4", "DEMO-5");
+        // The ticket names the pull request, which nobody may know here.
+        items.ticket("9", "DEMO-9", "A secret plan", "Then https://github.com/owner/repo/pull/12");
+        AgentTask[] makers = IntStream.range(0, 4).mapToObj(number -> items.saved(task("workspace", "Attempt " + number))).toArray(AgentTask[]::new);
+        items.made(makers[0], items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
+        when(items.ownership.makers("workspace", 12)).thenReturn(Arrays.stream(makers).map(each -> each.id().toString()).collect(toImmutableSet()));
+        cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
+        String log = "line ".repeat(2000);
+        IntStream.rangeClosed(1, 5).forEach(number -> {
+            ItemsFixture.Ticket ticket = items.ticket(Integer.toString(number), "DEMO-" + number, "Part " + number, log);
+            cameFrom(ticket.key(), "DEMO-" + number + " Part " + number);
+        });
+
+        Reference start = sent(SentWords.typed("Go on"));
+
+        assertThat(read(start)).contains("Not listed here\n- 1 more thing that the work came from or the user named, with look_up without an item\n",
+                "- Links left out because they may be private or belong to another repository: 1\n", "- 2 more tasks with part=links\n",
+                "\n\nDEMO-2, its text: " + (log.length() + "\n\nFields\nCreated: 1 Dec 2026".length()) + " characters, for which there is no room here\n")
+                .doesNotContain("secret", "DEMO-9");
     }
 
     @Test

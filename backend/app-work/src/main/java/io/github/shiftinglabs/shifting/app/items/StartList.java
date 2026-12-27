@@ -246,13 +246,16 @@ public class StartList
                 : earlier.stream().filter(task -> workers.contains(task.ref().name()) && task.item().filter(item -> !item.text().isBlank()).isPresent()).findFirst();
         TurnStart start = new TurnStart(told.stream().map(Entry::ref).collect(toImmutableList()), shown.stream().map(StartList::shownToTheUser).collect(toImmutableList()),
                 linksTo.size() - shown.size(), earlier.stream().map(Earlier::ref).map(StartList::shownToTheUser).collect(toImmutableList()), unread, again);
+        long beyond = Stream.concat(from.stream(), named.stream()).filter(entry -> !entry.ref().title().isBlank()).count() - told.size();
         StartText text = new StartText(message)
                 .started("Started from", told.stream().filter(from::contains))
                 .started("The user named", told.stream().filter(named::contains))
-                .links(shown, start.more());
+                .section("Not listed here", beyond == 0 ? Stream.of()
+                        : Stream.of(StartText.count((int) beyond, "more thing") + " that the work came from or the user named, with look_up without an item"))
+                .links(shown, start.more(), told.stream().flatMap(entry -> entry.opened().stream()).mapToInt(LookUp.Opened::left).sum());
         told.stream().filter(entry -> !first || !beside(viewer, entry, pages, message)).flatMap(entry -> entry.item().stream()).forEach(text::text);
         boolean whole = last.flatMap(Earlier::item).filter(text::asked).isPresent();
-        text.earlier(earlier, whole ? last : Optional.empty()).unread(unread, UNREAD).section("Where the work stands", mine.stream());
+        text.earlier(earlier, whole ? last : Optional.empty(), others.size() - earlier.size()).unread(unread, UNREAD).section("Where the work stands", mine.stream());
         // An answer, and a request that an agent wrote, may retell what that task read, so what this one writes from now on goes no further than that.
         earlier.stream().filter(task -> task.answer().isPresent() || last.equals(Optional.of(task))).flatMap(task -> task.item().stream())
                 .forEach(item -> items.save(asking, READ, item));

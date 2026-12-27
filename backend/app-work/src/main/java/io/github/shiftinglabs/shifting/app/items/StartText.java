@@ -84,18 +84,26 @@ final class StartText
         return section(title, entries.map(entry -> line(entry.ref()) + entry.item().map(item -> " · " + item.age()).orElse("")));
     }
 
-    StartText links(List<WorkRef> shown, int more)
+    /**
+     * @param left how many more there are of which the task may not know
+     */
+    StartText links(List<WorkRef> shown, int more, int left)
     {
-        return section("Links to", Stream.concat(shown.stream().map(StartText::line), more == 0 ? Stream.of() : Stream.of(count(more, "other link") + " with part=links")));
+        return section("Links to", Stream.concat(shown.stream().map(StartText::line),
+                Stream.of(more == 0 ? "" : count(more, "other link") + " with part=links", LookUp.left(left)).filter(line -> !line.isEmpty())));
     }
 
-    /** The earlier tasks, each with how much was said there and the beginning of its last answer, unless that is told in full. */
-    StartText earlier(List<StartList.Earlier> tasks, Optional<StartList.Earlier> told)
+    /**
+     * The earlier tasks, each with how much was said there and the beginning of its last answer, unless that is told in full.
+     *
+     * @param more how many others there are
+     */
+    StartText earlier(List<StartList.Earlier> tasks, Optional<StartList.Earlier> told, int more)
     {
-        return section("Earlier work on it", tasks.stream().map(task -> Stream.of(line(task.ref()),
+        return section("Earlier work on it", Stream.concat(tasks.stream().map(task -> Stream.of(line(task.ref()),
                         task.item().map(item -> count(item.comments().size(), "comment")).orElse(""),
                         task.answer().filter(_ -> !told.equals(Optional.of(task))).map(answer -> "last answer: " + quoted(clip(answer, ANSWER))).orElse(""))
-                .filter(part -> !part.isEmpty()).collect(joining(" · "))));
+                .filter(part -> !part.isEmpty()).collect(joining(" · "))), more == 0 ? Stream.of() : Stream.of(count(more, "more task") + " with part=links")));
     }
 
     StartText unread(List<WorkRef> all, int shown)
@@ -124,6 +132,9 @@ final class StartText
         boolean whole = text.length() == all.length();
         if (!text.isEmpty()) {
             part(item.name() + ", its text" + (whole ? "" : ", characters 1–" + text.length() + " of " + all.length() + ", more with offset=" + text.length()), text);
+        }
+        else if (!whole) {
+            texts.append("\n\n").append(item.name()).append(", its text: ").append(all.length()).append(" characters, for which there is no room here");
         }
         ImmutableList.Builder<String> newest = ImmutableList.builder();
         int count = 0;

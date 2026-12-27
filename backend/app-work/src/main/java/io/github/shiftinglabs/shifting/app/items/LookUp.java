@@ -131,8 +131,9 @@ public class LookUp
      * One thing as a list tells it.
      *
      * @param links what it links to, as far as the task may know, the most telling first
+     * @param left how many more there are of which the task may not know
      */
-    record Opened(Item item, List<Item.Link> links) {}
+    record Opened(Item item, List<Item.Link> links, int left) {}
 
     LookUp(List<ItemReader> readers, HostedItems hosted, WorkOrigins origins, WorkLinkStore links, HostingIdentityStore identities, HeldSources held, Clock clock)
     {
@@ -191,7 +192,8 @@ public class LookUp
     Opened opened(Viewer viewer, String asked)
     {
         Item item = item(viewer, asked, false).item();
-        return new Opened(item, links(viewer, item, false).shown());
+        Links all = links(viewer, item, false);
+        return new Opened(item, all.shown(), all.left());
     }
 
     /** The same without what it links to. To find that takes longer than the thing itself, and a turn waits. */
@@ -407,7 +409,13 @@ public class LookUp
 
     private static String left(Links linked)
     {
-        return linked.left() == 0 ? "" : "Links left out because they may be private or belong to another repository: " + linked.left();
+        return left(linked.left());
+    }
+
+    /** That there are more links of which the task may not know; nothing when there are none. */
+    static String left(int links)
+    {
+        return links == 0 ? "" : "Links left out because they may be private or belong to another repository: " + links;
     }
 
     private String list(Viewer viewer, Links linked, int offset)
