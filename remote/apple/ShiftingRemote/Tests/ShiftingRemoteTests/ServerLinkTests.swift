@@ -1511,7 +1511,13 @@ private final class Outcomes: @unchecked Sendable {
     try .init(id: one.id, name: "Mac", publicKey: one.publicIdentity.publicKey, grants: [UUID()], expiresAt: Int64.max)
   }
   func said() -> Int {
-    let all = sockets.all.flatMap(\.sent).filter { if case .paired = $0 { true } else { false } }
+    let all = sockets.all.flatMap(\.sent).filter {
+      if case .paired = $0 {
+        true
+      } else {
+        false
+      }
+    }
     return all.allSatisfy { $0 == .paired(deviceID: mac.id) } ? all.count : -1
   }
   let first = try peer(old)
@@ -1544,7 +1550,13 @@ private final class Outcomes: @unchecked Sendable {
   try await eventually { sockets.all.count == 1 }
   let socket = sockets.all[0]
   func notes() -> Int {
-    socket.sent.count { if case .member = $0 { true } else { false } }
+    socket.sent.count {
+      if case .member = $0 {
+        true
+      } else {
+        false
+      }
+    }
   }
   func tell(_ ids: [UUID]) throws {
     try socket.deliver(.account(ServerAccount(email: "jane@example.com", admin: false, rootID: mac.id, waiting: [], devices: ids.map { .init(deviceID: $0, name: "Device", kind: .mac, joinedAt: 1) },

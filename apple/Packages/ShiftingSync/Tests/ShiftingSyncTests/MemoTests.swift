@@ -665,7 +665,7 @@ private func opens(_ one: One, _ others: One...) -> Bool {
   try account.settle()
   try phone.pair([(studio, 1), (travel, 1)], now: Account.now - 86_400_000)
   try phone.pair([(studio, 1), (travel, 1)])
-  let before = phone.ring.book
+  let before = try #require(phone.ring.book)
   func says(_ one: One, _ book: AccountBook) throws {
     try phone.ring.take(MemoKeys(from: one.id, to: phone.id, book: book.id, number: book.number, head: book.head, whole: book.forAnother), from: one.identity.publicIdentity, own: own, root: studio.id, now: Account.now)
   }
@@ -688,7 +688,7 @@ private func opens(_ one: One, _ others: One...) -> Bool {
   try studio.ring.take(word, from: own, own: studio.identity.publicIdentity, now: Account.now)
   #expect(studio.ring.disagrees(phone.id))
   // Nor when each of them says so: whoever has the only one that it's paired with could lead it away. Its person hears which of them are.
-  try phone.ring.take(MemoKeys(from: travel.id, to: phone.id, book: before!.id, number: before!.number, head: before!.head), from: travel.identity.publicIdentity, own: own, now: Account.now)
+  try phone.ring.take(MemoKeys(from: travel.id, to: phone.id, book: before.id, number: before.number, head: before.head), from: travel.identity.publicIdentity, own: own, now: Account.now)
   #expect(phone.ring.moved == [studio.id])
   try says(travel, next)
   #expect(phone.ring.book == before && phone.ring.moved == [studio.id, travel.id])
@@ -716,7 +716,7 @@ private func opens(_ one: One, _ others: One...) -> Bool {
   old.ring.confirm(studio.id)
   #expect(try JSONDecoder().decode(MemoRing.self, from: JSONEncoder().encode(old.ring)).book == nil)
   // Whoever was taken off may say that it's in, in the place of what came since: its person compared digits with somebody else.
-  var (theirs, stray) = (try #require(old.ring.known), old.ring)
+  var (theirs, stray) = try (#require(old.ring.known), old.ring)
   let back = try theirs.change(.letIn(old.device()), by: travel.identity)
   stray.follow([back], after: theirs.number)
   #expect(theirs.follow(back) != nil && stray.known?.member(old.id) != nil && stray.book == nil && stray.seals == nil)
@@ -805,7 +805,7 @@ private func opens(_ one: One, _ others: One...) -> Bool {
   let account = try Account()
   let (studio, travel, phone) = (account.studio, account.travel, account.phone), stranger = One()
   let own = try phone.identity.publicIdentity
-  /// Its own book, which has that phone in it.
+  // Its own book, which has that phone in it.
   func other(_ one: One) throws -> AccountBook {
     var book = try AccountBook(first: one.device())
     try book.follow(book.change(.letIn(phone.device()), by: one.identity))
@@ -874,7 +874,7 @@ private func opens(_ one: One, _ others: One...) -> Bool {
 @Test func aPhoneGoesWithItsOnlyMac() throws {
   let account = try Account()
   let (studio, travel, phone) = (account.studio, account.travel, account.phone), own = try phone.identity.publicIdentity
-  func over(_ one: One, also other: One? = nil) throws -> AccountBook {
+  func over(_ one: One) throws -> AccountBook {
     var book = try AccountBook(first: one.device())
     try book.follow(book.change(.letIn(phone.device()), by: one.identity))
     return book.forAnother

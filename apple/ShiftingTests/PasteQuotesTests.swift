@@ -72,7 +72,7 @@ struct PasteQuotesTests {
     }
   }
 
-  private typealias Field = UIView & UITextInput & UITextPasteConfigurationSupporting
+  private typealias Field = UITextInput & UITextPasteConfigurationSupporting & UIView
 
   /// As the edit menu's Paste does, without the pasteboard, which the Mac's Simulator can share with the person at it.
   private func paste(_ text: String, into field: any Field) async throws {

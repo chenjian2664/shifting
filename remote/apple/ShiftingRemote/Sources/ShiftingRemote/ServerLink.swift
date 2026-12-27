@@ -1655,7 +1655,9 @@ public final class ServerLink: @unchecked Sendable {
   /// Its person said the digits match: said as the connection broke, it may not have come through, and nor may the answer, who's in the
   /// account. That one comes again until this device has it.
   private func sayConfirmed() {
-    if case .waiting = state {} else if !isUntold { return }
+    if case .waiting = state {} else if !isUntold {
+      return
+    }
     asked.filter(\.confirmed).forEach { write(.confirmed, to: $0.other) }
   }
 

@@ -211,7 +211,7 @@ struct GitHubClientTests {
                                                     canDeleteBranch: true,
                                                     reviewers: [HostingReviewer(login: "a", state: "APPROVED"), HostingReviewer(login: "b", state: "CHANGES_REQUESTED")],
                                                     assignees: ["maintainer"], linked: [HostingLink(number: 4, title: "Slow cart", closed: false),
-                                                                                     HostingLink(number: 6, title: "Slow list", closed: true, repository: "example/shared")]))
+                                                                                        HostingLink(number: 6, title: "Slow list", closed: true, repository: "example/shared")]))
   }
 
   @Test func timelineMarksResolvedThreadsAndKeepsReviewOrder() async throws {

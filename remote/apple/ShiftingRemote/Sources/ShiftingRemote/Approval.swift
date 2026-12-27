@@ -148,7 +148,7 @@ public enum ApprovalStep: Codable, Equatable, Sendable {
 
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: Field.self)
-    /// As long as a nonce is: an HMAC takes a longer key, or one that ends in zeros, for another one, and one commitment would open to several nonces.
+    // As long as a nonce is: an HMAC takes a longer key, or one that ends in zeros, for another one, and one commitment would open to several nonces.
     func value() throws -> Data {
       let value = try values.decode(Data.self, forKey: .value)
       guard value.count == 32 else { throw PairingError.invalidData }

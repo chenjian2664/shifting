@@ -503,7 +503,7 @@ struct CompanionServerTests {
 
   /// A stolen Mac that's still signed in to the person's iCloud can take the other Macs' notes away there, or put old ones back, and name a server of its
   /// own: this phone goes by what each of the others said last, unless that one left its server.
-  @Test func aMacsLastWordOnItsServerHolds() async throws {
+  @Test func aMacsLastWordOnItsServerHolds() throws {
     let (phone, studio, travel) = (DeviceIdentity(), DeviceIdentity(), DeviceIdentity())
     let now = Int64(Date.now.timeIntervalSince1970 * 1000)
     let grant = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: studio.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac", macPublicKey: studio.publicIdentity.publicKey,

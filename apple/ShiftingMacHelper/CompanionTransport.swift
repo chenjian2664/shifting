@@ -632,7 +632,7 @@ actor CompanionTransport {
       }
       sharedServer = .none
     }
-    /// iCloud still names a server, from before this Mac started.
+    // iCloud still names a server, from before this Mac started.
     func isNamed() async throws -> Bool {
       guard let document = try await cloud.document(for: key, macID: identity.id, accountScope: scope), let signed = try? SignedPayload.decode(document.payload),
             let note = try? ServerAddress.open(signed, macPublicKey: identity.publicIdentity.publicKey) else { return false }

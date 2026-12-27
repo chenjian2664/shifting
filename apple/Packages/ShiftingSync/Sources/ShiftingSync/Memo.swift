@@ -406,7 +406,11 @@ public struct MemoRing: Codable, Equatable, Sendable {
     }
     let ended = ended
     steps.removeAll { step in
-      if case let .letIn(device) = step { ended.contains(device.id) } else { false }
+      if case let .letIn(device) = step {
+        ended.contains(device.id)
+      } else {
+        false
+      }
     }
     settle()
   }
@@ -444,7 +448,11 @@ public struct MemoRing: Codable, Equatable, Sendable {
   public mutating func takeOff(_ ids: [UUID]) {
     end(ids)
     steps.removeAll { step in
-      if case let .letIn(device) = step { ids.contains(device.id) } else { false }
+      if case let .letIn(device) = step {
+        ids.contains(device.id)
+      } else {
+        false
+      }
     }
     steps.append(.takeOff(ids))
     settle()
@@ -494,7 +502,11 @@ public struct MemoRing: Codable, Equatable, Sendable {
     learn(Dictionary(phones.map { ($0.device.id, Pairing(key: $0.device.publicKey, ids: $0.ids)) }, uniquingKeysWith: { $1 }))
     let ended = ended
     steps.removeAll { step in
-      if case let .letIn(device) = step { device.kind == .phone } else { false }
+      if case let .letIn(device) = step {
+        device.kind == .phone
+      } else {
+        false
+      }
     }
     steps += (known?.members ?? []).filter { paired?[$0.id] == nil }.map { .unpair($0.id) } + phones.filter { !ended.contains($0.device.id) }.map { .letIn($0.device) }
     settle()
@@ -652,7 +664,11 @@ public struct MemoRing: Codable, Equatable, Sendable {
 private extension AccountChange.Step {
   /// Whom it takes off.
   var taken: [UUID] {
-    if case let .takeOff(ids) = self { ids } else { [] }
+    if case let .takeOff(ids) = self {
+      ids
+    } else {
+      []
+    }
   }
 }
 

@@ -38,7 +38,7 @@ private func flipped(_ change: SignedChange) -> SignedChange {
 
 /// Every device of a person ends up with the keys of all of them, also one that only another of them reaches, and one that was away. The
 /// Cloud host gets none and gives none.
-@Test func aPersonsDevicesShareTheirMemosKeys() throws {
+@Test func aPersonsDevicesShareTheirMemosKeys() {
   let (server, studio, travel) = household()
   let (cloud, phone) = (TestDevice("Cloud host", kind: .host), TestDevice("iPhone", kind: .phone))
   #expect(server.letIn(cloud, by: studio))
@@ -118,7 +118,11 @@ private func flipped(_ change: SignedChange) -> SignedChange {
   let old = TestDevice("Old Mac")
   #expect(server.letIn(old, by: studio))
   server.isDeaf = { device, frame in
-    if device === studio, case .decide = frame { true } else { false }
+    if device === studio, case .decide = frame {
+      true
+    } else {
+      false
+    }
   }
   #expect(server.takeOff(travel, by: studio) && !server.isComputer(travel.id) && server.faults() == [])
 }
@@ -129,7 +133,11 @@ private func flipped(_ change: SignedChange) -> SignedChange {
   let old = TestDevice("Old Mac")
   #expect(server.letIn(old, by: studio))
   server.says = { device, frame in
-    if device === studio, case .envelope = frame { [] } else { [frame] }
+    if device === studio, case .envelope = frame {
+      []
+    } else {
+      [frame]
+    }
   }
   let (before, key) = (studio.chats, studio.ring.seals)
   #expect(server.takeOff(old, by: travel) && studio.chats > before && studio.ring.seals != key)
@@ -170,7 +178,11 @@ private func flipped(_ change: SignedChange) -> SignedChange {
   #expect(server.letIn(old, by: studio))
   server.steal(travel)
   server.says = { device, frame in
-    if device === old, case let .change(book, number, change) = frame { [.change(book: book, number: number, change: flipped(change))] } else { [frame] }
+    if device === old, case let .change(book, number, change) = frame {
+      [.change(book: book, number: number, change: flipped(change))]
+    } else {
+      [frame]
+    }
   }
   #expect(server.takeOff(travel, by: studio))
   server.says = { [$1] }
@@ -227,7 +239,11 @@ private func flipped(_ change: SignedChange) -> SignedChange {
     return change
   } + [next.change(.letIn(theirs.device()), by: travel.identity)]
   server.says = { _, frame in
-    if case .change = frame { [] } else { [frame] }
+    if case .change = frame {
+      []
+    } else {
+      [frame]
+    }
   }
   #expect(server.takeOff(travel, by: studio) && !studio.ring.lets(travel.id))
   server.says = { [$1] }
@@ -263,7 +279,7 @@ private func flipped(_ change: SignedChange) -> SignedChange {
 }
 
 /// Two devices do something at the same moment, and one of them says that it leaves.
-@Test func aDeviceThatLeavesIsOutWhateverHappensMeanwhile() throws {
+@Test func aDeviceThatLeavesIsOutWhateverHappensMeanwhile() {
   for isQuicker in [true, false] {
     let (server, studio, travel) = household()
     let (old, phone) = (TestDevice("Old Mac"), TestDevice("iPhone", kind: .phone))
@@ -282,7 +298,11 @@ private func flipped(_ change: SignedChange) -> SignedChange {
   // A server that doesn't pass that on is left all the same.
   let (server, _, travel) = household()
   server.says = { _, frame in
-    if case .change = frame { [] } else { [frame] }
+    if case .change = frame {
+      []
+    } else {
+      [frame]
+    }
   }
   travel.link?.leave()
   for _ in 0 ..< 60 where travel.link?.currentState != .stopped {
@@ -293,7 +313,7 @@ private func flipped(_ change: SignedChange) -> SignedChange {
   #expect(travel.link?.currentState == .stopped && !server.isComputer(travel.id))
 }
 
-@Test func aPhoneTakenOffIsOffOnEachOfItsMacs() throws {
+@Test func aPhoneTakenOffIsOffOnEachOfItsMacs() {
   let (server, studio, travel) = household()
   let phone = TestDevice("iPhone", kind: .phone)
   server.pair(studio, phone)
@@ -353,7 +373,7 @@ private func flipped(_ change: SignedChange) -> SignedChange {
 }
 
 /// An account starts over while an iPhone's app is closed: it says that, goes along once it's paired again, and hears afterwards who's taken off.
-@Test func aPhoneGoesAlongOnceItIsPairedAgain() async throws {
+@Test func aPhoneGoesAlongOnceItIsPairedAgain() async {
   for hasOld in [true, false] {
     let (server, studio, travel) = household()
     let phone = TestDevice("iPhone", kind: .phone)
@@ -410,7 +430,7 @@ private func flipped(_ change: SignedChange) -> SignedChange {
 }
 
 /// An iPhone names a Mac that left its account, whatever the others do, but none that never was in there: unless it has no other in its account.
-@Test func aPhoneNamesOnlyAMacThatLeftItsAccount() throws {
+@Test func aPhoneNamesOnlyAMacThatLeftItsAccount() {
   let (server, studio, travel) = household()
   let phone = TestDevice("iPhone", kind: .phone), work = UUID()
   server.pair(travel, phone)
@@ -505,7 +525,7 @@ private func flipped(_ change: SignedChange) -> SignedChange {
 }
 
 /// Its account lets it in by the note of a device that it doesn't know, as a stolen Mac can have done, or by an old Mac that its person had it forget.
-@Test func aPhoneStaysInItsOwnAccountWhoeverLetsItIn() throws {
+@Test func aPhoneStaysInItsOwnAccountWhoeverLetsItIn() {
   let (server, studio, travel) = household()
   let phone = TestDevice("iPhone", kind: .phone), old = TestDevice("Old Mac")
   server.pair(old, phone)
@@ -645,7 +665,11 @@ private let chatFrame = #"{"type":"chat"}"#
   let (server, studio, _) = household()
   let phone = TestDevice("iPhone", kind: .phone)
   server.isDeaf = { device, frame in
-    if device === studio, case .envelope = frame { true } else { false }
+    if device === studio, case .envelope = frame {
+      true
+    } else {
+      false
+    }
   }
   server.pair(studio, phone)
   #expect(phone.ring.book == nil)
@@ -659,7 +683,8 @@ private let chatFrame = #"{"type":"chat"}"#
   let (server, studio, travel) = household()
   let book = try #require(travel.ring.book)
   server.turnOff(travel)
-  server.books[book.id] = .init(first: book.number + 2, changes: [flipped(try studio.ring.known!.change(.takeOff([UUID()]), by: studio.identity))])
+  let known = try #require(studio.ring.known)
+  server.books[book.id] = try .init(first: book.number + 2, changes: [flipped(known.change(.takeOff([UUID()]), by: studio.identity))])
   server.turnOn(travel)
   let devices = try #require(travel.link.flatMap(ServerPath.account)).devices
   #expect(devices.first(where: \.thisDevice)?.counts == nil && travel.ring.seals == nil && studio.ring.seals != nil && travel.link?.decide(studio.id, .remove) == true)
@@ -713,7 +738,11 @@ private let chatFrame = #"{"type":"chat"}"#
     server.pair(travel, phone)
     server.pair(studio, phone)
     server.isDeaf = { device, frame in
-      if device === studio, case .change = frame { true } else { false }
+      if device === studio, case .change = frame {
+        true
+      } else {
+        false
+      }
     }
     #expect(server.takeOff(phone, by: studio) && !server.isIn(phone))
     if isAlone {
@@ -747,7 +776,11 @@ private let chatFrame = #"{"type":"chat"}"#
     guard device === old else { return [frame] }
     return switch frame {
     case let .exchange(_, document):
-      if case .book = ApprovalStep.read(document) { [] } else { [frame] }
+      if case .book = ApprovalStep.read(document) {
+        []
+      } else {
+        [frame]
+      }
     case .change, .changes, .envelope: []
     default: [frame]
     }
@@ -774,7 +807,11 @@ private let chatFrame = #"{"type":"chat"}"#
   #expect(server.letIn(old, by: studio) && cloud.ring.book?.head == studio.ring.book?.head)
   // It says how far it knows the book, so a server that keeps a removal from it by telling it something else is found out.
   server.says = { device, frame in
-    if device === cloud, case let .change(book, number, change) = frame { [.change(book: book, number: number, change: flipped(change))] } else { [frame] }
+    if device === cloud, case let .change(book, number, change) = frame {
+      [.change(book: book, number: number, change: flipped(change))]
+    } else {
+      [frame]
+    }
   }
   #expect(server.takeOff(old, by: studio) && cloud.ring.book?.member(old.id) != nil && studio.ring.disagrees(cloud.id) && studio.link?.currentFellows.contains(cloud.id) == false)
   server.says = { [$1] }
@@ -785,7 +822,7 @@ private let chatFrame = #"{"type":"chat"}"#
 }
 
 /// An iPhone goes by no address of a Mac that was taken off, until that one is let in again.
-@Test func aPhoneKnowsWhichOfItsMacsAreOut() throws {
+@Test func aPhoneKnowsWhichOfItsMacsAreOut() {
   let (server, studio, travel) = household()
   let phone = TestDevice("iPhone", kind: .phone)
   server.pair(travel, phone)
@@ -842,7 +879,11 @@ private let chatFrame = #"{"type":"chat"}"#
     guard device === new else { return [frame] }
     return switch frame {
     case let .exchange(_, document):
-      if case .book = ApprovalStep.read(document) { [] } else { [frame] }
+      if case .book = ApprovalStep.read(document) {
+        []
+      } else {
+        [frame]
+      }
     case .envelope: []
     default: [frame]
     }
@@ -889,7 +930,7 @@ private let chatFrame = #"{"type":"chat"}"#
   #expect(server.letIn(studio, by: new) && server.faults() == [] && studio.ring.book?.members.count == 4)
 }
 
-@Test func whoeverStartsTheAccountOverHasABookOfItsOwn() async throws {
+@Test func whoeverStartsTheAccountOverHasABookOfItsOwn() async {
   let (server, studio, travel) = household()
   let (key, book) = (studio.ring.seals, studio.ring.book?.id), new = TestDevice("New Mac")
   server.steal(travel)
@@ -956,7 +997,11 @@ private let chatFrame = #"{"type":"chat"}"#
   // The server never hears that it's let in, though the new one hears that from the Mac.
   #expect(!server.letIn(new, by: studio, before: {
     server.isDeaf = { one, frame in
-      if one === studio, case .decide = frame { true } else { false }
+      if one === studio, case .decide = frame {
+        true
+      } else {
+        false
+      }
     }
   }))
   #expect(new.link?.currentRoot?.id == studio.id)
@@ -1004,7 +1049,11 @@ private let chatFrame = #"{"type":"chat"}"#
   #expect(travel.link?.currentRoot == nil && travel.ring.hasAll(studio.id) && studio.ring.hasAll(travel.id))
   // It's gone again before it passes anything on between the two.
   server.isDeaf = { one, frame in
-    if one === old, case .envelope = frame { true } else { false }
+    if one === old, case .envelope = frame {
+      true
+    } else {
+      false
+    }
   }
   server.turnOn(old)
   #expect(travel.ring.seals.map { key in studio.ring.keys.contains { $0.key == key } } == true && studio.ring.hasAll(travel.id))
@@ -1252,9 +1301,13 @@ private struct Seeded: RandomNumberGenerator {
   let theirs = [travel] + made, honest = [studio, old, phone], id = try #require(studio.ring.book?.id)
   var hidden: Set<UUID> = []
   server.says = { device, frame in
-    if case .change = frame, hidden.contains(device.id) { [] } else { [frame] }
+    if case .change = frame, hidden.contains(device.id) {
+      []
+    } else {
+      [frame]
+    }
   }
-  /// What one of theirs signs for this place in the book, or something that nobody can read.
+  // What one of theirs signs for this place in the book, or something that nobody can read.
   func change(of book: AccountBook) throws -> SignedChange {
     let step: AccountChange.Step = switch Int.random(in: 0 ..< 6, using: &random) {
     case 0 ... 2: .letIn(random.one(of: theirs).device())
@@ -1278,7 +1331,10 @@ private struct Seeded: RandomNumberGenerator {
       server.read.insert(key)
       try server.tell(to, MemoKeys(from: from.id, to: to.id, book: id, number: book.number, head: book.head, keys: [.init(key: key, round: random.isLucky(0.5) ? .max : book.round)]), by: from)
     case 6: hidden.formSymmetricDifference([to.id])
-    default: if to !== phone { try server.restart(to) }
+    default:
+      if to !== phone {
+        try server.restart(to)
+      }
     }
     server.settle()
   }
