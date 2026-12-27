@@ -663,6 +663,15 @@ class TestWorkspaceRepositoryService
     }
 
     @Test
+    void searchByNameFindsTheUsersOwnForksToo()
+    {
+        when(gitHub.searchRepositories("token", "project in:name fork:only user:@me")).thenReturn(ImmutableList.of(fork(200, 300)));
+        when(gitHub.searchRepositories("token", "project in:name")).thenReturn(ImmutableList.of(direct(300, "upstream")));
+
+        assertThat(service(store, gitHub).searchRepositories("project", 30)).extracting(RepositorySearchResult::id).containsExactly(200L, 300L);
+    }
+
+    @Test
     void rejectsCredentialBearingCloneUrlsBeforePreviewOrPersistence()
     {
         UserRepo unsafe = new UserRepo(

@@ -139,10 +139,14 @@ public class WorkspaceRepositoryService
             Optional<UserRepo> exact = gitHub.fetchRepository(pat, owner, name);
             repositories = exact.isPresent()
                     ? ImmutableList.of(exact.orElseThrow())
-                    : gitHub.searchRepositories(pat, name + " in:name user:" + owner);
+                    : gitHub.searchRepositories(pat, name + " in:name fork:true user:" + owner);
         }
         else {
-            repositories = gitHub.searchRepositories(pat, trimmed + " in:name");
+            // GitHub leaves forks out unless asked, and with everybody's among them the user's own would be lost.
+            repositories = ImmutableList.<UserRepo>builder()
+                    .addAll(gitHub.searchRepositories(pat, trimmed + " in:name fork:only user:@me"))
+                    .addAll(gitHub.searchRepositories(pat, trimmed + " in:name"))
+                    .build();
         }
         return repositories.stream()
                 .filter(WorkspaceRepositoryService::validSearchResult)
