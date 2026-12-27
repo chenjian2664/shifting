@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { clock } from '@shifting/ui/displayText';
 import type { LocalRunDto, LocalRunMethodDto, LocalRunStatus, ReviewCodeFilesDto } from './contracts';
 
 const STATUS_LABELS: Record<LocalRunStatus, string> = {
@@ -130,7 +131,7 @@ export function runSummary(run: LocalRunDto, now: number): string {
 
 export function runMeta(run: LocalRunDto, now: number): string {
   const by = run.initiator === 'USER' ? 'You' : 'Review agent';
-  const started = new Date(run.startedAt).toLocaleTimeString();
+  const started = clock(run.startedAt);
   const duration = run.endedAt === null ? `${elapsedSeconds(run.startedAt, now)}s` : formatDuration(Date.parse(run.endedAt) - Date.parse(run.startedAt));
   const rows = methodRows(run).length;
   return rows > 0

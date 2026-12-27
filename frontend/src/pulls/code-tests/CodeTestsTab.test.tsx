@@ -47,7 +47,7 @@ describe('CodeTestsTab', () => {
     const html = renderToStaticMarkup(<CodeTestsTab detail={detail} workspaceId={undefined} review={null}
       onReviewChange={() => {}} active ownReviewStream bridge={bridge()} />);
     expect(html).toContain('Tears of time needs a watched repository');
-    expect(html).not.toContain('Start review');
+    expect(html).not.toContain('Ask an agent');
     expect(html).not.toContain('Create worktree to explore');
   });
 
@@ -58,7 +58,7 @@ describe('CodeTestsTab', () => {
     expect(html).toContain('Create worktree to explore');
     expect(html).toContain('Create a local worktree');
     expect(html).toContain('additional memory');
-    expect(html).not.toContain('>Start review</button>');
+    expect(html).not.toContain('Ask an agent');
   });
 
   it('checks for a ready IDE for an active review', () => {
@@ -74,7 +74,7 @@ describe('CodeTestsTab', () => {
     const html = renderToStaticMarkup(<CodeTestsTab workspaceId="workspace-1" review={null} task={task}
       onReviewChange={() => {}} active ownReviewStream={false} bridge={bridge()} />);
     expect(html).toContain('aria-label="Find file"');
-    expect(html).not.toContain('Start review');
+    expect(html).not.toContain('Ask an agent');
   });
 
   it('styles an unplaced review card like one placed in the code', () => {
@@ -98,12 +98,12 @@ describe('CodeTestsTab', () => {
     expect(findingCard).not.toMatch(/\.fc \{[^}]*max-width/);
   });
 
-  it('reads the owning development task\'s working copy instead of any review, with no Start review or Discard', () => {
+  it('reads the owning development task\'s working copy instead of any review, with no way to ask for one or to discard it', () => {
     const task = { ...parseAgentTask(contracts.task), interactive: true };
     const html = renderToStaticMarkup(<CodeTestsTab detail={detail} workspaceId="workspace-1" review={reviewFixture()} task={task}
       onReviewChange={() => {}} active ownReviewStream bridge={bridge()} />);
     expect(html).toContain('Checking code tools');
-    expect(html).not.toContain('Start review');
+    expect(html).not.toContain('Ask an agent');
     expect(html).not.toContain('Discard');
     expect(html).not.toContain('Back to reviews');
   });

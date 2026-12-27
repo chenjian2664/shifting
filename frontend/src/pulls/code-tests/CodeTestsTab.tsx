@@ -23,7 +23,7 @@ import type { IdeUnsavedChanges } from '../../ide/contracts';
 import ArchivedCode from './ArchivedCode';
 import type { CodeCommentsOptions } from './useCodeComments';
 import { reviewForCodeHost } from './codeModel';
-import { shortSha } from '@shifting/ui/displayText';
+import { exactTime, shortSha } from '@shifting/ui/displayText';
 import '../../css/code-tests.css';
 import { isClientWindow } from '../../clientWindow';
 
@@ -187,7 +187,7 @@ function NoReview({ detail, workspaceId, bridge, onReviewChange, onOpenEnded }: 
           <div className="ct-ended__title">Ended reviews</div>
           {ended.map(item => (
             <button key={item.id} type="button" className="ct-ended__row" onClick={() => onOpenEnded(item)}>
-              <span>Review ended {item.closedAt === null ? '' : new Date(item.closedAt).toLocaleString()}</span>
+              <span>Review ended {item.closedAt === null ? '' : exactTime(item.closedAt)}</span>
               {latestRun(item) !== null && <code>{shortSha(latestRun(item)?.headSha ?? '')}</code>}
               <span className="ct-ended__action">View read-only</span>
             </button>

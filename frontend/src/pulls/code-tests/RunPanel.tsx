@@ -31,7 +31,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import { useNow } from '../../useNow';
 import { useMenu } from '@shifting/ui/useMenu';
 import { useResizablePane } from '../../useResizablePane';
-import { shortSha } from '@shifting/ui/displayText';
+import { clock, exactTime, shortSha } from '@shifting/ui/displayText';
 import type { CodeHostRef, LocalRunDto, LocalRunMethodDto, LocalRunOutputDto, ReviewCodeFilesDto } from './contracts';
 import {
   failedRows,
@@ -90,7 +90,7 @@ function RunHistory({ runs, files, align, onPick, onClose }: {
           <span className="ct-history__label">{runLabel(item)}</span>
           {runIsStale(item, files) && <span className="ct-tab__dot" title="Code changed since this run — kept as evidence" />}
           <span className="ct-history__meta slate-menu__note">
-            {item.initiator === 'USER' ? 'You' : 'Review agent'} · {statusLabel(item.status)} · {new Date(item.startedAt).toLocaleTimeString()}
+            {item.initiator === 'USER' ? 'You' : 'Review agent'} · {statusLabel(item.status)} · {clock(item.startedAt)}
           </span>
         </button>
       ))}
@@ -257,7 +257,7 @@ export default function RunPanel({
           {shownTabs.map(item => (
             <div key={item.id} className={`ct-run__tab${item.id === selectedRunId ? ' is-selected' : ''}`}>
               <button type="button" role="tab" aria-selected={item.id === selectedRunId} tabIndex={item.id === selectedRunId ? 0 : -1} className="ct-run__tab-open"
-                title={`${item.initiator === 'USER' ? 'You' : 'Review agent'} · ${statusLabel(item.status)} · ${new Date(item.startedAt).toLocaleTimeString()} · scope: ${scopeText(item)}\n${item.command}`}
+                title={`${item.initiator === 'USER' ? 'You' : 'Review agent'} · ${statusLabel(item.status)} · ${clock(item.startedAt)} · scope: ${scopeText(item)}\n${item.command}`}
                 onClick={() => {
                   onSelectRun(item.id);
                   setOpen(true);
@@ -406,7 +406,7 @@ export default function RunPanel({
                   <dt>Source version</dt><dd>{run.sourceHeadSha === null ? 'unknown' : shortSha(run.sourceHeadSha)}
                     {run.localPaths.length === 0 ? ' · no local files' : ` + ${run.localPaths.length} local ${run.localPaths.length === 1 ? 'file' : 'files'}`}</dd>
                   <dt>Local files</dt><dd>{run.localPaths.length === 0 ? '—' : run.localPaths.join(', ')}</dd>
-                  <dt>Started · duration</dt><dd>{new Date(run.startedAt).toLocaleString()} · {run.endedAt === null ? 'running' : formatDuration(Date.parse(run.endedAt) - Date.parse(run.startedAt))}</dd>
+                  <dt>Started · duration</dt><dd>{exactTime(run.startedAt)} · {run.endedAt === null ? 'running' : formatDuration(Date.parse(run.endedAt) - Date.parse(run.startedAt))}</dd>
                   <dt>Exit status</dt><dd>{run.exitCode ?? '—'}</dd>
                   <dt>Where it ran</dt><dd>Locally, in this working copy — separate from CI</dd>
                 </dl>

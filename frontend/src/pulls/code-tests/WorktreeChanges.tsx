@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, GitCommitHorizontal } from 'lucide-react';
 import { RefreshMark } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { DiffViewer } from '../PullChanges';
@@ -114,7 +114,7 @@ export default function WorktreeChanges({ host, active = true, reviewNavigation,
     </label>
     {data !== null && <div className="wb-changes__details">
       <button type="button" aria-expanded={details === key} aria-label="Revision and commit details" title={`${sourceLabel} · ${data.branch} · ${revisionLabel}`}
-        onClick={() => setDetails(details === key ? null : key)}><code>{revisionLabel}</code><ChevronDown size={12} aria-hidden="true" /></button>
+        onClick={() => setDetails(details === key ? null : key)}><GitCommitHorizontal className="wb-changes__revision" size={14} aria-hidden="true" /><code>{revisionLabel}</code><ChevronDown size={12} aria-hidden="true" /></button>
       <div ref={details === key ? dismiss : undefined} className="wb-changes__details-body slate-menu" data-soft="popover" hidden={details !== key}>
         <div className="wb-changes__source">
           <strong>{sourceLabel}</strong><code>{data.branch}</code>
