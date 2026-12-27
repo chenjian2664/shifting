@@ -18,6 +18,8 @@ import { AlarmClock, ArrowUpRight, AtSign, CalendarClock, Check, Clock, FilePen,
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import type { SlackCardDto, SlackReplyInput, SlackThreadDto, SlackTicketCreatedDto, SlackTicketDraftDto } from '../types';
 import { errorMessage } from '../errorMessage';
+import { movedBy, partsWithin, type Part } from '../agents/pasted';
+import { NOTHING_PASTED, usePasted, type Pasted } from '../agents/usePasted';
 import { createListeners } from '../listeners';
 import { useLoaded } from '../settings/saves';
 import { SlackMessage, slackStructure } from '../slack/SlackMessage';
@@ -118,6 +120,8 @@ function FoldedMessages({ item, name, label, hide, hint, children }: { item: str
 const replies = new Map<string, string>();
 const { subscribe, notify } = createListeners();
 const toAssistant = new Set<string>();
+// What of those words is pasted, which people read as it is.
+const pastes = new Map<string, Pasted>();
 // Whom those words mention. The thread that knows them is read anew whenever the card shows.
 const mentioned = new Map<string, SlackPerson[]>();
 // Conversations whose words an agent drafted and the user has not changed since.
@@ -162,6 +166,8 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const [chosen, setChosen] = useState(0);
   const [picked, setPicked] = useState<SlackPerson[]>(() => mentioned.get(card.key) ?? []);
   const drafted = drafts.has(card.key);
+  // What an agent drafted did not come through the box, so for the Assistant it is not the user's either.
+  const pasted = usePasted(text, pastes.get(card.key) ?? NOTHING_PASTED, next => { pastes.set(card.key, next); });
   const [drafting, setDrafting] = useState(false);
   const [sentReply, setSentReply] = useState<{ words: string; permalink: string } | null>(null);
   const [ticketDraft, setTicketDraft] = useKept<SlackTicketDraftDto | null>(ticketOf(card.key), 'draft', null);
@@ -260,6 +266,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     : [...mention.alone && offersAssistant(mention.query) ? ['assistant' as const] : [], ...mentionPeople(people, mention.query)];
   const active = Math.min(chosen, options.length - 1);
   const write = (next: string, at: number) => {
+    pasted.change(next);
     type(next);
     setCaret(at);
     setChosen(0);
@@ -290,6 +297,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   };
   const change = (value: string) => {
     const at = box.current?.selectionStart ?? value.length;
+    pasted.change(value);
     if (!composing.current && askedInstead(value, at)) return;
     type(value);
     setCaret(at);
@@ -320,19 +328,26 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
       addressAssistant(false);
     }
   };
-  /** `own` are the words in the box, not those of Continue or Try again. */
+  /** `own` are the words in the box, not those of Continue or Try again. What is pasted among them stands in quotation marks for the Assistant. */
   const ask = async (body: string, own = false) => {
-    const taken = await talk.send(body, body, [], card.key, []);
+    const { quoted, words: { parts } } = pasted, told = own ? quoted : body;
+    const taken = await talk.send(told, told, [], card.key, []);
     // The box can hold other words by then: typed since, or a reply that stands there beside Continue and Try again.
-    const since = readReply().trimStart(), added = since.startsWith(body) ? since.slice(body.length) : '';
+    const stands = readReply(), since = stands.trimStart(), added = since.startsWith(body) ? since.slice(body.length) : '';
+    /** Puts words in the box that end with the last `stay` letters of it. The card can have gone and come back meanwhile, so what is pasted among them is looked up anew. */
+    const goesOn = (next: string, stay: number, front: readonly Part[] = []) => {
+      const known = pastes.get(card.key), there = known?.text === stands ? known.parts : [{ from: 0, to: stands.length }];
+      pastes.set(card.key, { text: next, parts: [...front, ...movedBy(partsWithin(there, stands.length - stay, stands.length), next.length - stay)] });
+      type(next);
+    };
     if (taken && since.trimEnd() === body) {
       type('');
       addressAssistant(false);
     }
     // Asked again they would go out twice. Letters right behind them change their last word, so that is a question of its own.
-    else if (own && taken && /^\s/.test(added)) type(added.trimStart());
+    else if (own && taken && /^\s/.test(added)) goesOn(added.trimStart(), added.trimStart().length);
     // Never into a reply, which someone else would read.
-    else if (own && !taken && toAssistant.has(card.key) && !since.includes(body)) type(comeBack(body, since));
+    else if (own && !taken && toAssistant.has(card.key) && !since.includes(body)) goesOn(comeBack(body, since), since.length, parts);
   };
   const replyFromAnswer = async () => {
     setDrafting(true);
@@ -505,7 +520,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
         )}
       </div>
       <div ref={answer.ref} className="decision-answer slack-answer">
-        <Composer ref={box} id={`slack-reply:${card.key}`} value={text} disabled={acting !== undefined || polishing !== null}
+        <Composer {...pasted.box} ref={box} id={`slack-reply:${card.key}`} value={text} disabled={acting !== undefined || polishing !== null}
           aria-label={assistant ? 'Ask the Assistant' : place} placeholder={assistant ? '' : handoff === null ? `${place}, or type @Assistant to hand it off` : place}
           destination={assistant
             ? <span className="slack-dest is-ai"><Sparkle aria-hidden="true" />To the Assistant · stays in Shifting, not posted to Slack</span>
