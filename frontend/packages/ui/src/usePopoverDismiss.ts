@@ -30,7 +30,7 @@ export const onTop = (host: HTMLElement): boolean => layers.findLast(each => eac
 
 /** One press does one thing: nobody hears the key that closed, picked or switched something again while it stays down. */
 const repeats = (event: KeyboardEvent): void => {
-  if (!event.repeat) { window.removeEventListener('keydown', repeats, true); return; }
+  if (!event.repeat) { window.removeEventListener('keydown', repeats, { capture: true }); return; }
   event.preventDefault();
   event.stopImmediatePropagation();
 };
