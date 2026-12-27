@@ -21,6 +21,7 @@ import com.google.common.collect.ListMultimap;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
@@ -180,6 +181,7 @@ class ItemsFixture
     final HeldSources held;
     final AgentTurnStore turns = mock(AgentTurnStore.class);
     final TaskPullRequestLinkStore linked = mock(TaskPullRequestLinkStore.class);
+    final AgentApprovalStore approvals = mock(AgentApprovalStore.class);
     final GoogleWorkspace google = mock(GoogleWorkspace.class);
     final GoogleMailbox mailbox = mock(GoogleMailbox.class);
     final Mails mails;
@@ -249,7 +251,7 @@ class ItemsFixture
         HostedItems hosted = new HostedItems(workspaces, hosting, connections, integrations, identities, pullRequests, details, issues, issueDetails, issueStarts, ownership, lanes,
                 clock);
         held = new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits, clock);
-        OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links, held);
+        OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links, approvals, linked, held);
         mails = new Mails(links, google, mailbox, clock);
         lookUp = new LookUp(ImmutableList.of(hosted, own, mails, new Pages(links, tasks, requests, limits),
                 new SlackMessages(slack, slackThreads, slackMessages, slackGroup, limits, links, new SlackPlaces(slack, slackThreads, slackGroup, limits), clock),

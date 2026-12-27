@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.agent.runtime;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.agent.core.AgentAttachmentReference;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
@@ -59,15 +60,22 @@ public class TaskRequests
      * @param turnId the turn it started
      * @param message what was sent; none of it is the user's when a Start button, a rule or another agent wrote it
      * @param answer the agent's final answer of that turn, once it gave one
+     * @param files the names of the pictures and files that came with the message
      */
-    public record Request(String turnId, Instant at, SentWords message, Optional<String> answer)
+    public record Request(String turnId, Instant at, SentWords message, Optional<String> answer, List<String> files)
     {
+        public Request(String turnId, Instant at, SentWords message, Optional<String> answer)
+        {
+            this(turnId, at, message, answer, ImmutableList.of());
+        }
+
         public Request
         {
             requireNonNull(turnId, "turnId is null");
             requireNonNull(at, "at is null");
             requireNonNull(message, "message is null");
             requireNonNull(answer, "answer is null");
+            files = ImmutableList.copyOf(files);
         }
 
         /** Whether the user typed any of it. */
@@ -113,7 +121,8 @@ public class TaskRequests
             // A message from before messages said what the user typed has only its turn to go by.
             boolean counts = theirs.contains(turn) || message.typed().isPresent() && (!message.words().isBlank() || first.equals(Optional.of(turn)));
             if (counts) {
-                requests.add(new Request(turn, event.occurredAt(), message.sent(), Optional.ofNullable(answers.get(turn))));
+                requests.add(new Request(turn, event.occurredAt(), message.sent(), Optional.ofNullable(answers.get(turn)),
+                        message.attachments().stream().map(AgentAttachmentReference::name).collect(ImmutableList.toImmutableList())));
             }
         }
         return requests.build();

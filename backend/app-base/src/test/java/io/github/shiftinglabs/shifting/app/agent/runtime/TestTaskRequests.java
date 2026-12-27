@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.agent.runtime;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentAttachmentReference;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.DeliveryKind;
@@ -25,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
@@ -69,6 +71,15 @@ class TestTaskRequests
                 new TaskRequests.Request(resumed, Instant.EPOCH, merged, Optional.empty()),
                 new TaskRequests.Request(fix, Instant.EPOCH, finding, Optional.empty()))
                 .extracting(TaskRequests.Request::typed).containsExactly(false, true, false, true);
+    }
+
+    @Test
+    void readsTheNamesOfWhatCameWithAMessage()
+    {
+        said("next", new AgentEventPayload.UserMessage("Make it look like this", ImmutableList.of(new AgentAttachmentReference("a1", "screen.png", "image/png"),
+                new AgentAttachmentReference("a2", "log.txt", "text/plain")), DeliveryKind.TURN, Optional.of(new TypedPart(0, 22))));
+
+        assertThat(read()).extracting(TaskRequests.Request::files).containsExactly(ImmutableList.of("screen.png", "log.txt"));
     }
 
     @Test

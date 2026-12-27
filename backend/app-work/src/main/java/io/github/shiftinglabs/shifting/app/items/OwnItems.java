@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskSummary;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaReader;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
@@ -41,10 +42,12 @@ import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.store.EpicStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
+import io.github.shiftinglabs.shifting.core.store.TaskPullRequestLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -57,6 +60,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.QUESTION_TOOL;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.day;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.time;
@@ -80,10 +84,12 @@ class OwnItems
     private final TaskPullRequestOwnership ownership;
     private final RepositoryIssueStore issues;
     private final WorkLinkStore links;
+    private final AgentApprovalStore approvals;
+    private final TaskPullRequestLinkStore linked;
     private final HeldSources held;
 
     OwnItems(AgentTaskStore tasks, TaskRequests requests, WorkItemStore workItems, EpicStore epics, AgendaReader agenda, RelatedWorkspaceWork splits,
-            TaskPullRequestOwnership ownership, RepositoryIssueStore issues, WorkLinkStore links, HeldSources held)
+            TaskPullRequestOwnership ownership, RepositoryIssueStore issues, WorkLinkStore links, AgentApprovalStore approvals, TaskPullRequestLinkStore linked, HeldSources held)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.requests = requireNonNull(requests, "requests is null");
@@ -94,6 +100,8 @@ class OwnItems
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.issues = requireNonNull(issues, "issues is null");
         this.links = requireNonNull(links, "links is null");
+        this.approvals = requireNonNull(approvals, "approvals is null");
+        this.linked = requireNonNull(linked, "linked is null");
         this.held = requireNonNull(held, "held is null");
     }
 
@@ -248,8 +256,8 @@ class OwnItems
     {
         List<TaskRequests.Request> said = said(task);
         // A split or a rule starts a task without any words of the user's.
-        Optional<String> asked = said.stream().findFirst().map(TaskRequests.Request::message)
-                .map(message -> message.words().isBlank() ? "It was started with:\n" + ItemText.said(message.text()) : "The user asked:\n" + ItemText.said(message.words()));
+        Optional<String> asked = said.stream().findFirst().map(request -> (request.typed() ? "The user asked:\n" + ItemText.said(request.message().words())
+                : "It was started with:\n" + ItemText.said(request.message().text())) + beside(request));
         Optional<String> answer = answer(task, said);
         String text = Stream.of(asked, answer.map(last -> "The agent's last answer:\n" + ItemText.said(last))).flatMap(Optional::stream).collect(joining("\n\n"));
         String key = WorkLink.task(task.id().toString());
@@ -261,10 +269,23 @@ class OwnItems
             item.epicId().ifPresent(epic -> found.add(new Item.Link("Epic", AgendaRefs.epic(epic))));
         });
         splits.started(task).forEach(other -> found.add(new Item.Link("Started", AgendaRefs.task(other.id().toString()))));
+        linked.list(task.id().toString()).forEach(pull -> found.add(new Item.Link("The user linked", HostedItems.name(viewer, pull.repo(), true, pull.number()))));
         // A start list cuts a longer text, which would hide the answer behind a long request.
         Optional<String> inText = answer.filter(_ -> asked.map(String::length).orElse(0) < StartText.OWN_TEXT / 2);
         return new Item(key, ref(viewer, name, task.title(), state(task)), "read now", viewer.gate().holds(task), ImmutableSet.of(), Optional.of(viewer.repository()),
-                ImmutableList.of(), text, comments(said, inText), found.build(), ImmutableList.of());
+                ImmutableList.of(), text, comments(task, said, inText), found.build(), ImmutableList.of());
+    }
+
+    /**
+     * What came along with the user's words: what a page, a card or Ask put beside them, which others may have written, and the names of the files.
+     * Without it "fix these" says nothing to anybody else.
+     */
+    private static String beside(TaskRequests.Request request)
+    {
+        String others = request.typed() ? AttachedPage.named(request.message().beside()) : "";
+        return (others.isEmpty() ? "" : "\nBeside these words stood, maybe written by others:\n" + ItemText.said(others))
+                + (request.files().isEmpty() ? "" : "\nFiles that came along, by name only: "
+                        + request.files().stream().map(file -> quoted(file.replaceAll("\\s+", " "))).collect(joining(", ")));
     }
 
     /** What the task's agent answered last. */
@@ -290,22 +311,34 @@ class OwnItems
         }
     }
 
+    private record Said(Instant at, String text) {}
+
     /**
-     * What was said, newest first. A task's text holds its first request and its last answer, so one exchange alone has nothing to add, and the
-     * answer is not told twice.
+     * What was said, newest first, with what the user answered on the task's cards. A task's text holds its first request and its last answer, so one
+     * exchange alone has nothing to add, and the answer is not told twice.
      *
      * @param last the last answer, when the text is sure to tell at least how it begins
      */
-    private static List<String> comments(List<TaskRequests.Request> said, Optional<String> last)
+    private List<String> comments(AgentTask task, List<TaskRequests.Request> said, Optional<String> last)
     {
-        return said.size() < 2 ? ImmutableList.of()
-                : said.reversed().stream().map(request -> told(request, last)).filter(exchange -> !exchange.isEmpty()).collect(toImmutableList());
+        Stream<Said> exchanges = said.size() < 2 ? Stream.of() : said.reversed().stream().map(request -> new Said(request.at(), told(request, last)));
+        return Stream.concat(exchanges, answered(task)).filter(each -> !each.text().isEmpty()).sorted(Comparator.comparing(Said::at).reversed()).map(Said::text)
+                .collect(toImmutableList());
+    }
+
+    /** The user's answers to what the agent asked on its cards. Its log says only that a card was answered. */
+    private Stream<Said> answered(AgentTask task)
+    {
+        return approvals.listResolved(task.id()).stream().filter(card -> card.request().providerRequest().requestedPermissions().contains(QUESTION_TOOL))
+                .flatMap(card -> card.decision().stream()).filter(decision -> !decision.answers().isEmpty())
+                .map(decision -> new Said(decision.resolvedAt(), time(decision.resolvedAt()) + decision.answers().entrySet().stream()
+                        .map(answer -> "\nThe agent asked:\n" + ItemText.said(answer.getKey()) + "\nThe user answered:\n" + ItemText.said(answer.getValue())).collect(joining())));
     }
 
     private static String told(TaskRequests.Request request, Optional<String> last)
     {
         String words = request.message().words();
-        return words.isBlank() && request.answer().isEmpty() ? "" : time(request.at()) + (words.isBlank() ? "" : "\nThe user:\n" + ItemText.said(words))
+        return words.isBlank() && request.answer().isEmpty() ? "" : time(request.at()) + (words.isBlank() ? "" : "\nThe user:\n" + ItemText.said(words) + beside(request))
                 + request.answer().map(answer -> last.equals(Optional.of(answer)) ? "\nThe agent: its last answer, in the task's text"
                         : "\nThe agent:\n" + ItemText.said(answer)).orElse("");
     }

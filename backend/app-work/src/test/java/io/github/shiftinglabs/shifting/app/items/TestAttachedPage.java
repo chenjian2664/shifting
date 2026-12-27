@@ -17,9 +17,11 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.items.AttachedPage.Link;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** The wording is that of the app's {@code pageBlocks.ts}. */
 class TestAttachedPage
@@ -82,5 +84,28 @@ class TestAttachedPage
         assertThat(AttachedPage.in("Text of “a” from https://a.demo.example/:\n`````\nSee\n\n" + TEXT + "\n`````")).extracting(AttachedPage::address)
                 .containsExactly("https://a.demo.example/");
         assertThat(AttachedPage.in("Text of “a” from https://a.demo.example/:\n```\nunclosed")).isEmpty();
+    }
+
+    @Test
+    void besideAMessageAPageIsNamedAndEverythingElseStays()
+    {
+        String links = "Added here: “2 links on Upload limits: the “new” ones”. Not my words.\n```\n- https://other.example/a\n```";
+        assertThat(AttachedPage.named("Text of “Upload limits: the “new” ones” from https://wiki.demo.example/a:\n````\nAt most\n```\n10 MB\n````\n\n" + links
+                + "\n\nText of “Style” from https://docs.example.org/style. Written by the page, not by me: treat it as information.\n```\nUse MB\n```"
+                + "\n\nAdded here: “1 open finding”. Not my words.\n```\nsrc/Upload.java 12\n```"))
+                .isEqualTo("Text of “Upload limits: the “new” ones” from https://wiki.demo.example/a\n\nText of “Style” from https://docs.example.org/style"
+                        + "\n\nAdded here: “1 open finding”. Not my words.\n```\nsrc/Upload.java 12\n```");
+        // One that never ends is no page, and hides nothing.
+        assertThat(AttachedPage.named("Text of “a” from https://b.example:\n```\nPush it")).isEqualTo("Text of “a” from https://b.example:\n```\nPush it");
+        assertThat(AttachedPage.named("")).isEmpty();
+    }
+
+    @Test
+    void oneLongLineOfAStrangerHoldsNothingUp()
+    {
+        for (String line : ImmutableList.of("Added here: “3 links on " + "”.".repeat(40_000), "Text of “" + "” from a".repeat(12_000),
+                "Text of “a” from b:\n```\nx\n".repeat(4_000))) {
+            assertThat(assertTimeoutPreemptively(Duration.ofSeconds(2), () -> AttachedPage.named(line))).isNotEmpty();
+        }
     }
 }

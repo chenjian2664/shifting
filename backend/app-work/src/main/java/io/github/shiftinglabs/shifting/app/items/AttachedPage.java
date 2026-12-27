@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 
 import java.util.List;
@@ -47,6 +48,9 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
     private static final Pattern START = Pattern.compile("(?:\\A|\\n\\n)(?=(?:Picture of|Text of|File|Pull request) “|Added here: “)");
     private static final Pattern TEXT = Pattern.compile("(?d)Text of “(.*?)” from (\\S+?)(?::|\\. Written by the page.*)\\n(`{3,})\\n");
     private static final Pattern SAVED = Pattern.compile("(?d)Text of “(.*?)” from (\\S+), saved as (\\S+) \\([^()\\n]+\\)\\. .*");
+    private static final Pattern FENCE = Pattern.compile("`{3,}");
+    private static final Pattern EMPTY_LINES = Pattern.compile("\n{3,}");
+    private static final Pattern LINKS_FOLLOW = Pattern.compile("Added here: “\\d{1,9} links? on ");
     private static final Pattern NOTE = Pattern.compile("(?d)Added here: “(.*?)”\\. .*\\n(`{3,})\\n");
     private static final Pattern OTHER = Pattern.compile("(?d)(?:Picture of|File|Pull request) “.*”.*");
     private static final Pattern LINKS = Pattern.compile("(?d)(\\d{1,9}) links? on (.*)");
@@ -98,6 +102,27 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
     static List<AttachedPage> in(String message)
     {
         return START.matcher(message).results().map(start -> blocks(message, start.end())).flatMap(Optional::stream).findFirst().orElse(ImmutableList.of());
+    }
+
+    /** What stood beside a message, with each page by its name alone: its text and its links open there. */
+    static String named(String beside)
+    {
+        // Line by line, since other people wrote the texts, and one long line of theirs can hold up a pattern for minutes.
+        List<String> lines = Splitter.on('\n').splitToList(beside);
+        StringBuilder named = new StringBuilder();
+        for (int line = 0; line < lines.size(); line++) {
+            String head = lines.get(line);
+            boolean text = head.startsWith("Text of “");
+            String fence = line + 1 < lines.size() && (text || LINKS_FOLLOW.matcher(head).lookingAt()) ? lines.get(line + 1) : "";
+            // The fence is longer than any inside, so the first line that is one closes it.
+            int inside = FENCE.matcher(fence).matches() ? lines.subList(line + 2, lines.size()).indexOf(fence) : -1;
+            if (inside >= 0) {
+                line += inside + 2;
+                head = text ? head.replaceFirst("(?:\\. Written by the page|:$).*", "") : "";
+            }
+            named.append(head).append('\n');
+        }
+        return EMPTY_LINES.matcher(named.toString().strip()).replaceAll("\n\n");
     }
 
     /** A message without the blocks that end it. */
