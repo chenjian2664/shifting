@@ -17,7 +17,7 @@ import { plural, shortSha } from '@shifting/ui/displayText';
 import { Bot, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
 import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { quotePastes } from '../agents/pasted';
+import { NOTHING_PASTED, usePasted } from '../agents/usePasted';
 import Avatar from '../Avatar';
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
 import { FIND_TEXT } from '../FindBar';
@@ -1063,12 +1063,6 @@ export type ReviewLineComposerProps = {
   onPostNow: () => void;
 };
 
-/** What was pasted into a line's box, for the words as it last had them. */
-type Pasted = { body: string; parts: readonly string[] };
-export const NOTHING_PASTED: Pasted = { body: '', parts: [] };
-/** The same for each comment that was sent while the app runs, by its words, which come back when they were not taken. */
-const sentPastes = new Map<string, readonly string[]>();
-
 /** The line review-comment card; its state is owned by the caller so a host can keep a half-written comment. */
 export function ReviewLineComposer({
   heading,
@@ -1093,32 +1087,21 @@ export function ReviewLineComposer({
 }: ReviewLineComposerProps) {
   const staging = useAsyncAction();
   const error = parentError ?? staging.error;
-  const [pasted, setPasted] = useReviewDraft(`${place}:pasted`, NOTHING_PASTED);
-  // Of words that did not come through this box nobody knows what is pasted.
-  const partsOf = (had: Pasted) => had.body === body ? had.parts : body.trim() === '' ? [] : sentPastes.get(body.trim()) ?? [body];
-  const parts = partsOf(pasted);
-  /** The words that stood here without a paste in them, and all that was ever pasted. ⌘Z and Discard bring either back, also into a box that was emptied. */
-  const own = useRef(new Set<string>()), ever = useRef(new Set<string>());
-  if (parts.length === 0) own.current.add(body);
-  for (const part of parts) ever.current.add(part);
-  // Where some of it can be back, all of it counts again.
-  const comesBack = (words: string) => setPasted({ body, parts: own.current.has(words) ? [] : [...ever.current] });
-  const ask = () => askAgent?.onSend(quotePastes(body, parts));
+  const [kept, keep] = useReviewDraft(`${place}:pasted`, NOTHING_PASTED);
+  const isPrivate = askAgent !== undefined && !canReview;
+  const pasted = usePasted(body, kept, keep, isPrivate);
+  const ask = () => askAgent?.onSend(pasted.quoted);
   if (askAgent?.sending) return <p className="pr-local-review__note" role="status">Sending…</p>;
   const postNow = () => {
     keepWriting(bodyRef, preview, onPreviewChange);
-    sentPastes.set(body.trim(), parts);
-    setPasted(NOTHING_PASTED);
+    pasted.sends();
     onPostNow();
   };
 
   return (
     <MarkdownEditor
       value={body}
-      onChange={next => {
-        setPasted(had => ({ body: next, parts: next.trim() === '' ? [] : partsOf(had) }));
-        onBodyChange(next);
-      }}
+      onChange={next => { pasted.change(next); onBodyChange(next); }}
       ariaLabel={heading}
       placeholder={canReview ? 'Leave a review comment…' : 'Ask about this implementation…'}
       repository={review?.repo}
@@ -1128,12 +1111,8 @@ export function ReviewLineComposer({
       onPreviewChange={onPreviewChange}
       textareaRef={bodyRef}
       header={<CommentHeading viewer={viewer}>{heading}</CommentHeading>}
-      isPrivate={askAgent !== undefined && !canReview}
-      onPasted={(text, back) => {
-        if (back) comesBack(text);
-        // A name never stands in marks, so the words around it stay the user's.
-        else if (quotePastes(text, [text]) !== text) setPasted(had => ({ body, parts: [...partsOf(had), text] }));
-      }}
+      isPrivate={isPrivate}
+      box={pasted.box}
       statusMessage={[askAgent?.disabledReason, canReview ? reviewDisabledReason : null].filter(Boolean).join(' ')}
       error={error}
       busy={staging.busy}
@@ -1149,7 +1128,7 @@ export function ReviewLineComposer({
       onCancel={() => { if (!body.trim()) onCancel(); }}
       betterWords={review && <BetterWordsButton text={body} textareaRef={bodyRef} repository={review.repo}
         workspaceId={review.workspaceId}
-        disabled={preview || staging.busy} onDiscard={comesBack}
+        disabled={preview || staging.busy} replace={pasted.replace}
         onError={failure => onError(failure === null ? null : errorMessage(failure))} />}>
       {canReview ? <>
         <Button variant="outline" type="button" disabled={staging.busy} onClick={onCancel}>Cancel</Button>

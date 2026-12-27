@@ -11,11 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, type MouseEvent, type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, type MouseEvent, type ReactNode, type RefObject, type TextareaHTMLAttributes, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AtSign, Bold, Code, Eye, FileDiff, Heading, Italic, Link, List, ListOrdered, ListTodo, Lock, TextQuote, Type, type LucideIcon } from 'lucide-react';
 import Avatar from '../Avatar';
-import { TO_AGENT, textOf } from '../agents/pasted';
+import { TO_AGENT } from '../agents/pasted';
 import { ThinComposer } from '../Composer';
 import { scrollAway } from '../scrollAway';
 import { focusTab } from '../tabNavigation';
@@ -25,9 +25,6 @@ import { useMentions } from './useMentions';
 
 export type MarkdownCommand =
   | 'heading' | 'bold' | 'italic' | 'quote' | 'code' | 'link' | 'bullet' | 'number' | 'task';
-
-/** How text comes back that stood in a box before, which tells nothing of who wrote it. */
-const COMES_BACK = new Set(['historyUndo', 'historyRedo', 'insertFromYank']);
 
 const MARKDOWN_PREFIXES: Partial<Record<MarkdownCommand, string>> = {
   heading: '### ',
@@ -327,7 +324,7 @@ export default function MarkdownEditor({
   textareaRef,
   header,
   isPrivate = false,
-  onPasted,
+  box = isPrivate ? TO_AGENT : undefined,
   destination,
   statusMessage = null,
   error = null,
@@ -357,8 +354,8 @@ export default function MarkdownEditor({
   header?: ReactNode;
   /** Every action here keeps the text between the user and the agent. */
   isPrivate?: boolean;
-  /** Hears of each paste where the words can go to people or to the agent, which gets it in quotation marks. It hears of all that stands there once some of it came back. */
-  onPasted?: (text: string, back: boolean) => void;
+  /** How the textarea takes a paste where the words can go to people or to the agent: the `box` of `usePasted`. */
+  box?: TextareaHTMLAttributes<HTMLTextAreaElement>;
   /** Where the words post, when the page around the editor doesn't say. */
   destination?: ReactNode;
   /** Explains disabled actions; the live region stays mounted so a changed reason is announced. */
@@ -421,11 +418,7 @@ export default function MarkdownEditor({
         aria-label={ariaLabel}
         aria-describedby={statusId}
         placeholder={placeholder}
-        {...(isPrivate ? TO_AGENT : onPasted && !busy ? {
-          onPaste: event => onPasted(textOf(event), false),
-          onDrop: event => onPasted(textOf(event), false),
-          onInput: event => { if (COMES_BACK.has((event.nativeEvent as InputEvent).inputType)) onPasted(event.currentTarget.value, true); },
-        } : {})}
+        {...box}
         {...(mentions.open ? mentions.inputProps : {})}
         onBlur={mentions.dismiss}
         onChange={event => {

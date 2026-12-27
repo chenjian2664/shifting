@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { NOTHING_PASTED } from '../../agents/usePasted';
 import { usePullRequestBridge } from '../PullRequestWorkspace';
 import { findingInResults } from '../agent-review/model';
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
@@ -21,7 +22,6 @@ import type { AgentReviewDto, ReviewFindingDto } from '../agent-review/contracts
 import ReviewFindingCard, { type FindingActions } from '../agent-review/ReviewFindingCard';
 import { useFindingActions } from '../agent-review/useFindingActions';
 import {
-  NOTHING_PASTED,
   PendingReviewCard,
   PLACEHOLDER_REVIEW,
   ReviewLineComposer,

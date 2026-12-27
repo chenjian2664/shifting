@@ -16,10 +16,10 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 testBrowserScenarios([{
   name: 'shows how the words you send are doing, in Chromium',
   expected: 36,
-  timeout: 60_000,
+  timeout: 100_000,
   fixture: { prefix: 'shifting-outgoing-', entry: 'src/pulls/fixtures/outgoingBrowser.tsx', global: 'OutgoingTests', styles: true, width: 1300, height: 760,
-    // The scenarios take about 20 s on a developer Mac, the fixture's default.
-    timeoutMs: 50_000,
+    // The scenarios take about 30 s on a developer Mac that is not busy.
+    timeoutMs: 90_000,
     setup: `
       // Pictures from another site that a scenario draws are not fetched.
       window.webContents.session.webRequest.onBeforeRequest({ urls: ['https://charts.example/*'] }, (_details, answer) => answer({ cancel: true }));

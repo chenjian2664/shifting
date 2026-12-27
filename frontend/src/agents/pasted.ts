@@ -37,16 +37,57 @@ export function pasted(text: string): string {
   return /[“”„]/.test(text.replace(/“[^“”„]*”|„[^“”„]*[“”]/g, '')) ? straight(text) : text;
 }
 
+/** Somebody else's words in a box, by their place. */
+export type Part = { from: number; to: number };
+const whole = (text: string): readonly Part[] => [{ from: 0, to: text.length }];
+
+/** The text for an agent, with somebody else's `parts` of it in quotation marks. */
+export const quoteParts = (text: string, parts: readonly Part[]): string => [...parts].sort((one, other) => other.from - one.from)
+  .reduce((said, { from, to }) => said.slice(0, from) + said.slice(from, to).replace(/\S(?:[\s\S]*\S)?/, words => pasted(words)) + said.slice(to), text);
+
+export const movedBy = (parts: readonly Part[], by: number): Part[] => parts.map(({ from, to }) => ({ from: from + by, to: to + by }));
+
+/** What of `parts` stands between two places, counted from the first. */
+export const partsWithin = (parts: readonly Part[], from: number, to: number): Part[] => movedBy(parts.filter(part => part.from < to && from < part.to)
+  .map(part => ({ from: Math.max(part.from, from), to: Math.min(part.to, to) })), -from);
+
+/** What an edit put in, from where to where, and up to where it took something out of the words before it. */
+export type Edit = { from: number; to: number; was: number };
+
 /**
- * The same for a box whose words can go to people, too, where a paste stands as it is: the text for the agent. Once the user changed a paste, nobody
- * can tell any more which words are whose, so all of it is in quotation marks.
+ * The edit that made `next` of `text`. Where it `put` something in right before the `caret`, that says exactly what it took the place of. Otherwise it is the
+ * smallest one that can be. Words that end as those behind them begin look as if they were put in there, and only the caret tells.
  */
-export function quotePastes(text: string, pastes: readonly string[]): string {
-  // The longest first, so that one inside another opens no second quotation.
-  const others = pastes.map(paste => paste.trim()).filter(paste => pasted(paste) !== paste).sort((one, other) => other.length - one.length);
-  if (others.length === 0) return text;
-  if (!others.every(paste => text.includes(paste))) return pasted(text);
-  return text.replace(new RegExp(others.map(paste => paste.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'), pasted);
+export function editOf(text: string, next: string, caret: number, put?: string): Edit {
+  const from = caret - (put?.length ?? 0), was = caret + text.length - next.length;
+  if (put !== undefined && from >= 0 && from <= was && next.slice(from, caret) === put && next.slice(0, from) === text.slice(0, from) && next.slice(caret) === text.slice(was)) return { from, to: caret, was };
+  const most = Math.min(text.length, next.length);
+  const edit = (limit: number): Edit => {
+    let behind = 0, before = 0;
+    while (behind < Math.min(limit, most) && text[text.length - 1 - behind] === next[next.length - 1 - behind]) behind++;
+    while (before < most - behind && text[before] === next[before]) before++;
+    return { from: before, to: next.length - behind, was: text.length - behind };
+  };
+  const [told, least] = [edit(next.length - caret), edit(next.length)];
+  return told.to - told.from <= least.to - least.from ? told : least;
+}
+
+/** Where a part stands after an edit: in one piece, or in what the edit left of it in front of itself and behind. */
+export const piecesAfter = (part: Part, { from, to, was }: Edit): Part[] => part.to <= from ? [part] : part.from >= was ? movedBy([part], to - was)
+  : [{ from: part.from, to: from }, { from: to, to: part.to + to - was }].filter(piece => piece.from < piece.to);
+
+/**
+ * Where somebody else's words stand after an edit, which put in `theirs`. Where nobody knows whose it put in, all of it is somebody else's if it took the
+ * place of such words, and so is whatever comes in among them: nobody can tell any more which are whose.
+ */
+export function partsAfter(parts: readonly Part[], edit: Edit, theirs: readonly Part[] | null): Part[] {
+  const { from, to, was } = edit, isAmong = (at: number) => parts.some(part => part.from < at && at < part.to);
+  const joins = isAmong(from) && isAmong(was) || theirs === null && partsWithin(parts, from, was).length > 0;
+  const put = to === from ? [] : joins ? [{ from, to }] : movedBy(theirs ?? [], from);
+  return [...parts.flatMap(part => piecesAfter(part, edit)), ...put].sort((one, other) => one.from - other.from).reduce<Part[]>((all, part) => {
+    const last = all.at(-1);
+    return last !== undefined && last.to >= part.from ? [...all.slice(0, -1), { from: last.from, to: Math.max(last.to, part.to) }] : [...all, part];
+  }, []);
 }
 
 /**
@@ -72,25 +113,32 @@ const readOf = (field: HTMLTextAreaElement): string => [...(field.dataset.toAgen
 type Moved = ClipboardEvent<HTMLTextAreaElement> | DragEvent<HTMLTextAreaElement>;
 export const textOf = (event: Moved): string => ('dataTransfer' in event ? event.dataTransfer : event.clipboardData).getData('text/plain');
 
-/** What of the user's own was last copied or cut, and what of it was last dragged, out of a box for an agent. It stays theirs when it moves. */
-const moved = { copied: '', dragged: '' };
+/** What was last copied or cut, and what was last dragged, out of a box that knows whose its words are. The user's own stay theirs when they move, and somebody else's do not become so. */
+const moved: Record<'copied' | 'dragged', { text: string; parts: readonly Part[] }> = { copied: { text: '', parts: [] }, dragged: { text: '', parts: [] } };
 /** What ⌃K, ⌥⌫ and their like last took out of the user's own words, one after another, and how the last one left its box. ⌃Y puts in the end of it. */
 let killed = '', left = '';
 /** How a box stood before one of those, and how the backend would have read it. */
 let before = { value: '', read: '' };
 const KILLS = /^delete(?:Word|SoftLine|HardLine)/;
 
-/** Notes what leaves a box. A piece of a quotation stays somebody else's. */
-function takeOwn(event: Moved): void {
-  const { value, selectionStart: from, selectionEnd: to } = event.currentTarget, read = readOf(event.currentTarget);
-  moved['dataTransfer' in event ? 'dragged' : 'copied'] = quotationAt(read, from) !== null || quotationAt(read, to) !== null ? '' : textOf(event) || value.slice(from, to);
+/** Which parts of a text that comes into a box are somebody else's: what was known of it where it was taken out, or else all of it, unless it is a name. */
+export const partsOf = (text: string): readonly Part[] => Object.values(moved).find(each => each.text === text)?.parts ?? (pasted(text) === text ? [] : whole(text));
+/** The same as {@link partsOf} for a text that ⌃Y puts in. */
+export const partsOfYank = (text: string): readonly Part[] => killed.endsWith(text) ? [] : whole(text);
+
+/** Notes what leaves a box. `parts` are the words of somebody else that do not stand in quotation marks there. */
+export function takeOwn(event: Moved, parts: readonly Part[]): void {
+  const { value, selectionStart: from, selectionEnd: to } = event.currentTarget, text = textOf(event) || value.slice(from, to), read = readOf(event.currentTarget);
+  // A piece of a quotation stays somebody else's. A box that copies its draft in its own way puts in what stands for its items.
+  const theirs = quotationAt(read, from) !== null || quotationAt(read, to) !== null ? whole(text) : event.defaultPrevented ? [] : partsWithin(parts, from, to);
+  moved['dataTransfer' in event ? 'dragged' : 'copied'] = { text, parts: theirs };
 }
 
 /** The same for what ⌃K and its like take out, of which no other event tells. */
-function takeKilled(event: FormEvent<HTMLTextAreaElement>): void {
+export function takeKilled(event: FormEvent<HTMLTextAreaElement>, parts: readonly Part[]): void {
   if (!KILLS.test((event.nativeEvent as InputEvent).inputType)) return;
   const { value, selectionStart: from } = event.currentTarget, to = from + before.value.length - value.length;
-  const theirs = quotationAt(before.read, from) !== null || quotationAt(before.read, to) !== null;
+  const theirs = quotationAt(before.read, from) !== null || quotationAt(before.read, to) !== null || partsWithin(parts, from, to).length > 0;
   killed = theirs ? '' : (left === before.value ? killed : '') + before.value.slice(from, to);
   left = value;
 }
@@ -112,10 +160,10 @@ function insert(field: HTMLTextAreaElement, from: number, to: number, text: stri
  * that they stay closed around all of it. A mark that those have lost comes back first, since the other one alone could go with the next edit, and nothing
  * would show whose the words are.
  */
-function fit(event: { preventDefault: () => void }, field: HTMLTextAreaElement, from: number, to: number, text: string, isOwn: boolean): void {
+function fit(event: { preventDefault: () => void }, field: HTMLTextAreaElement, from: number, to: number, text: string, parts: readonly Part[]): void {
   const read = readOf(field), before = quotationAt(read, from), behind = quotationAt(read, to), end = Math.max(to, read.trimEnd().length);
   const last = before?.opens === '„' ? '“' : '”', isOpen = behind?.closes === false, lost: { at: number; mark: string }[] = [];
-  let words = isOwn ? text : pasted(text);
+  let words = quoteParts(text, parts);
   if (before !== null || behind !== null) {
     const inner = text.trim(), start = text.indexOf(inner), ends = behind === null || isOpen && end === to;
     // The end of a quotation that was cut off and is put back has its mark with it.
@@ -148,13 +196,14 @@ function putQuoted(event: Moved): void {
   // A box is on while its words go, and takes no others.
   if (event.defaultPrevented || field.readOnly || text === '') return;
   const at = droppedAt(event);
-  fit(event, field, at ?? field.selectionStart, at ?? field.selectionEnd, text, Object.values(moved).includes(text));
+  fit(event, field, at ?? field.selectionStart, at ?? field.selectionEnd, text, partsOf(text));
 }
 
-/** For a box whose words go to an agent, with the places of the titles in it, which are somebody else's words. */
-export const toAgent = (titles: readonly { from: number; to: number }[] = []) => ({
-  'data-to-agent': titles.map(({ from, to }) => `${from}-${to}`).join(' '), onCopy: takeOwn, onCut: takeOwn, onDragStart: takeOwn, onPaste: putQuoted, onDrop: putQuoted, onInput: takeKilled,
-});
+/** For a box whose words go to an agent, with somebody else's `parts` that do not stand in quotation marks there: titles. */
+export const toAgent = (parts: readonly Part[] = []) => {
+  const takes = (event: Moved) => takeOwn(event, parts);
+  return { 'data-to-agent': parts.map(({ from, to }) => `${from}-${to}`).join(' '), onCopy: takes, onCut: takes, onDragStart: takes, onPaste: putQuoted, onDrop: putQuoted, onInput: (event: FormEvent<HTMLTextAreaElement>) => takeKilled(event, parts) };
+};
 export const TO_AGENT = toAgent();
 
 // ⌃Y puts in what ⌃K took out, wherever that was, and tells of it only here.
@@ -165,6 +214,6 @@ if (typeof document !== 'undefined') {
     if (KILLS.test(event.inputType)) before = { value: field.value, read: readOf(field) };
     if (event.inputType !== 'insertFromYank' || !field.matches('[data-to-agent]')) return;
     const text = event.data ?? '';
-    fit(event, field, field.selectionStart, field.selectionEnd, text, killed.endsWith(text));
+    fit(event, field, field.selectionStart, field.selectionEnd, text, partsOfYank(text));
   }, true);
 }

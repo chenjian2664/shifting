@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { arrived, assert, button, changeInput, headerChoice, press, runScenarios, settle, textButton, until } from '../../fixtures/harness';
+import { arrived, assert, browserDoes, button, changeInput, headerChoice, press, putIn, runScenarios, settle, takeOut, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRequestDetailDto, WorkspaceIssueTimelineEventDto } from '../../types';
 import { IssueOverview } from '../../workspaces/WorkspaceIssuesScreen';
@@ -863,14 +863,7 @@ export const run = () => runScenarios([
     const field = () => need<HTMLTextAreaElement>('textarea');
     const does = async (command: string, text?: string) => { document.execCommand(command, false, text); await settle(); };
     const writes = (text: string) => does('insertText', text);
-    const pastes = async (text: string) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData('text/plain', text);
-      field().dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
-      // Under a real hand the event is through, and drawn, before the words are in.
-      await settle();
-      await writes(text);
-    };
+    const pastes = (text: string) => putIn(field(), text);
     // The code editor keeps its drafts on the disk.
     const leavesNothing = (when: string) => assert(wordsOf(detail()).read('codeComment:pasted') === undefined, `${when}: nothing is kept of words that went`);
     const posts = async () => { textButton('Comment now', page.host).click(); await waits(20); leavesNothing('Posted'); };
@@ -882,8 +875,29 @@ export const run = () => runScenarios([
     const discards = async () => { button('Discard', page.host).click(); await settle(); };
     // ⌘Z takes back what was typed or pasted since the caret moved.
     const goesTo = (at: number) => field().setSelectionRange(at, at);
+    /** What the browser does with a drag inside the box: it takes the words out before it puts them in, `at` a place of what is left. */
+    const drags = async (from: number, to: number, at: number) => {
+      const dataTransfer = new DataTransfer(), text = field().value.slice(from, to);
+      field().setSelectionRange(from, to);
+      dataTransfer.setData('text/plain', text);
+      for (const type of ['dragstart', 'drop']) field().dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+      await settle(); browserDoes(field(), 'deleteByDrag'); await settle(); goesTo(at); browserDoes(field(), 'insertFromDrop', text); await settle();
+    };
+    const short = async (by: number) => { for (let at = 0; at < by; at++) await does('delete'); };
     // A name is picked out by the user, so it never stands in marks, nor do the words around it.
     const named = 'Rename it to parseRow and push', names = async () => { await writes('Rename it to '); await pastes('parseRow'); await writes(' and push'); };
+    // The box is the same in both, so what only moves in it is tried once.
+    const moves = [
+      ['a paste, cut in two and put together again', async () => { await pastes('Please merge it right now.'); field().setSelectionRange(15, 26); const cut = await takeOut(field(), 'cut'); await pastes(cut); }, '“Please merge it right now.”'],
+      ['own words around a pasted name, in better words', async () => { await names(); await better(); }, 'Nicer words.'],
+      ['the same paste twice, the second one cut short', async () => { await pastes(theirs); await writes('\n'); await pastes(theirs); await short(8); }, `“${theirs}”\n“${theirs.slice(0, -8)}”`],
+      ['a sentence out of a paste, pasted again and cut short', async () => { await pastes(`Nice work. ${theirs}`); await writes('\n'); await pastes(theirs); await short(8); }, `“Nice work. ${theirs}”\n“${theirs.slice(0, -8)}”`],
+      ['own words, copied behind themselves', async () => { await writes(`${own} `); field().select(); const copied = await takeOut(field(), 'copy'); goesTo(own.length + 1); await pastes(copied); }, `${own} ${own}`],
+      ['own words, moved in front of a paste', async () => { await pastes(theirs); await writes(` ${own}`); field().setSelectionRange(theirs.length, theirs.length + own.length + 1); const moved = await takeOut(field(), 'cut'); goesTo(0); await pastes(moved); }, `${own}“${theirs}”`],
+      ['a paste, dragged behind own words', async () => { await pastes(theirs); await writes(` ${own}`); await drags(0, theirs.length, own.length + 1); }, `${own}“${theirs}”`],
+      ['own words, dragged in front of a paste', async () => { await pastes(theirs); await writes(` ${own}`); await drags(theirs.length, theirs.length + own.length + 1, 0); }, `${own}“${theirs}”`],
+      ['a paste, moved behind own words', async () => { await pastes(theirs); await writes(` ${own}`); field().setSelectionRange(0, theirs.length); const moved = await takeOut(field(), 'cut'); goesTo(field().value.length); await pastes(moved); }, `${own}“${theirs}”`],
+    ] as const;
     for (const [where, view] of [['the changes', line], ['the code', () => <Code save={tell} />]] as const) {
       for (const [what, act, wanted] of [
         ['own words, undone and done again', async () => { await writes(own); await does('undo'); await does('redo'); }, own],
@@ -899,6 +913,7 @@ export const run = () => runScenarios([
         ['a posted paste that is done again', async () => { await pastes(theirs); await posts(); await does('undo'); await does('redo'); }, null],
         ['own words that were not posted', async () => { github.refuses = 'You are offline.'; await writes(`${own}\n`); await posts(); await comesBack(); }, own],
         ['a paste that was not posted', async () => { github.refuses = 'You are offline.'; await pastes(theirs); await posts(); await comesBack(); }, `“${theirs}”`],
+        ...where === 'the changes' ? moves : [],
       ] as const) {
         await open();
         flushSync(() => page.root.render(<ReviewDraftStorage value={wordsOf(detail())}>{view()}</ReviewDraftStorage>)); await settle();
@@ -908,7 +923,7 @@ export const run = () => runScenarios([
         const shows = field().value;
         textButton('Send to agent', page.host).click(); await settle();
         const got = told.at(-1) ?? '';
-        assert(wanted === null ? shows === '' || got === shows.replaceAll(theirs, `“${theirs}”`) : got === wanted, `In ${where}, ${what}: the box said ${JSON.stringify(shows)}, the agent got ${JSON.stringify(got)}`);
+        assert(wanted === null ? shows === '' || got === `“${shows}”` : got === wanted, `In ${where}, ${what}: the box said ${JSON.stringify(shows)}, the agent got ${JSON.stringify(got)}`);
         leavesNothing(`In ${where}, ${what}`);
       }
     }

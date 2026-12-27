@@ -21,7 +21,7 @@ import type { LocalReviewThreadDto } from '../local-review/types';
 import { runTaskInlineCommentScenarios } from './taskInlineCommentBrowser';
 import { runArchivedCodeScenarios } from '../code-tests/fixtures/archivedCodeBrowser';
 import { resolveFinding } from '../agent-review/fixtures/resolveFindingBrowser';
-import { textButton, element as fixtureElement, assert, changeInput, otherKey, settle } from '../../fixtures/harness';
+import { textButton, element as fixtureElement, assert, changeInput, otherKey, putIn, settle, takeOut } from '../../fixtures/harness';
 import { errorMessage } from '../../errorMessage';
 import { pointable } from '../../assistant/pointTargets';
 
@@ -133,12 +133,9 @@ async function quotesPastesForTheAgentAlone(): Promise<void> {
       onAskAgent={async comment => { received.push(comment); }} />));
     await selectLine(host, 'new', 2);
     const input = fixtureElement<HTMLTextAreaElement>('.pull-diff-review textarea', host, 'Selecting a line opens the composer');
-    const data = new DataTransfer();
-    data.setData('text/plain', theirs);
-    const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data });
-    input.dispatchEvent(paste);
-    assert(!paste.defaultPrevented, 'The browser puts the paste in as it is');
-    await writeComment(host, `Is this right? ${theirs}`);
+    input.focus();
+    document.execCommand('insertText', false, 'Is this right? ');
+    await putIn(input, theirs);
     assert(input.value === `Is this right? ${theirs}`, `People would read it so: ${input.value}`);
     textButton('Send to agent', host).click();
     await settle();
@@ -148,15 +145,15 @@ async function quotesPastesForTheAgentAlone(): Promise<void> {
     const storage = draftStorage(), own = 'Please raise the limit here and push it.';
     const draw = (there: boolean, canReview = true) => flushSync(() => root.render(there && <ReviewDraftStorage value={storage}><DiffViewer files={[file]} commits={commits} commitRange={{ start: 1, end: 1 }} review={{ ...review, canReview }}
       onAskAgent={async comment => { received.push(comment); }} /></ReviewDraftStorage>));
-    const opened = async (...pastes: string[]) => {
+    /** Opens the box, and writes and pastes into it in turn. */
+    const opened = async (words = '', ...pastes: string[]) => {
       draw(true);
       await selectLine(host, 'new', 2);
       const box = fixtureElement<HTMLTextAreaElement>('.pull-diff-review textarea', host, 'The composer opens');
-      for (const text of pastes) {
-        const clipboard = new DataTransfer();
-        clipboard.setData('text/plain', text);
-        box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }));
-      }
+      box.focus();
+      if (words !== '') document.execCommand('insertText', false, words);
+      for (const text of pastes) await putIn(box, text);
+      await settle();
       return box;
     };
     const told = async () => {
@@ -165,30 +162,34 @@ async function quotesPastesForTheAgentAlone(): Promise<void> {
       await settle();
       return received.at(-1)?.comment.body;
     };
-    for (const [words, pastes, wanted] of [[own, [], own], [`${own} ${theirs}`, [theirs], `${own} “${theirs}”`], [own, [], own]] as const) {
-      await opened(...pastes);
-      await writeComment(host, words);
+    for (const [words, pastes, wanted] of [[own, [], own], [`${own} `, [theirs], `${own} “${theirs}”`], [own, [], own]] as const) {
+      await opened(words, ...pastes);
       draw(false); await settle();
       draw(true);
       const got = await told();
       assert(got === wanted, `Left and back, ${words} is told as ${got}`);
     }
     // ⌘Z brings a paste back into a box that was emptied.
-    for (const [words, pastes, wanted] of [[own, [], own], [theirs, [theirs], `“${theirs}”`]] as const) {
-      (await opened(...pastes)).focus();
-      for (const [command, text] of [['insertText', words], ['selectAll'], ['delete'], ['undo']]) { document.execCommand(command, false, text); await settle(); }
+    for (const [words, pastes, wanted] of [[own, [], own], ['', [theirs], `“${theirs}”`]] as const) {
+      (await opened(words, ...pastes)).focus();
+      for (const command of ['selectAll', 'delete', 'undo']) { document.execCommand(command); await settle(); }
       const got = await told();
       assert(got === wanted, `Brought back, ${words} is told as ${got}`);
     }
     // Once nothing can be posted here any more, the words are for the agent alone, and the paste among them is still somebody else's.
-    await opened(theirs);
-    await writeComment(host, `${own} ${theirs}`);
+    await opened(`${own} `, theirs);
     draw(true, false);
     const alone = await told();
     assert(alone === `${own} “${theirs}”`, `Once it is private: ${alone}`);
+    // What the user moves in it stays their own.
+    const box = await opened(`${own} `);
+    draw(true, false);
+    box.select();
+    await putIn(box, await takeOut(box, 'cut'));
+    const moved = await told();
+    assert(moved === own, `Moved there: ${moved}`);
     // Words that were not sent come back into the box from elsewhere, and nobody knows any more whose they are.
-    await opened();
-    await writeComment(host, own);
+    await opened(own);
     const key = [...storage.keys()].find(each => each.startsWith('line:')) ?? '';
     flushSync(() => storage.write(key, { ...storage.read(key) as object, body: theirs }));
     const strange = await told();

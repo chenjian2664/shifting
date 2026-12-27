@@ -23,8 +23,8 @@ type BetterWordsButtonProps = {
   workspaceId?: string;
   disabled?: boolean;
   onError?: (failure: unknown | null) => void;
-  /** Hears of the words from before as they come back. */
-  onDiscard?: (words: string) => void;
+  /** Has the other words put in, or the ones from before `back`, where the box knows whose its words are. */
+  replace?: (put: () => boolean, back: boolean) => boolean;
 };
 
 export function replaceTextareaText(textarea: HTMLTextAreaElement, text: string) {
@@ -61,7 +61,7 @@ export default function BetterWordsButton({
   workspaceId,
   disabled = false,
   onError,
-  onDiscard,
+  replace = put => put(),
 }: BetterWordsButtonProps) {
   const [improving, setImproving] = useState(false);
   const [original, setOriginal] = useState<string | null>(null);
@@ -119,14 +119,14 @@ export default function BetterWordsButton({
       if (replacementText === normalizeTextareaText(requestedText)) return;
       const textarea = textareaRef.current;
       if (textarea !== requestedTextarea || textarea.value !== normalizeTextareaText(requestedText)) return;
-      if (writesElsewhere(textarea)) {
+      const put = () => {
+        if (!writesElsewhere(textarea)) return replaceTextareaText(textarea, replacementText);
         // Typed in, so that they can be undone, they would take the caret and the page away from there. Discard still brings the old ones back.
         textarea.setRangeText(replacementText, 0, textarea.value.length, 'end');
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      else if (!replaceTextareaText(textarea, replacementText)) {
-        throw new Error('Could not replace the comment text.');
-      }
+        return true;
+      };
+      if (!replace(put, false)) throw new Error('Could not replace the comment text.');
       replacementSeen.current = false;
       setOriginal(requestedText);
       setReplacement(replacementText);
@@ -150,8 +150,7 @@ export default function BetterWordsButton({
     if (original === null) return;
     onError?.(null);
     const textarea = textareaRef.current;
-    onDiscard?.(original);
-    if (textarea === null || !replaceTextareaText(textarea, original)) {
+    if (textarea === null || !replace(() => replaceTextareaText(textarea, original), true)) {
       onError?.(new Error('Could not restore the original comment.'));
       return;
     }
