@@ -19,6 +19,7 @@ let visible = false;
 ipcRenderer.on('ide:visibility', (_event, value: boolean) => { visible = value; });
 
 const bridge: IdeWorkbenchBridge = {
+  clock: process.argv.includes('--shifting-12-hours') ? 12 : 24,
   terminal: {
     openCodeTerminal: (_host, cols, rows) => ipcInvoke('ide:terminal-open', cols, rows),
     writeReviewTerminal: (id, data) => ipcRenderer.send('terminal:write', id, data),

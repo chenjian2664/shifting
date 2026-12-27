@@ -19,6 +19,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserBounds } from './browserTabs';
 import { backendBase } from './backendProcess';
+import { clockArguments } from './macClock';
 import { fetchPart, needsPart } from './parts';
 import { repositoryAvatar } from './repositoryAvatars';
 import { isGitHubAvatar } from './githubAvatars';
@@ -370,6 +371,7 @@ export class IdeViews {
     const id = randomUUID();
     const view = new WebContentsView({ webPreferences: {
       preload: path.join(__dirname, 'idePreload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, partition: editorPartition(connection.taskId),
+      additionalArguments: clockArguments(),
       // Cache compiled editor code on its first load so the first resume can reuse it.
       v8CacheOptions: 'bypassHeatCheck',
     } });

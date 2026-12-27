@@ -103,6 +103,10 @@ export type PullRequestDto = {
   handledAction: 'APPROVED' | 'MERGED' | 'CHANGES_REQUESTED' | 'COMMENTED' | null;
   requestedReviewers: string[];
   ciStatus: CiStatus | null;
+  /** How many of an open pull request's checks passed, skipped ones among them; null while the runs behind its status are not known. */
+  checks?: { passed: number; total: number } | null;
+  /** Who approves it by their latest verdict, the oldest approval first; empty until its reviews have been read once. */
+  approvedBy?: string[];
   additions: number;
   deletions: number;
   commentCount: number;
@@ -3012,6 +3016,8 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   titleBar: boolean;
   /** Work on this Mac is waiting for its engine, which downloads before Shifting starts again with it. */
   gettingReady: boolean;
+  /** The Mac's own clock: 1:00 PM or 13:00. */
+  clock: 12 | 24;
   /** The opening screen, which the window shows until the work can. */
   opening: {
     /** This version, on its first start after an update. */

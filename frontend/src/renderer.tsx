@@ -16,6 +16,7 @@
 import './reactRenderLog';
 // Before React, so nothing is drawn without its theme and later theme listeners see the new one.
 import './slateTheme';
+import { setClock } from '@shifting/ui/displayText';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import ClientGate from './ClientGate';
@@ -32,6 +33,7 @@ if (!container) {
 
 // Linux's title bar has the window's buttons, so the page leaves out its own.
 document.documentElement.classList.toggle('has-title-bar', window.bridge.titleBar);
+setClock(window.bridge.clock);
 
 const root = createRoot(container);
 

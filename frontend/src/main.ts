@@ -199,6 +199,7 @@ import { keepLastStart, lastStart } from './lastStart';
 import { ClientLink, linkKey } from './clientLink';
 import { sessionToken } from './backendSession';
 import { refuseLaunchOptions } from './launchOptions';
+import { clockArguments, readMacClock } from './macClock';
 
 // A window onto a Cloud host answers the calls it can't make with why, before main or a plugin registers one.
 guardClientCalls(ipcMain);
@@ -716,6 +717,7 @@ function openWindow(): Promise<void> {
 }
 
 async function createWindow(): Promise<void> {
+  readMacClock();
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   const window = mainWindow = new BrowserWindow({
     // It comes up with its first frame, not blank before it.
@@ -733,10 +735,10 @@ async function createWindow(): Promise<void> {
       contextIsolation: true,
       nodeIntegration: false,
       // A window onto a Cloud host tells its pages whose window it is; a client, that it joins your account itself.
-      additionalArguments: clientHost !== null ? ['--shifting-client', `--shifting-client-host=${encodeURIComponent(JSON.stringify(clientHost))}`]
+      additionalArguments: [...clockArguments(), ...clientHost !== null ? ['--shifting-client', `--shifting-client-host=${encodeURIComponent(JSON.stringify(clientHost))}`]
         : [...workRuns === 'host' ? ['--shifting-client', '--shifting-client-link'] : [], firstStart && !gettingReady ? '--shifting-first-start' : `--shifting-work-runs=${workRuns ?? 'mac'}`,
           ...signInServer === null ? [] : [`--shifting-sign-in=${signInServer}`],
-          ...gettingReady ? ['--shifting-getting-ready'] : [], ...updatedTo === null ? [] : [`--shifting-updated-to=${updatedTo}`]],
+          ...gettingReady ? ['--shifting-getting-ready'] : [], ...updatedTo === null ? [] : [`--shifting-updated-to=${updatedTo}`]]],
     },
     ...(clientHost === null ? {} : { title: clientHost.name }),
   });
@@ -879,7 +881,7 @@ const dictationHelper = app.isPackaged
   ? path.join(process.resourcesPath, 'dictation', 'shifting-dictate')
   : path.join(app.getAppPath(), 'vendor', 'dictation', 'shifting-dictate');
 const dictation = new Dictation({
-  // A development build without the macOS 26 SDK has no helper; Voice then reports it unavailable.
+  // A development build without the macOS 26 SDK has no helper; dictation then reports it unavailable.
   helper: process.platform === 'darwin' && fs.existsSync(dictationHelper) ? dictationHelper : null,
   macos: () => process.getSystemVersion(),
   folder: path.join(app.getPath('userData'), 'dictation'),
@@ -1656,7 +1658,7 @@ function registerIpc(): void {
   ipcMain.handle('voice:get', () => dictation.settings());
   ipcMain.handle('voice:check', () => dictation.check());
   ipcMain.handle('voice:set-enabled', (_event, enabled: unknown) => {
-    if (typeof enabled !== 'boolean') throw new Error('Malformed Voice setting');
+    if (typeof enabled !== 'boolean') throw new Error('Malformed dictation setting');
     return dictation.setEnabled(enabled);
   });
   ipcMain.handle('voice:install', () => dictation.install());
@@ -1665,7 +1667,7 @@ function registerIpc(): void {
     const value = typeof languages === 'object' && languages !== null ? languages as Record<string, unknown> : null;
     const choice = (field: unknown) => (typeof field === 'string' && field !== '' ? field : null);
     if (value === null || (value.spoken !== null && typeof value.spoken !== 'string') || (value.written !== null && typeof value.written !== 'string')) {
-      throw new Error('Malformed Voice languages');
+      throw new Error('Malformed dictation languages');
     }
     return dictation.setLanguages({ spoken: choice(value.spoken), written: choice(value.written) });
   });

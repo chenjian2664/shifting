@@ -54,7 +54,7 @@ export function notificationBody(item: AttentionItem): string {
 /** What the alert says happened: a bell pull request's update, or the ask that alerts on any other one. */
 export function notificationTitle(item: AttentionItem): string {
   const what = item.pr?.monitoredAt != null ? 'PR updated' : item.kind === 'review' ? 'Review requested' : 'You were mentioned';
-  return `${what} · ${item.repo}#${item.number}`;
+  return `${what} · ${item.repo} #${item.number}`;
 }
 
 /**

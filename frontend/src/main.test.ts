@@ -1088,7 +1088,9 @@ it('routes Jira reads and versioned writes through the authenticated native API'
   expect(fetch).toHaveBeenLastCalledWith('http://127.0.0.1:9527/api/jira/connections/connection%2Fone/reconnect', expect.objectContaining({ method: 'POST', headers: withHeaders({ 'X-Shifting-Session': 'test-session' }) }));
   const place = { connectionId: location.connectionId, cloudId: location.cloudId };
   const query = { boardId: 828, sprintIds: [11], sprints: 'ANY', mine: true, people: [], team: null, completed: false };
-  const expectPosted = (route: string, body: unknown) => expect(fetch).toHaveBeenLastCalledWith(`${base}${route}`, expect.objectContaining({ method: 'POST', body: JSON.stringify(body), headers: withHeaders({ 'Content-Type': 'application/json', 'X-Shifting-Session': 'test-session' }) }));
+  // What a list may say besides, such as the workspace it is for, is told where it is made.
+  const withBody = (body: object) => ({ asymmetricMatch: (sent: unknown) => typeof sent === 'string' && expect.objectContaining(body).asymmetricMatch(JSON.parse(sent)) });
+  const expectPosted = (route: string, body: object) => expect(fetch).toHaveBeenLastCalledWith(`${base}${route}`, expect.objectContaining({ method: 'POST', body: withBody(body), headers: withHeaders({ 'Content-Type': 'application/json', 'X-Shifting-Session': 'test-session' }) }));
   await desktop.handlers.get('jira:issues')?.({}, place, query, true);
   expectPosted('/issues/refresh', { query, nextPageToken: null });
   await desktop.handlers.get('jira:issues')?.({}, place, { ...query, completed: true }, true, 'next/token + value');

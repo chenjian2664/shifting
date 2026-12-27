@@ -88,6 +88,7 @@ const bridge: Bridge = {
   canWorkHere: process.platform === 'darwin',
   titleBar: process.platform !== 'darwin',
   gettingReady: process.argv.includes('--shifting-getting-ready'),
+  clock: process.argv.includes('--shifting-12-hours') ? 12 : 24,
   opening: {
     updatedTo: started('updated-to'),
     state: invoke('opening:state'),

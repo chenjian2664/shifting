@@ -72,6 +72,8 @@ export type IdeDesktopBridge = {
 
 /** The isolated workbench has no desktop session token and cannot invoke arbitrary app IPC. */
 export type IdeWorkbenchBridge = {
+  /** The Mac's own clock: 1:00 PM or 13:00. */
+  clock: 12 | 24;
   terminal: TerminalBridge;
   startExecution: (request: ExecutionStart) => Promise<LocalRunDto>;
   outputExecution: (id: string, request: ExecutionOutput) => Promise<void>;

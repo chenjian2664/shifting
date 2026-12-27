@@ -88,7 +88,7 @@ describe('review request and mention alerts', () => {
 
   it('alerts once per round of review without a bell, and not for requests from before these alerts began', () => {
     const [item] = pendingPrNotifications([asked], asking(), now);
-    expect(notificationTitle(item)).toBe('Review requested · owner/repo#42');
+    expect(notificationTitle(item)).toBe('Review requested · owner/repo #42');
     const delivered = { ...asking(), delivered: { [item.key]: notificationVersion(item) } };
     expect(pendingPrNotifications([{ ...asked, commentCount: 2, updatedAt: '2026-09-06T10:05:00Z' }], delivered, now)).toEqual([]);
     const again = { ...asked, reviewedAt: '2026-09-06T10:02:00Z', handledAction: 'COMMENTED' as const, reviewRequestedAt: '2026-09-06T10:03:00Z' };
@@ -106,7 +106,7 @@ describe('review request and mention alerts', () => {
   it('alerts once when a pull request mentions the viewer, and keeps when these alerts began', () => {
     const mention = { ...asked, origin: 'OTHER' as const, reviewRequestedAt: null, mentioned: true, mentionRead: read(true) };
     const [item] = pendingPrNotifications([mention], asking(), now);
-    expect(notificationTitle(item)).toBe('You were mentioned · owner/repo#42');
+    expect(notificationTitle(item)).toBe('You were mentioned · owner/repo #42');
     expect(notificationBody(item)).toBe('riley asks whether deletes need the same retry limit.');
     const delivered = { ...asking(), delivered: { [item.key]: notificationVersion(item) } };
     expect(pendingPrNotifications([{ ...mention, updatedAt: '2026-09-06T10:05:00Z' }], delivered, now)).toEqual([]);

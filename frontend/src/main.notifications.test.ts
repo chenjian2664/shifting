@@ -52,8 +52,9 @@ vi.mock('electron', async () => {
     app: {
       setName: vi.fn(), commandLine: { appendSwitch: vi.fn() }, requestSingleInstanceLock: () => true,
       on: (event: string, listener: () => Promise<void>) => desktop.listeners.set(event, listener),
-      getAppPath: () => process.cwd(), getPath: () => desktop.userData, getVersion: () => 'test', setAboutPanelOptions: vi.fn(), isReady: () => true,
+      getAppPath: () => process.cwd(), getPath: () => desktop.userData, getVersion: () => 'test', setAboutPanelOptions: vi.fn(), isReady: () => true, getSystemLocale: () => 'en-GB',
     },
+    systemPreferences: { getUserDefault: () => false },
     BrowserWindow: class extends EventEmitter {
       constructor() { super(); desktop.windows.push(this); }
       webContents = Object.assign(new EventEmitter(), { send: desktop.send, setWindowOpenHandler: vi.fn(), focus: vi.fn(), isDestroyed: () => false });
