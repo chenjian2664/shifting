@@ -11,28 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useHostingPresentation } from './pulls/PullRequestWorkspace';
+import { RepoMark } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
-
-type Props = {
-  owner: string;
-  repo: string;
-  size: number;
-  radius?: number;
-  github?: boolean;
-};
-
-/** Background/foreground pairs for the initial tile, picked by owner name. */
-const TILES: [string, string][] = ['blue', 'green', 'amber', 'purple', 'red', 'gray']
-  .map(name => [`color-mix(in oklab, var(--label-${name}) 24%, var(--background))`, 'var(--foreground)']);
-
-function ownerTile(owner: string): [string, string] {
-  let hash = 0;
-  for (let index = 0; index < owner.length; index++) {
-    hash = (hash * 31 + owner.charCodeAt(index)) % 997;
-  }
-  return TILES[hash % TILES.length];
-}
+import { useHostingPresentation } from './pulls/PullRequestWorkspace';
 
 /** The owner's avatar as a data URL: the stored copy first, then a fresh read. Null until one arrives, and on GitLab. */
 export function useRepositoryAvatar(owner: string, github = true): string | null {
@@ -55,47 +36,10 @@ export function useRepositoryAvatar(owner: string, github = true): string | null
   return github && image?.owner === login ? image.source : null;
 }
 
-/**
- * A repository's owner avatar as a rounded square. The colored initial tile
- * shows while the image loads and stays if it never arrives, so the row never
- * reflows and an unreachable avatar still reads as that repository.
- */
-export default function RepoAvatar({ owner, repo, size, radius = 5, github = true }: Props) {
-  const [loadedSource, setLoadedSource] = useState<string | null>(null);
-  const [failedSource, setFailedSource] = useState<string | null>(null);
+/** A repository's owner avatar as a rounded square, or the repository's own letter while none arrived, so the row never reflows. */
+export default function RepoAvatar({ owner, repo, size, github = true }: { owner: string; repo: string; size: number; github?: boolean }) {
   const source = useRepositoryAvatar(owner, github);
-  const loaded = source !== null && loadedSource === source && failedSource !== source;
-  const name = `${owner}/${repo}`;
-  const [background, color] = ownerTile(owner);
-
-  return (
-    <span
-      className="repo-avatar"
-      title={name}
-      role="img"
-      aria-label={name}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: radius,
-        background,
-        color,
-        fontSize: Math.round(size * 0.5),
-      }}
-    >
-      {!loaded && (owner.trim().charAt(0).toUpperCase() || '?')}
-      {source !== null && failedSource !== source && (
-        <img
-          className="repo-avatar__image"
-          src={source}
-          alt=""
-          style={{ borderRadius: radius, opacity: loaded ? 1 : 0 }}
-          onLoad={() => setLoadedSource(source)}
-          onError={() => setFailedSource(source)}
-        />
-      )}
-    </span>
-  );
+  return <RepoMark className="repo-avatar" repo={{ name: `${owner}/${repo}`, avatar: source ?? undefined }} size={size} />;
 }
 
 // GitHub's Octicon mark and GitLab's tanuki (Simple Icons, CC0), both on a 24-unit grid. GitHub's

@@ -33,8 +33,10 @@ export async function run(): Promise<string[]> {
   } } });
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host);
-  const visible = (source: string) => host.querySelector<HTMLImageElement>('img')?.src === source
-    && host.querySelector<HTMLImageElement>('img')?.style.opacity === '1';
+  const visible = (source: string) => {
+    const shown = host.querySelector('img');
+    return shown?.src === source && shown.naturalWidth > 0 && shown.checkVisibility();
+  };
   async function waitFor(check: () => boolean) {
     for (let i = 0; i < 60 && !check(); i++) await settle();
     assert(check(), 'Avatar did not reach the expected state');
@@ -60,7 +62,7 @@ export async function run(): Promise<string[]> {
     await waitFor(() => pending.has('new-owner'));
     pending.get('new-owner')?.reject(new Error('offline'));
     await settle();
-    assert(host.querySelector('img') === null && host.textContent === 'N', 'Missing avatar lost its initial fallback');
+    assert(host.querySelector('img') === null && host.textContent === 'P', 'Missing avatar lost the letter of its repository');
     results.push('offline fallback');
     window.dispatchEvent(new Event('online'));
     pending.get('new-owner')?.resolve(fresh);

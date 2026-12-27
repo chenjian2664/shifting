@@ -50,11 +50,11 @@ describe('avatar image state', () => {
     expect(html).not.toContain('avatar--fallback');
   });
 
-  it('shows a same-sized owner initial until the local avatar arrives', () => {
+  it('shows the repository’s own letter at the same size until its owner’s avatar arrives', () => {
     const html = renderToStaticMarkup(<RepoAvatar owner="owner" repo="repository" size={24} />);
     expect(html).toContain('aria-label="owner/repository"');
     expect(html).toContain('width:24px;height:24px');
-    expect(html).toContain('>O</span>');
+    expect(html).toContain('>R</span>');
     expect(html).not.toContain('<img');
     expect(html).not.toContain('github.com');
   });
