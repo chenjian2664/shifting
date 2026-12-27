@@ -96,6 +96,8 @@ public class LookUp
     private static final String WENT_ON = "Went on in";
     static final String NAMES_IT = "What else names it";
     static final String READ_IN = "Last read in";
+    /** What the thing itself does not say, so a private one does not lead there. */
+    private static final Set<String> FROM_OUTSIDE = ImmutableSet.of(NAMED_BY, NAMED_IN, WENT_ON, NAMES_IT, READ_IN);
     private static final String UNKNOWN = "nothing Shifting can open goes by that name";
     private static final Pattern TICKET = Pattern.compile("(?i)(?:https://[^/\\s]+/\\S*)?\\b[a-z][a-z0-9_]*-\\d+");
     private static final Set<AgendaRefs.Kind> OWN = Sets.immutableEnumSet(AgendaRefs.Kind.TASK, AgendaRefs.Kind.WORK, AgendaRefs.Kind.EPIC);
@@ -500,20 +502,21 @@ public class LookUp
         List<String> comments = names(viewer, String.join("\n", item.comments()), item.home());
         // Neither the thing itself nor the task that asks is news.
         Set<String> seen = Sets.newHashSet(same(item.name()), same(AgendaRefs.task(viewer.task().id().toString())));
-        // Two things can name each other. What this one names comes first, since only that leads on from a private thing.
-        List<Item.Link> all = Stream.of(before, by, made, item.links().stream(), after, opened, text.stream().map(name -> new Item.Link(TEXT_NAMES, name)),
-                        comments.stream().map(name -> new Item.Link(COMMENTS_NAME, name)), naming(viewer, item), readIn)
-                .flatMap(each -> each).map(link -> usual(viewer, link)).filter(link -> !link.name().isBlank() && !origins.deleted(link.name()) && seen.add(same(link.name())))
-                .collect(toImmutableList());
+        List<Item.Link> ways = Stream.of(before, by, made, item.links().stream(), naming(viewer, item), after, opened,
+                        text.stream().map(name -> new Item.Link(TEXT_NAMES, name)), comments.stream().map(name -> new Item.Link(COMMENTS_NAME, name)), readIn)
+                .flatMap(each -> each).map(link -> usual(viewer, link))
+                .filter(link -> !link.name().isBlank() && !origins.deleted(link.name()) && !seen.contains(same(link.name()))).collect(toImmutableList());
+        List<Item.Link> all = ways.stream().filter(link -> seen.add(same(link.name()))).collect(toImmutableList());
         // The task's own list opens nothing: it may have read a thing while everyone could.
         if (item.restricted() && !own) {
             // An agent's answer names what anybody told that agent, and work and tasks take an issue's title. What such a text names leads nowhere.
             boolean kept = OWN.contains(AgendaRefs.kind(item.name()));
             // Nor does what a card names in Slack itself, as with any thread there: strangers write in an open workspace, too.
             boolean slack = WorkLink.isSlack(item.key());
-            all.stream().filter(link -> !kept || !link.how().equals(TEXT_NAMES) && !link.how().equals(COMMENTS_NAME)).filter(link -> !slack || !SlackMessages.isName(link.name()))
-                    // Who names a thing may have more to hide than the thing itself.
-                    .filter(link -> !link.how().equals(NAMES_IT) && !link.how().equals(READ_IN))
+            // Two things can name each other, so not only the way that is shown counts.
+            ways.stream().filter(link -> !kept || !link.how().equals(TEXT_NAMES) && !link.how().equals(COMMENTS_NAME)).filter(link -> !slack || !SlackMessages.isName(link.name()))
+                    // Who names a thing or went on from it may have more to hide than the thing itself.
+                    .filter(link -> !FROM_OUTSIDE.contains(link.how()))
                     .forEach(link -> reached.getUnchecked(viewer.task().id()).add(lower(link.name())));
         }
         Set<String> read = Stream.concat(text.stream(), comments.stream()).map(LookUp::same).collect(toImmutableSet());

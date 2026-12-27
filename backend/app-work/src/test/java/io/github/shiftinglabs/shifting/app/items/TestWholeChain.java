@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.core.domain.ClosingPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.IssueStanding;
 import io.github.shiftinglabs.shifting.core.domain.IssueStatus;
 import io.github.shiftinglabs.shifting.core.domain.OpenIssuePage;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
@@ -198,9 +199,26 @@ class TestWholeChain
         items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "As ben says in " + THREAD);
         items.ticket("3", "DEMO-3", "A secret plan", "Hide DEMO-7");
 
-        assertThat(items.open("DEMO-7")).contains("Its text names: " + THREAD).doesNotContain("DEMO-3", "secret");
+        assertThat(items.open("DEMO-7")).contains("What else names it: " + THREAD).doesNotContain("DEMO-3", "secret");
         assertThat(items.open(THREAD)).contains("Uploads fail, see DEMO-7");
         assertThat(items.open("DEMO-3")).isEqualTo("DEMO-3 could not be read: DEMO-3 is private");
+    }
+
+    /** The user brought in the ticket, and not a request of another private repository that names it, unless the ticket links that itself. */
+    @Test
+    void inAPublicRepositoryATicketOpensAPrivateRequestOnlyWhenItLinksThat()
+    {
+        items.publicWith("DEMO-7");
+        items.repository(9, "owner/diary", RepositoryVisibility.PRIVATE);
+        PullRequest hidden = items.pull(9, "owner/diary", 12, "DEMO-7: Hide the leak", "hide", "");
+        when(items.pullRequests.findNaming(eq("DEMO-7"), anyInt())).thenReturn(ImmutableList.of(hidden));
+
+        assertThat(items.open("DEMO-7")).doesNotContain("diary", "Hide the leak");
+        assertThat(items.open("owner/diary#12")).isEqualTo("owner/diary#12 could not be read: owner/diary#12 is private");
+
+        items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").comments("Fixed by https://github.com/owner/diary/pull/12");
+        assertThat(items.open("DEMO-7")).contains("owner/diary#12");
+        assertThat(items.open("owner/diary#12")).contains("Hide the leak");
     }
 
     /** Anybody can write what looks like a pick from the user's list, with an id that no ticket can have. */
