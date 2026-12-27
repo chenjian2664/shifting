@@ -13,7 +13,8 @@
  */
 
 /* Tabs. A page's views stand in a row (data-tabs="page"), a choice of a few on a track with the chosen one raised (data-tabs="choice"). What a tab
-   tells a screen reader, chosen or not, is what draws it: one mark lies under the words of the chosen one, and slides to the tab that is pressed. */
+   tells a screen reader, chosen or not, is what draws it: one mark lies under the words of the chosen one, and slides to the tab that is pressed.
+   Only where one is gets that mark. A small row switches a view inside a pane, and says the chosen one by its words. */
 [data-tabs] { --tab-height: var(--control-height); position: relative; display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; gap: var(--space-0-5); isolation: isolate; anchor-scope: --chosen-tab; }
 [data-tabs='choice'] { display: inline-flex; flex: none; padding: var(--space-0-5); border-radius: var(--radius-md); background: var(--muted); }
 :is([data-tabs='choice'], [data-tabs][data-size='sm']) { --tab-height: var(--control-height-sm); }
@@ -28,11 +29,15 @@
 [data-tabs] > :is(button, a):hover:not(:disabled, [aria-disabled='true']) { color: var(--foreground); text-decoration: none; }
 [data-tabs='page'] > :is(button, a):hover:not(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-pressed='true'], [aria-current='page']) { background: var(--hover); }
 [data-tabs] > :is([aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], [aria-current='page']) { anchor-name: --chosen-tab; color: var(--foreground); }
+/* How much a tab holds is a small gray number after its word, whatever its page calls it. One with a look of its own keeps that: what waits on the user has a tint. */
+:where([data-tabs] > * > :is([class$='-count'], [class$='_count'])) { color: var(--muted-foreground); font: var(--font-weight-regular) var(--font-size-sm)/16px var(--font-sans); font-variant-numeric: tabular-nums; }
+:where([data-tabs] > :is([aria-selected='true'], [aria-pressed='true']) > :is([class$='-count'], [class$='_count'])) { color: var(--action-foreground); }
 /* A choice that is soon saved doesn't blink: only a longer wait dims it. */
 [data-tabs] > :is(:disabled, [aria-disabled='true']) { opacity: 0.5; cursor: default; transition: opacity var(--motion-base) 400ms; }
 
 [data-tabs]::before { position: absolute; z-index: -1; position-anchor: --chosen-tab; inset: anchor(top) anchor(right) anchor(bottom) anchor(left); border-radius: var(--control-radius); background: var(--selection-fill); content: '';
   pointer-events: none; }
+[data-tabs='page'][data-size='sm']::before { background: none; }
 [data-tabs='choice']::before { background: light-dark(var(--background), var(--input)); box-shadow: var(--shadow-xs); }
 /* Only a press lets it slide. A key, or a window being resized, takes it along at once. */
 @media (prefers-reduced-motion: no-preference) {

@@ -16,20 +16,16 @@
   box-shadow: var(--shadow-xs);
   color: var(--foreground);
   cursor: pointer;
-  transition: box-shadow 0.15s, border-color 0.15s;
+  transition: border-color 0.15s;
 }
 
+/* It answers the pointer as a row does: one step lighter, not higher. */
 .card:hover {
-  border-color: var(--border);
-  box-shadow: var(--shadow-lg);
+  background-image: linear-gradient(var(--hover) 0 0);
 }
 
 .card.is-compact {
   border-radius: var(--radius-lg);
-}
-
-.card.is-compact:hover {
-  box-shadow: var(--shadow-md);
 }
 
 .card.is-selected {
@@ -57,6 +53,7 @@
 .card-age {
   flex: none;
   font-size: var(--font-size-sm);
+  line-height: 20px;
   color: var(--muted-foreground);
   white-space: nowrap;
 }
@@ -120,6 +117,7 @@
   padding: 1px var(--space-2);
   border-radius: var(--radius-full);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   white-space: nowrap;
 }
 
@@ -130,13 +128,17 @@
 .pill.is-neutral { color: var(--foreground); background: var(--muted); }
 .pill.is-orange { color: var(--warning-text); background: var(--warning-subtle); }
 .pill.is-purple { color: var(--merged-text); background: var(--merged-subtle); }
+/* Work that goes on waits for nobody, so only its spinner says it. */
+.pill.is-blue:where(.is-spinning) { color: var(--muted-foreground); background: var(--muted); }
 
 .pill.is-outline {
   padding: 0 var(--space-2);
-  border: 1px solid color-mix(in oklab, var(--warning) 40%, transparent);
+  border: 1px solid var(--border);
   background: transparent;
   color: var(--foreground);
 }
+
+.pill.is-waiting { border-color: color-mix(in oklab, var(--warning) 70%, transparent); }
 
 /* A ticket's status as it moved: square, and struck through where it came from. */
 .pill.is-square {
@@ -162,11 +164,12 @@
 :is(.card, .card-src).is-pr { --src-fg: var(--success-text); --src-bg: var(--success-subtle); }
 :is(.card, .card-src).is-issue { --src-fg: var(--foreground); --src-bg: var(--accent); }
 :is(.card, .card-src).is-jira { --src-fg: var(--merged-text); --src-bg: var(--merged-subtle); }
-:is(.card, .card-src).is-task { --src-fg: var(--info-text); --src-bg: var(--muted); }
+:is(.card, .card-src).is-task { --src-fg: var(--muted-foreground); --src-bg: var(--muted); }
 :is(.card, .card-src).is-context { --src-fg: var(--warning-text); --src-bg: var(--warning-subtle); }
 /* An ended item's icon takes GitHub's state colour over its source's. */
 .card-src.is-merged { --src-fg: var(--merged-text); }
 .card-src.is-closed { --src-fg: var(--destructive); }
+.card-src.is-draft { --src-fg: var(--muted-foreground); }
 
 .card-src {
   flex: none;
@@ -183,10 +186,11 @@
 
 .card-key {
   flex: none;
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The grey box a card quotes what happened in. */
@@ -197,7 +201,7 @@
 }
 
 /* ── Rows ──
-   One box of rows (ItemRow): Needs attention on both Homes, and Needs you and Activity on Circles. */
+   One box of rows (ItemRow), such as the web pages used last. */
 .item-list {
   margin-top: var(--space-1-5);
   overflow: hidden;
@@ -205,8 +209,21 @@
   border-radius: var(--radius-lg);
 }
 
-.item-list > [role="listitem"] + [role="listitem"] > .item-row {
+.item-list:not(.is-plain) > [role="listitem"] + [role="listitem"] > .item-row {
   border-top: 1px solid var(--border);
+}
+
+/* A list of work stands straight on the page, without a box or lines, its icons under the heading's first letter:
+   Needs attention on a workspace's Overview, and Needs you on Circles. */
+.item-list.is-plain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-1) calc(-1 * var(--space-3)) 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  container: item-list / inline-size;
 }
 
 .item-row {
@@ -215,12 +232,19 @@
   gap: var(--space-3);
   align-items: start;
   padding: var(--card-pad-y) var(--space-3) var(--card-pad-y) var(--space-3-5);
-  background: var(--background);
   cursor: pointer;
 }
 
 .item-row:hover {
   background-image: linear-gradient(var(--hover) 0 0);
+}
+
+.item-row.is-plain {
+  grid-template-columns: var(--item-columns, 16px minmax(0, 1fr) auto);
+  gap: 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: transparent;
 }
 
 .item-row__icon {
@@ -239,7 +263,7 @@
   min-width: 0;
   overflow: hidden;
   font-size: var(--ui-font-size);
-  line-height: 19px;
+  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -252,7 +276,7 @@
   margin-top: var(--space-1);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
-  line-height: 18px;
+  line-height: 16px;
 }
 
 .item-row__meta > span {
@@ -307,27 +331,6 @@ button.item-person:hover {
   margin-top: var(--space-1);
 }
 
-.item-row__latest-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  min-width: 0;
-  color: var(--muted-foreground);
-  font-size: var(--font-size-sm);
-  line-height: 16px;
-}
-
-.item-row__latest-line > svg {
-  flex: none;
-}
-
-.item-row__latest-line > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* White on the hovered row's grey, so the unfolded detail still reads as its own box. */
 .item-row__latest > .item-row__detail {
   display: none;
@@ -341,6 +344,18 @@ button.item-person:hover {
 :is(.item-row__latest.has-detail:hover, .item-row:focus-visible .item-row__latest.has-detail) > .item-row__detail {
   display: flex;
 }
+
+/* Plain rows are 36px high, or 56 with their second line. */
+.item-row.is-plain .item-row__title { height: 20px; }
+.item-row.is-plain .item-row__title > .card-link { align-self: center; }
+.item-row.is-plain .item-row__meta { min-height: 18px; }
+.item-row.is-plain > .item-row__body > .item-row__latest { margin-top: 2px; }
+.item-row.is-plain > :is(.card-age, .card-actions) { padding-top: 0; }
+.item-row.is-plain > .card-age { min-width: 28px; font-variant-numeric: tabular-nums; text-align: right; }
+.item-row.is-plain > .card-actions { margin-block: -2px; }
+.item-row.is-plain .item-person { color: inherit; }
+.item-row.is-plain .item-person > span { font-weight: var(--font-weight-regular); }
+.item-row__who { color: var(--foreground); }
 
 .card-local {
   flex: none;

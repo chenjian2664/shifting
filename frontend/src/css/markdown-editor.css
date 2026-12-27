@@ -10,14 +10,14 @@
 .pull-diff-review { max-width: 780px; margin: 0; font-family: var(--font-sans); }
 /* With a header, such as the lines it comments on, it stands on a card of its own over the diff's rows. */
 .markdown-framed { display: grid; width: 100%; max-width: 780px; min-width: 0; box-sizing: border-box; gap: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--background); padding: var(--card-pad-y) var(--space-3); font-family: var(--font-sans); }
-.pull-diff-review__header { display: flex; align-items: center; gap: var(--space-2); }
+.pull-diff-review__header { display: flex; align-items: center; gap: var(--space-2); line-height: 20px; }
 .pull-diff-review__header strong { font-weight: var(--font-weight-medium); }
 .pull-diff-review__toolbar { display: flex; flex-wrap: wrap; align-items: center; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); cursor: default; }
 .pull-diff-review__toolbar button { display: grid; width: 28px; height: 28px; place-items: center; cursor: pointer; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); padding: 0; }
 .pull-diff-review__toolbar button:enabled:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .pull-diff-review__toolbar button:disabled { opacity: 0.5; cursor: default; }
 .pull-diff-review__divider { width: 1px; height: 16px; margin: 0 var(--space-1); background: var(--border); }
-.pull-diff-review__private { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); padding: 0 var(--space-1); font-size: var(--font-size-sm); }
+.pull-diff-review__private { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); padding: 0 var(--space-1); font-size: var(--font-size-sm); line-height: 16px; }
 .pull-diff-review__preview { padding: var(--field-pad-y) var(--field-pad-x); cursor: default; }
 .pull-diff-review__preview > .markdown-body { padding: 0; }
 .pull-diff-review__nothing { margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); }
@@ -28,25 +28,28 @@
 .pull-diff-review__status { margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); }
 .pr-better-words > svg { color: var(--brand-text); }
 .pr-better-words.is-discard > svg { color: currentColor; }
-/* A comment box, laid out as GitHub's: tabs and tools over the words, Better words under them, and the actions below, the one that posts last. */
+/* A comment box, laid out as GitHub's: tabs and tools over the words, Better words under them, and the actions below, the one that posts last. Its
+   one edge says where to write, so it lights up for the field in it. */
 .comment-box { display: grid; width: 100%; min-width: 0; gap: var(--space-1-5); font-size: var(--ui-font-size); line-height: 20px; container: comment-box / inline-size; }
-.comment-box__frame { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
-.comment-box__bar { display: flex; flex-wrap: wrap; background: var(--sidebar); box-shadow: inset 0 -1px var(--border); }
+.comment-box__frame { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); transition: border-color var(--motion-fast); }
+.comment-box__frame:has(.agt-compose__input:focus) { border-color: var(--ring); outline: var(--field-focus-halo) solid color-mix(in oklab, var(--ring) 50%, transparent); }
+.comment-box__bar { display: flex; flex-wrap: wrap; box-shadow: inset 0 -1px var(--border); }
 /* As high as the tools beside them, and inside the bar, which cuts off a ring around them. */
 .comment-box__tabs[data-tabs] { --tab-height: 24px; padding: var(--space-0-5); }
+.comment-box__tabs[data-tabs]::before { background: none; }
 .comment-box__tabs > :focus-visible { outline-offset: -2px; }
 .comment-box .pull-diff-review__toolbar { flex-wrap: nowrap; height: 28px; box-sizing: border-box; margin-left: auto; border: 0; padding: 0 var(--space-1-5); }
 .comment-box .pull-diff-review__toolbar button { height: 24px; }
 .comment-box .pull-diff-review__toolbar button:focus-visible { outline-offset: -2px; }
-.comment-box__words { padding: var(--space-1-5); }
-.comment-box .agt-compose__input { --field-pad-y: 8px; --field-pad-x: 12px; min-height: 76px; max-height: 60vh; border: 1px solid var(--input); border-radius: var(--radius-sm); resize: vertical; }
-.comment-box .agt-compose__input.agt-compose__input:focus { border-color: var(--ring); outline: var(--field-focus-halo) solid color-mix(in oklab, var(--ring) 50%, transparent); }
-.comment-box .pull-diff-review__preview { --field-pad-y: 9px; --field-pad-x: 13px; min-height: 76px; box-sizing: border-box; }
-.comment-box .pr-mention-list { margin: var(--space-1) 0 0; }
-.comment-box__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: 0 var(--space-1-5) var(--space-1); }
+.comment-box__words { --field-pad-y: var(--space-2); --field-pad-x: var(--space-3); }
+.comment-box .agt-compose__input { min-height: 76px; max-height: 60vh; resize: vertical; }
+.comment-box .pull-diff-review__preview { min-height: 76px; box-sizing: border-box; }
+.comment-box .pr-mention-list { margin: 0 var(--space-1-5) var(--space-1); }
+/* The words of its chips stand on the edge of the words above them. */
+.comment-box__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: 0 var(--space-1-5) var(--space-1-5) var(--space-1); }
 .comment-box__foot .agt-compose__chip { height: 20px; border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: 16px; }
 .comment-box__foot .agt-compose__chip > svg { width: 14px; height: 14px; }
-.comment-box__pictures { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-1-5) var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.comment-box__pictures { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-3) var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .comment-box__picture-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; color: var(--muted-foreground); }
 .comment-box__picture-note.is-error { color: var(--destructive); }
 .comment-box__picture-note > [data-slot="button"] { --control-height: 24px; color: var(--foreground); font-weight: var(--font-weight-regular); }
@@ -62,7 +65,7 @@
 .comment-box__start > button:disabled { color: var(--muted-foreground); cursor: default; }
 .comment-box__start svg { color: var(--muted-foreground); }
 /* In a narrow column the tools take a line of their own. */
-@container comment-box (max-width: 540px) {
+@container comment-box (width < 480px) {
   .comment-box__bar:has(> .pull-diff-review__toolbar) { box-shadow: none; }
   .comment-box .pull-diff-review__toolbar { width: 100%; height: 29px; margin: -1px 0 0; border-block: 1px solid var(--border); background: var(--card); }
 }

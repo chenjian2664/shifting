@@ -89,7 +89,8 @@ export default function Composer({
     disabled={!submitEnabled} onClick={submit}>
     {worded ? submitContent : <ArrowUp size={16} aria-hidden="true" />}
   </button>;
-  const inLine = variant === 'thin' && Boolean(who);
+  // A microphone that would be alone under the line sits in it too.
+  const inLine = variant === 'thin' && (Boolean(who) || Boolean(mic) && !children && !end && !trailingActions);
   return <div className={`agt-compose is-${variant} ${className}`.trim()} aria-busy={busy} onMouseDown={keepCaret}>
     {destination && <div className="agt-compose__to">{destination}</div>}
     <div className="agt-compose__box" onMouseDown={toField}>

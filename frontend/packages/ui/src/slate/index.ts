@@ -18,6 +18,7 @@ export * from './activity';
 export * from './badge';
 export * from './button';
 export * from './chat';
+export * from './epic-icon';
 export * from './failure';
 export * from './hover-card';
 export * from './item';

@@ -41,10 +41,10 @@
 /* The open one is ringed in its own color, and gives way to the keyboard's ring. */
 .medal-card.is-open:not(:focus-visible) { outline: 2px solid var(--hue); outline-offset: 2px; }
 
-.medal-card__new { position: absolute; top: 7px; right: 9px; color: var(--info-text); font-size: var(--font-size-sm); }
-.medal-card__name { display: flex; max-width: 100%; align-items: center; justify-content: center; gap: var(--space-1-5); font-size: var(--font-size-sm); }
+.medal-card__new { position: absolute; top: 7px; right: 9px; color: var(--info-text); font-size: var(--font-size-sm); line-height: 16px; }
+.medal-card__name { display: flex; max-width: 100%; align-items: center; justify-content: center; gap: var(--space-1-5); font-size: var(--font-size-sm); line-height: 16px; }
 .medal-card__name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.medal-card__latest { color: var(--foreground); font-size: var(--font-size-sm); }
+.medal-card__latest { color: var(--foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .medal-count { flex: none; padding: 0 var(--space-1-5); border-radius: calc(var(--radius-lg) - 1px); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 16px; }
 
 .medal-open {
@@ -72,7 +72,7 @@
 }
 
 .medal-open__path { min-width: 0; flex: 1 1 0; overflow: hidden; font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
-.medal-open__key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.medal-open__key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .medal-open__title { min-width: 0; flex: 2 1 0; overflow: hidden; color: var(--muted-foreground); font-size: var(--ui-font-size); text-overflow: ellipsis; white-space: nowrap; }
 
 .medal-open__row.is-link {
@@ -101,7 +101,7 @@
 
 .medal-open__line > .medal-open__row { min-width: 0; flex: 1 1 auto; border-top-width: 0; }
 .medal-open__row.is-link:hover .medal-open__title { color: var(--foreground); }
-.medal-open__date { width: 48px; flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: right; }
+.medal-open__date { width: 48px; flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; text-align: right; }
 
 /* The moment new medals arrive: over the whole window, as the design asks; Ack sends each medal to its slot on Home. */
 .medal-moment {
@@ -146,7 +146,7 @@
 .medal-moment__why.is-link { cursor: pointer; }
 .medal-moment__why.is-link:hover { color: var(--info-text); text-decoration: underline; }
 .medal-moment__chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1-5); margin-top: var(--space-1); }
-.medal-moment__chip { display: inline-flex; height: 24px; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2-5); border-radius: var(--radius-lg); font-size: var(--font-size-sm); }
+.medal-moment__chip { display: inline-flex; height: 24px; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2-5); border-radius: var(--radius-lg); font-size: var(--font-size-sm); line-height: 16px; }
 .medal-moment__where { font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: var(--font-size-sm); opacity: 0.8; }
 .medal-moment__actions { display: flex; justify-content: center; gap: var(--space-2); padding: var(--space-4) var(--space-5) var(--space-5); }
 
@@ -160,5 +160,5 @@
   background: var(--popover);
 }
 
-.milestone-list__row { height: 34px; gap: var(--space-2-5); font-size: var(--font-size-sm); }
+.milestone-list__row { height: 34px; gap: var(--space-2-5); font-size: var(--font-size-sm); line-height: 16px; }
 .milestone-list__row + .milestone-list__row { border-top: 1px solid var(--border); }

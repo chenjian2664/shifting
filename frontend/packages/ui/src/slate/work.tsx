@@ -16,9 +16,10 @@
 // Ported from the design system's bundle with the same class names and markup.
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEventHandler, type MouseEvent, type ReactNode } from 'react';
 import { cn } from 'cn';
-import { ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, CircleDot, CodeXml, Ellipsis, Eye, FileText, Flag, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest,
-  GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Mail, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
+import { ArrowRight, ArrowUpRight, Check, Cherry, ChevronDown, CircleCheck, CircleDot, CodeXml, Ellipsis, Eye, FileText, GitCommitHorizontal, GitMerge, GitPullRequest,
+  GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListFilter, Mail, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
   Wrench, X, type LucideIcon } from 'lucide-react';
+import { EpicIcon } from './epic-icon';
 import { useListMotion, useStillRows } from '../lists';
 import { useMenu } from '../useMenu';
 import { Button } from './button';
@@ -40,7 +41,7 @@ type Repo = string | { name: string; avatar?: string };
 export interface WorkInput { kind: 'issue' | 'jira' | 'slack' | 'assistant' | 'workitem' | 'pr'; label: string; title?: string; href?: string }
 
 /** One of a pull request's own tasks, drawn as a chip on its meta row: its kind's icon and its status. `title` names it in the chip's tooltip. */
-export interface WorkTask { id?: string; kind: 'code' | 'review' | 'fix' | 'reply' | 'investigate' | 'task'; title: string; status?: WorkStatusValue | null; /** What a waiting task's ring shows. */ checks?: WorkChecks; selected?: boolean; href?: string }
+export interface WorkTask { id?: string; kind: 'code' | 'review' | 'fix' | 'reply' | 'investigate' | 'cherry' | 'task'; title: string; status?: WorkStatusValue | null; /** What a waiting task's ring shows. */ checks?: WorkChecks; selected?: boolean; href?: string }
 
 /**
  * A pull request, or a task with no pull request yet, with its own tasks as chips and the work it started indented under it, drawn the same way: a
@@ -105,28 +106,30 @@ function hash(text: string) {
 const repoName = (repo: Repo | undefined) => repo === undefined ? '' : typeof repo === 'string' ? repo : repo.name;
 const shortName = (name: string) => name.split('/').pop() ?? '';
 
-/** The repo's avatar, or a tinted initial until one is set. */
+/** A repository: a square of its avatar, or of its own letter and tint while there is none that can be drawn. */
 export function RepoMark({ repo, name, src, size = 14, decorative = false, className }:
   { repo?: Repo; name?: string; src?: string; size?: number; decorative?: boolean; className?: string }) {
+  const [broken, setBroken] = useState<string>();
   const full = repoName(repo) || name || '';
   const image = src ?? (typeof repo === 'object' ? repo.avatar : undefined);
-  if (image) return <img src={image} alt={decorative ? '' : full} width={size} height={size} className={cn('slate-repomark', className)} style={{ width: size, height: size }}
-    aria-hidden={decorative || undefined} />;
+  const shared = { className: cn('slate-repomark', className), 'data-large': size >= 20 || undefined, title: full };
+  if (image && image !== broken) return <img {...shared} src={image} alt={decorative ? '' : full} width={size} height={size} style={{ width: size, height: size }}
+    aria-hidden={decorative || undefined} onError={() => setBroken(image)} />;
   const a11y = decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': full };
-  return <span className={cn('slate-repomark', className)} data-tint={TINTS[hash(full) % TINTS.length]} style={{ width: size, height: size, fontSize: Math.round(size * 0.62) }}
-    title={full} {...a11y}>{shortName(full).charAt(0).toUpperCase()}</span>;
+  return <span {...shared} data-tint={TINTS[hash(full) % TINTS.length]} style={{ width: size, height: size, fontSize: Math.round(size * 0.62) }} {...a11y}>
+    {shortName(full).charAt(0).toUpperCase()}</span>;
 }
 
 const PR: Record<PullState, [LucideIcon, string]> = {
   open: [GitPullRequest, 'success'], draft: [GitPullRequestDraft, 'muted'], merged: [GitMerge, 'merged'], closed: [GitPullRequestClosed, 'destructive'],
 };
-const TASK: Record<WorkTask['kind'], LucideIcon> = { code: CodeXml, review: Eye, fix: Wrench, reply: Reply, investigate: Search, task: ListChecks };
+const TASK: Record<WorkTask['kind'], LucideIcon> = { code: CodeXml, review: Eye, fix: Wrench, reply: Reply, investigate: Search, cherry: Cherry, task: CodeXml };
 const OTHER: Record<Exclude<WorkItemData['kind'], 'pr'>, [LucideIcon, string]> = {
-  task: [ListChecks, 'Task'], issue: [CircleDot, 'Issue'], jira: [Ticket, 'Jira issue'], commit: [GitCommitHorizontal, 'Commit'],
+  task: [CodeXml, 'Task'], issue: [CircleDot, 'Issue'], jira: [Ticket, 'Jira issue'], commit: [GitCommitHorizontal, 'Commit'],
 };
 /** The icon of each kind of thing that starts work. */
 export const WORK_INPUT_ICONS: Partial<Record<WorkLineageNode['kind'], LucideIcon>> = {
-  issue: CircleDot, jira: Ticket, slack: Hash, assistant: Sparkle, workitem: SquareKanban, epic: Flag, pr: GitPullRequest, person: User, page: FileText, mail: Mail,
+  issue: CircleDot, jira: Ticket, slack: Hash, assistant: Sparkle, workitem: SquareKanban, epic: EpicIcon, pr: GitPullRequest, person: User, page: FileText, mail: Mail,
 };
 
 type RowLinkProps = { href?: string; onSelect?: () => void; className: string; title?: string; current?: boolean; children: ReactNode; 'aria-describedby'?: string; 'aria-label'?: string;
@@ -174,10 +177,15 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
   /** The item whose menu is open, by id. */ menuOf?: string }) {
   const compact = density === 'compact';
   const [Icon, tone]: [LucideIcon, string] = item.kind === 'pr' ? PR[item.state ?? 'open']
-    : item.kind === 'task' ? [nested ? GitBranch : TASK[item.taskKind ?? 'task'], 'muted'] : [OTHER[item.kind][0], 'muted'];
+    : item.kind === 'task' ? [TASK[item.taskKind ?? 'task'], 'muted'] : [OTHER[item.kind][0], 'muted'];
   const meta: ReactNode[] = [];
-  if (showRepo && item.repo) meta.push(<span key="r" className="slate-witem-repo"><RepoMark repo={item.repo} decorative />{shortName(repoName(item.repo))}</span>);
-  if (item.number !== undefined) meta.push(<span key="n">#{item.number}</span>);
+  // One part, in which the repository's name gives way to the number.
+  if (showRepo && item.repo || item.number !== undefined) {
+    meta.push(<span key="r" className="slate-witem-ref">
+      {showRepo && item.repo && <span className="slate-witem-repo"><RepoMark repo={item.repo} decorative /><span>{shortName(repoName(item.repo))}</span></span>}
+      {item.number !== undefined && <span>#{item.number}</span>}
+    </span>);
+  }
   if (item.author) meta.push(<span key="a">{item.author}</span>);
   if (item.input) {
     const InputIcon = WORK_INPUT_ICONS[item.input.kind] ?? LinkIcon;
@@ -347,7 +355,7 @@ const KIND_NAME: Record<WorkLineageNode['kind'], string> = {
 function iconOf({ kind, state }: Pick<WorkLineageNode, 'kind' | 'state'>): [LucideIcon, string?] {
   if (kind === 'pr' && state !== undefined) return PR[state];
   if (kind === 'issue' && state !== undefined) return state === 'closed' ? [CircleCheck, 'merged'] : [CircleDot, 'success'];
-  return [kind === 'task' ? ListChecks : WORK_INPUT_ICONS[kind] ?? LinkIcon];
+  return [kind === 'task' ? CodeXml : WORK_INPUT_ICONS[kind] ?? LinkIcon];
 }
 
 /** The icon of what a chip names, for a line that names it without the chip. */
@@ -417,7 +425,7 @@ export function WorkLineage({ inputs = [], work, outputs = [], variant = 'full',
 
 /**
  * Lineage as one quiet row that opens in place: what work came from as chips, what they led to after arrows, what needs a look, and a fold at its
- * end. The label and each arrow stay with what follows them where the row wraps. `oneLine` never wraps: a chip that does not fit whole is out of
+ * end. Where the row wraps, the label stays with what follows it and each arrow with what stands before it, so none starts a line. `oneLine` never wraps: a chip that does not fit whole is out of
  * sight, and the body has it.
  */
 export function LineageRow({ label, chips = [], more, steps = [], warning, fold, open, onOpenChange, oneLine = false, children, className, ...props }: {
@@ -428,16 +436,18 @@ export function LineageRow({ label, chips = [], more, steps = [], warning, fold,
   const body = useId();
   const toggle = () => onOpenChange(!open);
   const lead = label !== undefined && <span className="slate-lin-label">{label}</span>;
+  const arrow = <ArrowRight className="slate-lin-row-arrow" aria-hidden="true" />;
   return <section data-slot="lineage-row" className={cn('slate-lin-row', className)} {...props}>
     <div className="slate-lin-row-line">
       {/* The keyboard brings a chip that is out of sight into it; once it moves on, the first ones are back. */}
       <div className="slate-lin-row-items" data-one-line={oneLine ? '' : undefined}
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.scrollTop = 0; }}>
         {chips.length === 0 && lead}
-        {chips.map((node, index) => <span key={index} className="slate-lin-row-item">{index === 0 && lead}<LineageChip node={node} /></span>)}
-        {more !== undefined && <button type="button" className="slate-lin-row-more" aria-expanded={open} aria-controls={open ? body : undefined} title={more.title} aria-label={more.title} onClick={toggle}>+{more.count}</button>}
-        {steps.map((step, index) => <span key={index} className="slate-lin-row-item">{(index > 0 || chips.length > 0) && <ArrowRight className="slate-lin-row-arrow" aria-hidden="true" />}
-          <span className="slate-lin-row-step">{step}</span></span>)}
+        {chips.map((node, index) => <span key={index} className="slate-lin-row-item">{index === 0 && lead}<LineageChip node={node} />{index === chips.length - 1 && more === undefined && steps.length > 0 && arrow}</span>)}
+        {more !== undefined && <span className="slate-lin-row-item">
+          <button type="button" className="slate-lin-row-more" aria-expanded={open} aria-controls={open ? body : undefined} title={more.title} aria-label={more.title} onClick={toggle}>+{more.count}</button>
+          {steps.length > 0 && arrow}</span>}
+        {steps.map((step, index) => <span key={index} className="slate-lin-row-item"><span className="slate-lin-row-step">{step}</span>{index < steps.length - 1 && arrow}</span>)}
       </div>
       {warning !== undefined && <span className="slate-lin-row-warning" title={warning.title}><TriangleAlert aria-hidden="true" /><span>{warning.text}</span></span>}
       <button type="button" className="slate-lin-row-fold" title={fold.title} aria-label={fold.label === undefined ? fold.title : undefined} aria-expanded={open}

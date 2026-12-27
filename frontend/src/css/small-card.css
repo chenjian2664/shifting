@@ -13,25 +13,25 @@
 @media (prefers-reduced-motion: reduce) { .small-card .decision-box__line { animation: none; } }
 
 /* Who it is from and since when; what became of it; or where else it is asked. */
-.small-card__line { display: flex; min-width: 0; align-items: center; gap: var(--space-2); margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.small-card__line { display: flex; min-width: 0; align-items: center; gap: var(--space-2); margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .small-card__line > span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .small-card__line > svg { width: 16px; height: 16px; flex: none; }
-.small-card__line > .small-card__end { flex: none; margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; }
+.small-card__line > .small-card__end { flex: none; margin-left: auto; font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
 .small-card__who, .small-card__beside { color: var(--foreground); }
 .small-card__line > .is-needs { color: var(--warning-text); }
 .small-card__line > .is-good { color: var(--success-text); }
 .small-card__line > .is-bad { color: var(--destructive); }
 
 .small-card__words { display: grid; gap: 2px; line-height: 22px; overflow-wrap: anywhere; text-wrap: pretty; }
-.small-card__words > .small-card__why { font-size: 13px; line-height: 20px; }
-.small-card__words code { font-size: var(--font-size-sm); }
-.small-card__fail { display: flex; gap: var(--space-2); padding: var(--space-1-5) var(--space-2-5); border-radius: var(--radius-md); background: var(--warning-subtle); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.small-card__words > .small-card__why { font-size: var(--ui-font-size); line-height: 20px; }
+.small-card__words code { font-size: var(--font-size-sm); line-height: 16px; }
+.small-card__fail { display: flex; gap: var(--space-2); padding: var(--space-1-5) var(--space-2-5); border-radius: var(--radius-md); background: var(--warning-subtle); font-size: var(--ui-font-size); line-height: 20px; overflow-wrap: anywhere; }
 .small-card__fail > svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--warning-text); }
 
 /* What stands behind it, a line each that opens under itself. Their labels start where the question does. */
 .small-card .assistant-drawer { margin: 0 calc(-1 * var(--space-1-5)); border: 0; background: none; }
 .small-card .assistant-drawer + .assistant-drawer { margin-top: calc(-1 * var(--space-2)); }
-.small-card .assistant-drawer__head { min-height: 26px; gap: var(--space-1-5); padding: 0 var(--space-1-5); border-radius: var(--radius-sm); font-size: 13px; line-height: 20px; }
+.small-card .assistant-drawer__head { min-height: 26px; gap: var(--space-1-5); padding: 0 var(--space-1-5); border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: 16px; }
 .small-card .assistant-drawer__chevron { margin-left: auto; }
 .small-card .assistant-drawer__body { padding: 2px var(--space-1-5) var(--space-1-5); color: var(--foreground); line-height: 22px; }
 

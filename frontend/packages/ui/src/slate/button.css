@@ -17,7 +17,9 @@
 @property --button-layer { syntax: '<color>'; inherits: false; initial-value: transparent; }
 [data-slot='button']:is([data-variant='outline'], [data-variant='ghost'], [data-variant='secondary']):hover:not(:disabled, [aria-disabled='true']) { --button-layer: var(--hover); }
 [data-slot='button']:is([data-variant='outline'], [data-variant='ghost'], [data-variant='secondary']):active:not(:disabled, [aria-disabled='true']) { --button-layer: var(--press); }
-[data-slot='button']:is([data-variant='default'], [data-variant='destructive']):active:not(:disabled, [aria-disabled='true']) { --button-layer: color-mix(in oklab, currentColor 22%, transparent); }
+[data-slot='button'][data-variant='default']:active:not(:disabled, [aria-disabled='true']) { --button-layer: color-mix(in oklab, currentColor 22%, transparent); }
+/* Its white words stay readable only on a darker red. */
+[data-slot='button'][data-variant='destructive']:active:not(:disabled, [aria-disabled='true']) { --button-layer: color-mix(in oklab, black 14%, transparent); }
 
 /* Waiting: the same box, its words given way to the spinner, or to a check. */
 .slate-wait { position: relative; }

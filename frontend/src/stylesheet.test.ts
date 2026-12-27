@@ -96,6 +96,36 @@ it('fills what is pointed at or chosen with a layer that shows on every ground',
   expect(sheets.flatMap(([file, css]) => solidFills(css).map(rule => `${file}: ${rule}`))).toEqual([]);
 });
 
+/** Text of 12 or 14px in a rule, with the line height it gives, and what 13px there is. Code has a rhythm of its own. */
+const smallText = (css: string) => rules(css).flatMap(({ selector, body }) => {
+  const value = (property: string) => new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+)`).exec(body)?.[1].trim();
+  const [, size = value('font-size'), height = value('line-height')] = /(var\(--[\w-]*size[\w-]*\)|[\d.]+px)(?:\/(\S+))?/.exec(value('font') ?? '') ?? [];
+  const px = { 'var(--font-size-sm)': 12, 'var(--ui-font-size)': 14, 'var(--font-size-lg)': 14 }[size ?? ''] ?? parseFloat(size ?? '');
+  return ![12, 13, 14].includes(px) || /mono/.test(selector + (value('font') ?? '') + (value('font-family') ?? '')) || /\b(?:code|pre)$/.test(selector) ? [] : [{ selector, body, px, height }];
+});
+
+/**
+ * Small text is 12/16 and text 14/20. Small words on a taller line take that line's height, and what one reads at length is 14/22. A tag, a mark
+ * or a bar that is as high as its one line names that height instead: it has one of its own, or no room of its own above and below the words.
+ */
+const oddHeights = (css: string) => smallText(css).filter(({ body, px, height }) => {
+  // Without a height, 14px text has the page's 20px.
+  if (px === 13 || height === undefined) return px !== 14;
+  const box = /(?:^|[;\s])height:/.test(body) || (/border-radius:/.test(body) && /padding:\s*(?:0|1px)(?:\s|;|$)/.test(body));
+  return !(px === 12 ? ['16px', '20px', '22px', 'inherit'] : ['20px', '22px', 'var(--left-nav-row-line-height)']).includes(height) && !box && height !== '1';
+}).map(({ selector }) => selector);
+
+it('sets small text on one of two heights', () => {
+  expect(oddHeights('.a { font-size: 13px; line-height: 20px; } .b { font-size: var(--font-size-sm); } .c { font: var(--ui-font-size)/1.5 var(--font-sans) } .d { padding: 4px; font-size: 14px; line-height: 18px; }'))
+    .toEqual(['.a', '.b', '.c', '.d']);
+  expect(oddHeights('.a { font-size: var(--font-size-sm); line-height: 16px; } .b { font-size: var(--ui-font-size); } .c { border-radius: 9px; padding: 0 6px; font-size: 12px; line-height: 18px; } .d code { font-size: 12px; }'))
+    .toEqual([]);
+  expect(readFileSync('src/css/base.css', 'utf8')).toMatch(/\nbody \{[^}]*font-size: var\(--ui-font-size\);\s*line-height: 20px;/);
+
+  // The guide is set as a book, with sizes of its own.
+  expect(sheets.filter(([file]) => !file.startsWith('src/pulls/guide/')).flatMap(([file, css]) => oddHeights(css).map(rule => `${file}: ${rule}`))).toEqual([]);
+});
+
 /** A control's own ring for the keyboard's place. A field lights its edge up instead. */
 const ownRings = (css: string) => rules(css).filter(({ selector, body }) => split(selector, /,/).every(each => /.:focus(?:-visible)?$/.test(each))
   && /(?:^|[;\s])(?:outline|box-shadow):(?!\s*(?:none|0)\s*(?:;|$))/.test(body) && !body.includes('--field-focus-halo')).map(({ selector }) => selector);

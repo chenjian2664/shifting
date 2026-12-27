@@ -3,7 +3,7 @@
 /* In a shared composer the row sits over the words, inset as its image row is. */
 .agt-compose__box > .ctx-chips { box-sizing: border-box; padding: var(--space-2-5) var(--space-2-5) 0; }
 .ctx-chip { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; max-width: 100%; height: 26px; box-sizing: border-box; padding: 0 var(--space-0-5) 0 var(--space-1-5);
-  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--fill); color: var(--foreground); font-size: var(--font-size-sm); }
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--fill); color: var(--foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .ctx-chip:not(:has(> .ctx-chip__x)) { padding-right: var(--space-2); }
 .ctx-chip > svg, .ctx-chip > img, .ctx-chip__open > svg, .ctx-chip__open > img { flex: none; color: var(--muted-foreground); }
 .ctx-chip__open { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit;
@@ -19,7 +19,7 @@
 /* A web page's chips: a picture's thumbnail, and a page's text opened below them. */
 .page-chips__thumb { width: 22px; height: 16px; border-radius: 3px; object-fit: cover; object-position: top; }
 .page-chips__text { display: flex; flex: 1 0 100%; flex-direction: column; gap: var(--space-1-5); min-width: 0; }
-.page-chips__from { overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
+.page-chips__from { overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 .page-chips__text > pre { max-height: 200px; margin: 0; overflow: hidden auto; padding: var(--space-2) var(--space-2-5); border-radius: var(--radius-md); background: var(--fill);
   color: var(--muted-foreground); font: var(--code-font-size)/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .agt-user__bubble > .ctx-chips, .create-epic__message > .ctx-chips, .agt-disc-msg__main > .ctx-chips, .sm-msg__body > .ctx-chips { margin-bottom: var(--space-2); }

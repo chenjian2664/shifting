@@ -22,6 +22,9 @@
   border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .slate-menu__item[data-lit] { background: var(--selection-fill); }
 .slate-menu__item:is(:disabled, [aria-disabled='true']) { opacity: 0.5; cursor: default; }
+/* A choice that is off is faded; the words that say why are not. */
+.slate-menu__item:is(:disabled, [aria-disabled='true']):has(> .slate-menu__label + .slate-menu__note:not(:empty)) { opacity: 1; }
+.slate-menu__item:is(:disabled, [aria-disabled='true']):has(> .slate-menu__label + .slate-menu__note:not(:empty)) > :is(.slate-menu__icon, .slate-menu__label) { opacity: 0.5; }
 .slate-menu__icon { display: grid; width: 16px; flex: none; place-items: center; }
 .slate-menu__icon, .slate-menu__item > svg { color: var(--muted-foreground); }
 .slate-menu__item > svg, :is(.slate-menu__icon, .slate-menu__check) > svg { width: 16px; height: 16px; flex: none; }

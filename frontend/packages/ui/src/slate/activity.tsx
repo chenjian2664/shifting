@@ -17,7 +17,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from 'cn';
 import { Bot, CircleCheck, CircleDashed, CircleDot, CircleX, CornerDownRight, Eye, FileText, GitCommitHorizontal } from 'lucide-react';
-import { plural } from '../displayText';
+import { exactTime, lineCount, plural } from '../displayText';
 import { StateBadge } from './state-badge';
 import './activity.css';
 
@@ -36,13 +36,6 @@ export function TimelineGroup({ label, className, children, ...props }: Componen
 
 export type TimelineTone = 'neutral' | 'success' | 'merged' | 'destructive' | 'warning' | 'brand' | 'decision' | 'running' | 'needs';
 
-/** The exact time an event's relative time stands for, as its tooltip says it: "Tue, Dec 15, 17:31". */
-function exactTime(dateTime: string | undefined): string | undefined {
-  const at = dateTime === undefined ? NaN : Date.parse(dateTime);
-  return Number.isFinite(at)
-    ? new Date(at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : dateTime;
-}
-
 /**
  * One event: actor + verb + object with its time in the sentence, then an inline `link`, something at the line's right (`aside`), and at
  * most one attachment as children.
@@ -56,7 +49,7 @@ export function TimelineItem({ icon, tone = 'neutral', actor, action, time, date
       <div className="slate-tl-line">
         <p className="slate-tl-text">{actor !== undefined && <><span className="slate-tl-actor">{actor}</span>{' '}</>}
           <span className={cn('slate-tl-action', tone === 'running' && 'slate-shimmer')}>{action}</span>
-          {time !== undefined && <>{' '}<time className="slate-tl-time" dateTime={dateTime} title={exactTime(dateTime)}>{time}</time></>}
+          {time !== undefined && <>{' '}<time className="slate-tl-time" dateTime={dateTime} title={Number.isFinite(Date.parse(dateTime ?? '')) ? exactTime(dateTime ?? '') : dateTime}>{time}</time></>}
           {link !== undefined && link !== null && link !== false && <>{' '}{link}</>}</p>
         {aside !== undefined && aside !== null && <span className="slate-tl-aside">{aside}</span>}
       </div>
@@ -194,7 +187,7 @@ export function DiffStat({ additions = 0, deletions = 0, bar = true, className, 
   if (deletions > 0 && removed === 0) removed = 1;
   if (added + removed > blocks) { if (added > removed) added = blocks - removed; else removed = blocks - added; }
   return <span data-slot="diff-stat" role="img" aria-label={`${count(additions)} lines added, ${count(deletions)} removed`} className={cn('slate-diffstat', className)} {...props}>
-    <span className="slate-diffstat-add">+{count(additions)}</span><span className="slate-diffstat-del">{'−'}{count(deletions)}</span>
+    <span className="slate-diffstat-add">+{lineCount(additions)}</span><span className="slate-diffstat-del">{'−'}{lineCount(deletions)}</span>
     {bar && <span className="slate-diffstat-bar">{Array.from({ length: blocks }, (_, index) =>
       <i key={index} data-k={index < added ? 'add' : index < added + removed ? 'del' : 'none'} />)}</span>}
   </span>;

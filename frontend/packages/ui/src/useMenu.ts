@@ -106,7 +106,11 @@ export function useMenu<T extends HTMLElement = HTMLDivElement>(onClose: (event:
       if (event.key === 'Escape') { spendKey(); latest.current(event); }
       // The key that opened the menu may still be down: it picks nothing.
       else if (picks) { if (!event.repeat) { spendKey(); rows[lit]?.click(); } }
-      else if (step !== 0) light(host, lit < 0 ? chosenOf(rows) ?? rows.at(step > 0 ? 0 : -1) ?? null : rows[(lit + step + rows.length) % rows.length], true);
+      else if (step !== 0) {
+        // From a field the arrows start at what it finds, which stands under it, not at what the menu offers above.
+        const below = typing ? rows.filter(row => (other.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) : [], from = below.length > 0 ? below : rows;
+        light(host, lit < 0 ? chosenOf(from) ?? from.at(step > 0 ? 0 : -1) ?? null : rows[(lit + step + rows.length) % rows.length], true);
+      }
       else if (event.key === 'Home' || event.key === 'End') light(host, rows.at(event.key === 'Home' ? 0 : -1) ?? null, true);
       else if (event.key.length === 1) {
         const named = [...rows.slice(lit + 1), ...rows].find(each => wordsOf(each).startsWith(event.key.toLowerCase()));

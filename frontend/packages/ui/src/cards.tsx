@@ -74,9 +74,11 @@ export function IconButton({ label, title = label, tone, pressed, pending = fals
 }
 
 /** A short label in a tone, or a plain outline for where an item stands; a running state spins. */
-export function Pill({ tone = 'neutral', outline = false, spinning = false, className = '', title, children }: {
+export function Pill({ tone = 'neutral', outline = false, waiting = false, spinning = false, className = '', title, children }: {
   tone?: CardTone;
   outline?: boolean;
+  /** An outline's edge is amber where the item waits on the user, and only there. */
+  waiting?: boolean;
   spinning?: boolean;
   /** `is-square` and `is-struck` draw a ticket's status as it moved. */
   className?: string;
@@ -84,7 +86,7 @@ export function Pill({ tone = 'neutral', outline = false, spinning = false, clas
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <span className={`pill ${outline ? 'is-outline' : `is-${tone}`} ${className}`.trim()} title={title}>
+    <span className={`pill ${outline ? `is-outline${waiting ? ' is-waiting' : ''}` : `is-${tone}`}${spinning ? ' is-spinning' : ''} ${className}`.trim()} title={title}>
       {spinning && <Spinner size={12} />}
       {children}
     </span>

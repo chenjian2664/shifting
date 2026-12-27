@@ -19,13 +19,14 @@
 .slate-state__words { display: contents; overflow-wrap: anywhere; }
 .slate-state__title { margin: 0; color: var(--foreground); font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); line-height: 20px; }
 .slate-state__why { max-width: 380px; margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; text-wrap: balance; }
-.slate-state__do { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-3); }
+.slate-state__do { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-1-5); margin-top: var(--space-3); }
+.slate-state__count { color: var(--muted-foreground); font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
 .slate-state.is-line { flex-flow: row wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); text-align: left; }
 .slate-state.is-line .slate-state__icon { flex: none; width: 20px; height: 20px; margin: 0; border-radius: var(--radius-sm); }
 /* In a narrow part the reason goes under the title, instead of a thin column beside it, and in a narrow menu the button under both. */
 .slate-state.is-line .slate-state__words { display: flex; min-width: 0; flex: 1 1 170px; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); }
 .slate-state.is-line .slate-state__title { font-weight: var(--font-weight-regular); }
-.slate-state.is-line .slate-state__why { max-width: none; font-size: var(--font-size-sm); }
+.slate-state.is-line .slate-state__why { max-width: none; font-size: var(--font-size-sm); line-height: 16px; }
 .slate-state.is-line .slate-state__do { margin: 0 0 0 auto; }
 
 /* Silent for a moment, so a quick answer never blinks through it. */

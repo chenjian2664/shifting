@@ -35,7 +35,7 @@ export function LabelChip({ color = 'gray', size = 'default', className, childre
       className={cn('inline-flex items-center rounded-full border bg-background font-medium text-foreground',
         size === 'sm' ? 'h-5 gap-1.5 px-2 text-xs' : 'h-7 gap-2 px-3 text-sm', className)}
       {...props}>
-      <span aria-hidden className={cn('rounded-full', size === 'sm' ? 'size-2' : 'size-2.5', DOTS[color])} />{children}
+      <span aria-hidden className={cn('shrink-0 rounded-full', size === 'sm' ? 'size-2' : 'size-2.5', DOTS[color])} />{children}
     </span>
   );
 }

@@ -215,6 +215,16 @@ export async function headerChoice(label: string, root: ParentNode = document): 
   return found;
 }
 
+/** Takes a choice from the … menu that has this name, such as "More for wiki.example.com". */
+export async function choose(label: string, menu: string, root: ParentNode = document): Promise<void> {
+  button(menu, root).click();
+  await settle();
+  const choice = [...document.querySelectorAll<HTMLElement>('[role="menu"]:not([data-leaving]) [role^="menuitem"]')].find(item => item.textContent?.trim() === label);
+  assert(choice !== undefined, `${menu} offers no ${label}`);
+  choice.click();
+  await settle();
+}
+
 /** Presses a button as a person does, which gives it the keyboard; a menu opened with a key has its first or its chosen row lit. */
 export function press(target: HTMLElement, by: 'pointer' | 'keys' = 'pointer'): void {
   document.documentElement.dataset.by = by;

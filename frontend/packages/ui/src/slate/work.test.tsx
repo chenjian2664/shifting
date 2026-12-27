@@ -35,12 +35,16 @@ it('shows a state only once it is known', () => {
     .toEqual([undefined, 'merged', undefined, 'success', 'merged', undefined]);
 });
 
-it('keeps the label with the first chip and each arrow with its step', () => {
+it('keeps the label with the first chip and each arrow with what it leads from', () => {
   const chips: WorkLineageNode[] = [{ kind: 'page', label: 'Upload limits' }, { kind: 'jira', label: 'DEMO-7' }];
   const html = row({ label: 'From', chips, steps: ['Codex', 'merged'], more: { count: 2, title: '2 more' }, warning: { text: 'DEMO-9 not read', title: 'Jira sign-in ended' } });
   expect(words(html)).toBe('From Upload limits DEMO-7 +2 Codex merged DEMO-9 not read');
   const items = html.split('<span class="slate-lin-row-item">').slice(1);
-  expect(items.map(item => [item.includes('slate-lin-label'), item.includes('slate-lin-row-arrow')])).toEqual([[true, false], [false, false], [false, true], [false, true]]);
+  // Each arrow ends what stands before it, so a line that wraps never begins with one.
+  expect(items.map(item => [item.includes('slate-lin-label'), item.includes('slate-lin-row-arrow')])).toEqual([[true, false], [false, false], [false, true], [false, true], [false, false]]);
+  expect(items.some(item => item.startsWith('<svg'))).toBe(false);
+  // The last chip takes it where no more are counted after it.
+  expect(row({ chips, steps: ['Codex'] }).split('<span class="slate-lin-row-item">').slice(1).map(item => item.includes('slate-lin-row-arrow'))).toEqual([false, true, false]);
   // Nothing led to the first step, so no arrow does; a label without chips still names the row.
   expect(row({ steps: ['Codex', 'open'] }).split('slate-lin-row-arrow')).toHaveLength(2);
   expect(words(row({ label: 'Context' }))).toBe('Context');

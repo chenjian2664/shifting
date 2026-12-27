@@ -11,9 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { CloudOff, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { CloudOff, SearchX, type LucideIcon } from 'lucide-react';
+import type { ReactNode, RefObject } from 'react';
 import { cn } from 'cn';
+import { Button } from './button';
 import { WaitButton } from './wait-button';
 import './failure.css';
 
@@ -44,6 +45,25 @@ export function Empty({ icon: Icon, title, children }: { icon: LucideIcon; title
     <p className="slate-state__title">{title}</p>
     <div className="slate-state__do">{children}</div>
   </div>;
+}
+
+/** One step back from a search that found nothing: a word alone, another view, or a filter let go, and how much that would show. */
+export type WayOn = { label: string; count: number; run: () => void };
+
+/** The words of a search to try alone; one that was looked for alone already is none. */
+export const wordsAlone = (query: string): string[] => [...new Set(query.split(/\s+/))].filter(word => word.length > 2 && word !== query);
+
+/**
+ * What a list says when a search or its filters leave nothing: what hides the rest, and what each step back would bring, the three largest
+ * first. Its rows are all in memory, so counting them costs nothing. A press takes back that one thing and gives the search the caret again.
+ */
+export function NothingFound({ title, ways, field, onClear }: { title: string; ways: (WayOn | false)[]; field: RefObject<HTMLInputElement | null>; onClear: () => void }) {
+  const open = ways.filter((way): way is WayOn => way !== false && way.count > 0).sort((left, right) => right.count - left.count).slice(0, 3);
+  const press = (run: () => void) => () => { run(); field.current?.focus(); };
+  return <Empty icon={SearchX} title={title}>
+    {open.map(way => <Button key={way.label} variant="outline" size="sm" type="button" onClick={press(way.run)}>{way.label}<span className="slate-state__count">{way.count}</span></Button>)}
+    <Button variant={open.length === 0 ? 'outline' : 'ghost'} size="sm" type="button" onClick={press(onClear)}>Clear</Button>
+  </Empty>;
 }
 
 /** The one line while a page, or a part of it, is read for the first time. Its words are as large as those around it. */

@@ -99,7 +99,7 @@
 /* In a narrow column the quieter buttons keep only their icons, so the row stays one line. */
 @container thin (max-width: 600px) { .agt-compose__word:not(.is-last) { display: none; } }
 @container thin (max-width: 460px) { .agt-compose__word { display: none; } }
-.agt-compose__key { color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.agt-compose__key { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 /* The one filled button: an arrow in a fat composer, what it does in a thin one. */
 .agt-send {

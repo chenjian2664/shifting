@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-/* Slate's chat, as the design system draws it. --msg-px sets a row's side padding to match its container; 11px and 13px are its own sizes. */
+/* Slate's chat, as the design system draws it. --msg-px sets a row's side padding to match its container; 11px is its own size. */
 .slate-msgs { --msg-px: var(--space-5); display: flex; flex-direction: column; padding: var(--space-2) 0; }
 .slate-msg { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: var(--space-3); padding: var(--space-2) var(--msg-px, var(--space-5)) var(--space-1-5); }
 .slate-msg[data-continued] { padding-top: 0; }
@@ -39,7 +39,7 @@
 .slate-msg-body li { margin: var(--space-0-5) 0; }
 
 .slate-msg-link { display: inline-flex; align-items: center; gap: var(--space-1-5); margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none;
-  color: var(--muted-foreground); font: inherit; font-size: 13px; font-weight: var(--font-weight-medium); line-height: 20px; cursor: pointer; }
+  color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); line-height: 16px; cursor: pointer; }
 .slate-msg-link:hover { color: var(--foreground); }
 .slate-msg-link svg { width: 16px; height: 16px; }
 .slate-msg-more { padding: var(--space-1) var(--msg-px, var(--space-5)) var(--space-1) calc(var(--msg-px, var(--space-5)) + var(--space-11)); }
@@ -58,10 +58,10 @@
 
 .slate-msg-edited { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 22px; }
 .slate-msg-extra { margin-top: var(--space-1-5); }
-.slate-msg-status { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-0-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 18px; }
+.slate-msg-status { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-0-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .slate-msg-status svg { width: 14px; height: 14px; }
 .slate-msg-status[data-tone="destructive"] { color: var(--destructive); }
-.slate-msg-status .slate-msg-link { color: inherit; font-size: var(--font-size-sm); text-decoration: underline; text-underline-offset: 3px; }
+.slate-msg-status .slate-msg-link { color: inherit; font-size: var(--font-size-sm); line-height: 16px; text-decoration: underline; text-underline-offset: 3px; }
 .slate-msg-actions { position: absolute; top: calc(-1 * var(--space-4)); right: var(--msg-px, var(--space-5)); z-index: 2; opacity: 0; pointer-events: none; transition: opacity .1s ease-out; }
 .slate-msg:hover .slate-msg-actions, .slate-msg:focus-within .slate-msg-actions, .slate-msg[data-actions-open] .slate-msg-actions { opacity: 1; pointer-events: auto; }
 .slate-msg-toolbar { display: flex; align-items: center; gap: var(--space-0-5); padding: var(--space-0-5); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--popover); box-shadow: var(--shadow-sm); }
@@ -74,7 +74,7 @@
 .slate-reaction-emoji { font-size: 14px; line-height: 1; }
 
 .slate-thread { display: inline-flex; align-items: center; gap: var(--space-2); height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--radius-md); background: none;
-  color: var(--muted-foreground); font: inherit; font-size: 13px; line-height: 20px; cursor: pointer; }
+  color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); line-height: 20px; cursor: pointer; }
 .slate-thread:hover { background: var(--background); box-shadow: inset 0 0 0 1px var(--border); }
 .slate-thread-avatars { display: inline-flex; }
 .slate-thread-avatars > * { border-radius: var(--radius-full); box-shadow: 0 0 0 2px var(--background); }
@@ -85,12 +85,12 @@
 .slate-thread:hover .slate-thread-chevron { opacity: 1; }
 
 .slate-sysmsg { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: start; column-gap: var(--space-3); padding: var(--space-1-5) var(--msg-px, var(--space-5)); color: var(--muted-foreground);
-  font-size: 13px; line-height: 20px; }
+  font-size: var(--font-size-sm); line-height: 16px; }
 .slate-sysmsg-icon { display: flex; justify-content: center; padding-top: var(--space-0-5); }
 .slate-sysmsg-icon svg { width: 16px; height: 16px; }
 .slate-sysmsg-text { min-width: 0; margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .slate-sysmsg-text a { color: var(--foreground); font-weight: var(--font-weight-medium); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
-.slate-sysmsg-time { font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.slate-sysmsg-time { font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .slate-chavatar { display: inline-flex; width: 32px; height: 32px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--muted); color: var(--foreground); }
 .slate-chavatar svg { width: 16px; height: 16px; }
@@ -109,8 +109,8 @@
 .slate-convo-name { min-width: 0; overflow: hidden; color: var(--foreground); font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .slate-convo[data-unread] .slate-convo-name { font-weight: var(--font-weight-semibold); }
 .slate-convo-muted { width: 12px; height: 12px; flex-shrink: 0; color: var(--muted-foreground); }
-.slate-convo-time { flex-shrink: 0; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 20px; }
-.slate-convo-preview { min-width: 0; flex: 1; overflow: hidden; color: var(--muted-foreground); font-size: 13px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.slate-convo-time { flex-shrink: 0; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 16px; }
+.slate-convo-preview { min-width: 0; flex: 1; overflow: hidden; color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .slate-convo[data-unread] .slate-convo-preview { color: var(--foreground); }
 .slate-convo-unread { min-width: 20px; height: 20px; flex-shrink: 0; box-sizing: border-box; padding: 0 var(--space-1-5); border-radius: var(--radius-full); background: var(--primary); color: var(--primary-foreground);
   font-size: 11px; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; line-height: 20px; text-align: center; }

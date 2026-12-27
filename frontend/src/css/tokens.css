@@ -32,6 +32,7 @@
 :root[data-theme='green-light'] { color-scheme: light; }
 :root[data-theme='green-dark'] {
   color-scheme: dark;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='oklch(0.72 0.015 286)' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   /* On a dark page only a deep, wide shadow shows that a menu or a dialog lies over it. */
   --shadow-md: 0 4px 10px -2px rgb(0 0 0 / 0.45), 0 2px 4px -2px rgb(0 0 0 / 0.4);
   --shadow-lg: 0 10px 24px -4px rgb(0 0 0 / 0.5), 0 4px 8px -4px rgb(0 0 0 / 0.45);
@@ -39,6 +40,8 @@
 }
 
 :root {
+  /* The arrow of a select, in the color of muted words. A picture can't take a token, so each theme has its own. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='oklch(0.525 0.016 286)' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --background: light-dark(oklch(1 0 0), oklch(0.141 0.005 285.823));
   --foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
   --card: light-dark(oklch(1 0 0), oklch(0.21 0.006 285.885));
@@ -104,13 +107,16 @@
   --series-1: light-dark(#257de0, #338ced);
   --series-2: light-dark(#f47230, #e76624);
   --series-3: light-dark(#00b894, #00a888);
-  /* Lighter than Slate's zinc-50 in light (#FDFDFD), so the side panels sit as close to the white page as the desktop's own windows do. */
-  --sidebar: light-dark(oklch(0.994 0 0), oklch(0.21 0.006 285.885));
+  /* Close to the page in both themes, so the work beside a side column is seen first: lighter than Slate's zinc-50 in light (#FDFDFD), and in dark
+     between the page and a card. */
+  --sidebar: light-dark(oklch(0.994 0 0), oklch(0.166 0.005 286));
   --sidebar-foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
   /* What the pointer is over, what is chosen and what is pressed: three depths of one see-through layer, so they show on every surface. An element
      with a fill of its own takes one as its background image, over that fill. */
   --hover: light-dark(color-mix(in oklab, var(--foreground) 6%, transparent), color-mix(in oklab, var(--foreground) 7%, transparent));
   --selection-fill: light-dark(color-mix(in oklab, var(--foreground) 9%, transparent), color-mix(in oklab, var(--foreground) 13%, transparent));
+  /* The open row of the work list is deeper than any other chosen row. */
+  --open-row: light-dark(color-mix(in oklab, var(--foreground) 12%, var(--sidebar)), color-mix(in oklab, var(--foreground) 17%, var(--card)));
   --press: light-dark(color-mix(in oklab, var(--foreground) 14%, transparent), color-mix(in oklab, var(--foreground) 18%, transparent));
   --sidebar-accent: var(--hover);
   --sidebar-accent-foreground: light-dark(oklch(0.21 0.006 285.885), oklch(0.985 0 0));

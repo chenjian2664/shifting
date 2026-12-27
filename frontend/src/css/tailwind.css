@@ -128,7 +128,8 @@
   }
 
   :where(input[type='checkbox'], input[type='radio']) {
-    display: inline-grid;
+    position: relative;
+    display: inline-block;
     flex: none;
     width: 16px;
     height: 16px;
@@ -140,7 +141,6 @@
     box-shadow: var(--shadow-xs);
     vertical-align: -3px;
     appearance: none;
-    place-content: center;
     transition: border-color var(--motion-fast);
   }
 
@@ -148,6 +148,8 @@
   :where(input:is([type='checkbox'], [type='radio']):hover:not(:disabled)) { border-color: var(--foreground); }
   :where(input:is([type='checkbox'], [type='radio']):is(:checked, :indeterminate)) { border-color: var(--primary); background-color: var(--primary); }
   :where(input:is([type='checkbox'], [type='radio']):disabled) { opacity: 0.5; }
+  /* Out of the flow: as text the tick would set the box on another line than an open one. */
+  :where(input:is([type='checkbox'], [type='radio']))::before { position: absolute; inset: 0; margin: auto; }
   :where(input[type='checkbox']:checked)::before {
     width: 10px;
     height: 10px;

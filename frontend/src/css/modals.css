@@ -98,7 +98,7 @@
   text-overflow: ellipsis;
 }
 
-.modal-repo-row__name { font-weight: var(--font-weight-medium); }
+.modal-repo-row__head > svg { flex: none; color: var(--muted-foreground); }
 
 .modal-repo-row__meta,
 .modal-preview__sub {
@@ -119,13 +119,15 @@
   background: var(--muted);
 }
 
-.modal-chip.is-fork { max-width: 50%; color: var(--muted-foreground); }
+.modal-chip.is-fork { max-width: 50%; padding: 0; background: none; color: var(--muted-foreground); font-weight: var(--font-weight-regular); }
 
 /* GitHub opens a preview. GitLab starts watching as soon as the row is picked. */
 .modal-repo-row > svg,
-.modal-repo-row__pill { flex: none; color: var(--muted-foreground); }
+.modal-repo-row__pill,
+.modal-repo-row__watching { flex: none; color: var(--muted-foreground); }
 .modal-repo-row__pill { font-weight: var(--font-weight-medium); }
-.modal-repo-row:is(:hover, :focus-visible) > :is(svg, .modal-repo-row__pill) { color: var(--foreground); }
+.modal-repo-row__watching { font-size: var(--font-size-sm); line-height: 16px; }
+.modal-repo-row:is(:hover, :focus-visible) > :is(svg, .modal-repo-row__pill, .modal-repo-row__watching) { color: var(--foreground); }
 
 /* ── Confirm step ───────────────────────────────────────── */
 

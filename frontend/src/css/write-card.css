@@ -11,12 +11,25 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/* A write as the user that an agent asks for: the question, the words to the letter, and the answer. */
-.write-card { display: grid; gap: var(--space-2-5); margin-top: var(--space-4); padding: var(--space-3) var(--space-3-5); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
-.write-card > :is(header, footer) { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* What an agent asks before it goes on: a write as the user with the words to the letter, or a step it may not take by itself; then the answer. */
+:is(.write-card, .approval-card) { display: grid; gap: var(--space-2-5); margin-top: var(--space-4); padding: var(--space-3) var(--space-3-5); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
+:is(.write-card, .approval-card) > :is(header, footer) { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+:is(.write-card, .approval-card) :is(small, p) { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
 .write-card > header > svg { flex: none; color: var(--muted-foreground); }
 .write-card > header > span:first-of-type { min-width: 0; overflow-wrap: anywhere; }
-.write-card small { margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.write-card small { margin-left: auto; }
 .write-card__words { padding: 7px var(--space-2-5); border: 1px solid var(--input); border-radius: var(--radius-md); overflow-wrap: anywhere; white-space: pre-wrap; }
 :root .write-card > footer > [data-variant="ghost"] { color: var(--muted-foreground); }
 :root .write-card > footer > [data-variant="ghost"]:hover { color: var(--foreground); }
+
+.approval-card { margin-top: var(--space-3); }
+.approval-card__title { min-width: 0; overflow-wrap: anywhere; }
+.approval-card > header > .agt-appr__left { margin-left: auto; }
+.approval-card > p { margin: 0; }
+.approval-card > .agt-appr__pick { margin-top: 0; }
+.approval-card > footer { gap: var(--space-1-5); }
+.approval-card > p + footer { margin-top: var(--space-0-5); }
+/* Every argument in one piece, and what wraps set in under its command. */
+.approval-card > .approval-card__command { margin: 0; padding: var(--space-2-5) var(--space-3); border: 0; border-radius: var(--radius-md); line-height: 20px; word-break: normal; }
+.approval-card__part { display: inline-block; width: 100%; box-sizing: border-box; padding-left: 4ch; text-indent: -4ch; vertical-align: top; }
+.approval-card__part > span { display: inline-block; max-width: 100%; text-indent: 0; overflow-wrap: anywhere; }

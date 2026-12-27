@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-/* Slate's open-question pieces, as the design system draws them. 13px and 15px are its own sizes. */
+/* Slate's open-question pieces, as the design system draws them. 15px is its own size. */
 .slate-coderef { display: inline-flex; max-width: 100%; height: 22px; align-items: center; gap: var(--space-1); padding: 0 var(--space-1-5); border: 0; border-radius: var(--radius-sm);
   background: var(--muted); color: var(--foreground); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 22px; text-decoration: none; vertical-align: middle; white-space: nowrap; }
 button.slate-coderef { cursor: pointer; }
@@ -32,7 +32,7 @@ button.slate-coderef { cursor: pointer; }
 :is(.slate-qctx-steps, .slate-qctx-say) .slate-tl-pill { background: var(--card); }
 .slate-qctx-part { display: grid; gap: var(--space-2); }
 .slate-qctx > :not(button) + :is(.slate-qctx-part, .slate-qctx-steps) { padding-top: var(--space-3); border-top: 1px solid var(--border); }
-.slate-qctx-head { display: flex; min-width: 0; align-items: center; gap: var(--space-2); margin: 0; color: var(--foreground); font-size: 13px;
+.slate-qctx-head { display: flex; min-width: 0; align-items: center; gap: var(--space-2); margin: 0; color: var(--foreground); font-size: var(--ui-font-size);
   font-weight: var(--font-weight-medium); line-height: 20px; }
 .slate-qctx-head > svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--muted-foreground); }
 .slate-qctx-head > span:not(.slate-qctx-meta) { flex-shrink: 0; white-space: nowrap; }
@@ -44,26 +44,26 @@ button.slate-qctx-head[aria-expanded='true'] > .lucide-chevron-right { rotate: 9
   font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .slate-qctx-entries { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .slate-qctx-entry { display: grid; min-width: 0; grid-template-columns: 96px 16px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2-5); color: var(--foreground);
-  font-size: 13px; line-height: 20px; }
+  font-size: var(--font-size-sm); line-height: 16px; }
 .slate-qctx-entry > :is(svg, .slate-spinner) { width: 14px; height: 14px; color: var(--muted-foreground); }
 .slate-qctx-entry[data-status='failed'] > svg, .slate-qctx-entry[data-status='failed'] > .slate-qctx-result { color: var(--destructive); }
 .slate-qctx-entry[data-status='ok'] > svg { color: var(--success-text); }
 .slate-qctx-entry code { min-width: 0; overflow: hidden; color: var(--foreground); font-family: var(--font-mono); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
-.slate-qctx-time { color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 20px; white-space: nowrap; }
+.slate-qctx-time { color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 16px; white-space: nowrap; }
 .slate-qctx-logtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slate-qctx-msg { min-width: 0; text-wrap: pretty; }
-.slate-qctx-result { flex-shrink: 0; padding-left: var(--space-2); font-size: var(--font-size-sm); white-space: nowrap; }
+.slate-qctx-result { flex-shrink: 0; padding-left: var(--space-2); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 .slate-qctx-say { color: var(--foreground); font-size: var(--ui-font-size); line-height: 22px; text-wrap: pretty; }
 .slate-qctx-waited { display: grid; gap: var(--space-2-5); margin: 0; padding: 0; list-style: none; }
-.slate-qctx-wline { display: flex; min-width: 0; align-items: center; gap: var(--space-2); color: var(--foreground); font-size: 13px; line-height: 20px; }
+.slate-qctx-wline { display: flex; min-width: 0; align-items: center; gap: var(--space-2); color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
 .slate-qctx-wline > .slate-qctx-time { flex: 0 0 96px; }
 .slate-qctx-wline > svg { width: 14px; height: 14px; flex-shrink: 0; margin-inline: 1px; color: var(--muted-foreground); }
 .slate-qctx-wline > :not(.slate-qctx-what) { flex-shrink: 0; }
 .slate-qctx-what { min-width: 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
 .slate-qctx-wbody { margin-top: var(--space-1); }
 /* Words others wrote while it waited, in a small box on the panel. */
-.slate-qctx-wbody .slate-tl-quote-box { padding: var(--space-1-5) var(--space-2-5); background: var(--card); font-size: 13px; line-height: 20px; }
-.slate-qctx-empty { margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.slate-qctx-wbody .slate-tl-quote-box { padding: var(--space-1-5) var(--space-2-5); background: var(--card); font-size: var(--ui-font-size); line-height: 20px; }
+.slate-qctx-empty { margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; }
 @container (max-width: 300px) {
   .slate-qctx-entry { grid-template-columns: 16px minmax(0, 1fr) auto; }
   :is(.slate-qctx-entry, .slate-qctx-wline) > .slate-qctx-time, .slate-qctx-entry .slate-qctx-result { display: none; }
