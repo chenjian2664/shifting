@@ -14,6 +14,7 @@
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { WindowControls } from '../AppSidebar';
+import Said from '../said';
 import '../css/settings-window.css';
 import './setup.css';
 
@@ -21,15 +22,16 @@ import './setup.css';
 export const QUIET = 'px-0 text-muted-foreground hover:text-foreground hover:no-underline';
 
 /** The window before Shifting is set up: the steps on the left with `low` under them, and on the right the one at hand, over its `footer`. */
-export default function SetupShell({ steps = [], done = 0, progress = 'Setup progress', low, footer, children }: {
-  steps?: readonly string[]; /** How many of them are behind. */ done?: number; progress?: string; low?: ReactNode; footer?: ReactNode; children: ReactNode;
+export default function SetupShell({ steps = [], at = 0, done = steps.map((_, position) => position < at), progress = 'Setup progress', low, footer, children }: {
+  steps?: readonly string[]; at?: number; /** Which of them get a check mark: those behind, unless one can be passed without doing it. */ done?: readonly boolean[];
+  progress?: string; low?: ReactNode; footer?: ReactNode; children: ReactNode;
 }) {
   return <div className="setup-shell">
     <aside className="setup-sidebar">
       <WindowControls />
       <div className="setup-brand">Shifting</div>
-      {steps.length > 0 && <ol aria-label={progress}>{steps.map((label, position) => <li key={label} aria-current={position === done ? 'step' : undefined}>
-        <span>{position < done ? <Check size={14} /> : position + 1}</span>{label}
+      {steps.length > 0 && <ol aria-label={progress}>{steps.map((label, position) => <li key={label} aria-current={position === at ? 'step' : undefined}>
+        <span>{done[position] && position !== at ? <Check size={14} aria-label="Done" /> : position + 1}</span>{label}
       </li>)}</ol>}
       {low !== undefined && <div className="setup-low">{low}</div>}
     </aside>
@@ -37,5 +39,6 @@ export default function SetupShell({ steps = [], done = 0, progress = 'Setup pro
       {children}
       {footer !== undefined && <footer className="setup-footer">{footer}</footer>}
     </main>
+    <Said />
   </div>;
 }

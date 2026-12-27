@@ -81,12 +81,12 @@
                 includes Java.
               </li>
               <li>
-                Follow the setup guide to connect GitHub or GitLab and, if you
-                like, an agent.
+                Follow the setup guide to connect GitHub or GitLab, turn on your
+                repositories and, if you like, connect an agent.
               </li>
               <li>
-                For GitHub, choose <strong>Workspaces → New
-                workspace</strong> and pick a repository. For GitLab, follow
+                To add a repository later, choose <strong>Workspaces → New
+                workspace</strong>. For GitLab, see
                 <a href="#gitlab">Work with GitLab</a>.
               </li>
               <li>
@@ -118,40 +118,48 @@
             <h3>Choose your setup</h3>
             <ol>
               <li>
-                <strong>Code hosting:</strong> for GitHub, choose <strong>Use my
-                GitHub CLI login</strong> after <code>gh auth login</code>, or
-                <strong>Connect with token →</strong> with a classic token that
-                has <code>repo</code> and <code>read:user</code>. For GitLab,
-                select <strong>GitLab</strong> and connect the account on
-                GitLab.com or your company server.
+                <strong>Code:</strong> for GitHub, choose <strong>Use GitHub
+                CLI login</strong> after <code>gh auth login</code>, or
+                <strong>Use a token</strong> with a classic token that has
+                <code>repo</code> and <code>read:user</code>. For GitLab, choose
+                <strong>Connect</strong> and sign in on GitLab.com or your
+                company server. One of them is enough.
+              </li>
+              <li>
+                <strong>Repositories:</strong> turn on the ones you work in. The
+                list starts with the newest pushes; search finds the rest.
+                Shifting follows their pull requests and makes a copy of each on
+                your Mac, which goes on while you continue. For a fork, you
+                choose whether to follow it or the original.
               </li>
               <li>
                 <strong>Agent:</strong> sign in to Codex, Claude Code, or
-                Antigravity CLI, or add a DeepSeek API key, then pick the
-                Development model. Review follows it unless you change it.
+                Antigravity CLI, or add a DeepSeek API key. The model under them
+                is for new tasks. Review follows it unless you change it.
               </li>
               <li>
-                <strong>Automation:</strong> choose how far new tasks go, from a
-                draft PR to a merged PR. New installations start at
-                <strong>Auto-Draft PR</strong>.
+                <strong>Automation:</strong> choose how far a finished task goes
+                without asking, from a draft PR to a merged PR. New
+                installations start at <strong>Auto-Draft PR</strong>. Three
+                <a href="guide-agents.html#rules">rules</a> and the Assistant
+                are switched on. The rules prepare answers to your reviewers,
+                prepare fixes for failing checks and conflicts, and rerun checks
+                that failed by chance. Switch off what you’d rather do yourself;
+                <strong>Continue</strong> starts the others. All of these use
+                your agent’s plan.
               </li>
               <li>
-                <strong>What Shifting does for you:</strong> three
-                <a href="guide-agents.html#rules">rules</a> are switched on.
-                They prepare answers to your reviewers, prepare fixes for
-                failing checks and conflicts, and rerun checks that failed by
-                chance. Switch off what you’d rather do yourself;
-                <strong>Open Shifting</strong> starts the others. Turn on
-                <strong>Enable Assistant</strong> if you want to ask it things.
-                All of these use your Development model allowance. Today is
-                always on.
+                <strong>Connections:</strong> add Jira, Gmail and Calendar,
+                Slack, or your iPhone, or leave them for later. Slack opens once
+                the setup is done.
               </li>
             </ol>
             <p>
-              You can skip the agent and still review pull requests on GitHub
-              or GitLab. To
-              revisit setup, choose <strong>Settings → General → Setup guide →
-              Open setup</strong>.
+              The buttons at the bottom of the left column set the appearance.
+              You can go on without an agent and still review pull requests on
+              GitHub or GitLab. To revisit setup, choose <strong>Settings →
+              General → Setup guide → Open setup</strong>. It shows what you
+              have, and changes only what you change.
             </p>
           </section>
           <section id="workspaces">

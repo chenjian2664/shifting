@@ -13,9 +13,11 @@
  */
 import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { useCallback, useEffect, useState } from 'react';
+import { keptOn } from '../clientWindow';
 import ErrorDetails from '../ErrorDetails';
 import { providerName } from '../pulls/PullRequestWorkspace';
 import { errorMessage } from '../errorMessage';
+import { openWebPage } from '../openWebPage';
 import type { GitLabCliStatusDto, HostingConnectionDto, HostingPermissionsDto, HostingServerDto } from '../types';
 import { SaveState, useSetting } from '../settings/primitives';
 import { useLoaded } from '../settings/saves';
@@ -69,7 +71,7 @@ export function GitLabConnectionForm({ server, onConnecting, onConnected }: {
       }
       target.pathname = `${target.pathname.replace(/\/+$/, '')}${page}`;
       target.search = new URLSearchParams({ name: 'Shifting', scopes: 'api' }).toString();
-      await window.bridge.openInAppBrowser(target.href);
+      await openWebPage(target.href);
     } catch (failure) { setError(errorMessage(failure)); }
   };
   return <form className="hosting-form" onSubmit={event => {
@@ -92,7 +94,7 @@ export function GitLabConnectionForm({ server, onConnecting, onConnected }: {
       {cliStatus !== null && !cliStatus.ready && !cliStatus.homebrewAvailable && <>
         <p>Install Homebrew first, then check again. You can also connect with a personal access token below.</p>
         <Button variant="outline" type="button" className="setw-btn" disabled={busy !== null} onClick={() => {
-          void window.bridge.openInAppBrowser('https://brew.sh').catch(failure => setError(errorMessage(failure)));
+          void openWebPage('https://brew.sh').catch(failure => setError(errorMessage(failure)));
         }}>Open Homebrew setup</Button>
       </>}
       {cliStatus !== null && <WaitButton variant="link" className="h-auto p-1" busy={busy !== null} onClick={() => { setError(null); return checkCli(); }}>Check again</WaitButton>}
@@ -106,7 +108,7 @@ export function GitLabConnectionForm({ server, onConnecting, onConnected }: {
       <button type="button" className="setw-link" disabled={busy !== null} onClick={() => { void openTokenPage('/-/profile/personal_access_tokens'); }}>
         Page not found? Open the older token page</button>}
     <p>The shortcut preselects the required <code>api</code> permission. If your server does not preselect it, select it before generating the token.
-      The token is stored encrypted on this Mac.</p>
+      The token is stored encrypted on {keptOn()}.</p>
     {error !== null && <ErrorDetails message={error} className="setw-error" />}
     <Button variant="outline" type="submit" className="setw-btn" pending={busy === 'token'} disabled={busy !== 'token' && (busy !== null || token.trim() === '')}>Connect GitLab</Button>
   </form>;

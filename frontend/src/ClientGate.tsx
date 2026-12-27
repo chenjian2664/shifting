@@ -18,7 +18,7 @@ import Avatar from './Avatar';
 import { ClientHostContext } from './clientWindow';
 import { knownCloud } from './cloudServer';
 import SetupShell from './onboarding/SetupShell';
-import Said, { copied } from './said';
+import { copied } from './said';
 import { Dialog } from './settings/primitives';
 import { openChats } from './settings/RemoteServerPage';
 import { RowMenu } from './WorkRowMenu';
@@ -59,7 +59,7 @@ function Gate({ children }: { children: ReactNode }) {
     return <ClientHostContext.Provider value={{ ...opened, online: found?.online === true }}>{children}</ClientHostContext.Provider>;
   }
   const { step, heading, sub } = clientStep(status);
-  return <SetupShell steps={STEPS} done={step} progress="Joining progress"
+  return <SetupShell steps={STEPS} at={step} progress="Joining progress"
     low={<>This computer keeps only its keys, in its key store.<br />Your code and tasks stay on your server.</>}>
     <header><h1>{heading}</h1><p>{sub}</p></header>
     {error !== null && <div className="setup-error" role="alert">{error}</div>}
@@ -67,7 +67,6 @@ function Gate({ children }: { children: ReactNode }) {
       {status === undefined ? <ServerUnread server={server} />
         : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} />}
     </div>
-    <Said />
   </SetupShell>;
 }
 

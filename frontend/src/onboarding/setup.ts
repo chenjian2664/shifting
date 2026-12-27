@@ -12,17 +12,20 @@
  * limitations under the License.
  */
 import type { ModelProviderDto, SetupStep } from '../types';
+import { keptOn } from '../clientWindow';
 import { providerRemedy } from '../settings/model';
 
 export const SETUP_CHANGED = 'shifting:setup-changed';
 export const OPEN_SETUP = 'shifting:open-setup';
-export const SETUP_STEPS: { id: Exclude<SetupStep, 'COMPLETE'>; label: string; title: string; description?: string }[] = [
-  { id: 'APPEARANCE', label: 'Appearance', title: 'Choose your appearance', description: 'You can change these choices in Settings.' },
-  { id: 'GITHUB', label: 'Code hosting', title: 'Connect GitHub or GitLab' },
-  { id: 'AGENT', label: 'Connect an agent', title: 'Connect an agent', description: 'Use an installed CLI or add an API key.' },
-  { id: 'DEFAULTS', label: 'Default agent', title: 'Choose a default model' },
-  { id: 'AUTOMATION', label: 'Automation', title: 'Task automation', description: 'Automation applies to new tasks and uses your model allowance.' },
-  { id: 'FEATURES', label: 'Assistant', title: 'What Shifting does for you', description: 'There are no rules to write. Nothing here is pushed, posted or merged before you click.' },
+export type SetupPage = Exclude<SetupStep, 'COMPLETE'>;
+export const SETUP_STEPS: { id: SetupPage; label: string; title: string; description: string }[] = [
+  { id: 'GITHUB', label: 'Code', title: 'Connect GitHub or GitLab', description: 'Your pull requests, reviews and issues come from there. Nothing is posted there without your say.' },
+  { id: 'REPOSITORIES', label: 'Repositories', title: 'Choose your repositories', description: `Shifting follows their pull requests, and agents work in a copy of each on ${keptOn()}.` },
+  { id: 'AGENT', label: 'Agent', title: 'Connect an agent', description: `It writes code and reviews on ${keptOn()}, with the plan you already have. One is enough.` },
+  { id: 'AUTOMATION', label: 'Automation', title: 'What Shifting does for you', description: 'It uses your agent’s plan. You can change all of it in Settings.' },
+  { id: 'CONNECTIONS', label: 'Connections', title: 'Bring in the rest of your work', description: 'All optional. You find them again in Settings.' },
+  // Its page has a title for each thing it asks.
+  { id: 'CHAT', label: 'Chat', title: '', description: '' },
 ];
 
 /** Version diagnostics carry the release's configured minimum; do not maintain another version here. */

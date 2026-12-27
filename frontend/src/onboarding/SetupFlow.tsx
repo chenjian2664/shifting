@@ -11,13 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { WaitButton } from '@shifting/ui/slate';
+import { SegmentedControl, WaitButton } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, ArrowLeft, ArrowRight, Check, MessageCircle, MessageCircleReply, Monitor, Moon, SquarePlay, Sun } from 'lucide-react';
+import { ArrowLeft, ArrowRight, MessageCircle, Monitor, Moon, Sun } from 'lucide-react';
 import HostingOnboarding from '../hosting/HostingOnboarding';
-import { agentAvailability, canUseAgent, usableAgentProviders } from '../agents/availability';
-import { includesLevel } from '../agents/developmentAutomation';
-import { CiProviderRow } from '../agents/AutomationControl';
+import { agentAvailability, usableAgentProviders } from '../agents/availability';
+import { chatIsOn, cloudServer } from '../cloudServer';
+import { errorMessage } from '../errorMessage';
 import { AgentModelControls, type ModelChoice } from '../settings/ModelsPage';
 import { modelEffort } from '../settings/model';
 import StarterRows from '../rules/StarterRows';
@@ -25,23 +25,24 @@ import { ruleJob } from '../rules/ruleWords';
 import { SaveState, SettingsCard, SettingsRow, Toggle, useSetting } from '../settings/primitives';
 import { useInOrder, useLoaded } from '../settings/saves';
 import { Unread } from '../settings/Unread';
-import { PageOpeningCard } from '../settings/PersonalPages';
 import { AutomationLevelRow } from '../settings/WorkflowPage';
-import type { AgentRuleDto, AppPreferencesDto, AppThemeDto, AssistantPermissionsDto, DevelopmentAutomationDto, ModelSettingsDto, SetupPreferencesDto, SetupStep } from '../types';
+import type { AgentModelSettingDto, AgentRuleDto, AppPreferencesDto, AppThemeDto, AssistantPermissionsDto, DevelopmentAutomationDto, ModelSettingsDto, SetupPreferencesDto, SetupStep } from '../types';
 import AgentSetup from './AgentSetup';
-import FeaturePreview from './FeaturePreview';
-import { SETUP_CHANGED, SETUP_STEPS } from './setup';
-import { errorMessage } from '../errorMessage';
-import { keptOn } from '../clientWindow';
+import ChatStep, { type ChatPhase } from './ChatStep';
+import ConnectionsStep, { type Connection } from './ConnectionsStep';
+import RepositoriesStep from './RepositoriesStep';
+import { SETUP_CHANGED, SETUP_STEPS, type SetupPage } from './setup';
 import SetupShell, { QUIET } from './SetupShell';
 
-const STEPS = SETUP_STEPS.map(item => item.label);
-
-const THEMES = [{ value: 'SYSTEM', label: 'System', Icon: Monitor }, { value: 'LIGHT', label: 'Light', Icon: Sun }, { value: 'DARK', label: 'Dark', Icon: Moon }] as const;
+const LOOKS = ([['SYSTEM', 'System', Monitor], ['LIGHT', 'Light', Sun], ['DARK', 'Dark', Moon]] as const)
+  .map(([value, label, Icon]) => ({ value, label: <Icon size={14} role="img" aria-label={label} data-tip={label} /> }));
 
 const works = (rule: AgentRuleDto): boolean => !rule.removed && rule.mode !== 'OBSERVE';
+/** The user said something about it, here or on Home. */
+const decided = (rule: AgentRuleDto): boolean => rule.since !== rule.recordSince;
 
 export default function SetupFlow({ initial, connected, revisit = false, onSaved, onConnected, onFinish, onChats }: {
+  /** What is saved, by now. */
   initial: SetupPreferencesDto;
   connected: boolean;
   revisit?: boolean;
@@ -51,19 +52,30 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   /** Back to the chats of someone an invite led here, who sets up the rest now. */
   onChats?: () => void;
 }) {
-  const [step, setStep] = useState<SetupStep>(initial.step === 'COMPLETE' ? 'APPEARANCE' : initial.step);
+  const [step, setStep] = useState<SetupPage>(initial.step === 'COMPLETE' ? 'GITHUB' : initial.step);
   const [preferences, setPreferences] = useState<AppPreferencesDto | null>(null);
   const [models, setModels] = useState<ModelSettingsDto | null>(null);
   const [automation, setAutomation] = useState<DevelopmentAutomationDto | null>(null);
   const [permissions, setPermissions] = useState<AssistantPermissionsDto | null>(null);
-  const [assistantEnabled, setAssistantEnabled] = useState(initial.assistantEnabled);
-  // The rules to start with. The first setup offers all of them; opened again, it shows how each one stands.
+  // The rules to start with. The first setup offers all of them on; one that was answered, and each when it is opened again, shows how it stands.
   const [starters, setStarters] = useState<AgentRuleDto[] | null>(null);
   const [rulesOff, setRulesOff] = useState<string[]>([]);
-  const [choice, setChoice] = useState<ModelChoice | null>(null);
+  /** The Automation page was answered before, so what is saved holds. */
+  const [answered, setAnswered] = useState(revisit);
+  /** The Assistant's switch, once it was moved. */
+  const [picked, setPicked] = useState<boolean | null>(null);
+  // Chat has its page unless it was on when the setup opened: it turns on while someone stands there.
+  const [asksChat, setAsksChat] = useState(step === 'CHAT');
+  const [chat, setChat] = useState<ChatPhase>('offer');
+  const [signIns, setSignIns] = useState(0);
+  const [followed, setFollowed] = useState(false);
+  const [linked, setLinked] = useState(false);
+  const [connection, setConnection] = useState<Connection | null>(null);
+  const [slack, setSlack] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [switching, setSwitching] = useState(false);
   /** Why the agents could not be checked. */
   const [unchecked, setUnchecked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,14 +88,16 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
     window.dispatchEvent(new Event('shifting:models-changed'));
   }, []);
   const { error: unread, read: load } = useLoaded(async () => {
-    const [prefs, catalog, savedAutomation, actions, rules] = await Promise.all([
+    const [prefs, catalog, savedAutomation, actions, rules, chats] = await Promise.all([
       window.bridge.getAppPreferences(), window.bridge.getModelSettings(), window.bridge.getDevelopmentAutomation(), window.bridge.getAssistantPermissions(),
-      window.bridge.getAgentRules(),
+      window.bridge.getAgentRules(), cloudServer() === null || chatIsOn(),
     ]);
     setPreferences(prefs); setModels(current => current ?? catalog); setAutomation(savedAutomation); setPermissions(actions);
     const offered = rules.filter(rule => rule.starter);
     setStarters(offered);
-    if (revisit) setRulesOff(offered.filter(rule => !works(rule)).map(({ id }) => id));
+    setRulesOff(offered.filter(rule => (revisit || decided(rule)) && !works(rule)).map(({ id }) => id));
+    setAnswered(revisit || offered.every(decided));
+    setAsksChat(asks => asks || !chats);
   });
   useEffect(() => { heading.current?.focus(); }, [step]);
 
@@ -99,7 +113,9 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
     catch (failure) { if (ticket === modelRequest.current) setUnchecked(errorMessage(failure)); }
     finally { if (ticket === modelRequest.current) setChecking(false); }
   }, [receiveModels]);
-  useEffect(() => { if (step === 'AGENT') void check(false); }, [step, check]);
+  // As the setup opens, so its page has the answer by then, and there again for one installed meanwhile.
+  const atAgent = step === 'AGENT';
+  useEffect(() => { void check(false); }, [atAgent, check]);
 
   const act = async (action: () => Promise<void>) => {
     if (working.current) return;
@@ -108,135 +124,131 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
     catch (failure) { setError(errorMessage(failure)); }
     finally { working.current = false; setBusy(false); }
   };
-  const saveStep = async (next: SetupStep, enabled = assistantEnabled) => {
-    const value = await window.bridge.saveSetupPreferences({ step: revisit ? 'COMPLETE' : next, assistantEnabled: enabled });
-    onSaved(value);
+  const complete = revisit || initial.step === 'COMPLETE';
+  const save = async (next: SetupStep, assistantEnabled = initial.assistantEnabled) => {
+    onSaved(await window.bridge.saveSetupPreferences({ step: complete ? 'COMPLETE' : next, assistantEnabled }));
     window.dispatchEvent(new Event(SETUP_CHANGED));
-    if (next === 'COMPLETE') onFinish();
-    else setStep(next);
   };
-  const index = SETUP_STEPS.findIndex(item => item.id === step);
-  const current = SETUP_STEPS[index] ?? SETUP_STEPS[0];
+  const go = async (next: SetupPage, assistantEnabled?: boolean) => { await save(next, assistantEnabled); setStep(next); };
+  /** Slack signs in on a web page, which the app has a place for once it shows. */
+  const finish = async () => {
+    if (slack) await window.bridge.addBrowserGroup('Slack', [{ url: 'https://app.slack.com', type: 'slack' }]);
+    onFinish();
+  };
+  const leave = () => act(async () => { await save('COMPLETE'); await finish(); });
+  // Whoever quits on "Chat is on" is through, or the next start would show only their chats.
+  const chatOn = chat === 'on';
+  useEffect(() => { if (chatOn && !complete) void act(() => save('COMPLETE')); }, [chatOn]); // eslint-disable-line react-hooks/exhaustive-deps -- once it is on
+
+  const steps = SETUP_STEPS.filter(({ id }) => id !== 'CHAT' || asksChat);
+  const index = steps.findIndex(item => item.id === step);
+  const last = index === steps.length - 1;
   const ready = agentAvailability(models);
   const providers = usableAgentProviders(models).filter(provider => provider.capabilities.permissionPolicies.includes('AUTO'));
-  const savedChoice = models?.agents.find(agent => agent.type === 'DEVELOPMENT');
-  const selected = choice ?? (ready.development && savedChoice ? { ...savedChoice, effort: savedChoice.effort ?? null } : null);
+  const saved = models?.agents.find(agent => agent.type === 'DEVELOPMENT');
   const first = providers[0];
   const firstModel = first?.models.find(model => model.id === first.selectedModel) ?? first?.models[0];
-  const selection: ModelChoice | null = selected ?? (first && firstModel ? {
-    configId: first.id, model: firstModel.id, effort: modelEffort(firstModel, first.selectedEffort) || null,
-  } : null);
-  const selectedProvider = providers.find(provider => provider.id === selection?.configId);
-  const selectionUsable = selectedProvider?.models.some(model => model.id === selection?.model) === true;
-  const ciProviders = providers.filter(provider => provider.capabilities.permissionPolicies.includes('CI_AUTOFIX'));
-  const ciSupported = automation?.ciLaneId != null ? ciProviders.some(provider => provider.id === automation.ciLaneId)
-    : canUseAgent(models, 'DEVELOPMENT', 'CI_AUTOFIX');
+  // The chosen model stays, also while its agent isn't ready. Without a choice it is the first one that can work.
+  const model: AgentModelSettingDto | undefined = saved?.explicit || ready.development ? saved : first && firstModel ? {
+    type: 'DEVELOPMENT', explicit: false, configId: first.id, label: first.label, model: firstModel.id, modelLabel: firstModel.name, effort: modelEffort(firstModel, first.selectedEffort) || undefined,
+  } : undefined;
+  const choose = async ({ configId, model, effort }: ModelChoice) => receiveModels(await window.bridge.setAgentModel('DEVELOPMENT', configId, model, effort));
+  const assistant = picked ?? (answered ? initial.assistantEnabled : true);
   const loaded = preferences !== null && models !== null && automation !== null && permissions !== null && starters !== null;
-  const waiting = busy || checking || connecting;
-  const blocked = !loaded || step === 'GITHUB' && !connected || step === 'AGENT' && !ready.any
-    || step === 'DEFAULTS' && !selectionUsable || ['AUTOMATION', 'FEATURES'].includes(step) && !ready.development
-    || step === 'AUTOMATION' && automation !== null && includesLevel(automation.level, 'CI_FIX') && !ciSupported;
+  const waiting = busy || connecting || switching || chat === 'moves';
+  /** Why there is no going on. */
+  const stops = !loaded ? null : step === 'GITHUB' && !connected ? 'Sign in to one of them to go on.'
+    : step === 'AGENT' && !ready.any ? checking ? 'Looking for your agents…' : 'One of them has to be ready to go on.'
+    : step === 'AGENT' && saved?.explicit && !ready.development ? 'Pick a model of an agent that is ready.'
+    : step === 'AUTOMATION' && !ready.development ? 'Your agent isn’t ready. Go back to connect one.' : null;
 
   const next = () => act(async () => {
-    if (blocked || waiting || models === null || automation === null || permissions === null || starters === null) return;
-    if (step === 'DEFAULTS' && selection !== null) {
-      receiveModels(await window.bridge.setAgentModel('DEVELOPMENT', selection.configId, selection.model, selection.effort));
-    }
-    if (step === 'AUTOMATION') setAutomation(await window.bridge.saveDevelopmentAutomation(automation));
-    if (step === 'FEATURES') {
+    if (stops !== null || waiting || automation === null || permissions === null || starters === null) return;
+    const following = steps[index + 1]?.id;
+    if (step === 'AGENT' && model !== undefined && !saved?.explicit) await choose({ ...model, effort: model.effort ?? null });
+    if (step === 'AUTOMATION') {
+      setAutomation(await window.bridge.saveDevelopmentAutomation(automation));
       for (const rule of starters) {
         const { id, version } = rule;
         const on = !rulesOff.includes(id);
         // One that already stands as the page shows it stays so, however far the user let it go. In the first setup, off is an answer too.
-        if (on === works(rule) && (on || revisit)) continue;
-        const saved = await (on ? window.bridge.turnOnAgentRule(id, 'TURN_ON', version) : window.bridge.watchAgentRule(id));
-        setStarters(saved.filter(each => each.starter));
+        if (on === works(rule) && (on || revisit || decided(rule))) continue;
+        const now = await (on ? window.bridge.turnOnAgentRule(id, 'TURN_ON', version) : window.bridge.watchAgentRule(id));
+        setStarters(now.filter(each => each.starter));
       }
-      setPermissions(await window.bridge.saveAssistantPermissions(permissions));
+      // Whoever turns it on wants it to do what they ask; what they took from it later stays taken.
+      if (assistant && !initial.assistantEnabled) setPermissions(await window.bridge.saveAssistantPermissions({ ...permissions, startTasks: true }));
     }
-    await saveStep(SETUP_STEPS[index + 1]?.id ?? 'COMPLETE');
+    if (following === undefined) { await save('COMPLETE'); await finish(); }
+    else await go(following, step === 'AUTOMATION' ? assistant : undefined);
   });
+  const back = () => {
+    if (connection !== null) { setConnection(null); return undefined; }
+    // Without an agent nothing can be answered there.
+    const before = steps[index - 1].id;
+    return act(() => go(before === 'AUTOMATION' && !ready.development ? 'AGENT' : before));
+  };
+  const signedIn = useCallback(() => { setSignIns(count => count + 1); onConnected(); }, [onConnected]);
 
-  return <SetupShell steps={STEPS} done={index} low={`Saved on ${keptOn()}.`} footer={<>
-    {index > 0 && <WaitButton variant="outline" className="setw-btn" busy={waiting} onClick={() => act(() => saveStep(SETUP_STEPS[index - 1].id))}><ArrowLeft size={16} />Back</WaitButton>}
-    {onChats && <button type="button" className="setup-text-button" disabled={busy || connecting} onClick={onChats}>Back to your chats</button>}
-    {/* Beside the buttons, since the page may be scrolled. */}
-    <span>{error !== null && <span className="setup-wrong" role="alert">{error}</span>}</span>
-    {revisit && <button type="button" className="setup-text-button" disabled={busy || connecting} onClick={onFinish}>Close setup</button>}
-    {connected && index >= 2 && <WaitButton variant="link" className={QUIET} busy={waiting} onClick={() => act(() => saveStep('COMPLETE', initial.assistantEnabled))}>
-      {ready.any ? 'Skip remaining setup' : 'Continue without an agent'}
-    </WaitButton>}
-    <WaitButton disabled={blocked} busy={waiting} onClick={next}>{step === 'FEATURES' ? 'Open Shifting' : 'Continue'}<ArrowRight size={16} /></WaitButton>
-  </>}>
-    <header><h1 ref={heading} tabIndex={-1}>{current.title}</h1>{current.description && <p>{current.description}</p>}</header>
+  const done: Record<SetupPage, boolean> = { GITHUB: connected, REPOSITORIES: followed, AGENT: ready.any, AUTOMATION: answered || starters?.every(decided) === true,
+    CONNECTIONS: linked, CHAT: chatOn };
+  const { title, description } = SETUP_STEPS.find(({ id }) => id === step) ?? SETUP_STEPS[0];
+  return <SetupShell steps={steps.map(({ label }) => label)} at={index} done={steps.map(({ id }) => done[id])}
+    low={preferences === null ? undefined : <SaveState>{({ mark, failure }) => <>
+      <span className="setup-look"><Look theme={preferences.theme} onChange={theme => inOrder(async () => setPreferences(await window.bridge.saveAppPreferences({ ...preferences, theme })))} />{mark}</span>{failure}
+    </>}</SaveState>}
+    footer={<>
+      {(index > 0 || connection !== null) && <WaitButton variant="outline" className="setw-btn" disabled={!loaded} busy={waiting} onClick={back}><ArrowLeft size={16} />Back</WaitButton>}
+      {onChats && <button type="button" className="setup-text-button" disabled={waiting} onClick={onChats}>Back to your chats</button>}
+      {/* Beside the buttons, since the page may be scrolled. */}
+      <span>{error !== null ? <span className="setup-wrong" role="alert">{error}</span>
+        : stops ?? (step === 'AUTOMATION' && !answered ? 'Continue turns on what is on here.' : null)}</span>
+      {/* Each has a key where it comes to mean something else, so the second press of a double click never answers the next page. */}
+      {connection === null && <>
+        {revisit && <WaitButton variant="link" className={QUIET} busy={waiting} onClick={() => act(finish)}>Close setup</WaitButton>}
+        {step === 'AGENT' && loaded && !ready.any ? <WaitButton key="without" variant="link" className={QUIET} busy={waiting} onClick={() => act(() => go('CONNECTIONS'))}>Continue without an agent</WaitButton>
+          // On Automation the switches are drawn on, and only Continue turns them on.
+          : !revisit && loaded && !last && step !== 'GITHUB' && step !== 'AUTOMATION' && <WaitButton key="skip" variant="link" className={QUIET} busy={waiting} onClick={leave}>Skip the rest</WaitButton>}
+        <WaitButton key={step} variant={step === 'CHAT' && chat === 'signing-in' ? 'outline' : 'default'} disabled={!loaded || stops !== null} busy={waiting} onClick={next}>{last ? 'Open Shifting' : 'Continue'}<ArrowRight size={16} /></WaitButton>
+      </>}
+    </>}>
+    {step !== 'CHAT' && connection === null && <header><h1 ref={heading} tabIndex={-1}>{title}</h1><p>{description}</p></header>}
     {!loaded && <Unread what="your preferences" error={unread} read={load} />}
-    {loaded && <div className="setup-body">
-      {step === 'APPEARANCE' && <>
-        <SaveState>{({ mark, failure }) => <>
-          <Themes theme={preferences.theme} onChange={theme => inOrder(async () => setPreferences(await window.bridge.saveAppPreferences({ ...preferences, theme })))} />
-          {failure}<p className="setup-hint">System follows your Mac’s appearance. {mark}</p>
-        </>}</SaveState>
-        <PageOpeningCard noteClass="setup-hint" />
-        <FeaturePreview feature="development" />
-      </>}
-      {step === 'GITHUB' && <HostingOnboarding embedded onSaved={onConnected} />}
-      {step === 'AGENT' && <AgentSetup models={models} checking={checking} unchecked={unchecked} busy={busy} onBusy={setConnecting} onCheck={check} onChange={value => {
-        modelRequest.current += 1; setChecking(false); receiveModels(value);
-      }} />}
-      {step === 'DEFAULTS' && <>
-        {selection !== null && <SettingsCard><SettingsRow title="Development agent" subtitle="For new tasks, Today, and Assistant">
-          <AgentModelControls agent={{ type: 'DEVELOPMENT', explicit: true, configId: selection.configId, model: selection.model, effort: selection.effort,
-            label: selectedProvider?.label ?? '', modelLabel: selectedProvider?.models.find(model => model.id === selection.model)?.name ?? selection.model }}
-            settings={{ ...models, providers, apiKeys: [] }} onChoose={setChoice} />
-        </SettingsRow></SettingsCard>}
-        {!selectionUsable && <p role="status">Connect an available agent to choose your default.</p>}
-        <p className="setup-hint">Review uses this model by default. You can set separate models for reviews and workspaces in Settings.</p>
-        <FeaturePreview feature="development" />
-      </>}
-      {step === 'AUTOMATION' && <>
-        <SettingsCard>
-          <AutomationLevelRow value={automation.level} onChange={busy || !ready.development ? undefined : level => setAutomation({ ...automation, level })} />
-          {includesLevel(automation.level, 'CI_FIX') && (automation.ciLaneId !== null || ciProviders.length > 1 || ciProviders.length > 0 && !canUseAgent(models, 'DEVELOPMENT', 'CI_AUTOFIX')) && <CiProviderRow value={automation.ciLaneId}
-            providers={ciProviders} disabled={busy} onChange={ciLaneId => setAutomation({ ...automation, ciLaneId })} />}
-        </SettingsCard>
-        {includesLevel(automation.level, 'CI_FIX') && !ciSupported && <p role="status">This agent can’t repair CI. Choose a CI repair agent or an earlier step.</p>}
-        <p className="setup-hint">Each step includes the ones before it. Every task publishes at least a draft PR.</p>
-        <FeaturePreview feature="automation" />
-      </>}
-      {step === 'FEATURES' && <>
-        <div className="setw-section"><span className="setw-section-title">On from today</span></div>
+    {/* Hidden, not gone: a token that was typed, or a sign-in the browser still has, is there on the way back. */}
+    {loaded && <div className="setup-body" hidden={step === 'CHAT'}>
+      <div hidden={step !== 'GITHUB'}><HostingOnboarding onSaved={signedIn} /></div>
+      <div hidden={step !== 'REPOSITORIES'}><RepositoriesStep shown={step === 'REPOSITORIES'} signIns={signIns} onAny={setFollowed} onBusy={setSwitching} /></div>
+      <div hidden={!atAgent}>
+        <AgentSetup models={models} checking={checking} unchecked={unchecked} busy={busy} onBusy={setConnecting} onCheck={check} onChange={value => {
+          modelRequest.current += 1; setChecking(false); receiveModels(value);
+        }} />
+        {model !== undefined && <>
+          <div className="setw-section"><span className="setw-section-title">Model</span></div>
+          <SettingsCard><SettingsRow title="For new tasks" subtitle={models.agents.some(({ type, explicit }) => type === 'REVIEW' && explicit) ? 'Today and the Assistant use it too.' : 'Reviews, Today and the Assistant use it too.'}>
+            <AgentModelControls agent={{ ...model, explicit: true }} settings={{ ...models, providers, apiKeys: [] }} onChoose={choose} />
+          </SettingsRow></SettingsCard>
+        </>}
+      </div>
+      {step === 'AUTOMATION' && <div>
+        <div className="setw-section"><span className="setw-section-title">When an agent finishes a task</span></div>
+        <SettingsCard><AutomationLevelRow value={automation.level} onChange={busy || !ready.development ? undefined : level => setAutomation({ ...automation, level })} /></SettingsCard>
+        <p className="setup-hint">The agent does this without asking, up to the step you pick. Each step includes the ones before it.</p>
+        <div className="setw-section"><span className="setw-section-title">On your pull requests</span></div>
         <StarterRows rules={starters} off={rulesOff} disabled={busy || !ready.development} says={rule => ruleJob(rule).does} onOff={setRulesOff} />
-        <div className="setw-section"><span className="setw-section-title">Learns from you</span></div>
-        <SettingsCard>
-          <SettingsRow icon={<Activity size={16} aria-hidden="true" />} title="When you keep doing the same thing by hand, Shifting asks if it should do it for you"
-            subtitle="After 5 times in a row, or 10 for reviews. Counting happens on your Mac and uses no model." />
-        </SettingsCard>
-        <p className="setup-hint">At most 10 agent runs a day, from your model allowance.</p>
-        <div className="setw-section"><span className="setw-section-title">When you ask it</span></div>
-        <SettingsCard>
-          <SettingsRow icon={<MessageCircle size={16} aria-hidden="true" />} title="Enable Assistant" subtitle="Ask about your day or the work on screen.">
-            <Toggle label="Enable Assistant" on={assistantEnabled} disabled={busy || !ready.development} onChange={setAssistantEnabled} />
-          </SettingsRow>
-          {assistantEnabled && <>
-            <SettingsRow icon={<SquarePlay size={16} aria-hidden="true" />} title="Start tasks when I ask" subtitle="Uses your task automation settings.">
-              <Toggle label="Assistant can start tasks" on={permissions.startTasks} disabled={busy} onChange={startTasks => setPermissions({ ...permissions, startTasks })} />
-            </SettingsRow>
-            <SettingsRow icon={<MessageCircleReply size={16} aria-hidden="true" />} title="Answer tasks when I ask" subtitle="Send your replies and answer supported approvals and questions.">
-              <Toggle label="Assistant can answer tasks" on={permissions.answerTasks} disabled={busy} onChange={answerTasks => setPermissions({ ...permissions, answerTasks })} />
-            </SettingsRow>
-          </>}
-        </SettingsCard>
-      </>}
-      {['AUTOMATION', 'FEATURES'].includes(step) && !ready.development && <p className="setup-error">Your default agent needs attention. Go back to connect an available agent, or continue without one.</p>}
+        <p className="setup-hint">At most 10 agent runs a day. When you keep doing something else by hand, Shifting asks if it should take that over, too.</p>
+        <div className="setw-section"><span className="setw-section-title">When you ask</span></div>
+        <SettingsCard><SettingsRow icon={<MessageCircle size={16} aria-hidden="true" />} title="Assistant"
+          subtitle="Press ⌘J. It reads finished tasks for you, and starts tasks or changes pull requests when you say so.">
+          <Toggle label="Assistant" on={assistant} disabled={busy || !ready.development} onChange={setPicked} />
+        </SettingsRow></SettingsCard>
+      </div>}
+      <ConnectionsStep shown={step === 'CONNECTIONS'} open={connection} assistant={initial.assistantEnabled} slack={slack} onOpen={setConnection} onSlack={setSlack} onAny={setLinked} />
     </div>}
+    {loaded && step === 'CHAT' && <ChatStep onPhase={setChat} />}
   </SetupShell>;
 }
 
-function Themes({ theme, onChange }: { theme: AppThemeDto; onChange: (theme: AppThemeDto) => Promise<void> }) {
+function Look({ theme, onChange }: { theme: AppThemeDto; onChange: (theme: AppThemeDto) => Promise<void> }) {
   const [shown, change] = useSetting(theme, onChange);
-  return <div className="setup-themes" role="group" aria-label="Appearance">
-    {THEMES.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={shown === value} className={`setup-theme setup-theme--${value.toLowerCase()}`} onClick={() => change(value)}>
-      <span className="setup-theme-window"><i /><span><b /><b /><b /></span></span><span><Icon size={16} />{label}{shown === value && <Check size={16} />}</span>
-    </button>)}
-  </div>;
+  return <SegmentedControl aria-label="Appearance" size="sm" options={LOOKS} value={shown} onValueChange={change} />;
 }

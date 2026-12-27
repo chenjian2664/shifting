@@ -32,9 +32,10 @@ release notes.
 1. Download Shifting from
    [GitHub Releases](https://github.com/shifting-labs/shifting/releases) and drag it
    to Applications. It needs macOS 14+ and includes Java.
-2. Follow the setup guide to connect GitHub or GitLab and, if you like, an agent.
-3. For GitHub, choose **Workspaces → New workspace** and pick a repository.
-   For GitLab, follow [Set up a GitLab workspace](#set-up-a-gitlab-workspace).
+2. Follow the setup guide to connect GitHub or GitLab, turn on your repositories
+   and, if you like, connect an agent.
+3. To add a repository later, choose **Workspaces → New workspace**. For GitLab,
+   see [Set up a GitLab workspace](#set-up-a-gitlab-workspace).
 4. Open **Pull requests**, select a PR, and choose **Changes** in its header.
 
 ### Update Shifting
@@ -55,24 +56,30 @@ updates itself from then on. In-app updates are available in signed macOS downlo
 
 ### Choose your setup
 
-1. **Code hosting:** for GitHub, choose **Use my GitHub CLI login** after
-   `gh auth login`, or **Connect with token** with a classic token that has
-   `repo` and `read:user`. For GitLab, select **GitLab** and connect the account
-   on GitLab.com or your company server.
-2. **Agent:** sign in to Codex, Claude Code, or Antigravity CLI, or add a
-   DeepSeek API key, then pick the Development model. Review and Browser follow
-   it unless you change them.
-3. **Automation:** choose how far new tasks go, from a draft PR to a merged
-   PR. New installations start at **Auto-Draft PR**.
-4. **What Shifting does for you:** three [rules](#rules) are switched on. They
-   prepare answers to your reviewers, prepare fixes for failing checks and
-   conflicts, and rerun checks that failed by chance. Switch off what you'd
-   rather do yourself; **Open Shifting** starts the others. Turn on **Enable
-   Assistant** if you want to ask it things. All of these use your Development
-   model allowance. Today is always on.
+1. **Code:** for GitHub, choose **Use GitHub CLI login** after `gh auth login`,
+   or **Use a token** with a classic token that has `repo` and `read:user`. For
+   GitLab, choose **Connect** and sign in on GitLab.com or your company server.
+   One of them is enough.
+2. **Repositories:** turn on the ones you work in. The list starts with the
+   newest pushes; search finds the rest. Shifting follows their pull requests
+   and makes a copy of each on your Mac, which goes on while you continue. For a
+   fork, you choose whether to follow it or the original.
+3. **Agent:** sign in to Codex, Claude Code, or Antigravity CLI, or add a
+   DeepSeek API key. The model under them is for new tasks. Review and Browser
+   follow it unless you change them.
+4. **Automation:** choose how far a finished task goes without asking, from a
+   draft PR to a merged PR. New installations start at **Auto-Draft PR**. Three
+   [rules](#rules) and the Assistant are switched on. The rules prepare answers
+   to your reviewers, prepare fixes for failing checks and conflicts, and rerun
+   checks that failed by chance. Switch off what you'd rather do yourself;
+   **Continue** starts the others. All of these use your agent's plan.
+5. **Connections:** add Jira, Gmail and Calendar, Slack, or your iPhone, or
+   leave them for later. Slack opens once the setup is done.
 
-You can skip the agent and still review pull requests on GitHub or GitLab. To revisit setup,
-choose **Settings → General → Setup guide → Open setup**.
+The buttons at the bottom of the left column set the appearance. You can go on
+without an agent and still review pull requests on GitHub or GitLab. To revisit
+setup, choose **Settings → General → Setup guide → Open setup**. It shows what
+you have, and changes only what you change.
 
 <a id="keyboard-shortcuts"></a>
 
@@ -122,8 +129,7 @@ list. When you open another one from it, by a link, a comment or **⌘K**, the n
 one lies over it as a card; **Esc** closes the card, and the button at its top
 right makes it fill the app. What you open from a web page takes its place
 instead. To have every page fill the app, choose **Settings → Appearance → Open
-pages → Full screen**; **Back** returns to the page before. The setup guide
-offers the same choice.
+pages → Full screen**; **Back** returns to the page before.
 
 **⌃Tab** goes to what you used last, and once more brings you back. Hold **⌃**
 to see the list: pull requests, issues, tickets, tasks and web pages, the last

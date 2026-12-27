@@ -37,7 +37,7 @@ export const WHO: { value: ChatWho; label: string; sub: string }[] = [
 ];
 
 /** A link clicked elsewhere opens the server's settings page, which reads it: this page takes only what its own sign-in hands back. */
-function chatHost(): RemoteHost {
+export function chatHost(): RemoteHost {
   const host = remoteHost();
   return { ...host, bridge: { ...host.bridge, takeRemoteInvite: () => waitsForBrowser() ? host.bridge.takeRemoteInvite() : Promise.resolve(null) } };
 }

@@ -216,7 +216,7 @@ export async function run() {
         assert(connections === 0, 'Token shortcut must not submit the connection form');
       } finally { view.dispose(); }
     }],
-    ['Keep a GitLab sign-in that is waiting for the browser across setup tabs', async () => {
+    ['Keep a GitLab sign-in that is waiting for the browser while its row is folded', async () => {
       const view = createFixtureRoot();
       const login = Promise.withResolvers<HostingConnectionDto>();
       let rows: HostingConnectionDto[] = [];
@@ -228,14 +228,14 @@ export async function run() {
       } as Partial<Bridge> as Bridge;
       try {
         flushSync(() => view.root.render(<HostingOnboarding onSaved={() => {}} />));
-        await until(() => view.host.textContent?.includes('Sign in with GitLab') === true && button('GitLab', view.host).getAttribute('aria-pressed') === 'true',
-          'Setup did not move on to GitLab');
+        await until(() => view.host.textContent?.includes('Sign in with GitLab') === true, 'GitLab did not look for its CLI');
+        button('Connect', view.host).click(); await settle();
         button('Sign in with GitLab', view.host).click();
         await until(() => view.host.textContent?.includes('Waiting for GitLab…') === true, 'Sign-in did not start');
-        button('GitHub', view.host).click(); await settle(); button('GitLab', view.host).click(); await settle();
-        assert(view.host.textContent?.includes('Waiting for GitLab…'), 'Switching tabs dropped the waiting sign-in');
+        button('Connect', view.host).click(); await settle(); button('Connect', view.host).click(); await settle();
+        assert(view.host.textContent?.includes('Waiting for GitLab…'), 'Folding its row dropped the waiting sign-in');
         rows = [account(1)]; login.resolve(account(1));
-        await until(() => view.host.textContent?.includes('GitLab is connected') === true && view.host.querySelector('[aria-label="GitLab account"]') !== null,
+        await until(() => view.host.textContent?.includes('Signed in as') === true && view.host.querySelector('[aria-label="GitLab account"]') !== null,
           'Connected account did not appear');
         assert(view.host.querySelector('[aria-label="GitLab personal access token"]') === null, 'Connected setup still shows the sign-in form');
       } finally { view.dispose(); }
@@ -247,8 +247,9 @@ export async function run() {
         listHostingAccounts: async () => { if (fails) throw new Error('The database is busy'); return []; } } as Partial<Bridge> as Bridge;
       try {
         flushSync(() => view.root.render(<HostingOnboarding onSaved={() => {}} />));
+        button('Connect', view.host).click();
         await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'Couldn’t load GitLab accountsThe database is busyTry again', 'The accounts must say why they could not be read');
-        assert(button('GitLab', view.host).ariaPressed === 'true' && button('GitHub', view.host).querySelector('[aria-label="connected"]') !== null, 'GitHub is connected all the same');
+        assert(view.host.textContent?.includes('GitHubConnected') === true, 'GitHub is connected all the same');
         fails = false; button('Try again', view.host).click();
         await until(() => view.host.textContent?.includes('Sign in with GitLab') === true, 'Read, there is none, so one can be added');
       } finally { view.dispose(); }

@@ -46,6 +46,7 @@ import MarkdownBody from '../pulls/MarkdownBody';
 import BetterWordsButton from '../pulls/BetterWordsButton';
 import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
 import { errorMessage } from '../errorMessage';
+import { openWebPage } from '../openWebPage';
 import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 
@@ -261,8 +262,8 @@ function useTaskLines(issues: JiraIssue[], version: string | null): Record<strin
 
 const jiraHost: JiraHost = {
   get bridge() { return window.bridge; },
-  // Jira's sign-in and token pages open here too, like every other link.
-  openExternal: url => window.bridge.openInAppBrowser(url),
+  // Jira's sign-in and token pages open here too, like every other link; from the setup they leave the app.
+  openExternal: url => openWebPage(url),
   openInAppBrowser: url => window.bridge.openInAppBrowser(url),
   settingsUrl: settingsRoute('jira'),
   generalSettingsUrl: settingsRoute('general'),

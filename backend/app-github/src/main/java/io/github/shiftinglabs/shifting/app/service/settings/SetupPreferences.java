@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.service.settings;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+
 import static java.util.Objects.requireNonNull;
 
 /** The next setup page to show and the user's consent to use Assistant conversation. */
@@ -23,14 +25,18 @@ public record SetupPreferences(Step step, boolean assistantEnabled)
         requireNonNull(step, "step is null");
     }
 
+    /** An alias is a page that released versions saved, whose choices are on that page now. */
     public enum Step
     {
-        APPEARANCE,
+        @JsonAlias("APPEARANCE")
         GITHUB,
+        REPOSITORIES,
+        @JsonAlias("DEFAULTS")
         AGENT,
-        DEFAULTS,
+        @JsonAlias("FEATURES")
         AUTOMATION,
-        FEATURES,
+        CONNECTIONS,
+        CHAT,
         COMPLETE,
     }
 }

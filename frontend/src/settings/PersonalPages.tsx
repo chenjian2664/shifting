@@ -164,13 +164,13 @@ export function AppearancePage({ preferences, onChange }: {
         </SettingsRow>
       </SettingsCard>
       <div className="setw-footnote">System follows your Mac’s appearance.</div>
-      <PageOpeningCard noteClass="setw-footnote" />
+      <PageOpeningCard />
     </div>
   );
 }
 
-/** How a page opens from another one; Appearance and the setup guide both offer it. */
-export function PageOpeningCard({ noteClass }: { noteClass: string }) {
+/** How a page opens from another one. */
+function PageOpeningCard() {
   const [opening, setOpening] = useState(readPageOpening);
   return <>
     <SettingsCard>
@@ -183,7 +183,7 @@ export function PageOpeningCard({ noteClass }: { noteClass: string }) {
         />
       </SettingsRow>
     </SettingsCard>
-    <div className={noteClass}>{opening === 'zoom' ? 'The first page fills the app. A page you open from it shows as a card over it.' : 'Every page fills the app. Back returns to the one before.'}</div>
+    <div className="setw-footnote">{opening === 'zoom' ? 'The first page fills the app. A page you open from it shows as a card over it.' : 'Every page fills the app. Back returns to the one before.'}</div>
   </>;
 }
 

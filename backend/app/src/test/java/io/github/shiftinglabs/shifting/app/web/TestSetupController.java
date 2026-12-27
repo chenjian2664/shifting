@@ -42,7 +42,7 @@ class TestSetupController
         MockMvc http = standaloneSetup(new SetupController(settings)).setControllerAdvice(new GlobalExceptionHandler()).build();
 
         http.perform(get("/api/settings/setup"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.step").value("APPEARANCE")).andExpect(jsonPath("$.assistantEnabled").value(false));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.step").value("GITHUB")).andExpect(jsonPath("$.assistantEnabled").value(false));
         http.perform(put("/api/settings/setup").contentType(MediaType.APPLICATION_JSON).content("{\"step\":\"AGENT\",\"assistantEnabled\":false}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.step").value("AGENT"));
         http.perform(put("/api/settings/setup").contentType(MediaType.APPLICATION_JSON).content("{\"step\":\"UNKNOWN\",\"assistantEnabled\":false}"))

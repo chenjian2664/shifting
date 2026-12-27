@@ -67,7 +67,9 @@ import { navigationShortcutDirection, type NavigationMode } from './navigationHi
 import HostingOnboarding from './hosting/HostingOnboarding';
 import { CloudGate } from './onboarding/CloudStart';
 import SetupFlow from './onboarding/SetupFlow';
-import { OPEN_SETUP, SETUP_CHANGED } from './onboarding/setup';
+import { chatIsOn } from './cloudServer';
+import { OPEN_SETUP, SETUP_CHANGED, SETUP_STEPS } from './onboarding/setup';
+import SetupShell from './onboarding/SetupShell';
 import { AgentAvailabilityProvider, useAgentAvailability } from './agents/availability';
 import { useTaskAttention } from './agents/attention';
 import { TaskResultReader } from './agents/RunningTasks';
@@ -146,9 +148,6 @@ function pageFromRoute(hash: string): AppPage {
   const match = /^#\/(home|work-items|recent|calendar|pulls|workspaces|teams|gmail)$/.exec(hash);
   return match ? match[1] as AppPage : 'home';
 }
-
-/** This Mac asked its server for chat; a window whose bridge has no server (a test's, say) hasn't. */
-const chatIsOn = () => Promise.resolve().then(() => window.bridge.getRemoteServer()).then(status => status?.chat === true, () => false);
 
 const LAST_WORKSPACE = 'shifting.last-workspace';
 const rememberWorkspace = (id: string) => { try { localStorage.setItem(LAST_WORKSPACE, id); } catch { /* remembering is a convenience */ } };
@@ -1189,11 +1188,15 @@ function AppContent() {
         void initialize();
       }}>{flow}</CloudGate>;
     }
+    if (status === 'needs-pat' && startupError === null) {
+      const { title, description } = SETUP_STEPS[0];
+      return <SetupShell><header><h1>{title}</h1><p>{description}</p></header><div className="setup-body"><HostingOnboarding onSaved={initialize} /></div></SetupShell>;
+    }
     return (
       <div className="app-shell">
         <main className="app-content">
           {startupError !== null ? <div className="app-startup"><Failure title="Couldn’t start Shifting" why={startupError} onRetry={initialize} /></div>
-            : status === 'checking' ? <div className="app-startup"><LogoLoading /></div> : <HostingOnboarding onSaved={() => { void initialize(); }} />}
+            : <div className="app-startup"><LogoLoading /></div>}
         </main>
       </div>
     );

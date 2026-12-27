@@ -25,6 +25,9 @@ export function knownCloud(): string | null {
 /** The same where people sign in to it: a client of your account works on a server of your own. */
 export const cloudServer = (): string | null => isClientWindow() ? null : knownCloud();
 
+/** This Mac asked its server for chat; a window whose bridge has no server (a test's, say) hasn't. */
+export const chatIsOn = (): Promise<boolean> => Promise.resolve().then(() => window.bridge.getRemoteServer()).then(status => status?.chat === true, () => false);
+
 /** What a server goes by here: the service's by its name, any other by its address. */
 export const nameOf = (host: string): string => serverName(host, cloudServer());
 

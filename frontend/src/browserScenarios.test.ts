@@ -84,7 +84,7 @@ testBrowserScenarios([
   },
   {
     name: 'completes and resumes setup, turns on the rules left on, and does not show it again after completion',
-    expected: 7, timeout: 60_000,
+    expected: 13, timeout: 60_000,
     fixture: {
       prefix: 'shifting-setup-', entry: 'src/onboarding/fixtures/setupBrowser.tsx', global: 'SetupTests', styles: true, width: 1180, height: 860,
     },

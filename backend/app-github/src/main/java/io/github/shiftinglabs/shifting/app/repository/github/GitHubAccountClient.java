@@ -500,17 +500,15 @@ public class GitHubAccountClient
 
     record CommitSearchRepo(@JsonProperty("full_name") String fullName) {}
 
+    /** The repositories with the newest pushes: one page, which is more than any list of them shows. */
     public List<UserRepo> fetchUserRepos(String pat) {
-        ImmutableList.Builder<UserRepo> all = ImmutableList.builder();
-        GitHubPaginator.forEachPage(10, page -> translating(() -> get(gitHubRestClient, pat, uri -> uri.path("/user/repos")
+        List<GitHubUserRepoItem> items = requireBody(translating(() -> get(gitHubRestClient, pat, uri -> uri.path("/user/repos")
                 .queryParam("sort", "pushed")
                 // Include repositories reached through organization membership as well as direct access.
                 .queryParam("affiliation", "owner,collaborator,organization_member")
                 .queryParam("per_page", GitHubPaginator.PAGE_SIZE)
-                .queryParam("page", page)
-                .build()).retrieve().body(new ParameterizedTypeReference<List<GitHubUserRepoItem>>() {})),
-                items -> items.stream().map(GitHubAccountClient::toUserRepoFromSearch).forEach(all::add));
-        return all.build();
+                .build()).retrieve().body(new ParameterizedTypeReference<List<GitHubUserRepoItem>>() {})), "Empty response while reading your repositories");
+        return items.stream().map(GitHubAccountClient::toUserRepoFromSearch).collect(toImmutableList());
     }
 
     public boolean fetchViewerCanWrite(String pat, RepoRef repo) {

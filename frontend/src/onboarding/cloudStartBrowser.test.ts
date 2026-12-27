@@ -21,7 +21,7 @@ it('asks on a first start whether to turn the service on, and leads whoever does
       const capture = async name => { if (!process.env.SHIFTING_CHAT_CAPTURE) return; await new Promise(shown => setTimeout(shown, 300)); require('fs').writeFileSync(process.env.SHIFTING_CHAT_CAPTURE + name + '.png', (await window.webContents.capturePage()).toPNG()); };
       const results = await step('run');
       await capture('asks');
-      for (const name of ['stranger', 'browsing', 'back', 'through', 'stopped', 'again', 'without', 'google', 'later', 'unread', 'chats', 'rest', 'returns']) {
+      for (const name of ['stranger', 'browsing', 'back', 'through', 'stopped', 'again', 'without', 'google', 'later', 'unread', 'chats', 'rest', 'returns', 'step']) {
         await step(name);
         await capture(name);
         if (process.env.SHIFTING_CHAT_CAPTURE && (name === 'browsing' || name === 'chats')) { await step('dark', true); await capture(name + '-dark'); await step('dark', false); }

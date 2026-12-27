@@ -15,6 +15,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
+import { openWebPage } from './openWebPage';
 import type { Bridge } from './types';
 
 export type TerminalStatus = { kind: 'opening' } | { kind: 'open' } | { kind: 'exited'; exitCode: number } | { kind: 'failed'; error: unknown };
@@ -59,7 +60,7 @@ export function attachTerminal(element: HTMLDivElement, bridge: TerminalBridge,
 ): () => void {
   // Printed web addresses and OSC 8 links open as a page in Shifting; xterm's own handler asks first and then opens nothing.
   const openLink = (_event: MouseEvent, url: string) => {
-    bridge.openInAppBrowser(url).catch((error: unknown) => console.warn('Unable to open the link', error));
+    openWebPage(url, bridge).catch((error: unknown) => console.warn('Unable to open the link', error));
   };
   const term = new Terminal({ fontFamily: "'Geist Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12, cursorBlink: true, scrollback,
     theme: TERMINAL_THEME, linkHandler: { activate: openLink } });

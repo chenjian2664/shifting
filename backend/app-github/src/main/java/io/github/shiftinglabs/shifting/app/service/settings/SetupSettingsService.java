@@ -57,7 +57,7 @@ public class SetupSettingsService
         if (store.get(KEY).isEmpty()) {
             boolean existingInstall = store.get(CredentialService.GITHUB_ACCOUNT_SETTING).isPresent();
             appSettings.initializeAutomation(existingInstall);
-            write(new SetupPreferences(existingInstall ? SetupPreferences.Step.COMPLETE : SetupPreferences.Step.APPEARANCE, existingInstall));
+            write(new SetupPreferences(existingInstall ? SetupPreferences.Step.COMPLETE : SetupPreferences.Step.GITHUB, existingInstall));
         }
     }
 

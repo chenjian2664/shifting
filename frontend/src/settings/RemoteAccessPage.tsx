@@ -188,7 +188,8 @@ function RemovePhone({ phone, server, now, onRemove, onClose }: {
   </Dialog>;
 }
 
-export default function RemoteAccessPage() {
+/** `alone` where the rest of Settings isn't there to go on to. */
+export default function RemoteAccessPage({ alone = false }: { alone?: boolean }) {
   const [value, setValue] = useState<CompanionView | null>(null);
   // A name given to this Mac while access is off waits here for the switch.
   const [given, setGiven] = useState<string | null>(null);
@@ -244,5 +245,5 @@ export default function RemoteAccessPage() {
     invite={() => keep(hold(window.bridge.createCompanionInvitation()), view => view.invitation !== null && view.invitation.invitationID !== value.invitation?.invitationID)}
     approve={({ invitationID, claimID }) => keep(hold(window.bridge.approveCompanion(invitationID, claimID)), view => view.pendingPhone?.claimID !== claimID)}
     revoke={grantID => keep(hold(window.bridge.revokeCompanion(grantID)), view => !view.phones.some(phone => phone.grantID === grantID))}
-    openLocalNetwork={() => window.bridge.openLocalNetworkPrivacy()} lidClosed={lidClosed} />;
+    openLocalNetwork={() => window.bridge.openLocalNetworkPrivacy()} lidClosed={alone ? null : lidClosed} />;
 }

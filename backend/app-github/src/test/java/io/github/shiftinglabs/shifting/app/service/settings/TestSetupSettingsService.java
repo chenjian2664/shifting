@@ -25,6 +25,8 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Clock;
 import java.util.Optional;
@@ -56,19 +58,28 @@ class TestSetupSettingsService
     void newInstallResumesAfterSigningInAndNeverRestartsAfterCompletion()
     {
         setup.initialize();
-        assertThat(setup.preferences()).isEqualTo(new SetupPreferences(SetupPreferences.Step.APPEARANCE, false));
+        assertThat(setup.preferences()).isEqualTo(new SetupPreferences(SetupPreferences.Step.GITHUB, false));
         assertThat(appSettings.developmentAutomation()).isEqualTo(DevelopmentAutomation.DEFAULT);
 
-        setup.save(new SetupPreferences(SetupPreferences.Step.GITHUB, false));
+        setup.save(new SetupPreferences(SetupPreferences.Step.REPOSITORIES, false));
         store.put(CredentialService.GITHUB_ACCOUNT_SETTING, "7");
         SetupSettingsService restarted = new SetupSettingsService(store, appSettings, models, catalogs, lanes, mapper);
         restarted.initialize();
-        assertThat(restarted.preferences()).isEqualTo(new SetupPreferences(SetupPreferences.Step.GITHUB, false));
+        assertThat(restarted.preferences()).isEqualTo(new SetupPreferences(SetupPreferences.Step.REPOSITORIES, false));
 
         restarted.save(new SetupPreferences(SetupPreferences.Step.COMPLETE, false));
         store.delete(CredentialService.GITHUB_ACCOUNT_SETTING);
         assertThat(new SetupSettingsService(store, appSettings, models, catalogs, lanes, mapper).preferences())
                 .isEqualTo(new SetupPreferences(SetupPreferences.Step.COMPLETE, false));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"APPEARANCE, GITHUB", "DEFAULTS, AGENT", "FEATURES, AUTOMATION"})
+    void aStepThatAReleaseSavedGoesOnWhereItsChoicesAreNow(String saved, SetupPreferences.Step now)
+    {
+        store.put("app.setup", "{\"step\":\"%s\",\"assistantEnabled\":false}".formatted(saved));
+
+        assertThat(setup.preferences()).isEqualTo(new SetupPreferences(now, false));
     }
 
     @Test
@@ -97,7 +108,7 @@ class TestSetupSettingsService
     void assistantEnablementRequiresAnAvailableGlobalModel()
     {
         readyAgent();
-        SetupPreferences enabled = new SetupPreferences(SetupPreferences.Step.FEATURES, true);
+        SetupPreferences enabled = new SetupPreferences(SetupPreferences.Step.AUTOMATION, true);
         when(lanes.status(eq(LANE), any())).thenReturn(new AgentProviderStatus(LANE, AgentProviderStatus.Readiness.AUTHENTICATION_REQUIRED,
                 Optional.empty(), "Sign in first", AgentCapabilities.none()));
         assertThatThrownBy(() -> setup.save(enabled)).isInstanceOf(AgentUnavailableException.class).hasMessageContaining("Sign in first");
@@ -114,7 +125,7 @@ class TestSetupSettingsService
         readyAgent();
         when(catalogs.lastCheckedReady(LANE)).thenReturn(true);
 
-        assertThat(setup.save(new SetupPreferences(SetupPreferences.Step.FEATURES, true)).assistantEnabled()).isTrue();
+        assertThat(setup.save(new SetupPreferences(SetupPreferences.Step.AUTOMATION, true)).assistantEnabled()).isTrue();
         verify(lanes, never()).status(eq(LANE), any());
 
         setup.requireUsableDevelopmentAgent();
@@ -127,7 +138,7 @@ class TestSetupSettingsService
         readyAgent();
         doThrow(new AgentUnavailableException("Account belongs to a repository")).when(models).validateWorkspaceAccess("claude", Optional.empty());
 
-        assertThatThrownBy(() -> setup.save(new SetupPreferences(SetupPreferences.Step.FEATURES, true)))
+        assertThatThrownBy(() -> setup.save(new SetupPreferences(SetupPreferences.Step.AUTOMATION, true)))
                 .isInstanceOf(AgentUnavailableException.class).hasMessageContaining("repository");
         assertThat(setup.preferences().assistantEnabled()).isFalse();
     }
@@ -136,7 +147,7 @@ class TestSetupSettingsService
     void losingTheProviderDoesNotResetConsentOrBlockDisablingAssistant()
     {
         readyAgent();
-        setup.save(new SetupPreferences(SetupPreferences.Step.FEATURES, true));
+        setup.save(new SetupPreferences(SetupPreferences.Step.AUTOMATION, true));
         when(lanes.status(eq(LANE), any())).thenThrow(new AgentUnavailableException("Agent removed"));
 
         assertThat(setup.save(new SetupPreferences(SetupPreferences.Step.COMPLETE, true)).assistantEnabled()).isTrue();

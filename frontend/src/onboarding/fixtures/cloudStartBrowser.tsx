@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { NO_CHAT, type ChatAction, type ChatEvent, type ChatMessage, type ChatPeople, type ChatUpdate, type RemoteAccount, type RemoteInvitation, type RemoteServerJoin,
+import { NO_CHAT, SERVICE_NAME, type ChatAction, type ChatEvent, type ChatMessage, type ChatPeople, type ChatUpdate, type RemoteAccount, type RemoteInvitation, type RemoteServerJoin,
   type RemoteServerStatus } from '@shifting/remote/contracts';
 import App from '../../App';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
@@ -44,7 +44,7 @@ let engine: PartProgress | null = null;
 let engineMoves: (progress: PartProgress) => void = () => undefined;
 let status: RemoteServerStatus | null = null;
 const invitation: RemoteInvitation = { email: 'sam@example.com', admin: false };
-let setup: SetupPreferencesDto = { step: 'APPEARANCE', assistantEnabled: false };
+let setup: SetupPreferencesDto = { step: 'GITHUB', assistantEnabled: false };
 const account = (more: Partial<RemoteAccount>): RemoteServerStatus => ({ host: SERVER, email: 'sam@example.com', name: 'Studio Mac', state: 'connected', hasChat: true, joining: null, admin: false,
   account: { email: 'sam@example.com', admin: false, mostDevices: 10, waiting: [], devices: [], ...more } });
 
@@ -84,7 +84,7 @@ const bridge: Record<string, unknown> = {
   chooseWork: async (where: string) => { did.push(`work on ${where}`); },
   hasPat: async () => false, listHostingAccounts: async () => [], getSetupPreferences: async () => setup, saveSetupPreferences: async (value: SetupPreferencesDto) => { setup = value; return value; },
   getAppPreferences: async () => ({ theme: 'SYSTEM', taskRetentionDays: 7, recentRetentionDays: 14, prWarmCount: 30, autoMergeDelayMinutes: 60, focusWindowDays: 2 }),
-  getDevelopmentAutomation: async () => ({ level: 'DRAFT_PR', ciLaneId: null }), getAssistantPermissions: async () => ({ startTasks: false, answerTasks: false, changeWork: false,
+  getAgentRules: async () => [], getDevelopmentAutomation: async () => ({ level: 'DRAFT_PR', ciLaneId: null }), getAssistantPermissions: async () => ({ startTasks: false, answerTasks: false, changeWork: false,
     changePullRequests: true, decideForMe: true, todayPicks: true, readAsks: true, quietFinishes: true }),
   getInAppBrowserState: async () => ({ tabs: [], activeTabId: null, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null }),
   getWindowState: async () => ({ fullScreen: false, focused: true }), listWorkspaces: async () => [], listJiraConnections: async () => [], listJiraAttention: async () => [],
@@ -256,7 +256,8 @@ export async function rest(): Promise<void> {
   window.location.hash = `#/chats/${JANE.id}`;
   await until(() => document.querySelector('.chat-list__rest') !== null && text().includes('You joined with jane-example’s code'), `Its chats: ${text()}`);
   flushSync(() => element('.chat-list__rest').click());
-  await until(() => text().includes('Choose your appearance') && has('Back to your chats'), `The six steps: ${text()}`);
+  await until(() => text().includes('Connect GitHub or GitLab') && has('Back to your chats'), `The setup’s first page: ${text()}`);
+  assert(![...document.querySelectorAll('.setup-sidebar li')].some(step => step.textContent?.includes('Chat')), 'Chat is on already, so nothing asks about it');
 }
 
 export async function returns(): Promise<void> {
@@ -265,7 +266,7 @@ export async function returns(): Promise<void> {
   assert(window.location.hash === `#/chats/${JANE.id}`, 'The same chat is open');
   // Turned off, chat leaves only the rest to set up.
   await tell({ kind: 'link', link: 'off' });
-  await until(() => text().includes('Choose your appearance') && !has('Back to your chats'), `Without chat: ${text()}`);
+  await until(() => text().includes('Connect GitHub or GitLab') && !has('Back to your chats'), `Without chat: ${text()}`);
   // A link from the service's pages comes while setting up: it asks there too, and leads straight to the chat, as Shifting runs already.
   status = null;
   await comes(LINK);
@@ -282,6 +283,35 @@ export async function returns(): Promise<void> {
   const places = () => [...document.querySelectorAll('.browser-rail__places .app-sidebar__item')].map(place => place.getAttribute('aria-label') ?? place.textContent);
   await until(() => places().includes('Workspaces'), `All of Shifting: ${text()}`);
   same(places(), ['Workspaces', 'Recent', 'Pull requests', 'Work items', 'Circles', 'Calendar', 'Chats'], 'Chats is still there');
+}
+
+/** The setup's last page asks once more, quietly. The browser's answer is that page's own, and once chat is on the setup is through. */
+export async function step(): Promise<void> {
+  leave();
+  setup = { step: 'CHAT', assistantEnabled: false };
+  bridge.listHostingAccounts = async () => [];
+  status = null;
+  await tell({ kind: 'link', link: 'off' });
+  did.length = 0;
+  show(<App />);
+  await until(() => has('Turn it on'), `The last page: ${text()}`);
+  const looks = (label: string) => textButton(label).dataset.variant;
+  assert(text().includes(`Chat with the people you work with It comes with ${SERVICE_NAME}. Everything else in Shifting works without it.`), `What it says: ${text()}`);
+  same([looks('Turn it on'), looks('Open Shifting')], ['outline', 'default'], 'It goes on without it as easily');
+  await click('Turn it on');
+  await until(() => text().includes('Waiting for your browser…') && looks('Open Shifting') === 'outline', `The browser has it: ${text()}`);
+  await comes(`${ANSWER}&state=this-mac`);
+  await until(() => text().includes('Connecting…'), `Joining: ${text()}`);
+  assert(document.querySelector('.cloud-start') === null, 'The first start’s question stays away');
+  await until(() => textButton('Open Shifting').disabled && textButton('Back').disabled, 'Leaving now would leave chat off');
+  const look = document.querySelector<HTMLElement>('.setup-look button[aria-checked="true"]');
+  look?.focus();
+  status = account({ github: SAM });
+  await until(() => text().includes('Chat is on Your chats are in the left column. People find you as sam-example'), `On: ${text()}`);
+  same(did.splice(0), [`browser ${SERVER}`, 'check', `join ${SERVER} as Studio Mac`, 'chat on'], 'In this order');
+  assert(look !== null && document.activeElement === look, 'The answer takes the keyboard from nothing that has it');
+  await until(() => setup.step === 'COMPLETE' && !textButton('Open Shifting').disabled, 'Whoever quits here is through');
+  same([...document.querySelectorAll('.setup-sidebar li')].length, 6, 'The step stays while its person stands on it');
 }
 
 export function dark(on: boolean): void {

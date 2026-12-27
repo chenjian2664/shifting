@@ -246,6 +246,8 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
   });
 
   const back = () => {
+    // Opened for this one, there is no search behind it.
+    if (initialRepositoryId !== undefined) { onClose(); return; }
     choose(null);
     window.setTimeout(() => inputRef.current?.focus());
   };
@@ -254,7 +256,7 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
     <dialog ref={dialog} data-soft="dialog" className="modal" onCancel={event => { event.preventDefault(); if (!adding) { if (selectedRepositoryId !== null) back(); else onClose(); } }} role="dialog" aria-modal="true" aria-label="Watch a repository">
         <div className="modal__header">
           <h2 className="modal__title">Watch a repository</h2>
-          {selectedRepositoryId !== null && preview === null &&
+          {selectedRepositoryId !== null && initialRepositoryId === undefined && preview === null &&
             <Button variant="ghost" size="sm" disabled={adding} onClick={back} type="button"><ChevronLeft aria-hidden="true" />Search</Button>}
           {selectedRepositoryId === null && <Segmented label="Repository provider" value={provider} onChange={setProvider}
             options={[{ value: 'GITHUB', label: 'GitHub' }, { value: 'GITLAB', label: 'GitLab' }]} />}

@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Cloud, Laptop } from 'lucide-react';
-import { RemoteHostProvider, RemoteServerContents, ServerUnread, signedOut, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
+import { RemoteHostProvider, RemoteServerContents, ServerUnread, signedOut, useRemoteServer, waitsForBrowser, type RemoteHost } from '@shifting/remote/renderer';
 import { SERVICE_NAME } from '@shifting/remote/contracts';
 import { WaitButton } from '@shifting/ui/slate';
 import { chatTold, useChat } from '../chat/chatStore';
@@ -50,8 +50,8 @@ export default function FirstStart() {
 export function CloudGate({ onChats, children }: { onChats?: Answers['onChats']; children: ReactNode }) {
   const [shows, setShows] = useState<'question' | 'almost' | null>(null);
   useEffect(() => {
-    // A window whose bridge knows of no links (a test's, say) has none.
-    const look = () => void Promise.resolve().then(() => window.bridge.remoteInviteWaiting()).then(link => { if (fromCloud(link)) setShows('question'); }).catch(() => undefined);
+    // A window whose bridge knows of no links (a test's, say) has none. One a page behind this one waits for is its own.
+    const look = () => void Promise.resolve().then(() => window.bridge.remoteInviteWaiting()).then(link => { if (fromCloud(link) && !waitsForBrowser()) setShows('question'); }).catch(() => undefined);
     look();
     return window.bridge.onRemoteInvite?.(look);
   }, []);

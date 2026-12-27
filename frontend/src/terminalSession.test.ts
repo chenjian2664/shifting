@@ -43,7 +43,7 @@ const screen = { clientWidth: 600, clientHeight: 300 } as HTMLDivElement;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubGlobal('document', { documentElement: {} });
+  vi.stubGlobal('document', { documentElement: {}, querySelector: () => null });
   vi.stubGlobal('getComputedStyle', () => ({ colorScheme: 'light' }));
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: removeThemeListener }));
   vi.stubGlobal('MutationObserver', class { observe() { return; } disconnect = disconnectTheme; });

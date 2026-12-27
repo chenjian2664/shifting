@@ -409,6 +409,8 @@ export type RepositorySearchResultDto = {
   defaultBranch: string;
   upstream: RepoRefDto | null;
   existingWorkspaceId: string | null;
+  /** The last push to it, by anybody. */
+  pushedAt?: string | null;
 };
 
 export type WatchRepositoryTopology = 'DIRECT' | 'FORK';
@@ -2092,7 +2094,7 @@ export type AgentRuleAskDto = { rule: AgentRuleDto; step: AgentRuleStep; cases: 
 
 export type AppThemeDto = 'SYSTEM' | 'LIGHT' | 'DARK';
 
-export type SetupStep = 'APPEARANCE' | 'GITHUB' | 'AGENT' | 'DEFAULTS' | 'AUTOMATION' | 'FEATURES' | 'COMPLETE';
+export type SetupStep = 'GITHUB' | 'REPOSITORIES' | 'AGENT' | 'AUTOMATION' | 'CONNECTIONS' | 'CHAT' | 'COMPLETE';
 
 export type SetupPreferencesDto = {
   step: SetupStep;

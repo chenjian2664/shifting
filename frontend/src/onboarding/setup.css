@@ -9,9 +9,11 @@
 .setup-sidebar li > span { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--border); border-radius: 50%; font-size: var(--font-size-sm); }
 .setup-sidebar li[aria-current] { color: var(--foreground); font-weight: var(--font-weight-medium); }
 .setup-sidebar li[aria-current] > span { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
-.setup-low { margin-top: auto; font-size: var(--font-size-sm); line-height: 1.8; color: var(--muted-foreground); }
+.setup-low { margin-top: auto; -webkit-app-region: no-drag; font-size: var(--font-size-sm); line-height: 1.8; color: var(--muted-foreground); }
 .setup-low > span { display: block; }
 .setup-low > button { margin-top: var(--space-2); }
+.setup-low > .setup-look { display: flex; align-items: center; gap: var(--space-2); }
+.setup-look [role='radio'] { width: 28px; padding: 0; justify-content: center; }
 .setup-wrong { margin: 0; color: var(--destructive); overflow-wrap: anywhere; }
 .setup-main { flex: 1; min-width: 0; overflow-y: auto; padding: 58px clamp(var(--space-6), 4vw, var(--space-16)) 0; }
 .setup-main.has-footer { display: flex; flex-direction: column; scroll-padding-bottom: var(--space-20); }
@@ -21,9 +23,9 @@
 .setup-main h1 { font-size: var(--font-size-xl); line-height: 24px; font-weight: var(--font-weight-semibold); margin: var(--space-2) 0; outline: none; }
 .setup-main header p { margin: 0; color: var(--muted-foreground); line-height: 1.5; max-width: 650px; }
 .setup-body { padding: var(--space-6) 0; }
-.setup-body .setw-card { margin-bottom: var(--space-3); }
+.setup-body :is(.setw-card, .setw-search-field) { margin-bottom: var(--space-3); }
 .setup-body .setw-row-sub { max-width: 560px; }
-.setup-body > .setw-section:not(:first-child) { margin-top: var(--space-6); }
+.setup-body .setw-section:not(:first-child) { margin-top: var(--space-4); }
 .setup-main button, .setup-main input { font-family: inherit; }
 .setup-main button { cursor: pointer; }
 .setup-main button:disabled { cursor: default; opacity: .5; }
@@ -31,53 +33,37 @@
 .setup-footer > span { flex: 1; }
 .setup-text-button { border: 0; padding: var(--space-2) 0; color: var(--muted-foreground); background: transparent; font-weight: var(--font-weight-medium); }
 .setup-text-button:hover:not(:disabled) { color: var(--foreground); }
+.setup-footer > span { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 18px; text-align: right; }
 .setup-hint { font-size: var(--font-size-sm); color: var(--muted-foreground); line-height: 18px; margin: var(--space-2) 0; }
 .setup-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); overflow-wrap: anywhere; background: var(--destructive-subtle); color: var(--destructive); padding: var(--space-3); border-radius: var(--radius-md); font: var(--control-font); }
 .setup-main > .setup-error { margin-block: var(--space-4); }
-.setup-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
-.setup-theme { border: 1px solid var(--input); background: var(--card); color: var(--foreground); border-radius: var(--radius-xl); padding: var(--space-3); text-align: left; }
-.setup-theme[aria-pressed=true] { border-color: var(--foreground); box-shadow: 0 0 0 1px var(--foreground); }
-.setup-theme > span:last-child { display: flex; align-items: center; gap: var(--space-2); font-size: var(--ui-font-size); padding: var(--space-3-5) 0 var(--space-0-5); }
-.setup-theme > span:last-child > svg:last-child:not(:first-child) { margin-left: auto; color: var(--foreground); }
-/* Each preview keeps the theme it shows, whatever the app is in. */
-.setup-theme-window { color-scheme: light; height: 85px; border: 1px solid var(--border); display: flex; border-radius: var(--radius-sm); overflow: hidden; background: var(--background); }
-.setup-theme-window > i { width: 24%; background: var(--sidebar); border-right: 1px solid var(--border); }
-.setup-theme-window > span { flex: 1; display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-3); align-content: center; }
-.setup-theme-window b { height: 5px; width: 85%; border-radius: var(--radius-sm); background: var(--fill); }
-.setup-theme-window b:first-child { width: 55%; background: var(--primary); }
-.setup-theme--dark .setup-theme-window { color-scheme: dark; }
-.setup-theme--system .setup-theme-window { background: linear-gradient(110deg, oklch(1 0 0) 50%, oklch(0.141 0.005 285.823) 50%); }
 :is(.setup-provider, .slate-state) + .setup-provider { border-top: 1px solid var(--border); }
-.setup-provider .onboarding__cmd { margin: 0 var(--space-4) var(--space-3); }
 .setup-provider-detail { margin: 0; padding: 0 var(--space-4) var(--space-3); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
-.setup-check { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
-.setup-check .setup-hint { margin: 0; }
-.setup-key { margin-top: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-3); }
-.setup-key .setup-text-button { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--foreground); }
-.setup-key .setup-text-button:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
-.setup-key form { display: grid; gap: var(--space-3); }
-.setup-key label { display: grid; gap: var(--space-1); font: var(--action-font); }
-.setup-key input { background: var(--background); color: var(--foreground); border: 1px solid var(--input); border-radius: var(--control-radius); height: var(--control-height); padding: 0 var(--space-3); font: var(--control-font); }
-.setup-key .setw-btn { justify-self: start; }
-.onboarding--embedded { display: block; min-height: 0; padding: 0; }
-.onboarding--embedded .onboarding__card { width: 100%; max-width: none; padding: 0; box-shadow: none; background: transparent; border: 0; }
-.onboarding--embedded .onboarding__lede { display: none; }
-.setup-preview { border: 1px solid var(--input); border-radius: var(--radius-xl); background: var(--card); margin: var(--space-6) 0 0; overflow: hidden; }
-.setup-preview-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-3-5); font-size: var(--font-size-sm); color: var(--muted-foreground); background: var(--popover); }
-.setup-preview-bar > span:first-child { display: flex; gap: var(--space-1); }
-.setup-preview-bar i { display: block; width: 6px; height: 6px; background: var(--border); border-radius: 50%; }
-.setup-preview picture { display: block; overflow: hidden; }
-.setup-preview img { display: block; width: 100%; max-height: 330px; object-fit: cover; object-position: top; }
-.setup-preview figcaption { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-3) var(--space-4); font-size: var(--font-size-sm); line-height: 1.6; color: var(--foreground); border-top: 1px solid var(--border); }
-.setup-preview figcaption > span { flex: 1; }
-.setup-preview figcaption button { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; height: var(--control-height-sm); padding: 0 var(--space-1-5); border: 0; border-radius: var(--control-radius); background: transparent; color: var(--foreground); font-size: var(--font-size-sm); }
-.setup-preview figcaption button:hover { background-image: linear-gradient(var(--hover) 0 0); }
-@media (prefers-reduced-motion: no-preference) {
-  .setup-preview.is-playing img { animation: setup-pan 10s ease-in-out infinite alternate; }
-}
-@keyframes setup-pan { to { object-position: bottom; transform: scale(1.12); } }
+/* What a row asks for once it is opened, in line with its words and still in its card. */
+.setup-fold { padding: 0 var(--space-4) var(--space-4) calc(var(--space-4) + 24px + var(--space-3)); }
+.setup-fold:not([hidden]) { display: grid; gap: var(--space-2); }
+.setup-provider > .setup-fold { padding-left: var(--space-4); }
+.setup-fold + .setw-row { border-top: 1px solid var(--border); }
+.setup-fold > label { display: grid; gap: var(--space-1); font: var(--action-font); }
+.setup-fold > .setup-hint { margin: 0; }
+.setup-fold .hosting-form { margin-block: 0; }
+.setup-warning { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--warning-subtle); color: var(--warning-text); font-size: var(--font-size-sm); line-height: 18px; }
+.setup-cmd { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); }
+.setup-cmd code { flex: 1; overflow-x: auto; font-size: var(--font-size-sm); white-space: nowrap; }
+.setup-cmd button { display: grid; flex: none; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); }
+.setup-cmd button:hover { background: var(--hover); }
+.setup-provider > .setup-cmd { margin: 0 var(--space-4) var(--space-3); }
+.setup-keys { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); padding: var(--card-pad-y) var(--space-4); font-size: var(--ui-font-size); }
+.setup-keys > span { display: flex; align-items: center; gap: var(--space-2); }
+.setup-keys kbd { padding: var(--space-0-5) var(--space-1-5); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); }
+.setup-chat { max-width: 520px; padding-top: var(--space-5); }
+/* A settings page on its own. Its links to the others lead nowhere before the app shows, so what holds one is left out. */
+.setup-inner { outline: none; }
+.setup-body:has(> .setup-inner:not([hidden])) { padding-top: 0; }
+.setup-inner > .setw-page { max-width: none; }
+.setup-inner :has(> a[href^='#']) { display: none; }
 @media (max-width: 900px) { .setup-sidebar { flex-basis: 180px; padding-inline: var(--space-4); } .setup-main { padding-inline: var(--space-6); } .setup-footer { gap: var(--space-2-5); flex-wrap: wrap; } }
-@media (max-width: 650px) { .setup-sidebar { display: none; } .setup-main { padding-top: var(--space-10); } .setup-themes { gap: var(--space-2); } .setup-theme-window { height: 65px; } }
+@media (max-width: 650px) { .setup-sidebar { display: none; } .setup-main { padding-top: var(--space-10); } }
 /* The first start: with the service or without it, side by side; Settings' cards take their place while this Mac signs in. */
 .cloud-start { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
 .getting-ready { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-5); }

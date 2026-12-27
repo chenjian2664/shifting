@@ -31,11 +31,11 @@ export function Waiting({ text, children }: { text: string; children?: ReactNode
 }
 
 /** Turning the service on, drawn by `card` around what it takes next: the button, with why it's needed again, or the wait for the browser. `started` hears of a click. */
-export function turnOnGuide(card: (next: ReactNode) => ReactNode, busy: boolean, started: () => void = () => undefined): SignInGuide {
+export function turnOnGuide(card: (next: ReactNode) => ReactNode, busy: boolean, started: () => void = () => undefined, variant: 'default' | 'outline' = 'default'): SignInGuide {
   return {
     start: (signIn, happened) => card(<>
       {happened !== null && <p className="cloud-card__small" role="status">{happened}</p>}
-      <WaitButton busy={busy} onClick={() => { started(); return signIn(); }}>{happened === null ? 'Turn it on' : 'Sign in again'}</WaitButton>
+      <WaitButton variant={variant} busy={busy} onClick={() => { started(); return signIn(); }}>{happened === null ? 'Turn it on' : 'Sign in again'}</WaitButton>
     </>),
     waiting: (openAgain, cancel) => card(<Waiting text="Waiting for your browser…">
       <WaitButton variant="outline" size="sm" onClick={openAgain}>Open again</WaitButton><Button type="button" variant="ghost" size="sm" onClick={cancel}>Cancel</Button>

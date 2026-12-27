@@ -16,11 +16,10 @@ import { useId } from 'react';
 type Props = {
   size?: number;
   label?: string;
-  variant?: 'loading' | 'onboarding';
 };
 
 /** Inline so the logo animation reliably restarts on every mount. */
-export default function LogoLoading({ size = 80, label = 'Loading', variant = 'loading' }: Props) {
+export default function LogoLoading({ size = 80, label = 'Loading' }: Props) {
   const gradientId = `sh-logo-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
 
   return (
@@ -29,7 +28,6 @@ export default function LogoLoading({ size = 80, label = 'Loading', variant = 'l
       viewBox="0 0 100 100"
       width={size}
       height={size}
-      className={variant === 'onboarding' ? 'sh-onboarding' : undefined}
       role="img"
       aria-label={label}
     >
@@ -41,12 +39,8 @@ export default function LogoLoading({ size = 80, label = 'Loading', variant = 'l
         </linearGradient>
       </defs>
       <rect width="100" height="100" rx="12.121" fill={`url(#${gradientId})`} />
-      {variant === 'onboarding'
-        ? <circle className="sh-ring" cx="50" cy="50" r="31.818" fill="none" stroke="#FFFFFF" strokeWidth="3.03" strokeLinecap="round" transform="rotate(-90 50 50)" />
-        : <>
-            <circle cx="50" cy="50" r="31.818" fill="none" stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="3.03" />
-            <circle className="sh-sweep" cx="50" cy="50" r="31.818" fill="none" stroke="#FFFFFF" strokeWidth="3.03" strokeLinecap="round" strokeDasharray="55.98 143.94" />
-          </>}
+      <circle cx="50" cy="50" r="31.818" fill="none" stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="3.03" />
+      <circle className="sh-sweep" cx="50" cy="50" r="31.818" fill="none" stroke="#FFFFFF" strokeWidth="3.03" strokeLinecap="round" strokeDasharray="55.98 143.94" />
       <line className="sh-slash sh-slash-1" x1="37.121" y1="37.879" x2="43.182" y2="62.121" stroke="#FFFFFF" strokeWidth="3.788" strokeLinecap="round" />
       <line className="sh-slash sh-slash-2" x1="46.97" y1="37.879" x2="53.03" y2="62.121" stroke="#FACC15" strokeWidth="3.788" strokeLinecap="round" />
       <line className="sh-slash sh-slash-3" x1="56.818" y1="37.879" x2="62.879" y2="62.121" stroke="#FFFFFF" strokeWidth="3.788" strokeLinecap="round" />
