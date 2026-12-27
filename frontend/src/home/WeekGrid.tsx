@@ -13,15 +13,15 @@
  */
 import { CircleDot, Eye, GitMerge, GitPullRequestArrow, MessageSquare, X, type LucideIcon } from 'lucide-react';
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { plural } from '@shifting/ui/displayText';
+import { lineCount, plural, refText, shortDate } from '@shifting/ui/displayText';
 import { LevelRings } from '../assistant/Lately';
 import { MEDALS } from '../assistant/Medal';
 import RepoAvatar from '../RepoAvatar';
 import type { AgendaTargetDto, GrowthDto, MedalsDto } from '../types';
 import { LEVEL_NAMES } from './DoneCard';
-import { areaFolder, shortDay } from './today';
+import { areaFolder } from './today';
 import {
-  areasOf, byTalk, growthItems, heat, isNew, itemTarget, levelOf, levelsReached, matches, months, repositories, samePick, weekIndex,
+  areasOf, byTalk, growthItems, heat, isNew, itemTarget, levelOf, levelsReached, matches, months, repositories, samePick, weekIndex, weekShade,
   type WorkItem, type WorkKind, type WorkPick,
 } from './workGrid';
 
@@ -49,7 +49,7 @@ const counted = (count: number, kind: WorkKind): string => kind === 'issue' ? `$
 
 function Mark({ repository, size = 14 }: { repository: string; size?: number }) {
   const [owner, repo] = repository.split('/');
-  return <RepoAvatar owner={owner} repo={repo ?? owner} size={size} radius={4} />;
+  return <RepoAvatar owner={owner} repo={repo ?? owner} size={size} />;
 }
 
 /** The first rows, and a button for the rest. */
@@ -70,7 +70,6 @@ export function WeekTable({ items, commits, growth, pick, onPick, name }: GridPr
   const of = (repository: string | null, kind: WorkKind) => items.filter(item => item.kind === kind && (repository === null || item.repository === repository)).length;
   const columns = COLUMNS.filter(kind => kind !== 'issue' || of(null, 'issue') > 0);
   const committed = [...commits.values()].reduce((sum, count) => sum + count, 0);
-  const busiest = Math.max(1, ...shown.flatMap(repository => columns.map(kind => of(repository, kind))));
   return (
     <div className="home-week__grid">
       <table className="home-week__table" aria-label="This week by repository and kind of work">
@@ -102,7 +101,7 @@ export function WeekTable({ items, commits, growth, pick, onPick, name }: GridPr
                   return (
                     <td key={kind}>
                       {count > 0 && (
-                        <button type="button" className={`home-week__cell is-h${heat(count, busiest)}${chosen ? ' is-on' : ''}`} aria-pressed={chosen}
+                        <button type="button" className={`home-week__cell is-h${weekShade(count)}${chosen ? ' is-on' : ''}`} aria-pressed={chosen}
                           aria-label={`${counted(count, kind)} in ${name(repository)}`} title={`${counted(count, kind)} in ${name(repository)}`}
                           onClick={() => onPick(toggled(pick, cell))}>{count}</button>
                       )}
@@ -127,7 +126,7 @@ export function WeekTable({ items, commits, growth, pick, onPick, name }: GridPr
   );
 }
 
-const weekName = (weeks: readonly string[], week: number): string => week === weeks.length - 1 ? 'this week' : `week of ${shortDay(`${weeks[week]}T00:00`)}`;
+const weekName = (weeks: readonly string[], week: number): string => week === weeks.length - 1 ? 'this week' : `week of ${shortDate(weeks[week])}`;
 
 /** Growth by repository and week, darker for more merged and reviewed; a diamond marks a week an area reached a new level. */
 export function GrowthTable({ growth, medals, pick, onPick, name }: GridProps & { growth: GrowthDto; medals: MedalsDto | null }) {
@@ -239,7 +238,7 @@ export function WorkList({ items, growth, weeks = [], pick, pages, onMore, onPic
 function Work({ item, near, name, onOpen }: { item: WorkItem; near: boolean; name: (repository: string) => string; onOpen: (target: AgendaTargetDto) => void }) {
   const { icon: Icon, tone } = KINDS[item.kind];
   const number = item.subject.slice(item.subject.lastIndexOf('#'));
-  const tip = [item.title, item.subject, item.author !== null && `by ${item.author}`, item.said ?? { merged: 'Merged', opened: 'Opened', reviewed: 'Reviewed', issue: 'Issue you opened' }[item.kind],
+  const tip = [item.title, refText(item.subject), item.author !== null && `by ${item.author}`, item.said ?? { merged: 'Merged', opened: 'Opened', reviewed: 'Reviewed', issue: 'Issue you opened' }[item.kind],
     item.comments > 0 && plural(item.comments, 'comment')].filter(Boolean).join(' · ');
   return (
     <button type="button" className="home-week__work" title={tip} onClick={() => onOpen(itemTarget(item))}>
@@ -251,8 +250,8 @@ function Work({ item, near, name, onOpen }: { item: WorkItem; near: boolean; nam
         {item.comments > 0 && <span className="home-week__talked"><MessageSquare size={12} aria-hidden="true" />{item.comments}</span>}
         {item.additions + item.deletions > 0 && (
           <span className="home-week__size">
-            {item.additions > 0 && <span className="is-added">+{item.additions.toLocaleString('en-US')}</span>}
-            {item.deletions > 0 && <span className="is-removed">−{item.deletions.toLocaleString('en-US')}</span>}
+            {item.additions > 0 && <span className="is-added">+{lineCount(item.additions)}</span>}
+            {item.deletions > 0 && <span className="is-removed">−{lineCount(item.deletions)}</span>}
           </span>
         )}
       </span>

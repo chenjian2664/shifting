@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { weekdayDate } from '@shifting/ui/displayText';
 import { shiftDay } from '../recent/model';
 import type { DoneItemDto, PullRequestDto } from '../types';
-import { dayText } from './today';
 import type { WorkItem, WorkPr } from './work';
 
 /** The compact reference My work's cards use: "project#42". */
@@ -66,7 +66,7 @@ export function standupText(day: string, today: string, items: DoneItemDto[], wo
         : item.kind === 'MERGED_BY_YOU' ? [doneLine(item, 'Merged')]
           : item.kind === 'REVIEWED' ? [doneLine(item)] : [])],
   ];
-  const header = day === today ? 'Today:' : day === shiftDay(today, -1) ? 'Yesterday:' : `${dayText(day)}:`;
+  const header = day === today ? 'Today:' : day === shiftDay(today, -1) ? 'Yesterday:' : `${weekdayDate(day)}:`;
   const body = sections.filter(([, lines]) => lines.length > 0).map(([name, lines]) => `${name}:\n\n${lines.join('\n')}`);
   return body.length === 0 ? `${header}\nNothing finished` : `${header}\n${body.join('\n\n')}`;
 }

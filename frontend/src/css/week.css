@@ -37,11 +37,11 @@
 .home-week__table .is-repo { width: 34%; padding-right: var(--space-1); padding-left: 0; text-align: left; }
 .home-week__table :is(thead, tfoot) .is-repo { padding-left: var(--space-2); }
 .home-week__table .is-quiet { color: var(--muted-foreground); }
-.home-week__table tfoot :is(th, td) { height: 28px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.home-week__table tfoot :is(th, td) { height: 28px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .home-week__repo { display: flex; width: 100%; height: 28px; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
 .home-week__repo:hover { background: var(--hover); }
 .home-week__repo.is-on { background: var(--selection-fill); }
-.home-week__fresh { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.home-week__fresh { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .home-week__cell { display: block; width: 100%; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--shade); color: var(--foreground); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
 .home-week :is(.home-week__cell, .home-week__square:enabled):hover { box-shadow: inset 0 0 0 1px var(--muted-foreground); }
 .home-week :is(.home-week__cell, .home-week__square:enabled).is-on { box-shadow: inset 0 0 0 2px var(--foreground); }
@@ -50,7 +50,7 @@
 .home-week__weeks { display: grid; grid-template-columns: 148px repeat(var(--weeks), minmax(0, 36px)) 36px; align-items: center; gap: 3px; margin-left: calc(-1 * var(--space-2)); }
 .home-week__weeks .home-week__repo { gap: var(--space-1-5); padding-right: var(--space-1); }
 .home-week__month { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
-.home-week__total { color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: right; }
+.home-week__total { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; text-align: right; }
 .home-week__square { display: grid; width: 100%; height: 24px; place-items: center; padding: 0; border: 0; border-radius: calc(var(--radius-sm) - 2px); background: var(--shade, color-mix(in oklab, var(--muted) 42%, var(--card))); cursor: pointer; }
 .home-week__square:disabled { cursor: default; }
 .home-week__diamond { width: 6px; height: 6px; flex: none; background: var(--foreground); transform: rotate(45deg); }
@@ -62,7 +62,7 @@
 /* A repository's areas with the user's level in each, over what they did there. */
 .home-week__areas { display: flex; flex-direction: column; padding-bottom: var(--space-1-5); border-bottom: 1px solid var(--border); }
 .home-week__areas > div { display: flex; min-height: 24px; align-items: center; gap: var(--space-2); }
-.home-week__areas > div > :last-child { flex: none; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.home-week__areas > div > :last-child { flex: none; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 /* A piece of work: on two lines beside its grid, on one where the list has the width. */
 .home-week__list { container: worklist / inline-size; display: flex; min-width: 0; flex-direction: column; }
@@ -76,7 +76,7 @@
 .home-week__meta { display: flex; min-width: 0; grid-column: 2; align-items: center; gap: var(--space-2-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .home-week__ref { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1-5); }
 .home-week__talked { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); font-variant-numeric: tabular-nums; }
-.home-week__size { display: inline-flex; flex: none; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.home-week__size { display: inline-flex; flex: none; gap: var(--space-1-5); font-variant-numeric: tabular-nums; }
 .home-week__size > .is-added { color: var(--success-text); }
 .home-week__size > .is-removed { color: var(--destructive-text); }
 @container worklist (min-width: 601px) {

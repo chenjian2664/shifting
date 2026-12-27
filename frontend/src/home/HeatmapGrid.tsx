@@ -33,13 +33,11 @@ export function contributions(count: number): string {
   return `contribution${count === 1 ? '' : 's'}`;
 }
 
-// Kept, as the grid names each day of a year.
-const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+// Kept, as the grid names each day of a year and one made for each day takes a frame or two.
+const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
-/** Pretty-prints an ISO yyyy-MM-dd as "Mon, Jan 1, 2026". */
-export function formatHeatmapDate(iso: string): string {
-  return DAY.format(new Date(iso + 'T00:00:00'));
-}
+/** A day of the year as its tip names it: "Mon, Jan 1, 2026". */
+export const formatHeatmapDate = (iso: string): string => DAY.format(new Date(`${iso}T12:00:00`));
 
 type Props = {
   weeks: HeatmapDay[][];

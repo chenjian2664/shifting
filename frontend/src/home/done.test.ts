@@ -92,6 +92,6 @@ Reviewed:
     const inProgress = mine(1237, { requestedReviewers: ['ana'] });
 
     expect(standupText('2026-11-01', TODAY, items, inProgress)).toBe('Yesterday:\nMerged:\n\n* Fix the parser project#1234');
-    expect(standupText('2026-10-30', TODAY, [], inProgress)).toBe('Fri 30 Oct:\nNothing finished');
+    expect(standupText('2026-10-30', TODAY, [], inProgress)).toBe('Fri, Oct 30:\nNothing finished');
   });
 });

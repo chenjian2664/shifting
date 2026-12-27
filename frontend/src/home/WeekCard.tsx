@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { daySpan, shortDate } from '@shifting/ui/displayText';
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { CalendarRange, Compass } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -33,9 +34,6 @@ import { growthItems, growthSentence, repositories, sinceMonth, weekCommits, wee
 /** The newest medals Week shows; Growth has them all. */
 const MEDALS_SHOWN = 2;
 const VIEWS: { value: 'week' | 'growth'; label: string }[] = [{ value: 'week', label: 'Week' }, { value: 'growth', label: 'Growth' }];
-
-/** The week's days as the system writes a range, such as "Oct 5 – 9". */
-const days = (from: string, to: string) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).formatRange(new Date(`${from}T12:00:00`), new Date(`${to}T12:00:00`));
 
 /**
  * Week and Growth: what the user did by repository, this week by kind of work and over half a year week by week, each beside the work
@@ -76,7 +74,7 @@ export default function WeekCard({ today, recap, viewer, growth: opened, onGrowt
   return (
     <article className={`home-week${ask.active ? ' is-asking' : ''}`} aria-label="Week">
       <CardHead kind={{ label: over ? 'Growth' : 'Week', icon: CalendarRange }}
-        lead={over ? growth !== null && !empty && <span className="home-week__when">{sinceMonth(growth)}</span> : week !== null && <span className="home-week__when">{days(week.from, week.to)}</span>}
+        lead={over ? growth !== null && !empty && <span className="home-week__when">{sinceMonth(growth)}</span> : week !== null && <span className="home-week__when">{daySpan(week.from, week.to)}</span>}
         meta={<>{ask.back}<Segmented label="Show" value={over ? 'growth' : 'week'} options={VIEWS} onChange={view => show(view === 'growth' ? { medal: null } : null)} /></>} />
       {unread !== null ? <Failure line title={over ? 'Couldn’t load your growth' : 'Couldn’t load your week'} why={unread} onRetry={again} />
         : value === null ? <Loading className="p-0">{over ? 'Loading your growth…' : 'Loading your week…'}</Loading> : (
@@ -145,7 +143,7 @@ function NewestMedals({ medals, onAll }: { medals: NonNullable<ReturnType<typeof
       <div className="home-week__medals" role="list" aria-label="Medals">
         {shown.map(each => (
           <div key={`${each.kind}:${each.area}:${each.at}`} role="listitem" className="home-week__medal"
-            title={`${MEDALS[each.kind].name}: earned in ${medalPlace(each.kind, each)} on ${new Date(each.at).toLocaleDateString()}`}>
+            title={`${MEDALS[each.kind].name}: earned in ${medalPlace(each.kind, each)} on ${shortDate(each.at, true)}`}>
             <Medal kind={each.kind} size={36} />
             <span className="home-week__medal-said">
               <span className="home-week__medal-name"><span>{MEDALS[each.kind].name}</span>
