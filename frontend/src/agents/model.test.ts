@@ -175,6 +175,17 @@ describe('applying events', () => {
     expect(state.turn).toEqual(newerTurn);
   });
 
+  it.each([false, true])('keeps the newest version when history and the active turn arrive out of order (history first: %s)', historyFirst => {
+    const running = turn('RUNNING', { version: 3 });
+    const completed = { ...running, version: 4, state: 'COMPLETED' };
+    const history = { type: 'turn/loaded' as const, turn: completed };
+    const current = { type: 'turn/changed' as const, turn: running };
+    const first = agentTaskReducer(initialAgentTaskState(), historyFirst ? history : current);
+    const state = agentTaskReducer(first, historyFirst ? current : history);
+    expect(state.turn).toBe(completed);
+    expect(state.turns[running.id]).toBe(completed);
+  });
+
   it('applies a replayed page then continues live from the highest applied sequence', () => {
     const replayed = apply(initialAgentTaskState(), stream(1, 2));
     const live = apply(replayed, stream(3));

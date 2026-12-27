@@ -206,19 +206,19 @@ export function agentTaskReducer(state: AgentTaskState, action: AgentTaskAction)
         && !state.developmentProgress.message.startsWith('Automation stopped.')
         ? { sequence: Math.max(state.lastSequence, state.developmentProgress.sequence), message: '' } : state.developmentProgress };
     case 'turn/changed':
-      if (state.turn?.id === action.turn.id && action.turn.version < state.turn.version) return state;
+    case 'turn/loaded': {
+      // History and the live projection read the same turn independently. Only the live projection chooses which turn is current.
+      const selectsCurrent = action.type === 'turn/changed';
+      const known = state.turn?.id === action.turn.id ? state.turn : state.turns[action.turn.id];
+      const turn = known?.version > action.turn.version ? known : action.turn;
+      if (turn === known && (!selectsCurrent || state.turn === known)) return state;
+      const turns = selectsCurrent ? retainedTurns(state.turns, state.events) : state.turns;
       return {
         ...state,
-        turn: action.turn,
-        turns: {
-          ...Object.fromEntries(Object.entries(state.turns).filter(([id]) => state.events.some((event) => event.turnId === id))),
-          [action.turn.id]: action.turn,
-        },
+        turn: selectsCurrent || state.turn?.id === turn.id ? turn : state.turn,
+        turns: { ...turns, [turn.id]: turn },
       };
-    case 'turn/loaded':
-      // An older turn's durable facts; the latest turn is only ever set through turn/changed.
-      if (state.turns[action.turn.id]?.version > action.turn.version) return state;
-      return { ...state, turns: { ...state.turns, [action.turn.id]: action.turn } };
+    }
     case 'connection/changed':
       return { ...state, connection: action.state, connectionDetail: action.detail ?? null };
     case 'history/failed':
@@ -320,6 +320,17 @@ function latestDevelopmentProgress(current: AgentTaskState['developmentProgress'
   return current;
 }
 
+function turnIds(events: AgentEventEnvelope[]): Set<string> {
+  const ids = new Set<string>();
+  for (const event of events) if (event.turnId !== null) ids.add(event.turnId);
+  return ids;
+}
+
+function retainedTurns(turns: AgentTaskState['turns'], events: AgentEventEnvelope[], activeId?: string): AgentTaskState['turns'] {
+  const ids = turnIds(events);
+  return Object.fromEntries(Object.entries(turns).filter(([id]) => id === activeId || ids.has(id)));
+}
+
 /** Compact repeated output before applying the 3,000-event / 36 MiB retained-window limit. */
 function applyHistoryPage(state: AgentTaskState, page: AgentHistoryPageDto, direction: 'latest' | 'older' | 'newer', earlier: AgentHistoryPageDto[] = []): AgentTaskState {
   if (direction === 'latest' && historyAfter(state) === null && page.latestSequence < (state.historyPages.at(-1)?.latestSequence ?? 0)) return state;
@@ -327,12 +338,9 @@ function applyHistoryPage(state: AgentTaskState, page: AgentHistoryPageDto, dire
     : direction === 'older' ? [page, ...state.historyPages] : [...state.historyPages, page]);
   const pages = direction === 'older' ? combined.slice(0, 3) : combined.slice(-3);
   const events = pages.flatMap((entry) => entry.events);
-  const retainedTurns = new Set(events.flatMap((event) => event.turnId === null ? [] : [event.turnId]));
-  if (state.turn !== null) retainedTurns.add(state.turn.id);
-  const turns = Object.fromEntries(Object.entries(state.turns).filter(([id]) => retainedTurns.has(id)));
-  const next: AgentTaskState = { ...state, historyPages: pages, events, turns, pending: [], gap: false,
-    developmentProgress: latestDevelopmentProgress(state.developmentProgress, events) };
-  if (direction !== 'latest') return next;
+  const turns = retainedTurns(state.turns, events, state.turn?.id);
+  const next: AgentTaskState = { ...state, historyPages: pages, events, turns, pending: [], gap: false };
+  if (direction !== 'latest') return { ...next, developmentProgress: latestDevelopmentProgress(state.developmentProgress, events) };
   // A fresh slice may start in the middle of a turn; its first sequence is not a missing event.
   const observed = observeEvents(next, events);
   return { ...observed, lastSequence: Math.max(state.lastSequence, page.latestSequence) };
@@ -360,7 +368,7 @@ function applyEvents(state: AgentTaskState, incoming: AgentEventEnvelope[]): Age
   let latestTurnSettled = state.latestTurnSettled;
   let lifecycleEpoch = state.lifecycleEpoch;
   const applied = [...state.events];
-  const seenTurnIds = new Set(applied.flatMap((event) => event.turnId === null ? [] : [event.turnId]));
+  const seenTurnIds = turnIds(applied);
   const queue = [...state.pending, ...incoming]
     .filter((event) => event.sequence > lastSequence)
     .sort((left, right) => left.sequence - right.sequence);
@@ -889,14 +897,8 @@ export function deliveryUncertain(turn: AgentTurnDto): boolean {
  * A message shows the settings its turn actually ran with, which live on the durable turn rather
  * than in the event, so every turn a user message belongs to is read once.
  */
-export function unloadedTurnIds(state: AgentTaskState): string[] {
-  const ids: string[] = [];
-  for (const event of state.events) {
-    if (event.turnId !== null && !(event.turnId in state.turns) && !ids.includes(event.turnId)) {
-      ids.push(event.turnId);
-    }
-  }
-  return ids;
+export function unloadedTurnIds({ events, turns }: Pick<AgentTaskState, 'events' | 'turns'>): string[] {
+  return [...turnIds(events)].filter(id => !(id in turns));
 }
 
 export type RetryableInput = { text: string; typed: string | null; attachments: AgentAttachmentReferenceDto[] };
