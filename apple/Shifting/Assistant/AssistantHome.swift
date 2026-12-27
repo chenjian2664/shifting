@@ -76,10 +76,10 @@ struct AssistantHome: View {
       .simultaneousGesture(TapGesture().onEnded { shell.shortcutsOpen = false })
       .foldsAreas(shell)
       .areaBar(background: Slate.background) {
-        TopBar(middleHeight: 57) {
+        TopBar(middleHeight: 63) {
           SlateIconButton(icon: "messages-square", label: String(localized: "Assistant chats")) { shell.drawerOpen = true }
         } middle: {
-          VStack(spacing: -4) {
+          VStack(spacing: 2) {
             // Where it sits on every home, level with the buttons; over the line, so a tap at its edge stays its own.
             NowCapsule(home: home, actions: actions).frame(height: 45).zIndex(1)
             ConnectionLine(macs: feed.macs)
