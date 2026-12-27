@@ -13,15 +13,12 @@
  */
 import { moveTab } from '../tabNavigation';
 import { Button, Failure, Loading } from '@shifting/ui/slate';
-import { useMenu } from '@shifting/ui/useMenu';
 import { clock } from '@shifting/ui/displayText';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Calendar as CalendarIcon, Check, ChevronDown, ChevronRight, Copy, Layers, Link2, Search } from 'lucide-react';
-import Avatar from '../Avatar';
-import { getCached } from '../dataCache';
-import { ATTENTION_SEED } from '../home/attention';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, ChevronRight, Copy, Link2 } from 'lucide-react';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
 import { copied } from '../said';
+import { Filter, FilterToggle, Find } from '../FilterBar';
 import PinButton from '../home/PinButton';
 import { useLinkedWorkAcross } from '../agents/LinkedWorkspaceWork';
 import { pullSplitMarks, taskSplitMarks } from '../agents/splitMarks';
@@ -30,7 +27,6 @@ import type {
   RecentItemType,
   RecentReason,
   RecentRowDto,
-  UserProfileDto,
   WorkspaceDto,
 } from '../types';
 import {
@@ -40,7 +36,6 @@ import {
   RANGE_OPTIONS,
   rangeWindow,
   RETENTION_DAYS,
-  roleTone,
   rowMarkdown,
   splitRepo,
   streamErrorMessage,
@@ -56,7 +51,7 @@ const VERBS: Record<RecentReason, string> = {
 };
 
 const KIND_OPTIONS: Array<{ type: RecentItemType | null; label: string }> = [
-  { type: null, label: 'All' }, { type: 'PULL_REQUEST', label: 'PRs' }, { type: 'ISSUE', label: 'Issues' }, { type: 'JIRA', label: 'Tickets' },
+  { type: null, label: 'All' }, { type: 'PULL_REQUEST', label: 'Pull requests' }, { type: 'ISSUE', label: 'Issues' }, { type: 'JIRA', label: 'Tickets' },
 ];
 
 type LoadedDay = { day: string; rows: RecentRowDto[] };
@@ -96,12 +91,9 @@ export default function RecentPage({ active = true, onOpenRow }: {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [changes, setChanges] = useState<Record<string, RecentChangeDto>>({});
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
-  const [menu, setMenu] = useState<'range' | 'workspace' | 'action' | null>(null);
-  const menuRef = useMenu(() => setMenu(null), true);
-  // The signed-in account Home last read, so your own rows show your face beside "you"; read on each render, since Recent mounts first.
-  const me = getCached<UserProfileDto>(ATTENTION_SEED.profile) ?? null;
 
   const searchRef = useRef<HTMLInputElement>(null);
+  const kindsRef = useRef<HTMLSpanElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);
   const request = useRef(0);
   const inFlight = useRef(false);
@@ -109,7 +101,7 @@ export default function RecentPage({ active = true, onOpenRow }: {
   const oldestDay = useRef<string | null>(null);
 
   const window_ = rangeWindow(range, today);
-  const rangeLabel = RANGE_OPTIONS.find(option => option.key === range)?.label ?? 'Last 7 days';
+  const rangeLabel = RANGE_OPTIONS.find(option => option.value === range)?.label ?? 'Last 7 days';
   const period = range === 'today' || range === 'yesterday' ? range : `in the ${rangeLabel.toLowerCase()}`;
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(narrow.trim()), 250);
@@ -246,86 +238,26 @@ export default function RecentPage({ active = true, onOpenRow }: {
   const pickType = (next: RecentItemType | null) =>
     setType(current => (current === next ? null : next));
 
-  const menuButton = (id: 'range' | 'workspace', icon: ReactNode, label: string, extra?: string) => (
-    <button type="button" className={`rc-tool${extra ? ` ${extra}` : ''}`} aria-haspopup="menu" aria-expanded={menu === id}
-      onClick={() => setMenu(menu === id ? null : id)}>
-      {icon}<span className="rc-tool__label" title={label}>{label}</span><ChevronDown size={14} className="rc-tool__chevron" aria-hidden="true" />
-    </button>
-  );
-
   return (
     <div className="rc-page" style={active ? undefined : { display: 'none' }}>
+      {/* My work's head and strip: the kinds are views, and what narrows them stands below. */}
       <header className="rc-head">
         <div className="rc-head__row">
           <h1>Recent</h1>
-          <div className="rc-head__tools">
-            <span className="rc-menu-anchor">
-              {menuButton('range', <CalendarIcon size={14} className="rc-tool__icon" aria-hidden="true" />,
-                rangeLabel, 'rc-range')}
-              {menu === 'range' && (
-                <div ref={menuRef} className="rc-menu slate-menu" data-soft="menu" role="menu" aria-label="Range">
-                  {RANGE_OPTIONS.map(option => (
-                    <button key={option.key} type="button" role="menuitemradio" className="slate-menu__item" aria-checked={range === option.key}
-                      onClick={() => { setRange(option.key); setMenu(null); }}>
-                      <span className="slate-menu__check">{range === option.key && <Check aria-hidden="true" />}</span>
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </span>
-            {(workspaces.length > 0 || workspace !== '') && <span className="rc-menu-anchor">
-              {menuButton('workspace', <Layers size={14} className="rc-tool__icon" aria-hidden="true" />,
-                workspaces.find(item => item.id === workspace)?.name ?? 'All workspaces')}
-              {menu === 'workspace' && (
-                <div ref={menuRef} className="rc-menu slate-menu" data-soft="menu" role="menu" aria-label="Workspace">
-                  <button type="button" role="menuitemradio" className="slate-menu__item" aria-checked={workspace === ''}
-                    onClick={() => { setWorkspace(''); setMenu(null); }}>
-                    <span className="slate-menu__check">{workspace === '' && <Check aria-hidden="true" />}</span>All workspaces
-                  </button>
-                  {workspaces.map(item => (
-                    <button key={item.id} type="button" role="menuitemradio" className="slate-menu__item" aria-checked={workspace === item.id}
-                      onClick={() => { setWorkspace(item.id); setMenu(null); }}>
-                      <span className="slate-menu__check">{workspace === item.id && <Check aria-hidden="true" />}</span>{item.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </span>}
-            <label className="rc-search">
-              <Search size={14} aria-hidden="true" />
-              <input ref={searchRef} type="search" placeholder="Search" aria-label="Search recent" value={narrow} onChange={event => setNarrow(event.target.value)} />
-            </label>
-          </div>
+          <span ref={kindsRef} data-tabs="page" role="tablist" aria-label="Kind" onKeyDown={moveTab}>
+            {KIND_OPTIONS.map(option => (
+              <button key={option.label} type="button" role="tab" aria-selected={type === option.type} tabIndex={type === option.type ? 0 : -1}
+                onClick={() => pickType(option.type)}>{option.label}</button>
+            ))}
+          </span>
         </div>
-        <div className="rc-filters">
-            <span data-tabs="page" role="tablist" aria-label="Kind" onKeyDown={moveTab}>
-              {KIND_OPTIONS.map(option => (
-                <button key={option.label} type="button" role="tab" aria-selected={type === option.type} tabIndex={type === option.type ? 0 : -1}
-                  onClick={() => pickType(option.type)}>{option.label}</button>
-              ))}
-            </span>
-            <span className="rc-menu-anchor">
-              <button type="button" className="rc-chip" aria-pressed={action !== ''} aria-haspopup="menu" aria-expanded={menu === 'action'}
-                onClick={() => setMenu(menu === 'action' ? null : 'action')}>
-                {ACTION_OPTIONS.find(option => option.value === action)?.label ?? 'Any action'}<ChevronDown size={14} className="rc-tool__chevron" aria-hidden="true" />
-              </button>
-              {menu === 'action' && (
-                <div ref={menuRef} className="rc-menu slate-menu is-left" data-soft="menu" role="menu" aria-label="Action">
-                  {ACTION_OPTIONS.map(option => (
-                    <button key={option.value || 'any'} type="button" role="menuitemradio" className="slate-menu__item" aria-checked={action === option.value}
-                      onClick={() => { setAction(option.value); setMenu(null); }}>
-                      <span className="slate-menu__check">{action === option.value && <Check aria-hidden="true" />}</span>
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </span>
-            <button type="button" role="switch" className="rc-chip is-check" aria-checked={changedOnly} title="Only show items updated since you last opened them"
-              onClick={() => setChangedOnly(value => !value)}>
-              <span className="rc-check" aria-hidden="true">{changedOnly && <Check size={14} />}</span>Changed since last read
-            </button>
+        <div className="mw-strip" role="group" aria-label="Filters">
+          <Filter name="Period" value={range} onChange={setRange} options={RANGE_OPTIONS} />
+          {(workspaces.length > 0 || workspace !== '') && <Filter name="Workspace" value={workspace} onChange={setWorkspace}
+            options={[{ value: '', label: 'All workspaces' }, ...workspaces.map(item => ({ value: item.id, label: item.name }))]} />}
+          <Filter name="Action" value={action} onChange={setAction} options={ACTION_OPTIONS} />
+          <FilterToggle on={changedOnly} title="Only show items updated since you last opened them" onChange={setChangedOnly}>Changed since read</FilterToggle>
+          <div className="mw-strip__end"><Find value={narrow} onChange={setNarrow} placeholder="Find in recent" label="Search recent" inputRef={searchRef} /></div>
         </div>
       </header>
 
@@ -334,7 +266,7 @@ export default function RecentPage({ active = true, onOpenRow }: {
           const { label, date } = dayParts(group.day, today);
           return (
             <section key={group.day} id={`rc-day-${group.day}`} className="rc-day" aria-label={label}>
-              <div className="rc-day__head"><span className="rc-day__label">{label}</span><span className="rc-day__date">{date}</span><span className="rc-day__count">{group.rows.length}</span></div>
+              <div className="rc-day__head"><span className="rc-day__label">{label}</span><span className="rc-day__date">{date}</span></div>
               <div className="rc-day__list" role="list">
                 {group.rows.map(row => (
                   <Row
@@ -342,7 +274,6 @@ export default function RecentPage({ active = true, onOpenRow }: {
                     row={row}
                     change={changes[row.itemKey]}
                     link={splitLine(links, row)}
-                    me={me}
                     open={expanded === row.id}
                     onToggle={() => setExpanded(current => (current === row.id ? null : row.id))}
                     onOpen={() => onOpenRow(row)}
@@ -359,7 +290,7 @@ export default function RecentPage({ active = true, onOpenRow }: {
             Nothing matches these filters.
             <Button variant="outline" size="sm" type="button" onClick={() => {
               setType(null); setAction(''); setChangedOnly(false); setWorkspace(''); setNarrow(''); setQuery('');
-              searchRef.current?.focus();
+              (searchRef.current ?? kindsRef.current?.querySelector<HTMLElement>('[role="tab"]'))?.focus();
             }}>Clear filters</Button>
           </> : `No activity ${period}.`}</div>
         )}
@@ -381,12 +312,12 @@ export function splitLine(links: Parameters<typeof taskSplitMarks>[0], row: Pick
   return marks.length === 0 ? null : marks.map(mark => mark.text.charAt(0).toLowerCase() + mark.text.slice(1)).join(' · ');
 }
 
-export function Row({ row, change, link = null, me = null, open, onToggle, onOpen }: {
+/** One line: what you did in gray, the title, its repository and number, whose it is unless it is yours, and what is new since you read it. */
+export function Row({ row, change, link = null, open, onToggle, onOpen }: {
   row: RecentRowDto;
   change: RecentChangeDto | undefined;
   /** Its place in a split, when it has one. */
   link?: string | null;
-  me?: UserProfileDto | null;
   open: boolean;
   onToggle: () => void;
   onOpen: () => void;
@@ -396,14 +327,9 @@ export function Row({ row, change, link = null, me = null, open, onToggle, onOpe
   const Icon = TYPE_ICON[row.type];
   // subtitle carries the author only for the two types that have one; on a ticket it is the key and site, on a task its lane (shown when
   // the task names no repository) and on a commit its sha.
-  const author = row.type === 'PULL_REQUEST' || row.type === 'ISSUE' ? row.subtitle : null;
-  const [ticket, site] = row.type === 'JIRA' ? (row.subtitle ?? '').split(' · ') : [];
-  const key = row.number !== null ? `${repo?.name ?? ''}#${row.number}` : ticket || null;
-  const where = row.type === 'JIRA' ? site || null : row.type === 'TASK' ? row.repo ?? row.subtitle : row.repo;
-  const meta = [where, link, change?.summary].filter(Boolean).join(' · ');
+  const author = !row.mine && (row.type === 'PULL_REQUEST' || row.type === 'ISSUE') ? row.subtitle : null;
+  const place = row.type === 'JIRA' ? row.subtitle?.split(' · ')[0] : repo?.name ?? row.repo ?? (row.type === 'TASK' ? row.subtitle : null);
   const taskId = row.type === 'TASK' ? /^task:(.+)$/.exec(row.itemKey)?.[1] : undefined;
-  const person = row.mine ? { login: me?.login ?? null, avatarUrl: me?.avatarUrl ?? null, name: 'you' }
-    : author === null ? null : { login: author, avatarUrl: null, name: author };
   // There is only something to expand into when the user wrote something here.
   const activate = row.snippet ? onToggle : onOpen;
 
@@ -418,29 +344,22 @@ export function Row({ row, change, link = null, me = null, open, onToggle, onOpe
             activate();
           }
         }}>
-        <span className={`rc-row__icon is-${roleTone(row)}`}>
+        <span className="rc-row__icon">
           {row.type === 'PULL_REQUEST'
             ? <PullRequestStateIcon pullRequest={row.pullRequest} size={16} className="rc-glyph" />
             : <Icon className="rc-glyph" size={16} aria-hidden="true" />}
         </span>
-        <span className="rc-row__main">
-          <span className="rc-row__title">
-            <span className="rc-row__verb">{VERBS[row.reason]}</span>
-            <span className="rc-row__text">{row.title}</span>
-            {/* Outside the truncating span, so the key survives the ellipsis. */}
-            {key !== null && <span className="rc-row__key">{key}</span>}
-            {change?.moved === true && <span className="rc-row__changed" title="Changed since last read" aria-label="Changed since last read" />}
-          </span>
-          {(person !== null || meta !== '') && (
-            <span className="rc-row__meta">
-              {person !== null && <>
-                {person.login !== null && <Avatar login={person.login} avatarUrl={person.avatarUrl} size={18} />}
-                <span className="rc-row__who">{person.name}</span>
-              </>}
-              {person !== null && meta !== '' && <span className="rc-row__sep">·</span>}
-              {meta !== '' && <span className="rc-row__where">{meta}</span>}
-            </span>
-          )}
+        <span className="rc-row__title">
+          <span className="rc-row__verb">{VERBS[row.reason]}</span>
+          <span className="rc-row__text">{row.title}</span>
+          {/* Outside the title, so they survive its ellipsis; the number survives a long repository's too. */}
+          {(place || row.number !== null) && <span className="rc-row__key">{place && <span>{place}</span>}{row.number !== null && <span>{place && '\u00a0'}#{row.number}</span>}</span>}
+          {author !== null && <span className="rc-row__more">by {author}</span>}
+          {link !== null && <span className="rc-row__more">{link}</span>}
+          {change?.moved === true && <>
+            <span className="rc-row__changed" role="img" title="Changed since last read" aria-label="Changed since last read" />
+            {change.summary !== null && <span className="rc-row__news">{change.summary.replace(' since you read it', '')}</span>}
+          </>}
         </span>
         <span className="rc-row__tail">
           <span className="rc-row__actions">
@@ -463,7 +382,7 @@ export function Row({ row, change, link = null, me = null, open, onToggle, onOpe
             )}
           </span>
           <span className="rc-row__time">{clock(row.touchedAt)}</span>
-          {row.snippet && <ChevronRight className="rc-row__disclosure" size={14} aria-hidden="true" />}
+          <span className="rc-row__fold">{row.snippet && <ChevronRight className="rc-row__disclosure" size={14} aria-hidden="true" />}</span>
         </span>
       </div>
       {open && row.snippet && (

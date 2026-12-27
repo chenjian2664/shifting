@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { CircleDot, GitCommitHorizontal, GitPullRequest, SquareCheck, type LucideIcon } from 'lucide-react';
+import { CircleDot, CodeXml, GitCommitHorizontal, GitPullRequest, type LucideIcon } from 'lucide-react';
+import { shortDate, weekdayDate, weekdayName } from '@shifting/ui/displayText';
 import type { RecentItemType, RecentRowDto } from '../types';
 import { JiraIcon } from '@shifting/jira/renderer';
 import { errorMessage } from '../errorMessage';
@@ -21,18 +22,19 @@ export const RETENTION_DAYS = 14;
 
 export type RangeKey = 'today' | 'yesterday' | 'last7' | 'last14';
 
-export const RANGE_OPTIONS: Array<{ key: RangeKey; label: string; days: number; offset: number }> = [
-  { key: 'today', label: 'Today', days: 1, offset: 0 },
-  { key: 'yesterday', label: 'Yesterday', days: 1, offset: 1 },
-  { key: 'last7', label: 'Last 7 days', days: 7, offset: 0 },
-  { key: 'last14', label: 'Last 14 days', days: RETENTION_DAYS, offset: 0 },
+/** The first is what Recent shows while no other is picked. */
+export const RANGE_OPTIONS: Array<{ value: RangeKey; label: string; days: number; offset: number }> = [
+  { value: 'last7', label: 'Last 7 days', days: 7, offset: 0 },
+  { value: 'today', label: 'Today', days: 1, offset: 0 },
+  { value: 'yesterday', label: 'Yesterday', days: 1, offset: 1 },
+  { value: 'last14', label: 'Last 14 days', days: RETENTION_DAYS, offset: 0 },
 ];
 
 export const TYPE_ICON: Record<RecentItemType, LucideIcon | typeof JiraIcon> = {
   PULL_REQUEST: GitPullRequest,
   ISSUE: CircleDot,
   JIRA: JiraIcon,
-  TASK: SquareCheck,
+  TASK: CodeXml,
   COMMIT: GitCommitHorizontal,
 };
 
@@ -55,21 +57,21 @@ export function shiftDay(iso: string, days: number): string {
 
 /** The window a range option selects, as inclusive ISO days. */
 export function rangeWindow(key: RangeKey, today: string): { from: string; to: string } {
-  const option = RANGE_OPTIONS.find(candidate => candidate.key === key) ?? RANGE_OPTIONS[3];
+  const option = RANGE_OPTIONS.find(candidate => candidate.value === key) ?? RANGE_OPTIONS[0];
   const to = shiftDay(today, -option.offset);
   return { from: shiftDay(to, -(option.days - 1)), to };
 }
 
 /**
- * A day group's name and date: Today and Yesterday by word, the rest of the week by weekday, older days by date; then the date, "Wed
+ * A day group's name and date: Today and Yesterday by word, the rest of the week by weekday, older days by date; then the date, "Wed,
  * Nov 18".
  */
 export function dayParts(iso: string, today: string): { label: string; date: string } {
   const date = parseDay(iso);
   const within = Math.round((parseDay(today).getTime() - date.getTime()) / 86_400_000);
   const label = iso === today ? 'Today' : iso === shiftDay(today, -1) ? 'Yesterday'
-    : date.toLocaleDateString('en-US', within < 7 ? { weekday: 'long' } : { month: 'short', day: 'numeric' });
-  return { label, date: date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '') };
+    : within < 7 ? weekdayName(iso) : shortDate(iso);
+  return { label, date: weekdayDate(iso) };
 }
 
 export type PaletteGroup = 'Today' | 'Yesterday' | 'This week' | 'Earlier';
@@ -96,13 +98,6 @@ export function rememberSearch(searches: string[], query: string, limit = 3): st
   const text = query.trim();
   if (!text) return searches;
   return [text, ...searches.filter(search => search.toLowerCase() !== text.toLowerCase())].slice(0, limit);
-}
-
-/** Non-PR glyph colour carries role: purple is mine, green is theirs. */
-export function roleTone(row: Pick<RecentRowDto, 'type' | 'mine'>): 'mine' | 'theirs' | 'own' {
-  if (row.type === 'COMMIT') return 'own';
-  if (row.type === 'TASK' || row.type === 'JIRA') return 'mine';
-  return row.mine ? 'mine' : 'theirs';
 }
 
 type HighlightPart = { text: string; match: boolean };

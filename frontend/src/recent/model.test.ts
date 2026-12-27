@@ -20,7 +20,6 @@ import {
   mayLoad,
   rangeWindow,
   rememberSearch,
-  roleTone,
   rowMarkdown,
   shiftDay,
   splitRepo,
@@ -60,10 +59,10 @@ describe('recent searches', () => {
 
 describe('day headings', () => {
   it('names the two most recent days, then the weekday this week, then the date, each with its date', () => {
-    expect(dayParts(TODAY, TODAY)).toEqual({ label: 'Today', date: 'Fri Aug 28' });
-    expect(dayParts('2026-08-27', TODAY)).toEqual({ label: 'Yesterday', date: 'Thu Aug 27' });
-    expect(dayParts('2026-08-24', TODAY)).toEqual({ label: 'Monday', date: 'Mon Aug 24' });
-    expect(dayParts('2026-08-15', TODAY)).toEqual({ label: 'Aug 15', date: 'Sat Aug 15' });
+    expect(dayParts(TODAY, TODAY)).toEqual({ label: 'Today', date: 'Fri, Aug 28' });
+    expect(dayParts('2026-08-27', TODAY)).toEqual({ label: 'Yesterday', date: 'Thu, Aug 27' });
+    expect(dayParts('2026-08-24', TODAY)).toEqual({ label: 'Monday', date: 'Mon, Aug 24' });
+    expect(dayParts('2026-08-15', TODAY)).toEqual({ label: 'Aug 15', date: 'Sat, Aug 15' });
   });
 });
 
@@ -77,14 +76,6 @@ describe('range windows', () => {
 
   it('crosses month boundaries', () => {
     expect(shiftDay('2026-09-02', -5)).toBe('2026-08-28');
-  });
-});
-
-describe('glyph colour', () => {
-  it('colours non-PR glyphs by role', () => {
-    expect(roleTone({ type: 'ISSUE', mine: true })).toBe('mine');
-    expect(roleTone({ type: 'ISSUE', mine: false })).toBe('theirs');
-    expect(roleTone({ type: 'COMMIT', mine: true })).toBe('own');
   });
 });
 
@@ -121,9 +112,9 @@ describe('copy forms', () => {
 });
 
 describe('clock', () => {
-  it('formats a wall clock with a meridiem', () => {
-    expect(clock(new Date(2026, 7, 28, 14, 14).toISOString())).toBe('2:14 PM');
-    expect(clock(new Date(2026, 7, 28, 0, 5).toISOString())).toBe('12:05 AM');
+  it('says a time as the clock on the wall shows it', () => {
+    expect(clock(new Date(2026, 7, 28, 14, 14).toISOString())).toBe('14:14');
+    expect(clock(new Date(2026, 7, 28, 0, 5).toISOString())).toBe('00:05');
   });
 });
 

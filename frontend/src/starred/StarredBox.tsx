@@ -13,7 +13,7 @@
  */
 import { Button } from '@shifting/ui/slate';
 import {
-  Calendar, CircleDot, Eye, FolderGit2, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Mail, SquareCheck, Star, Users, X,
+  Calendar, CircleDot, CodeXml, Eye, FolderGit2, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Mail, Star, Users, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import Avatar from '../Avatar';
@@ -24,7 +24,7 @@ import { people } from '../teams/activity';
 import type { StarCard, StarredList, StarredPage, StarTarget, WorkspaceDto } from '../types';
 import { useModalDialog } from '../useModalDialog';
 import { workspaceAgentTaskRoute, workspaceRoute } from '../workspaces/model';
-import { STAR_SLOTS, fadeOf, longAge, shortAge } from './model';
+import { STAR_SLOTS, cardMeta, fadeOf, longAge, shortAge } from './model';
 import { issueCard, pullCard } from './StarButton';
 import '../css/starred.css';
 
@@ -107,12 +107,12 @@ function Mark({ page, workspace }: { page: StarredPage; workspace: WorkspaceDto 
   if (target.kind === 'workspace' && workspace) {
     return (
       <span className="starred-mark">
-        <RepoAvatar owner={workspace.monitoredOwner} repo={workspace.monitoredRepo} size={28} radius={7} github={workspace.hostingServer.provider !== 'GITLAB'} />
+        <RepoAvatar owner={workspace.monitoredOwner} repo={workspace.monitoredRepo} size={28} github={workspace.hostingServer.provider !== 'GITLAB'} />
       </span>
     );
   }
   const icon: ReactNode = target.kind === 'issue' ? <CircleDot size={16} aria-hidden="true" />
-    : target.kind === 'task' ? <SquareCheck size={16} aria-hidden="true" />
+    : target.kind === 'task' ? <CodeXml size={16} aria-hidden="true" />
     : target.kind === 'circle' ? <Users size={16} aria-hidden="true" />
     : target.kind === 'workspace' ? <FolderGit2 size={16} aria-hidden="true" />
     : target.page === 'gmail' ? <Mail size={16} aria-hidden="true" />
@@ -228,7 +228,7 @@ export default function StarredBox({ list, pending, onOpen, onClose }: Props) {
                     <kbd aria-hidden="true">{index + 1}</kbd>
                   </span>
                   <span className="starred-card__title">{page.title}</span>
-                  <span className="starred-card__meta">{page.gone ? GONE[page.target.kind] : page.meta}</span>
+                  <span className="starred-card__meta" title={page.gone ? undefined : page.meta}>{page.gone ? GONE[page.target.kind] : cardMeta(page.meta)}</span>
                   <span className="starred-card__ages">
                     <span title={`Starred ${longAge(page.starredAt, now)}`}><Star size={12} aria-hidden="true" />{shortAge(page.starredAt, now)}</span>
                     <span title={`Last opened ${longAge(page.openedAt, now)}`}><Eye size={12} aria-hidden="true" />{shortAge(page.openedAt, now)}</span>

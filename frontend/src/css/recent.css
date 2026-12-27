@@ -14,17 +14,16 @@
 
 /* ── Shared vocabulary ────────────────────────────────────────────── */
 
+/* Only a pull request's state has a color. */
 .rc-glyph {
   flex: none;
+  color: var(--muted-foreground);
 }
-.rc-glyph.is-mine { color: var(--merged-text); }
-.rc-glyph.is-theirs { color: var(--success-text); }
-.rc-glyph.is-own { color: var(--muted-foreground); }
-.rc-glyph.is-quiet { color: var(--muted-foreground); }
 
 .rc-badge {
   flex: none;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: 500;
   border-radius: var(--radius-full);
   padding: 1px var(--space-2);
@@ -47,11 +46,10 @@
 
 /* ── The page ─────────────────────────────────────────────────────── */
 
-/* Recent as its design draws it: a head of title, menus and search; one filter row; then each day's rows on a card.
-   Its words keep the browser's normal line height, as the design writes them; the content is Home's 912px wide. */
+/* Recent: My work's head and strip of filters, then each day's rows straight on the page. */
 .rc-page {
   --rc-line: var(--border);
-  --rc-gutter: max(var(--space-6), calc((100% - 912px) / 2));
+  --rc-gutter: var(--space-6);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -60,7 +58,6 @@
   background: var(--background);
   color: var(--foreground);
   font-size: var(--ui-font-size);
-  line-height: normal;
 }
 
 .rc-head {
@@ -69,210 +66,64 @@
   display: flex;
   width: 100%;
   flex-direction: column;
-  gap: var(--space-2);
+  --control-height: var(--control-height-sm);
 }
 
-.rc-head__row { display: flex; padding: var(--space-2) var(--rc-gutter); min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-2-5); }
+.rc-head__row { display: flex; min-width: 0; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--rc-gutter); }
 .rc-head h1 { flex: none; margin: 0; font: var(--font-weight-semibold) var(--font-size-xl)/32px var(--font-sans); }
-.rc-head__tools { position: relative; display: flex; min-width: 0; margin-left: auto; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-
-.rc-tool {
-  display: inline-flex;
-  height: var(--control-height);
-  box-sizing: border-box;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: 0 var(--space-2) 0 var(--space-2-5);
-  border: 1px solid var(--border);
-  border-radius: var(--control-radius);
-  background: var(--background);
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--font-size-lg);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.rc-tool:hover, .rc-chip:hover { background-image: linear-gradient(var(--hover) 0 0); }
-.rc-tool__label { min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.rc-tool__icon { flex: none; color: var(--muted-foreground); }
-.rc-tool__chevron { flex: none; color: var(--muted-foreground); }
-
-/* As wide as the design draws it: a search field's own width differs between browsers, and a flexible one wrapped the tools. */
-.rc-search {
-  display: flex;
-  width: 190px;
-  min-width: 140px;
-  height: var(--control-height);
-  box-sizing: border-box;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: 0 var(--space-2-5);
-  border: 1px solid var(--border);
-  border-radius: var(--control-radius);
-  background: var(--background);
-  cursor: text;
-}
-
-.rc-search > svg { flex: none; color: var(--muted-foreground); }
-
-.rc-search > input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--font-size-lg);
-}
-
-.rc-search > input::placeholder { color: var(--muted-foreground); }
-.rc-search:focus-within { border-color: var(--ring); outline: var(--field-focus-halo) solid color-mix(in oklab, var(--ring) 50%, transparent); }
-
-.rc-menu-anchor { position: relative; display: inline-flex; max-width: 100%; }
-
-.rc-menu {
-  position: absolute;
-  z-index: 6;
-  top: calc(100% + var(--space-1));
-  right: 0;
-  width: max-content;
-  min-width: 180px;
-  max-width: 280px;
-  max-height: min(320px, 60vh);
-  overflow-y: auto;
-}
-
-.rc-range + .rc-menu, .rc-menu.is-left { right: auto; left: 0; }
-.rc-menu.is-left { min-width: 160px; }
-.rc-menu > .slate-menu__item { overflow-wrap: anywhere; }
-
-.rc-filters {
-  display: flex;
-  min-width: 0;
-  margin-inline: var(--rc-gutter);
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border);
-}
-
-.rc-chip {
-  display: inline-flex;
-  flex: none;
-  height: var(--control-height);
-  box-sizing: border-box;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  font-weight: var(--font-weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.rc-chip.is-check { gap: var(--space-1-5); }
-.rc-chip[aria-pressed="true"] { background: var(--selection-fill); }
-
-.rc-check {
-  display: grid;
-  width: 16px;
-  height: 16px;
-  box-sizing: border-box;
-  place-items: center;
-  border: 1px solid var(--muted-foreground);
-  border-radius: var(--radius-sm);
-  color: var(--primary-foreground);
-}
-
-.rc-chip[aria-checked="true"] .rc-check { border-color: var(--primary); background: var(--primary); }
 
 :is(.rc-row, .rc-item):focus-visible { outline-offset: -2px; }
 
-/* The scroller runs the window's width; its days stand in Home's 912px, centred. */
+/* The days lie on the page, each under its name, which stays in sight while its rows pass. */
 .rc-stream {
   display: flex;
   flex: 1;
   min-height: 0;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-2);
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: var(--space-4) calc(var(--rc-gutter) - 9px) var(--space-6) var(--rc-gutter);
+  padding: var(--space-2) calc(var(--rc-gutter) - 9px) var(--space-6) var(--rc-gutter);
 }
 
-/* A day: its name, date and count, then its rows on one card. */
-.rc-day { display: flex; flex: none; flex-direction: column; gap: var(--space-1-5); scroll-margin-top: var(--space-2); }
-.rc-day__head { display: flex; align-items: baseline; gap: var(--space-2); }
-.rc-day__label { color: var(--action-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); white-space: nowrap; }
-.rc-day__date { color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.rc-day__count { color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.rc-day { display: flex; flex: none; flex-direction: column; scroll-margin-top: var(--space-2); }
+.rc-day__head { position: sticky; z-index: 3; top: calc(-1 * var(--space-2)); display: flex; height: 36px; align-items: center; gap: var(--space-2); background: var(--background); }
+.rc-day__label { font-size: var(--ui-font-size); line-height: 20px; font-weight: var(--font-weight-medium); white-space: nowrap; }
+.rc-day__date { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 20px; }
+.rc-day__list { display: flex; flex-direction: column; gap: 2px; margin-inline: calc(-1 * var(--space-3)); }
 
-.rc-day__list {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--card);
-}
-
-/* A row: the item's icon, what you did and the title with its key, who and where, then the time; its actions take the time's place
-   while the pointer is on it. */
+/* A row: the item's icon, what you did, the title and what it belongs to, then the time; its actions take the time's place while the
+   pointer is on it. */
 .rc-row {
   display: grid;
+  min-height: 36px;
+  box-sizing: border-box;
   grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: start;
-  column-gap: var(--space-2-5);
-  padding: var(--space-2-5) var(--space-3);
+  column-gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
   color: inherit;
   text-align: left;
   cursor: pointer;
 }
-
-/* What the user wrote unfolds under its row, inside the card, without a divider of its own. */
-.rc-day__list > * + .rc-row { border-top: 1px solid var(--border); }
 .rc-row:hover, .rc-row.is-open { background: var(--hover); }
 .rc-row__icon { display: flex; padding-top: var(--space-0-5); }
-.rc-row__icon.is-mine { color: var(--merged-text); }
-.rc-row__icon.is-theirs, .rc-row__icon.is-success { color: var(--success-text); }
-.rc-row__icon.is-own, .rc-row__icon.is-muted { color: var(--muted-foreground); }
-.rc-row__icon.is-purple { color: var(--merged-text); }
-.rc-row__icon.is-danger { color: var(--destructive); }
-.rc-row__icon.is-link { color: var(--brand-text); }
-.rc-row__icon.is-orange { color: var(--warning-text); }
 
-.rc-row__main { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
-.rc-row__title { display: flex; min-width: 0; align-items: center; gap: var(--space-2); }
-.rc-row__verb { flex: none; color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; white-space: nowrap; }
-.rc-row__text { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: var(--ui-font-size); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
-.rc-row__key { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
-.rc-row__changed { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--info); }
-
-.rc-row__meta {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--space-1-5);
-  color: var(--muted-foreground);
-  font-size: var(--font-size-sm);
-  line-height: 18px;
-  white-space: nowrap;
-}
-
-.rc-row__meta > :is(.avatar, .rc-row__who, .rc-row__sep) { flex: none; }
-.rc-row__who { color: var(--foreground); }
-.rc-row__sep { color: var(--muted-foreground); }
-.rc-row__where { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rc-row__title { display: flex; min-width: 0; align-items: baseline; gap: var(--space-2); font-size: var(--ui-font-size); line-height: 20px; white-space: nowrap; }
+.rc-row__title > * { flex: none; }
+.rc-row__verb { margin-right: calc(-1 * var(--space-1)); color: var(--muted-foreground); }
+.rc-row__title > .rc-row__text { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+:is(.rc-row__key, .rc-row__more, .rc-row__news) { max-width: 40%; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.rc-row__key { display: inline-flex; }
+.rc-row__key > span:not(:last-child), :is(.rc-row__more, .rc-row__news) { overflow: hidden; text-overflow: ellipsis; }
+.rc-row__changed { width: 6px; height: 6px; align-self: center; border-radius: 50%; background: var(--info); }
+.rc-row__news { margin-left: calc(-1 * var(--space-0-5)); color: var(--foreground); }
 
 .rc-row__tail { display: flex; align-items: center; gap: var(--space-1-5); min-height: 20px; }
-.rc-row__time { color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc-row__time { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The arrow's place, which every row keeps, so the times stand under each other. */
+.rc-row__fold { display: inline-flex; width: 14px; }
 .rc-row__disclosure { flex: none; color: var(--muted-foreground); }
 .rc-row[aria-expanded="true"] .rc-row__disclosure { transform: rotate(90deg); }
 .rc-row__actions { display: none; align-items: center; gap: var(--space-0-5); margin-block: calc(-1 * var(--space-1)); }
@@ -281,24 +132,25 @@
 
 @container (max-width: 640px) {
   .rc-row__actions .rc-copy[data-size="sm"] > svg { display: none; }
-  .rc-head__tools { flex: 1 1 auto; }
-  .rc-search { flex: 1 1 140px; }
 }
 
-/* Keep long activity names from squeezing the title out when the row actions appear. */
+/* In a narrow pane what happened stands over the title, so neither squeezes the other; the row's actions take its end. */
 @container (max-width: 560px) {
-  .rc-row__title { flex-wrap: wrap; gap: var(--space-0-5) var(--space-1-5); }
-  .rc-row__verb { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .rc-row__text { flex: 1; }
+  .rc-row__title { flex-wrap: wrap; row-gap: 1px; }
+  .rc-row__title::after { order: 1; flex-basis: 100%; content: ''; }
+  .rc-row__title > .rc-row__text { flex: 1; }
+  :is(.rc-row__text, .rc-row__key) { order: 2; }
+  .rc-row:is(:hover, :focus-within, .is-open) :is(.rc-row__more, .rc-row__news) { display: none; }
 }
 
 .rc-wrote {
-  margin: 0 var(--space-3) var(--space-2-5) var(--space-9);
+  margin: 0 var(--space-3) var(--space-2-5) 36px;
   padding: var(--space-2) 0;
   max-width: 640px;
 }
 .rc-wrote__head {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: var(--font-weight-medium);
   color: var(--muted-foreground);
 }
@@ -307,12 +159,12 @@
   overflow-wrap: anywhere;
   font-size: var(--ui-font-size);
   color: var(--foreground);
-  line-height: 1.5;
+  line-height: 20px;
   white-space: pre-wrap;
 }
 .rc-wrote__actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-2) 0 0 calc(-1 * var(--space-2)); }
 
-.rc-foot { padding: var(--space-4) var(--space-2-5) 0; font-size: var(--font-size-sm); color: var(--muted-foreground); text-align: center; }
+.rc-foot { padding: var(--space-4) var(--space-2-5) 0; font-size: var(--font-size-sm); line-height: 16px; color: var(--muted-foreground); text-align: center; }
 
 .rc-empty {
   display: flex;
@@ -329,7 +181,7 @@
 
 .rc-empty[role="status"] { padding-bottom: 0; }
 .rc-empty > button { color: var(--foreground); }
-.rc-note { font-size: var(--font-size-sm); text-align: center; }
+.rc-note { font-size: var(--font-size-sm); line-height: 16px; text-align: center; }
 .rc-note a { color: var(--brand-text); text-decoration: none; }
 .rc-note a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
 
@@ -371,13 +223,13 @@
   outline: none;
   background: none;
   font-size: var(--ui-font-size);
+  line-height: 20px;
   color: var(--foreground);
 }
 /* The whole head reads as the field, so the input takes no ring; base.css's field ring outranks a bare class. */
 :root .rc-palette__input:focus-visible { outline: none; }
 
 .rc-scopes { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); }
-.rc-scope__count { font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 
 .rc-palette__list {
   padding: var(--space-1-5);
@@ -388,6 +240,7 @@
 .rc-group {
   padding: var(--space-2-5) var(--space-2-5) var(--space-1);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: 600;
   letter-spacing: normal;
   text-transform: none;
@@ -427,6 +280,7 @@
   gap: var(--space-1-5);
   min-width: 0;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -434,15 +288,17 @@
 }
 .rc-item__meta > * { flex: none; }
 .rc-item__meta > :last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rc-item__meta code { font-family: var(--font-mono); font-size: var(--font-size-sm); }
 .rc-item__source { color: var(--foreground); }
 .rc-item__meta .rc-changed { color: var(--foreground); }
+/* As a word it is as gray as those beside it. */
+.rc-item__meta > .agt-pr-icon.is-draft { color: inherit; }
 .rc-item__end {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding-top: var(--space-0-5);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -451,6 +307,8 @@
 
 .rc-item.is-search { align-items: center; padding: var(--space-2) var(--space-2-5); }
 .rc-item.is-search > .rc-glyph { margin: 0 1px; }
+.rc-item__place { display: grid; width: 16px; height: 16px; place-items: center; color: var(--muted-foreground); }
+.rc-item__place > svg { width: 16px; height: 16px; }
 .rc-item.is-search .rc-item__title { font-weight: 400; }
 .rc-item.is-search .rc-item__end { padding-top: 0; }
 .rc-item.is-search:hover { background: var(--hover); }
@@ -461,7 +319,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   font-size: var(--ui-font-size);
-  line-height: 1.45;
+  line-height: 20px;
   text-wrap: pretty;
 }
 .rc-word__sentence mark {
@@ -472,7 +330,7 @@
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--warning) 40%, transparent);
 }
 
-.rc-palette__hint { padding: var(--space-4) var(--space-2-5) var(--space-2-5); font-size: var(--font-size-sm); color: var(--muted-foreground); text-wrap: pretty; }
+.rc-palette__hint { padding: var(--space-4) var(--space-2-5) var(--space-2-5); font-size: var(--font-size-sm); line-height: 16px; color: var(--muted-foreground); text-wrap: pretty; }
 .rc-palette__empty { padding: var(--space-7) var(--space-3); text-align: center; font-size: var(--ui-font-size); color: var(--muted-foreground); }
 
 .rc-palette__foot {
@@ -482,6 +340,7 @@
   border-top: 1px solid var(--border);
   background: var(--fill);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

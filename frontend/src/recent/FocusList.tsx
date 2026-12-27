@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Pin, SquareCheck, Trash2, X } from 'lucide-react';
+import { Archive, CodeXml, Pin, Trash2, X } from 'lucide-react';
 import { useAllRunningTasks } from '../agents/RunningTasks';
 import { errorMessage } from '../errorMessage';
 import { setPinned } from '../home/pinned';
@@ -134,6 +134,6 @@ export function focusMenu({ row, taskId: madeBy, linkedTasks }: FocusRow, onArch
     : row.type === 'PULL_REQUEST' && row.repo !== null && row.number !== null ? linkItems('GitHub', storedPullUrl(row.repo, row.number, row.workspaceId ?? undefined)) : [];
   const remove: RowMenuItem = { label: 'Remove from list', icon: <X aria-hidden="true" />, run: () => removeFromList(row.itemKey) };
   const task: RowMenuItem[] = madeBy === undefined || workspaceId === null ? []
-    : [{ label: 'Open its task', icon: <SquareCheck aria-hidden="true" />, run: () => openFromWorkList({ kind: 'task', workspaceId, taskId: madeBy }) }];
+    : [{ label: 'Open its task', icon: <CodeXml aria-hidden="true" />, run: () => openFromWorkList({ kind: 'task', workspaceId, taskId: madeBy }) }];
   return [...row.type === 'COMMIT' ? [] : [pin], ...links, ...task, 'separator', remove];
 }

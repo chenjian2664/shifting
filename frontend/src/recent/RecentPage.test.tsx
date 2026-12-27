@@ -47,7 +47,8 @@ describe('a stream row', () => {
   it('keeps the key outside the truncating span so it survives the ellipsis', () => {
     const markup = render();
     expect(markup).toContain('<span class="rc-row__text">Fix memory blob cache');
-    expect(markup).toContain('<span class="rc-row__key">repository#30835</span>');
+    // A long repository gives way before the number does.
+    expect(markup).toContain('<span class="rc-row__key"><span>repository</span><span>\u00a0#30835</span></span>');
     // The key must not sit inside the element that ellipsises.
     expect(markup).not.toMatch(/rc-row__text">[^<]*#30835/);
   });
@@ -58,7 +59,6 @@ describe('a stream row', () => {
     expect(markup).toContain('title="Pushed 2: Fix memory blob cache');
     expect(markup).toContain('agt-pr-icon is-open rc-glyph');
     expect(render({ row: { ...row, mine: false } })).toContain('agt-pr-icon is-open rc-glyph');
-    expect(markup).toContain('<span class="rc-row__who">you</span>');
   });
 
   it.each([
@@ -79,41 +79,29 @@ describe('a stream row', () => {
     expect(markup).toContain('aria-label="Pull request status unknown"');
   });
 
-  it('shows the author and the repository on the line under the title', () => {
-    const markup = render({ row: { ...row, mine: false } });
-    expect(markup).toContain('alt="ezra-b"');
-    expect(markup).toContain('<span class="rc-row__who">ezra-b</span>');
-    expect(markup).toContain('<span class="rc-row__where">owner/repository</span>');
-    // Your own rows show your face beside "you" once the account is known.
-    expect(render({ me: { login: 'viewer', avatarUrl: 'https://example.com/viewer.png' } as Parameters<typeof Row>[0]['me'] })).toContain('alt="viewer"');
+  it('names the author of other people’s work only', () => {
+    expect(render({ row: { ...row, mine: false } })).toContain('<span class="rc-row__more">by ezra-b</span>');
+    expect(render()).not.toContain('ezra-b');
+    // A commit's subtitle is its sha, which is no person.
+    const commit = render({ row: { ...row, type: 'COMMIT', number: null, mine: false, subtitle: 'a1b2c3d' } });
+    expect(commit).toContain('<span class="rc-row__key"><span>repository</span></span>');
+    expect(commit).not.toContain('a1b2c3d');
   });
 
-  it('shows no author face on a row whose subtitle is not a person', () => {
-    // A commit's subtitle is its sha and a task's is its lane.
-    const markup = render({ row: { ...row, type: 'COMMIT', number: null, mine: false, subtitle: 'a1b2c3d' } });
-    expect(markup).toContain('<span class="rc-row__where">owner/repository</span>');
-    expect(markup).not.toContain('a1b2c3d');
+  it('says where a task or a ticket is, without a number it does not have', () => {
+    const ticket = render({ row: { ...row, type: 'JIRA', number: null, repo: null, mine: false, subtitle: 'ENG-7 · example.atlassian.net' } });
+    expect(ticket).toContain('<span class="rc-row__key"><span>ENG-7</span></span>');
+    expect(ticket).not.toMatch(/#\d|<img/);
+    const task = (repo: string | null) => render({ row: { ...row, type: 'TASK', number: null, repo, subtitle: 'Codex' } });
+    expect(task('owner/repository')).toContain('<span class="rc-row__key"><span>repository</span></span>');
+    expect(task(null)).toContain('<span class="rc-row__key"><span>Codex</span></span>');
   });
 
-  it('shows a ticket key beside the title and its site under it, without a GitHub number or avatar', () => {
-    const markup = render({ row: { ...row, type: 'JIRA', number: null, repo: null, mine: false, subtitle: 'ENG-7 · example.atlassian.net' } });
-    expect(markup).toContain('<span class="rc-row__key">ENG-7</span>');
-    expect(markup).toContain('<span class="rc-row__where">example.atlassian.net</span>');
-    expect(markup).not.toMatch(/#\d/);
-    expect(markup).not.toContain('<img');
-  });
-
-  it('leads with what changed when something moved since the last look', () => {
-    const markup = render({
-      change: {
-        itemKey: row.itemKey,
-        moved: true,
-        wantsYou: false,
-        summary: '2 new replies and CI went red since you read it',
-      },
-    });
-    expect(markup).toContain('owner/repository · 2 new replies and CI went red since you read it');
-    expect(markup).toContain('class="rc-row__changed"');
+  it('says what is new behind its dot, and nothing while nothing moved', () => {
+    const change = { itemKey: row.itemKey, moved: true, wantsYou: false, summary: '2 new replies and CI went red since you read it' };
+    expect(render({ change })).toMatch(/<span class="rc-row__changed" role="img"[^>]*aria-label="Changed since last read"><\/span><span class="rc-row__news">2 new replies and CI went red<\/span>/);
+    expect(render({ change: { ...change, summary: null } })).not.toContain('rc-row__news');
+    expect(render({ change: { ...change, moved: false } })).not.toMatch(/rc-row__changed|rc-row__news/);
   });
 
   it('expands in place to the text the user wrote, with a copy that never navigates', () => {
@@ -140,7 +128,7 @@ describe('a stream row', () => {
 });
 
 describe('a split on a stream row', () => {
-  it('names the link on the line under the title and offers Pin on a task', () => {
+  it('names the link after the repository and offers Pin on a task', () => {
     const task: RecentRowDto = { ...row, id: 'task:fix@1', type: 'TASK', itemKey: 'task:fix', number: null, title: 'Fix time-zone parsing', workspaceId: 'ws',
       reason: 'READ', reasonLabel: 'Read', pullRequest: null };
     expect(splitLine([split], task)).toBe('split from Add date filters to export');

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { expect, it } from 'vitest';
-import { fadeOf, longAge, parseCard, shortAge, starKey } from './model';
+import { cardMeta, fadeOf, longAge, parseCard, shortAge, starKey } from './model';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -27,6 +27,11 @@ it('says how long ago, short on the card and in words on hover', () => {
 
 it('grays a card from a week without a visit until it is fully gray at 30 days', () => {
   expect([0, 6, 7, 18.5, 30, 41].map(days => Number(fadeOf(ago(days * DAY), NOW).toFixed(2)))).toEqual([0, 0, 0, 0.5, 1, 1]);
+});
+
+it('names a repository without its owner, and leaves any other words as they are', () => {
+  expect(['owner/repo #4', 'group/sub/repo #4', 'owner/repo · Codex', 'Workspace · owner', 'Task'].map(cardMeta))
+    .toEqual(['repo #4', 'repo #4', 'repo · Codex', 'Workspace · owner', 'Task']);
 });
 
 it('keys a page by what it is, and keeps a pull request\'s author and state only on a pull request', () => {

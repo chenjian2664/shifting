@@ -13,8 +13,7 @@
  */
 import { PullRequestStateIcon, pullRequestState } from '../pulls/PullRequestStateIcon';
 import type { RecentRowDto } from '../types';
-import { isStored } from '../search/everything';
-import { roleTone, TYPE_ICON } from './model';
+import { TYPE_ICON } from './model';
 
 const STATE_LABEL = { open: 'Open', merged: 'Merged', closed: 'Closed', draft: 'Draft', queued: 'Queued' } as const;
 
@@ -24,9 +23,9 @@ export function workState(row: RecentRowDto): { state: keyof typeof STATE_LABEL;
   return state && { state, label: STATE_LABEL[state] };
 }
 
-/** A pull request's state, or what kind of work a row is, `quiet` for work found only in the store. */
-export function WorkIcon({ row, quiet = isStored(row) }: { row: RecentRowDto; quiet?: boolean }) {
+/** A pull request's state, or what kind of work a row is. */
+export function WorkIcon({ row }: { row: RecentRowDto }) {
   if (row.type === 'PULL_REQUEST') return <PullRequestStateIcon pullRequest={row.pullRequest} size={16} className="rc-glyph" />;
   const Icon = TYPE_ICON[row.type];
-  return <Icon className={`rc-glyph is-${quiet ? 'quiet' : roleTone(row)}`} size={16} aria-hidden="true" />;
+  return <Icon className="rc-glyph" size={16} aria-hidden="true" />;
 }

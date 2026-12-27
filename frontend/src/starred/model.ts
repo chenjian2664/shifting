@@ -67,6 +67,9 @@ export function parseCard(value: unknown): StarCard {
   };
 }
 
+/** What a card says under its title: the repository goes without its owner, so that its number or its agent fits. */
+export const cardMeta = (meta: string): string => meta.replace(/^\S+\//, '');
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
