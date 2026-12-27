@@ -26,8 +26,10 @@ import io.github.shiftinglabs.shifting.app.slack.SlackPrompt;
 import io.github.shiftinglabs.shifting.app.slack.SlackThread;
 import io.github.shiftinglabs.shifting.app.slack.SlackThreads;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow;
+import io.github.shiftinglabs.shifting.core.domain.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
+import io.github.shiftinglabs.shifting.core.store.SlackMessageStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.springframework.stereotype.Component;
 
@@ -36,6 +38,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -62,19 +65,24 @@ class SlackMessages
     private static final Pattern MARKS = Pattern.compile("[·“”„‟\"\\p{Cc}\\p{Cf}]");
     /** As much as Slack takes in one message. */
     private static final int MESSAGE = 40_000;
+    /** So many messages are looked at for a name. */
+    private static final int NAMING = 100;
 
     private final SlackWindow window;
     private final SlackThreads threads;
+    private final SlackMessageStore messages;
     private final SlackGroup group;
     private final SourceAccess access;
     private final WorkLinkStore links;
     private final SlackPlaces places;
     private final Clock clock;
 
-    SlackMessages(SlackWindow window, SlackThreads threads, SlackGroup group, SourceAccess access, WorkLinkStore links, SlackPlaces places, Clock clock)
+    SlackMessages(SlackWindow window, SlackThreads threads, SlackMessageStore messages, SlackGroup group, SourceAccess access, WorkLinkStore links, SlackPlaces places,
+            Clock clock)
     {
         this.window = requireNonNull(window, "window is null");
         this.threads = requireNonNull(threads, "threads is null");
+        this.messages = requireNonNull(messages, "messages is null");
         this.group = requireNonNull(group, "group is null");
         this.access = requireNonNull(access, "access is null");
         this.links = requireNonNull(links, "links is null");
@@ -100,6 +108,24 @@ class SlackMessages
     public List<String> named(Viewer viewer, String text, Optional<String> home)
     {
         return SlackAddress.in(text).stream().filter(address -> group.at(address.host()).isPresent()).map(SlackAddress::link).collect(toImmutableList());
+    }
+
+    /** As long as a message is kept. One that is not in a channel was written for the people it went to. */
+    @Override
+    public List<Item.Link> naming(Viewer viewer, Item item, List<String> parts, Predicate<String> names)
+    {
+        return messages.inChannelsHolding(parts, NAMING).stream().filter(message -> names.test(SlackPrompt.words(post(message), MESSAGE)))
+                // The link to an answer need not say which thread it is in.
+                .flatMap(message -> SlackAddress.of(message.permalink()).map(link -> new SlackAddress(link.host(), link.channel(), message.threadRoot())).stream()
+                        .filter(address -> group.at(address.host()).isPresent())
+                        .map(address -> new Item.Link(LookUp.NAMES_IT, address.link(), Optional.of(ref(address, author(post(message)) + " in " + message.channelName(), ""))
+                                .filter(_ -> closed(viewer, address.link()).isEmpty()))))
+                .collect(toImmutableList());
+    }
+
+    private static SlackThread.Post post(SlackMessage message)
+    {
+        return SlackThread.Post.read(message.ts(), message.authorId(), message.authorName(), message.text(), message.blocks());
     }
 
     /** Which workspace a channel is in is known only when it is read. */

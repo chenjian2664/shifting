@@ -65,12 +65,14 @@ public class SqliteAppSettingsStore
     @Transactional(readOnly = true)
     public List<String> keys(String prefix, String suffix)
     {
-        return ImmutableList.copyOf(repository.findKeys(escapeLike(requireKey(prefix)) + "%", suffix));
+        return ImmutableList.copyOf(repository.findKeys(LikePattern.escape(requireKey(prefix)) + "%", suffix));
     }
 
-    private static String escapeLike(String text)
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> keysHolding(String shape, List<String> parts)
     {
-        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return ImmutableList.copyOf(repository.findKeysHolding(requireKey(shape), LikePattern.holding(parts)));
     }
 
     @Override

@@ -113,6 +113,7 @@ class TestDefaultJiraClient
         when(context.metadata(any())).thenAnswer(call -> call.getArgument(0));
         when(settings.get(anyString())).thenAnswer(call -> Optional.ofNullable(saved.get(call.getArgument(0))));
         when(settings.keys(anyString(), anyString())).thenCallRealMethod();
+        when(settings.keysHolding(anyString(), any())).thenCallRealMethod();
         when(settings.keys(anyString())).thenAnswer(call -> saved.keySet().stream().filter(key -> key.startsWith(call.getArgument(0))).collect(ImmutableList.toImmutableList()));
         doAnswer(call -> {
             saved.put(call.getArgument(0), call.getArgument(1));
@@ -346,6 +347,35 @@ class TestDefaultJiraClient
         assertThat(jira.issue("connection", "cloud", "1001").key()).isEqualTo("ENG-7");
         assertThatThrownBy(() -> jira.issue("connection", "cloud", "ENG-7")).isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> jira.refreshIssueByKey("connection", "cloud", "1001")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void findsSavedTicketsByWhatTheirTextOrTheirCommentsHold()
+            throws Exception
+    {
+        JiraDtos.Connection connection = remote.get("connection");
+        when(remote.list()).thenReturn(ImmutableList.of(connection));
+        JsonNode comment = json("""
+                {"id":"1","author":{"accountId":"alice","displayName":"Alice"},"created":"2026-12-01T10:00:00.000+0000","body":{"type":"doc","version":1,"content":[
+                  {"type":"paragraph","content":[{"type":"text","text":"Same as ENG-9, see my-org/my_repo#12 and "},
+                   {"type":"inlineCard","attrs":{"url":"https://github.com/my-org/my_repo/pull/13"}}]}]}}
+                """);
+        JiraIssue ticket = JiraMapping.issue("connection", "cloud", "https://example.atlassian.net", ticket()).withComments(
+                ImmutableList.of(JiraMapping.comment("https://example.atlassian.net", Optional.empty(), comment)), false);
+        cache.write("connection.cloud.issue.1001", ticket);
+        cache.write("connection.cloud.issue.1001.detail", ImmutableMap.of("said", "ENG-10"));
+        cache.write("gone.cloud.issue.1002", JiraMapping.issue("gone", "cloud", "https://example.atlassian.net", completedTicket("1002")));
+
+        // A text is saved as Markdown inside JSON, where a name has other signs in it, and an address has none.
+        for (ImmutableList<String> parts : ImmutableList.of(ImmutableList.of("ENG-9"), ImmutableList.of("my-org/my_repo", "12"), ImmutableList.of("MY-ORG/MY_REPO", "13"),
+                ImmutableList.of("example.atlassian.net"))) {
+            assertThat(jira.cachedIssuesHolding(parts, _ -> true)).as("%s", parts).extracting(JiraIssue::id).containsExactly("1001");
+        }
+        assertThat(jira.cachedIssuesHolding(ImmutableList.of("ENG-10"), _ -> true)).as("only what is the ticket's own").isEmpty();
+        // Nothing more is read of one that nobody wants.
+        clearInvocations(context);
+        assertThat(jira.cachedIssuesHolding(ImmutableList.of("ENG-9"), _ -> false)).isEmpty();
+        verify(context, never()).metadata(any());
     }
 
     @Test

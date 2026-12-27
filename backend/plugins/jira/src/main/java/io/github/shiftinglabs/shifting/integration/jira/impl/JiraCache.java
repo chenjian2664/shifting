@@ -54,6 +54,12 @@ public class JiraCache
         return settings.keys("jira.", suffix).stream().map(key -> key.substring("jira.".length())).collect(toImmutableList());
     }
 
+    /** The keys of this shape whose value holds these parts in this order, in any case. */
+    public List<String> keysHolding(String shape, List<String> parts)
+    {
+        return settings.keysHolding("jira." + shape, parts).stream().map(key -> key.substring("jira.".length())).collect(toImmutableList());
+    }
+
     public void delete(String key)
     {
         settings.delete("jira." + key);

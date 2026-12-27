@@ -85,6 +85,28 @@ class TestSqliteSlackMessageStore
         assertThat(store.serverId("C0SHARED")).contains("slack-1");
     }
 
+    @Test
+    void findsWhatIsSaidInChannelsAndNotInDirectMessages()
+    {
+        store.saveNew(ImmutableList.of(saying("#release", "1796725100.000100", "Is demo-7 in it?", MONDAY),
+                saying("#uploads", "1796725200.000100", "DEMO-7 is done", MONDAY.plusSeconds(60)),
+                saying("DM", "1796725300.000100", "DEMO-7 is late, between us", MONDAY), saying("Multi-person DM", "1796725400.000100", "DEMO-7?", MONDAY),
+                saying("#release", "1796725500.000100", "Another one", MONDAY),
+                // Slack did not say what this is, so it has its id for a name, and it can be the talk of a few people.
+                saying("#C0RELEASE", "1796725600.000100", "DEMO-7, not for everyone", MONDAY)));
+
+        assertThat(store.inChannelsHolding(ImmutableList.of("DEMO-7"), 10)).as("the newest first").extracting(SlackMessage::text)
+                .containsExactly("DEMO-7 is done", "Is demo-7 in it?");
+        assertThat(store.inChannelsHolding(ImmutableList.of("DEMO-7"), 1)).extracting(SlackMessage::text).containsExactly("DEMO-7 is done");
+        assertThat(store.inChannelsHolding(ImmutableList.of("DEMO_7"), 10)).isEmpty();
+    }
+
+    private static SlackMessage saying(String channelName, String ts, String text, Instant seen)
+    {
+        return new SlackMessage("slack-1", "C0RELEASE", channelName, ts, Optional.empty(), "U0PRIYA", "Priya Shah", text, "https://example.slack.com/archives/C0RELEASE/p"
+                + ts.replace(".", ""), SlackMessage.Kind.CHANNEL, Optional.empty(), seen, Optional.empty());
+    }
+
     private static SlackMessage message(String channel, String ts, Optional<String> threadTs, SlackMessage.Kind kind, Optional<String> group, Instant seen)
     {
         return new SlackMessage("slack-1", channel, "#release", ts, threadTs, "U0PRIYA", "Priya Shah", "can you check the release notes before Friday?",

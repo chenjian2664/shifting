@@ -17,6 +17,7 @@ import io.github.shiftinglabs.shifting.core.domain.SlackMessage;
 import io.github.shiftinglabs.shifting.core.store.SlackMessageStore;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.SlackMessageEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.SlackMessageJpaRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,6 +61,13 @@ public class SqliteSlackMessageStore
     public List<SlackMessage> since(Instant since)
     {
         return messages.findByFirstSeenGreaterThanEqualOrderByFirstSeenAscTsAsc(since).stream().map(SlackMessageEntity::toDomain).collect(toImmutableList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SlackMessage> inChannelsHolding(List<String> parts, int limit)
+    {
+        return messages.findInChannelsHolding(LikePattern.holding(parts), PageRequest.of(0, limit)).stream().map(SlackMessageEntity::toDomain).collect(toImmutableList());
     }
 
     @Override

@@ -103,6 +103,9 @@ public interface PullRequestStore
     /** Requests of any repository whose title, branch or saved description names the ticket with this key, the most recently updated first. */
     List<PullRequest> findNaming(String key, int limit);
 
+    /** Requests of any repository whose title or saved description holds these parts in this order, in any case, the most recently updated first. */
+    List<PullRequest> findHolding(List<String> parts, int limit);
+
     /**
      * The request at a repository path; when servers share the path, the most recently updated one. What was saved earlier can name a repository
      * as it was called then: that path finds it, too, unless another repository has the path now.

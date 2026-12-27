@@ -15,6 +15,11 @@ package io.github.shiftinglabs.shifting.core.store;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
+
+import static java.util.regex.Pattern.CASE_INSENSITIVE;
+import static java.util.regex.Pattern.DOTALL;
+import static java.util.stream.Collectors.joining;
 
 /**
  * Durable key-value application settings. Typed application services own the
@@ -30,6 +35,19 @@ public interface AppSettingsStore
     default List<String> keys(String prefix, String suffix)
     {
         return keys(prefix).stream().filter(key -> key.endsWith(suffix)).toList();
+    }
+
+    /**
+     * The keys of a shape whose value holds these parts in this order, in any case, whatever stands between them.
+     *
+     * @param shape what the keys look like, with a star for any number of signs and [0-9] for a digit, such as list.*.row.*[0-9]
+     */
+    default List<String> keysHolding(String shape, List<String> parts)
+    {
+        Pattern keys = Pattern.compile(shape.replace(".", "\\.").replace("*", ".*"), DOTALL);
+        Pattern holds = Pattern.compile(parts.stream().map(Pattern::quote).collect(joining(".*")), CASE_INSENSITIVE | DOTALL);
+        return keys(shape.substring(0, shape.indexOf('*'))).stream()
+                .filter(key -> keys.matcher(key).matches() && get(key).filter(value -> holds.matcher(value).find()).isPresent()).toList();
     }
 
     void put(String key, String value);

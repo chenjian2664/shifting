@@ -58,6 +58,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -96,8 +97,8 @@ public class StartList
     private static final int UNREAD = 2;
     /** How many things of the user's words are read. Nobody means to start with a hundred. */
     private static final int NAMES = 10;
-    /** Only a mention: what a task's agent opened, and the tasks where the user named the thing. */
-    private static final Set<String> ASIDE = ImmutableSet.of(LookUp.OPENED, LookUp.NAMED_IN);
+    /** Only a mention: what a task's agent opened, who else opened the thing, and the tasks where the user named it. */
+    private static final Set<String> ASIDE = ImmutableSet.of(LookUp.OPENED, LookUp.READ_IN, LookUp.NAMED_IN);
 
     private final LookUp items;
     private final OwnItems own;
@@ -297,7 +298,7 @@ public class StartList
         Set<String> seen = Sets.newHashSet();
         List<String> mine = mine(asking, seen);
         List<Entry> named = message.stream().flatMap(sent -> named(asking, sent)).filter(name -> seen.add(lower(name))).limit(NAMES)
-                .map(name -> entry(asking.saved(), name)).filter(entry -> !entry.ref().title().isBlank()).collect(toImmutableList());
+                .map(name -> alone(asking, name)).filter(entry -> !entry.ref().title().isBlank()).collect(toImmutableList());
         named.stream().flatMap(entry -> entry.item().stream()).forEach(item -> items.save(asking, NAMED, item));
         List<String> all = Stream.of(mine.stream(), news.stream(), named.stream().map(entry -> "named in this message: " + StartText.line(entry.ref())))
                 .flatMap(each -> each).collect(toImmutableList());
@@ -446,9 +447,20 @@ public class StartList
 
     private Entry entry(Viewer viewer, String name)
     {
+        return entry(viewer, name, items::opened);
+    }
+
+    /** One of which only a line is told, so its links are of no use, and to find them takes a while. */
+    private Entry alone(Viewer viewer, String name)
+    {
+        return entry(viewer.saved(), name, items::alone);
+    }
+
+    private Entry entry(Viewer viewer, String name, BiFunction<Viewer, String, LookUp.Opened> read)
+    {
         try {
             // Slack answers through the desktop's window or not at all, and no turn waits for that.
-            LookUp.Opened opened = items.opened(items.kind(viewer, name).equals(WorkRef.SLACK) ? viewer.saved() : viewer, name);
+            LookUp.Opened opened = read.apply(items.kind(viewer, name).equals(WorkRef.SLACK) ? viewer.saved() : viewer, name);
             return new Entry(counted(opened.item()), Optional.of(opened), opened.item().failure());
         }
         catch (RuntimeException failure) {
@@ -475,7 +487,8 @@ public class StartList
     /** A link with the same, as far as it is saved. */
     private WorkRef counted(Viewer viewer, Item.Link link)
     {
-        return known(viewer, link.name()).map(opened -> counted(opened.item())).orElseGet(() -> items.ref(viewer, link));
+        return items.closed(viewer, link.name()).isPresent() ? items.ref(viewer, link) : alone(viewer, link.name()).item().map(StartList::counted)
+                .orElseGet(() -> items.ref(viewer, link));
     }
 
     /** What is saved of a thing, when the task may know more than its name. Asking for a closed one would tell the agent to ask the user for it. */
@@ -552,7 +565,7 @@ public class StartList
         // After the first has merged, the agent may open another on a branch of its own. The work goes on in that one.
         Optional<WorkRef> request = pulls.stream().filter(name -> items.line(viewer, name).filter(pull -> !ended(pull)).isPresent()).findFirst()
                 .or(() -> pulls.stream().findFirst())
-                .filter(name -> seen.add(lower(name))).map(name -> entry(viewer.saved(), name).ref());
+                .filter(name -> seen.add(lower(name))).map(name -> alone(viewer, name).ref());
         return Stream.concat(request.stream().map(ref -> "this task's pull request: " + StartText.line(ref) + (ended(ref) ? ". New work starts a new task" : "")),
                         linked.list(id).stream().map(link -> HostedItems.name(viewer, link.repo(), true, link.number())).filter(name -> seen.add(lower(name)))
                                 .map(name -> "a pull request that the user linked to this task: " + StartText.line(items.ref(viewer, new Item.Link("", name)))))

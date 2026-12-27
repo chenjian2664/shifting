@@ -66,6 +66,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
@@ -73,6 +74,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.ago;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.day;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.labels;
@@ -114,6 +116,8 @@ class HostedItems
     /** So many sub-issues are asked for, and the host does not say whether there are more. */
     private static final int SUB_ISSUES = 50;
     private static final String KEPT = "this task's model account may only be used for its own repository";
+    /** So many texts of each kind are looked at for a name. */
+    private static final int NAMING = 100;
 
     private final WorkspaceStore workspaces;
     private final WorkspaceHostingService hosting;
@@ -173,6 +177,30 @@ class HostedItems
     public List<String> named(Viewer viewer, String text, Optional<String> home)
     {
         return matches(viewer, text).filter(match -> home.isPresent() || !bare(match)).map(match -> name(viewer, match, home.orElse(""))).distinct().collect(toImmutableList());
+    }
+
+    /** Of an issue or a request the host itself tells who names it. */
+    @Override
+    public List<Item.Link> naming(Viewer viewer, Item item, List<String> parts, Predicate<String> names)
+    {
+        if (ImmutableSet.of(ISSUE, PULL_REQUEST).contains(item.ref().kind())) {
+            return ImmutableList.of();
+        }
+        List<PullRequest> requests = pullRequests.findHolding(parts, NAMING);
+        Map<Long, String> bodies = details.findBodies(requests.stream().map(PullRequest::id).collect(toImmutableSet()));
+        return Stream.concat(requests.stream().filter(request -> names.test(request.title() + "\n" + bodies.getOrDefault(request.id(), "")))
+                                .flatMap(request -> pullRequests.findHostingIdentity(request.id()).stream()
+                                        .flatMap(row -> here(viewer, row.repositoryId())).map(path -> name(viewer, path, true, request.number()))),
+                        issues.findHolding(parts, NAMING).stream().filter(row -> names.test(row.issue().title() + "\n" + row.issue().body()))
+                                .flatMap(row -> here(viewer, row.repositoryId()).map(path -> name(viewer, path, false, row.issue().number()))))
+                .map(name -> new Item.Link(LookUp.NAMES_IT, name)).collect(toImmutableList());
+    }
+
+    /** What a repository on the task's own host is called now. */
+    private Stream<String> here(Viewer viewer, long repositoryId)
+    {
+        return identities.findRepository(repositoryId).filter(repository -> identities.findInstance(repository.instanceId())
+                .filter(host -> host.webBaseUrl().equals(viewer.server().webBaseUrl())).isPresent()).map(HostingRepository::fullPath).stream();
     }
 
     /** The request that a name means, without asking the host; empty for any other name. */

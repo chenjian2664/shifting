@@ -35,6 +35,9 @@ public interface RepositoryIssueStore
     /** One page of these repositories' stored open issues that match the filter, together, the most recently updated first. */
     OpenIssuePage findPageAcross(Set<Long> repositoryIds, IssueFilter filter, int page, int pageSize);
 
+    /** The stored open issues of any repository whose title or text holds these parts in this order, in any case, the most recently updated first. */
+    List<OpenIssuePage.Row> findHolding(List<String> parts, int limit);
+
     Optional<RepositoryIssue> find(long repositoryId, int issueNumber);
 
     Optional<RepositoryIssue> findByRemoteId(long repositoryId, long issueId);

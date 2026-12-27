@@ -81,6 +81,10 @@ public interface PullRequestJpaRepository
             + "AND function('glob', :names, CONCAT(' ', LOWER(d.body), ' ')) = 1)) AND " + SHOWN + " ORDER BY e.updatedAt DESC, e.id DESC")
     List<PullRequestEntity> findNaming(@Param("holds") String holds, @Param("names") String names, Pageable pageable);
 
+    @Query("SELECT e FROM PullRequestEntity e WHERE (LOWER(e.title) LIKE :holds ESCAPE '\\' OR EXISTS (SELECT d.prId FROM PrDetailEntity d WHERE d.prId = e.id "
+            + "AND LOWER(d.body) LIKE :holds ESCAPE '\\')) AND " + SHOWN + " ORDER BY e.updatedAt DESC, e.id DESC")
+    List<PullRequestEntity> findHolding(@Param("holds") String holds, Pageable pageable);
+
     @Query("SELECT e FROM PullRequestEntity e WHERE e.mergedAt >= :from AND e.mergedAt < :to AND " + SHOWN + " ORDER BY e.mergedAt")
     List<PullRequestEntity> findMergedBetween(@Param("from") Instant from, @Param("to") Instant to);
 

@@ -810,6 +810,9 @@ class TestSqlitePrDetailStore
         assertThat(requests.findNaming("DEMO-7", 10)).as("the most recently updated first").extracting(PullRequest::number).containsExactly(45, 44, 43);
         assertThat(requests.findNaming("DEMO-7", 1)).extracting(PullRequest::number).containsExactly(45);
         assertThat(requests.findNaming("DEMO-8", 10)).isEmpty();
+        assertThat(requests.findHolding(ImmutableList.of("belongs", "demo-7"), 10)).as("in this order").extracting(PullRequest::number).containsExactly(45);
+        assertThat(requests.findHolding(ImmutableList.of("demo-7", "belongs"), 10)).isEmpty();
+        assertThat(requests.findHolding(ImmutableList.of("DEMO-7"), 1)).as("whoever asks looks closer").extracting(PullRequest::number).containsExactly(47);
     }
 
     private long request(int number, String title, String branch)

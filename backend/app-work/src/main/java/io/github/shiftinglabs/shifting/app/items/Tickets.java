@@ -42,12 +42,14 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -104,12 +106,12 @@ class Tickets
     @Override
     public Optional<String> name(Viewer viewer, String asked)
     {
-        // A pick names the ticket by its site and id, and a board's page in its query.
         List<String> pick = Splitter.on(':').splitToList(asked);
-        String reference = pick.size() == 3 && pick.getFirst().equals("jira") ? jira.cachedIssue(pick.get(1), pick.get(2)).map(JiraIssue::url).orElse(asked) : asked;
-        // What stands behind the key in an address, such as the comment it goes to.
-        String plain = reference.replaceFirst("(?i)^(https://[^/]+)/.*[?&]selectedIssue=([a-z][a-z0-9_]*-\\d+).*$", "$1/browse/$2").replaceFirst("/?[?#].*$", "");
         try {
+            // A pick names the ticket by its site and id, and a board's page in its query. Anybody can write one with an id that no ticket can have.
+            String reference = pick.size() == 3 && pick.getFirst().equals("jira") ? jira.cachedIssue(pick.get(1), pick.get(2)).map(JiraIssue::url).orElse(asked) : asked;
+            // What stands behind the key in an address, such as the comment it goes to.
+            String plain = reference.replaceFirst("(?i)^(https://[^/]+)/.*[?&]selectedIssue=([a-z][a-z0-9_]*-\\d+).*$", "$1/browse/$2").replaceFirst("/?[?#].*$", "");
             return Optional.of(usual(plain));
         }
         catch (IllegalArgumentException notATicket) {
@@ -126,6 +128,16 @@ class Tickets
         return Stream.concat(PICK.matcher(text).results().map(MatchResult::group),
                         candidates.stream().filter(candidate -> candidate.contains("/") || projects.contains(JiraTicketReference.project(candidate))))
                 .flatMap(candidate -> named(viewer, candidate).stream()).distinct().collect(toImmutableList());
+    }
+
+    @Override
+    public List<Item.Link> naming(Viewer viewer, Item item, List<String> parts, Predicate<String> names)
+    {
+        // ponytail: its fields are saved elsewhere, so a name that stands in one of them alone is not found from here.
+        return jira.cachedIssuesHolding(parts, ticket -> names.test(Stream.concat(Stream.of(ticket.title(), unescape(ticket.body())),
+                        ticket.comments().stream().map(comment -> unescape(comment.body()))).collect(joining("\n")))).stream()
+                .sorted(Comparator.comparing(JiraIssue::updatedAt).reversed()).map(ticket -> new Item.Link(LookUp.NAMES_IT, AgendaRefs.jira(ticket.cloudId(), ticket.id())))
+                .collect(toImmutableList());
     }
 
     private Optional<String> named(Viewer viewer, String candidate)

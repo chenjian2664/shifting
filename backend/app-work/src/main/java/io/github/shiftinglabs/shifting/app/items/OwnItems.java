@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -112,6 +113,14 @@ class OwnItems
     public List<String> named(Viewer viewer, String text, Optional<String> home)
     {
         return NAME.matcher(text).results().map(MatchResult::group).filter(name -> about(viewer, name).isPresent()).distinct().collect(toImmutableList());
+    }
+
+    /** The user's own words on an issue or a ticket, and the Epic it is in. */
+    @Override
+    public List<Item.Link> naming(Viewer viewer, Item item, List<String> parts, Predicate<String> names)
+    {
+        return workItems.findByIdentity(item.key()).filter(work -> work.workspaceId().equals(viewer.workspaceId())).filter(OwnItems::saysMore)
+                .map(work -> new Item.Link(LookUp.NAMES_IT, AgendaRefs.work(work.id()))).stream().collect(toImmutableList());
     }
 
     /** What Shifting keeps of a ticket is as closed as the ticket, and what a task answered is as closed as what it read. */

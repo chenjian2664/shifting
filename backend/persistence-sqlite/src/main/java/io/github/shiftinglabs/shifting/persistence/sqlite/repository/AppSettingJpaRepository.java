@@ -24,4 +24,7 @@ public interface AppSettingJpaRepository
 {
     @Query("SELECT s.key FROM AppSettingEntity s WHERE s.key LIKE :prefix ESCAPE '\\' AND (:suffix = '' OR substring(s.key, length(s.key) - length(:suffix) + 1) = :suffix)")
     List<String> findKeys(String prefix, String suffix);
+
+    @Query("SELECT s.key FROM AppSettingEntity s WHERE function('glob', :shape, s.key) = 1 AND LOWER(s.value) LIKE :holds ESCAPE '\\'")
+    List<String> findKeysHolding(String shape, String holds);
 }

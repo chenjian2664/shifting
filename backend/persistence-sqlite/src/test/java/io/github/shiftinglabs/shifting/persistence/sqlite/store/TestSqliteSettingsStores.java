@@ -13,12 +13,15 @@
  */
 package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.domain.RemoteSource;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -120,5 +123,46 @@ class TestSqliteSettingsStores
         assertThat(settings.keys("jira.", "A_B.issue.1")).isEmpty();
         assertThat(settings.keys("jira.a_b.")).containsExactly("jira.a_b.issue.1");
         assertThat(settings.keys("jira.%")).isEmpty();
+    }
+
+    @Test
+    void findsKeysOfAShapeByWhatTheirValueHolds()
+    {
+        settings.put("jira.a.issue.1", "{\"body\":\"See https://github.com/Owner/Repo_1/issues/31\"}");
+        settings.put("jira.a.issue.2", "{\"body\":\"31 people use owner/repo_1\"}");
+        settings.put("jira.a.issue.3", "{\"body\":\"owner/repoX1#31\"}");
+        settings.put("jira.a.issue.1.detail", "owner/repo_1#31");
+        settings.put("jira.a.list.4", "owner/repo_1#31");
+        settings.put("jiraXa.issue.5", "owner/repo_1#31");
+        entities.flush();
+        entities.clear();
+        AppSettingsStore plain = new AppSettingsStore()
+        {
+            @Override
+            public Optional<String> get(String key)
+            {
+                return settings.get(key);
+            }
+
+            @Override
+            public List<String> keys(String prefix)
+            {
+                return settings.keys(prefix);
+            }
+
+            @Override
+            public void put(String key, String value) {}
+
+            @Override
+            public void delete(String key) {}
+        };
+
+        // As the tests of other modules find them, and as SQLite does.
+        for (AppSettingsStore store : ImmutableList.of(plain, settings)) {
+            assertThat(store.keysHolding("jira.*.issue.*[0-9]", ImmutableList.of("owner/repo_1", "31"))).as("in this order, in any case, and each sign as it is")
+                    .containsExactly("jira.a.issue.1");
+            assertThat(store.keysHolding("jira.*.issue.*[0-9]", ImmutableList.of("OWNER/REPO_1"))).containsExactlyInAnyOrder("jira.a.issue.1", "jira.a.issue.2");
+            assertThat(store.keysHolding("jira.*.issue.*[0-9]", ImmutableList.of("100%"))).isEmpty();
+        }
     }
 }

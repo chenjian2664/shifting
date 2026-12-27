@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /** Explicit remote operations and cache-only projections for Jira tickets. */
 public interface JiraClient
@@ -109,6 +110,13 @@ public interface JiraClient
 
     /** The saved tickets with this key: one for each site that has such a project. */
     List<JiraIssue> cachedIssuesWithKey(String key);
+
+    /**
+     * The saved tickets that hold these parts in this order, in any case.
+     *
+     * @param wanted looks closer, since the parts need not stand in the ticket's own words, and before anything more is read of the ticket
+     */
+    List<JiraIssue> cachedIssuesHolding(List<String> parts, Predicate<JiraIssue> wanted);
 
     /** The projects of every ticket saved so far, such as DEMO; a name such as UTF-8 is no ticket. */
     Set<String> projects();

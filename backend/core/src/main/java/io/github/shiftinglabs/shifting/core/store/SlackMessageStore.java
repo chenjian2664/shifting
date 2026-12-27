@@ -27,6 +27,9 @@ public interface SlackMessageStore
     /** Every kept message first seen at or after {@code since}, oldest first. */
     List<SlackMessage> since(Instant since);
 
+    /** The kept messages in channels that hold these parts in this order, in any case, the newest first. What is said in a direct message is not among them. */
+    List<SlackMessage> inChannelsHolding(List<String> parts, int limit);
+
     void deleteBefore(Instant firstSeen);
 
     /** Drops every message one Slack workspace's server found, when that workspace is removed. */

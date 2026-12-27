@@ -375,6 +375,13 @@ public class SqlitePullRequestStore
                 .map(entity -> entity.toDomain(null)).collect(toImmutableList());
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<PullRequest> findHolding(List<String> parts, int limit)
+    {
+        return jpaRepository.findHolding(LikePattern.holding(parts), PageRequest.of(0, limit)).stream().map(entity -> entity.toDomain(null)).collect(toImmutableList());
+    }
+
     private PullRequestPage toPage(Page<PullRequestEntity> rows, int page, int pageSize, long openPullRequests)
     {
         Set<Long> ids = rows.stream()

@@ -145,6 +145,25 @@ class TestSqliteHostedIssueIdentity
         assertThat(titled("s_ows")).isEmpty();
     }
 
+    @Test
+    void findsStoredIssuesOfAnyRepositoryByWhatTheirWordsHold()
+    {
+        issues.saveSyncPage(101, ImmutableList.of(saying(1, "DEMO-7: Uploads fail", ""), saying(2, "Another", "Belongs to demo-7")));
+        issues.saveSyncPage(102, ImmutableList.of(saying(3, "Elsewhere", "As in https://demo.slack.com/archives/C1/p1797079000000001"), saying(4, "Quiet", "")));
+
+        assertThat(issues.findHolding(ImmutableList.of("DEMO-7"), 10)).as("the most recently updated first")
+                .extracting(OpenIssuePage.Row::repositoryId, row -> row.issue().number()).containsExactly(tuple(101L, 2), tuple(101L, 1));
+        assertThat(issues.findHolding(ImmutableList.of("DEMO-7"), 1)).extracting(row -> row.issue().number()).containsExactly(2);
+        assertThat(issues.findHolding(ImmutableList.of("/archives/C1/", "1797079000"), 10)).extracting(OpenIssuePage.Row::repositoryId, row -> row.issue().number())
+                .containsExactly(tuple(102L, 3));
+    }
+
+    private static RepositoryIssue saying(int number, String title, String body)
+    {
+        return new RepositoryIssue(number * 10L, number, title, body, "alice", "", "https://github.com/group/repo/issues/" + number, ImmutableList.of(), ImmutableList.of(), 0,
+                Instant.EPOCH, Instant.EPOCH.plusSeconds(number), Optional.empty());
+    }
+
     private Iterable<RepositoryIssue> titled(String text)
     {
         return issues.findPage(101, RepoRef.of("group", "repo"), IssueFilter.of(text, Optional.empty(), Optional.empty()), 0, 50).issues();

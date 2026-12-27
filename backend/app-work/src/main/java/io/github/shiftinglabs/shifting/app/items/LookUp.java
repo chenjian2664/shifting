@@ -19,6 +19,7 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.ListMultimap;
 import com.google.common.collect.Multimaps;
 import com.google.common.collect.Sets;
@@ -35,6 +36,8 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -45,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -71,6 +75,7 @@ import static java.util.stream.Collectors.joining;
 @Component
 public class LookUp
 {
+    private static final Logger log = LoggerFactory.getLogger(LookUp.class);
     // An answer stays under 12,000 characters: its first line, what stands before the text, then this much of it.
     private static final int ABOUT = 300;
     private static final int HEAD = 2500;
@@ -78,6 +83,8 @@ public class LookUp
     private static final int LINKS = 20;
     /** How many links of one kind stand before the text. */
     private static final int FEW = 5;
+    /** So many of the tasks that read a thing are told, the newest. To ask whether one may be told can take a while. */
+    private static final int READERS = 10;
     private static final String TEXT_NAMES = "Its text names";
     private static final String COMMENTS_NAME = "Its comments name";
     static final String NAMED_BY = "Pull requests that name it";
@@ -87,6 +94,8 @@ public class LookUp
     static final String OPENED = "Read";
     static final String NAMED_IN = "Named in";
     private static final String WENT_ON = "Went on in";
+    static final String NAMES_IT = "What else names it";
+    static final String READ_IN = "Last read in";
     private static final String UNKNOWN = "nothing Shifting can open goes by that name";
     private static final Pattern TICKET = Pattern.compile("(?i)(?:https://[^/\\s]+/\\S*)?\\b[a-z][a-z0-9_]*-\\d+");
     private static final Set<AgendaRefs.Kind> OWN = Sets.immutableEnumSet(AgendaRefs.Kind.TASK, AgendaRefs.Kind.WORK, AgendaRefs.Kind.EPIC);
@@ -183,6 +192,12 @@ public class LookUp
     {
         Item item = item(viewer, asked, false).item();
         return new Opened(item, links(viewer, item, false).shown());
+    }
+
+    /** The same without what it links to. To find that takes longer than the thing itself, and a turn waits. */
+    Opened alone(Viewer viewer, String asked)
+    {
+        return new Opened(item(viewer, asked, false).item(), ImmutableList.of(), 0);
     }
 
     /** The task with all that it reached: an open private thing leads on to what it links. */
@@ -452,8 +467,8 @@ public class LookUp
     }
 
     /**
-     * What came before it, who made it, what its service says, what was made from it, what a task's agent opened, and what its text and its
-     * comments name. A thing the task may not know of is left out, unless what the agent reads names it anyway.
+     * What came before it, who made it, what its service says, what was made from it, what a task's agent opened, what its text and its comments
+     * name, what else names it, and who else read it. A thing the task may not know of is left out, unless what the agent reads names it anyway.
      */
     private Links links(Viewer viewer, Item item, boolean own)
     {
@@ -470,12 +485,16 @@ public class LookUp
         Stream<Item.Link> after = Stream.of(CAME_FROM, NAMED).flatMap(kind -> links.to(item.key()).stream().filter(link -> link.kind() == kind))
                 .filter(link -> !item.tasks().contains(WorkLink.taskId(link.from()).orElse("")))
                 .map(link -> new Item.Link(link.kind() == NAMED ? NAMED_IN : WENT_ON, name(viewer, link.from(), "")));
+        // A repair reads as well, and so do tasks of other repositories. None of them opens here.
+        Stream<Item.Link> readIn = links.to(item.key()).reversed().stream().filter(link -> link.kind() == READ)
+                .map(link -> new Item.Link(READ_IN, name(viewer, link.from(), ""))).filter(link -> found(viewer, link.name()).isPresent()).limit(READERS);
         List<String> text = names(viewer, String.join("\n", item.ref().title(), String.join("\n", item.facts()), item.text()), item.home());
         List<String> comments = names(viewer, String.join("\n", item.comments()), item.home());
         // Neither the thing itself nor the task that asks is news.
         Set<String> seen = Sets.newHashSet(same(item.name()), same(AgendaRefs.task(viewer.task().id().toString())));
+        // Two things can name each other. What this one names comes first, since only that leads on from a private thing.
         List<Item.Link> all = Stream.of(before, by, made, item.links().stream(), after, opened, text.stream().map(name -> new Item.Link(TEXT_NAMES, name)),
-                        comments.stream().map(name -> new Item.Link(COMMENTS_NAME, name)))
+                        comments.stream().map(name -> new Item.Link(COMMENTS_NAME, name)), naming(viewer, item), readIn)
                 .flatMap(each -> each).map(link -> usual(viewer, link)).filter(link -> !link.name().isBlank() && !origins.deleted(link.name()) && seen.add(same(link.name())))
                 .collect(toImmutableList());
         // The task's own list opens nothing: it may have read a thing while everyone could.
@@ -485,6 +504,8 @@ public class LookUp
             // Nor does what a card names in Slack itself, as with any thread there: strangers write in an open workspace, too.
             boolean slack = WorkLink.isSlack(item.key());
             all.stream().filter(link -> !kept || !link.how().equals(TEXT_NAMES) && !link.how().equals(COMMENTS_NAME)).filter(link -> !slack || !SlackMessages.isName(link.name()))
+                    // Who names a thing may have more to hide than the thing itself.
+                    .filter(link -> !link.how().equals(NAMES_IT) && !link.how().equals(READ_IN))
                     .forEach(link -> reached.getUnchecked(viewer.task().id()).add(lower(link.name())));
         }
         Set<String> read = Stream.concat(text.stream(), comments.stream()).map(LookUp::same).collect(toImmutableSet());
@@ -501,10 +522,53 @@ public class LookUp
      */
     private boolean hidden(Viewer viewer, Item.Link link)
     {
-        boolean anyAccount = link.how().equals(NAMED_BY) || link.how().equals(WENT_ON);
+        boolean anyAccount = link.how().equals(NAMED_BY) || link.how().equals(NAMES_IT) || link.how().equals(WENT_ON);
         return limit(viewer, link.name()).isPresent()
                 || (viewer.guarded() || anyAccount || OWN.contains(AgendaRefs.kind(link.name()))) && link.told().isEmpty() && line(viewer, link.name()).isEmpty()
                 && found(viewer, link.name()).filter(found -> found.reader().isPublic(viewer, found.name())).isEmpty();
+    }
+
+    /** What is saved and names the thing, so that an agent that begins at the end of a chain finds its beginning, too. */
+    private Stream<Item.Link> naming(Viewer viewer, Item item)
+    {
+        List<String> parts = parts(item);
+        if (parts.isEmpty()) {
+            return Stream.of();
+        }
+        // An address in a text is no name of a page, and it may go on to a place in that page.
+        Pattern page = Pattern.compile(Pattern.quote(item.name()) + "(?![\\w/%-])");
+        // Most texts that hold the parts hold them far from each other, and to tell every name in a text takes much longer than to see that.
+        Pattern near = Pattern.compile(parts.stream().map(Pattern::quote).collect(joining("\\S{0,250}?")), Pattern.CASE_INSENSITIVE);
+        Predicate<String> names = item.ref().kind().equals(WorkRef.PAGE) ? text -> page.matcher(text).find()
+                : text -> near.matcher(text).find() && names(viewer, text, Optional.empty()).stream().map(LookUp::same).anyMatch(same(item.name())::equals);
+        return readers.stream().flatMap(reader -> {
+            try {
+                return reader.naming(viewer, item, parts, names).stream();
+            }
+            catch (RuntimeException odd) {
+                // It went through many other things that were saved, and one of them that cannot be read is no reason to keep this one shut.
+                log.warn("What {} knows to name {} is not told", reader.getClass().getSimpleName(), item.key(), odd);
+                return Stream.of();
+            }
+        });
+    }
+
+    /** What stands in every text that names it, whether by its name or by its address; empty for what nobody else names. */
+    private static List<String> parts(Item item)
+    {
+        String name = item.name();
+        return switch (item.ref().kind()) {
+            case WorkRef.ISSUE, WorkRef.PULL_REQUEST -> {
+                HostedItems.Named named = HostedItems.Named.of(name);
+                yield ImmutableList.of(named.path(), Integer.toString(named.number()));
+            }
+            case WorkRef.TICKET -> ImmutableList.of(name.substring(name.lastIndexOf('/') + 1));
+            // A link to an answer has the time of the thread's first message behind its own.
+            case WorkRef.SLACK -> item.ref().address().flatMap(SlackAddress::of)
+                    .map(thread -> ImmutableList.of("/archives/" + thread.channel() + "/", thread.ts().substring(0, thread.ts().indexOf('.')))).orElse(ImmutableList.of());
+            case WorkRef.PAGE -> ImmutableList.of(name);
+            default -> ImmutableList.of();
+        };
     }
 
     private List<String> names(Viewer viewer, String text, Optional<String> home)

@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssueContext;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssueLocks;
 import io.github.shiftinglabs.shifting.integration.jira.JiraQuery;
+import io.github.shiftinglabs.shifting.integration.jira.JiraText;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -806,6 +807,16 @@ public class DefaultJiraClient
         // A ticket that was moved keeps its row and has another key now.
         return cachedIssues(ImmutableList.copyOf(rows.get().getOrDefault(key, ImmutableSet.of())), _ -> true,
                 issue -> issue.key().equals(key) && savedConnections.contains(issue.connectionId()));
+    }
+
+    @Override
+    public List<JiraIssue> cachedIssuesHolding(List<String> parts, Predicate<JiraIssue> wanted)
+    {
+        Set<String> savedConnections = connections.list().stream().map(JiraDtos.Connection::id).collect(toImmutableSet());
+        // A title and an address stand there as they are. In a text, which is Markdown inside JSON, DEMO-9 stands as DEMO\\-9.
+        List<String> escaped = parts.stream().map(part -> JiraText.escape(part).replace("\\", "\\\\")).collect(toImmutableList());
+        List<String> rows = Stream.of(parts, escaped).distinct().flatMap(each -> cache.keysHolding("*.issue.*[0-9]", each).stream()).distinct().collect(toImmutableList());
+        return cachedIssues(rows, _ -> true, issue -> savedConnections.contains(issue.connectionId()) && wanted.test(issue));
     }
 
     @Override

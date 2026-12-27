@@ -37,6 +37,10 @@ public interface RepositoryIssueRowJpaRepository
             + " and (:number = '' or cast(issue.number as String) like concat(:number, '%'))")
     List<RepositoryIssueEntity> findMatching(@Param("repositoryIds") Collection<Long> repositoryIds, @Param("title") String title, @Param("number") String number, Sort sort);
 
+    @Query("select issue from RepositoryIssueEntity issue where lower(issue.title) like :holds escape '\\' or lower(issue.body) like :holds escape '\\'"
+            + " order by issue.updatedAt desc, issue.id desc")
+    List<RepositoryIssueEntity> findHolding(@Param("holds") String holds, Pageable pageable);
+
     Optional<RepositoryIssueEntity> findByRepositoryIdAndNumber(long repositoryId, int number);
 
     boolean existsByRepositoryIdAndConfidentialIsNullAndHtmlUrlContaining(long repositoryId, String part);

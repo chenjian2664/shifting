@@ -13,11 +13,13 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /** Opens one kind of thing a task's work touches, and knows who may read it. */
 interface ItemReader
@@ -35,6 +37,17 @@ interface ItemReader
      * @param home the repository in which a number alone names an issue or a pull request
      */
     List<String> named(Viewer viewer, String text, Optional<String> home);
+
+    /**
+     * The saved things of this kind that name another one: the other direction of {@link #named}. Nobody is asked for them.
+     *
+     * @param parts what stands in every text that names it, in this order, so that few texts have to be read
+     * @param names whether a text names it
+     */
+    default List<Item.Link> naming(Viewer viewer, Item item, List<String> parts, Predicate<String> names)
+    {
+        return ImmutableList.of();
+    }
 
     /** Why the user keeps it out of the task's repository, whoever names it there; empty when they do not. */
     default Optional<String> limit(Viewer viewer, String name)

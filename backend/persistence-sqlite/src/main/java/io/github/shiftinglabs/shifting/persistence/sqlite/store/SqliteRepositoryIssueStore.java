@@ -121,6 +121,14 @@ public class SqliteRepositoryIssueStore
 
     @Override
     @Transactional(readOnly = true)
+    public List<OpenIssuePage.Row> findHolding(List<String> parts, int limit)
+    {
+        return issueRows.findHolding(LikePattern.holding(parts), PageRequest.of(0, limit)).stream()
+                .map(row -> new OpenIssuePage.Row(row.getRepositoryId(), row.toDomain())).collect(ImmutableList.toImmutableList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<RepositoryIssue> find(long repositoryId, int issueNumber)
     {
         return issueRows.findByRepositoryIdAndNumber(repositoryId, issueNumber)
