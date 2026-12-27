@@ -28,6 +28,9 @@ const talk = (more: object = {}) => ({ kind: 'conversation', id: TALK, status: '
 const messages = (number: number, from = SAM, more: object = {}) => ({ kind: 'messages', conversation: TALK, gap: false,
   messages: [{ id: `3f2504e0-4f89-41d3-9a0c-${String(number).padStart(12, '0')}`, number, change: number, from, text: `Message ${number} 👋`, reaches: [], sentAt: 1, deleted: false, reactions: [], ...more }] });
 
+const acceptChunk: ChatFeedHost['fetchFile'] = async (_server, path, init) =>
+  Response.json(Number(/at=(\d+)/.exec(path)?.[1] ?? 0) + (init.body as Uint8Array).length);
+
 /** A helper that hands chat over as the real one does: what waits as bytes, a few at a time, so frames and characters are cut anywhere. */
 function connect(most = 37) {
   let waiting = Buffer.alloc(0);
@@ -50,9 +53,7 @@ function connect(most = 37) {
   });
   const updates: ChatUpdate[] = [];
   const notify = vi.fn<Parameters<ChatFeedHost['notify']>, void>();
-  // The server has all it's sent.
-  const fetchFile = vi.fn<Parameters<ChatFeedHost['fetchFile']>, ReturnType<ChatFeedHost['fetchFile']>>(async (_server, path, init) =>
-    Response.json(Number(/at=(\d+)/.exec(path)?.[1] ?? 0) + (init.body as Uint8Array).length));
+  const fetchFile = vi.fn(acceptChunk);
   const feed = new ChatFeed({ helper, fetchFile, changed: update => { updates.push(update); }, repositories: async () => ['Example/Harbor', 'example/harbor', 'not a name'], notify });
   const says = async (...frames: object[]) => {
     waiting = Buffer.concat([waiting, Buffer.from(frames.map(frame => `${JSON.stringify({ type: 'chat', frame })}\n`).join(''))]);
@@ -259,11 +260,10 @@ it('sends a message once its files are there, and others meanwhile, and leaves o
   feed.files.give(PICTURE.id, new Uint8Array(12));
   feed.files.give(LOG.id, new Uint8Array(5));
   let slow: ((there: Response) => void) | null = null;
-  const all = fetchFile.getMockImplementation()!;
   fetchFile.mockImplementation((server, path, init) => path.startsWith(LOG.id) && (init.body as Uint8Array).length > 0 ? new Promise((resolve, reject) => {
     slow = resolve;
     init.signal?.addEventListener('abort', () => reject(new Error('stopped')));
-  }) : all(server, path, init));
+  }) : acceptChunk(server, path, init));
   await send([PICTURE, LOG]);
   await vi.advanceTimersByTimeAsync(0);
   expect(outbox()).toEqual([expect.objectContaining({ files: [PICTURE, LOG], there: { [PICTURE.id]: 12, [LOG.id]: 0 }, unsent: false })]);
@@ -305,7 +305,6 @@ it('goes on with files after a lost connection, and says why the server takes no
   const { feed, fetchFile, sent, says, connected, drop } = connect();
   await connected('one');
   await says(people, talk(), { kind: 'caughtUp' });
-  const all = fetchFile.getMockImplementation()!;
   fetchFile.mockRejectedValue(new Error('no line'));
   feed.files.give(LOG.id, new Uint8Array(5));
   await feed.act({ kind: 'send', id: WORDS, conversation: TALK, text: 'The log', files: [LOG] });
@@ -313,7 +312,7 @@ it('goes on with files after a lost connection, and says why the server takes no
   await feed.hint();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(feed.snapshot().state.outbox[0]).toMatchObject({ unsent: false });
-  fetchFile.mockImplementation(all);
+  fetchFile.mockImplementation(acceptChunk);
   await connected('two');
   await says(people, talk(), { kind: 'caughtUp' });
   await vi.advanceTimersByTimeAsync(0);

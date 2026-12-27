@@ -16,7 +16,7 @@ import { isHeic, isVideo, maySayWhere, nameOf, plain, videoWithoutPlace, without
 
 const text = (words: string): number[] => [...words].map(letter => letter.charCodeAt(0));
 const bytes = (...parts: (string | number[])[]): Bytes => Uint8Array.from(parts.flatMap(part => typeof part === 'string' ? text(part) : part));
-const has = (all: Bytes | null, words: string) => new TextDecoder('latin1').decode(all!).includes(words);
+const decode = (all: Bytes) => new TextDecoder('latin1').decode(all);
 const big = (value: number) => [value >> 24 & 255, value >> 16 & 255, value >> 8 & 255, value & 255];
 const little = (value: number) => big(value).reverse();
 
@@ -34,12 +34,14 @@ it('takes a photo’s notes out, but how it’s turned and its colors', async ()
   const taken = photo(exif(6, 'II'), segment(0xe1, 'http://ns.adobe.com/xap/1.0/\0<x:xmpmeta GPSLatitude>'), segment(0xe2, 'ICC_PROFILE\0colors'), segment(0xe2, 'MPF\0second'), segment(0xed, 'Photoshop 3.0'), segment(0xfe, 'by me'), segment(0xee, 'Adobe'));
   // A phone's file goes on with a second picture that has notes of its own.
   const clean = await withoutNotes(bytes([...taken], [...photo(exif(1, 'MM'))]), 'image/jpeg');
-  for (const gone of ['GPS', 'xmpmeta', 'MPF', 'Photoshop', 'by me']) expect(has(clean, gone), gone).toBe(false);
-  for (const stays of ['JFIF', 'ICC_PROFILE\0colors', 'Adobe', 'table', 'more']) expect(has(clean, stays), stays).toBe(true);
-  expect([...clean!.slice(-2)]).toEqual([0xff, 0xd9]);
+  if (clean === null) throw new Error('Expected a cleaned JPEG');
+  const contents = decode(clean);
+  for (const gone of ['GPS', 'xmpmeta', 'MPF', 'Photoshop', 'by me']) expect(contents).not.toContain(gone);
+  for (const stays of ['JFIF', 'ICC_PROFILE\0colors', 'Adobe', 'table', 'more']) expect(contents).toContain(stays);
+  expect([...clean.slice(-2)]).toEqual([0xff, 0xd9]);
   // Turned as it was: taking its notes out again changes nothing.
-  expect(await withoutNotes(clean!, 'image/jpeg')).toEqual(clean);
-  expect([...clean!.subarray(2, 38)]).toEqual([...segment(0xe1, 'Exif\0\0MM\0*', big(8), [0, 1, 0x01, 0x12, 0, 3], big(1), [0, 6, 0, 0], big(0))]);
+  expect(await withoutNotes(clean, 'image/jpeg')).toEqual(clean);
+  expect([...clean.subarray(2, 38)]).toEqual([...segment(0xe1, 'Exif\0\0MM\0*', big(8), [0, 1, 0x01, 0x12, 0, 3], big(1), [0, 6, 0, 0], big(0))]);
   expect(await withoutNotes(photo(exif(1, 'MM')), 'image/jpeg')).toEqual(photo());
   // Cut off, or not what it says.
   for (const odd of [taken.slice(0, -6), taken.slice(0, 40), bytes([0xff, 0xd8, 0xff, 0xe1]), bytes([0xff, 0xd8], 'words')]) expect(await withoutNotes(odd, 'image/jpeg')).toBeNull();
@@ -64,7 +66,7 @@ it('zeroes a video’s place, and knows a video and an iPhone’s photo', () => 
   const film = () => bytes([0, 0, 0, 24], 'ftypqt  ', [0, 200, 255], 'mdat 1+1/2 ', '+37.3349-122.0090+010.000/', [0], '+3734.5-12200.9/', 'end');
   const clean = videoWithoutPlace(film());
   expect(clean).toHaveLength(film().length);
-  expect(has(clean, 'mdat 1+1/2 +00.0000-000.0000+000.000/\0+0000.0-00000.0/end')).toBe(true);
+  expect(decode(clean)).toContain('mdat 1+1/2 +00.0000-000.0000+000.000/\0+0000.0-00000.0/end');
   expect([isVideo(film()), isHeic(film())]).toEqual([true, false]);
   expect([bytes([0x1a, 0x45, 0xdf, 0xa3], 'matroska'), bytes('RIFF', little(9), 'AVI LIST')].map(isVideo)).toEqual([true, true]);
   const heic = bytes([0, 0, 0, 24], 'ftypheic');

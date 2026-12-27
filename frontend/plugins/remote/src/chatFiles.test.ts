@@ -50,9 +50,10 @@ function server() {
       if ((init.headers as Record<string, string>).Authorization !== `Bearer pass-${pass}`) return new Response(null, { status: 401 });
       const [name, query] = path.split('?');
       const [each, small] = name.split('/');
-      const at = Number(new URLSearchParams(query).get('at'));
+      const params = new URLSearchParams(query);
+      const at = Number(params.get('at'));
+      const found = held.get(each);
       if (init.method !== 'PUT') {
-        const found = held.get(each);
         if (found === undefined) return new Response(null, { status: 404 });
         const all = Uint8Array.from(small === undefined ? found.bytes.slice(at, at + 512 * 1024) : found.small ?? []);
         return new Response(all.length <= cut ? all : (async function* () {
@@ -60,12 +61,17 @@ function server() {
           throw new Error('cut');
         })() as unknown as BodyInit);
       }
-      if (small !== undefined) held.get(each)!.small = [...body!];
-      const size = Number(new URLSearchParams(query).get('size'));
-      if (!held.has(each) && size > most) return new Response(null, { status: 413 });
-      if (!held.has(each)) held.set(each, { size, bytes: [] });
-      const { bytes } = held.get(each)!;
-      if (at === bytes.length) for (const one of body!) bytes.push(one);
+      if (body === undefined) throw new Error('Expected upload bytes');
+      if (small !== undefined) {
+        if (!found) throw new Error('Preview arrived before its file');
+        found.small = [...body];
+        return Response.json(found.bytes.length);
+      }
+      const size = Number(params.get('size'));
+      if (!found && size > most) return new Response(null, { status: 413 });
+      const bytes = found?.bytes ?? [];
+      if (!found) held.set(each, { size, bytes });
+      if (at === bytes.length) for (const one of body) bytes.push(one);
       return Response.json(bytes.length);
     },
   });
@@ -92,12 +98,14 @@ it('sends a file in pieces with its small picture last, and goes on from what an
   expect(files.has({ ...sent, size: 1 })).toBe(false);
   const there: number[] = [];
   await files.send(sent, await files.start(sent, still), still, now => there.push(now));
-  expect(Uint8Array.from(held.get(sent.id)!.bytes)).toEqual(bytes);
-  expect(held.get(sent.id)?.small).toHaveLength(20);
+  const uploaded = held.get(sent.id);
+  if (!uploaded) throw new Error('The file was never uploaded');
+  expect(Uint8Array.from(uploaded.bytes)).toEqual(bytes);
+  expect(uploaded.small).toHaveLength(20);
   expect(there).toEqual([0, 262_144, 524_288, 600_000]);
   expect(asked).toEqual(['PUT 000000000001?size=600000&at=0 0', 'PUT 000000000001?size=600000&at=0 262144', 'PUT 000000000001?size=600000&at=262144 262144', 'PUT 000000000001?size=600000&at=524288 75712',
     'PUT 000000000001/small 20']);
-  held.get(sent.id)!.bytes.length = 300_000;
+  uploaded.bytes.length = 300_000;
   expect(await files.start(sent, still)).toBe(300_000);
 });
 
@@ -219,11 +227,14 @@ it('gives the server a file of the memo only sealed, the same each time, and ope
   // The line drops for good after the first piece.
   setTrouble((path, body) => path.includes('at=262144') && body !== undefined ? new Error('no line') : undefined);
   await expect(settled(files.send(sent, await files.start(sent, still), still, now => there.push(now)))).rejects.toThrow('no line');
-  const first = [...held.get(sent.id)!.bytes];
+  const partial = held.get(sent.id);
+  if (!partial) throw new Error('The first chunk was never uploaded');
+  const first = [...partial.bytes];
   setTrouble(null);
   await files.send(sent, await files.start(sent, still), still, now => there.push(now));
   expect(Math.max(...there)).toBe(600_000);
-  const kept = held.get(sent.id)!;
+  const kept = held.get(sent.id);
+  if (!kept) throw new Error('The resumed upload is missing');
   expect([kept.size, kept.bytes.length, kept.small?.length]).toEqual([600_037, 600_037, 57]);
   expect(kept.bytes.slice(0, first.length)).toEqual(first);
   expect(Buffer.from(kept.bytes).includes(Buffer.from(bytes.subarray(0, 32)))).toBe(false);
