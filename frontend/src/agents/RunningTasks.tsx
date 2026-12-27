@@ -13,6 +13,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Archive, CheckCircle2, CodeXml, Pencil, Pin, PinOff, Trash2, X } from 'lucide-react';
+import { sameJson, UNCHANGED_MS } from '../dataCache';
 import { loadPinned, PINNED_CHANGED, setPinned, type PinnedItem } from '../home/pinned';
 import type { ZoomedReference } from '../githubReference';
 import { openFromWorkList, taskPageRoute, type PageTarget } from '../workListOpening';
@@ -36,10 +37,17 @@ catch { /* Without a store, results count as new for this session. */ }
 
 const listeners = new Set<(tasks: RunningTask[]) => void>();
 let latest: RunningTask[] | null = null;
+let toldAt = 0;
 let stopReading: (() => void) | null = null;
 let readNow: (() => void) | null = null;
 
-const tell = (tasks: RunningTask[]) => { latest = tasks; listeners.forEach(listener => listener(tasks)); };
+const tell = (tasks: RunningTask[]) => {
+  const now = Date.now();
+  if (latest !== null && now - toldAt < UNCHANGED_MS && sameJson(latest, tasks)) return;
+  latest = tasks;
+  toldAt = now;
+  listeners.forEach(listener => listener(tasks));
+};
 
 /** Reads again now, after the sidebar itself changed a task. */
 export function refreshRunningTasks(): void {

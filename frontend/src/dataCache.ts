@@ -63,6 +63,9 @@ export function sameJson(left: unknown, right: unknown): boolean {
   return left === right || JSON.stringify(left) === JSON.stringify(right);
 }
 
+/** How long a poll that finds nothing new leaves the page as it is. Then it is drawn again, so that the ages on it move on. */
+export const UNCHANGED_MS = 30_000;
+
 /**
  * State that first draws the last value stored under `seed`. Each `run` reads or acts and takes the newest ticket: only the newest
  * call's value shows and is stored, and one equal to what is shown keeps it. Resolves whether its value showed.

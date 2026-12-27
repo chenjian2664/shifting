@@ -33,8 +33,12 @@ function activity(workspaceId: string, text: string, waiting = false): Activity 
   } };
 }
 
-function Surface({ workspace }: { workspace: WorkspaceDto }) {
-  const attention = useTaskAttention([{ id: workspace.id, name: '', repository: `${workspace.monitoredOwner}/${workspace.monitoredRepo}` }]);
+/** How often the page was drawn, and with which reads. */
+let drawn: number[] = [];
+
+function Surface({ workspace, unchangedMs }: { workspace: WorkspaceDto; unchangedMs?: number }) {
+  const attention = useTaskAttention([{ id: workspace.id, name: '', repository: `${workspace.monitoredOwner}/${workspace.monitoredRepo}` }], undefined, unchangedMs);
+  drawn.push(attention.readStartedAt[workspace.id]);
   const waiting = Object.values(attention.activity).filter(facts => facts.pendingApproval !== null).length;
   return <>
     <WorkspaceBar workspace={workspace} tab="home" relatedWorkspaceId={null} tasksWaiting={waiting} onSelectTab={noop} />
@@ -85,7 +89,7 @@ export async function run(): Promise<boolean> {
   };
   visible('visible');
   const { host, root, dispose } = createFixtureRoot();
-  const show = (workspace: WorkspaceDto) => flushSync(() => root.render(<Surface workspace={workspace} />));
+  const show = (workspace: WorkspaceDto, unchangedMs?: number) => flushSync(() => root.render(<Surface workspace={workspace} unchangedMs={unchangedMs} />));
   const page = () => element('[data-page]', host).textContent;
   const badge = () => host.querySelector('[aria-label="Tasks, 1 need you"]') !== null;
   try {
@@ -140,6 +144,22 @@ export async function run(): Promise<boolean> {
     element<HTMLButtonElement>('[data-refresh]', host).click();
     await until(() => page() === 'updated:Manual update' && !badge(), 'An explicit page refresh also updates the Tasks badge');
     assert(calls === before + 1, 'An explicit refresh reads activity once');
+
+    const last = drawn.at(-1);
+    tick();
+    await until(() => drawn.at(-1) !== last, 'A list with changes of its own hears of every read');
+    show(first, 30_000);
+    await settle();
+    drawn = [];
+    for (let read = 0; read < 3; read++) { tick(); await settle(); }
+    assert(drawn.length === 0, 'Reads that find nothing new draw nothing');
+    const clock = performance.now;
+    performance.now = () => clock.call(performance) + 30_000;
+    tick();
+    await until(() => drawn.length > 0, 'After half a minute the page is drawn again, for the ages on it');
+    performance.now = clock;
+    show(first);
+    await settle();
 
     snapshot = activity(first.id, 'First workspace approval', true);
     tick();

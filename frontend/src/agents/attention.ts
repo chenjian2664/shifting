@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { QUESTION_TOOL, type AttentionItem, type AttentionKind, type AttentionLink, type AttentionTone } from '../home/attention';
 import { isDeepSeekKeyLane, laneLabel } from '../settings/model';
 import type { AgentQueuedInputDto, AgentTaskActivityDto, AgentTaskDto, AgentTaskPullRequestDto } from '../types';
+import { sameJson } from '../dataCache';
 import { pollVisible } from '../ide/pollVisible';
 import { taskArchived, taskStatePill } from './taskStatus';
 
@@ -190,10 +191,11 @@ export type TaskAttention = {
 /**
  * The attention items of every listed workspace's tasks, re-read on a short tick while the page is
  * visible, and the tasks themselves for linking. Every read is local: the task list and what each
- * task last said and waits on.
+ * task last said and waits on. A list with changes of its own needs each of them, to confirm those; for
+ * any other, one that finds nothing new changes nothing for `unchangedMs`.
  */
-export function useTaskAttention(workspaces: TaskAttentionWorkspace[], every = TASK_ATTENTION_POLL_MS): TaskAttention {
-  const [state, setState] = useState<{ key: string; loaded: {
+export function useTaskAttention(workspaces: TaskAttentionWorkspace[], every = TASK_ATTENTION_POLL_MS, unchangedMs = 0): TaskAttention {
+  const [state, setState] = useState<{ key: string; takenAt: number; loaded: {
     workspace: TaskAttentionWorkspace; tasks: AgentTaskDto[]; activity: Record<string, AgentTaskActivityDto>; readStartedAt: number;
   }[] } | null>(null);
   const [tick, setTick] = useState(0);
@@ -228,13 +230,15 @@ export function useTaskAttention(workspaces: TaskAttentionWorkspace[], every = T
           const loaded = results.flatMap((result, index) => result.status === 'fulfilled' ? [result.value]
             : previous?.key === key ? previous.loaded.filter(entry => entry.workspace.id === listed[index].id) : []);
           // Failed reads keep their timestamp too: they cannot confirm a local task change.
-          return previous?.key === key && JSON.stringify(previous.loaded) === JSON.stringify(loaded) ? previous : { key, loaded };
+          const found = (entries: typeof loaded) => entries.map(({ workspace, tasks, activity }) => [workspace, tasks, activity]);
+          return previous?.key === key && readStartedAt - previous.takenAt < unchangedMs && sameJson(found(previous.loaded), found(loaded))
+            ? previous : { key, loaded, takenAt: readStartedAt };
         });
       });
     };
     const stop = pollVisible(read, every);
     return () => { active = false; stop(); };
-  }, [key, tick, every]);
+  }, [key, tick, every, unchangedMs]);
   return useMemo(() => {
     // Clear the previous workspace's tasks and approval count before the new workspace's first read lands.
     const loaded = state?.key === key ? state.loaded : [];

@@ -340,7 +340,8 @@ async function viewAndHandoff() {
   const older = task(93, 'Check column names', 'Validate imported CSV files', 46);
   const tasks = [working, review, pinned, focused, older];
   bridge(async () => page([]), {
-    listRunningTasks: async (_ids, pulls) => tasks.filter(task => task !== pinned || pulls?.includes('acme/lakehouse#24')),
+    // As over the bridge: a copy, which what is changed here later doesn't reach.
+    listRunningTasks: async (_ids, pulls) => structuredClone(tasks.filter(task => task !== pinned || pulls?.includes('acme/lakehouse#24'))),
     findStoredPullRequest: async () => null,
     onPullRequestsSynced: () => () => {},
   });

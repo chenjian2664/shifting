@@ -13,7 +13,7 @@
  */
 import { createRoot } from 'react-dom/client';
 import { assert, button, changeInput, element, press, settle, textButton, until } from '../../fixtures/harness';
-import { TaskResultReader } from '../RunningTasks';
+import { TaskResultReader, useAllRunningTasks } from '../RunningTasks';
 import type { RunningTask } from '../runningTaskModel';
 import { OPEN_AS_PAGE } from '../../workListOpening';
 import { WorkList } from '../../WorkList';
@@ -135,6 +135,18 @@ export async function run() {
   await refresh();
   assert(mounted === 1 && reads === 2 && host.querySelectorAll('[data-id="task:one"]').length === 2,
     `Two lists should share one read and both show it: ${mounted} read on mount, ${reads} after a refresh`);
+  let told = 0;
+  const times = () => told;
+  const Told = () => { useAllRunningTasks(); told += 1; return null; };
+  shared.render(<Told />);
+  await settle();
+  told = 0;
+  snapshot = snapshot.map(each => ({ ...each })); await refresh();
+  assert(times() === 0, 'A read that finds nothing new draws nothing');
+  now += 30_000; await refresh();
+  assert(times() === 1, 'After half a minute it is told again, for the ages on it');
+  snapshot = snapshot.map(each => ({ ...each, title: 'Another name' })); await refresh();
+  assert(times() === 2, 'What is new shows at once');
   shared.unmount();
 
   // A task split from another sits under it, one level in, as the pull request it opened; the row menu renames it and archives the branch,

@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { linkTasks, useTaskAttention } from '../agents/attention';
-import { getCached, sameJson, setCached } from '../dataCache';
+import { getCached, sameJson, setCached, UNCHANGED_MS } from '../dataCache';
 import { jiraAttentionItems, useJiraAttention } from '../jira/attention';
 import type { JiraIssue } from '../jira/contracts';
 import type { AuthoredIssueDto, UserProfileDto, WorkspaceDto } from '../types';
@@ -195,7 +195,7 @@ export function useMyWork({ ended = false, quiet = false, tickets = NO_TICKETS }
   const taskWorkspaces = useMemo(() => workspaces.map(workspace => ({
     id: workspace.id, name: workspace.name, repository: `${workspace.monitoredOwner}/${workspace.monitoredRepo}`,
   })), [workspaces]);
-  const tasks = useTaskAttention(taskWorkspaces, quiet ? ISSUE_ATTENTION_REFRESH_MS : undefined);
+  const tasks = useTaskAttention(taskWorkspaces, quiet ? ISSUE_ATTENTION_REFRESH_MS : undefined, UNCHANGED_MS);
 
   const candidates = useMemo(
     () => linkTasks(attentionCandidates(attentionPrs ?? [], issueItems.map<AttentionItem>(item => ({
