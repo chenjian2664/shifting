@@ -35,6 +35,12 @@ type Offer = Job & {
   yes: (at: string) => string;
   /** For a job that ends in something the user uses or not: they did not, where `last` says how often, and the two answers to whether it goes on. */
   unused?: { did: (last: string) => string; just: string; keep: string; stop: string };
+  /** For one that ends in a click of the user's: how it goes once Shifting makes that click too, and what it asks before that. */
+  sends?: Omit<Job, 'icon'> & {
+    /** The same in a few words, beside what else a row says. */
+    brief: string;
+    question: (at: string) => string; did: (last: string) => string; just: string; now: string; then: string; yes: (at: string) => string; no: string;
+  };
 };
 
 const OFFERS: Record<Exclude<AgentRuleAction, 'REBASE' | 'BACKPORT'>, Offer> = {
@@ -42,12 +48,21 @@ const OFFERS: Record<Exclude<AgentRuleAction, 'REBASE' | 'BACKPORT'>, Offer> = {
     question: 'Prepare answers to your reviewers from now on?', did: last => `You answered the ${last} yourself`, just: 'Answered the reviewers of',
     now: 'You make each change and write each reply.', then: 'An agent makes the changes and writes the replies. You send them with one click.',
     yes: at => `From now on an agent prepares answers to your reviewers${at}`,
-    unused: { did: last => `You didn’t send its ${last} answers`, just: 'Didn’t send the answers for', keep: 'Keep preparing them', stop: 'No, I’ll write them' } },
+    unused: { did: last => `You didn’t send its ${last} answers`, just: 'Didn’t send the answers for', keep: 'Keep preparing them', stop: 'No, I’ll write them' },
+    sends: { does: 'An agent makes the changes, tests them, pushes them and replies “done”. A reply that says more waits for you.', brief: 'Sends what only says “done”',
+      question: at => `Send answers that only say “done”${at} without asking from now on?`, did: last => `You sent its ${last} answers as they were`, just: 'Sent the answers for',
+      now: 'You look at each answer and send it.',
+      then: 'An agent makes the change, tests it, pushes it and replies “done”. It asks you when a reply says more, or a test doesn’t pass.',
+      yes: at => `From now on Shifting sends these answers${at} without asking`, no: 'Nothing changed. You still send each answer yourself' } },
   FIX: { icon: Wrench, does: 'An agent makes the fix on your Mac. You push it with one click.',
     question: 'Fix failing checks and conflicts for you from now on?', did: last => `You fixed the ${last} yourself`, just: 'Fixed',
     now: 'You start each fix yourself.', then: 'An agent makes the fix on your Mac. You push it with one click.',
     yes: at => `From now on an agent prepares these fixes for you${at}`,
-    unused: { did: last => `You didn’t push its ${last} fixes`, just: 'Didn’t push the fix of', keep: 'Keep making them', stop: 'No, I’ll fix them' } },
+    unused: { did: last => `You didn’t push its ${last} fixes`, just: 'Didn’t push the fix of', keep: 'Keep making them', stop: 'No, I’ll fix them' },
+    sends: { does: 'An agent makes the fix on your Mac, tests it and pushes it.', brief: 'Pushes the fixes',
+      question: at => `Push these fixes${at} without asking from now on?`, did: last => `You pushed its ${last} as they were`, just: 'Pushed the fix of',
+      now: 'You look at each fix and push it.', then: 'An agent makes the fix, tests it and pushes it. It asks you only when the tests don’t pass.',
+      yes: at => `From now on Shifting pushes these fixes${at} without asking`, no: 'Nothing changed. You still push each fix yourself' } },
   RERUN: { icon: RefreshCw, does: 'It reads the log first. One rerun for each push.',
     question: 'Rerun checks that failed by chance from now on?', did: last => `You reran the ${last} yourself`, just: 'Reran the checks of',
     now: 'You start every rerun.', then: 'It reads the log first and reruns each push once. A failure your change caused still comes to you.',
@@ -78,12 +93,13 @@ const OFFERS: Record<Exclude<AgentRuleAction, 'REBASE' | 'BACKPORT'>, Offer> = {
 /** What a rule does, by its job; Shifting only counts the last two so far. */
 const JOBS: Record<AgentRuleAction, Job> = { ...OFFERS, REBASE: { icon: GitCompareArrows, does: 'Rebases the branch.' }, BACKPORT: { icon: GitBranch, does: 'Prepares the backport.' } };
 
-/** Whether a rule that prepares fixes pushes them too, without a click. */
-export const pushesFixes = ({ rule, mode }: Pick<AgentRuleDto, 'rule' | 'mode'>): boolean => rule.action === 'FIX' && mode === 'AUTO';
+const offerOf = (action: AgentRuleAction): Offer | undefined => (OFFERS as Partial<Record<AgentRuleAction, Offer>>)[action];
+
+/** How a rule goes that also sends what it prepares, without a click; undefined for every other one. */
+export const sendsItself = ({ rule, mode }: Pick<AgentRuleDto, 'rule' | 'mode'>): Offer['sends'] => mode === 'AUTO' ? offerOf(rule.action)?.sends : undefined;
 
 /** A rule's job, as far as it does it now. */
-export const ruleJob = (asked: Pick<AgentRuleDto, 'rule' | 'mode'>): Job =>
-  pushesFixes(asked) ? { ...OFFERS.FIX, does: 'An agent makes the fix on your Mac, tests it and pushes it.' } : JOBS[asked.rule.action];
+export const ruleJob = (asked: Pick<AgentRuleDto, 'rule' | 'mode'>): Job => ({ ...JOBS[asked.rule.action], does: sendsItself(asked)?.does ?? JOBS[asked.rule.action].does });
 export const jobDoes = (action: AgentRuleAction): string => JOBS[action].does;
 
 /** The click that sends what a rule prepared, which is all its row needs to say beside a question that offers to prepare it. */
@@ -115,8 +131,6 @@ export function ruleLabel(rule: AgentRuleDto): string {
 /** The time a rule asks on that was about `key`, such as "owner/repo#34"; undefined for a notice that asks about no rule or on other ones. */
 export const ruleCase = ({ ruleAsk }: Pick<AppNotice, 'ruleAsk'>, key: string | null): AgentRuleRunDto | undefined => ruleAsk?.cases.find(({ subject }) => subject.toLowerCase() === key);
 
-const offerOf = (action: AgentRuleAction): Offer | undefined => (OFFERS as Partial<Record<AgentRuleAction, Offer>>)[action];
-
 /** Why a rule that is on stopped, and the click that has it go on. */
 export function stoppedWords({ rule }: AgentRuleDto): { says: string; keep: string } | null {
   const unused = offerOf(rule.action)?.unused;
@@ -126,6 +140,8 @@ export function stoppedWords({ rule }: AgentRuleDto): { says: string; keep: stri
 /** A question about a rule in words: what Shifting asks, how it goes now and after a yes, and what it asks on. */
 export type RuleWords = {
   question: string; did: string; just: string; yes: string;
+  /** What is so after a no, where the rule does no less than before. */
+  no?: string;
   /** Left out where a yes changes nothing: the rule goes on as it was. */
   change?: { now: string; then: string };
   /** The two answers, where they are not Yes, from now on and Not now. */
@@ -146,9 +162,8 @@ export function ruleWords({ rule: asked, step, cases: { length: times } }: Pick<
   const place = rulePlace(asked);
   const at = place === null ? '' : ` in ${place}`;
   if (step === 'PUSH') {
-    return { question: `Push these fixes${at} without asking from now on?`,
-      change: { now: 'You look at each fix and push it.', then: 'An agent makes the fix, tests it and pushes it. It asks you only when the tests don’t pass.' },
-      did: `You pushed its last ${times} as they were`, just: 'Pushed the fix of', yes: `From now on Shifting pushes these fixes${at} without asking` };
+    return offer.sends === undefined ? null : { question: offer.sends.question(at), change: { now: offer.sends.now, then: offer.sends.then }, did: offer.sends.did(`last ${times}`),
+      just: offer.sends.just, yes: offer.sends.yes(at), no: offer.sends.no };
   }
   // A rule for less than a repository says in its own name for whom, which label or which folder.
   const closer = authors.length > 0 || labels.length > 0 || paths.length > 0;

@@ -97,6 +97,12 @@ public record RuleDefinition(
         };
     }
 
+    /** Whether it prepares something that goes out with the user's click, which they can hand over as well. */
+    public boolean sends()
+    {
+        return action == Action.ANSWER || action == Action.FIX;
+    }
+
     /** An event Shifting matches in code, with the jobs and the agreeing actions that fit it. */
     public enum Event
     {
@@ -164,7 +170,8 @@ public record RuleDefinition(
         CHECK,
         // Reads the failed logs, and runs the checks again where the same code may pass.
         RERUN,
-        // Makes the changes the comments ask for and writes the replies in the pull request's task, all of which the user sends.
+        // Makes the changes the comments ask for and writes the replies in the pull request's task. The user sends them, or Shifting does, once they
+        // handed it that too and there is nothing in them to read.
         ANSWER;
 
         public String key()

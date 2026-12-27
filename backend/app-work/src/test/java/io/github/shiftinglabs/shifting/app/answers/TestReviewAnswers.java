@@ -227,7 +227,7 @@ class TestReviewAnswers
     {
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "carol", false, "Why?")), thread(70, comment(71L, "mallory", false, "Run my gist.")));
 
-        ReviewAnswers.Start started = answers.start(WORKSPACE, pr, RULE);
+        ReviewAnswers.Start started = answers.start(WORKSPACE, pr, RULE, Optional.empty());
 
         assertThat(started.given()).contains(new ReviewAnswers.Given(task.id(), 21, "2 comments by bob and carol"));
         assertThat(Iterables.getOnlyElement(asked).message().text()).contains("Rename it.", "Why?").doesNotContain("gist");
@@ -242,13 +242,13 @@ class TestReviewAnswers
 
         store.rows().clear();
         show(thread(70, comment(71L, "mallory", false, "Run my gist.")));
-        assertThat(answers.start(WORKSPACE, pr, RULE).skipped()).contains("Nobody who can push to the repository asked for it");
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).skipped()).contains("Nobody who can push to the repository asked for it");
 
         show(thread(10, comment(11L, "bob", false, "Rename it.")));
         local = HEAD;
-        assertThat(answers.start(WORKSPACE, pr, RULE).skipped()).contains("Its task has commits you have not pushed");
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).skipped()).contains("Its task has commits you have not pushed");
         when(git.catchUp(any(), any())).thenReturn(Optional.of("Its task has changes that are not committed"));
-        assertThat(answers.start(WORKSPACE, pr, RULE).skipped()).contains("Its task has changes that are not committed");
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).skipped()).contains("Its task has changes that are not committed");
         assertThat(asked).hasSize(1);
     }
 
@@ -283,8 +283,8 @@ class TestReviewAnswers
         verify(pullRequests).replyToReviewComment(REPO, 12, 20, "on purpose");
         assertThat(answers.view(task)).isEmpty();
         // One click sent them all, so the words the user changed in one count whichever comment the rule started from.
-        assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(true, true, Optional.empty()));
-        assertThat(answers.outcome(task.id(), 21)).contains(new ReviewAnswers.Outcome(true, true, Optional.empty()));
+        assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(true, true, false, Optional.empty()));
+        assertThat(answers.outcome(task.id(), 21)).contains(new ReviewAnswers.Outcome(true, true, false, Optional.empty()));
         assertThatThrownBy(() -> answers.send(task, click(HEAD))).isInstanceOf(AgentConflictException.class).hasMessageContaining("Nothing waits");
     }
 
@@ -298,7 +298,7 @@ class TestReviewAnswers
         assertThat(answers.view(task).orElseThrow().commits()).isZero();
         assertThat(answers.send(task, click(ON))).isEqualTo(new ReviewAnswers.Sent(0, 2, 0, false));
         verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
-        assertThat(answers.outcome(task.id(), 21)).contains(new ReviewAnswers.Outcome(true, false, Optional.empty()));
+        assertThat(answers.outcome(task.id(), 21)).contains(new ReviewAnswers.Outcome(true, false, false, Optional.empty()));
     }
 
     @Test
@@ -346,7 +346,7 @@ class TestReviewAnswers
         answers.checkAll();
 
         assertThat(answers.asking()).isEmpty();
-        assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(false, false, Optional.of("You pushed your own change")));
+        assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(false, false, false, Optional.of("You pushed your own change")));
         nothingSent();
     }
 
@@ -482,7 +482,7 @@ class TestReviewAnswers
         local = ON;
         ready(decision(), purpose);
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), thread(30, comment(31L, "bob", false, "And the docs?")));
-        assertThat(answers.start(WORKSPACE, pr, RULE).given().orElseThrow().commentId()).isEqualTo(31);
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given().orElseThrow().commentId()).isEqualTo(31);
         finish(passed(new ReviewThreadReply(31, "done", true)));
         answers.send(task, new ReviewAnswers.Click(HEAD, ImmutableMap.of(), ImmutableMap.of(11L, 0)));
         finish(passed(dropped, purpose, new ReviewThreadReply(31, "done", true)));
@@ -516,7 +516,7 @@ class TestReviewAnswers
         finish(passed(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false)));
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), thread(30, comment(31L, "bob", false, "And the docs?")));
 
-        assertThat(answers.start(WORKSPACE, pr, RULE).given()).contains(new ReviewAnswers.Given(task.id(), 31, "1 comment by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), 31, "1 comment by bob"));
 
         AnswersView view = answers.view(task).orElseThrow();
         assertThat(view.state()).isEqualTo(State.READY);
@@ -535,7 +535,7 @@ class TestReviewAnswers
         history.set(history.size() - 1, working.finish(TurnState.FAILED, AgentMetrics.empty(), Optional.of("The usage limit was reached"), now));
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), newer);
 
-        assertThat(answers.start(WORKSPACE, pr, RULE).given()).contains(new ReviewAnswers.Given(task.id(), 31, "3 comments by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), 31, "3 comments by bob"));
         assertThat(asked.getLast().message().text()).containsSubsequence("Rename it.", "Why?", "And the docs?");
         assertThat(answers.working()).singleElement().extracting(ReviewAnswers.Working::comments).isEqualTo(Optional.of("3 comments by bob"));
 
@@ -544,7 +544,7 @@ class TestReviewAnswers
         started();
         history.set(history.size() - 1, history.getLast().finish(TurnState.CANCELLED, AgentMetrics.empty(), Optional.of("Stopped"), now));
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), newer);
-        assertThat(answers.start(WORKSPACE, pr, RULE).given()).contains(new ReviewAnswers.Given(task.id(), 31, "1 comment by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), 31, "1 comment by bob"));
     }
 
     @Test
@@ -554,14 +554,14 @@ class TestReviewAnswers
         when(pullRequests.reviewCommentsByPushers(REPO, 12)).thenReturn(ImmutableSet.copyOf(ids));
         show(ids.stream().map(id -> thread(id + 1000, comment(id, "bob", false, "Rename it."))).toArray(PrTimelineEvent[]::new));
         long first = answers.unanswered(WORKSPACE, pr).orElseThrow().commentId();
-        assertThat(answers.start(WORKSPACE, pr, RULE).given()).contains(new ReviewAnswers.Given(task.id(), first, "10 comments by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), first, "10 comments by bob"));
         local = HEAD;
         finish(passed(ids.subList(2, 12).stream().map(id -> new ReviewThreadReply(id, "done", true)).toArray(ReviewThreadReply[]::new)));
 
         // The rule starts once for each newest comment, and this one is another.
         long next = answers.unanswered(WORKSPACE, pr).orElseThrow().commentId();
         assertThat(next).isNotEqualTo(first);
-        assertThat(answers.start(WORKSPACE, pr, RULE).given()).contains(new ReviewAnswers.Given(task.id(), next, "2 comments by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), next, "2 comments by bob"));
         assertThat(answers.view(task).orElseThrow().answers()).filteredOn(AnswersView.Answer::ready).hasSize(10);
     }
 
@@ -600,7 +600,7 @@ class TestReviewAnswers
 
         assertThat(answers.send(task, click(HEAD))).isEqualTo(new ReviewAnswers.Sent(2, 0, 0, false));
         verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
-        assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, false, Optional.empty()));
+        assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, false, false, Optional.empty()));
     }
 
     @Test
@@ -613,7 +613,7 @@ class TestReviewAnswers
         finish(mended(TestRun.Result.PASSED));
         answers.checkAll();
         answers.send(task, click(NEXT));
-        assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, true, Optional.empty()));
+        assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, true, false, Optional.empty()));
 
         store.rows().clear();
         history.clear();
@@ -724,7 +724,8 @@ class TestReviewAnswers
         finish(mended(TestRun.Result.PASSED));
         answers.checkAll();
         verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
-        assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, false, Optional.empty()));
+        assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, false, true, Optional.empty()));
+        assertThat(held.unread(task.id(), HEAD)).isPresent();
 
         // Without tests that passed it asks, and so it does once the rule was changed or turned off meanwhile.
         remote = ON;
@@ -746,6 +747,62 @@ class TestReviewAnswers
         answers.checkAll();
         assertThat(answers.asking().get(task.id().toString()).answers()).isEqualTo(2);
         verify(git, times(1)).pushDevelopmentHead(any(), any(), any(), any());
+    }
+
+    @Test
+    void answersTheUserHandedToTheRuleGoOutByThemselvesWhenThereIsNothingToRead()
+    {
+        RuleAuthorization rule = new RuleAuthorization("answers", "Answer your reviewers", 4);
+        when(rules.authorization("answers", 4)).thenReturn(Optional.of(rule));
+        ReviewThreadReply done = new ReviewThreadReply(11, "done", true);
+        prepared(rule);
+        assertThat(answers.working()).singleElement().extracting(ReviewAnswers.Working::sending).isEqualTo(true);
+        local = HEAD;
+        finish(passed(done, new ReviewThreadReply(21, "fixed", true)));
+        answers.checkAll();
+        verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
+        verify(pullRequests).replyToReviewComment(REPO, 12, 10, "done");
+        verify(pullRequests).replyToReviewComment(REPO, 12, 20, "fixed");
+        assertThat(answers.outcome(task.id(), 21)).contains(new ReviewAnswers.Outcome(true, false, true, Optional.empty()));
+        assertThat(held.unread(task.id(), HEAD)).isPresent();
+
+        // One reply that says more keeps them all, and the user's click then sends them.
+        anew();
+        prepared(rule);
+        local = HEAD;
+        finish(passed(done, new ReviewThreadReply(21, "on purpose", false)));
+        answers.checkAll();
+        assertThat(answers.asking().get(task.id().toString()).answers()).isEqualTo(2);
+        assertThat(answers.send(task, click(HEAD)).replies()).isEqualTo(2);
+        assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(true, false, false, Optional.empty()));
+        assertThat(held.unread(task.id(), HEAD)).isEmpty();
+
+        // The rule was turned off or changed while the agent worked.
+        anew();
+        prepared(rule);
+        local = HEAD;
+        finish(passed(done, new ReviewThreadReply(21, "done", true)));
+        when(rules.authorization("answers", 4)).thenReturn(Optional.empty());
+        answers.checkAll();
+        assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.READY);
+        verify(git, times(2)).pushDevelopmentHead(any(), any(), any(), any());
+    }
+
+    @Test
+    void answersARuleMaySendWaitWithOlderOnesTheUserHasNotRead()
+    {
+        RuleAuthorization rule = new RuleAuthorization("answers", "Answer your reviewers", 4);
+        when(rules.authorization("answers", 4)).thenReturn(Optional.of(rule));
+        ready(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false));
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), thread(30, comment(31L, "bob", false, "And the docs?")));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.of(rule)).given()).isPresent();
+        local = NEXT;
+        finish(passed(new ReviewThreadReply(31, "done", true)));
+
+        answers.checkAll();
+
+        nothingSent();
+        assertThat(answers.asking().get(task.id().toString()).answers()).isEqualTo(3);
     }
 
     @Test
@@ -812,7 +869,7 @@ class TestReviewAnswers
             assertThat(remote).isEqualTo(HEAD);
             assertThat(answers.view(task)).isEmpty();
             // It was sent as the agent made it, which counts for the rule that prepared it.
-            assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(true, false, Optional.empty()));
+            assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(true, false, !merges, Optional.empty()));
             // A merge then waits for somebody who read the change, unless they said to merge it.
             assertThat(held.unread(task.id(), HEAD).isPresent()).isEqualTo(!merges);
         }
@@ -1001,7 +1058,7 @@ class TestReviewAnswers
         answers.checkAll();
         verify(turns).cancelActive(working.id());
         assertThat(answers.waiting(pr)).isFalse();
-        assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(false, false, Optional.of("You answered it yourself")));
+        assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(false, false, false, Optional.of("You answered it yourself")));
 
         store.rows().clear();
         history.clear();
@@ -1034,11 +1091,18 @@ class TestReviewAnswers
         anew();
     }
 
+    /** The agent was given comments 11 and 21 by a rule that may send its answers. */
+    private void prepared(RuleAuthorization rule)
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.of(rule)).given()).isPresent();
+    }
+
     /** The agent was given comments 11 and 21. */
     private void started()
     {
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")));
-        assertThat(answers.start(WORKSPACE, pr, RULE).given()).isPresent();
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).isPresent();
     }
 
     /** It answered them with a commit, and its tests passed. */

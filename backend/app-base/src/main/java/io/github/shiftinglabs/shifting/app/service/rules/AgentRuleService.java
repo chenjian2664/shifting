@@ -162,13 +162,12 @@ public class AgentRuleService
         RuleDefinition definition = RuleText.parse(rule.text());
         return rule.removed() ? Optional.empty() : switch (rule.mode()) {
             case OBSERVE -> definition.whenOn().map(_ -> RuleAsk.Step.TURN_ON);
-            // What speaks in the user's name always waits for their click; a fix is only code, on their own branch.
-            case SUGGEST -> definition.action() == RuleDefinition.Action.FIX && !rule.askedEnough() ? Optional.of(RuleAsk.Step.PUSH) : Optional.empty();
+            case SUGGEST -> definition.sends() && !rule.askedEnough() ? Optional.of(RuleAsk.Step.PUSH) : Optional.empty();
             case AUTO -> Optional.empty();
         };
     }
 
-    /** The user has the rule do its job from now on, also push what it prepares, or go on after it stopped, as the version they looked at says it. */
+    /** The user has the rule do its job from now on, also send what it prepares, or go on after it stopped, as the version they looked at says it. */
     public synchronized List<AgentRuleView> turnOn(String id, RuleAsk.Step step, long expectedVersion)
     {
         return replace(id, rule -> {
@@ -177,7 +176,7 @@ public class AgentRuleService
             return rule.set(switch (step) {
                 case TURN_ON -> definition.whenOn().orElseThrow(() -> new IllegalArgumentException("Shifting cannot do this rule's job yet"));
                 case PUSH -> {
-                    checkArgument(definition.action() == RuleDefinition.Action.FIX, "This rule prepares nothing to push");
+                    checkArgument(definition.sends(), "This rule prepares nothing to send");
                     yield AgentRule.Mode.AUTO;
                 }
                 case KEEP -> {

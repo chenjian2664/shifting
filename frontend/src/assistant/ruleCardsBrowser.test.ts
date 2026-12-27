@@ -16,7 +16,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 testBrowserScenarios([
   {
     name: "answers what Shifting asks about a rule, its finished work, an offered rule, preference, pull request rules, Slack message, comment and Calendar offers from the Assistant in Chromium",
-    expected: 21, timeout: 30_000,
+    expected: 22, timeout: 30_000,
     fixture: { prefix: 'shifting-rule-cards-', entry: 'src/assistant/fixtures/ruleCardsBrowser.tsx', global: 'RuleCardsTests', styles: true, width: 860, height: 680,
       body: `
         const results = await window.webContents.executeJavaScript('RuleCardsTests.run()');

@@ -75,7 +75,7 @@ public class AgentRulesController
         return rules.update(id, request.text());
     }
 
-    /** The user has the rule do its job from now on, also push what it prepares, or go on after it stopped, as the version they looked at says it. */
+    /** The user has the rule do its job from now on, also send what it prepares, or go on after it stopped, as the version they looked at says it. */
     @PostMapping("/{id}/on")
     public List<AgentRuleView> turnOn(@PathVariable String id, @RequestBody OnRequest request)
     {

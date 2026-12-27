@@ -109,7 +109,7 @@ class TestHeldAnswers
         List<ReviewThreadItem> open = answers.unasked(pr, Optional.of(task.id()));
         assertThat(open).extracting(ReviewThreadItem::latestCommentId).containsExactly(11L);
 
-        answers.prepare(task, pr, open, "Keep the replies short.", true);
+        answers.prepare(task, pr, open, "Keep the replies short.", Optional.empty(), true);
 
         StartAgentTurnCommand started = lastRound();
         assertThat(started.idempotencyKey()).startsWith(AgentTurn.HELD_PREFIX);
@@ -435,6 +435,26 @@ class TestHeldAnswers
     }
 
     @Test
+    void answersARuleMaySendGoOutByThemselvesUntilTheUserTakesThemUp()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")));
+        HeldAnswers.Sender rule = new HeldAnswers.Sender("found-1a2b3c", 7);
+        answers.prepare(task, pr, answers.unasked(pr, Optional.of(task.id())), "Answer them.", Optional.of(rule), true);
+        assertThat(HeldAnswers.sender(row(11))).contains(rule);
+        assertThat(HeldAnswers.looked(row(11))).isTrue();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD), Optional.of(ON));
+        assertThat(row(11).postAt()).isPresent();
+        assertThat(row(11).reply()).contains("done");
+
+        // It reads as the agent wrote it, also where that is not what the rule may send.
+        answers.askUser(task.id());
+        assertThat(row(11).postAt()).isEmpty();
+        assertThat(HeldAnswers.changed(row(11))).isFalse();
+        answers.change(task, 11, "Call it retryCount.");
+        assertThat(HeldAnswers.sender(row(11))).isEmpty();
+    }
+
+    @Test
     void theRuleThatMaySendAFixLosesThatOnceTheUserTakesItUp()
     {
         show();
@@ -464,7 +484,7 @@ class TestHeldAnswers
 
     private void prepare()
     {
-        answers.prepare(task, pr, answers.unasked(pr, Optional.of(task.id())), "Answer them.", false);
+        answers.prepare(task, pr, answers.unasked(pr, Optional.of(task.id())), "Answer them.", Optional.empty(), false);
     }
 
     private AgentTurn ended(TurnState state, boolean ready, ReviewThreadReply... replies)

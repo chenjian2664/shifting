@@ -690,6 +690,18 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { card.dispose(); }
     }],
+    ['asks to send answers that only say it is done, once the user sent five of them as they were', async () => {
+      const card = render(ruleNotice({ ...BUILT_IN.answer, mode: 'SUGGEST' }, 5, undefined, 'PUSH'));
+      try {
+        const text = card.host.textContent ?? '';
+        assert(text.includes('Send answers that only say “done” without asking from now on?') && text.includes('It asks you when a reply says more, or a test doesn’t pass.')
+          && text.includes('You sent its last 5 answers as they were'), `It says what still comes to the user: ${text}`);
+        button('Yes, from now on', card.host).click();
+        await settle();
+        assert(calls.at(-1) === 'on builtin-answer-reviewers PUSH 1' && card.cleared() === 1, `A yes hands over the sending: ${calls.join(' | ')}`);
+      }
+      finally { card.dispose(); }
+    }],
     ['asks whether a rule goes on that stopped, and shows what the user did not use', async () => {
       const card = render(ruleNotice({ ...BUILT_IN.fix, mode: 'SUGGEST', needed: 10 }, 2, undefined, 'KEEP'));
       try {

@@ -247,8 +247,10 @@ public class ReviewAnswers
     /**
      * Has the pull request's own task answer the comments its reviewers left, in the words of the rule that starts it. The task's checkout
      * first moves on to the pull request's newest commit; one with work of its own is left alone.
+     *
+     * @param sends the rule, where the user handed it the push and the replies too; answers that leave nothing for them to read then go out by themselves
      */
-    public Start start(String workspaceId, PullRequest pr, String rule)
+    public Start start(String workspaceId, PullRequest pr, String rule, Optional<RuleAuthorization> sends)
     {
         List<ReviewThreadItem> threads = answers.fromPushers(pr, answers.unasked(pr, pullRequestTasks.find(workspaceId, pr.repo(), pr.number()).map(AgentTask::id)));
         if (threads.isEmpty()) {
@@ -256,7 +258,7 @@ public class ReviewAnswers
         }
         return begin(workspaceId, pr, task -> {
             List<ReviewThreadItem> asked = withUnfinished(task, pr, threads);
-            answers.prepare(task, pr, asked, rule, !hosting.publishesPrivately(workspaceId));
+            answers.prepare(task, pr, asked, rule, sends.map(ReviewAnswers::sender), !hosting.publishesPrivately(workspaceId));
             return new Given(task.id(), threads.getFirst().latestCommentId(), comments(asked));
         });
     }
@@ -281,10 +283,14 @@ public class ReviewAnswers
                         + (Boolean.FALSE.equals(pr.mergeable()) ? " It also conflicts with its base branch, so first rebase " + conflict + "." : "");
                 case CONFLICT -> "It conflicts with its base branch. Rebase " + conflict + ". Then run the tests that cover the files in conflict.";
             };
-            answers.mend(task, pr, chore, seen, what, rule, sends.map(by -> new HeldAnswers.Sender(by.ruleId(), by.ruleVersion())),
-                    !hosting.publishesPrivately(workspaceId));
+            answers.mend(task, pr, chore, seen, what, rule, sends.map(ReviewAnswers::sender), !hosting.publishesPrivately(workspaceId));
             return new Given(task.id(), seen.getEpochSecond(), chore == Chore.CONFLICT ? "its conflict with " + route.baseBranch() : "its failing checks");
         });
+    }
+
+    private static HeldAnswers.Sender sender(RuleAuthorization rule)
+    {
+        return new HeldAnswers.Sender(rule.ruleId(), rule.ruleVersion());
     }
 
     /** Gives the pull request's own task work, once its checkout stands on the pull request's newest commit or on what already waits. */
@@ -342,7 +348,7 @@ public class ReviewAnswers
             return Optional.empty();
         }
         List<ReviewFixReply> sent = round.stream().filter(row -> row.postedAt().isPresent()).collect(toImmutableList());
-        return Optional.of(new Outcome(!sent.isEmpty(), sent.stream().anyMatch(row -> changed(taskId, row)),
+        return Optional.of(new Outcome(!sent.isEmpty(), sent.stream().anyMatch(row -> changed(taskId, row)), sent.stream().anyMatch(row -> row.postAt().isPresent()),
                 sent.isEmpty() ? answers.find(taskId, commentId).flatMap(ReviewFixReply::failure) : Optional.empty()));
     }
 
@@ -353,9 +359,10 @@ public class ReviewAnswers
 
     /**
      * @param changed whether the user changed any of the agent's words, or had it change them, before they sent them
+     * @param itself whether it went out without their look
      * @param reason why nothing was sent
      */
-    public record Outcome(boolean sent, boolean changed, Optional<String> reason)
+    public record Outcome(boolean sent, boolean changed, boolean itself, Optional<String> reason)
     {
         public Outcome
         {

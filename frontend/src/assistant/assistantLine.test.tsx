@@ -64,7 +64,7 @@ describe('The Assistant’s line on Home', () => {
     expect(open).toContain('Answering 3 comments by riley. You get one card when they are ready.');
     expect(open).toContain('Read the footer once repo #9 Start again');
     expect(open).toContain('You stopped it and nothing was sent. Still to answer: 1 comment by sam.');
-    expect(words(line({ answering: [answering({ sending: true })] }, true))).toContain('Making the change you picked. When its tests pass, it pushes and answers 3 comments by riley.');
+    expect(words(line({ answering: [answering({ sending: true })] }, true))).toContain('Answering 3 comments by riley. When its tests pass, it pushes and replies, or asks you.');
     expect(words(line({ answering: [answering({ stopped: true })] }))).toBe('Assistant Cap the backoff : you stopped it Show');
   });
 
@@ -72,7 +72,7 @@ describe('The Assistant’s line on Home', () => {
     const why = (fields: Partial<AssistantAnsweringDto>) => words(line({ answering: [answering(fields)] }, true));
     expect(why({ chore: 'FAILING_CHECKS', comments: null })).toContain('Fixing its failing checks. You get one card when it is ready.');
     expect(why({ chore: 'CONFLICT' })).toContain('Solving its merge conflict and answering 3 comments by riley. You get one card when they are ready.');
-    expect(why({ chore: 'FAILING_CHECKS', comments: null, sending: true })).toContain('Fixing its failing checks. When its tests pass, it pushes the fix.');
+    expect(why({ chore: 'FAILING_CHECKS', comments: null, sending: true })).toContain('Fixing its failing checks. When its tests pass, it pushes the fix, or asks you.');
     expect(why({ chore: 'CONFLICT', comments: null, stopped: true })).toContain('You stopped it and nothing was sent. Still to fix: its merge conflict.');
     expect(why({ chore: 'FAILING_CHECKS', stopped: true })).toContain('Still to do: its failing checks and 3 comments by riley.');
     expect(words(line({ answering: [answering({ chore: 'CONFLICT', comments: null })] }))).toBe('Assistant 1 in progress Cap the backoff : solving its merge conflict Show');

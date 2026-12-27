@@ -49,6 +49,7 @@ import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
@@ -280,10 +281,12 @@ public class AppNoticeService
         int times = ask.cases().size();
         Instant newest = ask.cases().stream().findFirst().map(RuleRun::occurredAt).orElse(rule.since());
         String title = rule.rule().name() + (rule.found() ? " in " + rule.rule().repositories().getFirst() : "");
-        // Going on and pushing by itself can both be asked since the same decision, so what stopped the rule tells them apart.
+        // Going on and sending by itself can both be asked since the same decision, so what stopped the rule tells them apart.
         return aboutRules(rule.id(), ask.step() == RuleAsk.Step.KEEP ? newest : rule.since(), title, switch (ask.step()) {
             case TURN_ON -> times == 0 ? "Do this for you from now on?" : "You did this yourself " + times + " times in a row. Do it for you from now on?";
-            case PUSH -> "You pushed its last " + times + " fixes as they were. Push them without asking from now on?";
+            case PUSH -> rule.rule().action() == RuleDefinition.Action.ANSWER
+                    ? "You sent its last " + times + " answers as they were. Send the ones that only say “done” without asking from now on?"
+                    : "You pushed its last " + times + " fixes as they were. Push them without asking from now on?";
             case KEEP -> "You did not use the last " + times + " things it prepared, so it stopped. Go on with it?";
         }, newest).asking(ask);
     }

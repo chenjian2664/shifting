@@ -588,8 +588,7 @@ public class RuleWork
             return run.skip("Nothing to fix any more");
         }
         Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException(NOT_WATCHED));
-        RuleRun held = holding(run, FIX, answers.mend(workspace.id(), pr, chore.orElseThrow(), run.occurredAt(), rule.rule().body(), run.authorization()));
-        return held.work().isPresent() && held.authorization().isPresent() ? held.finished(STARTED) : held;
+        return holding(run, FIX, answers.mend(workspace.id(), pr, chore.orElseThrow(), run.occurredAt(), rule.rule().body(), run.authorization()));
     }
 
     /**
@@ -634,18 +633,22 @@ public class RuleWork
         return run.started(CHECK + taskId).finished(STARTED);
     }
 
-    /** Has the pull request's task change the code and write the replies; nothing of it leaves this Mac before the user sends it. */
+    /**
+     * Has the pull request's task change the code and write the replies. The user sends them, or Shifting does once they handed the rule that
+     * too and there is nothing in them to read.
+     */
     private RuleRun answer(AgentRuleView rule, RuleRun run)
     {
         PullRequest pr = pullRequests.findById(pullRequestId(run)).orElseThrow(() -> new IllegalStateException(GONE));
         Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException(NOT_WATCHED));
-        return holding(run, ANSWERS, answers.start(workspace.id(), pr, rule.rule().body()));
+        return holding(run, ANSWERS, answers.start(workspace.id(), pr, rule.rule().body(), run.authorization()));
     }
 
-    /** The run with the work an agent holds for the user, or why there is none. */
+    /** The run with the work an agent holds for the user or for the rule itself, or why there is none. */
     private static RuleRun holding(RuleRun run, String kind, ReviewAnswers.Start start)
     {
         return start.given().map(given -> run.started(kind + given.task() + ":" + given.commentId()).because(given.what()))
+                .map(held -> held.authorization().isPresent() ? held.finished(STARTED) : held)
                 .orElseGet(() -> run.skip(start.skipped().orElseThrow()));
     }
 

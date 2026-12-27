@@ -30,7 +30,7 @@ import { Mark, PullMark } from '../home/WorkRows';
 import type { WorkPr } from '../home/work';
 import { useStoredPullRequest } from '../pulls/PullRequestStateIcon';
 import { repoShort } from '../reviews/model';
-import { pushesFixes } from '../rules/ruleWords';
+import { sendsItself } from '../rules/ruleWords';
 import { settingsRoute } from '../settings/routes';
 import type { AgendaTargetDto, AgentRuleStep, AssistantAnsweringDto, AssistantDidDto, AssistantQuietDto, AssistantWeekDto, PullChore } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
@@ -138,7 +138,7 @@ function DidRow({ row, now }: { row: AssistantDidDto; now: number }) {
       const before = (await window.bridge.getAgentRules()).find(each => each.id === id);
       const rule = (await window.bridge.watchAgentRule(id)).find(each => each.id === id);
       if (before === undefined || rule === undefined) throw new Error('That rule is gone.');
-      setStopped({ id, step: pushesFixes(before) ? 'PUSH' : 'TURN_ON', version: rule.version });
+      setStopped({ id, step: sendsItself(before) === undefined ? 'TURN_ON' : 'PUSH', version: rule.version });
     });
   };
   const shown = open || error !== null;
@@ -246,9 +246,9 @@ function answeringWhy(row: AssistantAnsweringDto): string {
   if (stopped) {
     return `You stopped it and nothing was sent. Still to ${chore === null ? 'answer' : comments === null ? 'fix' : 'do'}: ${[chore !== null && CHORES[chore].of, comments].filter(Boolean).join(' and ')}.`;
   }
-  if (sending && comments !== null) return `Making the change you picked. When its tests pass, it pushes and answers ${comments}.`;
   const at = doing(row);
-  return `${at[0].toUpperCase()}${at.slice(1)}. ${sending ? 'When its tests pass, it pushes the fix.' : `You get one card when ${comments === null ? 'it is' : 'they are'} ready.`}`;
+  return `${at[0].toUpperCase()}${at.slice(1)}. ${sending ? `When its tests pass, it pushes${comments === null ? ' the fix' : ' and replies'}, or asks you.`
+    : `You get one card when ${comments === null ? 'it is' : 'they are'} ready.`}`;
 }
 
 /** What an agent is still at for a pull request: Stop keeps everything on this Mac, and Start again goes on with the same work. */

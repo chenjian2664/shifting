@@ -277,10 +277,13 @@ public class AssistantFinished
         return runs.stream().map(run -> {
             Optional<AgentRuleView> rule = Optional.ofNullable(known.get(run.ruleId()));
             List<Step> steps = new ArrayList<>();
+            Optional<ReviewAnswers.Outcome> outcome = RuleWork.held(run).filter(_ -> run.authorization().isPresent())
+                    .flatMap(work -> answers.outcome(work.task(), work.id()));
             String why = handedTo(run).map(task -> handOff(run, task, steps, sent)).or(() -> rerun(run, steps)).orElseGet(() -> {
-                steps.add(new Step(run.occurredAt(), did(run).orElseThrow()));
-                return did(run).orElseThrow() + "." + run.skipped().map(reason -> " " + reason + ". Nothing was sent.")
-                        .orElseGet(() -> !run.suggestion() ? "" : run.authorization().isEmpty() ? " " + answer(run.verdict()) : pushed(run));
+                String did = answeredByItself(run, outcome).or(() -> did(run)).orElseThrow();
+                steps.add(new Step(run.occurredAt(), did));
+                return did + "." + run.skipped().map(reason -> " " + reason + ". Nothing was sent.")
+                        .orElseGet(() -> !run.suggestion() ? "" : run.authorization().isEmpty() ? " " + answer(run.verdict()) : sent(run, outcome));
             });
             return new Did(run.ruleId() + ":" + run.key(), run.title(), run.subject(), why, steps, steps.getLast().at(),
                     Optional.ofNullable(about.get(ref(run))).map(AssistantRow::target).or(() -> handedTo(run).flatMap(tasks::find).flatMap(AssistantFinished::target)),
@@ -289,11 +292,20 @@ public class AssistantFinished
         });
     }
 
-    /** What came of a fix whose push the user handed to the rule too. */
-    private String pushed(RuleRun run)
+    /** The comments that a rule answered to the end, where the user handed it that. */
+    private static Optional<String> answeredByItself(RuleRun run, Optional<ReviewAnswers.Outcome> outcome)
     {
-        return RuleWork.held(run).map(work -> answers.outcome(work.task(), work.id())
-                .map(outcome -> outcome.sent() ? " It pushed the fix." : " " + outcome.reason().orElseThrow() + ".").orElse(" It waits for you to check it.")).orElse("");
+        return outcome.filter(ReviewAnswers.Outcome::itself).filter(_ -> run.key().contains(":comments:")).flatMap(_ -> run.because()).map(comments -> "Answered " + comments);
+    }
+
+    /** What came of work that the user handed to the rule to the end; it can still come to them. */
+    private static String sent(RuleRun run, Optional<ReviewAnswers.Outcome> outcome)
+    {
+        if (RuleWork.held(run).isEmpty()) {
+            return "";
+        }
+        return outcome.map(came -> !came.sent() ? " " + came.reason().orElseThrow() + "." : !came.itself() ? " You sent it."
+                : run.key().contains(":comments:") ? " It pushed the change and replied." : " It pushed the fix.").orElse(" It waits for you to check it.");
     }
 
     /** The task a run sent its work back to. */

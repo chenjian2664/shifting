@@ -20,7 +20,7 @@ import { plural, shortDate } from '@shifting/ui/displayText';
 import type { BriefRulesDto, BuiltInRuleDto } from '../artifacts/contracts';
 import { errorMessage } from '../errorMessage';
 import AddRuleDialog, { changeStandards, FOLLOWERS, instructionName, RULE_EVENTS, RULE_KINDS, ruleLines, type RuleKind, type RuleWorkspace } from '../rules/AddRuleDialog';
-import { jobDoes, lookFirst, pushesFixes, ruleJob, ruleLabel, rulePlace, runAnswer, stoppedWords } from '../rules/ruleWords';
+import { jobDoes, lookFirst, ruleJob, ruleLabel, rulePlace, runAnswer, sendsItself, stoppedWords } from '../rules/ruleWords';
 import { useAsyncAction } from '../useAsyncAction';
 import type {
   AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentRuleVerdict, AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel,
@@ -177,10 +177,10 @@ export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSk
   const watched = shows.filter(rule => rule.mode === 'OBSERVE').toSorted((left, right) => near(right) - near(left));
   const gone = listed.filter(rule => !shows.includes(rule));
   const why = (rule: AgentRuleDto) => rule.stopped ? stoppedWords(rule) : null;
-  const says = (rule: AgentRuleDto) => rule.found ? <span className="setw-rule-place">{[`Only in ${rulePlace(rule)}`, why(rule)?.says ?? (pushesFixes(rule) ? 'Pushes the fixes' : '')].filter(part => part !== '').join(' · ')}
+  const says = (rule: AgentRuleDto) => rule.found ? <span className="setw-rule-place">{[`Only in ${rulePlace(rule)}`, why(rule)?.says ?? sendsItself(rule)?.brief ?? ''].filter(part => part !== '').join(' · ')}
     <span title="Shifting found this in what you do"><Badge>Found in your work</Badge></span></span>
     : why(rule)?.says ?? (rule.builtIn ? elsewhere(rule, on) ?? ruleJob(rule).does
-    : [RULE_EVENTS[rule.rule.event], filters(rule.rule), pushesFixes(rule) ? 'Pushes the fixes' : '', rule.able ? '' : 'Shifting can’t do this yet, it only counts'].filter(part => part !== '').join(' · '));
+    : [RULE_EVENTS[rule.rule.event], filters(rule.rule), sendsItself(rule)?.brief ?? '', rule.able ? '' : 'Shifting can’t do this yet, it only counts'].filter(part => part !== '').join(' · '));
 
   const row = (rule: AgentRuleDto) => {
     const { id, version, rule: { name } } = rule;
@@ -333,11 +333,11 @@ function AssistantSwitches() {
 }
 
 /** What a rule says, in words: when and where, what it then does, and what of the user's counts as doing it by hand. */
-function RuleSays({ rule }: { rule: AgentRuleDefinitionDto }) {
+function RuleSays({ rule, mode = 'OBSERVE' }: Pick<AgentRuleDto, 'rule'> & Partial<Pick<AgentRuleDto, 'mode'>>) {
   const where = filters(rule);
   return <>
     <div>When: {RULE_EVENTS[rule.event]}{where === '' ? '' : ` · ${where}`}</div>
-    <div>Does: {jobDoes(rule.action)}</div>
+    <div>Does: {ruleJob({ rule, mode }).does}</div>
     {rule.action === 'ANSWER' && <div>Starts 5 minutes after the last comment on the code by someone who can push, at most 3 times a day.</div>}
     <div>Counts when {RULE_AGREEMENTS[rule.agreement]} within {rule.withinDays} days</div>
   </>;
@@ -378,7 +378,7 @@ function RuleDialog({ rule, onSave, onCancel }: {
       onCancel={onCancel}
     >
       {fixed ? <div className="setw-rule-check" aria-label="What the rule says">
-        <RuleSays rule={rule.rule} />
+        <RuleSays rule={rule.rule} mode={rule.mode} />
         <div className="setw-rule-instructions">{rule.rule.body}</div>
       </div> : <>
         <textarea

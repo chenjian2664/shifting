@@ -365,6 +365,38 @@ class TestReviewAnswersEndToEnd
     }
 
     @Test
+    void aRuleTheUserLetSendAnswersTheReviewerToTheEnd()
+            throws Exception
+    {
+        step(RULE, RuleAsk.Step.PUSH);
+        agent.enqueueReported(pr, worktree -> commit(worktree, "their target\n", "Say whose target it is"), report(
+                new ReviewThreadReply(RENAME, "done", true), new ReviewThreadReply(WHY, "done", true)));
+        clock.advance(Duration.ofMinutes(6));
+        await(() -> {
+            observer.check();
+            answers.check();
+            return replies.size() == 2;
+        });
+
+        assertThat(agent.turns().getFirst().message()).contains("Everyone may read the repository your commits go to.");
+        assertThat(repository.commitSubjects()).endsWith("Say whose target it is");
+        assertThat(repository.remoteHead()).isNotEqualTo(repository.initialHeadSha());
+        await(() -> resolved.keySet().equals(ImmutableSet.of(RENAME, WHY)));
+        assertThat(notices()).noneMatch(notice -> notice.get("id").asText().startsWith("answers:"));
+
+        // The next one says more than that it is done, so it comes to the user.
+        newest++;
+        written = clock.instant();
+        save(repository.remoteHead());
+        String before = repository.remoteHead();
+        agent.enqueueReported(pr, _ -> {}, report(new ReviewThreadReply(newest, "it is read at startup", false)));
+        prepared();
+        assertThat(repository.remoteHead()).isEqualTo(before);
+        assertThat(replies).doesNotContainKey(newest);
+        assertThat(notices()).singleElement().satisfies(notice -> assertThat(notice.get("id").asText()).startsWith("answers:"));
+    }
+
+    @Test
     void theChangeTheUserPicksIsMadeAndEverythingGoesOutOnceItsTestsPass()
             throws Exception
     {
@@ -507,7 +539,12 @@ class TestReviewAnswersEndToEnd
     /** The user agreed to it, and an event counts from then. */
     private void turnOn(String rule)
     {
-        rules.turnOn(rule, RuleAsk.Step.TURN_ON, rules.list().stream().filter(each -> each.id().equals(rule)).collect(onlyElement()).version());
+        step(rule, RuleAsk.Step.TURN_ON);
+    }
+
+    private void step(String rule, RuleAsk.Step step)
+    {
+        rules.turnOn(rule, step, rules.list().stream().filter(each -> each.id().equals(rule)).collect(onlyElement()).version());
     }
 
     private boolean judged(String rule, RuleRun.Verdict verdict)

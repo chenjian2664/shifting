@@ -718,9 +718,10 @@ class TestRuleWork
         AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
         when(tasks.find(taskId)).thenReturn(Optional.of(task));
         assertThat(work.judge(started)).isEqualTo(started);
-        when(answers.outcome(taskId, AT.getEpochSecond())).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, Optional.empty())),
-                Optional.of(new ReviewAnswers.Outcome(true, true, Optional.empty())), Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You did not send it"))),
-                Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("The pull request no longer needs it"))));
+        when(answers.outcome(taskId, AT.getEpochSecond())).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, false, Optional.empty())),
+                Optional.of(new ReviewAnswers.Outcome(true, true, false, Optional.empty())),
+                Optional.of(new ReviewAnswers.Outcome(false, false, false, Optional.of("You did not send it"))),
+                Optional.of(new ReviewAnswers.Outcome(false, false, false, Optional.of("The pull request no longer needs it"))));
         assertThat(work.judge(started).verdict()).isEqualTo(AGREED);
         assertThat(work.judge(started).verdict()).isEqualTo(EDITED);
         assertThat(work.judge(started).verdict()).isEqualTo(DISAGREED);
@@ -751,6 +752,22 @@ class TestRuleWork
     }
 
     @Test
+    void answersTheUserHandedToTheRuleGoOnWithItsAuthority()
+    {
+        PullRequest pr = own(PullRequestDetail.CiStatus.PASSING);
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace()));
+        when(pullRequests.findById(21)).thenReturn(Optional.of(pr));
+        RuleRun commented = automatic("pr:21:rule:1:comments:501");
+        TaskId taskId = TaskId.random();
+        when(answers.start("ws1", pr, "Keep the replies short.", commented.authorization()))
+                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, 501, "1 comment by riley")), Optional.empty()));
+
+        work.start(view("rule-1", ANSWER_RULE), commented);
+
+        assertThat(runs.findByRule("rule-1")).containsExactly(commented.started("answers:" + taskId + ":501").because("1 comment by riley").finished(RuleRun.Outcome.STARTED));
+    }
+
+    @Test
     void answersToReviewersAreJudgedByWhatTheUserMakesOfThem()
     {
         PullRequest pr = own(PullRequestDetail.CiStatus.PASSING);
@@ -760,20 +777,22 @@ class TestRuleWork
         RuleRun commented = RuleRun.suggested("rule-1", "pr:21:comments:501", "acme/warehouse#21", "Fix the importer", AT);
         when(answers.cannotStart("ws1", pr, AT)).thenReturn(Optional.of("You took it up in its task"));
         assertThat(work.cannotStart(rule, commented)).contains("You took it up in its task");
-        when(answers.start("ws1", pr, "Keep the replies short.")).thenReturn(new ReviewAnswers.Start(Optional.empty(), Optional.of("Its task has commits you have not pushed")));
+        when(answers.start("ws1", pr, "Keep the replies short.", Optional.empty()))
+                .thenReturn(new ReviewAnswers.Start(Optional.empty(), Optional.of("Its task has commits you have not pushed")));
         work.start(rule, commented);
         assertThat(runs.findByRule("rule-1")).containsExactly(commented.skip("Its task has commits you have not pushed"));
 
         TaskId taskId = TaskId.random();
-        when(answers.start("ws1", pr, "Keep the replies short."))
+        when(answers.start("ws1", pr, "Keep the replies short.", Optional.empty()))
                 .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, 501, "3 comments by kenji-mori")), Optional.empty()));
         work.start(rule, commented);
         RuleRun started = commented.started("answers:" + taskId + ":501").because("3 comments by kenji-mori");
         assertThat(runs.findByRule("rule-1")).containsExactly(started);
 
-        when(answers.outcome(taskId, 501)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, Optional.empty())),
-                Optional.of(new ReviewAnswers.Outcome(true, true, Optional.empty())), Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You did not send it"))),
-                Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You pushed your own change"))));
+        when(answers.outcome(taskId, 501)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, false, Optional.empty())),
+                Optional.of(new ReviewAnswers.Outcome(true, true, false, Optional.empty())),
+                Optional.of(new ReviewAnswers.Outcome(false, false, false, Optional.of("You did not send it"))),
+                Optional.of(new ReviewAnswers.Outcome(false, false, false, Optional.of("You pushed your own change"))));
         assertThat(work.judge(started).verdict()).isEqualTo(RuleRun.Verdict.AGREED);
         assertThat(work.judge(started).verdict()).isEqualTo(RuleRun.Verdict.EDITED);
         assertThat(work.judge(started).verdict()).isEqualTo(RuleRun.Verdict.DISAGREED);

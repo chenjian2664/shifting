@@ -315,6 +315,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   await check('says how often a rule that is on did its job this week', async view => {
     assert(view.rows('On')[0].includes('7 this week') && view.rows('On')[1].includes('Since Nov 3'), `Its row counts the week, or says since when it is on: ${view.rows('On').join(' | ')}`);
     assert(view.rows('On')[1].includes('tests it and pushes it.'), `A rule that pushes its fixes says so: ${view.rows('On')[1]}`);
+    await view.open('Fix failing checks and conflicts');
+    assert(view.said()?.includes('Does: An agent makes the fix on your Mac, tests it and pushes it.') === true, `and so does its box: ${view.said()}`);
   }, [{ ...BUILT_IN.answer, mode: 'SUGGEST', lately: 7 }, { ...BUILT_IN.fix, mode: 'AUTO' }]);
 
   await check('says that a rule stopped and why, and has it go on or turns it off', async view => {

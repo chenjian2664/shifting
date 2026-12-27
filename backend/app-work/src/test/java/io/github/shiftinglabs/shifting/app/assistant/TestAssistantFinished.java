@@ -281,10 +281,27 @@ class TestAssistantFinished
         runs.save(RuleRun.automatic(pushes, "pr:7:rule:4:chore:conflict:0", "owner/repo#4021", "Cache block reads", hoursAgo(2)).started("fix:" + taskId + ":502")
                 .because("its conflict with main").finished(RuleRun.Outcome.STARTED));
         assertThat(why()).isEqualTo("Fixed its conflict with main. It waits for you to check it.");
-        when(answers.outcome(taskId, 502)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, Optional.empty())));
+        when(answers.outcome(taskId, 502)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, true, Optional.empty())));
         assertThat(why()).isEqualTo("Fixed its conflict with main. It pushed the fix.");
-        when(answers.outcome(taskId, 502)).thenReturn(Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You did not send it"))));
+        // Its tests did not pass, so it came to the user after all.
+        when(answers.outcome(taskId, 502)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, false, Optional.empty())));
+        assertThat(why()).isEqualTo("Fixed its conflict with main. You sent it.");
+        when(answers.outcome(taskId, 502)).thenReturn(Optional.of(new ReviewAnswers.Outcome(false, false, false, Optional.of("You did not send it"))));
         assertThat(why()).isEqualTo("Fixed its conflict with main. You did not send it.");
+    }
+
+    @Test
+    void saysThatARuleAnsweredTheReviewersToTheEnd()
+    {
+        TaskId taskId = TaskId.random();
+        RuleAuthorization sends = new RuleAuthorization("builtin-answer-reviewers", "Answer your reviewers", 4);
+        runs.save(RuleRun.automatic(sends, "pr:7:rule:4:comments:501", "owner/repo#4021", "Cache block reads", hoursAgo(2)).started("answers:" + taskId + ":501")
+                .because("2 comments by riley").finished(RuleRun.Outcome.STARTED));
+        assertThat(why()).isEqualTo("Drafted answers to 2 comments by riley. It waits for you to check it.");
+        when(answers.outcome(taskId, 501)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, true, Optional.empty())));
+        assertThat(why()).isEqualTo("Answered 2 comments by riley. It pushed the change and replied.");
+        when(answers.outcome(taskId, 501)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, true, false, Optional.empty())));
+        assertThat(why()).isEqualTo("Drafted answers to 2 comments by riley. You sent it.");
     }
 
     private String why()

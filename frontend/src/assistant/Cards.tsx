@@ -1212,7 +1212,7 @@ export function RuleAsk({ notice, onClear, children }: Pick<NoticeCardProps, 'no
   } } : { id: 'not-now', label: 'Not now', run: async () => {
     const rules = await window.bridge.notNowAgentRule(id);
     onClear();
-    if (step === 'PUSH') return 'Nothing changed. You still push each fix yourself';
+    if (words.no !== undefined) return words.no;
     return rules.find(rule => rule.id === id)?.removed === true ? `“${notice.title}” is removed. It won’t ask again`
       : `Nothing changed. It asks once more after ${needed} in a row`;
   } };

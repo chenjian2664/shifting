@@ -63,12 +63,12 @@ public class HeldAnswers
 {
     // The rounds the user's own words start; what they change says that the first answers were not what they wanted.
     private static final String CHANGE = AgentTurn.HELD_PREFIX + "change:";
+    // Both are followed by the rule that sends what comes of the round, where the user handed it that.
     private static final String PREPARE = AgentTurn.HELD_PREFIX + "prepare:";
+    private static final String MEND = AgentTurn.HELD_PREFIX + "mend:";
+    private static final Pattern SENDS = Pattern.compile("(?:" + PREPARE + "|" + MEND + ")([^:@]+)@(\\d+):.*");
     // The rounds that make what the user picked, once they approved the replies word by word.
     private static final String PICKED = AgentTurn.HELD_PREFIX + "picked:";
-    // Followed by the rule that sends what it mends, where the user handed it that.
-    private static final String MEND = AgentTurn.HELD_PREFIX + "mend:";
-    private static final Pattern SENDS = Pattern.compile(Pattern.quote(MEND) + "([^:@]+)@(\\d+):.*");
     // Ends the kind of a round whose agent is told to LOOK.
     private static final String LOOKED = "looked:";
     private static final String LOOK = "Everyone may read the repository your commits go to. Before you report, commit your work and inspect every commit that is not on "
@@ -128,16 +128,16 @@ public class HeldAnswers
     }
 
     /**
-     * The rule that sends what was mended as soon as it is ready.
+     * The rule that sends what an agent prepares for it as soon as it is ready.
      *
      * @param version the revision the user handed it that in, since a later one may not
      */
     public record Sender(String ruleId, long version) {}
 
-    /** The rule that asked for the fix and may send it; empty for one the user sends, also once they took it up themselves. */
-    public static Optional<Sender> sender(ReviewFixReply fix)
+    /** The rule that asked for it and may send it; empty for what the user sends, also once they took it up themselves. */
+    public static Optional<Sender> sender(ReviewFixReply prepared)
     {
-        return Optional.of(SENDS.matcher(fix.requestKey())).filter(Matcher::matches).map(key -> new Sender(key.group(1), Long.parseLong(key.group(2))));
+        return Optional.of(SENDS.matcher(prepared.requestKey())).filter(Matcher::matches).map(key -> new Sender(key.group(1), Long.parseLong(key.group(2))));
     }
 
     /** Whether the agent was told to look for private text in what it commits, and to report it ready only with none left. */
@@ -218,17 +218,19 @@ public class HeldAnswers
     /**
      * Asks the task's agent to answer the comments, by the rule that starts it.
      *
+     * @param sender the rule that sends the answers as soon as they are ready, where the user handed it that
      * @param look whether the agent looks for private text first, since the user may let its work go out without reading it, and everyone may
      */
-    public synchronized void prepare(AgentTask task, PullRequest pr, List<ReviewThreadItem> threads, String rule, boolean look)
+    public synchronized void prepare(AgentTask task, PullRequest pr, List<ReviewThreadItem> threads, String rule, Optional<Sender> sender, boolean look)
     {
         makeWay(task.id());
-        String key = key(PREPARE + (look ? LOOKED : ""), task.id());
+        String key = key(PREPARE, sender, look, task.id());
         send(task, key, untyped("# Answer reviewers\n\nReviewers left new comments on pull request #" + pr.number() + ". Answer every one of them, and hold your work here for "
                 + "the user: they send it.\n\n" + rule + (look ? "\n\n" + LOOK : "") + "\n\n"
                 + ReviewFixService.comments(threads, words.samples(task.workspaceId(), pr.repo(), pr.number()))));
         Instant now = clock.instant();
-        threads.forEach(thread -> ask(ReviewFixReply.requested(task.id().toString(), pr.repo(), pr.number(), thread.rootCommentId(), thread.latestCommentId(), key, now)));
+        threads.stream().map(thread -> ReviewFixReply.requested(task.id().toString(), pr.repo(), pr.number(), thread.rootCommentId(), thread.latestCommentId(), key, now))
+                .forEach(asked -> ask(sending(asked, sender)));
     }
 
     /**
@@ -242,12 +244,18 @@ public class HeldAnswers
     public synchronized void mend(AgentTask task, PullRequest pr, Chore chore, Instant seen, String what, String rule, Optional<Sender> sender, boolean look)
     {
         makeWay(task.id());
-        String key = key(sender.map(by -> MEND + by.ruleId() + "@" + by.version() + ":").orElse(MEND) + (look ? LOOKED : ""), task.id());
+        String key = key(MEND, sender, look, task.id());
         Instant now = clock.instant();
         ReviewFixReply asked = ReviewFixReply.requested(task.id().toString(), pr.repo(), pr.number(), chore, seen, key, now);
         send(task, key, untyped("# Fix pull request #" + pr.number() + "\n\n" + what + " Hold your work here for the user: they push it.\n\n" + rule
                 + (look ? "\n\n" + LOOK : "") + "\n\nThen " + report(ImmutableList.of(asked)) + "."));
-        ask(sender.isPresent() ? asked.heldUntil(now) : asked);
+        ask(sending(asked, sender));
+    }
+
+    /** What a rule may send goes out by itself from the start. */
+    private static ReviewFixReply sending(ReviewFixReply asked, Optional<Sender> sender)
+    {
+        return sender.isPresent() ? asked.heldUntil(asked.requestedAt()) : asked;
     }
 
     /** What the user stopped, or never finished, makes way for a new round. */
@@ -475,6 +483,11 @@ public class HeldAnswers
     private void send(AgentTask task, String key, SentWords message)
     {
         TaskInput.send(turns, task.id(), task.version(), message, key, false, Optional.of(DevelopmentAutomation.COMMIT_ONLY));
+    }
+
+    private String key(String round, Optional<Sender> sender, boolean look, TaskId taskId)
+    {
+        return key(round + sender.map(by -> by.ruleId() + "@" + by.version() + ":").orElse("") + (look ? LOOKED : ""), taskId);
     }
 
     private String key(String round, TaskId taskId)

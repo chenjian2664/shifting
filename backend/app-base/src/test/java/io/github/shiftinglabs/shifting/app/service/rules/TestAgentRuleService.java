@@ -401,7 +401,7 @@ class TestAgentRuleService
 
         prepared(HAND_OFF_CHORES, 10, 1, DISAGREED);
         prepared(HAND_OFF_CHORES, 11, 9, AGREED);
-        // What nobody could use, and what the user did by hand, say nothing about its fixes. Answers always wait for a click.
+        // What nobody could use, and what the user did by hand, say nothing about its fixes. Neither does what another rule prepares.
         runs.save(RuleRun.suggested(HAND_OFF_CHORES, "pr:90:chore:conflict:0", "acme/warehouse#90", "Change 90", SAVED.plusSeconds(30)).skip("The branch changed since"));
         byHand(HAND_OFF_CHORES, 40, 5, AGREED);
         prepared(ANSWER_REVIEWERS, 10, 10, AGREED);
@@ -418,7 +418,31 @@ class TestAgentRuleService
         AgentRuleView pushes = view(later.turnOn(HAND_OFF_CHORES, RuleAsk.Step.PUSH, on.version()), HAND_OFF_CHORES);
         assertThat(pushes.acts()).isTrue();
         assertThat(later.authorization(HAND_OFF_CHORES, pushes.version())).isPresent();
-        assertThatThrownBy(() -> later.turnOn(ANSWER_REVIEWERS, RuleAsk.Step.PUSH, 0)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("nothing to push");
+        assertThatThrownBy(() -> later.turnOn(PREPARE_REVIEWS, RuleAsk.Step.PUSH, 0)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("nothing to send");
+    }
+
+    @Test
+    void asksToSendAnswersByItselfOnceFiveInARowWentOutAsTheyWere()
+    {
+        service(SAVED).list();
+        AgentRuleView on = view(service(SAVED.plusSeconds(1)).turnOn(ANSWER_REVIEWERS, RuleAsk.Step.TURN_ON, 0), ANSWER_REVIEWERS);
+        assertThat(on.mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+        assertThat(on.needed()).isEqualTo(5);
+        prepared(ANSWER_REVIEWERS, 10, 1, EDITED);
+        prepared(ANSWER_REVIEWERS, 11, 4, AGREED);
+        AgentRuleService later = service(LATER);
+        assertThat(later.asks()).isEmpty();
+
+        prepared(ANSWER_REVIEWERS, 15, 1, AGREED);
+        assertThat(later.asks()).singleElement().satisfies(ask -> {
+            assertThat(ask.rule().id()).isEqualTo(ANSWER_REVIEWERS);
+            assertThat(ask.step()).isEqualTo(RuleAsk.Step.PUSH);
+            assertThat(ask.cases()).hasSize(5);
+        });
+        AgentRuleView sends = view(later.turnOn(ANSWER_REVIEWERS, RuleAsk.Step.PUSH, on.version()), ANSWER_REVIEWERS);
+        assertThat(sends.acts()).isTrue();
+        assertThat(later.authorization(ANSWER_REVIEWERS, sends.version())).isPresent();
+        assertThat(service(LATER.plus(Duration.ofDays(2))).asks()).isEmpty();
     }
 
     @Test

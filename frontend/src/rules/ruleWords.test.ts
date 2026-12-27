@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentRuleDto, AgentRuleRunDto, AgentRuleStep } from '../types';
 import { BUILT_IN, foundIn, ruleNotice, ruleOf } from './fixtures/builtInRules';
-import { lookFirst, ruleJob, ruleWords, runAnswer, stoppedWords } from './ruleWords';
+import { lookFirst, ruleJob, ruleWords, runAnswer, sendsItself, stoppedWords } from './ruleWords';
 
 const own = (event: Parameters<typeof ruleOf>[1], action: Parameters<typeof ruleOf>[2]) => ({ ...BUILT_IN.review, builtIn: false, rule: ruleOf('Mine', event, action, 'REVIEWED') });
 const asked = (rule: AgentRuleDto, times: number, step?: AgentRuleStep) => {
@@ -48,6 +48,16 @@ describe('What Shifting says about a rule', () => {
     }
     expect(asked(foundIn(BUILT_IN.fix, 'harbor/mirror'), 10, 'PUSH')).toMatchObject({ question: 'Push these fixes in harbor/mirror without asking from now on?',
       yes: 'From now on Shifting pushes these fixes in harbor/mirror without asking' });
+  });
+
+  it('asks to send answers that leave nothing to read, and says what still waits for the user', () => {
+    expect(asked({ ...BUILT_IN.answer, mode: 'SUGGEST' }, 5, 'PUSH')).toMatchObject({ question: 'Send answers that only say “done” without asking from now on?',
+      did: 'You sent its last 5 answers as they were', yes: 'From now on Shifting sends these answers without asking', no: 'Nothing changed. You still send each answer yourself' });
+    expect(ruleJob({ ...BUILT_IN.answer, mode: 'AUTO' }).does).toBe('An agent makes the changes, tests them, pushes them and replies “done”. A reply that says more waits for you.');
+    // A merge acts by itself and sends nothing it prepared.
+    expect([BUILT_IN.answer, BUILT_IN.fix, BUILT_IN.merge].map(rule => sendsItself({ ...rule, mode: 'AUTO' })?.brief)).toEqual(['Sends what only says “done”', 'Pushes the fixes', undefined]);
+    expect(sendsItself({ ...BUILT_IN.answer, mode: 'SUGGEST' })).toBeUndefined();
+    expect(asked(BUILT_IN.merge, 5, 'PUSH')).toBeNull();
   });
 
   it('asks whether one goes on that stopped, by what the user did not use, and says so where the rules are listed', () => {

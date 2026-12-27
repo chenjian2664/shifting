@@ -37,7 +37,12 @@ final class RuleCount
     /** How often in a row it takes before Shifting asks. */
     static int needed(RuleDefinition rule, AgentRule.Mode mode)
     {
-        return rule.action() == RuleDefinition.Action.REVIEW || mode != AgentRule.Mode.OBSERVE ? NEEDED_LONG : NEEDED;
+        return switch (rule.action()) {
+            case REVIEW -> NEEDED_LONG;
+            // What it then sends without a look says no more than that it is done.
+            case ANSWER -> NEEDED;
+            default -> mode == AgentRule.Mode.OBSERVE ? NEEDED : NEEDED_LONG;
+        };
     }
 
     /**
