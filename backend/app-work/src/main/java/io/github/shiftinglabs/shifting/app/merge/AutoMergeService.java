@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.app.agent.TaskTurnWords;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
+import io.github.shiftinglabs.shifting.app.rules.CheckReruns;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
@@ -79,7 +80,7 @@ import static java.util.Objects.requireNonNull;
  * provider's default merge strategy or joins the base branch's merge queue. The provider's merge state decides required checks, approvals, conflicts and
  * whether the branch is behind; the task's own CI fix and review fix must also have nothing left. With a commit that Shifting
  * sent without the user's look at it, it waits for an approval of that one or of the head, unless they said to merge. The merge names the head it
- * checked, so nothing newer can be merged, and a merge that was started is never sent again.
+ * checked, so nothing newer can be merged, and a merge that was started is never sent again, but for one that its queue dropped over checks that may pass.
  */
 @Service
 public class AutoMergeService
@@ -88,6 +89,8 @@ public class AutoMergeService
     private static final Set<String> MERGEABLE = ImmutableSet.of("clean", "has_hooks");
     private static final Set<AutoMerge.Outcome> FINAL = ImmutableSet.of(AutoMerge.Outcome.MERGED, AutoMerge.Outcome.CANCELLED, AutoMerge.Outcome.UNKNOWN);
     private static final Set<String> QUEUE_EVENTS = ImmutableSet.of("added_to_merge_queue", "removed_from_merge_queue", "auto_merge_disabled");
+    /** GitHub's reason for a removal after the queue's own checks. */
+    private static final String CHECKS_FAILED = "failed_checks";
     // GitHub stamps queue events with its own clock; the slack keeps a local clock running ahead from hiding them.
     private static final Duration CLOCK_SLACK = Duration.ofMinutes(1);
     private static final Duration DETAIL_FRESHNESS = Duration.ofMinutes(1);
@@ -107,12 +110,13 @@ public class AutoMergeService
     private final AppSettingsService settings;
     private final HeldAnswers held;
     private final TaskTurnWords words;
+    private final CheckReruns reruns;
     private final Clock clock;
     private final BackgroundWorker worker = new BackgroundWorker("auto-merge", log);
 
     public AutoMergeService(AgentTaskStore tasks, AgentTurnStore turns, QueuedInputStore queue, AgentServingGate gate, TaskPullRequestOwnership ownership,
             PullRequestService pullRequests, CiAutofixStore ciRuns, ReviewFixService reviewFixes, AutoMergeStore store,
-            PullRequestReplacementStore replacements, AppSettingsService settings, HeldAnswers held, TaskTurnWords words, Clock clock)
+            PullRequestReplacementStore replacements, AppSettingsService settings, HeldAnswers held, TaskTurnWords words, CheckReruns reruns, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -127,6 +131,7 @@ public class AutoMergeService
         this.settings = requireNonNull(settings, "settings is null");
         this.held = requireNonNull(held, "held is null");
         this.words = requireNonNull(words, "words is null");
+        this.reruns = requireNonNull(reruns, "reruns is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -178,8 +183,9 @@ public class AutoMergeService
         // Joining the queue is not merging: until GitHub merges or closes the pull request, the queue can still drop it.
         Optional<AutoMerge> queued = saved.filter(merge -> merge.outcome().filter(AutoMerge.Outcome.QUEUED::equals).isPresent() && merge.headSha().equals(head));
         if (queued.isPresent()) {
-            leftQueue(detail.orElseThrow().timeline(), queued.orElseThrow().startedAt().orElseThrow())
-                    .ifPresent(reason -> store.save(queued.orElseThrow().ended(AutoMerge.Outcome.FAILED, reason)));
+            List<PrTimelineEvent> timeline = detail.orElseThrow().timeline();
+            leftQueue(timeline, queued.orElseThrow().startedAt().orElseThrow()).ifPresent(reason -> store.save(queuesAgain(pr, timeline)
+                    ? queueAgain(pr, queued.orElseThrow()) : queued.orElseThrow().ended(AutoMerge.Outcome.FAILED, reason)));
             return;
         }
         // A failed merge waits for a new head rather than trying the same one again; without the right to merge it says that instead.
@@ -263,9 +269,10 @@ public class AutoMergeService
 
     /**
      * Why the pull request is no longer on its way into the merge queue it was sent to: its latest queue event since then is
-     * a removal, or auto-merge was turned off before it joined.
+     * a removal, or auto-merge was turned off before it joined. A removal counts once it is older than the slack, so that the next entry never takes
+     * it for its own.
      */
-    private static Optional<String> leftQueue(List<PrTimelineEvent> timeline, Instant sentAt)
+    private Optional<String> leftQueue(List<PrTimelineEvent> timeline, Instant sentAt)
     {
         Instant since = sentAt.minus(CLOCK_SLACK);
         List<PrTimelineEvent> events = timeline.stream()
@@ -274,6 +281,9 @@ public class AutoMergeService
                 .toList();
         Optional<PrTimelineEvent> latest = events.stream().filter(event -> !event.event().equals("auto_merge_disabled")).reduce((previous, next) -> next);
         if (latest.filter(event -> event.event().equals("removed_from_merge_queue")).isPresent()) {
+            if (!clock.instant().isAfter(latest.orElseThrow().timestamp().plus(CLOCK_SLACK))) {
+                return Optional.empty();
+            }
             String reason = Optional.ofNullable(latest.orElseThrow().payload().mergeQueueRemoval()).flatMap(PrMergeQueueRemoval::reason).map(text -> " (" + text + ")").orElse("");
             return Optional.of("The merge queue removed the pull request" + reason + "; a new push starts the wait again");
         }
@@ -281,6 +291,29 @@ public class AutoMergeService
             return Optional.of("Auto-merge was turned off before the pull request joined the merge queue; a new push starts the wait again");
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether a pull request that its merge queue dropped goes in once more: checks failed there, for the first time with this commit, and their
+     * logs say that they may pass.
+     */
+    private boolean queuesAgain(PullRequest pr, List<PrTimelineEvent> timeline)
+    {
+        Instant pushed = Optional.ofNullable(pr.headPushedAt()).orElse(Instant.EPOCH);
+        List<PrMergeQueueRemoval> dropped = timeline.stream()
+                .filter(event -> event.event().equals("removed_from_merge_queue") && event.timestamp() != null && event.timestamp().isAfter(pushed))
+                .flatMap(event -> Optional.ofNullable(event.payload().mergeQueueRemoval()).stream())
+                .filter(removal -> removal.reason().filter(CHECKS_FAILED::equals).isPresent())
+                .toList();
+        return dropped.size() == 1 && reruns.mayPassInQueue(pr, dropped.getFirst().failedChecks());
+    }
+
+    /** The merge starts over with the wait it has behind it. All that it takes is checked anew before it is sent. */
+    private AutoMerge queueAgain(PullRequest pr, AutoMerge dropped)
+    {
+        String why = "The merge queue dropped it for a check that may pass the next time, so it goes in once more";
+        store.save(AutoMerge.waiting("pr:" + pr.id(), dropped.headSha(), why));
+        return new AutoMerge(dropped.taskId(), dropped.headSha(), dropped.readySince(), Optional.empty(), Optional.empty(), Optional.of(why), dropped.actionKey());
     }
 
     private Optional<String> waitingFor(AgentTask task, PullRequest pr, StoredPrDetail detail)
@@ -376,8 +409,12 @@ public class AutoMergeService
         }
         if (prior.filter(value -> value.headSha().equals(expectedHead) && value.outcome().filter(AutoMerge.Outcome.QUEUED::equals).isPresent()).isPresent()) {
             AutoMerge queued = prior.orElseThrow();
-            AutoMerge observed = leftQueue(detail.orElseThrow().timeline(), queued.startedAt().orElseThrow())
-                    .map(reason -> queued.ended(AutoMerge.Outcome.FAILED, reason)).orElse(queued);
+            List<PrTimelineEvent> timeline = detail.orElseThrow().timeline();
+            Optional<String> left = leftQueue(timeline, queued.startedAt().orElseThrow());
+            if (left.isPresent() && authorized.getAsBoolean() && queuesAgain(pr, timeline)) {
+                return queueAgain(pr, queued);
+            }
+            AutoMerge observed = left.map(reason -> queued.ended(AutoMerge.Outcome.FAILED, reason)).orElse(queued);
             store.save(observed);
             return observed;
         }

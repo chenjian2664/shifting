@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.core.ci.CiHeadSnapshot;
 import io.github.shiftinglabs.shifting.core.ci.CiJob;
 import io.github.shiftinglabs.shifting.core.ci.CiRun;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
+import io.github.shiftinglabs.shifting.core.domain.PrMergeQueueRemoval;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestCheckLog;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
@@ -48,6 +49,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
 
+import java.nio.file.Files;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -59,6 +61,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
@@ -262,6 +265,44 @@ class TestCheckReruns
         when(ciRuns.listRecent(anyInt())).thenReturn(ImmutableList.of(fix));
         assertThat(rerun()).isEqualTo(run().skip("Its task’s Auto-CI fix has them"));
         verify(reads, never()).rerunFailedChecks(any());
+    }
+
+    @Test
+    void whatFailedInAMergeQueueIsReadFromItsOwnJobs()
+            throws Exception
+    {
+        PullRequest pr = pullRequest(PullRequestDetail.CiStatus.PASSING, true, null, PUSHED);
+        when(ci.failureNotes(any(), anyInt(), eq(77L))).thenReturn(ImmutableList.of("The runner has received a shutdown signal"));
+        when(ci.downloadLog(any(), anyInt(), eq(77L), any())).thenAnswer(call -> {
+            Files.writeString(call.getArgument(3), "ImporterTest hangs");
+            return Optional.empty();
+        });
+        List<PrMergeQueueRemoval.FailedCheck> failed = ImmutableList.of(
+                new PrMergeQueueRemoval.FailedCheck("test", Optional.of("https://github.com/owner/repo/actions/runs/5/job/77")),
+                new PrMergeQueueRemoval.FailedCheck("all checks", Optional.of("https://ci.example.com/job/9")));
+        when(model.read(any(), anyString(), anyString(), anyString())).thenReturn("{\"checks\": [{\"check\": 1, \"mayPass\": true, \"why\": \"The machine was lost\"}, "
+                + "{\"check\": 2, \"mayPass\": true, \"why\": \"It only sums up the others\"}]}");
+
+        assertThat(reruns.mayPassInQueue(pr, failed)).isTrue();
+
+        ArgumentCaptor<String> facts = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> instructions = ArgumentCaptor.forClass(String.class);
+        verify(model).read(eq(Optional.of("ws1")), facts.capture(), instructions.capture(), anyString());
+        assertThat(facts.getValue()).contains("Check 1: test failed. Its log:\nThe runner has received a shutdown signal\nImporterTest hangs",
+                "Check 2: all checks failed. Its log:\n(none)");
+        assertThat(instructions.getValue()).contains("The merge queue ran these checks");
+        // The pull request's own checks passed, so they are not asked for, and neither is what another service calls its job.
+        verify(reads, never()).readCheckLog(any(), anyLong());
+        verify(ci, never()).downloadLog(any(), anyInt(), eq(9L), any());
+
+        when(model.read(any(), anyString(), anyString(), anyString())).thenReturn("{\"checks\": [{\"check\": 1, \"mayPass\": false, \"why\": \"ImporterTest fails\"}, "
+                + "{\"check\": 2, \"mayPass\": true, \"why\": \"It only sums up the others\"}]}");
+        assertThat(reruns.mayPassInQueue(pr, failed)).isFalse();
+        // What cannot be read settles nothing.
+        when(model.read(any(), anyString(), anyString(), anyString())).thenThrow(new IllegalStateException("The usage limit is reached"));
+        assertThat(reruns.mayPassInQueue(pr, failed)).isFalse();
+        assertThat(reruns.mayPassInQueue(pr, failed.subList(1, 2))).isFalse();
+        assertThat(reruns.mayPassInQueue(pr, ImmutableList.of())).isFalse();
     }
 
     @Test

@@ -39,6 +39,7 @@ import io.github.shiftinglabs.shifting.app.agent.TaskTurnWords;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
+import io.github.shiftinglabs.shifting.app.rules.CheckReruns;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppPreferences;
@@ -73,6 +74,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -89,6 +91,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
@@ -97,6 +100,8 @@ class TestAutoMergeService
     private static final Instant CREATED = Instant.parse("2026-10-01T00:00:00Z");
     private static final String REPO = "owner/repo";
     private static final String HEAD = "c".repeat(40);
+    private static final List<PrMergeQueueRemoval.FailedCheck> FAILED_IN_QUEUE = ImmutableList.of(
+            new PrMergeQueueRemoval.FailedCheck("test", Optional.of("https://github.com/owner/repo/actions/runs/5/job/77")));
 
     private final MutableClock clock = new MutableClock(CREATED.plus(Duration.ofDays(1)));
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
@@ -111,9 +116,10 @@ class TestAutoMergeService
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final HeldAnswers held = mock(HeldAnswers.class);
     private final TaskTurnWords words = mock(TaskTurnWords.class);
+    private final CheckReruns reruns = mock(CheckReruns.class);
     private final AutoMergeService service = new AutoMergeService(tasks, turns, mock(QueuedInputStore.class),
             mock(AgentServingGate.class, withSettings().mockMaker(MockMakers.INLINE)), ownership, pullRequests, ciRuns, reviewFixes, new MemoryStore(),
-            replacements, settings, held, words, clock);
+            replacements, settings, held, words, reruns, clock);
     private final AgentTask task = task();
 
     @Test
@@ -457,6 +463,7 @@ class TestAutoMergeService
         PrTimelineEvent added = queueEvent("added_to_merge_queue", sent.plusSeconds(5), PrTimelinePayload.empty());
         cache(HEAD, false, "clean", added, queueEvent("removed_from_merge_queue", sent.plusSeconds(60), PrTimelinePayload.builder().mergeQueueRemoval(checksFailed).build()));
 
+        clock.advance(Duration.ofMinutes(3));
         service.advance(task);
         service.advance(task);
 
@@ -470,6 +477,77 @@ class TestAutoMergeService
         service.advance(task);
         verify(pullRequests).mergePullRequest(taskRoute, 12L, "queue", next);
         assertThat(summary().state()).isEqualTo("QUEUED");
+    }
+
+    @Test
+    void aPullRequestDroppedForAFailureByChanceGoesIntoTheQueueOnceMore()
+    {
+        when(reruns.mayPassInQueue(any(), eq(FAILED_IN_QUEUE))).thenReturn(true);
+        Instant sent = joinQueue();
+        PrTimelineEvent added = queueEvent("added_to_merge_queue", sent.plusSeconds(5), PrTimelinePayload.empty());
+        PrTimelineEvent dropped = droppedForChecks(sent.plus(Duration.ofMinutes(20)));
+        cache(HEAD, false, "clean", added, dropped);
+
+        // Too fresh to tell it from what the next entry comes to.
+        clock.advance(Duration.ofMinutes(21));
+        service.advance(task);
+        assertThat(summary().state()).isEqualTo("QUEUED");
+        verifyNoInteractions(reruns);
+
+        clock.advance(Duration.ofSeconds(1));
+        service.advance(task);
+        assertThat(summary().state()).isEqualTo("READY");
+        assertThat(rows.get("pr:12").startedAt()).isEmpty();
+        service.advance(task);
+        verify(pullRequests, times(2)).mergePullRequest(taskRoute, 12L, "queue", HEAD);
+        // The old removal says nothing about the new entry.
+        service.advance(task);
+        assertThat(summary().state()).isEqualTo("QUEUED");
+
+        // Dropped again, it waits for a new push.
+        Instant again = clock.instant();
+        cache(HEAD, false, "clean", added, dropped, queueEvent("added_to_merge_queue", again.plusSeconds(5), PrTimelinePayload.empty()),
+                droppedForChecks(again.plus(Duration.ofMinutes(20))));
+        clock.advance(Duration.ofMinutes(30));
+        service.advance(task);
+        service.advance(task);
+        assertThat(summary().state()).isEqualTo("FAILED");
+        assertThat(summary().message()).contains("The merge queue removed the pull request (failed_checks); a new push starts the wait again");
+        verify(pullRequests, times(2)).mergePullRequest(eq(taskRoute), anyLong(), anyString(), anyString());
+        verify(reruns, times(1)).mayPassInQueue(any(), any());
+    }
+
+    @Test
+    void aRuleQueuesAPullRequestAgainOnlyWhileItIsOnAndTheLogsSayChance()
+    {
+        PullRequestRead route = ruleReady(HEAD);
+        when(pullRequests.mergePullRequest(route, 12L, "default", HEAD)).thenReturn(MergeResult.enqueued("Queued"));
+        assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> true).outcome()).contains(AutoMerge.Outcome.QUEUED);
+        StoredPrDetail detail = pullRequests.findStoredDetail(route).orElseThrow();
+        when(pullRequests.findStoredDetail(route)).thenReturn(Optional.of(new StoredPrDetail(detail.raw(), detail.reviews(),
+                ImmutableList.of(queueEvent("added_to_merge_queue", clock.instant().plusSeconds(5), PrTimelinePayload.empty()), droppedForChecks(clock.instant().plusSeconds(600))),
+                ImmutableList.of(), ImmutableList.of(), true)));
+        clock.advance(Duration.ofMinutes(12));
+        AutoMerge queued = rows.get("pr:12");
+
+        // The user turned it off meanwhile.
+        assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> false).outcome()).contains(AutoMerge.Outcome.FAILED);
+        verifyNoInteractions(reruns);
+        // The change broke it.
+        rows.put("pr:12", queued);
+        assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> true).outcome()).contains(AutoMerge.Outcome.FAILED);
+
+        rows.put("pr:12", queued);
+        when(reruns.mayPassInQueue(any(), eq(FAILED_IN_QUEUE))).thenReturn(true);
+        assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> true).outcome()).isEmpty();
+        assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> true).outcome()).contains(AutoMerge.Outcome.QUEUED);
+        verify(pullRequests, times(2)).mergePullRequest(route, 12L, "default", HEAD);
+    }
+
+    private static PrTimelineEvent droppedForChecks(Instant at)
+    {
+        return queueEvent("removed_from_merge_queue", at, PrTimelinePayload.builder()
+                .mergeQueueRemoval(new PrMergeQueueRemoval(Optional.of("failed_checks"), Optional.empty(), FAILED_IN_QUEUE)).build());
     }
 
     @Test
