@@ -38,9 +38,10 @@
 }
 
 .ref-card__meta {
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
 }
 
 .ref-card__copy {
@@ -64,6 +65,7 @@
   border-radius: var(--radius-full);
   padding: 1px var(--space-2);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -76,7 +78,7 @@
   -webkit-line-clamp: 2;
   font-size: var(--ui-font-size);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 20px;
 }
 
 .ref-card__byline {
@@ -86,6 +88,7 @@
   margin-top: var(--space-2);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 /* The description takes whatever height the card has left, so resizing the
@@ -178,5 +181,6 @@
   padding: 1px var(--space-2);
   color: var(--foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   white-space: nowrap;
 }

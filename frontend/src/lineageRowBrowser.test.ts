@@ -37,5 +37,5 @@ it('shows what a task got and what a pull request came from, each in one line th
       }`,
   });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(12);
+  expect(results).toHaveLength(13);
 }, deadline(90_000));

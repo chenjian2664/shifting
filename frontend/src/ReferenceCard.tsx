@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleDot, Copy, GitPullRequest, SquareCheck } from 'lucide-react';
+import { CircleDot, CodeXml, Copy, GitPullRequest } from 'lucide-react';
 import Avatar from './Avatar';
 import type { AttentionSource, AttentionTone } from './home/attention';
 import { JiraIcon } from '@shifting/jira/renderer';
@@ -268,7 +268,7 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
   };
 
   const [owner, repo] = item.repo.split('/');
-  const KindIcon = item.type === 'jira' ? JiraIcon : item.type === 'pr' ? GitPullRequest : item.type === 'task' ? SquareCheck : CircleDot;
+  const KindIcon = item.type === 'jira' ? JiraIcon : item.type === 'pr' ? GitPullRequest : item.type === 'task' ? CodeXml : CircleDot;
   const github = item.type === 'pr' || item.type === 'issue';
   const url = item.url === undefined ? referenceUrl(item) : item.url;
   const byline = item.byline ?? defaultByline(item);
@@ -303,7 +303,7 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
             style={item.chip ? { color: item.chip.color } : undefined}
             aria-hidden="true"
           />
-          {owner !== '' && <RepoAvatar owner={owner} repo={repo ?? ''} size={16} radius={4} />}
+          {owner !== '' && <RepoAvatar owner={owner} repo={repo ?? ''} size={16} />}
           <span className="ref-card__meta">{item.reference ?? `${item.repo} #${item.number}`}</span>
           {item.chip && (
             <span className="ref-card__chip" style={{ color: item.chip.color, background: item.chip.background }}>

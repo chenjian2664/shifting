@@ -27,13 +27,15 @@ import './css/work-head.css';
 /** The details beside the page: shown or put away. */
 export type DetailsToggle = {
   shown: boolean;
+  /** They lie over the page instead. */
+  over?: boolean;
   onToggle: () => void;
   /** What the task listed there is doing, while they are put away. */
   status?: WorkStatusValue | null;
 };
 
 /** A choice of the header's one menu, under the heading of what it is about. */
-export type WorkChoice = MoreChoice & { section: 'Pull request' | 'Issue' | 'Ticket' | 'Task'; title?: string };
+export type WorkChoice = MoreChoice & { section: 'Pull request' | 'Issue' | 'Ticket' | 'Work item' | 'Task'; title?: string };
 
 /**
  * The header over a pull request or an issue, which stays put while the page scrolls. On a page of its own it says where the work is; the title
@@ -83,8 +85,8 @@ export default function WorkHeader({ beside, compact, mark, lead, title, facts, 
   const reading = refreshing || asked.reading;
   const aboutWork = menu.filter(choice => choice.section !== 'Task').length;
   const choices = menu.toSpliced(aboutWork, 0, { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: reading ? 'Refreshing…' : '', disabled: reading,
-    section: menu[0].section, run: () => { void refresh(); } });
-  return <header ref={head} className={`work-head ${beside ? 'is-beside' : 'is-page'}${small ? ' is-compact' : ''}${titled ? ' is-titled' : ''}`}>
+    section: menu[0]?.section, run: () => { void refresh(); } });
+  return <header ref={head} className={`work-head ${beside ? 'is-beside' : 'is-page'}${small ? ' is-compact' : ''}${titled ? ' is-titled' : ''}${details?.shown === true && !details.over ? ' has-aside' : ''}`}>
     <div className="work-head__row">
       {small ? <>{mark}{title}</> : lead}
       <div className="work-head__tools">

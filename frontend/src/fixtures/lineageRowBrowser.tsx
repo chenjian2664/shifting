@@ -34,8 +34,6 @@ declare global {
 }
 
 const WIDTHS = [396, 552, 848];
-/** A log keeps the room of its scroll bar on both sides. */
-const SCROLL_BAR = 9;
 const WORK = 'pr:ws:owner/repo#40';
 const opened: unknown[] = [];
 let reads: string[] = [];
@@ -70,7 +68,7 @@ const turn: TranscriptTurn = { turnId: 'turn-1', ordinal: 1, blocks: [], started
 
 function showTask(width: number, start: TurnStartDto): void {
   mount(width, <div className="agt-transcript"><TurnView turn={turn} repository="owner/repo" first open={false} now={Date.now()} models={[]} durableTurns={{ 'turn-1': agentTurn('COMPLETED', { start }) }}
-    activityChoice={{}} previews={{}} agentLabels={{}} onToggle={() => {}} onToggleActivity={() => {}} /></div>, 48 + 2 * SCROLL_BAR);
+    activityChoice={{}} previews={{}} agentLabels={{}} onToggle={() => {}} onToggleActivity={() => {}} /></div>);
 }
 
 const pullPage = (detail = STORY_PULL, workspaceId?: string) => <div className="pull-columns"><div className="pull-columns__page"><div className="pull-detail__body">
@@ -102,8 +100,8 @@ function looksRight(): void {
     }
   }
   for (const arrow of line().querySelectorAll('.slate-lin-row-arrow')) {
-    const step = arrow.nextElementSibling;
-    assert(step !== null && Math.abs(box(arrow).top + box(arrow).height / 2 - box(step).top - box(step).height / 2) < 1, 'An arrow stands before its step');
+    const from = arrow.previousElementSibling;
+    assert(from !== null && box(from).right <= box(arrow).left && Math.abs(box(arrow).top + box(arrow).height / 2 - box(from).top - box(from).height / 2) < 1, 'An arrow stands after what it leads from, so none starts a line');
   }
   const wide = [document.documentElement, ...host.querySelectorAll<HTMLElement>('.agt-transcript, .review-comment-scroll, .slate-lin-row, .slate-lin-row-body')].filter(part => part.scrollWidth > part.clientWidth);
   assert(wide.length === 0, `Something is wider than its place: ${wide.map(part => `${part.className} ${part.scrollWidth} > ${part.clientWidth}`).join()}`);
@@ -251,10 +249,17 @@ const scenarios: [string, () => Promise<void>][] = [
   ['reads its history again once the pull request has ended', async () => {
     reads = [];
     await showPull(848, { ...STORY_PULL, state: 'open', mergedAt: null, recentActivity: [] });
-    assert(words(line()).includes('Codex open for 3 days'), words(line()));
+    assert(words(line()) === 'From Upload limits Codex Limit by plan', words(line()));
     show(pullPage(STORY_PULL, 'ws'));
     await until(() => reads.length === 2, 'The end is read');
     assert(words(line()).includes('Codex merged after 2 days'), words(line()));
+  }],
+  ['says that it is open where only a message went out', async () => {
+    answer = async () => STORY_WITH_STEPS.filter(row => row.id.startsWith('step:slack'));
+    await showPull(552, { ...STORY_PULL, state: 'open', mergedAt: null, recentActivity: [] });
+    assert(words(line()) === 'open', `The line must not be empty beside its fold: “${words(line())}”`);
+    looksRight();
+    answer = async () => STORY;
   }],
   ['shows nothing without a history of its own', async () => {
     for (const rows of [async () => [], async () => { throw new Error('Offline'); }, async () => STORY.filter(row => /^(?:agenda|decision|discussion):/.test(row.id))]) {

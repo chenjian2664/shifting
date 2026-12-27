@@ -16,7 +16,7 @@ import { resolve } from 'node:path';
 import type { KeyboardEvent, ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { Card, Clickable, IconButton, ItemRow, Pill } from './Card';
+import { Card, Clickable, IconButton, ItemRow, LinkKey, Pill } from './Card';
 
 const css = readFileSync(resolve(process.cwd(), 'packages/ui/src/cards.css'), 'utf8');
 
@@ -45,13 +45,28 @@ describe('card base', () => {
       .toBe('<div class="card is-compact is-selected goal-card" role="button" tabindex="0" aria-label="Open #1">x</div>');
     expect(renderToStaticMarkup(<Pill outline>Review requested</Pill>)).toBe('<span class="pill is-outline">Review requested</span>');
     expect(renderToStaticMarkup(<Pill tone="red" className="is-square">Blocked</Pill>)).toBe('<span class="pill is-red is-square">Blocked</span>');
-    expect(renderToStaticMarkup(<Pill tone="blue" spinning>Running</Pill>)).toContain('<span class="pill is-blue"><span class="slate-spinner"');
+    expect(renderToStaticMarkup(<Pill tone="blue" spinning>Running</Pill>)).toContain('<span class="pill is-blue is-spinning"><span class="slate-spinner"');
     expect(renderToStaticMarkup(<IconButton label="Delete task" tone="danger" onClick={() => {}}>x</IconButton>))
       .toBe('<button type="button" class="card-iconbtn is-danger" title="Delete task" aria-label="Delete task">x</button>');
     expect(renderToStaticMarkup(<ItemRow label="Open #1" onOpen={() => {}} icon="i" title="Fix it" marks={<span className="card-key">#1</span>} meta="alice authored" age="2d">
       Latest</ItemRow>)).toBe('<div class="card-row item-row" role="button" tabindex="0" aria-label="Open #1"><span class="item-row__icon">i</span>'
       + '<div class="item-row__body"><div class="item-row__title"><span title="Fix it">Fix it</span><span class="card-key">#1</span></div>'
       + '<div class="item-row__meta">alice authored</div>Latest</div>2d</div>');
+  });
+
+  it('gives an outline an amber edge only where the item waits on the user', () => {
+    expect(renderToStaticMarkup(<Pill outline waiting>Review requested</Pill>)).toBe('<span class="pill is-outline is-waiting">Review requested</span>');
+    expect(css).toMatch(/\.pill\.is-outline \{[^}]*border: 1px solid var\(--border\)/);
+  });
+
+  it('draws a linked pull request with the icon of where it stands', () => {
+    const icon = (status: string | null, source: 'pr' | 'issue' = 'pr') => /<span class="card-src ([^"]*)"><svg[^>]*class="lucide (lucide-[a-z-]+)/.exec(renderToStaticMarkup(<LinkKey source={source} name="#42" status={status} />))?.slice(1);
+    expect(icon('Merged')).toEqual(['is-pr is-merged', 'lucide-git-merge']);
+    expect(icon('Closed')).toEqual(['is-pr is-closed', 'lucide-git-pull-request-closed']);
+    expect(icon('Draft')).toEqual(['is-pr is-draft', 'lucide-git-pull-request-draft']);
+    for (const status of ['Open', null]) expect(icon(status)).toEqual(['is-pr', 'lucide-git-pull-request']);
+    // An issue’s status is not a pull request’s.
+    expect(icon('Closed', 'issue')).toEqual(['is-issue', 'lucide-circle-dot']);
   });
 
   it('lets a button wait, or take no press, without letting go of the keyboard', () => {

@@ -72,6 +72,11 @@ export function progressWidths(summary: GoalSummary): { finished: string; workin
   return { finished: `${(summary.finished / total) * 100}%`, working: `${(summary.working / total) * 100}%` };
 }
 
+/** What each state is called, wherever the work shows. */
+export const WORK_STATES: Record<WorkItemDto['state'], string> = { PLANNED: 'Planned', WORKING: 'In progress', DONE: 'Done', DROPPED: 'Closed' };
+/** An item's status in words: an issue's or a ticket's as its source says it. For local work the backend sends the state's key. */
+export const statusWords = (status: string): string => (WORK_STATES as Record<string, string>)[status] ?? status;
+
 export type WorkView = 'next' | 'working' | 'blocked' | 'done';
 
 /** What keeps open work from moving: the open work it waits on, and its sources that report themselves blocked. */

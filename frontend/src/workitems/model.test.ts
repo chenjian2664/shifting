@@ -18,7 +18,7 @@ import type { JiraIssue } from '../jira/contracts';
 import type { AgentTaskDto } from '../types';
 import { decideOnCurrent } from './changes';
 import { parseWorkItem, parseWorkItemContextLink, type GoalItemDto, type WorkItemDecision, type WorkItemDto } from './contracts';
-import { addable, goalRef, itemNeedsYou, needsYouKeys, refKey, summarize, tasksOf, viewOf, waitingOn } from './model';
+import { addable, goalRef, itemNeedsYou, needsYouKeys, refKey, summarize, tasksOf, viewOf, waitingOn, statusWords } from './model';
 
 function item(kind: GoalItemDto['kind'], key: string, label: string, state: GoalItemDto['state'], status: string, extra: Partial<GoalItemDto> = {}): GoalItemDto {
   return { kind, key, label, title: `${label} title`, state, status, blocked: false, url: null, activity: null, addedAt: '2026-09-20T00:00:00Z', ...extra };
@@ -105,4 +105,11 @@ describe('work item model', () => {
 it('counts no deleted task as an attempt', () => {
   const links = [item('ISSUE', 'owner/repository#31302', '#31302', 'IDLE', 'Open'), item('TASK', 't1', 'Task', 'ENDED', 'Completed'), item('TASK', 't2', 'Task', 'UNKNOWN', 'Unavailable')];
   expect(tasksOf({ links }).map(link => link.key)).toEqual(['t1']);
+});
+
+describe('statusWords', () => {
+  it('gives local work the words of its state, and leaves what an issue or a ticket says alone', () => {
+    expect(['PLANNED', 'WORKING', 'DONE', 'DROPPED'].map(statusWords)).toEqual(['Planned', 'In progress', 'Done', 'Closed']);
+    expect(statusWords('Awaiting review')).toBe('Awaiting review');
+  });
 });
