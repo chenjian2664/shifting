@@ -14,9 +14,12 @@
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { hang } from './answerCode';
 import { renderMarkdown } from './markdown';
 
 const html = (text: string): string => renderToStaticMarkup(<>{renderMarkdown(text)}</>);
+/** What the marks leave: the words as they are copied. */
+const plain = (markup: string): string => markup.replace(/<[^>]*>/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&');
 
 describe('agent markdown', () => {
   it('renders the marks an answer uses instead of printing them', () => {
@@ -32,11 +35,11 @@ describe('agent markdown', () => {
 
   it('renders lists, headings, quotes, fenced code and web links', () => {
     const out = html('## Result\n- The scan now checks *only* the selection.\n- Added a __test__.\n\n1. first\n2. second\n\n> careful\n\n```\nmvn verify\n```\nSee [the docs](https://example.com/x).');
-    expect(out).toContain('<p><strong>Result</strong></p>');
+    expect(out).toContain('<h2>Result</h2>');
     expect(out).toContain('<ul><li>The scan now checks <em>only</em> the selection.</li><li>Added a <strong>test</strong>.</li></ul>');
     expect(out).toContain('<ol><li>first</li><li>second</li></ol>');
     expect(out).toContain('<blockquote>careful</blockquote>');
-    expect(out).toContain('<pre class="agt-code">mvn verify</pre>');
+    expect(out).toContain('>mvn verify</span></span></pre>');
     expect(out).toContain('<a href="https://example.com/x" target="_blank" rel="noreferrer">the docs</a>');
   });
 
@@ -84,7 +87,7 @@ describe('agent markdown', () => {
     const out = html(text);
     expect(out).toContain('<p>Read the diff. Keep the existing question.</p>');
     expect(out).toContain('<ul><li>Use <code>report_development_result</code>.</li><li>Keep it private.</li></ul>');
-    expect(out).toContain('<pre class="agt-code">first line\nsecond line</pre>');
+    expect(plain(out)).toContain('first line\nsecond line');
   });
 
   it('renders a table as a table rather than one run-on paragraph', () => {
@@ -102,7 +105,25 @@ describe('agent markdown', () => {
     expect(out).toContain('type="checkbox" disabled="" aria-label="Implement fix"');
     expect(out).toContain('<strong>planner</strong>');
     expect(out).toContain('<li>Ordinary note</li>');
-    expect(out).toContain('<pre class="agt-code">- [ ] example</pre>');
+    expect(plain(out)).toContain('- [ ] example');
     expect(out).not.toContain('agt-plan');
+  });
+
+  it('colors code once its fence is closed, and leaves every character in its place', () => {
+    const code = 'if (a < b && list.of("x").isEmpty()) {\n\n    /* one\n    two */\n}';
+    const out = html(`\`\`\`java\n${code}\n\`\`\``);
+    expect(plain(out)).toBe(code);
+    expect(out).toContain('class="hljs-keyword"');
+    // A comment over two lines has its color in both.
+    expect(out.match(/hljs-comment/g)).toHaveLength(2);
+    // A long call wraps between its parts, never inside a name.
+    expect(out).toContain('<wbr/>.');
+    const writing = html(`\`\`\`java\n${code}`);
+    expect(plain(writing)).toBe(code);
+    expect(writing).not.toContain('hljs-keyword');
+  });
+
+  it('hangs what wraps a bit further than the line begins, and keeps room in a deep one', () => {
+    expect(['return x;', '    return x;', '\treturn x;', ' '.repeat(40) + 'x'].map(hang)).toEqual([2, 6, 8, 26]);
   });
 });

@@ -164,11 +164,11 @@ async function stopShowsAtThePress(): Promise<void> {
     task.record({ state: 'CANCELLED', endedAt: ENDED });
     task.append('lifecycle', { phase: 'TURN_COMPLETED', message: 'Turn cancelled: Cancelled by the user' });
     await task.tell();
-    const line = () => task.host.querySelector<HTMLElement>('.agt-usage');
+    const line = () => task.host.querySelector<HTMLElement>('.agt-receipt');
     await until(() => line() !== null, 'The turn should end');
     enter(box, true); await settle();
     assert(box.value === 'And the gui', 'A key that is still held on Stop should not send what is half written there');
-    assert(line()?.textContent?.startsWith('Turn 1 stopped after 44s') === true && line()?.querySelector('.is-failed') === null, `A stop is no failure: ${line()?.textContent}`);
+    assert(line()?.querySelector('button')?.getAttribute('aria-label')?.startsWith('Stopped at ') === true && task.host.textContent?.includes('Turn 1 · Stopped after 44s') === true && line()?.querySelector('.is-failed') === null, `A stop is no failure: ${line()?.textContent}`);
     assert(task.host.querySelector('.agt-error') === null, 'A stop needs no error line');
     // Its line arrives once, and is still from then on, also when the page is shown again.
     await until(() => line()?.getAnimations().length === 0 && line()?.classList.contains('is-new') === false, 'The line should come to rest');
@@ -781,6 +781,10 @@ async function latestLeadsBack(): Promise<void> {
   const task = await readingBack();
   try {
     const moved = await task.up(), box = task.box();
+    const arrow = button('Latest', task.host).getBoundingClientRect(), field = element('.agt-bottom .agt-compose__box', task.host).getBoundingClientRect();
+    const text = [...task.log.children].find(each => each.getBoundingClientRect().height > 0)?.getBoundingClientRect();
+    assert(text?.left === field.left && text.right === field.right, `The text and the box should share both edges: ${text?.left}–${text?.right}, ${field.left}–${field.right}`);
+    assert(task.latest().textContent === '' && arrow.width === 28 && arrow.right === field.right, `Only an arrow should stand over the text, at its end: ${arrow.width}, ${arrow.right}`);
     document.documentElement.dataset.theme = 'green-dark';
     const under = getComputedStyle(button('Latest', task.host)).backgroundColor;
     delete document.documentElement.dataset.theme;
@@ -822,7 +826,7 @@ async function latestSaysThatTheAgentAsks(): Promise<void> {
     task.bridge.readAgentHistory = async (...page) => { await new Promise<void>(resolve => { arrive = resolve; }); return read(...page); };
     task.ask('question', QUESTION)();
     await task.tell();
-    await until(() => task.latest().classList.contains('is-asking'), 'The button should say that the agent waits');
+    await until(() => task.latest().textContent === 'Needs your answer', 'The button should say that the agent waits');
     assert(cards() === 0 && Math.abs(moved()) <= 1, 'A question whose line is still on its way should not stand anywhere else first');
     task.bridge.readAgentHistory = read;
     arrive();
@@ -950,7 +954,7 @@ async function turnFoldsSoftly(): Promise<void> {
     const closing = element('.agt-log.is-closing', task.host), [motion] = closing.getAnimations(), answer = element('.agt-turn:last-of-type > .agt-answer', task.host);
     assert(motion !== undefined && closing.inert, 'The log should close over a moment, out of reach');
     // The line under the turn arrives meanwhile, and has a little movement of its own.
-    element('.agt-turn:last-of-type > .agt-usage', task.host).getAnimations().forEach(each => each.finish());
+    element('.agt-turn:last-of-type > .agt-receipt', task.host).getAnimations().forEach(each => each.finish());
     motion.pause();
     motion.currentTime = 110;
     const stood = answer.getBoundingClientRect().top, half = closing.getBoundingClientRect().height;
@@ -1064,11 +1068,63 @@ async function oldTurnsAreSimplyThere(): Promise<void> {
     const records = task.hold('getAgentTurn');
     task.render();
     await until(() => task.host.textContent?.includes('The first one is better.') === true && records.calls.length > 0, 'The log should show');
-    assert(task.host.querySelector('.agt-usage') === null && task.host.querySelector('.agt-log') !== null, 'Nobody knows yet that it ended');
-    while (task.host.querySelector('.agt-usage') === null) await records.answer(finished());
-    assert(task.host.querySelector('.agt-log, .agt-usage.is-new') === null, 'A turn that ended long ago should be folded at once');
+    assert(task.host.querySelector('.agt-receipt') === null && task.host.querySelector('.agt-log') !== null, 'Nobody knows yet that it ended');
+    while (task.host.querySelector('.agt-receipt') === null) await records.answer(finished());
+    assert(task.host.querySelector('.agt-log, .agt-receipt.is-new') === null, 'A turn that ended long ago should be folded at once');
   }
   finally { task.dispose(); }
+}
+
+/** What a turn ran with is whole in sight, however long, also where the log has no room over its line. */
+async function whatATurnRanWithIsSeen(): Promise<void> {
+  const task = await liveTask([finished()]);
+  try {
+    task.begin(finished(), 'Compare the two plans');
+    task.append('assistant_message', { text: 'The first one is better.', messageKind: 'ANSWER', phase: 'FINAL' });
+    const turn = finished();
+    task.record({ ...turn, memories: Array.from({ length: 5 }, (_, at) => ({ id: `memory-${at}`, line: `What it was told before, number ${at}` })), guidelines: ['frontend', 'backend style'],
+      metrics: { ...turn.metrics, counters: { toolCalls: 17, exploreActions: 4 } } } as Partial<AgentTurnDto>);
+    await task.open();
+    await until(() => task.host.querySelector('.agt-receipt__time') !== null, 'The turn ended');
+    element<HTMLButtonElement>('.agt-receipt__time', task.host).click();
+    await settle();
+    const pop = element('.agt-receipt__pop', task.host);
+    pop.getAnimations().forEach(each => each.finish());
+    const box = pop.getBoundingClientRect(), line = element('.agt-receipt__time', task.host).getBoundingClientRect();
+    const first = element('dt', pop).getBoundingClientRect();
+    assert(pop.textContent?.startsWith('Took') === true && pop.textContent.includes('Tools17') && box.top >= 0 && box.bottom <= innerHeight && (box.bottom <= line.top || box.top >= line.bottom)
+      && pop.contains(document.elementFromPoint(first.left + 2, first.top + 2)), `All of it is in sight: ${box.top} to ${box.bottom}, its time at ${line.top}`);
+  }
+  finally { task.dispose(); }
+}
+
+/** Looking for the pull request from the menu shows on the menu's button at once, and says what came of it. */
+async function lookingForItsPullRequestAnswers(): Promise<void> {
+  const task = await liveTask([finished()]);
+  const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+  window.addEventListener('shifting:said', hear);
+  try {
+    task.begin(finished(), 'Compare the two plans');
+    await task.open();
+    await until(() => task.host.querySelector('.agt-receipt') !== null, 'The turn ended');
+    await settle();
+    const more = () => element<HTMLButtonElement>('.task-bar [aria-label="More"]', task.host);
+    const choice = () => [...document.querySelectorAll<HTMLButtonElement>('.slate-menu__item')].find(each => each.textContent?.startsWith('Look for its pull request'));
+    const look = async () => { more().click(); await settle(); choice()?.click(); await settle(); };
+    const read = task.hold('listAgentTaskPullRequests');
+    await look();
+    assert(more().querySelector('.slate-refresh.is-turns') !== null && said.length === 0, 'The press shows on the button it came from');
+    more().click(); await settle();
+    assert(choice()?.disabled === true && read.calls.length === 1, 'It is not asked for twice');
+    more().click(); await settle();
+    await read.answer([]); await read.answer([]);
+    await until(() => said.join() === 'No pull request on its branch yet', `It says that there is none: ${said.join()}`);
+    await look();
+    await read.answer([]); await read.refuse('GitHub could not be reached');
+    await until(() => said.at(-1) === 'Couldn’t look for its pull request. GitHub could not be reached' && said.length === 2, `and why it could not look: ${said.join()}`);
+    await until(() => more().querySelector<HTMLElement>('.slate-refresh.is-failed')?.title === 'GitHub could not be reached', 'which stays on the button');
+  }
+  finally { window.removeEventListener('shifting:said', hear); task.dispose(); }
 }
 
 async function answerCounts(): Promise<void> {
@@ -1242,7 +1298,8 @@ async function questionShowsFromItsTop(): Promise<void> {
     await settle();
     // Everything the task did, and last what the agent said before it asked.
     const entries = element('.slate-qctx-entries', task.host), last = element('[data-part="last"]', task.host);
-    assert(entries.children.length > 40 && task.host.querySelector('.slate-tl-pill') === null, 'Opened, the line should hold all of it');
+    assert(entries.children.length >= 40 && task.host.querySelector('.slate-tl-pill') === null, `Opened, the line should hold all of it: ${entries.children.length}`);
+    assert(entries.textContent?.includes('Line 38 of the first plan.') === true && !entries.textContent.includes('Line 39 of the first plan.'), 'The last message stands under the steps, not among them too');
     assert(last.textContent?.includes('Line 39 of the first plan.') === true && entries.compareDocumentPosition(last) === Node.DOCUMENT_POSITION_FOLLOWING, 'The last message should follow the steps');
     assert(Math.abs(context.getBoundingClientRect().top - line) <= 1, 'The line should stay where it was pressed');
 
@@ -1340,6 +1397,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['lets what the agent got come in under the message without a jump', whatTheAgentGotArrives],
     ['opens the rest of what the agent got in front of the reader', whatTheAgentGotOpens],
     ['shows a turn that ended long ago as it is', oldTurnsAreSimplyThere],
+    ['shows all that a turn ran with, also near the top', whatATurnRanWithIsSeen],
+    ['says what came of looking for the pull request', lookingForItsPullRequestAnswers],
     ['keeps a half-written answer, sends it once and ends in one line', answerCounts],
     ['denies without red, and leaves a request settled elsewhere to the log', denialIsNoFailure],
     ['answers a card that asks to write as the user like every other one, and leaves a line that reads', writeIsAnsweredLikeTheRest],

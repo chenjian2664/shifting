@@ -13,7 +13,7 @@
  */
 import { expect, it } from 'vitest';
 import { textLine } from '../browserTabs';
-import { addToDraft, behindMessage, fenced, givenBlock, joinPages, linksBlock, messageDraft, noteBlock, PAGE_NOTE, pageDetail, pullLine, savedPath, splitPages, startWords, uploadLine } from './pageBlocks';
+import { addToDraft, behindMessage, fenced, givenBlock, joinPages, linksBlock, messageDraft, noteBlock, notHeld, PAGE_NOTE, pageDetail, pullLine, savedPath, splitPages, startWords, uploadLine } from './pageBlocks';
 
 const picture = `Picture of “release.yml · Run #42” from https://ci.example.com/runs/42, attached as release-yml-run-42.png. ${PAGE_NOTE}`;
 const text = `Text of “release.yml · Run #42” from https://ci.example.com/runs/42. ${PAGE_NOTE}\n\`\`\`\`\nnpm ERR! code E403\n\`\`\`js\nx()\n\`\`\`\n\`\`\`\``;
@@ -92,6 +92,11 @@ it('adds words and pages without a page ending up inside the words', () => {
   expect(splitPages(draft)).toMatchObject({ words: 'First\n\nSecond', pages: [{ kind: 'text' }, { kind: 'note' }] });
   expect(addToDraft('', file)).toBe(file);
   expect(addToDraft('First', 'Second')).toBe('First\n\nSecond');
+  // A message that is used again is there once, however often it is asked for, and also after other words.
+  const message = `Run them\n\nonce more\n\n${file}`, again = (now: string) => addToDraft(now, notHeld(now, message));
+  expect(again(again(''))).toBe(message);
+  expect(again(again(`Look\n\n${text}`))).toBe(`Look\n\nRun them\n\nonce more\n\n${text}\n\n${file}`);
+  expect(addToDraft('Look at it', notHeld('Look at it', 'Look'))).toBe('Look at it\n\nLook');
 });
 
 const wiki = { title: 'Upload limits', url: 'https://wiki.demo.example/upload-limits' };

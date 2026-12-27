@@ -188,6 +188,12 @@ export function addToDraft(draft: string, added: string): string {
   return joinPages([now.words, more.words].filter(part => part !== '').join('\n\n'), [...kept, ...more.pages]);
 }
 
+/** What a draft lacks of a message that is used again, which a second press never puts there twice. */
+export function notHeld(draft: string, message: string): string {
+  const now = splitPages(draft), more = splitPages(message);
+  return joinPages(`\n\n${now.words}\n\n`.includes(`\n\n${more.words}\n\n`) ? '' : more.words, more.pages.filter(page => !now.pages.some(each => each.source === page.source)));
+}
+
 /** What `addToDraft` put behind a message that came back; null once the message itself has been changed. */
 export function behindMessage(draft: string, message: string): string | null {
   const now = splitPages(draft), sent = splitPages(message);

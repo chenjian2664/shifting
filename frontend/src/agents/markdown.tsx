@@ -12,25 +12,35 @@
  * limitations under the License.
  */
 
-import React, { memo } from 'react';
+import React, { Children, Fragment, cloneElement, isValidElement, memo } from 'react';
 import { inline, markdownBlocks } from '../pulls/MarkdownBody';
 import MermaidDiagram from '../pulls/MermaidDiagram';
+import { answerCode } from './answerCode';
+
+/** A cell's words, where a long name in code wraps after one of its parts: "clicks_by_region_" and "and_hour". */
+const breakable = (cell: React.ReactNode): React.ReactNode => Children.map(cell, each =>
+  isValidElement<{ children?: React.ReactNode }>(each) && each.type === 'code' && typeof each.props.children === 'string'
+    ? cloneElement(each, undefined, each.props.children.split(/(?<=_)/).map((part, at) => <Fragment key={at}>{at > 0 && <wbr />}{part}</Fragment>)) : each);
 
 /** A discussion attaches its footer to the block containing the quoted passage. */
 export type MarkdownBlock = { node: React.ReactNode; text: string };
 
 export function renderMarkdownBlocks(text: string, repository?: string | null): MarkdownBlock[] {
-  return markdownBlocks(text.replace(/\r\n?/g, '\n'), repository ?? undefined).map((block, key) => {
+  return markdownBlocks(text.replace(/\r\n?/g, '\n'), repository ?? undefined).map((block, key, blocks) => {
     const marks = (source: string) => inline(source, String(key), undefined, repository ?? undefined, true);
     switch (block.kind) {
       case 'paragraph': {
         const source = block.text.replaceAll('\n', ' ');
         return { node: <p key={key}>{marks(source)}</p>, text: source };
       }
-      case 'heading': return { node: <p key={key}><strong>{marks(block.text)}</strong></p>, text: block.text };
+      case 'heading': {
+        const Heading = `h${Math.min(block.level, 4)}` as 'h1' | 'h2' | 'h3' | 'h4';
+        return { node: <Heading key={key}>{marks(block.text)}</Heading>, text: block.text };
+      }
       case 'code': return { node: block.language.toLowerCase() === 'mermaid'
         ? <MermaidDiagram source={block.text} key={key} />
-        : <pre className="agt-code" key={key}>{block.text}</pre>, text: block.text };
+        // Only the last fence can still be open.
+        : answerCode(block.text, block.language, key, key < blocks.length - 1 || /(?:```|~~~)\s*$/.test(text)), text: block.text };
       case 'quote': return { node: <blockquote key={key}>{marks(block.text)}</blockquote>, text: block.text };
       case 'task': return { node: <ul key={key}><li className="agt-md__task"><input type="checkbox" checked={block.checked} disabled
         aria-label={block.text} /><span>{marks(block.text)}</span></li></ul>, text: block.text };
@@ -38,13 +48,14 @@ export function renderMarkdownBlocks(text: string, repository?: string | null): 
         const List = block.ordered ? 'ol' : 'ul';
         return { node: <List key={key} start={block.start}>{block.items.map((item, index) => <li key={index}>{marks(item)}</li>)}</List>, text: block.items.join(' ') };
       }
-      case 'table': return {
-        node: <div className="agt-md__table" key={key}><table>
-          <thead><tr>{block.headers.map((header, cell) => <th key={cell} style={{ textAlign: block.aligns[cell] }}>{marks(header)}</th>)}</tr></thead>
+      case 'table': {
+        const figure = (column: number) => block.aligns[column] === 'right' ? 'is-figure' : undefined;
+        return { node: <div className="agt-md__table" key={key}><table>
+          <thead><tr>{block.headers.map((header, cell) => <th key={cell} className={figure(cell)} style={{ textAlign: block.aligns[cell] }}>{marks(header)}</th>)}</tr></thead>
           <tbody>{block.rows.map((row, index) => <tr key={index}>{row.map((cell, column) =>
-            <td key={column} style={{ textAlign: block.aligns[column] }}>{marks(cell)}</td>)}</tr>)}</tbody>
-        </table></div>, text: [block.headers, ...block.rows].flat().join(' '),
-      };
+            <td key={column} className={figure(column) ?? (/\S{40}/.test(cell) ? 'is-long' : undefined)} style={{ textAlign: block.aligns[column] }}>{breakable(marks(cell))}</td>)}</tr>)}</tbody>
+        </table></div>, text: [block.headers, ...block.rows].flat().join(' ') };
+      }
       case 'details': return { node: <details key={key}><summary>{marks(block.summary)}</summary>{markdownContent(block.text, repository)}</details>,
         text: `${block.summary} ${block.text}` };
       case 'alert': return { node: <blockquote key={key}><strong>{block.label}</strong>{markdownContent(block.text, repository)}</blockquote>, text: block.text };

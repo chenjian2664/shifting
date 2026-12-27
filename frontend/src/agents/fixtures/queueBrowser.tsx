@@ -16,7 +16,7 @@ import { flushSync } from 'react-dom';
 import AgentTaskScreen from '../AgentTaskScreen';
 import { createPreviewBridge } from './previewBridge';
 import type { AgentTurnDto } from '../../types';
-import { assert, changeInput, settle, element, until } from '../../fixtures/harness';
+import { assert, button, changeInput, settle, element, until } from '../../fixtures/harness';
 import '../../css/base.css';
 
 async function testSteering(): Promise<string> {
@@ -64,8 +64,15 @@ async function testSteering(): Promise<string> {
       assert(queue !== null && composer !== null && text !== null, 'The queue and composer must render');
       const bounds = queue.getBoundingClientRect();
       const inputBounds = composer.getBoundingClientRect();
-      assert(bounds.left > inputBounds.left && bounds.right < inputBounds.right, 'Queue must stay inside the composer edges');
-      assert(text.scrollWidth > text.clientWidth && getComputedStyle(text).textOverflow === 'ellipsis', 'Long queued text must use ellipsis');
+      assert(bounds.left === inputBounds.left && bounds.right === inputBounds.right, `The queue should be as wide as the box: ${bounds.left}-${bounds.right}`);
+      // A narrow column gives them a second line.
+      const lines = Math.round(text.getBoundingClientRect().height / 16), cut = lines === 1 ? text.scrollWidth > text.clientWidth : text.scrollHeight > text.clientHeight;
+      assert(lines === (width === 480 ? 2 : 1) && cut && getComputedStyle(text).textOverflow === 'ellipsis', `Long queued text must use ellipsis: ${lines} lines`);
+      const tools = element('.agt-queue__tools', host), edit = button('Edit queued message', tools);
+      assert(getComputedStyle(tools).opacity === '0', 'Edit and Remove should leave the row to its words');
+      edit.focus();
+      assert(document.activeElement === edit && getComputedStyle(tools).opacity === '1', 'Edit and Remove should show for the keyboard');
+      edit.blur();
       assert(firstSteer().getBoundingClientRect().right < bounds.right, 'Steer must stay inside the queue');
     }
     changeInput(input, 'Keep this separate draft');

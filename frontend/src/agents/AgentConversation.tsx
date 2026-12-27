@@ -12,11 +12,11 @@
  * limitations under the License.
  */
 
-import { clock, plural } from '@shifting/ui/displayText';
+import { clock, plural, shortDate } from '@shifting/ui/displayText';
 import type { BotName } from '../BotFace';
 import type { JiraTaskSource } from '../jira/contracts';
 import { JiraIcon } from '@shifting/jira/renderer';
-import { ArrowDown,BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleCheck,CircleDashed,CircleEllipsis,CircleQuestionMark,CircleStop,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Hand,Image,ListChecks,ListEnd,ListPlus,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
+import { ArrowDown,BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleDashed,CircleEllipsis,CircleQuestionMark,CircleStop,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Image,ListChecks,ListEnd,ListPlus,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
 import hljs from 'highlight.js/lib/common';
 import React,{ useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import { Chevron } from '../Chevron';
@@ -38,7 +38,7 @@ import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner,
 import { useListMotion } from '@shifting/ui/lists';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { MEMORY_CHANGED } from '../memory/model';
-import type { AddedFile, AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
+import type { AddedFile, AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTaskDefaultsDto,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
 import { AgentMark } from './AgentMark';
 import AssistantNotes from './AssistantNotes';
 import { developmentTurnRequest,draftPullRequestRequest,refineSummaryRequest } from './DevelopmentFacts';
@@ -61,17 +61,22 @@ import { prepareAgentInput } from './preparedInput';
 import { AttachButton } from './AddWork';
 import ComposerModelControls from './ComposerModelControls';
 import { WorkItemPrompt, type TaskWorkItem } from './WorkItemPrompt';
+import { ApprovalCard } from './ApprovalCard';
 import { askedLine, WriteCard, writeAsked } from './WriteCard';
 import { WorkingLabel } from '../NavRow';
 import Toast from '../Toast';
+import TurnReceipt from './TurnReceipt';
 import { InstructionCard, type Instruction, type ReviewRequest, type ReviewRequestTarget } from './InstructionCard';
-import { agentDisplayName,activitySummary,formatDuration,itemKey,memberFailed,projectTranscript,rememberedMemory,SETTLED,turnElapsedMs,turnKey,turnLabel,turnStatus,type ActivityBlock,type ActivityMember,type ApprovalBlock,type ApprovalReads,type CommandAction,type CommandMember,type PlanStep,type ToolMember,type TranscriptTurn,type TurnBlock } from './transcript';
+import { agentDisplayName,agentName,activitySummary,itemKey,memberFailed,projectTranscript,rememberedMemory,SETTLED,subagentStands,turnKey,turnLabel,turnStatus,type ActivityBlock,type ActivityMember,type ApprovalBlock,type ApprovalReads,type CommandAction,type CommandMember,type FileMember,type PlanStep,type ToolMember,type TranscriptTurn,type TurnBlock } from './transcript';
 
 /**
  * Sends a decision. The card that asked waits for it, and says itself why it did not get through. Answers accompany a question tool's
  * allow; every other approval sends the decision alone.
  */
 export type ApprovalDecider = (approvalId: string, decision: AgentApprovalDecision, answers?: Record<string, string>) => Promise<void>;
+
+/** Puts a sent message and what was attached to it back into the message box. */
+export type UseAgain = (text: string, attachments: TranscriptTurn['users'][number]['attachments']) => void;
 
 /** What the screen knows about one attachment's image: still loading, an object URL, or gone. */
 export type AttachmentPreview = { status: 'notLoaded' } | { status: 'loading' } | { status: 'ready'; url: string; loadOriginal?: () => Promise<Blob> } | { status: 'unavailable' };
@@ -110,22 +115,22 @@ export function serviceTierName(models: ModelOptionDto[], model: string | null, 
   return models.find((option) => option.id === model)?.serviceTiers?.find((option) => option.id === tier)?.name ?? 'Custom speed';
 }
 
-/** Backend policy names are enum values, not prose, and not provider wire strings. */
-function permissionLabel(policy: string): string {
-  return policy === 'AUTO' ? 'Approve for me' : policy;
+/** "5.6 Terra high · Fast": the model, its effort and its speed. */
+export function runsWith(models: ModelOptionDto[], { model, effort, serviceTier }: Pick<AgentTaskDefaultsDto, 'model' | 'effort' | 'serviceTier'>): string {
+  return `${modelName(models, model)}${effort === null ? '' : ` ${effort}`}${serviceTier == null ? '' : ` · ${serviceTierName(models, model, serviceTier)}`}`;
 }
 
 function turnRequestFor(turnRequest: ((turnId: string, prompt: string) => React.ReactNode) | undefined, turnId: string | null) {
   return turnRequest === undefined || turnId === null ? undefined : (prompt: string) => turnRequest(turnId, prompt);
 }
 
-/** "Today 4:31 PM", or the date when the message is older than today. */
+/** "Today 16:31", or the date when the message is older than today. */
 export function stamp(iso: string, now: number): string {
   const at = new Date(iso);
   const today = new Date(now);
   const sameDay = at.getFullYear() === today.getFullYear()
     && at.getMonth() === today.getMonth() && at.getDate() === today.getDate();
-  const day = sameDay ? 'Today' : at.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const day = sameDay ? 'Today' : shortDate(at);
   return `${day} ${clock(iso)}`;
 }
 
@@ -192,9 +197,15 @@ function toolDetail(text: string): string {
   }
 }
 
-function LiveActivity({ label, animated, critter }: { label: string | null; animated: boolean; critter: CritterKind }): React.JSX.Element {
-  return <div className="agt-live" role="status" aria-live="polite" aria-label={label ?? 'Agent working'}>
-    <Critter kind={critter} moving={animated} />
+function LiveActivity({ label, waits, still: rests, critter }: {
+  label: string | null;
+  /** It goes on once the user has answered. */
+  waits: boolean;
+  still: boolean;
+  critter: CritterKind;
+}): React.JSX.Element {
+  return <div className="agt-live" role="status" aria-live="polite" aria-label={label ?? (waits ? 'Waiting for your answer' : 'Agent working')}>
+    <Critter kind={critter} moving={!rests} />
     {label !== null && <span className="agt-live__label">{label}</span>}
   </div>;
 }
@@ -247,29 +258,39 @@ export function useOutputWheel(containerRef: React.RefObject<HTMLElement | null>
   }, [containerRef, scrollIntent]);
 }
 
-/** A command has one result, even when the provider describes several actions within it. */
-function CommandRows({ member }: { member: CommandMember }): React.JSX.Element {
+/** One row of the opened log: what was done, what is worth knowing about it, and the arrow to its output if it has any. */
+function LogRow({ children, output }: { children: React.ReactNode; output?: React.ReactNode }): React.JSX.Element {
+  return output == null ? <div className="agt-act__row">{children}</div>
+    : <details className="agt-out"><summary className="agt-act__row">{children}<Chevron size={12} /></summary>{output}</details>;
+}
+
+/** A command has one result, even when the provider describes several actions within it. A good one says nothing more than what it did. */
+function CommandRow({ member }: { member: CommandMember }): React.JSX.Element {
   // hljs escapes the source it highlights, so its markup carries no shell text as HTML.
   const shell = useMemo(
     () => member.command === '' ? null : hljs.highlight(member.command, { language: 'bash', ignoreIllegals: true }).value,
     [member.command]);
-  if (shell === null && !member.output) {
-    return <div className="agt-act__row"><CommandCells member={member} /></div>;
-  }
+  const parsed = member.description === null ? member.actions.filter((action) => action.kind !== 'OTHER') : [];
   return (
-    <details className="agt-out">
-      <summary className="agt-act__row is-command">
-        <CommandCells member={member} chevron />
-      </summary>
-      <pre className="agt-pre is-shell">
-        <span className="agt-out__label">Shell{member.cwd !== null && member.cwd !== '.' ? ` · ${member.cwd}` : ''}</span>
-        {shell !== null && <span className="agt-out__cmd">$ <code className="hljs" dangerouslySetInnerHTML={{ __html: shell }} /></span>}
-        <span className="agt-out__stream">
-          {member.output}
-          {member.truncated && <span className="agt-muted"> … truncated</span>}
-        </span>
-      </pre>
-    </details>
+    <LogRow output={shell === null && !member.output ? undefined : <pre className="agt-pre is-shell">
+      <span className="agt-out__label">Shell{member.cwd !== null && member.cwd !== '.' ? ` · ${member.cwd}` : ''}</span>
+      {shell !== null && <span className="agt-out__cmd">$ <code className="hljs" dangerouslySetInnerHTML={{ __html: shell }} /></span>}
+      <span className="agt-out__stream">
+        {member.output}
+        {member.truncated && <span className="agt-muted"> … truncated</span>}
+      </span>
+    </pre>}>
+      {parsed.map((action, index) => (
+        <React.Fragment key={index}>
+          <ActivityIcon member={member} action={action.kind} />
+          <span className="agt-act__label">{actionLabel(action)}</span>
+        </React.Fragment>
+      ))}
+      {(parsed.length === 0 || member.actions.some((action) => action.kind === 'OTHER')) && (
+        <><ActivityIcon member={member} /><span className="agt-act__label">{member.description ?? 'Ran command'}</span></>
+      )}
+      {memberFailed(member) && member.exitCode !== null && <span className="agt-act__fact">exit {member.exitCode}</span>}
+    </LogRow>
   );
 }
 
@@ -331,32 +352,20 @@ function taskStep(member: ActivityMember, events: AgentEventEnvelope[]): TaskSte
   return { text: text || 'Running command', ...times };
 }
 
-/** Summary titles use provider facts; the exact shell command stays in the disclosure. */
-function CommandCells({ member, chevron = false }: {
-  member: CommandMember;
-  chevron?: boolean;
-}): React.JSX.Element {
-  const parsed = member.description === null ? member.actions.filter((action) => action.kind !== 'OTHER') : [];
+const CHANGE_VERBS: Record<string, string> = { ADDED: 'Added', MODIFIED: 'Edited', DELETED: 'Deleted', RENAMED: 'Renamed' };
+
+/** An edit's row: the file, its folder and how many lines changed. The diff is behind it. */
+function FileRow({ member }: { member: FileMember }): React.JSX.Element {
+  const slash = member.path.lastIndexOf('/');
   return (
-    <>
-      {parsed.map((action, index) => (
-        <React.Fragment key={index}>
-          <ActivityIcon member={member} action={action.kind} />
-          <span className="agt-act__label">{actionLabel(action)}</span>
-        </React.Fragment>
-      ))}
-      {(parsed.length === 0 || member.actions.some((action) => action.kind === 'OTHER')) && (
-        <><ActivityIcon member={member} /><span className="agt-act__label">{member.description ?? 'Ran command'}</span></>
-      )}
-      {chevron && <Chevron size={12} />}
-      {member.exitCode !== null && (
-        <span className={`agt-exit${member.exitCode === 0 ? ' is-ok' : memberFailed(member) ? ' is-failed' : ''}`}>exit {member.exitCode}</span>
-      )}
-    </>
+    <LogRow output={member.diff === null ? undefined : <pre className="agt-pre is-diff">{member.diff}</pre>}>
+      <ActivityIcon member={member} />
+      <span className="agt-act__label" title={member.path}>{CHANGE_VERBS[member.change] ?? member.change} {member.path.slice(slash + 1)}</span>
+      {slash > 0 && <span className="agt-act__fact">{member.path.slice(0, slash)}</span>}
+      {member.diff !== null && <span className="agt-act__lines"><span className="agt-added">+{member.added}</span> <span className="agt-removed">−{member.removed}</span></span>}
+    </LogRow>
   );
 }
-
-const CHANGE_VERBS: Record<string, string> = { ADDED: 'Added', MODIFIED: 'Edited', DELETED: 'Deleted', RENAMED: 'Renamed' };
 
 /** Undo for what an agent remembered, bound to the transcript's workspace; null where the transcript has none. */
 const MemoryUndo = React.createContext<((memoryId: string) => Promise<void>) | null>(null);
@@ -384,66 +393,23 @@ function RememberedRow({ memory }: { memory: { updated: boolean; id: string; tex
 }
 
 /** A one-line result stays on the row; anything longer folds like a command's output. */
-function ToolRows({ member }: { member: ToolMember }): React.JSX.Element {
+function ToolRow({ member }: { member: ToolMember }): React.JSX.Element {
   const remembered = rememberedMemory(member);
   if (remembered !== null) return <RememberedRow memory={remembered} />;
-  // A Shifting tool says what the call read or saved; the tool's name stays on hover.
-  const label = member.description ?? toolLabel(member.name);
-  const title = member.description === null ? undefined : toolLabel(member.name);
   const summary = member.summary === member.name || member.summary === toolLabel(member.name) ? '' : member.summary;
-  if (summary.length <= 80 && !summary.includes('\n')) {
-    return (
-      <div className="agt-act__row">
-        <ActivityIcon member={member} />
-        <span className="agt-muted" title={title}>{label}</span>
-        {summary !== '' && <span className="agt-mono">{summary}</span>}
-      </div>
-    );
-  }
+  const folds = summary.length > 80 || summary.includes('\n');
   return (
-    <details className="agt-out">
-      <summary className="agt-act__row">
-        <ActivityIcon member={member} />
-        <span className="agt-muted" title={title}>{label}</span>
-        <Chevron size={12} />
-      </summary>
-      <pre className="agt-pre">{toolDetail(summary)}</pre>
-    </details>
+    <LogRow output={folds ? <pre className="agt-pre">{toolDetail(summary)}</pre> : undefined}>
+      <ActivityIcon member={member} />
+      {/* A Shifting tool says what the call read or saved; the tool's name stays on hover. */}
+      <span className="agt-act__label" title={member.description === null ? undefined : toolLabel(member.name)}>{member.description ?? toolLabel(member.name)}</span>
+      {!folds && summary !== '' && <span className="agt-act__fact">{summary}</span>}
+    </LogRow>
   );
 }
 
-function MemberRows({ members }: { members: ActivityMember[] }): React.JSX.Element {
-  return (
-    <>
-      {members.map((member) => {
-        if (member.kind === 'command') return <CommandRows key={member.id} member={member} />;
-        if (member.kind === 'file') {
-          return (
-            <React.Fragment key={member.id}>
-              <div className="agt-act__row">
-                <ActivityIcon member={member} />
-                <span className="agt-muted">{CHANGE_VERBS[member.change] ?? member.change}</span>
-                <span className="agt-mono">{member.path}</span>
-                {member.diff !== null && (
-                  <>
-                    <span className="agt-mono agt-added">+{member.added}</span>
-                    <span className="agt-mono agt-removed">−{member.removed}</span>
-                  </>
-                )}
-              </div>
-              {member.diff !== null && (
-                <details className="agt-out">
-                  <summary><Chevron />Diff</summary>
-                  <pre className="agt-pre is-diff">{member.diff}</pre>
-                </details>
-              )}
-            </React.Fragment>
-          );
-        }
-        return <ToolRows key={member.id} member={member} />;
-      })}
-    </>
-  );
+function MemberRow({ member }: { member: ActivityMember }): React.JSX.Element {
+  return member.kind === 'command' ? <CommandRow member={member} /> : member.kind === 'file' ? <FileRow member={member} /> : <ToolRow member={member} />;
 }
 
 /**
@@ -470,7 +436,7 @@ function ActivityView({ block, expanded, onToggle }: {
         <Chevron open={expanded} />
         <span>{label}{failed > 0 && <span className="agt-act__failed"> · {failed} failed</span>}</span>
       </button>
-      {expanded && <div className="agt-act__body"><MemberRows members={block.members} /></div>}
+      {expanded && <div className="agt-act__body">{block.members.map((member) => <MemberRow key={member.id} member={member} />)}</div>}
       {!expanded && remembered.length > 0 && <div className="agt-act__body">{remembered.map(item => <RememberedRow key={item.key} memory={item.memory} />)}</div>}
     </div>
   );
@@ -510,7 +476,7 @@ function pendingApprovalBlock(approval: AgentPendingApprovalDto): ApprovalBlock 
   return {
     kind: 'approval', id: approval.approvalId, approvalId: approval.approvalId, taskId: approval.taskId,
     title: approval.title, detail: approval.detail, approvalKind: approval.approvalKind,
-    scope: approval.scope, sandboxed: approval.sandboxed, agent: approval.source.logicalAgentPath ?? 'agent',
+    scope: approval.scope, sandboxed: approval.sandboxed, agent: agentName(approval.source),
     decisions: approval.availableDecisions, actionable: approval.actionable,
     outcome: null, forTask: false, at: approval.occurredAt,
   };
@@ -604,6 +570,8 @@ function QuestionView({ block, questions, allow, deny, suggestion, sent, failure
   const single = questions.length === 1;
   const who = asking?.who;
   const words = asking === null ? null : askedWords(asking.turns, block.approvalId);
+  // Its last words stand under the steps, not among them too.
+  const repeated = asking?.log.findLast((line) => line.kind === 'message' && typeof line.text === 'string' && line.text.trim() === words);
   const recommended = <><Sparkle aria-hidden="true" />Recommended</>;
   const shown = ({ label, description }: ApprovalQuestion['options'][number]) => ({ title: label.replace(RECOMMENDED, ''),
     description: description === '' ? undefined : description, badge: RECOMMENDED.test(label) ? recommended : undefined });
@@ -612,9 +580,7 @@ function QuestionView({ block, questions, allow, deny, suggestion, sent, failure
     const own = typed[question.question] ?? '';
     return (
       <div className="agt-ask__question" key={question.question} inert={sent !== null}>
-        {!single && <p className="agt-ask__asked">
-          {question.header !== '' && <span className="agt-ask__tag">{question.header}</span>}<span className="agt-ask__text">{question.question}</span>
-        </p>}
+        {!single && <p className="agt-ask__asked">{question.question}</p>}
         {question.multiSelect
           // Slate's Choice is one answer of several; a question that takes several draws the same rows as checkboxes.
           ? <div className="slate-choices" role="group" aria-label={question.question}>
@@ -633,7 +599,7 @@ function QuestionView({ block, questions, allow, deny, suggestion, sent, failure
           : <ChoiceGroup key={cleared[question.question] ?? 0} aria-label={question.question} value={picked[0]} onValueChange={(label) => pick(question, label)}>
             {question.options.map((option) => <Choice key={option.label} value={option.label} {...shown(option)} />)}
           </ChoiceGroup>}
-        <Textarea {...TO_AGENT} className={`own-answer${own.trim() === '' ? '' : ' is-picked'}`} rows={1} aria-label={`Your own answer: ${question.question}`}
+        <Textarea {...TO_AGENT} className={`min-h-9 resize-none py-[7px] own-answer${own.trim() === '' ? '' : ' is-picked'}`} rows={1} aria-label={`Your own answer: ${question.question}`}
           // Words typed on a question that takes several answers go with the picks, not instead of them.
           placeholder={who === undefined || question.multiSelect ? 'Or type your own answer' : `Or tell ${who} what to do instead`}
           // The backend drops an answer over 8 KiB, which would send the question back unanswered.
@@ -645,7 +611,7 @@ function QuestionView({ block, questions, allow, deny, suggestion, sent, failure
     <div className="agt-appr agt-ask" role="group" aria-label={`Question: ${first.question}`}>
       <DecisionRequest
         question={single ? first.question : who === undefined ? undefined : `${who} has ${plural(questions.length, 'question')} before it goes on.`}
-        context={asking !== null && <QuestionContext folded log={asking.log}
+        context={asking !== null && <QuestionContext folded log={asking.log.filter((line) => line !== repeated)}
           last={words === null ? undefined : { text: words, time: stepTime(block.at), dateTime: block.at }} />}
         actions={<>
           <Button size="sm" type="button" pending={sent === allow} disabled={sent === deny || questions.some((question) => answers[question.question] === undefined)}
@@ -800,40 +766,8 @@ function OpenApproval({ block, sent, failure, onDecide }: {
       failure={<NotSent failure={failure} />} onAllow={() => onDecide(allow.decision)} onDeny={() => onDecide(deny.decision)}>
       {suggestion?.pick === 'ALLOW' && <AssistantPick verb="Would allow" because={suggestion.because} />}</WriteCard>;
   }
-  return (
-    <div className="agt-appr" role="group" aria-label={`Approval: ${block.title}`}>
-      <div className="agt-appr__head">
-        <Glyph icon={ShieldCheck} className="is-warn" />
-        <span className="agt-appr__chip">Approval needed</span>
-        {block.approvalKind === 'COMMAND' && !block.sandboxed && (
-          <span className="agt-icon" role="img" aria-label="Runs outside the sandbox"
-            title="Runs outside the sandbox. Answer with these buttons; it can't be allowed by words."><Hand /></span>
-        )}
-        <span className="agt-appr__title">{block.title}</span>
-        <span className="agt-spacer" />
-        <ApprovalTimeLeft approvalId={block.approvalId} />
-        <span className="agt-mono agt-right">{agentDisplayName(block.agent)}</span>
-      </div>
-      {block.detail !== '' && <pre className="agt-code">{block.detail}</pre>}
-      {suggestion?.pick === 'ALLOW' && <AssistantPick verb="Would allow" because={suggestion.because} />}
-      {block.scope.length > 0 && (
-        <ul className="agt-scope" aria-label="Requested permissions">
-          {block.scope.map((entry) => <li key={entry}>{entry}</li>)}
-        </ul>
-      )}
-      {decisions.length > 0 && (
-        <div className="agt-decisions">
-          {decisions.map((choice) => (
-            <Button key={choice.offered} type="button" variant={choice.decision === 'ALLOW' ? 'default' : 'outline'} className={choice.decision === 'DENY' ? 'text-destructive' : undefined}
-              aria-label={`${choice.label}: ${block.title}`} pending={sent === choice.decision} disabled={sent !== null && sent !== choice.decision}
-              onClick={() => onDecide(choice.decision)}>{choice.label}</Button>
-          ))}
-          <NotSent failure={failure} />
-        </div>
-      )}
-      {!block.actionable && <div className="agt-muted">Waiting on the provider</div>}
-    </div>
-  );
+  return <ApprovalCard block={block} left={<ApprovalTimeLeft approvalId={block.approvalId} />} sent={sent} failure={<NotSent failure={failure} />} onDecide={onDecide}>
+    {suggestion?.pick === 'ALLOW' && <AssistantPick verb="Would allow" because={suggestion.because} />}</ApprovalCard>;
 }
 
 export function BlockView({ block, repository, activityChoice, agentLabels, onToggleActivity, onDecide, onOpenAgent }: {
@@ -874,24 +808,7 @@ export function BlockView({ block, repository, activityChoice, agentLabels, onTo
     case 'approval':
       return <ApprovalView block={block} onDecide={onDecide} />;
     case 'agents':
-      return (
-        <div className="agt-agents">
-          {block.threadIds.map((threadId) => (
-            <button
-              type="button"
-              className="agt-agent-chip"
-              key={threadId}
-              onClick={() => onOpenAgent?.(threadId)}
-              title="Open this agent"
-            >
-              <AgentMark name={agentLabels[threadId] ?? 'Agent'} />
-              {agentDisplayName(agentLabels[threadId] ?? 'Agent')}
-            </button>
-          ))}
-          {block.phase === 'failed' && <Glyph icon={CircleX} className="is-failed" />}
-          <span className="agt-agents__phase">{block.phase === 'started' ? 'started working' : block.phase}</span>
-        </div>
-      );
+      return <AgentsRow block={block} agentLabels={agentLabels} onOpenAgent={onOpenAgent} />;
     case 'error':
       return <div className="agt-error" role="alert"><Glyph icon={CircleAlert} className="is-failed" /><span>{block.message}{block.retryable ? ' — retrying' : ''}</span></div>;
     case 'note':
@@ -901,68 +818,35 @@ export function BlockView({ block, repository, activityChoice, agentLabels, onTo
   }
 }
 
-const TURN_MARKS: Record<NonNullable<TranscriptTurn['outcome']>, { icon: LucideIcon; className: string }> = {
-  completed: { icon: CircleCheck, className: 'is-ok' }, stopped: { icon: CircleStop, className: 'is-pending' },
-  failed: { icon: CircleX, className: 'is-failed' }, interrupted: { icon: CircleX, className: 'is-failed' },
-};
+/** How each subagent of a log stands, for the one row that names it; null outside a log. */
+const Subagents = React.createContext<{ stands: ReturnType<typeof subagentStands>; over: boolean } | null>(null);
 
-/** The line under an answer: what the turn ran with and what it used, from the durable turn and its usage event. */
-function TurnFooter({ turn, durable, models, watched }: {
-  turn: TranscriptTurn;
-  durable: AgentTurnDto | undefined;
-  models: ModelOptionDto[];
-  /** It ended in front of the user, so its line arrives; other lines are simply there. */
-  watched: boolean;
-}): React.JSX.Element {
-  const [arrives, setArrives] = useState(watched);
-  const [referenceOpen, setReferenceOpen] = useState(false);
-  const failedAgents = new Set<string>();
-  for (const block of turn.blocks) {
-    if (block.kind !== 'agents') continue;
-    for (const threadId of block.threadIds) {
-      if (block.phase === 'failed') failedAgents.add(threadId);
-      else failedAgents.delete(threadId);
-    }
-  }
-  const elapsed = turnElapsedMs(turn, 0);
-  const took = elapsed === null ? null : formatDuration(elapsed);
-  const name = turn.ordinal > 0 ? `Turn ${turn.ordinal}` : 'Turn';
-  // A stop is told with the turn's name: after a steer the head above counts from the steer, and this line from the start.
-  const parts = turn.outcome === 'stopped' ? [took === null ? `${name} stopped` : `${name} stopped after ${took}`] : took === null ? [name] : [name, took];
-  if (durable?.settings) {
-    parts.push(`${modelName(models, durable.settings.model)}${durable.settings.effort === null ? '' : ` ${durable.settings.effort}`}`);
-    const tier = serviceTierName(models, durable.settings.model, durable.settings.serviceTier);
-    if (tier !== '') parts.push(tier);
-    parts.push(permissionLabel(durable.settings.permissionPolicy));
-  }
-  const counters = durable?.metrics.counters;
-  if (counters) {
-    parts.push(`Tools ${counters.toolCalls} · Explored ${counters.exploreActions}`);
-  }
-  if (turn.endedAt !== null) parts.push(clock(turn.endedAt));
-  const guidelines = durable?.guidelines ?? [];
-  const memories = durable?.memories ?? [];
-  const reference = [memories.length > 0 ? `Memory ${memories.length}` : '', guidelines.length > 0 ? `Guidelines ${guidelines.length}` : '']
-    .filter(part => part !== '').join(' · ');
-  return (
-    <>
-      <div className={`agt-usage${arrives ? ' is-new' : ''}`} onAnimationEnd={() => setArrives(false)}>
-        <Glyph {...TURN_MARKS[turn.outcome ?? 'completed']} />
-        <span>{parts.join(' · ')}</span>
-        {failedAgents.size > 0 && <><Glyph icon={TriangleAlert} className="is-warn" /><span className="agt-chip is-warn">{plural(failedAgents.size, 'subagent')} failed</span></>}
-        {reference !== '' && <button type="button" className="agt-usage__reference" aria-expanded={referenceOpen}
-          onClick={() => setReferenceOpen(value => !value)}>{reference}</button>}
-      </div>
-      {referenceOpen && <div className="agt-reference">
-        {memories.length > 0 && <>
-          <div className="agt-reference__label">Memory delivered at turn start</div>
-          {memories.map(memory => <div className="agt-reference__memory" key={memory.id}><span className="agt-reference__id">{memory.id}</span>
-            <span>{memory.line}</span></div>)}
-        </>}
-        {guidelines.length > 0 && <div className="agt-reference__guidelines">Guidelines: {guidelines.join(', ')}</div>}
-      </div>}
-    </>
-  );
+/** A log whose subagents each have one row, which keeps its place and says what became of them. */
+export function SubagentRows({ blocks, over, children }: { blocks: TurnBlock[]; over: boolean; children: React.ReactNode }): React.JSX.Element {
+  const value = useMemo(() => ({ stands: subagentStands(blocks), over }), [blocks, over]);
+  return <Subagents.Provider value={value}>{children}</Subagents.Provider>;
+}
+
+const SUBAGENT_MARKS = { started: <Spinner size={14} />, finished: <Check aria-hidden="true" />, failed: <CircleX className="is-failed" aria-hidden="true" />, stopped: <CircleStop aria-hidden="true" /> };
+
+function AgentsRow({ block, agentLabels, onOpenAgent }: {
+  block: TurnBlock & { kind: 'agents' };
+  agentLabels: Record<string, string>;
+  onOpenAgent?: (threadId: string) => void;
+}): React.JSX.Element | null {
+  const log = React.useContext(Subagents);
+  const threadIds = block.threadIds.filter(threadId => (log?.stands.get(threadId)?.row ?? block.id) === block.id);
+  if (threadIds.length === 0) return null;
+  return <div className="agt-agents">{threadIds.map((threadId) => {
+    const label = agentLabels[threadId] ?? 'Agent';
+    const phase = log?.stands.get(threadId)?.phase ?? block.phase;
+    // Whoever is still at it once the log ends is only heard of later.
+    const stands = phase !== 'started' ? phase : log?.over === false ? 'at work' : null;
+    const says = stands === null ? '' : `, ${stands}`;
+    return <button type="button" className="agt-agent-chip" key={threadId} onClick={() => onOpenAgent?.(threadId)} aria-label={`${agentDisplayName(label)}${says}`} title={`Open this agent${says}`}>
+      <AgentMark name={label} />{agentDisplayName(label)}{stands !== null && SUBAGENT_MARKS[phase]}
+    </button>;
+  })}</div>;
 }
 
 const PENDING = 'pending-message';
@@ -997,7 +881,7 @@ function TurnLog({ open, soft, children }: { open: boolean; soft: boolean; child
 /** Mirrors SentWords: what the message is about on the first line, the person's words after what their agent reads first. */
 const localReviewPrompt = /^Private (?:local review comment|learning discussion|review finding|shared talk) (\S+)\.\n[\s\S]*?\n\nUser comment:\n([\s\S]*)$/;
 
-export function TurnView({ turn, agent = 'dev', repository, workItem, first, open, now, models, durableTurns, durableTurnsLoading = false, activityChoice, previews, agentLabels, onToggle, onToggleActivity, onDecide, onOpenAgent, generatedRequest = false, generatedBranch = null, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy = false, focusedDiscussion, onHoverDiscussion, latest = false, atWork = false, followed = true, chosen = false, sending = null, starting, planInButton = false, children }: {
+export function TurnView({ turn, agent = 'dev', repository, workItem, first, open, now, models, durableTurns, durableTurnsLoading = false, activityChoice, previews, agentLabels, onToggle, onToggleActivity, onDecide, onOpenAgent, generatedRequest = false, generatedBranch = null, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy = false, focusedDiscussion, onHoverDiscussion, latest = false, atWork = false, followed = true, chosen = false, sending = null, starting, planInButton = false, before, onUseAgain, children }: {
   localReview?: LocalReviewThreads;
   discussions?: TaskDiscussionDto[];
   onOpenDiscussion?: (discussionId: string) => void;
@@ -1025,6 +909,10 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
   starting?: string | null;
   /** The button above the composer shows this turn's plan, so its log leaves it out. */
   planInButton?: boolean;
+  /** The record of the turn above it, to say what is new in this one. */
+  before?: AgentTurnDto;
+  /** Puts a message back into the box; given for the turn that ends the log. */
+  onUseAgain?: UseAgain;
   children?: React.ReactNode;
   generatedRequest?: boolean;
   generatedBranch?: string | null;
@@ -1078,6 +966,11 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
   const [unstarted, setUnstarted] = useState(false);
   if (atWork && durable !== undefined && durable.start == null && !unstarted) setUnstarted(true);
   const opening = turn.users[0];
+  const failed = turn.outcome === 'failed' || turn.outcome === 'interrupted';
+  // A turn that failed says why in the line that ends it, so not in one of its own above that too.
+  const last = turn.blocks.at(-1), reason = failed && last?.kind === 'error' ? last : null;
+  const failedAgents = [...subagentStands(turn.blocks).values()].filter(({ phase }) => phase === 'failed').length;
+  const model = durable?.settings ? runsWith(models, durable.settings) : null;
   // Development follow-up and CI repair prompts open with these lines. They only delay the message; the
   // durable turn alone decides between card and bubble, so a typed lookalike still shows as sent.
   const openingPending = durableTurnsLoading && durable === undefined && turn.turnId !== null && /^(?:Shifting · |Verified current CI context:\n)/.test(opening?.text ?? '');
@@ -1090,7 +983,8 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
     ? turn.turnId === jiraSource.initialTurnId : first && turn.ordinal === 1);
   const issueRequest = issueSource != null && turn.turnId != null && (issueSource.initialTurnId != null
     ? turn.turnId === issueSource.initialTurnId : first && turn.ordinal === 1);
-  const renderUser = (user: TranscriptTurn['users'][number], index: number): React.ReactNode => {
+  /** What a message stands for when it is not the user's own words: the card that shows it in their place. */
+  const requestOf = (user: TranscriptTurn['users'][number], index: number) => {
     const linked = (message: LocalReviewMessageDto) => message.author === 'USER'
       && (message.messageEventId === user.id || (index === 0 && user.delivery !== 'STEER' && turn.turnId !== null && message.turnId === turn.turnId));
     // A thread read links a sent reply to its turn only on its next poll. Until then the prompt names its
@@ -1122,7 +1016,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
           if (wrong === 'idle' || wrong === 'failed') markWrong({ answerTurnId });
         } }] }
       : startsTurn && jiraRequest && jiraSource != null ? { icon: JiraIcon, action: 'Start development', topic: jiraSource.key }
-      : startsTurn && issueRequest && issueSource != null ? { icon: CircleDot, action: 'Start development', topic: `${issueSource.repo}#${issueSource.number}` }
+      : startsTurn && issueRequest && issueSource != null ? { icon: CircleDot, action: 'Start development', topic: `${issueSource.repo} #${issueSource.number}` }
       : reviewRequest !== undefined ? { ...reviewRequest, onOpen: onOpenReview !== undefined && reviewTarget !== undefined ? () => onOpenReview(reviewTarget) : undefined }
       : fixRequest !== null ? { ...fixRequest, onOpen: onOpenReview !== undefined && fixTarget !== undefined ? () => onOpenReview(fixTarget) : undefined }
       : index === 0 && ciRequest !== null ? ciRequest
@@ -1131,6 +1025,15 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
       : index === 0 && refineRequest !== null ? { topic: refineRequest }
       : index === 0 && developmentRequest !== null ? developmentRequest
       : null;
+    return { sent, localThread, startsTurn, openingRequest, instruction };
+  };
+  const ownWords = (): boolean => {
+    if (generatedRequest || opening === undefined) return false;
+    const { sent, openingRequest, instruction } = requestOf(opening, 0);
+    return sent === null && openingRequest === null && instruction === null;
+  };
+  const renderUser = (user: TranscriptTurn['users'][number], index: number): React.ReactNode => {
+    const { sent, localThread, startsTurn, openingRequest, instruction } = requestOf(user, index);
     const way = user.id === PENDING ? sending?.unconfirmed ? 'Checking acceptance…' : 'Sending…' : user.delivery === 'STEER' ? 'Steered into the running turn' : 'Queued';
     // Pages the message attached show as the chips its composer showed; their pictures leave the row of images.
     const { words, pages } = splitPages(user.text);
@@ -1177,13 +1080,13 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
   };
   return (
     <section className={`agt-turn${latest ? ' is-latest' : ''}${waiting ? ' is-asking' : ''}`} data-history-anchor={turnKey(turn.turnId)} aria-label={turn.ordinal > 0 ? `Turn ${turn.ordinal}` : 'Turn'}>
-      {sections.map((section, sectionIndex) => {
+      <SubagentRows blocks={turn.blocks} over={turn.endedAt !== null}>{sections.map((section, sectionIndex) => {
         const next = sections[sectionIndex + 1];
         const current = next === undefined;
         const sectionOpen = current ? open : earlierOpen[section.key] ?? false;
         const startedAt = sectionIndex === 0 ? turn.startedAt : section.users[0][0].at;
         const span: TranscriptTurn = current ? { ...turn, startedAt } : { ...turn, startedAt, endedAt: next.users[0][0].at, outcome: 'completed' };
-        const blocks = turn.blocks.slice(section.from, next?.from).filter(block => !(planInButton && block.kind === 'plan'));
+        const blocks = turn.blocks.slice(section.from, next?.from).filter(block => block !== reason && !(planInButton && block.kind === 'plan'));
         // Pending questions have no duplicate card above the transcript, so they show in a folded log too.
         const asked = waiting ? blocks.filter(asking) : [];
         const status = !begun ? starting : sectionIndex === 0 ? turnLabel(span, now, current && waiting) : turnStatus(span, now, current && waiting) ?? 'Working';
@@ -1209,7 +1112,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
             /></div>
           ))}</TurnLog>
         </React.Fragment>;
-      })}
+      })}</SubagentRows>
       {turn.answer !== null && (
         <div className="agt-answer" data-history-anchor={turn.answer.anchorId ?? turn.answer.id}>
           <DiscussableAnswer
@@ -1226,7 +1129,9 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
           />
         </div>
       )}
-      {turn.endedAt !== null && <TurnFooter turn={turn} durable={durable} models={models} watched={watched} />}
+      {turn.endedAt !== null && <TurnReceipt turn={turn} durable={durable} model={model} isNewModel={before?.settings != null && model !== runsWith(models, before.settings)}
+        failure={reason?.message ?? null} failedAgents={failedAgents} watched={watched}
+        onAgain={failed && onUseAgain !== undefined && ownWords() ? () => onUseAgain(opening.text, opening.attachments) : undefined} />}
       {sending !== null && renderUser(sentMessage(sending, now), turn.users.length)}
       {children}
     </section>
@@ -1239,6 +1144,7 @@ export type ConversationQueuedInput = {
   state: AgentQueuedInputDto['state'] | null;
   pauseReason?: string | null;
   attachmentCount?: number;
+  /** What it will run with, where that is not what the task runs with. */
   modelLabel?: string;
   turnId?: string | null;
   steerBlockedReason?: string;
@@ -1294,32 +1200,34 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
               {state === 'UNCERTAIN' && <span className="agt-muted"> — never re-sends by itself</span>}
             </span>
             {(input.attachmentCount ?? 0) > 0 && (
-              <span className="agt-mono agt-queue__meta">{(input.attachmentCount ?? 0)} {(input.attachmentCount ?? 0) === 1 ? 'image' : 'images'}</span>
+              <span className="agt-queue__meta">{(input.attachmentCount ?? 0)} {(input.attachmentCount ?? 0) === 1 ? 'image' : 'images'}</span>
             )}
-            <span className="agt-mono agt-queue__meta">
-              {input.modelLabel}
-            </span>
+            {input.modelLabel !== undefined && <span className="agt-queue__meta">{input.modelLabel}</span>}
             {state === 'SENDING' && <span className="agt-queue__meta is-sending">Sending…</span>}
-            {onEdit !== undefined && input.turnId == null && (state === 'QUEUED' || state === 'PAUSED') && (
-              <WaitButton variant="ghost" size="icon-xs" className="agt-queue__button" aria-label="Edit queued message" disabled={!editEnabled} onClick={() => onEdit(input.id)}
-                title={editEnabled ? 'Move to composer to edit (↑ in an empty composer)' : 'Send or clear the current draft before editing a queued message'}><Pencil className="size-3.5" aria-hidden="true" /></WaitButton>
-            )}
-            {running && onSteer !== undefined && input.turnId == null && ['QUEUED', 'PAUSED', 'UNKNOWN'].includes(state) && (
-              <WaitButton variant="ghost" size="xs" className="agt-queue__button" disabled={!steerEnabled || input.steerBlockedReason !== undefined} onClick={() => onSteer(input.id)}
-                title={input.steerBlockedReason ?? (steerEnabled ? 'Sends this queued message into the running turn now' : 'Steering is unavailable for the current turn')}>Steer</WaitButton>
-            )}
-            {state === 'PAUSED' && input.id === head.id && idle && onResume !== undefined && (
-              <WaitButton variant="ghost" size="xs" className="agt-queue__button" disabled={resumeBlocked} onClick={onResume}
-                title={resumeBlocked ? resumeBlockedReason ?? 'Check provider readiness before resuming the queue' : undefined}>Resume queue</WaitButton>
-            )}
-            {state === 'UNCERTAIN' && (
-              <WaitButton variant="ghost" size="xs" className="agt-queue__button text-destructive" onClick={remove(input.id)}>Discard</WaitButton>
-            )}
-            {(state === 'QUEUED' || state === 'PAUSED' || state === 'UNKNOWN') && (
-              <WaitButton variant="ghost" size="icon-xs" className="agt-queue__button" aria-label="Remove from queue" title="Remove" onClick={remove(input.id)}>
-                <Trash2 className="size-3.5" aria-hidden="true" />
-              </WaitButton>
-            )}
+            {state !== 'SENDING' && state !== 'STARTING' && <span className="agt-queue__acts">
+              <span className="agt-queue__tools">
+                {onEdit !== undefined && input.turnId == null && (state === 'QUEUED' || state === 'PAUSED') && (
+                  <WaitButton variant="ghost" size="icon-xs" className="agt-queue__button" aria-label="Edit queued message" disabled={!editEnabled} onClick={() => onEdit(input.id)}
+                    title={editEnabled ? 'Move to composer to edit (↑ in an empty composer)' : 'Send or clear the current draft before editing a queued message'}><Pencil className="size-3.5" aria-hidden="true" /></WaitButton>
+                )}
+                {(state === 'QUEUED' || state === 'PAUSED' || state === 'UNKNOWN') && (
+                  <WaitButton variant="ghost" size="icon-xs" className="agt-queue__button" aria-label="Remove from queue" title="Remove" onClick={remove(input.id)}>
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  </WaitButton>
+                )}
+              </span>
+              {running && onSteer !== undefined && input.turnId == null && ['QUEUED', 'PAUSED', 'UNKNOWN'].includes(state) && (
+                <WaitButton variant="ghost" size="xs" className="agt-queue__button" disabled={!steerEnabled || input.steerBlockedReason !== undefined} onClick={() => onSteer(input.id)}
+                  title={input.steerBlockedReason ?? (steerEnabled ? 'Sends this queued message into the running turn now' : 'Steering is unavailable for the current turn')}>Steer</WaitButton>
+              )}
+              {state === 'PAUSED' && input.id === head.id && idle && onResume !== undefined && (
+                <WaitButton variant="ghost" size="xs" className="agt-queue__button" disabled={resumeBlocked} onClick={onResume}
+                  title={resumeBlocked ? resumeBlockedReason ?? 'Check provider readiness before resuming the queue' : undefined}>Resume queue</WaitButton>
+              )}
+              {state === 'UNCERTAIN' && (
+                <WaitButton variant="ghost" size="xs" className="agt-queue__button text-destructive" onClick={remove(input.id)}>Discard</WaitButton>
+              )}
+            </span>}
           </div>
         );
       })}
@@ -1543,13 +1451,12 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
   return { following, followSend, toLatest, pin, loadHistory, transcriptProps, events, before, after, loading };
 }
 
-/** The way back to the end, for someone who reads further up. It says so when the agent waits for them there. */
+/** The way back to the end, for someone who reads further up: an arrow, with words only when the agent waits for them there. */
 function LatestButton({ shown, asks, onPress }: { shown: boolean; asks: boolean; onPress: () => void }): React.JSX.Element {
-  return <div className={`agt-latest${shown ? ' is-shown' : ''}${asks ? ' is-asking' : ''}`} inert={!shown}>
+  return <div className={`agt-latest${shown ? ' is-shown' : ''}`} inert={!shown}>
     {/* Solid in the dark too, over the words it covers. The press leaves the keyboard where it is, usually in the message box. */}
-    <Button type="button" variant="outline" size="sm" className="dark:bg-popover" aria-label={asks ? 'Needs your answer' : 'Latest'} onMouseDown={event => event.preventDefault()} onClick={onPress}>
-      {/* One takes the other's room, so the button grows into the longer words. */}
-      <span className="agt-latest__words"><span>Latest</span><span><CircleQuestionMark aria-hidden="true" />Needs your answer</span></span>
+    <Button type="button" variant="outline" size={asks ? 'sm' : 'icon-sm'} className="dark:bg-popover" title={asks ? undefined : 'Latest'} aria-label={asks ? 'Needs your answer' : 'Latest'} onMouseDown={event => event.preventDefault()} onClick={onPress}>
+      {asks && <span className="agt-latest__words"><CircleQuestionMark aria-hidden="true" />Needs your answer</span>}
       <ArrowDown aria-hidden="true" />
     </Button>
   </div>;
@@ -1565,7 +1472,7 @@ export function AgentConversation({
   activityChoice, turnChoice, onToggleTurn, onToggleActivity, onDecide,
   previews = {}, agentLabels = {}, pendingApprovals = [], generatedTurnIds, generatedBranch,
   onOpenAgent, children, transcriptFooter, turnFooter, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy, focusedDiscussion, onHoverDiscussion, label = 'Task transcript', empty = <div className="agt-empty">No activity yet.</div>,
-  workspaceId, workItem, asking, planTurnId = null,
+  workspaceId, workItem, asking, planTurnId = null, helping = null, onUseAgain,
 }: {
   turns: TranscriptTurn[];
   /** Who answers here: the dev agent, unless it says so. */
@@ -1626,6 +1533,10 @@ export function AgentConversation({
   asking?: QuestionAsking;
   /** The turn whose plan the button above the composer shows. */
   planTurnId?: string | null;
+  /** Who else is still at it, such as "2 subagents still working". */
+  helping?: string | null;
+  /** Puts the words of a turn that failed back into the message box; left out while there is none to write in. */
+  onUseAgain?: UseAgain;
 }): React.JSX.Element {
   const onItsWay = scroll.after === null || scroll.following ? pendingMessage : null;
   // A steer goes into the turn at work, and a message to run next shows in the queue.
@@ -1640,7 +1551,7 @@ export function AgentConversation({
   const reconnecting = useWaiting(connection === 'reconnecting' || gap, 2000), lost = reconnecting || connection === 'failed';
   const liveLabel = lost ? reconnecting ? 'Reconnecting…' : 'Disconnected'
     : pending !== null ? pending.unconfirmed ? 'Checking acceptance…' : 'Sending…'
-    : waiting ? 'Waiting for approval'
+    : waiting ? null
       // The task is at work and this record has ended, so the next turn is starting and its own record is on its way.
       : activeTurn !== null && activeTurn.state !== 'RUNNING' && activeTurn.state !== 'ACCEPTED' ? 'Starting…'
         : activeTurn?.cancellationRequestedAt != null ? 'Stopping…'
@@ -1650,7 +1561,7 @@ export function AgentConversation({
   const inHead = pending !== null || unbegun;
   // A pending send stays visible while returning from older history; other live work belongs to the latest page.
   const liveActivity = (running || pending !== null) && (scroll.after === null || pending !== null)
-    && <LiveActivity label={inHead ? null : liveLabel} animated={!waiting && !lost} critter={critter} />;
+    && <LiveActivity label={inHead ? null : liveLabel ?? (waiting ? null : helping)} waits={waiting} still={waiting || lost} critter={critter} />;
   /** The turn whose message has a screen of room under it. */
   const room = useRef<string | null>(null);
   // Nothing folds under someone who reads further up: a turn that ends meanwhile stays open.
@@ -1676,6 +1587,15 @@ export function AgentConversation({
     sight.observe(end);
     return () => { size.disconnect(); sight.disconnect(); };
   }, [pin, transcriptRef]);
+  // Its Send stays at the lower edge while a question is longer than the view, so there is nothing to lead to.
+  const [answerSeen, setAnswerSeen] = useState(false);
+  useEffect(() => {
+    const send = waiting && transcriptRef.current !== null ? openQuestion(transcriptRef.current)?.querySelector('.agt-ask .slate-dreq-actions') : null;
+    if (send == null) { setAnswerSeen(false); return undefined; }
+    const sight = new IntersectionObserver(entries => setAnswerSeen(entries[entries.length - 1].isIntersecting), { root: transcriptRef.current });
+    sight.observe(send);
+    return () => sight.disconnect();
+  }, [waiting, turns, pendingApprovals, transcriptRef]);
   const toLatest = (): void => {
     scroll.toLatest();
     const field = waiting ? transcriptRef.current?.querySelector<HTMLElement>('.agt-ask textarea') : null;
@@ -1736,6 +1656,7 @@ export function AgentConversation({
               reviewRequests={reviewRequests} issueSource={issueSource} jiraSource={jiraSource} onOpenReview={onOpenReview} latest={reserve} atWork={running && latest && recorded && turn.endedAt === null} followed={scroll.following} chosen={id in turnChoice}
               sending={index === turns.length - 1 ? steering : null} starting={latest && liveActivity !== false ? liveLabel : null}
               planInButton={turn.turnId !== null && turn.turnId === planTurnId}
+              before={durableTurns[turns[index - 1]?.turnId ?? '']} onUseAgain={latest ? onUseAgain : undefined}
               generatedRequest={turn.turnId !== null && generatedTurnIds?.has(turn.turnId)} generatedBranch={generatedBranch}>
               {turn.turnId !== null && turnFooter?.(turn.turnId)}
               {latest && liveActivity}
@@ -1760,7 +1681,7 @@ export function AgentConversation({
           <span ref={endRef} />
         </div>
       </div>
-      <LatestButton shown={!scroll.following && (endHidden || scroll.after !== null)} asks={waiting} onPress={toLatest} />
+      <LatestButton shown={!scroll.following && !answerSeen && (endHidden || scroll.after !== null)} asks={waiting} onPress={toLatest} />
       <div className="agt-bottom">{children}</div>
     </div>
     </Asking.Provider>

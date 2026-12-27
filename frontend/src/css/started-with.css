@@ -18,7 +18,7 @@
 .started-with__name.is-unread > span { white-space: normal; overflow-wrap: anywhere; }
 :is(a, button).started-with__name { cursor: pointer; }
 :is(a, button).started-with__name:hover > :first-child { text-decoration: underline; text-underline-offset: 3px; }
-.started-with__facts { min-width: 0; max-width: 300px; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
+.started-with__facts { min-width: 0; max-width: 300px; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 :root .started-with__row > [data-slot="button"] { margin: calc(-1 * var(--space-0-5)) 0; font-weight: var(--font-weight-regular); }
 @container (max-width: 480px) {
   .started-with__facts { max-width: none; grid-row: 2; grid-column: 2 / -1; line-height: 16px; overflow-wrap: anywhere; white-space: normal; }

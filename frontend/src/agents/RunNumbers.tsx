@@ -29,7 +29,13 @@ export function runUsage(events: AgentEventEnvelope[], turnId: string | null): R
 }
 
 /** How long a run has taken and the tokens it has used, by the message box only while it runs. Pointing at it says the rest. */
-export default function RunNumbers({ startedAt, usage, model }: { startedAt: string | null; usage: RunUsage | null; model?: string | null }): React.JSX.Element {
+export default function RunNumbers({ startedAt, usage, model, waits = false }: {
+  startedAt: string | null;
+  usage: RunUsage | null;
+  model?: string | null;
+  /** It waits for an answer, so nothing turns. */
+  waits?: boolean;
+}): React.JSX.Element {
   const { open, toggle, close, host } = useHoverPopover();
   const now = useNow(true);
   const dismiss = usePopoverDismiss(close, true);
@@ -39,7 +45,7 @@ export default function RunNumbers({ startedAt, usage, model }: { startedAt: str
   ];
   return <span className="work-live-host" {...host}>
     <button type="button" className="work-live" aria-label="This run" aria-haspopup="dialog" aria-expanded={open} disabled={rows.length === 0} onClick={toggle}>
-      <span><Spinner />{startedAt !== null && formatDuration(now - Date.parse(startedAt))}</span>
+      <span>{!waits && <Spinner />}{startedAt !== null && formatDuration(now - Date.parse(startedAt))}</span>
       {usage !== null && <>
         <span className="work-live__tokens" title="Tokens in"><ArrowUp aria-hidden="true" />{tokenCount(usage.inputTokens)}</span>
         <span className="work-live__tokens" title="Tokens out"><ArrowDown aria-hidden="true" />{tokenCount(usage.outputTokens)}</span>

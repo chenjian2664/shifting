@@ -558,7 +558,7 @@ async function trailingNoticeKeepsRequestAtTop(): Promise<void> {
       turns={projectTranscript(events)} durableTurns={{}} models={[]} now={Date.parse('2026-09-08T00:10:00Z')} scroll={scroll}
       connection="open" running activeTurn={null} waiting={false} activityChoice={{}} turnChoice={{ earlier: true, latest: true }}
       onToggleTurn={() => {}} onToggleActivity={() => {}} onDecide={async () => {}}
-      transcriptFooter={working && <div className="agt-barrier">2 subagents are still working — Send, queued messages, and Complete unlock when every agent and command finishes.</div>}>
+      transcriptFooter={working && <div className="agt-barrier">2 subagents still working</div>}>
       <div />
     </AgentConversation>;
   }

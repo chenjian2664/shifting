@@ -60,12 +60,40 @@ describe('subagent outcomes in the parent turn footer', () => {
   it('shows the current failed-child count even when the completed parent log is folded', () => {
     const html = markup(failures);
     expect(html).toContain('2 subagents failed');
-    expect(html).toContain('class="agt-icon is-ok"');
+    // It ended well for all that.
+    expect(html).toContain('lucide-check');
     expect(markup([...failures, { kind: 'agents', id: 'restart', phase: 'started', threadIds: ['child-1'] }])).toContain('1 subagent failed');
   });
 
   it.each(['started', 'finished', 'stopped'] as const)('clears failures when each child later reports %s', phase => {
     expect(markup([...failures, { kind: 'agents', id: 'recovered', phase, threadIds: ['child-1', 'child-2'] }])).not.toContain('subagent');
+  });
+});
+
+describe('the line under a turn', () => {
+  const settings = { model: 'GPT-5.6-Terra', effort: 'high', permissionPolicy: 'AUTO', maximumRuntimeMillis: 3_600_000, attachments: [] };
+  const said = { id: 'said', text: 'Run the tests\n\nFile “plan.md”, saved as /tmp/plan.md (2 KB). Read the parts you need.', attachments: [], delivery: 'TURN' as const, at: '2026-08-20T10:00:00Z' };
+  const html = (turn: Partial<TranscriptTurn> = {}, props: Partial<Parameters<typeof TurnView>[0]> = {}) => renderToStaticMarkup(<TurnView first={false} open={false} now={0} models={[]}
+    durableTurns={{ 'turn-2': agentTurn('COMPLETED', { id: 'turn-2', settings }) }} activityChoice={{}} previews={{}} agentLabels={{}} onToggle={() => {}} onToggleActivity={() => {}}
+    turn={{ turnId: 'turn-2', ordinal: 2, blocks: [], answer: null, startedAt: '2026-08-20T10:00:00Z', endedAt: '2026-08-20T10:05:04Z', outcome: 'completed', users: [said], ...turn }} {...props} />);
+  const line = (markup: string): string => markup.slice(markup.indexOf('class="agt-receipt'));
+
+  it('names the model only where it changed, and the whole time only after a steer', () => {
+    const before = agentTurn('COMPLETED', { id: 'turn-1', settings });
+    expect(line(html({}, { before }))).not.toMatch(/Terra|5m/);
+    expect(line(html({}, { before: { ...before, settings: { ...settings, effort: 'low' } } }))).toMatch(/ · 5\.6 Terra high<\/button>/);
+    expect(line(html({ users: [said, { ...said, id: 'more', text: 'And the docs', delivery: 'STEER', blocksBefore: 0 }] }))).toMatch(/ · 5m 04s in all<\/button>/);
+  });
+
+  it('says once why a turn failed, and gives the user’s own words and files back', () => {
+    const failed = { outcome: 'failed' as const, blocks: [{ kind: 'error' as const, id: 'why', code: 'FAILED', message: 'The connection closed.', retryable: false }] };
+    const markup = html(failed, { open: true, onUseAgain: () => {} });
+    expect(markup.match(/The connection closed\./g)).toHaveLength(1);
+    expect(line(markup)).toMatch(/role="alert">The connection closed\.<[^]*Use these words again/);
+    // No box to put them in, a turn that went well, or words that Shifting wrote.
+    expect(html(failed)).not.toContain('Use these words again');
+    expect(html({}, { onUseAgain: () => {} })).not.toContain('Use these words again');
+    expect(html(failed, { onUseAgain: () => {}, generatedRequest: true })).not.toContain('Use these words again');
   });
 });
 
@@ -103,10 +131,10 @@ describe('a message steered into a running turn', () => {
       return html.indexOf(text);
     };
 
-    expect(at('Build it')).toBeLessThan(at('Turn 1 · Worked for 50m 00s'));
+    expect(at('Build it')).toBeLessThan(at('Turn 1 · Worked for 50m<'));
     // The log before the steer is folded like finished work; the steer and the work after it follow.
     expect(html).not.toContain('Building');
-    expect(at('Turn 1 · Worked for 50m 00s')).toBeLessThan(at('Stop the build'));
+    expect(at('Turn 1 · Worked for 50m<')).toBeLessThan(at('Stop the build'));
     expect(at('Stop the build')).toBeLessThan(at('Working for 6m 00s'));
     expect(at('Working for 6m 00s')).toBeLessThan(at('Build stopped'));
   });
@@ -369,7 +397,7 @@ describe('historical activity presentation', () => {
     const html = markup(true, 'newer');
     expect(html).toContain('Compiling source files');
     expect(html).toContain('Checking the build');
-    expect(html).toContain('Worked for 8m 00s');
+    expect(html).toContain('Worked for 8m<');
     expect(html).not.toContain('>Working<');
     expect(html).not.toContain('slate-spinner');
     expect(html).not.toContain('is-working');

@@ -18,7 +18,7 @@ import { ChevronLeft, CircleCheck, CircleStop, CircleX } from 'lucide-react';
 import { Chevron } from '../Chevron';
 import type { AgentChildSummaryDto } from '../types';
 import { AgentMark } from './AgentMark';
-import { BlockView, Glyph, type ApprovalDecider } from './AgentConversation';
+import { BlockView, Glyph, SubagentRows, type ApprovalDecider } from './AgentConversation';
 import { renderMarkdown } from './markdown';
 import { activeAgents, agentDisplayName, formatDuration, type AgentNode, type TranscriptTurn } from './transcript';
 
@@ -130,7 +130,7 @@ export default function SubagentsPanel({
               <div className="agt-note">Recovering this agent&apos;s activity from its history…</div>
             )}
             <div className="agt-panel__log">
-              {blocks.map((block) => (
+              <SubagentRows blocks={blocks} over={!running}>{blocks.map((block) => (
                 <BlockView
                   key={block.id}
                   block={block}
@@ -141,7 +141,7 @@ export default function SubagentsPanel({
                   onDecide={onDecide}
                   onOpenAgent={onOpenAgent}
                 />
-              ))}
+              ))}</SubagentRows>
             </div>
           </>
         )}
