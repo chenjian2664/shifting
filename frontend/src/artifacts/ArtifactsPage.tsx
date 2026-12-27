@@ -20,7 +20,7 @@ import type { AgentEventEnvelope } from '../agents/events';
 import { LostMark } from '../agents/TaskTopBar';
 import { messageArrived, type PendingMessage } from '../agents/model';
 import { closeCards } from '../closeCards';
-import { addToDraft } from '../agents/pageBlocks';
+import { addToDraft, notHeld } from '../agents/pageBlocks';
 import { prepareAgentInput, usePreparedAgentInput } from '../agents/preparedInput';
 import type { AgentHistoryPageDto } from '../types';
 import { projectTranscript, withApprovalAuthority } from '../agents/transcript';
@@ -124,7 +124,7 @@ function ConversationList({ workspaceId, started, onStarted, onOpen }: {
     onOpen(started.artifact.id, started);
   }, [draft, onOpen, setDraft, startError, started]);
   return <section className="artifacts-page" aria-label="Artifacts">
-    <header className="artifacts-bar"><span className="artifacts-bar__title">Artifacts</span></header>
+    <h1 className="sr-only">Artifacts</h1>
     <div className="artifacts-scroll">
       <div className={`artifacts-list${rows?.length === 0 ? ' is-empty' : ''}`}>
         <ConversationComposer value={draft} onChange={setDraft} onSend={start} onStop={() => {}} onSteer={() => {}} onQueue={() => {}}
@@ -338,7 +338,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
         activityChoice={activityChoice} turnChoice={turnChoice}
         onToggleTurn={(id, open) => setTurnChoice(current => ({ ...current, [id]: open }))}
         onToggleActivity={(id, open) => setActivityChoice(current => ({ ...current, [id]: open }))}
-        onDecide={decide} turnFooter={marks}
+        onDecide={decide} onUseAgain={text => { setDraft(current => addToDraft(current, notHeld(current, text))); box.current?.focus(); }} turnFooter={marks}
         empty={missed !== null ? <Failure title="Couldn’t load this conversation" why={missed.why} onRetry={() => refresh('latest')} /> : view === null ? null : undefined}
         transcriptFooter={marks(null)}>
         {missed !== null && missed.direction !== 'poll' && held.current !== null && <Failure line title="Couldn’t load more activity" why={missed.why} onRetry={() => refresh(missed.direction)} />}

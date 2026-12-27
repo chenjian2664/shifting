@@ -604,7 +604,7 @@ async function questionsKeepTheirPlace(): Promise<void> {
     artifactEvents: async () => ({ events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0 }),
   } satisfies Partial<Bridge> as unknown as Bridge;
   const { root, host, dispose } = createFixtureRoot(), box = () => element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host);
-  const title = () => host.querySelector('.artifacts-bar__title')?.textContent;
+  const title = () => host.querySelector('.artifacts-bar__title, h1')?.textContent;
   const open = async () => { flushSync(() => root.render(null)); flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />)); await settle(); };
   const ask = async (question: string) => { changeInput(box(), question); await settle(); button('Send message', host).click(); await settle(); };
   const back = async () => { button('Back to Artifacts', host).click(); await settle(); };

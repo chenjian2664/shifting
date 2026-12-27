@@ -367,7 +367,7 @@ await open('Snapshots and manifests');
 const missing = await until(() => inApp("document.querySelector('.artifacts-page__view [role=alert]')?.textContent ?? ''"), 'the missing page');
 await click('[aria-label="Back to Artifacts"]');
 await open('Explain manifests');
-const failure = await until(() => inApp("document.querySelector('.agt-error')?.textContent ?? ''"), 'the failure');
+const failure = await until(() => inApp("document.querySelector('.agt-receipt__why')?.textContent ?? ''"), 'the failure');
 await capture('failure');
 
 await click('[aria-label="Back to Artifacts"]');
