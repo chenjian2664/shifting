@@ -52,7 +52,9 @@ export type ComposerProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'c
   inlineHighlights?: InlineHighlight[];
 };
 
-export type InlineHighlight = { start: number; end: number; className: string; title?: string; link?: { href: string; title: string; onOpen: () => void } };
+export type InlineHighlight = { start: number; end: number; className: string; title?: string; link?: { href: string; title: string; onOpen: () => void };
+  /** What the host's draft has in place of these words. */
+  source?: string };
 
 /** Shared message entry, keyboard submission and controls; hosts own drafts and delivery. */
 export default function Composer({

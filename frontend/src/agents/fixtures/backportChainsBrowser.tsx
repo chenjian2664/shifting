@@ -537,6 +537,12 @@ export async function runComposerSuggestions() {
       await type(clipboard.getData('text/plain'));
       assert(view.draft() === clipboard.getData('text/plain') && !value().includes('https://') && view.host.querySelector('.agt-compose__reference') !== null,
         'Pasting the copied request over a selected reference keeps exactly one target');
+      input.focus();
+      input.setSelectionRange('@BackPort '.length, '@BackPort Improve dynamic FILTER behavior #81'.length);
+      document.execCommand('delete'); await settle();
+      assert(view.host.querySelector('.agt-compose__reference') === null, 'Its title can be taken out');
+      document.execCommand('undo'); await settle();
+      assert(view.draft() === `@BackPort ${item(81).url} include a regression test` && view.host.querySelector('.agt-compose__reference') !== null, `⌘Z brings the reference back, not somebody else’s title as plain words: ${view.draft()}`);
       input.setSelectionRange(value().length, value().length);
       await key('Enter');
       assert(sendCount() === 1 && view.sends[0] === `@BackPort ${item(81).url} include a regression test`, 'Enter sends the selected URL and edited instructions once');

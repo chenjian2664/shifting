@@ -2242,11 +2242,11 @@ stands in quotation marks, with none inside. Fewer words are a name, an address 
 link that the user picked out. Where one of the two marks was cut away, or another paste
 took it, the words up to the other one still count as pasted. On the Mac, a paste among
 pasted words shares their marks, and brings back one that was cut away. What moves from
-one such box to another stays what it was: the user's own words or a paste. Boxes whose
-words go to people leave a paste alone and keep no account of it, so what is taken out of
-them is a paste in the next one. A comment on a line and the reply on a Slack card can go
-to either. Such a box shows a paste as it is and knows where it stands, so only the agent
-gets it with the marks.
+one such box to another stays what it was: the user's own words, a paste, or an item that
+they picked. Boxes whose words go to people leave a paste alone and keep no account of it,
+so what is taken out of them is a paste in the next one. A comment on a line and the reply
+on a Slack card can go to either. Such a box shows a paste as it is and knows where it
+stands, so only the agent gets it with the marks.
 A message without that mark counts whole, except for what its agent reads first,
 and not at all in the first turn of a task for an issue, a ticket or a pull
 request. On GitLab, an agent's description, comment, reply or issue goes out with

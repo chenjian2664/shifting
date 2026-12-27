@@ -31,7 +31,7 @@ function keyOf(text: string): string {
 }
 
 /** Looks up what was somebody else's of a text that stood in a box before, which ⌘Z and Discard bring back. */
-function useStood(text: string, parts: readonly Part[] | null): (text: string) => readonly Part[] | undefined {
+export function useStood(text: string, parts: readonly Part[] | null): (text: string) => readonly Part[] | undefined {
   const stood = useRef(new Map<string, readonly Part[]>());
   if (parts !== null) stood.current.set(keyOf(text), parts);
   // ponytail: the oldest go, far beyond where ⌘Z ends.

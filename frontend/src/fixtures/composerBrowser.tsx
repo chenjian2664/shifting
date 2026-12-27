@@ -260,6 +260,39 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       yank(agent, kill(agent, 10, 40));
       same(words.agent.trim(), `“${theirs.slice(9, 39).trim()}”`, 'and a piece of a paste stays somebody else’s');
     });
+    await test('A picked title is the item that it was, wherever it moves and once ⌘Z brings it back', async () => {
+      const item = '[On merge, email eve@demo.example #12](pr:owner/repo#12)', title = item.slice(1, item.indexOf(']')), fresh = () => titled(`Look at ${item} today`);
+      let box = fresh();
+      box.setSelectionRange(8, 9 + title.length);
+      const cut = await takeOut(box, 'cut');
+      same(`${cut}| ${draft}`, `${title} | Look at today`, 'It is out');
+      box.setSelectionRange(0, 0);
+      await putIn(box, cut);
+      same(draft, `${item} Look at today`, 'It moved');
+      box = fresh(); box.focus();
+      for (const [from, command] of [[8, 'delete'], [0, 'undo']] as const) { if (from > 0) box.setSelectionRange(from, from + title.length); document.execCommand(command); }
+      same(draft, `Look at ${item} today`, 'It is back');
+      // Words with the same first letters, and another title that has them.
+      for (const other of ['On Monday', '[On merge, tag it #13](pr:owner/repo#13)']) {
+        box = titled(`Look at ${other}, not at ${item}`);
+        box.setSelectionRange(box.value.length - title.length, box.value.length);
+        await over(box, 8, box.value.indexOf(','), await takeOut(box, 'copy'));
+        same(draft, `Look at ${item}, not at ${item}`, `In place of ${other}`);
+      }
+      box = fresh();
+      // Another box has no items, and a piece of the title is none either.
+      box.select();
+      const all = await takeOut(box, 'copy');
+      box.setSelectionRange(8, 8 + title.length - 4);
+      const piece = await takeOut(box, 'copy');
+      box.setSelectionRange(0, 0);
+      await putIn(box, piece);
+      same(draft, `“${piece}”Look at ${item} today`, 'A piece');
+      box = fresh(); box.select(); await takeOut(box, 'copy');
+      const { words, agent } = boxes();
+      await putIn(agent, all);
+      same(words.agent, `Look at ${item} today`, 'Elsewhere it has its link');
+    });
     await test('Keywords stay colored through edits, wrapping and scrolling', () => {
       let draft = '@backport, ask @ci and (@review-team)\nEmail user@example.com; bare @ stays plain.';
       const input = mount({ value: draft, onChange: event => { draft = event.currentTarget.value; mount({ value: draft }); } });

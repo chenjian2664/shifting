@@ -35,6 +35,9 @@ it('shows each pick as its label and keeps its ref link in the draft', () => {
   expect(shown.picks.map(pick => shown.text.slice(pick.start, pick.end))).toEqual(['Retry the commit on conflict #12', 'Add a snapshot id column']);
   // A pick put before another keeps the later one's ref.
   expect(insertPick(draft, 0, 0, TICKET).draft).toBe(`[Expire old snapshots by branch, keeping… ICE-7](jira:cloud:10042) ${draft}`);
+  // One that takes the place of a piece of another leaves nothing of that one's title.
+  expect(insertPick('See work:[Push it nightly #12](pr:o/r#12) today', 4, 13, WORK)).toEqual({ draft: 'See [Add a snapshot id column](work:w1) today', caret: 29 });
+  expect(insertPick('[Push it nightly #12](pr:o/r#12)', 7, 7, WORK).draft).toBe('[Add a snapshot id column](work:w1) ');
 });
 
 it('keeps picks an edit leaves whole, and leaves nothing of the title of one it changes', () => {

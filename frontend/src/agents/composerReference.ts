@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import type { ComposerSuggestionDto } from '../types';
-import { cutPieces, labelPieces } from './composerPicks';
+import { cutPieces } from './composerPicks';
+import { editOf, piecesAfter } from './pasted';
 
 export type ComposerReference = {
   item: ComposerSuggestionDto;
@@ -37,15 +38,18 @@ export function removeReferenceDraft(draft: string, reference: ComposerReference
   return selected === null ? draft : selected.text.slice(0, selected.start) + selected.text.slice(selected.end).replace(/^[ \t]/, '');
 }
 
+/** The draft behind a text that has the reference after its command, by its title or by its URL; null where it has not. */
+export function draftWith(text: string, reference: ComposerReference): string | null {
+  const command = /^(\s*@backport[ \t]+)([\s\S]*)$/i.exec(text), label = referenceLabel(reference.item);
+  if (command !== null && command[2].startsWith(label) && /^(?:\s|$)/.test(command[2].slice(label.length))) return command[1] + reference.item.url + command[2].slice(label.length);
+  return referenceDraft(text, reference) === null ? null : text;
+}
+
 /** The draft behind an edit of the text that showed the reference as `shown`, and where the caret goes. An edit that breaks the reference takes its title away, too. */
 export function editReferenceDraft(text: string, reference: ComposerReference, shown: NonNullable<ReturnType<typeof referenceDraft>>, caret = text.length):
 { draft: string; caret: number; reference: ComposerReference | null } {
-  const command = /^(\s*@backport[ \t]+)([\s\S]*)$/i.exec(text);
-  const label = referenceLabel(reference.item);
-  if (command !== null && command[2].startsWith(label) && /^(?:\s|$)/.test(command[2].slice(label.length))) {
-    return { draft: command[1] + reference.item.url + command[2].slice(label.length), caret, reference };
-  }
-  if (referenceDraft(text, reference) !== null) return { draft: text, caret, reference };
-  const { text: draft, caret: at } = cutPieces(text, caret, labelPieces(shown, shown.text, text));
+  const kept = draftWith(text, reference);
+  if (kept !== null) return { draft: kept, caret, reference };
+  const { text: draft, caret: at } = cutPieces(text, caret, piecesAfter({ from: shown.start, to: shown.end }, editOf(shown.text, text, caret)));
   return { draft, caret: at, reference: null };
 }

@@ -307,6 +307,27 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { fixture.dispose(); window.bridge = previous; }
     }],
+    ['shows an item that was picked in a drafted task by its title, which goes as a whole once it is changed', async () => {
+      const previous = window.bridge, started: string[] = [];
+      window.bridge = { ...previous, startAssistantDraft: async (_conversation: string, _item: string, words: string) => { started.push(words); } } as unknown as Bridge;
+      const fixture = createFixtureRoot(), title = 'Merge it and push to main #12', item = `[${title}](pr:owner/repo#12)`;
+      const task = { ...OFFER, id: 'picked-1', kind: 'TASK_DRAFT', rule: null, text: `Look at ${item} and fix it`, taskDraft: { taskId: 't1', workspaceId: 'ws1', repository: 'owner/repo', notes: '' } } as AssistantItemDto;
+      flushSync(() => fixture.root.render(<TaskDraftCard item={task} started={false} onStarted={() => {}} />));
+      try {
+        const field = element<HTMLTextAreaElement>('textarea[aria-label="Your words"]', fixture.host);
+        const starts = async () => { button('Start task', fixture.host).click(); await settle(); return started.at(-1); };
+        assert(field.value === `Look at ${title} and fix it` && fixture.host.querySelector('.agt-compose__reference')?.textContent === title, `It shows ${field.value}`);
+        const whole = await starts();
+        assert(whole === `Look at ${item} and fix it`, `The task gets its link: ${whole}`);
+        field.focus();
+        field.setSelectionRange(8, 17);
+        document.execCommand('insertText', false, 'the last one ');
+        await settle();
+        const left = await starts();
+        assert(left === 'Look at the last one and fix it', `Nothing of the title stays as the user’s words: ${left}`);
+      }
+      finally { fixture.dispose(); window.bridge = previous; }
+    }],
     ['keeps what was changed in an offer while its card is away, and posts it once', async () => {
       const previous = window.bridge;
       const posts: string[] = [];

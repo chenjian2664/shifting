@@ -15,6 +15,8 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'rea
 import type { InlineHighlight } from '@shifting/ui/Composer';
 import type { ComposerItemDto } from '../types';
 import { editPicks, insertPick, removePickEndingAt, shownPicks } from './composerPicks';
+import { editOf, quoteParts, toAgent } from './pasted';
+import { useStood } from './usePasted';
 
 /**
  * A draft whose picks show as blue labels in its field while the draft keeps their ref links. `text` is what the field shows, and edits
@@ -28,12 +30,19 @@ export function usePickedDraft(draft: string, onDraftChange: (draft: string) => 
     inputRef.current.setSelectionRange(caret.current, caret.current);
     caret.current = null;
   });
-  const highlights: InlineHighlight[] = picks.map(pick => ({ start: pick.start, end: pick.end, className: 'agt-compose__reference' }));
+  const highlights: InlineHighlight[] = picks.map(({ start, end, source }) => ({ start, end, source, className: 'agt-compose__reference' }));
+  const titles = picks.map(({ start, end, source }) => ({ from: start, to: end, source }));
+  const stood = useStood(text, titles.length > 0 ? titles : null);
   return {
     text,
     highlights,
+    /** For a field that is no {@link Composer}, which does the same with the highlights. */
+    box: toAgent(titles, true),
     change: (next: string) => {
-      const edited = editPicks(draft, next, inputRef.current?.selectionStart);
+      const at = inputRef.current?.selectionStart, { from, to } = editOf(text, next, at ?? 0);
+      // A title comes back in one go, and is no more the user's words than it was before. Typed again, letter by letter, it is.
+      const before = to - from > 1 ? stood(next) : undefined;
+      const edited = before === undefined ? editPicks(draft, next, at) : { draft: quoteParts(next, before), caret: at ?? next.length };
       if (shownPicks(edited.draft).text !== next) caret.current = edited.caret;
       onDraftChange(edited.draft);
     },

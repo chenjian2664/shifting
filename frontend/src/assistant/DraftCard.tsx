@@ -11,10 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import Composer from '@shifting/ui/Composer';
 import { Button } from '@shifting/ui/slate';
+import { useRef } from 'react';
 import { useAsyncAction } from '../useAsyncAction';
 import { ArrowUpRight, Lock, Play } from 'lucide-react';
-import { TO_AGENT } from '../agents/pasted';
+import { usePickedDraft } from '../agents/usePickedDraft';
 import { SourceIcon } from '../cards/Card';
 import { OfferForm } from './Cards';
 import { FileChips, sentFiles } from './MessageFiles';
@@ -93,6 +95,8 @@ export function TaskDraftCard({ item, started, onStarted }: { item: AssistantIte
   const [words, setWords] = useOffered(item.id, started, 'words', item.text);
   const [notes, setNotes] = useOffered(item.id, started, 'notes', item.taskDraft?.notes ?? '');
   const { busy, error, run } = useAsyncAction();
+  // An item that they picked shows its title, which is none of their words, so it goes as a whole when they change it.
+  const field = useRef<HTMLTextAreaElement>(null), picks = usePickedDraft(words, setWords, field);
   const draft = item.taskDraft;
   if (draft == null || started) return null;
   const start = () => run(async () => {
@@ -108,11 +112,11 @@ export function TaskDraftCard({ item, started, onStarted }: { item: AssistantIte
         <span className="assistant-draft__repo">{draft.repository}</span>
       </div>}
       note={<span className="assistant-draft__note">Only your words can ask for a push; the notes are context</span>}>
-      <label className="assistant-draft__field">
+      <div className="assistant-draft__field">
         <span className="assistant-draft__caption">Your words</span>
-        <textarea {...TO_AGENT} className="assistant-draft__body assistant-draft__words" aria-label="Your words" value={words} rows={1} readOnly={busy}
-          onChange={event => setWords(event.target.value)} />
-      </label>
+        <Composer {...picks.box} variant="thin" inputRef={field} aria-label="Your words" value={picks.text} inlineHighlights={picks.highlights} readOnly={busy}
+          onChange={event => picks.change(event.target.value)} submitShortcut="mod-enter" showSubmit={false} submitEnabled={false} onSubmit={() => {}} />
+      </div>
       <FileChips files={sentFiles(item.files)} />
       <label className="assistant-draft__field">
         <span className="assistant-draft__caption">Notes for the task</span>

@@ -50,6 +50,8 @@ it('quotes for an agent the parts of a text that are somebody else’s, and none
   const text = `Is this right?\n${COMMENT}\nIn limit.ts`, from = text.indexOf(COMMENT), name = text.indexOf('limit.ts');
   expect(quoteParts(text, [{ from, to: from + COMMENT.length + 1 }, { from: name, to: name + 8 }])).toBe(`Is this right?\n“${COMMENT}”\nIn limit.ts`);
   expect(quoteParts(text, [])).toBe(text);
+  // A title that was picked has its link there.
+  expect(quoteParts('Fix it now #12 today', [{ from: 0, to: 14, source: '[Fix it now #12](pr:owner/repo#12)' }])).toBe('[Fix it now #12](pr:owner/repo#12) today');
 });
 
 it('tells by the caret where an edit was, also between words that are the same', () => {
@@ -94,9 +96,10 @@ it('knows each paste by its place, whatever is typed, cut or pasted around it', 
 });
 
 it('takes along what is somebody else’s when words move', () => {
-  const parts: Part[] = [{ from: 4, to: 11 }, { from: 20, to: 34 }];
+  const item = { from: 20, to: 34, source: '[Fix it now #12](pr:owner/repo#12)' }, parts: Part[] = [{ from: 4, to: 11 }, item];
   expect(partsWithin(parts, 0, 40)).toEqual(parts);
-  expect(partsWithin(parts, 8, 36)).toEqual([{ from: 0, to: 3 }, { from: 12, to: 26 }]);
+  expect(partsWithin(parts, 8, 36)).toEqual([{ from: 0, to: 3 }, { ...item, from: 12, to: 26 }]);
+  // A piece of a title is no item.
   expect(partsWithin(parts, 22, 30)).toEqual([{ from: 0, to: 8 }]);
   expect(partsWithin(parts, 11, 20)).toEqual([]);
 });

@@ -1441,7 +1441,9 @@
 
 /* A task draft names its two boxes: the request is the user's words, the notes are context. */
 .assistant-draft__caption { display: block; margin-bottom: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
-.assistant-draft__words { min-height: 0; max-height: 160px; field-sizing: content; }
+/* The request is a composer's field, for the titles in it, and looks like the box under it. */
+.assistant-draft .agt-compose.is-thin { --field-pad-y: var(--space-2); --field-pad-x: var(--space-2-5); max-width: none; }
+.assistant-draft .is-thin > .agt-compose__box { border-radius: var(--radius-sm); }
 
 .assistant-draft__title:disabled,
 .assistant-draft__body:disabled {

@@ -37,19 +37,19 @@ export function pasted(text: string): string {
   return /[“”„]/.test(text.replace(/“[^“”„]*”|„[^“”„]*[“”]/g, '')) ? straight(text) : text;
 }
 
-/** Somebody else's words in a box, by their place. */
-export type Part = { from: number; to: number };
+/** Somebody else's words in a box, by their place. An item that was picked shows its title there, and has the `source` that stands for it in what an agent gets. */
+export type Part = { from: number; to: number; source?: string };
 const whole = (text: string): readonly Part[] => [{ from: 0, to: text.length }];
 
 /** The text for an agent, with somebody else's `parts` of it in quotation marks. */
 export const quoteParts = (text: string, parts: readonly Part[]): string => [...parts].sort((one, other) => other.from - one.from)
-  .reduce((said, { from, to }) => said.slice(0, from) + said.slice(from, to).replace(/\S(?:[\s\S]*\S)?/, words => pasted(words)) + said.slice(to), text);
+  .reduce((said, { from, to, source }) => said.slice(0, from) + (source ?? said.slice(from, to).replace(/\S(?:[\s\S]*\S)?/, words => pasted(words))) + said.slice(to), text);
 
-export const movedBy = (parts: readonly Part[], by: number): Part[] => parts.map(({ from, to }) => ({ from: from + by, to: to + by }));
+export const movedBy = (parts: readonly Part[], by: number): Part[] => parts.map(part => ({ ...part, from: part.from + by, to: part.to + by }));
 
-/** What of `parts` stands between two places, counted from the first. */
+/** What of `parts` stands between two places, counted from the first. A piece of a title is no item any more. */
 export const partsWithin = (parts: readonly Part[], from: number, to: number): Part[] => movedBy(parts.filter(part => part.from < to && from < part.to)
-  .map(part => ({ from: Math.max(part.from, from), to: Math.min(part.to, to) })), -from);
+  .map(part => part.from >= from && part.to <= to ? part : { from: Math.max(part.from, from), to: Math.min(part.to, to) }), -from);
 
 /** What an edit put in, from where to where, and up to where it took something out of the words before it. */
 export type Edit = { from: number; to: number; was: number };
@@ -86,7 +86,8 @@ export function partsAfter(parts: readonly Part[], edit: Edit, theirs: readonly 
   const put = to === from ? [] : joins ? [{ from, to }] : movedBy(theirs ?? [], from);
   return [...parts.flatMap(part => piecesAfter(part, edit)), ...put].sort((one, other) => one.from - other.from).reduce<Part[]>((all, part) => {
     const last = all.at(-1);
-    return last !== undefined && last.to >= part.from ? [...all.slice(0, -1), { from: last.from, to: Math.max(last.to, part.to) }] : [...all, part];
+    return last !== undefined && last.to >= part.from && last.source === undefined && part.source === undefined
+      ? [...all.slice(0, -1), { from: last.from, to: Math.max(last.to, part.to) }] : [...all, part];
   }, []);
 }
 
@@ -123,6 +124,10 @@ const KILLS = /^delete(?:Word|SoftLine|HardLine)/;
 
 /** Which parts of a text that comes into a box are somebody else's: what was known of it where it was taken out, or else all of it, unless it is a name. */
 export const partsOf = (text: string): readonly Part[] => Object.values(moved).find(each => each.text === text)?.parts ?? (pasted(text) === text ? [] : whole(text));
+/** The picked items in a text that was moved. */
+export const itemsOf = (text: string): readonly Part[] => partsOf(text).filter(part => part.source !== undefined);
+/** The text with picked items that was moved to right in front of a place, if there is one. */
+export const movedTo = (words: string): string | undefined => Object.values(moved).map(({ text }) => text).find(text => words.endsWith(text) && itemsOf(text).length > 0);
 /** The same as {@link partsOf} for a text that ⌃Y puts in. */
 export const partsOfYank = (text: string): readonly Part[] => killed.endsWith(text) ? [] : whole(text);
 
@@ -190,19 +195,19 @@ function droppedAt(event: Moved): number | null {
   return place?.offsetNode === event.currentTarget ? place.offset : null;
 }
 
-function putQuoted(event: Moved): void {
+function putQuoted(event: Moved, takesItems: boolean): void {
   const field = event.currentTarget;
   const text = textOf(event);
   // A box is on while its words go, and takes no others.
   if (event.defaultPrevented || field.readOnly || text === '') return;
-  const at = droppedAt(event);
-  fit(event, field, at ?? field.selectionStart, at ?? field.selectionEnd, text, partsOf(text));
+  const at = droppedAt(event), parts = partsOf(text);
+  fit(event, field, at ?? field.selectionStart, at ?? field.selectionEnd, text, takesItems && itemsOf(text).length === parts.length ? [] : parts);
 }
 
-/** For a box whose words go to an agent, with somebody else's `parts` that do not stand in quotation marks there: titles. */
-export const toAgent = (parts: readonly Part[] = []) => {
-  const takes = (event: Moved) => takeOwn(event, parts);
-  return { 'data-to-agent': parts.map(({ from, to }) => `${from}-${to}`).join(' '), onCopy: takes, onCut: takes, onDragStart: takes, onPaste: putQuoted, onDrop: putQuoted, onInput: (event: FormEvent<HTMLTextAreaElement>) => takeKilled(event, parts) };
+/** For a box whose words go to an agent, with somebody else's `parts` that do not stand in quotation marks there: titles, which such a box may take in as what they are. */
+export const toAgent = (parts: readonly Part[] = [], takesItems = false) => {
+  const takes = (event: Moved) => takeOwn(event, parts), puts = (event: Moved) => putQuoted(event, takesItems);
+  return { 'data-to-agent': parts.map(({ from, to }) => `${from}-${to}`).join(' '), onCopy: takes, onCut: takes, onDragStart: takes, onPaste: puts, onDrop: puts, onInput: (event: FormEvent<HTMLTextAreaElement>) => takeKilled(event, parts) };
 };
 export const TO_AGENT = toAgent();
 

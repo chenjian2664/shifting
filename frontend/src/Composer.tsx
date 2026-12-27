@@ -100,7 +100,7 @@ export default function Composer({ inputRef, header, onKeyDown, onChange, onPoin
     : null;
   // What is colored among the words is a title, which somebody else may have written. Whose the words are in a box for people nobody keeps, so what
   // leaves it counts as somebody else's in the next one.
-  const box: Partial<ReturnType<typeof toAgent>> = toPeople ? {} : toAgent((inlineHighlights ?? []).map(({ start, end }) => ({ from: start, to: end })));
+  const box: Partial<ReturnType<typeof toAgent>> = toPeople ? {} : toAgent((inlineHighlights ?? []).map(({ start, end, source }) => ({ from: start, to: end, source })), inlineHighlights !== undefined);
   return <SharedComposer {...props} {...box} disabled={disabled} inputRef={ref} submitEnabled={submitEnabled} inlineHighlights={inlineHighlights}
     header={line === null ? header : <>{header}{line}</>}
     mic={mic}

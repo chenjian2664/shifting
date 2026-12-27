@@ -21,7 +21,7 @@ import { endNextTask, keepNewTaskInput, nextTaskIn, prepareAgentInput, prepareNe
 import PageChips from './PageChips';
 import { addToDraft, givenBlock, joinPages, savedPath, splitPages, startWords, type PageBlock } from './pageBlocks';
 import { useTaskSuggestions } from './useTaskSuggestions';
-import { editReferenceDraft, referenceDraft, removeReferenceDraft, type ComposerReference } from './composerReference';
+import { draftWith, editReferenceDraft, referenceDraft, removeReferenceDraft, type ComposerReference } from './composerReference';
 import { notifyJiraChanged, type JiraIssue } from '../jira/contracts';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, Link2, Plus, Trash2 } from 'lucide-react';
@@ -1011,9 +1011,17 @@ export function TaskComposer({
     onDraftChange(joinPages(words, pages.filter(each => each !== page)));
   };
   const selected = onReferenceChange === undefined ? null : referenceDraft(words, reference);
+  // One that an edit took away comes back with ⌘Z, and its title is no more the user's words than it was.
+  const chosen = useRef(reference);
+  chosen.current = reference ?? chosen.current;
   // The @backport reference shows its title first; then each pick shows its label.
   const changeReferenceDraft = (text: string) => {
-    if (selected === null || reference === null) { changeWords(text); return; }
+    if (selected === null || reference === null) {
+      const back = chosen.current === null ? null : draftWith(text, chosen.current);
+      if (back !== null) onReferenceChange?.(chosen.current);
+      changeWords(back ?? text);
+      return;
+    }
     const input = inputRef.current;
     const edited = editReferenceDraft(text, reference, selected, input?.selectionStart);
     onReferenceChange?.(edited.reference);
@@ -1089,7 +1097,7 @@ export function TaskComposer({
         placeholder={given !== null ? 'Add instructions…' : goesOn ? 'What should the next task do?' : 'Describe a task…'}
         value={visibleDraft} disabled={disabled} busy={busy || asking} onSubmit={submit}
         inlineHighlights={[...(selected === null || reference === null ? [] : [{
-          start: selected.start, end: selected.end, className: 'agt-compose__reference',
+          start: selected.start, end: selected.end, className: 'agt-compose__reference', source: reference.item.url,
           link: { href: reference.item.url, title: reference.item.title, onOpen: () => { void window.bridge.openInAppBrowser(reference.item.url); } },
         }]), ...picks.highlights]}
         submitEnabled={question !== null ? question !== '' && !busy && !asking : !busy && blocker === null && selection !== null && !unsaid && (draft.trim() !== '' || given !== null)}

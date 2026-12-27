@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import type { ComposerItemDto } from '../types';
+import { editOf, itemsOf, movedBy, movedTo, piecesAfter, quoteParts, type Part } from './pasted';
 
 /**
  * An item picked from a composer's pr:, issue:, jira: or work: list, as the draft keeps it: `[label](ref)`, the Markdown ref link the
@@ -42,37 +43,23 @@ export function shownPicks(draft: string): { text: string; picks: ShownPick[] } 
   return { text: text + draft.slice(at), picks };
 }
 
-/** Where a label that stood at `[start, end)` of `text` stands in `next`, an edit of it: in one piece, or in what the edit left before and behind itself. */
-export function labelPieces({ start, end }: { start: number; end: number }, text: string, next: string): [number, number][] {
-  const longest = Math.min(text.length, next.length);
-  let prefix = 0;
-  while (prefix < longest && text[prefix] === next[prefix]) prefix++;
-  let suffix = 0;
-  while (suffix < longest - prefix && text[text.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
-  const shift = next.length - text.length;
-  if (end <= prefix) return [[start, end]];
-  // By its label rather than by where the edit ended: words that end as the label begins look as if they were typed inside it.
-  if (next.startsWith(text.slice(start, end), start + shift)) return [[start + shift, end + shift]];
-  return ([[start, prefix], [Math.max(start, text.length - suffix) + shift, end + shift]] satisfies [number, number][]).filter(([from, to]) => from < to) as [number, number][];
-}
-
 /** The text without these pieces of a label, and where its caret goes. A label is a title that somebody else wrote, so no part of it may stay as words that the user typed. */
-export function cutPieces(text: string, caret: number, pieces: readonly [number, number][]): { text: string; caret: number } {
-  return pieces.reduceRight(({ text: rest, caret: at }, [from, to]) => ({ text: rest.slice(0, from) + rest.slice(to), caret: at >= to ? at - to + from : Math.min(at, from) }), { text, caret });
+export function cutPieces(text: string, caret: number, pieces: readonly Part[]): { text: string; caret: number } {
+  return pieces.reduceRight(({ text: rest, caret: at }, { from, to }) => ({ text: rest.slice(0, from) + rest.slice(to), caret: at >= to ? at - to + from : Math.min(at, from) }), { text, caret });
 }
 
-/** The draft behind an edit of the shown text, and where the caret goes in the text it then shows. A pick that the edit left whole keeps its ref, and what it left of another goes. */
+/** The draft behind an edit of the shown text, and where the caret goes in the text it then shows. A pick that the edit left whole or moved keeps its ref, and what it left of another goes. */
 export function editPicks(draft: string, next: string, caret = next.length): { draft: string; caret: number } {
   const { text, picks } = shownPicks(draft);
-  if (picks.length === 0 || next === text) return { draft: picks.length === 0 ? next : draft, caret };
-  let edited = { text: next, caret };
-  for (const pick of [...picks].reverse()) {
-    const pieces = labelPieces(pick, text, next);
-    const [[from, to]] = pieces.length === 1 ? pieces : [[0, 0]];
-    if (to - from === pick.end - pick.start) edited.text = edited.text.slice(0, from) + pick.source + edited.text.slice(to);
-    else edited = cutPieces(edited.text, edited.caret, pieces);
-  }
-  return { draft: edited.text, caret: edited.caret };
+  if (next === text) return { draft, caret };
+  const least = editOf(text, next, caret);
+  // A title that takes the place of words with the same first letters came as a whole all the same. Letters come one by one.
+  const edit = least.to - least.from > 1 ? editOf(text, next, caret, movedTo(next.slice(0, caret))) : least;
+  const labels = picks.flatMap(({ start, end, source }) => piecesAfter({ from: start, to: end, source }, edit));
+  return {
+    draft: quoteParts(next, [...labels.map(label => ({ source: '', ...label })), ...movedBy(itemsOf(next.slice(edit.from, edit.to)), edit.from)]),
+    caret: cutPieces(next, caret, labels.filter(label => label.source === undefined)).caret,
+  };
 }
 
 /** Where a position in the shown text falls in the draft, outside any label. */
@@ -80,12 +67,13 @@ function draftIndex(picks: ShownPick[], position: number): number {
   return position + picks.filter(pick => pick.end <= position).reduce((sum, pick) => sum + pick.source.length - (pick.end - pick.start), 0);
 }
 
-/** The draft with `[start, end)` of the shown text replaced by a pick and a space, and where the caret goes in the shown text. */
+/** The draft with `[start, end)` of the shown text replaced by a pick and a space, and where the caret goes in the shown text. Another pick that this takes a piece of goes as a whole. */
 export function insertPick(draft: string, start: number, end: number, item: Pick<ComposerItemDto, 'title' | 'number' | 'ref'>): { draft: string; caret: number } {
-  const { picks } = shownPicks(draft);
+  const { picks } = shownPicks(draft), cut = picks.filter(pick => [start, end].some(at => pick.start < at && at < pick.end));
+  const from = Math.min(start, ...cut.map(pick => pick.start)), to = Math.max(end, ...cut.map(pick => pick.end));
   const label = pickLabel(item);
-  const rest = draft.slice(draftIndex(picks, end)).replace(/^[ \t]+/, '');
-  return { draft: `${draft.slice(0, draftIndex(picks, start))}[${label}](${item.ref}) ${rest}`, caret: start + label.length + 1 };
+  const rest = draft.slice(draftIndex(picks, to)).replace(/^[ \t]+/, '');
+  return { draft: `${draft.slice(0, draftIndex(picks, from))}[${label}](${item.ref}) ${rest}`, caret: from + label.length + 1 };
 }
 
 /** The draft without the pick whose label ends at `end`, and where its label began, or null when none ends there. */
