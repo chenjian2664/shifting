@@ -18,6 +18,7 @@ import { useMenu } from '@shifting/ui/useMenu';
 import { Chevron } from '../Chevron';
 import { errorMessage } from '../errorMessage';
 import RepoAvatar from '../RepoAvatar';
+import { repoShort } from '../reviews/model';
 import { useRestart } from './useBackgroundRead';
 
 export type RepositoryChoice = { id: string; name: string };
@@ -54,7 +55,7 @@ export default function RepositoryPicker({ selected, none, disabled = false, onS
   return <div className="agt-picker" onMouseDown={event => event.stopPropagation()}>
     <button type="button" className="agt-compose__chip agt-repo-button" aria-label={`Repository: ${selected ?? none ?? 'none'}`} title={selected ?? none}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} onClick={() => setOpen(now => !now)}>
-      {selected === null ? <FolderGit2 size={16} aria-hidden="true" /> : mark(selected, 16)}<span>{selected ?? none}</span><Chevron open size={12} />
+      {selected === null ? <FolderGit2 size={16} aria-hidden="true" /> : mark(selected, 16)}<span>{selected === null ? none : repoShort(selected)}</span><Chevron open size={12} />
     </button>
     {open && <div ref={menu} id={id} className="agt-picker__card slate-menu" data-soft="menu" role="listbox" aria-label="Choose a repository">
       {/* Alone while the others are read, it would be the one that the next Return picks. */}

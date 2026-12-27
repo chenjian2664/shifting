@@ -110,7 +110,8 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     await settle();
     const views = element<HTMLElement>('[aria-label="Side panel"]', host);
     const tabs = [...views.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    assert(tabs.map(tab => tab.textContent).join(',') === 'Overview,Changes,Summary,Code'
+    const names = () => [...views.querySelectorAll('[role="tab"]')].map(tab => tab.textContent).join(',');
+    assert(names() === 'Overview,Changes,Code'
       && views.querySelector('button:not([role="tab"])') === null && !host.textContent?.includes('Developer'),
     'A task uses the same labels as the PR page and keeps actions outside its tabs');
     assert(tabs.filter(tab => tab.tabIndex === 0).length === 1 && tabs[0].tabIndex === 0, 'Only the current view is a Tab stop');
@@ -119,7 +120,10 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     assert(document.activeElement === tabs[1] && tabs[1].tabIndex === 0 && tabs[0].getAttribute('tabindex') === '-1',
       'Right arrow moves focus and selection together');
     assert(host.querySelector('[role="tab"][aria-label="Changes"]')?.getAttribute('aria-selected') === 'true', 'Changes is a direct view switch');
-    click('Summary'); await settle();
+    // A view that holds nothing yet leaves the row to the others. It opens from + and stays then.
+    button('Open a page', host).click(); await settle();
+    [...host.querySelectorAll<HTMLButtonElement>('.page-add .slate-menu__item')].find(choice => choice.textContent === 'Summary')?.click(); await settle();
+    assert(names() === 'Overview,Changes,Summary,Code', `Summary should join the row: ${names()}`);
     assert(host.textContent?.includes('Review changes') === true, 'Local tasks must offer a separate reviewer before creating a PR');
     await until(() => briefs.length > 0, 'The Summary reads the brief of the task\'s work');
     assert(briefs.every(subject => subject.taskId === task.id && subject.pull === undefined) && button('Write brief', host) !== null && host.querySelector('.sm-brief') === null,

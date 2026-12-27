@@ -65,6 +65,7 @@ async function createLocalTask(): Promise<{ name: string; error?: string }[]> {
   bridge.getModelSettings = async () => ({ ...catalog, providers: [
     { ...codex, models: codex.models.map(model => ({ ...model, serviceTiers: [{ id: 'priority', name: 'Fast', description: '' }] })) },
     { ...codex, id: 'claude', label: 'Claude', models: [{ id: 'opus', name: 'Opus', description: '', efforts: ['high', 'max'], defaultEffort: 'high' }] },
+    { ...codex, id: 'antigravity', label: 'Antigravity', readiness: 'AUTHENTICATION_REQUIRED' },
   ] });
   rememberTaskStart({
     workspaceId, laneId: 'claude', model: 'opus', effort: 'max', automation: { level: 'REVIEW_FIX', ciLaneId: null },
@@ -86,7 +87,11 @@ async function createLocalTask(): Promise<{ name: string; error?: string }[]> {
     const provider = element<HTMLButtonElement>('[aria-label="Provider: Claude"]', host, 'Tasks restores the last agent from an issue start');
     assert(host.querySelector('[aria-label="Model and effort for the new task"]')?.textContent === 'OpusMax', 'Tasks restores the chosen model and effort');
     provider.click(); await settle();
-    const chooseCodex = [...host.querySelectorAll<HTMLButtonElement>('.agt-provider-picker__row button')].find(row => row.textContent?.startsWith('Codex'));
+    const agents = [...host.querySelectorAll<HTMLButtonElement>('.agt-provider-picker__row .slate-menu__item')];
+    assert(agents.filter(row => row.querySelector('svg.lucide-check') !== null).map(row => row.textContent).join() === 'Claude'
+      && agents.filter(row => row.ariaPressed === 'true').length === 1, 'Only the chosen agent has a check');
+    assert(agents.map(row => row.textContent).join() === 'Codex,Claude,AntigravitySign in required' && agents[2].disabled, `One that is not ready says why: ${agents.map(row => row.textContent).join()}`);
+    const chooseCodex = agents.find(row => row.textContent?.startsWith('Codex'));
     assert(chooseCodex, 'Another agent can be selected before sending');
     chooseCodex.click(); await settle();
     element<HTMLButtonElement>('[aria-label="Fast mode"]', host, 'Fast mode available').click(); await settle();

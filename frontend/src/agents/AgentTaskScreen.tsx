@@ -1092,6 +1092,8 @@ export default function AgentTaskScreen({
   const removeAttachment = (attachmentId: string) => run(async () => {
     composer.detach([{ id: attachmentId }]);
     submissions.draftChanged(taskId, composer.read(), composer.files().map(({ id }) => id));
+    // Words that came back from a turn that failed brought its own picture, which its message still shows.
+    if (stateRef.current.events.some(event => event.type === 'user_message' && event.payload.attachments.some(({ id }) => id === attachmentId))) return;
     const preview = previewsRef.current[attachmentId];
     if (preview?.status === 'ready') {
       URL.revokeObjectURL(preview.url);

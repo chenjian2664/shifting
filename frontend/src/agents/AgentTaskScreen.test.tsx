@@ -24,11 +24,12 @@ import { runningReviewFixture } from '../pulls/agent-review/fixtures/review';
 import type { TaskDiscussions } from './discussions/useTaskDiscussions';
 import type { LocalReviewThreadDto } from '../pulls/local-review/types';
 import { providerStatusFromUnavailable } from './AgentTaskScreen';
-import { PlanSteps, type AttachmentPreview } from './AgentConversation';
+import { PlanSteps, runsWith, type AttachmentPreview } from './AgentConversation';
 import fixture from './fixtures/agent-events-v2.json';
 import { parseAgentEventSequence, type AgentEventEnvelope } from './events';
 import { initialAgentTaskState, type AgentTaskState } from './model';
 import { taskMenu } from './AgentTaskBody';
+import { TurnFacts } from './TurnReceipt';
 import { NO_PULL_REQUEST_CHANGES, NO_PULL_REQUEST_DETAIL, samePullRequest, taskPullRequest } from './TaskPullRequestPanel';
 import { displayModelName } from '../settings/model';
 import { projectTranscript, turnKey } from './transcript';
@@ -172,7 +173,7 @@ describe('issue development conversation', () => {
     const markup = body({ task: { ...task('t-1', 'OPEN', 'Issue development'), issueSource: { ...source, instructions } },
       connection: 'open', events: [message] });
     expect(markup).toContain('Start development');
-    expect(markup).toContain('aria-label="Start development: upstream/app#7"');
+    expect(markup).toContain('aria-label="Start development: upstream/app #7"');
     expect(markup).toContain('Fix upload timeout');
     expect(markup.match(new RegExp(rawPrompt, 'g'))).toEqual([rawPrompt]);
     expect(markup).toContain(`<pre>${rawPrompt}</pre>`);
@@ -329,9 +330,9 @@ describe('agent task list', () => {
     expect(markup).toContain('Rename the widget');
     expect(markup).toContain('Describe a task');
     // Wire enums never reach the user; a checkout that could not be shown stopped waits on them.
-    expect(markup).toContain('>Idle<');
-    expect(markup).toContain('>Completed<');
-    expect(markup).toContain('>Needs you<');
+    expect(markup).toContain('>Could not be shown to have stopped<');
+    // A task that rests or is done says nothing.
+    expect(markup).not.toMatch(/>(?:Idle|Completed|Needs you)</);
     expect(markup).not.toContain('OPEN');
     // The list reads live data now; nothing may call it fixture data.
     expect(markup).not.toContain('Fixture data');
@@ -764,7 +765,7 @@ describe('agent task side panel', () => {
     expect(withDetail).not.toContain('Changes source');
     expect(withDetail).not.toContain('Change scope or commit');
     expect(withoutDetail).not.toContain('pr-inline-thread');
-    expect(withDetail).toContain('class="is-review-thread is-add"');
+    expect(withDetail).toContain('class="is-review-thread"');
     expect(withDetail).toContain('Comment on line <strong>R2</strong>');
     expect(withoutDetail).toContain('aria-label="Add a comment on new line 2"');
     expect(withDetail).toContain('aria-label="Add a comment on new line 2"');
@@ -982,7 +983,7 @@ describe('agent task detail', () => {
     expect(markup).toContain('lucide-file-pen-line');
     expect(markup).toContain('lucide-wrench');
     expect(markup).toContain('lucide-shield-check');
-    expect(markup).toContain('lucide-circle-check');
+    expect(markup).toMatch(/class="agt-receipt"[^]*?lucide-check/);
     expect(markup).not.toMatch(/[✓✕○]/);
 
     const parsed = events.map((event) => event.type !== 'command' ? event : ({
@@ -1001,8 +1002,8 @@ describe('agent task detail', () => {
     expect(parsedMarkup).toContain('lucide-folder-open');
     expect(parsedMarkup).toContain('lucide-search');
     // All actions belong to one command, so the result gets one disclosure.
-    expect(parsedMarkup.match(/<summary class="agt-act__row is-command">/g)).toHaveLength(1);
-    expect(parsedMarkup).toMatch(/<summary class="agt-act__row is-command">[^]*?Read src\/auth.ts[^]*?Listed src[^]*?Searched token in src[^]*?<\/summary>/);
+    expect(parsedMarkup.match(/<\/summary><pre class="agt-pre is-shell">/g)).toHaveLength(1);
+    expect(parsedMarkup).toMatch(/<summary class="agt-act__row">[^]*?Read src\/auth.ts[^]*?Listed src[^]*?Searched token in src[^]*?<\/summary>/);
 
     const toolIcons = [
       ['Web search', 'lucide-globe'],
@@ -1350,18 +1351,19 @@ describe('agent task detail', () => {
     });
     const markup = body({ task: task('t-1', 'OPEN', 'x'), events, connection: 'open', turns: { [firstTurn]: ran } });
 
+    // The line under the turn has the time alone; what it ran with is one press away.
+    expect(markup).toMatch(/<button type="button" class="agt-receipt__time"[^>]*What this turn ran with"[^>]*aria-expanded="false">/);
+    expect(markup).not.toContain('5.6 Terra medium');
+    const [shown] = projectTranscript(events, null, { [firstTurn]: ran });
+    const facts = (durable: typeof ran | undefined) => renderToStaticMarkup(<TurnFacts turn={shown} durable={durable} model={durable?.settings ? runsWith(MODELS, durable.settings) : null} />);
     // The snapshot the turn recorded, not the defaults: a later change must not rewrite history.
-    expect(markup).toContain('5.6 Terra medium \u00b7 Approve for me');
-    expect(body({ task: task('t-1', 'OPEN', 'x'), events, connection: 'open' })).not.toContain('5.6 Terra medium');
-    // The repository guideline files that went with the turn's input are counted; a turn without any says nothing.
-    expect(markup).not.toContain('Guidelines');
-    const guided = body({ task: task('t-1', 'OPEN', 'x'), events, connection: 'open', turns: { [firstTurn]: { ...ran, guidelines: ['CONTRIBUTING.md', '.github/DEVELOPMENT.md'] } } });
-    expect(guided).toContain('Guidelines 2');
-    // Memories delivered at turn start are counted beside them, and their lines stay folded until asked for.
-    const remembered = body({ task: task('t-1', 'OPEN', 'x'), events, connection: 'open', turns: { [firstTurn]: { ...ran, guidelines: ['CONTRIBUTING.md'],
-      memories: [{ id: 'm12', line: 'Document every new table property. (PR #31201 @alice)' }] } } });
-    expect(remembered).toContain('aria-expanded="false">Memory 1 · Guidelines 1</button>');
-    expect(remembered).not.toContain('Document every new table property.');
+    expect(facts(ran)).toContain('<dd>5.6 Terra medium</dd>');
+    expect(facts(ran)).toContain('<dd>Approve for me</dd>');
+    expect(facts(undefined)).not.toContain('Model');
+    // The repository guideline files and the memories that went with the turn's input; a turn without any says nothing.
+    expect(facts(ran)).not.toMatch(/Guidelines|Memory/);
+    expect(facts({ ...ran, guidelines: ['CONTRIBUTING.md', '.github/DEVELOPMENT.md'] })).toContain('CONTRIBUTING.md, .github/DEVELOPMENT.md');
+    expect(facts({ ...ran, memories: [{ id: 'm12', line: 'Document every new table property. (PR #31201 @alice)' }] })).toContain('Document every new table property.');
   });
 
   it('lights the turn label only while working, without a header spinner', () => {
@@ -1461,8 +1463,9 @@ describe('agent task detail', () => {
 
   it('keeps the turtle still while waiting for approval', () => {
     const markup = body({ task: task('t-1', 'OPEN', 'x'), turn: turn('RUNNING'), events, connection: 'open' });
-    expect(markup).toContain('>Waiting for approval</span>');
-    expect(markup).toContain('class="agt-critter"');
+    // The card says what it waits for, so the turtle has no words; a screen reader hears them.
+    expect(markup).toMatch(/class="agt-live"[^>]*aria-label="Waiting for your answer"><[^>]*class="agt-critter"/);
+    expect(markup).not.toContain('agt-live__label');
     expect(markup).not.toContain('agt-critter is-moving');
   });
 
@@ -1472,8 +1475,8 @@ describe('agent task detail', () => {
     expect(markup).toContain('<details class="agt-out">');
     // The disclosure carries the app's one arrow, not the browser's marker.
     // The command row is the disclosure, its chevron on the row; the output box hangs under it.
-    expect(markup).toMatch(/<summary class="agt-act__row is-command">[^]*?<svg[^>]*class="[^"]*chev"/);
-    expect(markup).toMatch(/<summary class="agt-act__row is-command">[^]*?Ran command[^]*?<\/summary><pre class="agt-pre is-shell">[^]*?Shell[^]*?<span class="agt-out__cmd">\$ <code class="hljs">/);
+    expect(markup).toMatch(/<summary class="agt-act__row">[^]*?<svg[^>]*class="[^"]*chev"/);
+    expect(markup).toMatch(/<summary class="agt-act__row">[^]*?Ran command[^]*?<\/summary><pre class="agt-pre is-shell">[^]*?Shell[^]*?<span class="agt-out__cmd">\$ <code class="hljs">/);
     // The command is printed whole and read as shell; only its output is windowed.
     expect(markup.replace(/<[^>]*>/g, '')).toContain('$ npm test');
     expect(markup).toMatch(/class="agt-out__cmd"[^]*?class="hljs-[^]*?<\/code><\/span><span class="agt-out__stream">/);
@@ -1558,11 +1561,11 @@ describe('agent task detail', () => {
     });
     const markup = body({ task: task('t-1', 'OPEN', 'x'), events: named, connection: 'open' }, { '00000000-0000-4000-8000-000000000005': true });
 
-    expect(markup).toMatch(/<summary class="agt-act__row is-command">[^]*?Read OpenAI Docs skill[^]*?<\/summary><pre class="agt-pre is-shell">[^]*?Skill documentation content[^]*?truncated/);
+    expect(markup).toMatch(/<summary class="agt-act__row">[^]*?Read OpenAI Docs skill[^]*?<\/summary><pre class="agt-pre is-shell">[^]*?Skill documentation content[^]*?truncated/);
     expect(markup.match(/Skill documentation content/g)).toHaveLength(1);
     expect(markup).not.toMatch(/<summary[^>]*>[^<]*Output/);
     expect(markup).not.toContain('>0s<');
-    expect(markup).toMatch(/<div class="agt-act__row">[^]*?<span class="agt-muted">Loaded a tool<\/span><\/div>/);
+    expect(markup).toMatch(/<div class="agt-act__row">[^]*?<span class="agt-act__label">Loaded a tool<\/span><\/div>/);
     expect(markup).not.toMatch(/<summary[^>]*>(?:(?!<\/summary>)[^])*Loaded a tool/);
   });
 
@@ -1584,7 +1587,7 @@ describe('agent task detail', () => {
       payload: { ...event.payload, name: 'mcp__shifting__review_get_context', summary: 'ok' },
     }));
     const inline = body({ task: task('t-1', 'OPEN', 'x'), events: short, connection: 'open' }, { '00000000-0000-4000-8000-000000000005': true });
-    expect(inline).toMatch(/<div class="agt-act__row">[^]*?review_get_context[^]*?<span class="agt-mono">ok<\/span><\/div>/);
+    expect(inline).toMatch(/<div class="agt-act__row">[^]*?review_get_context[^]*?<span class="agt-act__fact">ok<\/span><\/div>/);
   });
 
   it('keeps what the agent remembered in sight with Undo while its activity is folded', () => {
@@ -1665,7 +1668,7 @@ describe('agent task detail', () => {
 
     // Drawn between Allow once and Deny as a plain button, the way the design draws it.
     expect([...markup.matchAll(/data-variant="(\w+)"[^>]*aria-label="([^:"]*): Run a command in this workspace"/g)].map(([, variant, label]) => `${label} ${variant}`))
-      .toEqual(['Allow once default', 'Allow for this task outline', 'Deny outline']);
+      .toEqual(['Allow once default', 'Allow for this task outline', 'Deny ghost']);
     expect(markup).toContain('Allowed for this task —');
   });
 
@@ -1848,10 +1851,9 @@ describe('agent task detail', () => {
     const closed = body(state);
     // The parent transcript names the agents; their work is not inlined into it.
     expect(closed).toContain('History tests');
-    expect(closed).toContain('started working');
+    expect(closed).toContain('aria-label="Renderer range"');
     expect(closed).not.toContain('3 tests failed');
-    // Two agents are still working, so the barrier says what Send and Complete are waiting for.
-    expect(closed).toContain('2 subagents are still working — Send, queued messages, and Complete unlock when every agent and command finishes.');
+    expect(closed).toContain('2 subagents still working');
 
     const panel = renderBody(state, {
       panelOpen: true,
@@ -1900,8 +1902,9 @@ describe('agent task detail', () => {
     ];
     const state = { task: task('t-1', 'OPEN', 'x'), events: childEvents, connection: 'open' as const, capabilities: CAPABILITIES };
     const closed = renderBody(state);
-    expect(closed).toContain('class="agt-agents__phase">failed</span>');
-    expect(closed).not.toContain('class="agt-agents__phase">finished</span>');
+    // It started and it ended, and one row says both.
+    expect(closed.match(/class="agt-agent-chip"/g)).toHaveLength(1);
+    expect(closed).toMatch(/class="agt-agent-chip" aria-label="History tests, failed"[^]*?lucide-circle-x is-failed/);
     const opened = renderBody(state, { panelOpen: true, panelTab: 'agents', openAgent: 'child-failed' });
     expect(opened).toContain('class="agt-panel__outcome is-failed"');
     expect(opened).toContain('class="agt-panel__finished"><span class="agt-icon is-failed"');
@@ -1984,12 +1987,14 @@ describe('agent task detail', () => {
     // The fixture carries both, so the reviewable state is not only the settled one.
     expect(markup).toContain('Allow once');
     expect(markup).toContain('>Deny<');
-    // The asking agent is part of the identity of the request, not decoration.
-    expect(markup).toContain('root agent');
+    // The task's own agent asks unless the card names another.
+    expect(markup).not.toContain('root agent');
+    const child = events.map((event): AgentEventEnvelope => event.type === 'approval_requested' ? { ...event, source: { ...event.source, logicalAgentPath: 'schema_checks' } } : event);
+    expect(body({ events: child, connection: 'open' })).toContain('<small>Schema checks</small>');
     expect(markup).toContain('Allowed once');
     expect(markup).toContain('git push origin fix/preview-limit');
     // The scope is what the decision is actually about.
-    expect(markup).toContain('cwd: workspaces/riley-repository');
+    expect(markup).toMatch(/<p>Needs [^<]*cwd: workspaces\/riley-repository<\/p>/);
   });
 
   it('gives a way on where the page has given up, and shows a terminal error', () => {
@@ -2027,27 +2032,27 @@ describe('task list tabs, today cards, older rows and row actions', () => {
     };
   };
 
-  it('draws today as cards, busiest first, and older tasks as rows under Yesterday and Earlier this week', () => {
+  it('draws what lives today as a card, and what rests or is older as one line under its day', () => {
     const markup = renderList(rows, { now: noon });
 
     expect(markup).toMatch(/role="tab" aria-selected="true"[^>]*>Active<span class="agt-tab__count">4</);
     expect(markup).toMatch(/role="tab" aria-selected="false"[^>]* title="Tasks marked complete archive after 7 days\.[^"]*"[^>]*>Archived<span class="agt-tab__count">1</);
     const today = section(markup, 'Today');
     expect(today).toContain('class="agt-day__date">Sun, Sep 6<');
-    expect(today.match(/class="card agt-item-card"/g)).toHaveLength(2);
-    expect(today.indexOf('>hello<')).toBeLessThan(today.indexOf('>Ask about the model<'));
+    expect(today).toMatch(/class="card agt-live-card"[^]*>hello<[^]*class="agt-task-row [^]*>Ask about the model</);
+    expect(today.match(/class="card agt-live-card"/g)).toHaveLength(1);
     expect(section(markup, 'Yesterday')).toContain('class="agt-day__date">Sat, Sep 5<');
-    expect(section(markup, 'Yesterday')).toContain('class="agt-item-row__title">repository issue reading<');
+    expect(section(markup, 'Yesterday')).toMatch(/class="agt-task-row__title"[^>]*>repository issue reading</);
     expect(section(markup, 'Earlier this week')).toContain('class="agt-day__date">Sep 3<');
-    expect(section(markup, 'Earlier this week')).toContain('class="agt-item-row__title">Image journey<');
+    expect(section(markup, 'Earlier this week')).toMatch(/class="agt-task-row__title"[^>]*>Image journey</);
     // The shelved task waits on the other tab.
     expect(markup).not.toContain('Explain the query planner');
     // Lane and model are one click away inside the task, not on its card.
     expect(markup).not.toContain('test-model');
+    // The usual says nothing.
     expect(markup).toContain('>Running<');
-    expect(markup).toContain('>Idle<');
-    expect(markup).toContain('>Completed<');
     expect(markup).toContain('>Failed<');
+    expect(markup).not.toMatch(/>(?:Idle|Completed)</);
     // Selection, archive and delete stay on every agent task; a running one cannot be deleted.
     expect(markup).toContain('aria-pressed="false" aria-label="Select hello"');
     expect(markup).toContain('aria-label="Archive task: hello"');
@@ -2056,7 +2061,7 @@ describe('task list tabs, today cards, older rows and row actions', () => {
     expect(markup).toContain('lucide-chevron-right');
     // A development task starts in the composer anchored under the list.
     expect(typeTab(markup, 'All')).toEqual({ selected: true, count: 4, needsYou: false });
-    expect(markup).toContain('>New task</button>');
+    expect(markup).toMatch(/class="agt-type-new"[^]*>New task</);
     expect(markup).toContain('aria-label="Describe a task"');
   });
 
@@ -2086,8 +2091,8 @@ describe('task list tabs, today cards, older rows and row actions', () => {
     const changes = { 't-yesterday': { uncommitted: true, commits: 2 } };
     const markup = renderList(tasks, { now: noon, changes });
 
-    expect(markup).toMatch(/class="agt-item-row__title">repository issue reading<\/span>.*?<span class="card-link" title="Refactor a minor issue"><span class="card-src is-pr"><svg[^>]*>.*?<\/svg><\/span><span class="card-key">#31101<\/span><\/span>/);
-    expect(markup).toContain('<span class="card-link" title="Fix preview output limit"><span class="card-src is-pr">');
+    expect(markup).toMatch(/>repository issue reading<\/span>.*?<span class="agt-fact" title="Merged · Refactor a minor issue"><span class="card-src is-pr is-merged"><svg[^>]*>.*?<\/svg><\/span><span>#31101<\/span><\/span>/);
+    expect(markup).toContain('<span class="agt-fact" title="Draft · Fix preview output limit"><span class="card-src is-pr is-draft">');
     expect(markup).not.toContain('2 commits · uncommitted changes');
   });
 
@@ -2099,9 +2104,11 @@ describe('task list tabs, today cards, older rows and row actions', () => {
       't-wed': { uncommitted: true, commits: 3 },
     };
     const markup = renderList(rows, { now: noon, changes });
-    const change = (title: string) => markup.match(new RegExp(`>${title}<.*?class="agt-item-change">(.*?)</span>`))?.[1];
+    const change = (title: string) => markup.match(new RegExp(`>${title}<(?:(?!data-slot="clickable"|agt-task-end).)*?class="agt-fact">(.*?)</span>`))?.[1];
 
-    expect(change('hello')).toBe('No changes');
+    // What it makes is not counted while it works, and nothing is not worth a word.
+    expect(change('hello')).toBeUndefined();
+    expect(renderList(rows, { now: noon, changes: { 't-yesterday': { uncommitted: false, commits: 0 } } })).not.toContain('No changes');
     expect(change('Ask about the model')).toBe('Uncommitted changes');
     expect(change('repository issue reading')).toBe('1 commit');
     expect(change('Image journey')).toBe('3 commits · uncommitted changes');
@@ -2127,7 +2134,8 @@ describe('task list tabs, today cards, older rows and row actions', () => {
     const all = renderList(rows, { items, now: noon });
 
     expect(all).toMatch(/>Active<span class="agt-tab__count">7</);
-    expect(typeTab(all, 'All')).toEqual({ selected: true, count: 7, needsYou: true });
+    // The dot stands on the types that wait, not on All as well.
+    expect(typeTab(all, 'All')).toEqual({ selected: true, count: 7, needsYou: false });
     expect(typeTab(all, 'Development')).toEqual({ selected: false, count: 4, needsYou: false });
     expect(typeTab(all, 'Review')).toEqual({ selected: false, count: 1, needsYou: false });
     expect(typeTab(all, 'Cherry-pick')).toEqual({ selected: false, count: 1, needsYou: true });
@@ -2136,21 +2144,22 @@ describe('task list tabs, today cards, older rows and row actions', () => {
     const today = section(all, 'Today');
     expect(today.indexOf('Backport conflict classification to 478-lts')).toBeLessThan(today.indexOf('>hello<'));
     expect(today).toContain('Paused: Conflict');
-    expect(today).toContain('class="agt-item-card__stages"');
+    // A bar for each stage, whose words are in its tip, and the one it stands at in words.
+    expect(today).toMatch(/class="agt-live-card__stages"><div aria-hidden="true"><span class="is-needs-you" title="Local apply &amp; conflicts: Paused[^"]*"><\/span><\/div><span>Local apply &amp; conflicts · 1 of 1<\/span>/);
     expect(section(all, 'Earlier this week')).toContain('Get CI green on #17');
     expect(section(all, 'Earlier this week')).toContain('attempt 1 of 3');
     // Only agent tasks select, archive and delete.
     expect(all.match(/aria-label="Select /g)).toHaveLength(4);
 
     const reviews = renderList(rows, { items, now: noon, initialType: 'review', onOpenReviewWorkspace: () => {} });
-    expect(reviews.match(/class="card agt-item-card"/g)).toHaveLength(1);
+    expect(reviews.match(/class="card agt-live-card"/g)).toHaveLength(1);
     expect(reviews).toContain('title="View inside workspace"');
     expect(reviews).not.toContain('>hello<');
-    expect(reviews).toContain('>Review a pull request</button>');
+    expect(reviews).toMatch(/class="agt-type-new"[^]*>Review a pull request</);
 
     const cherryPicks = renderList(rows, { now: noon, initialType: 'cherry' });
     expect(cherryPicks).toContain('No tasks of this type yet.');
-    expect(cherryPicks).toContain('>New cherry-pick</button>');
+    expect(cherryPicks).toMatch(/class="agt-type-new"[^]*>New cherry-pick</);
   });
 
   it('keeps the task\'s own actions in the header\'s menu', () => {

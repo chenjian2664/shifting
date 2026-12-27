@@ -33,7 +33,7 @@
   margin: var(--space-1-5) 0 var(--space-2-5);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
-  line-height: 1.45;
+  line-height: 16px;
 }
 
 .sh-signin-dialog__screen {

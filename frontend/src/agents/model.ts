@@ -444,7 +444,6 @@ const QUESTION_TOOL = 'AskUserQuestion';
 
 export type ApprovalQuestion = {
   question: string;
-  header: string;
   multiSelect: boolean;
   options: { label: string; description: string }[];
 };
@@ -471,7 +470,6 @@ export function approvalQuestions(row: Pick<ApprovalBlock, 'scope' | 'detail'>):
     });
     return typeof question.question !== 'string' || question.question === '' || options.length === 0 ? [] : [{
       question: question.question,
-      header: typeof question.header === 'string' ? question.header : '',
       multiSelect: question.multiSelect === true,
       options,
     }];

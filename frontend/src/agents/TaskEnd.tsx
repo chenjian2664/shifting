@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useState } from 'react';
+import { exactTime, shortDate } from '@shifting/ui/displayText';
 import { eventTime } from '../home/HomeCard';
-import { shortDay } from '../home/today';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
 import { laneLabel } from '../settings/model';
 import type { AgentTaskDto, PullRequestDto } from '../types';
@@ -28,15 +28,15 @@ export function endedWith(pulls: PullRequestDto[]): PullRequestDto | null {
   return pulls.reduce<PullRequestDto | null>((last, pull) => last === null || Date.parse(endOf(pull)) > Date.parse(endOf(last)) ? pull : last, null);
 }
 
-/** When something ended, as a row says it: "yesterday" or "3d ago", and from a week on its day, "3 Dec". */
-const endedWhen = (at: string): string => Date.now() - Date.parse(at) < WEEK_MS ? eventTime(at) : shortDay(at);
+/** When something ended, as a row says it: "yesterday" or "3d ago", and from a week on its day, "Dec 3". */
+const endedWhen = (at: string): string => Date.now() - Date.parse(at) < WEEK_MS ? eventTime(at) : shortDate(at);
 
-/** How an ended task ended, for the line under its name: "#40 merged yesterday" beside its icon, or "Codex · ended 3 Dec" without a pull request. */
+/** How an ended task ended, for the line under its name: "#40 merged yesterday" beside its icon, or "Codex · ended Dec 3" without a pull request. */
 export function TaskEndLine({ task, pull }: { task: AgentTaskDto; pull: PullRequestDto | null }) {
   const at = pull === null ? task.terminalAt ?? task.updatedAt : endOf(pull);
   return <small className="task-end">
     {pull === null ? `${laneLabel(task.laneId)} · ended ` : <><PullRequestStateIcon pullRequest={pull} size={12} />{`#${pull.number} ${pull.state} `}</>}
-    <time dateTime={at} title={new Date(at).toLocaleString()}>{endedWhen(at)}</time>
+    <time dateTime={at} title={exactTime(at)}>{endedWhen(at)}</time>
   </small>;
 }
 

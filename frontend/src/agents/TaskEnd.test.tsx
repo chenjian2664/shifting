@@ -34,7 +34,7 @@ describe('how an ended task ended', () => {
 
   it('says how long ago within a week, then the day', () => {
     expect(words(merged)).toBe('#40 merged yesterday');
-    expect(words(closed)).toBe('#41 closed 3 Dec');
-    expect(words(null)).toBe('Codex · ended 3 Dec');
+    expect(words(closed)).toBe('#41 closed Dec 3');
+    expect(words(null)).toBe('Codex · ended Dec 3');
   });
 });

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { AtSign, CornerDownRight, GitPullRequest, Link2, ListChecks, Plus, X, type LucideIcon } from 'lucide-react';
+import { AtSign, CodeXml, CornerDownRight, GitPullRequest, Link2, Plus, X, type LucideIcon } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { LayerCovered } from '../Zoom';
 import type { PullRequestDto, RelatedPullRequestDto } from '../types';
@@ -30,7 +30,7 @@ export type RelatedKey = { repo: string; number: number };
 const GROUPS: { relation: RelatedPullRequestDto['relation']; label: string; icon: LucideIcon; collapsible?: boolean }[] = [
   { relation: 'THIS', label: 'Pull requests', icon: GitPullRequest },
   { relation: 'STARTED_FROM_HERE', label: 'Started from here', icon: CornerDownRight },
-  { relation: 'STARTED_THIS', label: 'Started this task', icon: ListChecks },
+  { relation: 'STARTED_THIS', label: 'Started this task', icon: CodeXml },
   { relation: 'MENTIONED', label: 'Mentioned', icon: AtSign, collapsible: true },
   { relation: 'LINKED', label: 'Linked by you', icon: Link2 },
 ];
@@ -120,7 +120,7 @@ export function RelatedPrList({ items, current, ownRepo, onPick, onLink, onUnlin
           const title = item.pullRequest?.title ?? item.task?.title ?? 'No pull request yet';
           return <div key={`${item.relation}:${item.repo}:${item.pullRequest?.number ?? item.task?.taskId}`} role="option" aria-selected={selected} tabIndex={0}
             className={`rel-row${selected ? ' is-current' : ''}`} onClick={() => onPick(item)} onKeyDown={event => move(event, item)}>
-            {item.pullRequest === null ? <ListChecks className="rel-row__icon" aria-hidden="true" />
+            {item.pullRequest === null ? <CodeXml className="rel-row__icon" aria-hidden="true" />
               : <PullRequestStateIcon pullRequest={{ state: item.pullRequest.state.toLowerCase(), draft: item.pullRequest.draft }} size={16} className="rel-row__icon" />}
             <span className="rel-row__num" title={item.repo}>{item.repo.toLowerCase() !== ownRepo.toLowerCase() && `${item.repo.split('/')[1] ?? item.repo} `}
               {item.pullRequest !== null && `#${item.pullRequest.number}`}</span>

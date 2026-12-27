@@ -17,7 +17,7 @@ import { say } from '../said';
 import type { DevelopmentAutomationDto } from '../types';
 import { AutomationControl } from './AutomationControl';
 
-/** The automation new tasks start with, changed here as in Settings → Workflow, which keeps it. Draws nothing until it is read. */
+/** The automation new tasks start with, changed here as in Settings → Rules, which keeps it. Draws nothing until it is read. */
 export default function DefaultAutomation() {
   const [value, setValue] = useState<DevelopmentAutomationDto | null>(null);
   const [saving, setSaving] = useState(false);

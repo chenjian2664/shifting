@@ -12,32 +12,36 @@
  * limitations under the License.
  */
 
-import { Failure, Loading } from '@shifting/ui/slate';
+import { Failure, Loading, RefreshMark } from '@shifting/ui/slate';
 import McpServerPicker from './McpServerPicker';
-import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, Pin, PinOff, SquarePen } from 'lucide-react';
-import React, { useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { plural } from '@shifting/ui/displayText';
+import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, GitPullRequest, Pin, PinOff, SquarePen } from 'lucide-react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '../css/agents.css';
+import { inShort } from '../ErrorDetails';
 import type { IdeUnsavedChanges } from '../ide/contracts';
 import { useUsedName } from '../lastUsed';
 import { useNoticeSource } from '../notices/useNoticeSource';
 import type { CommitRange, DiffAgentComment } from '../pulls/PullChanges';
 import { usePointTarget } from '../assistant/pointTargets';
+import { say } from '../said';
 import StarButton from '../starred/StarButton';
 import { PendingReviewComments, type PendingReviewCommentChange } from '../pulls/ReviewDrafts';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
 import { isDeepSeekKeyLane, providerAvailable } from '../settings/model';
-import type { AddedFile, AgentPendingApprovalDto, AgentProviderStatus, AgentTaskDefaultsDto, DevelopmentAutomationDto, InlineReviewCommentDto, ModelOptionDto, PullRequestDto, RelatedPullRequestDto } from '../types';
+import type { AddedFile, AgentAttachmentDto, AgentPendingApprovalDto, AgentProviderStatus, DevelopmentAutomationDto, InlineReviewCommentDto, ModelOptionDto, PullRequestDto, RelatedPullRequestDto } from '../types';
 import {
   AgentConversation,
   ConversationComposer,
   ConversationQueue,
   modelName,
-  serviceTierName,
+  runsWith,
   useApprovalReads,
   useConversationHistory,
   type ApprovalDecider,
   type AttachmentPreview,
-  type ConversationQueuedInput
+  type ConversationQueuedInput,
+  type UseAgain
 } from './AgentConversation';
 import { AutomationControl, AutomationPill } from './AutomationControl';
 import { PlanButton, type PlanState } from './PlanButton';
@@ -71,6 +75,8 @@ import type { SelectedPassage } from './discussions/DiscussableAnswer';
 import { discussionTurnSummaries } from './discussions/DiscussionsPanel';
 import type { TaskDiscussions } from './discussions/useTaskDiscussions';
 import { renderMarkdown } from './markdown';
+import { notHeld } from './pageBlocks';
+import { draftOf, prepareAgentInput } from './preparedInput';
 import {
   acceptsImages,
   canComplete,
@@ -119,7 +125,11 @@ function completeTitle(status: AgentRuntimeStatus, state: AgentTaskState): strin
 }
 
 /** The task's part of the header's menu. A choice without a handler is left out, as in a static render. */
-export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onOpenCode, onComplete, onArchive }: {
+export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onOpenCode, onFindPull, finding = false, onComplete, onArchive }: {
+  /** Given while the task has no pull request. */
+  onFindPull?: () => void;
+  /** It is being looked for. */
+  finding?: boolean;
   pinned: boolean;
   onPin?: () => void;
   onRename?: () => void;
@@ -135,6 +145,7 @@ export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onOpe
     ...onRename === undefined ? [] : [{ id: 'rename', label: 'Rename', icon: <SquarePen aria-hidden="true" />, hint: '', run: onRename }],
     ...onPin === undefined ? [] : [{ id: 'pin-task', label: pinned ? 'Unpin the task' : 'Pin the task', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '', run: onPin }],
     ...onOpenCode === undefined ? [] : [{ id: 'open-code', label: 'Open the code', icon: <CodeXml aria-hidden="true" />, hint: '', run: onOpenCode }],
+    ...onFindPull === undefined ? [] : [{ id: 'find-pull', label: 'Look for its pull request', icon: <GitPullRequest aria-hidden="true" />, hint: finding ? 'Looking…' : '', disabled: finding, run: onFindPull }],
     ...task.state !== 'OPEN' ? [] : [{ id: 'complete', label: 'Mark complete', icon: <CircleCheck aria-hidden="true" />, hint: '', title: completeTitle(runtimeStatus(state), state),
       disabled: state.sending || !canComplete(state), run: onComplete }],
     ...onArchive === undefined ? [] : [{ id: 'archive', label: archived ? 'Restore' : 'Archive', icon: archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />, hint: '',
@@ -485,8 +496,6 @@ export function AgentTaskBody({
   const imagesAccepted = nextImagesAccepted || (status === 'running' && state.capabilities?.steering === true && activeImagesAccepted);
   const attachTitle = imagesAccepted ? 'Add files or photos (⌘U), or paste a picture with ⌘V'
     : `Add files (⌘U); ${status === 'running' ? 'neither the current nor the next model' : `${modelName(models, state.task?.defaults.model ?? null)} doesn’t`} read${status === 'running' ? 's' : ''} pictures`;
-  const runsWith = ({ model, effort, serviceTier }: Pick<AgentTaskDefaultsDto, 'model' | 'effort' | 'serviceTier'>): string =>
-    `${modelName(models, model)}${effort === null ? '' : ` ${effort}`}${serviceTier == null ? '' : ` · ${serviceTierName(models, model, serviceTier)}`}`;
   const joining = state.pendingMessage?.delivery === 'QUEUE' ? state.pendingMessage : null;
   // What waits behind the turn, and last the message on its way there.
   const queue: ConversationQueuedInput[] = [...state.queue.map(input => ({
@@ -494,15 +503,23 @@ export function AgentTaskBody({
     preview: localReview?.threads.flatMap(thread => thread.messages).find(message => message.queuedInputId === input.id)?.body ?? input.preview,
     attachmentCount: input.settings.attachments.length,
     steerBlockedReason: input.settings.attachments.length > 0 && !activeImagesAccepted ? 'The running turn’s model does not accept images' : undefined,
-    modelLabel: runsWith(input.settings),
-  })), ...joining === null ? [] : [{ id: 'pending-message', state: 'SENDING', preview: joining.text, attachmentCount: joining.attachments.length,
-    modelLabel: state.task === null ? undefined : runsWith(state.task.defaults) }]];
+    modelLabel: state.task !== null && runsWith(models, input.settings) === runsWith(models, state.task.defaults) ? undefined : runsWith(models, input.settings),
+  })), ...joining === null ? [] : [{ id: 'pending-message', state: 'SENDING', preview: joining.text, attachmentCount: joining.attachments.length }]];
   const hasDraftImages = state.attachments.length > 0;
   const steerImageBlocked = hasDraftImages && !activeImagesAccepted;
   const queueImageBlocked = hasDraftImages && !nextImagesAccepted;
   const authenticationFailure = state.turn?.failureKind === 'AUTHENTICATION_REQUIRED';
   const providerBlocked = keyRemoved || (providerStatus !== null && !providerAvailable(providerStatus.readiness));
   const providerRecoveryRequired = status === 'idle' && !automationActive && (authenticationFailure || providerBlocked);
+  // Without the message box there is no place for words to come back to.
+  const useAgain: UseAgain | undefined = terminal || status === 'recovery' || providerRecoveryRequired ? undefined
+    // The log keeps of a picture what the box shows of one.
+    : (text, attachments) => {
+      if (state.task === null) return;
+      const draft = draftOf(state.task.id), held = draft.files().map(({ id }) => id);
+      prepareAgentInput(state.task.id, notHeld(draft.read(), text), (attachments as AgentAttachmentDto[]).filter(({ id }) => !held.includes(id)));
+    };
+  const helping = working.length === 0 ? null : `${plural(working.length, 'subagent')} still working`;
   const providerStartBlocked = providerBlocked || (authenticationFailure && !providerStatusFresh);
   const authenticationRetry = authenticationFailure ? retryableInput(state) : null;
   const usage = useMemo(() => runUsage(state.events, state.turn?.id ?? null), [state.events, state.turn?.id]);
@@ -536,7 +553,7 @@ export function AgentTaskBody({
       {plan.length > 0 && <PlanButton key={planTurnId} steps={plan} state={planState} repository={repository} />}
       {!terminal && <SplitWaitPills taskId={task?.id} links={linkedWork.links} />}
       {automationPill}
-      {status === 'running' && <RunNumbers startedAt={state.turn?.startedAt ?? state.turn?.createdAt ?? null} usage={usage} model={runModel == null ? null : modelName(models, runModel)} />}
+      {status === 'running' && <RunNumbers waits={waiting} startedAt={state.turn?.startedAt ?? state.turn?.createdAt ?? null} usage={usage} model={runModel == null ? null : modelName(models, runModel)} />}
     </div>
   </div></div>;
   const [privateThreadsChoice, setPrivateThreadsChoice] = useState<PrivateThreadsChoice | null>(null);
@@ -559,13 +576,24 @@ export function AgentTaskBody({
   const unread = state.connection === 'failed' && state.historyPages.length === 0;
   const needsYou = question !== null || waiting;
   const taskStatus = needsYou ? 'needs-you' as const : status === 'running' ? 'running' as const : null;
+  // Asked for in the menu, it is looked for with nothing else in sight, so the menu's button shows that and one line says what came of it.
+  const [look, setLook] = useState<{ taskId: string; read: boolean } | null>(null);
+  const looking = look !== null && look.taskId === task?.id;
+  const findPull = async (taskId: string): Promise<void> => { setLook({ taskId, read: false }); await onRefreshPullRequests?.(); setLook(now => now?.taskId === taskId ? { taskId, read: true } : now); };
+  useEffect(() => {
+    if (look?.read !== true || pullRequestLoading) return;
+    setLook(null);
+    // One that is found stands under the conversation from now on, and another task may be open by then.
+    if (look.taskId !== task?.id || taskPr !== null) return;
+    say(pullRequestError === null ? 'No pull request on its branch yet' : `Couldn’t look for its pull request. ${inShort(pullRequestError)}`);
+  }, [look, task?.id, pullRequestLoading, taskPr, pullRequestError]);
   const taskChoices = taskMenu(state, { pinned, onPin: pin === null ? undefined : () => setPinned(pin, !pinned), onRename: onRename === undefined ? undefined : rename.start,
-    onOpenCode: showsChanges || panelOpen ? undefined : () => showPullRequest('code'), onComplete, onArchive });
+    onOpenCode: showsChanges || panelOpen ? undefined : () => showPullRequest('code'), onFindPull: task !== null && taskPr === null && onRefreshPullRequests !== undefined ? () => { void findPull(task.id); } : undefined, finding: looking, onComplete, onArchive });
   // Closing the conversation leaves the pull request, whose details lead back to it.
   const closeTalk = (): void => { showPullRequest(); setTalkOpen(false); };
   const named = useRef<HTMLHeadingElement>(null);
   usePointTarget(named, task === null ? null : { kind: 'task', ref: `task:${task.id}`, label: task.title });
-  const bar = <TaskBar status={taskStatus} menu={taskChoices} onClose={taskPr === null || status === 'loading' ? undefined : closeTalk} actions={panelOpen ? undefined : headerAction}
+  const bar = <TaskBar status={taskStatus} menu={taskChoices} sign={<RefreshMark className="work-head__sign" reading={looking} failed={looking ? null : pullRequestError} />} onClose={taskPr === null || status === 'loading' ? undefined : closeTalk} actions={panelOpen ? undefined : headerAction}
     star={task !== null && taskPr === null && <StarButton card={{ target: { kind: 'task', workspaceId: task.workspaceId, taskId: task.id }, title: task.title, meta: repository === null ? 'Task' : `Task · ${repository}` }} />}
     title={rename.editing ? <input className="work-head__rename" {...rename.inputProps} />
       : <h1 ref={named} className={`task-bar__title${task?.titleSource === 'PROVISIONAL' ? ' is-provisional' : ''}`} title={task?.title}>{task?.title ?? 'Agent task'}</h1>}
@@ -589,7 +617,7 @@ export function AgentTaskBody({
           {backports.chains.filter(view => view.chain.requestingTaskId === state.task?.id && view.chain.acceptances[0]?.turnId === turnId)
             .map(view => <BackportChainCard key={view.chain.id} view={view} />)}
           {state.task !== null && <PlannedSteps task={state.task} planned={planned} turnId={turnId} onChanged={stepsChanged} />}</>}
-        turns={turns} repository={repository} durableTurns={state.turns} durableTurnsLoading={durableTurnsLoading} models={models} now={now} scroll={scroll} workspaceId={state.task?.workspaceId} asking={asking}
+        turns={turns} repository={repository} durableTurns={state.turns} durableTurnsLoading={durableTurnsLoading} models={models} now={now} scroll={scroll} workspaceId={state.task?.workspaceId} asking={asking} helping={helping} onUseAgain={useAgain}
         localReview={localReview} onOpenReview={onOpenReview} issueSource={state.task?.issueSource} jiraSource={state.task?.jiraSource} workItem={workItem}
         planTurnId={plan.length > 0 ? planTurnId : null} discussions={discussions?.discussions} discussionBusy={discussions?.busy} onSelectPassage={onSelectPassage} onOpenDiscussion={onOpenDiscussion}
         generatedBranch={state.task?.generatedBranch}
@@ -597,14 +625,7 @@ export function AgentTaskBody({
         waiting={waiting} gap={state.gap} pendingMessage={state.pendingMessage} activityChoice={activityChoice} turnChoice={turnChoice}
         previews={previews} agentLabels={agentLabels} pendingApprovals={pendingApprovals ?? []}
         onToggleTurn={onToggleTurn} onToggleActivity={onToggleActivity} onDecide={onDecide} onOpenAgent={onOpenAgent}
-        transcriptFooter={<>
-          {working.length > 0 && (
-            <div className="agt-barrier">
-              {working.length === 1 ? '1 subagent is still working' : `${working.length} subagents are still working`}
-              {' — Send, queued messages, and Complete unlock when every agent and command finishes.'}
-            </div>
-          )}
-        </>}
+        transcriptFooter={helping !== null && status !== 'running' && <div className="agt-barrier is-calm">{helping}</div>}
         empty={unread && failure !== null ? <Failure {...failure} /> : undefined}>
       {/* Bounded: the status and turn state change a handful of times, streamed text never lands here. */}
       <div className="agt-status" role="status" aria-live="polite">{statusText}</div>

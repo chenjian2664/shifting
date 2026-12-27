@@ -21,12 +21,14 @@ import { moveTab } from '../tabNavigation';
 import '../css/top-bar.css';
 
 /** The bar over a task's conversation: what it is called, what it is doing, and its menu. */
-export function TaskBar({ title, status, marks, menu = [], star, onClose, actions }: {
+export function TaskBar({ title, status, marks, menu = [], sign, star, onClose, actions }: {
   title: ReactNode;
   status: 'running' | 'needs-you' | null;
   /** What it waits on, or the tasks it split off. */
   marks?: ReactNode;
   menu?: MoreChoice[];
+  /** How something picked in the menu is going, over its dots. */
+  sign?: ReactNode;
   star?: ReactNode;
   /** Puts the conversation away and leaves the pull request; absent while there is nothing beside it. */
   onClose?: () => void;
@@ -40,7 +42,7 @@ export function TaskBar({ title, status, marks, menu = [], star, onClose, action
     {marks}
     <div className="work-head__tools">
       {star}
-      {menu.length > 0 && <MoreMenu options={menu} />}
+      {menu.length > 0 && <MoreMenu options={menu} sign={sign} />}
       {onClose !== undefined && <Button variant="ghost" size="icon-sm" type="button" aria-label="Close the task" title="Close the task" onClick={onClose}><X aria-hidden="true" /></Button>}
       {actions}
     </div>

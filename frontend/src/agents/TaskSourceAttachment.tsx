@@ -41,8 +41,8 @@ export function TaskSourceAttachment({ workspaceId, repository, issue, jira, wor
   if (issue) {
     const { repo, number, title, body, url } = issue;
     return <>
-      <TaskPill className="agt-issue-attachment" aria-label={`Open issue: ${repo}#${number}`} onClick={() => zoomReference({ kind: 'issue', workspaceId, repo, number })}
-        card={sourceCard({ type: 'issue', repo, number, title, author: null }, body, `View issue in browser: ${repo}#${number}`, url)}>
+      <TaskPill className="agt-issue-attachment" aria-label={`Open issue: ${repo} #${number}`} onClick={() => zoomReference({ kind: 'issue', workspaceId, repo, number })}
+        card={sourceCard({ type: 'issue', repo, number, title, author: null }, body, `View issue in browser: ${repo} #${number}`, url)}>
         <CircleDot className="agt-pill__icon" aria-hidden="true" />
         <span className="agt-pill__key">{repo.toLowerCase() !== repository?.toLowerCase() && <span>{repo.split('/').at(-1)}</span>}#{number}</span>
         <span className="agt-pill__title">{title}</span>

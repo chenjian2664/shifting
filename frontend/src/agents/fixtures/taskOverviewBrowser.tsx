@@ -226,7 +226,7 @@ async function everyWorkspace(): Promise<void> {
     await until(() => host.querySelectorAll('.agt-card').length === 3, 'Every workspace\'s tasks load');
     const names = [...host.querySelectorAll('.agt-card__name')].map(name => name.textContent).join(', ');
     assert(names === 'Running elsewhere, Idle and newest, Idle and older', `Running tasks lead, then the most recent: ${names}`);
-    const avatars = [...host.querySelectorAll('.agt-card__foot .repo-avatar')].map(avatar => avatar.getAttribute('aria-label')).join(', ');
+    const avatars = [...host.querySelectorAll('.agt-card__foot .repo-avatar[role="img"]')].map(avatar => avatar.getAttribute('aria-label')).join(', ');
     assert(avatars === 'example/docs, example/app, example/app', `Each window names its repository: ${avatars}`);
     host.querySelector<HTMLButtonElement>('.agt-card__open')?.click();
     assert(opened.join(' ') === 'running workspace-2', 'Opening a window names its own workspace');

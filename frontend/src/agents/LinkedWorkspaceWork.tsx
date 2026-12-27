@@ -194,7 +194,7 @@ export function LinkedWorkCard({ work, source = false }: { work: LinkedWorkspace
   const head = <>
     {work.direction === null ? <span className="linked-dir">{work.kind === 'SAME' ? 'Same repo' : work.kind === 'FORK' ? 'Fork' : 'Dependency'}</span>
       : <DirectionChip direction={work.direction} repository={work.repository} from={work.sourceRepository} />}
-    <RepoAvatar owner={owner} repo={repo} size={16} radius={4} />
+    <RepoAvatar owner={owner} repo={repo} size={16} />
     <span className="linked-card__repo" title={work.repository}>{work.repository}</span>
   </>;
   const prLink = pr !== null && <button type="button" className="linked-card__pr" title={`Open #${pr.number} here · Esc returns`} onClick={quiet(() => openPr(pr.number))}>

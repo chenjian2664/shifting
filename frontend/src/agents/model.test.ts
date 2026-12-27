@@ -484,13 +484,11 @@ describe('projecting rows', () => {
     expect(questions).toEqual([
       {
         question: 'Which issue should I work on?',
-        header: 'Issue',
         multiSelect: false,
         options: [{ label: 'Both', description: 'Fix them together.' }, { label: 'Neither', description: '' }],
       },
       {
         question: 'Which checks should run?',
-        header: 'Checks',
         multiSelect: true,
         options: [{ label: 'Lint', description: '' }, { label: 'Tests', description: '' }],
       },

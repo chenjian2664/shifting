@@ -13,7 +13,7 @@
  */
 
 import { Button, Failure, Loading } from '@shifting/ui/slate';
-import { CircleDot, Eye, FileDiff, GitPullRequest, Maximize2 } from 'lucide-react';
+import { CircleDot, Eye, FileDiff, FileText, GitPullRequest, Maximize2 } from 'lucide-react';
 import React, { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { parseGitHubReference, resolveGitHubReference, zoomReference } from '../githubReference';
 import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
@@ -30,7 +30,7 @@ import PullDetails, { PullColumns, TaskButtons, usePullDetails, type PullWork } 
 import { LineDelta, type PrivateThreadsChoice, type PullHeaderHost } from '../pulls/PullRequestHeader';
 import { usePullRequestTaskActions } from '../pulls/PullRequestTaskActions';
 import { useViewer } from '../pulls/useViewer';
-import { reviewWaits, SubmitReviewButton } from '../pulls/PullsScreen';
+import { reviewStanding, reviewWaits, SubmitReviewButton } from '../pulls/PullsScreen';
 import type { PendingReviewCommentChange } from '../pulls/ReviewDrafts';
 import PullRequestViews, { ChangesTools, viewCounts, type HeaderTab } from '../pulls/PullRequestViews';
 import { AddPage, PageTabs, type PageTab } from './TaskTopBar';
@@ -52,6 +52,7 @@ import type { LocalReviewThreadDto, LocalReviewThreads } from '../pulls/local-re
 import { useLocalReviewThreads } from '../pulls/local-review/useLocalReviewThreads';
 import { canSubmitReview } from '../pulls/model';
 import type { AgentChildSummaryDto, AgentTaskDto, InlineReviewCommentDto, PullRequestDto, RelatedPullRequestDto } from '../types';
+import { laneLabel } from '../settings/model';
 import { workspaceReviewTaskRoute } from '../workspaces/model';
 import type { PageTarget } from '../workListOpening';
 import { useOutputWheel, type ApprovalDecider } from './AgentConversation';
@@ -108,6 +109,11 @@ function PanelFrame({ ref, label, head, details, aside, width, onScrollCapture, 
     </aside>
   );
 }
+
+const EMPTY_VIEWS = [
+  { view: 'overview', tab: 'pr', label: 'Overview', title: 'Look for its pull request, or link another', icon: <GitPullRequest aria-hidden="true" /> },
+  { view: 'review', tab: 'review', label: 'Summary', title: 'Have its changes reviewed, or a brief written', icon: <FileText aria-hidden="true" /> },
+] as const;
 
 /**
  * The side panel: the subagents this task delegated to, with one agent's own transcript when it
@@ -290,6 +296,16 @@ export default function TaskSidePanel({
       .finally(() => { reviewRun.settled(); if (active) setReviewLoading(false); });
     return () => { active = false; };
   }, [workspaceId, prRepo, prNumber, reviewRun, task?.id, task?.interactive, reviewIdentity]);
+  // A brief can be there before a review or a pull request is. The Summary itself reads it again.
+  const [briefed, setBriefed] = useState(false);
+  const mayBeBriefed = pullRequest === null && task?.interactive === true ? task.id : null;
+  useEffect(() => {
+    if (mayBeBriefed === null || workspaceId === undefined) return undefined;
+    let live = true;
+    void Promise.resolve().then(() => window.bridge.getBrief(workspaceId, { taskId: mayBeBriefed }))
+      .then(brief => { if (live) setBriefed(brief.pages.length > 0 || brief.writingSince !== null); }, () => {});
+    return () => { live = false; };
+  }, [mayBeBriefed, workspaceId]);
   // This task's agent replies on findings from its own turns, which the review's events never report. Re-reading the review whenever the
   // active turn changes shows a finished turn's replies, also when a queued turn starts right behind it.
   const shownReview = useRef(review);
@@ -331,7 +347,8 @@ export default function TaskSidePanel({
   const lines = useLanding(frameRef, pullRequest === null ? null : `${pullRequest.repo.toLowerCase()}#${pullRequest.number}`, detail !== null, pullRequestDetail.error !== null);
   const reviewable = pullRequest !== null && (detail ?? pullRequest).state?.toLowerCase() === 'open';
   const reviewReady = reviewWaits(pullRequestPendingComments, review);
-  const submitReview = reviewable && <SubmitReviewButton pr={pullRequest} detail={detail}
+  const ownReview = pullRequest === null || authored ? null : reviewStanding(pullRequest, detail, viewerLogin);
+  const submitReview = reviewable && <SubmitReviewButton pr={pullRequest} detail={detail} quiet={ownReview === 'approved' && !reviewReady}
     review={review} onReviewChange={updateReview} pendingComments={pullRequestPendingComments} onReviewSubmitted={pullRequestDetail.replace} />;
   const taskActions = usePullRequestTaskActions({
     repo: prRepo, number: prNumber, title: pullRequest?.title, authored, open: reviewable, workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: task?.interactive === true,
@@ -349,7 +366,7 @@ export default function TaskSidePanel({
   const findings = review === null ? null : reviewerOf(review);
   const work: PullWork = {
     tasks: [
-      ...task?.interactive === true ? [{ kind: 'development' as const, title: task.title, status: beside ? null : taskStatus,
+      ...task?.interactive === true ? [{ kind: 'development' as const, title: task.title, agent: laneLabel(task.laneId), status: beside ? null : taskStatus,
         says: taskStatus === 'running' ? 'Working' : taskStatus === 'needs-you' ? 'Needs you' : relativeTime(task.updatedAt), open: beside, onOpen: onShowTask }] : [],
       ...review !== null && findings !== null ? [{ kind: 'review' as const, title: findings.title, status: findings.status, says: findings.says, open: false,
         onOpen: () => onOpenReviewTask({ kind: 'review', workspaceId: review.workspaceId, reviewId: review.id }) }] : [],
@@ -397,10 +414,14 @@ export default function TaskSidePanel({
     else pages.show(target, ownView.current);
   };
   const known = (key: string): boolean => tabs.some(open => open.key === key);
+  /** The views that hold nothing before there is a pull request. They leave the row to the others, and + opens them. */
+  const empty = pullRequest !== null ? [] : EMPTY_VIEWS.filter(each => each.view !== view
+    && (each.view === 'overview' ? related.items.length === 0 : review === null && !briefed && !summaryVisited));
   const add = <AddPage onOpen={openReference} choices={[
     // Without a pull request there are no details to list it in.
     ...pullRequest !== null || review === null || findings === null ? [] : [{ id: 'review', label: findings.title, icon: <Eye aria-hidden="true" />,
       run: () => onOpenReviewTask({ kind: 'review', workspaceId: review.workspaceId, reviewId: review.id }) }],
+    ...empty.map(({ view: id, tab: opens, ...choice }) => ({ id, ...choice, run: () => { pages.showOwn(); onSelectTab(opens); } })),
     ...pages.own ? [] : [{ id: 'own', label: pullRequest === null ? 'Changes' : `#${pullRequest.number} ${pullRequest.title}`, icon: pullRequest === null ? <FileDiff aria-hidden="true" /> : <GitPullRequest aria-hidden="true" />,
       run: () => { if (utility !== null) onSelectTab(ownView.current); pages.showOwn(); } }],
     ...related.items.flatMap(item => item.pullRequest === null || (pullRequest !== null && sameRelated(item, pullRequest)) || known(pullPage(item.repo, item.pullRequest.number).key) ? []
@@ -415,16 +436,16 @@ export default function TaskSidePanel({
     {page === null && utility === null && pullRequest !== null && <DetailsButton shown={details.shown} onToggle={details.onToggle} />}
     {actions}
   </>} />;
-  const views = <PullRequestViews label="Side panel" changes={pullRequest === null ? 'changes' : 'files'} tab={view} counts={pullRequest === null ? undefined : viewCounts(pullRequest, detail)}
+  const views = <PullRequestViews without={empty.map(each => each.view)} label="Side panel" changes={pullRequest === null ? 'changes' : 'files'} tab={view} counts={pullRequest === null ? undefined : viewCounts(pullRequest, detail)}
     onTab={key => onSelectTab(key === 'overview' ? 'pr' : key)} codeDisabled={codeAvailable ? undefined : 'The task’s worktree is unavailable'}
     end={pullRequest !== null && <LineDelta additions={(detail ?? pullRequest).additions} deletions={(detail ?? pullRequest).deletions} />} />;
   const conflictFix = task?.interactive === true && workspaceId !== undefined ? { workspaceId, developerTask: { workspaceId, taskId: task.id }, authored } : undefined;
   const header = renderHeader?.({ beside, compact: tab !== 'pr' || scrolled, heading: tab === 'pr' ? heading : null, views,
-    details: { shown: details.shown, onToggle: details.onToggle, status: taskStatus },
+    details: { shown: details.shown, over: details.over, onToggle: details.onToggle, status: taskStatus },
     act: <>
       <TaskButtons tasks={work.tasks} start={work.start} />
       {(reviewReady || !authored) && submitReview}
-      {pullRequest !== null && (detail === null ? <MergePlace pr={pullRequest} /> : <MergeButton key={detail.id} pr={pullRequest} detail={detail} conflictFix={conflictFix} mergeVerdict={review?.mergeVerdict}
+      {pullRequest !== null && (detail === null ? <MergePlace pr={pullRequest} quiet={ownReview === 'awaited'} /> : <MergeButton key={detail.id} pr={pullRequest} detail={detail} quiet={ownReview === 'awaited'} conflictFix={conflictFix} mergeVerdict={review?.mergeVerdict}
         onRefresh={pullRequestDetail.refresh} onDetailUpdate={pullRequestDetail.update} />)}
     </>,
     actions: beside ? undefined : actions }) ?? views;
@@ -545,7 +566,7 @@ export default function TaskSidePanel({
     keptShown: tab === 'code' || tab === 'review' || tab === 'changes' || (pullRequest !== null && (tab === 'pr' || tab === 'files')) };
   // One shape on every page, so moving between them keeps the tabs mounted.
   const pageHead = <>{strip}{null}{null}</>;
-  const ownHead = (toolbar: ReactNode = null) => <>{strip}{header}{toolbar}{taskActions.dialog}</>;
+  const ownHead = (toolbar: ReactNode = null) => <>{strip}{pullRequest === null ? <div className="agt-panel__one">{header}{toolbar}</div> : <>{header}{toolbar}</>}{taskActions.dialog}</>;
   if (page !== null) {
     const { target } = page;
     // Mentions and manual links have no task. Only reuse this workspace for its own repository.
