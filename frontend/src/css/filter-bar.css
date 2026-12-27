@@ -1,0 +1,24 @@
+/* ── Filters over a list of work (FilterBar.tsx) ──────────────── */
+
+/* The row that filters the list: its menus are the Jira plugin's, as the Jira tab has its own there. */
+.mw-strip { --control-height: var(--control-height-sm); display: flex; flex: none; align-items: center; gap: var(--space-0-5); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); }
+.mw-strip__end { display: flex; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
+/* The same filters beside a page's tabs. */
+.filter-words { --control-height: var(--control-height-sm); display: inline-flex; min-width: 0; align-items: center; gap: var(--space-0-5); }
+/* One that is on says its value, filled, with ✕ to take it back. */
+:is(.mw-strip, .filter-words) .jira-chip-button.is-on { padding-right: 28px; background: var(--selection-fill); color: var(--foreground); }
+:is(.mw-strip, .filter-words) .filter-toggle.is-on { padding-right: var(--space-1-5); }
+.mw-filter__off { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; }
+.mw-filter__off:hover { color: var(--foreground); }
+:is(.jira-anchor, .cir-person-select) > .mw-filter__off { position: absolute; top: 4px; right: 4px; }
+.mw-filter__menu { width: 256px; }
+.mw-filter__menu:not(:has(.mw-filter__days)) { max-height: min(420px, 60vh); overflow: auto; }
+.mw-filter__days { display: grid; gap: var(--space-1); margin-top: var(--space-1); padding: var(--space-2); border-top: 1px solid var(--border); }
+.mw-filter__days > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; }
+.mw-filter__days label { color: var(--muted-foreground); }
+.mw-find { display: flex; flex: 0 1 320px; align-items: center; gap: var(--space-2); min-width: 0; height: 28px; box-sizing: border-box; padding: 0 var(--space-1) 0 var(--space-2); border: 1px solid var(--input); border-radius: var(--radius-md);
+  color: var(--muted-foreground); }
+.mw-find:focus-within { border-color: var(--ring); }
+.mw-find input { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; font-size: var(--ui-font-size); line-height: 20px; }
+.mw-find input::placeholder { color: var(--muted-foreground); }
+.mw-find input::-webkit-search-cancel-button { appearance: none; }
