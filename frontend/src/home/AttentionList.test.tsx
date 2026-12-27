@@ -85,8 +85,8 @@ describe('AttentionList', () => {
     const items = [issueItem(7), prItem(1)];
     const html = list(items);
     expect(html).toContain('aria-pressed="false">Circles</button>');
-    // A workspace's own list names the circle in place of the repository.
-    expect(html).toContain('title="Your private circle: Maintainers">Maintainers</span>');
+    // Beside the person whose work it is stands the circle they are in.
+    expect(html).toMatch(/<span>alice<\/span><\/span><span class="atn-circle" title="Your private circle: Maintainers">.*?<span>Maintainers<\/span><\/span>/);
     expect(html).toContain('>PRs</button>');
     expect(html).toContain('>Issues</button>');
   });
@@ -115,20 +115,21 @@ describe('AttentionList', () => {
     expect(html).toContain('<img class="avatar"');
     expect([...html.matchAll(/class="card-key">#(\d+)</g)].map(match => Number(match[1]))).toEqual([7, 1, 2, 3, 4]);
     expect(html.match(/ is-new"/g)).toHaveLength(1);
-    expect(html).toContain('>more<svg');
+    expect(html).toContain('>Show 2 more</button>');
     const quiet = list(older.slice(0, 5));
     expect(quiet).not.toContain('atn-group');
-    expect(quiet).not.toContain('>more<svg');
+    expect(quiet).not.toContain('more</button>');
   });
 
   it('names the actual member author without labeling the latest commenter as a teammate', () => {
     mockCircle();
+    expect(list([prItem(1)])).toMatch(/<span>alice<\/span><\/span><span class="atn-circle" title="Your private circle: Maintainers">/);
+    // News of somebody else takes the line, and no circle stands beside them.
     const html = list([prItem(1, 'review', {
       event: 'commented', actor: 'bob', timestamp: '2026-08-28T00:00:00Z', state: null, label: null, requestedReviewer: null,
     })]);
-    expect(html).toMatch(/<span>alice<\/span><\/span><span class="pill is-blue" title="Your private circle: Maintainers">Maintainers<\/span>/);
-    expect(html).toContain('>bob commented</span>');
-    expect(html).not.toContain('Your team');
+    expect(html).toContain('<span class="item-row__who">bob </span>commented</span>');
+    expect(html).not.toContain('Your private circle');
 
     const unrelated = { ...prItem(2), author: 'outsider', pr: { ...pullRequest(2), author: 'outsider' } };
     const plain = list([unrelated]);
@@ -141,8 +142,10 @@ describe('AttentionList', () => {
     const html = list([prItem(1, 'review', {
       event: 'review_requested', actor: 'bob', timestamp: '2026-08-28T00:00:00Z', state: null, label: null, requestedReviewer: 'viewer',
     })]);
-    // The requester leads the line, so the event leaves out who did it.
-    expect(html).toMatch(/<span>bob<\/span><\/span>.*?<span class="item-row__sep">·<\/span><span class="item-row__event" title="requested your review">requested your review<\/span>/);
+    // The state beside the title says what he asks, so the line only names him.
+    expect(html).toContain('>Review requested</span>');
+    expect(html).toMatch(/<span class="atn-lead"><span class="item-person">.*?<span>bob<\/span><\/span>/);
+    expect(html).not.toContain('item-row__event');
     expect(html).not.toMatch(/<span>alice<\/span><\/span>/);
   });
 
@@ -154,12 +157,12 @@ describe('AttentionList', () => {
       ...jiraAttentionItems([{ ...jiraIssue, isEpic: true }, { ...jiraIssue, hasChildren: true }, { ...jiraIssue, task: { id: 'task', workspaceId: 'ws' } }])]) {
       const html = list([item]);
       expect(html).toContain(item.title);
-      expect(html).not.toContain('aria-label="Start development');
+      expect(html).not.toContain('aria-label="Start task');
     }
-    expect(list([issueItem(99)])).toContain('aria-label="Start development for #99"');
+    expect(list([issueItem(99)])).toContain('aria-label="Start task for #99"');
     // A ticket whose last task is over starts the next one, and is in development no longer.
     const again = list(jiraAttentionItems([{ ...jiraIssue, task: { id: 'task', workspaceId: 'ws', ended: true } }]));
-    expect(again).toContain('aria-label="Start development');
+    expect(again).toContain('aria-label="Start task');
     expect(again).not.toContain('In development');
   });
 
@@ -184,15 +187,15 @@ describe('AttentionList', () => {
       event: 'review_requested', actor: 'bob', timestamp: '2026-08-28T00:00:00Z', state: null, label: null, requestedReviewer: 'viewer',
     })]);
 
-    // The row, its keyboard behaviour and its hover actions come from the shared card base, one row in one list box.
-    expect(html).toContain('<div class="item-list" role="list"><div role="listitem"><div class="card-row item-row atn-row is-compact" role="button" tabindex="0"');
+    // The row, its keyboard behaviour and its hover actions come from the shared card base.
+    expect(html).toContain('<div class="item-list is-plain" role="list"><div role="listitem"><div class="card-row item-row atn-row is-plain" role="button" tabindex="0"');
     expect(html).toContain('<span class="item-row__icon"><span class="card-src is-pr">');
     expect(html).toContain('lucide-git-pull-request');
     // The row names no type, and where a pull request stands sits beside its title and key.
     expect(html).not.toContain('>Pull request<');
-    expect(html).toContain('<span title="Change 30920">Change 30920</span><span class="card-key">#30920</span><span class="pill is-outline">Review requested</span>');
-    // Two lines: the second names the author and the latest event; the age is the actual event's.
-    expect(html).toMatch(/<div class="item-row__meta item-row__line"><span class="item-person">.*?<span>alice<\/span><\/span><span class="item-row__sep">·<\/span><span class="item-row__event" title="bob requested your review">bob requested your review<\/span><\/div>/);
+    expect(html).toContain('<span title="Change 30920">Change 30920</span><span class="card-key">#30920</span><span class="pill is-outline is-waiting">Review requested</span>');
+    // The second line is the latest event alone; the age is that event's.
+    expect(html).toContain('<div class="item-row__meta item-row__line"><span class="item-row__event" title="requested your review"><span class="item-row__who">bob </span>requested your review</span></div>');
     expect(html).toContain('dateTime="2026-08-28T00:00:00Z"');
     expect(html).toContain('>2d</time>');
     expect(html).not.toContain('Latest:');
@@ -210,9 +213,14 @@ describe('AttentionList', () => {
     const commits = (count: number) => Array.from({ length: count }, (_, index) => ({
       sha: `${index}aaaaaaaaa`, message: `Commit ${index}`, actor: 'bob', committedAt: '2026-08-28T00:00:00Z',
     }));
-    const card = (count: number) => list([{ ...prItem(30920), pr: { ...pullRequest(30920), commitsSinceReview: commits(count) } }]);
+    const card = (count: number, event = 'committed') => list([{ ...prItem(30920), pr: { ...pullRequest(30920, {
+      event, actor: 'alice', timestamp: '2026-08-28T00:00:00Z', state: null, label: null, requestedReviewer: null,
+    }), commitsSinceReview: commits(count) } }]);
 
+    // Her own pull request, so nothing else she does to it is news.
+    expect(card(4, 'renamed')).not.toContain('item-row__event');
     const four = card(4);
+    expect(four).toContain('<span class="item-row__who">alice </span>pushed 4 commits</span>');
     expect(four).toContain('4 commits since your last review');
     expect(four.match(/class="atn-detail__commit"/g)).toHaveLength(4);
     expect(four).not.toContain('more</div>');
@@ -228,9 +236,9 @@ describe('AttentionList', () => {
       excerpt: '`TransactionLogAccess.java:562` declares the same record.', path: 'plugin/storage/src/main/java/CheckpointWriter.java', line: 101,
     })]);
 
-    // What happened waits under the latest line, which unfolds it while hovered.
+    // The line begins with their words; all of them and where they stand wait under it, unfolded while it is hovered.
     expect(html).toContain('<div class="item-row__latest has-detail">');
-    expect(html).toContain('>ravi-moreau left a review comment</span>');
+    expect(html).toContain('<span class="item-row__who">ravi-moreau </span>`TransactionLogAccess.java:562` declares the same record.</span>');
     expect(html).toContain('<div class="item-row__detail atn-detail">');
     expect(html).toContain('<p><code>TransactionLogAccess.java:562</code> declares the same record.</p>');
     expect(html).toContain('<div class="atn-detail__file" title="plugin/storage/src/main/java/CheckpointWriter.java:101">on CheckpointWriter.java:101</div>');
@@ -255,14 +263,14 @@ describe('AttentionList', () => {
     const items = [30920, 30921, 30922, 30923, 30924].map(number => prItem(number)).concat(issueItem(7));
     const html = list(items);
 
-    expect(html.match(/class="card-row item-row atn-row is-compact"/g)).toHaveLength(5);
-    // Every watched update is eligible, so a total would count the repositories, not what needs the user.
-    expect(html).toMatch(/Needs attention<\/span><button[^>]*aria-pressed="false"[^>]*>Open only<\/button><div class="atn-filters"/);
+    expect(html.match(/class="card-row item-row atn-row is-plain"/g)).toHaveLength(5);
+    // Every watched update is eligible, so a total would count the repositories, not what needs the user. The filters follow the tabs.
+    expect(html).toMatch(/Needs attention<\/span><div class="atn-filters".*?>Tasks<\/button><\/div><div class="filter-words"><button[^>]*aria-pressed="false">Open only<\/button>/);
     expect(html).toMatch(/>PRs<\/button><button[^>]*>Issues<\/button><button[^>]*>Jira<\/button>/);
     // Without Jira connected there is no Jira tab.
     expect(list(items, {}, false)).not.toContain('>Jira</button>');
     // A workspace's own rows do not repeat its repository.
-    expect(html).not.toContain('item-row__muted');
+    expect(html).not.toMatch(/card-key">[^<#]+#/);
 
     expect(attentionCards(items, 'issue').map(item => item.number)).toEqual([7]);
   });
@@ -314,7 +322,7 @@ describe('AttentionList', () => {
     expect(shown(acknowledged)).toEqual([30920, 30922, 30923, 30924, 30925]);
     const snoozed = { ...acknowledged, [items[0].key]: handledEntry(items[0], 'snooze', now + 3_600_000, '1 hour') };
     expect(shown(snoozed)).toEqual([30922, 30923, 30924, 30925, 30926]);
-    expect(list(items, snoozed).match(/class="card-row item-row atn-row is-compact"/g)).toHaveLength(5);
+    expect(list(items, snoozed).match(/class="card-row item-row atn-row is-plain"/g)).toHaveLength(5);
   });
 
   it('keeps approved PRs available after reading or acknowledging them without triage actions', () => {
@@ -326,7 +334,7 @@ describe('AttentionList', () => {
       const [attention, approved] = html.split('aria-label="Approved by me"');
       expect(attention).not.toContain('Change 42');
       expect(approved).toContain('Change 42');
-      expect(approved).toContain('>bob commented</span>');
+      expect(approved).toContain('<span class="item-row__who">bob </span>commented</span>');
       expect(approved).toContain('aria-label="Open #42"');
       expect(approved).toContain('aria-label="Pin');
       expect(approved).not.toContain('aria-label="Acknowledge');
@@ -348,7 +356,7 @@ describe('AttentionList', () => {
       ...pullRequest(number), origin: 'OTHER', requestedReviewers: [], handledAction: 'APPROVED', reviewedAt: '2026-08-27T00:00:00Z',
     } }));
     const html = list(items);
-    expect(html.match(/class="card-row item-row atn-row is-compact"/g)).toHaveLength(5);
+    expect(html.match(/class="card-row item-row atn-row is-plain"/g)).toHaveLength(5);
     expect(html).toContain('aria-expanded="false">Show all (6)</button>');
     expect(list(items.slice(0, 5))).not.toContain('Show all');
   });
@@ -358,9 +366,9 @@ describe('AttentionList', () => {
     expect(html).toContain('<span class="card-src is-issue">');
     expect(html).toContain('class="pill is-outline">Assigned to you<');
     // An issue names who opened it, with no event to add.
-    expect(html).toMatch(/<span>finn-ep<\/span><\/span><\/div>/);
+    expect(html).toMatch(/<div class="item-row__latest is-lead">.*?<span>finn-ep<\/span><\/span><\/span><\/div><\/div>/);
     expect(html).not.toContain('item-row__event');
-    expect(html).toContain('aria-label="Start development for #7"');
+    expect(html).toContain('aria-label="Start task for #7"');
     expect(html).not.toContain('>bug</span>');
 
     expect(list([])).toContain('Nothing needs you right now.');

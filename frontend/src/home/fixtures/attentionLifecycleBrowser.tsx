@@ -527,7 +527,7 @@ async function latestSummary(): Promise<void> {
     for (const selector of ['.home-main', '.workspace-attention']) {
       const surface = element<HTMLElement>(selector, host, 'Both Homes must render');
       assert(surface.querySelector('[aria-label^="Approved by me"] .item-row')?.textContent?.includes(approved.title) === true
-        && surface.querySelector('[aria-label="Needs attention"] .item-row, .home-updates__lead') === null,
+        && surface.querySelector('[aria-label="Needs attention"] .item-row, .home-updates__row') === null,
       'The first local response restores approval in both Homes without waiting for background sync');
     }
     synced.forEach(callback => callback()); await settle();
@@ -647,13 +647,16 @@ async function paging(): Promise<void> {
   try {
     await settle();
     const head = element('.atn-head', f.host);
-    assert(f.cards().length === 5 && element('.atn-head__side', head).textContent === 'more', 'The first page has only the more control');
+    assert(f.cards().length === 5 && head.querySelector('.atn-head__side') === null && element('.atn-more', f.host).textContent === 'Show 10 more', 'What shows more stands under the list, and nothing of it in the head');
     element<HTMLButtonElement>('button[aria-label^="Acknowledge #"]', f.host).click(); await settle();
     assert(element('.atn-head__hidden', head).textContent === '1 ack', 'The header uses the short acknowledgement label');
-    button(head, 'more').click(); await settle();
-    assert(f.cards().length === 15, 'The more control adds ten');
-    button(head, 'less').click(); await settle();
-    assert(f.cards().length === 5, 'The less control collapses to the first page');
+    button(f.host, 'Show 10 more').click(); await settle();
+    assert(f.cards().length === 15 && document.activeElement === f.cards()[5], `It adds ten, and a key goes on at the first of them: ${f.cards().indexOf(document.activeElement as HTMLElement)}`);
+    button(f.host, 'Show 10 more').click(); await settle();
+    button(f.host, 'Show 4 more').click(); await settle();
+    assert(f.cards().length === 29 && document.activeElement === f.cards()[25] && element('.atn-more', f.host).textContent === 'Show fewer', 'The last of them say how many they are, and the key goes on there too');
+    button(f.host, 'Show fewer').click(); await settle();
+    assert(f.cards().length === 5 && document.activeElement === f.cards()[4], 'The less control collapses to the first page, and leaves the keyboard at its end');
   }
   finally { await f.dispose(); }
 }

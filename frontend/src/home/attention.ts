@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { clock, plural, shortSha } from '@shifting/ui/displayText';
+import { clock, plural, shortDate, shortSha } from '@shifting/ui/displayText';
 import type { JiraIssue } from '../jira/contracts';
 import { pullRequestIsMine } from '../pulls/model';
 import { teamAttentionMatch, type TeamAttentionPreference } from '../teams/priority';
@@ -109,6 +109,12 @@ export function attentionKind(pr: PullRequestDto, viewerLogin?: string | null): 
   if ((followsAllActivity || reviewing) && pr.mergeable === true && pr.mergeableState === 'clean' && pr.reviewDecision === 'APPROVED'
     && pr.ciStatus !== 'FAILING' && pr.ciStatus !== 'PENDING') return 'merge';
   return 'updated';
+}
+
+/** Whether it waits for what only the viewer can give: an answer, a review, or a step on their own pull request, stuck or ready to merge. */
+export function waitsOnViewer({ kind, pr }: AttentionItem, viewerLogin: string | null): boolean {
+  if (kind === 'approval' || kind === 'review' || kind === 'failed') return true;
+  return pr !== null && pullRequestIsMine(pr, viewerLogin) && (kind === 'changes' || kind === 'ci' || kind === 'blocked' || kind === 'merge');
 }
 
 function hasCommitsSinceReview(pr: PullRequestDto): boolean {
@@ -779,10 +785,7 @@ export function snoozeUntil(id: SnoozeId, now: number): number {
 
 export function snoozeHint(id: SnoozeId, now: number): string {
   const until = snoozeUntil(id, now);
-  const date = new Date(until);
-  return id === 'monday'
-    ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-    : clock(until);
+  return id === 'monday' ? shortDate(until) : clock(until);
 }
 
 /** "2 ack · 1 snoozed", or an empty string when nothing was handled. */

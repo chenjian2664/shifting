@@ -38,6 +38,7 @@ import {
   snoozeUntil,
   stillHandled,
   visibleAttention,
+  waitsOnViewer,
   type AttentionItem,
   type Handled,
   type HandledEntry,
@@ -225,6 +226,20 @@ describe('attentionKind', () => {
     expect(visibleAttention(issueAttentionItems(source, 'workspace-id', 'riley'), handled, Date.now())).toEqual([]);
     source.issues[0].isEpic = false;
     expect(visibleAttention(issueAttentionItems(source, 'workspace-id', 'riley'), handled, Date.now())).toEqual([]);
+  });
+});
+
+describe('waitsOnViewer', () => {
+  const waits = (kind: AttentionItem['kind'], author = 'alice') => waitsOnViewer({ ...pullRequestItem(pr({ author, origin: 'OTHER' })), kind }, 'riley');
+
+  it('is what only the viewer can give: an answer, a review, or a step on their own pull request', () => {
+    for (const kind of ['approval', 'review', 'failed'] as const) expect(waits(kind)).toBe(true);
+    for (const kind of ['changes', 'ci', 'blocked', 'merge'] as const) {
+      expect(waits(kind, 'riley')).toBe(true);
+      // Somebody else's waits for them, also while the viewer follows it.
+      expect(waits(kind)).toBe(false);
+    }
+    for (const kind of ['updated', 'commits', 'finished', 'assigned'] as const) expect(waits(kind, 'riley')).toBe(false);
   });
 });
 

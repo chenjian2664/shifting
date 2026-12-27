@@ -14,20 +14,23 @@
 import { Button, LabelChip, Loading, nearestLabelColor } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, ArrowUpRight, Check, CircleX, Clock3, MessageSquare, Play } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, CircleX, Clock3, CodeXml } from 'lucide-react';
 import Avatar from '../Avatar';
 import { CardActions, CardAge, IconButton, ItemRow, LinkKey, Pill, SourceIcon } from '../cards/Card';
 import { jiraIssueLocation } from '../jira/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
+import { pullRequestIsMine } from '../pulls/model';
 import { AccountPullRequestScope, WorkspacePullRequestScope } from '../pulls/PullRequestWorkspace';
 import ReferenceCard, { previewMarkdown, toneChip, useHoverCard, type HoverCard, type ReferenceCardItem } from '../ReferenceCard';
-import { ago, relativeTime } from '@shifting/ui/relativeTime';
+import { ago } from '@shifting/ui/relativeTime';
 import { firstWords } from '../teams/activity';
+import { CircleIcon } from '../teams/CircleDialog';
 import type { TeamAttentionMatch } from '../teams/priority';
 import type { TeamCircle } from '../teams/types';
 import PinButton from './PinButton';
 import type { PinnedItem } from './pinned';
 import { useAttentionStatus } from './useAttentionVisit';
+import { repoName } from './work';
 import {
   ATTENTION_SOURCES,
   attentionEnded,
@@ -36,6 +39,7 @@ import {
   attentionTime,
   pullReferenceRoute,
   pullRoute,
+  waitsOnViewer,
   type AttentionCommit,
   type AttentionDetail,
   type AttentionItem,
@@ -46,15 +50,15 @@ import {
 const PREVIEW_OPEN_MS = 2000;
 /** How much of a comment or message a row unfolds. */
 const QUOTE_WORDS = 100;
+/** And how much of it the line itself may take. */
+const LINE_WORDS = 40;
 
 /** A row whose person is in the viewer's private circles. */
 export type RowCircle = {
   match: TeamAttentionMatch;
   /** The circles named beside the person, the first by name and the rest counted; none names no circle. */
   circles: TeamCircle[];
-  /** Whether a login is outside every circle, which the row says beside it. */
-  outside?: (login: string | null) => boolean;
-  /** Opens the person; without it the name is plain text. */
+  /** Opens the person, in a list of people's work: it names the person and the circle in columns. Without it the name is plain text. */
   onPerson?: (remoteId: number) => void;
 };
 
@@ -75,8 +79,6 @@ type Props = {
   onStart?: () => void;
   /** Whether the item is on today's agenda, shown as a Today tag beside the title. */
   onToday?: boolean;
-  /** Two lines, as both Homes list items: who and where share one line with the latest event. */
-  compact?: boolean;
   /** Whether the item has news since the viewer last looked at the list, which a dot marks. */
   isNew?: boolean;
 };
@@ -109,12 +111,12 @@ function latestAt(item: AttentionItem, summary: AttentionSummary): string | null
 }
 
 /**
- * One item that needs you, as both Homes and Circles list it: its source's icon, the title and key, who it
- * is from and where, and its latest event, whose detail unfolds while that line is hovered. Resting on the
- * row opens the item's hover card; its actions take the age's place while the pointer or focus is inside.
+ * One item that needs you, as a workspace's Overview and Circles list it: its source's icon, the title and key, and under them a line only
+ * where somebody else did or said something, whose detail unfolds while that line is hovered. Resting on the row opens the item's hover
+ * card; its actions take the age's place while the pointer or focus is inside.
  */
 export default function AttentionRow({
-  item, viewerLogin, showRepo, showState = true, circle = null, age, onOpen, onAcknowledge, onSnooze, onStart, onToday = false, compact = false, isNew = false,
+  item, viewerLogin, showRepo, showState = true, circle = null, age, onOpen, onAcknowledge, onSnooze, onStart, onToday = false, isNew = false,
 }: Props) {
   const availability = useAgentAvailability(item.workspaceId ?? undefined);
   const hover = useHoverCard(PREVIEW_OPEN_MS);
@@ -126,11 +128,9 @@ export default function AttentionRow({
   const member = circle?.match.member ?? null;
   const person = member !== null ? { login: member.login, avatarUrl: member.avatarUrl || null }
     : item.author === null ? null : { login: item.author, avatarUrl: item.authorAvatarUrl };
-  const relation = itemRelation(item, circle?.match);
   const where = !showRepo || item.repo === '' ? null : item.workspaceName || item.repo;
   const circles = circle?.circles ?? [];
   const target = pinTarget(item);
-  const links = item.links ?? [];
   // An action closes the card first, so nothing stays anchored to a row that may be leaving.
   const closing = (run: () => void) => (): void => { hover.close(); run(); };
   const open = closing(onOpen);
@@ -142,56 +142,41 @@ export default function AttentionRow({
     <Avatar login={person.login} avatarUrl={person.avatarUrl} size={18} allowGitHubFallback={github} /><span>{person.login}</span>
   </>;
   const onPerson = circle?.onPerson;
-  const who = name !== null && (member !== null && onPerson !== undefined
-    ? <button type="button" className="item-person" title="Circle member · open person" onClick={event => { event.stopPropagation(); onPerson(member.remoteId); }}>{name}</button>
-    : <span className="item-person">{name}</span>);
-  const circlePill = circles.length > 0 && (
-    <Pill tone="blue" title={`Your private circle${circles.length > 1 ? 's' : ''}: ${circles.map(value => value.name).join(', ')}`}>
-      {circles[0].name}{circles.length > 1 ? ` +${circles.length - 1}` : ''}
-    </Pill>
-  );
-  const linkKeys = links.length > 0 && <>
-    <span className="item-row__sep">·</span>
-    {links.map(link => (
-      <LinkKey key={`${link.source}:${link.key}`} source={link.source} name={link.key} title={link.status === null ? link.title : `${link.title} · ${link.status}`} />
-    ))}
-  </>;
-  const meta = <>
-    {who}
-    {relation !== '' && <span>{relation}</span>}
-    {circlePill}
-    {where !== null && <><span className="item-row__sep">·</span><span className="item-row__muted">{where}</span></>}
-    {circle?.match.reason === 'review-requester' && circle.outside?.(item.author) === true && <>
-      <span className="item-row__sep">·</span><span className="item-row__muted">PR by {item.author} (not in your circles)</span>
-    </>}
-    {linkKeys}
-  </>;
-  // A workspace's own list names no repository, so its rows name the circle there instead.
-  const line = <>
-    {who}
-    {where !== null ? <><span className="item-row__sep">·</span><span className="item-row__muted">{where}</span></> : circlePill}
-    {linkKeys}
+  const people = onPerson !== undefined;
+  const mine = item.task !== undefined || (item.pr !== null ? pullRequestIsMine(item.pr, viewerLogin) : person?.login.toLowerCase() === viewerLogin?.toLowerCase());
+  const who = name !== null && <>
+    {member !== null && onPerson !== undefined
+      ? <button type="button" className="item-person" title="Circle member · open person" onClick={event => { event.stopPropagation(); onPerson(member.remoteId); }}>{name}</button>
+      : <span className="item-person">{name}</span>}
+    {circles.length > 0 && <span className="atn-circle" title={`Your private circle${circles.length > 1 ? 's' : ''}: ${circles.map(value => value.name).join(', ')}`}>
+      <CircleIcon avatar={circles[0].avatar} size="dot" /><span>{circles[0].name}</span>{circles.length > 1 && <span>+{circles.length - 1}</span>}
+    </span>}
   </>;
 
   return <>
     <div role="listitem" onMouseEnter={event => hover.show(event.currentTarget)} onMouseLeave={() => hover.hide()}>
-      <ItemRow className={`atn-row${compact ? ' is-compact' : ''}${isNew ? ' is-new' : ''}`}
+      <ItemRow className={`atn-row is-plain${people ? ' is-people' : ''}${isNew ? ' is-new' : ''}`}
         label={`${isNew ? 'New: ' : ''}${ATTENTION_SOURCES[source].label} ${reference}: ${item.title}`} onOpen={open}
-        icon={<SourceIcon source={source} size={16} tinted ended={attentionEnded(item)} />}
+        icon={<SourceIcon source={source} size={16} tinted ended={attentionEnded(item) ?? (item.pr?.draft ? 'draft' : null)} />}
         title={item.title}
         marks={<>
-          {/* A task's reference names its lane, which the line below already does. */}
-          {item.task === undefined && <span className="card-key">{reference}</span>}
-          {showState && <Pill outline>{status ?? summary.tag.label}</Pill>}
+          {/* A task's reference names its lane, which the line below says. */}
+          {item.task === undefined && <span className="card-key">{where !== null && github ? `${repoName(where)} ${reference}` : reference}</span>}
+          {item.links?.map(link => (
+            <LinkKey key={`${link.source}:${link.key}`} source={link.source} name={link.key} title={link.status === null ? link.title : `${link.title} · ${link.status}`} status={link.status} />
+          ))}
+          {/* An open pull request's icon says that it is open. */}
+          {showState && (status !== null || source !== 'pr' || summary.tag.label !== 'Open')
+            && <Pill outline waiting={status === null && waitsOnViewer(item, viewerLogin)}>{status ?? summary.tag.label}</Pill>}
           {onToday && <span className="today-tag">Today</span>}
         </>}
-        meta={compact ? null : meta}
-        actions={
+        actions={<>
+          {people && <span className="atn-row__who">{who}</span>}
           <CardActions label={`Actions for ${reference}`}>
             {target !== null && <PinButton item={{ key: item.key, title: item.title, reference, target }} className="card-iconbtn" />}
             {start !== undefined && (
-              <IconButton label={`Start development for ${reference}`} title={`Start development in ${item.workspaceName || item.repo}`} onClick={start}>
-                <Play size={14} aria-hidden="true" />
+              <IconButton label={`Start task for ${reference}`} title={`Start task in ${item.workspaceName || item.repo}`} onClick={start}>
+                <CodeXml size={14} aria-hidden="true" />
               </IconButton>
             )}
             {acknowledge !== undefined && <IconButton label={`Acknowledge ${reference}`} title="Acknowledge — clears it until something new happens" tone="ack" onClick={acknowledge}>
@@ -204,9 +189,9 @@ export default function AttentionRow({
               <ArrowUpRight size={14} aria-hidden="true" />
             </IconButton>
           </CardActions>
-        }
+        </>}
         age={age === undefined ? <CardAge at={attentionTime(item)} /> : <CardAge at={age.at} title={age.title} />}>
-        <Latest item={item} summary={summary} viewerLogin={viewerLogin} outside={circle?.outside} line={compact ? line : undefined} person={person?.login ?? null} />
+        <Latest item={item} summary={summary} viewerLogin={viewerLogin} person={person?.login ?? null} who={people || !mine ? who : null} people={people} />
       </ItemRow>
     </div>
     {/* A sibling of the row rather than inside it, so entering the card is leaving the row. */}
@@ -217,40 +202,37 @@ export default function AttentionRow({
 }
 
 /**
- * The latest event on one line, and what happened, unfolded while the line is hovered. A compact row leads the line with who and where,
- * and leaves out the time, which its age already says, and an actor who is the person it leads with.
+ * The line under the title: what somebody else did or, better, their words. Without either it says whose work it is, and a row of the
+ * viewer's own has no line. In a list of people's work it always names them, for a list too narrow for their columns.
  */
-function Latest({ item, summary, viewerLogin, outside, line, person }: {
+function Latest({ item, summary, viewerLogin, person, who, people }: {
   item: AttentionItem;
   summary: AttentionSummary;
   viewerLogin: string | null;
-  outside?: (login: string | null) => boolean;
-  line?: ReactNode;
   person: string | null;
+  /** Whose work it is; null for the viewer's own. */
+  who: ReactNode;
+  people: boolean;
 }) {
-  const at = latestAt(item, summary);
-  if (at === null && line === undefined) return null;
-  // A ticket's own verbs name no actor ("Moved to Blocked"); only a pull request's missing actor is worth saying.
-  const actor = summary.actor === null ? item.pr === null ? null : 'an account the source did not identify'
-    : summary.actor.name.toLowerCase() === viewerLogin?.toLowerCase() ? 'you'
-      : `${summary.actor.name}${outside?.(summary.actor.name) === true ? ' (not in your circles)' : ''}`;
-  const event = at === null ? null : line === undefined || actor === null || summary.actor?.name.toLowerCase() !== person?.toLowerCase()
-    ? `${actor === null ? '' : `${actor} `}${summary.verb}` : summary.verb;
-  const detail = at !== null && summary.detail !== null ? <div className="item-row__detail atn-detail"><Detail detail={summary.detail} /></div> : null;
+  const { actor, verb, detail } = summary;
+  const by = actor?.name.toLowerCase();
+  // An idle task's last words are no news.
+  const idle = item.task !== undefined && summary.tag.label === 'Idle';
+  const said = detail?.kind === 'quote' && !idle ? previewMarkdown(firstWords(detail.text, LINE_WORDS)) : null;
+  // That the author touched their own work is no news either, unless they pushed to it since the viewer's review.
+  const pushed = item.pr?.latestActivity?.event === 'committed' && (detail?.kind === 'commits' || detail?.kind === 'ci');
+  const news = latestAt(item, summary) !== null && !idle && (said !== null || pushed || item.task !== undefined || by !== person?.toLowerCase());
+  // Only a pull request has an actor that can be missing; a ticket's own verbs name none.
+  const name = actor === null ? item.pr === null ? null : 'Somebody' : by === viewerLogin?.toLowerCase() ? 'You' : actor.name;
+  const lead = people || !news ? who : null;
+  if (!lead && !news) return null;
   return (
-    <div className={`item-row__latest${detail === null ? '' : ' has-detail'}`}>
-      {line === undefined ? (
-        <div className="item-row__latest-line">
-          <MessageSquare size={12} aria-hidden="true" />
-          <span>{`Latest: ${event} · ${relativeTime(at ?? item.updatedAt, { suffix: false })}`}</span>
-        </div>
-      ) : (
-        <div className="item-row__meta item-row__line">
-          {line}
-          {event !== null && <><span className="item-row__sep">·</span><span className="item-row__event" title={event}>{event}</span></>}
-        </div>
-      )}
-      {detail}
+    <div className={`item-row__latest${news && detail !== null ? ' has-detail' : ''}${news ? '' : ' is-lead'}`}>
+      <div className="item-row__meta item-row__line">
+        {lead && <span className="atn-lead">{lead}</span>}
+        {news && <span className="item-row__event" title={said ?? verb}>{name !== null && <span className="item-row__who">{name} </span>}{said ?? verb}</span>}
+      </div>
+      {news && detail !== null && <div className="item-row__detail atn-detail"><Detail detail={detail} /></div>}
     </div>
   );
 }
@@ -413,7 +395,7 @@ function Preview({ item, summary, hover, onOpen, onAcknowledge, onSnooze, onStar
   return (
     <ReferenceCard hover={hover} item={previewItem(item, summary)} body={previewBody(item, description)} actions={<>
       {onStart !== undefined && (
-        <Button size="sm" className="sh-button sh-button--primary" type="button" onClick={onStart}><Play aria-hidden="true" /> Start development</Button>
+        <Button size="sm" className="sh-button sh-button--primary" type="button" onClick={onStart}><CodeXml aria-hidden="true" /> Start task</Button>
       )}
       {onAcknowledge !== undefined && <Button variant="ghost" size="sm" className="sh-button sh-button--ghost" type="button" onClick={onAcknowledge}><Check aria-hidden="true" /> Ack</Button>}
       {onSnooze !== undefined && <Button variant="ghost" size="sm" className="sh-button sh-button--ghost" type="button" onClick={event => onSnooze(event.currentTarget)}><Clock3 aria-hidden="true" /> Snooze</Button>}

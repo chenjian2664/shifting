@@ -12,13 +12,14 @@
  * limitations under the License.
  */
 import { moveTab } from '../tabNavigation';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { plural } from '@shifting/ui/displayText';
 import { useMenu } from '@shifting/ui/useMenu';
 import { AlarmClock, CalendarDays, Check, ChevronDown, ChevronUp, Clock, EyeOff, LoaderCircle, Sun, Undo2, X, type LucideIcon } from 'lucide-react';
 import Toast from '../Toast';
 import Avatar from '../Avatar';
+import { FilterToggle } from '../FilterBar';
 import { anchorPanel, useStillPage } from '../ReferenceCard';
 import { CardAge, ItemRow, SourceIcon } from '../cards/Card';
 import AttentionRow from './AttentionRow';
@@ -79,14 +80,16 @@ type Props = {
   /** Whether it was read once. Until then an empty list does not say that nothing is there. */
   known?: boolean;
   /** Under the head: that it is being read, or what of it could not be. */
-  unread?: React.ReactNode;
+  unread?: ReactNode;
+  /** What stands at the head's right end. */
+  tools?: ReactNode;
 };
 
 type Anchored = { item: AttentionItem; anchor: DOMRect };
 type ToastState = { id: number; text: string; key: string };
 
 export default function AttentionList({
-  candidates, handled, onHandledChange, onOpen, onStartIssue, viewerLogin = null, section = 'attention', scope, jiraConnected = false, todayKeys, known = true, unread,
+  candidates, handled, onHandledChange, onOpen, onStartIssue, viewerLogin = null, section = 'attention', scope, jiraConnected = false, todayKeys, known = true, unread, tools,
 }: Props) {
   const myPrs = section === 'my-prs';
   const title = myPrs ? 'My PRs' : 'Needs attention';
@@ -114,9 +117,9 @@ export default function AttentionList({
     const live = visibleAttention(reminders, handled, at)
       .filter(item => !(item.pr?.state === 'open' && pullRequestIsMine(item.pr, viewerLogin)) && (!openOnly || attentionEnded(item) === null));
     const filters = FILTERS.filter(id => id !== 'jira' || jiraConnected || live.some(item => attentionSource(item) === 'jira'));
-    // One extra card determines whether more are available.
+    // With what one more step would bring, so its button can say how many.
     const cards = myPrs ? myPullRequestCards(reminders, handled, viewerLogin, at)
-      : attentionCards(live, filters.includes(filter) ? filter : 'all', shown + 1, { directories, viewerLogin, onlyTeam }, at, since);
+      : attentionCards(live, filters.includes(filter) ? filter : 'all', shown + MORE_STEP, { directories, viewerLogin, onlyTeam }, at, since);
     const approved = myPrs ? [] : approvedPullRequestCards(reminders, handled, viewerLogin, at);
     return { filters, cards, approved };
   }, [reminders, handled, now, viewerLogin, openOnly, jiraConnected, myPrs, filter, directories, onlyTeam, shown, since]);
@@ -128,9 +131,16 @@ export default function AttentionList({
     .filter((entry): entry is HandledEntry => entry !== undefined);
   const summary = handledSummary(sessionEntries);
   const sessionItems = session.flatMap(key => handled[key] === undefined ? [] : reminders.filter(item => item.key === key));
+  const more = myPrs ? 0 : Math.max(0, cards.length - shown);
   // Once past the first page, the list can collapse back to it.
-  const more = !myPrs && cards.length > shown;
   const less = !myPrs && shown > ATTENTION_CARD_LIMIT;
+  // The buttons stand under the list and may go with the press, so a key that presses one goes on at the first row it brought, or at the last one left.
+  const list = useRef<HTMLElement>(null), goTo = useRef<number | null>(null);
+  useEffect(() => {
+    if (goTo.current !== null) list.current?.querySelectorAll<HTMLElement>('.item-row')[goTo.current]?.focus();
+    goTo.current = null;
+  }, [shown]);
+  const show = (count: number, row: number) => (event: MouseEvent) => { goTo.current = event.detail === 0 ? row : null; setShown(count); };
 
   function handle(item: AttentionItem, entry: HandledEntry, text: string) {
     const key = item.key;
@@ -179,7 +189,6 @@ export default function AttentionList({
         circle={circleOf(item)}
         viewerLogin={viewerLogin}
         showRepo={false}
-        compact
         isNew={isNew}
         onToday={todayKeys?.has(item.key.toLowerCase()) ?? false}
         onOpen={() => onOpen(item)}
@@ -191,7 +200,7 @@ export default function AttentionList({
   };
 
   return <div className="atn-pair">
-    <section className="atn-section is-workspace" aria-label={title}>
+    <section ref={list} className="atn-section is-workspace" aria-label={title}>
       <div className="atn-head">
         <span className="atn-head__label">{title}</span>
         {myPrs && cards.length > MY_PR_PREVIEW_LIMIT && (
@@ -203,15 +212,6 @@ export default function AttentionList({
           </button>
         )}
         {!myPrs && <>
-          {(directories.some(directory => directory.circles.length > 0) || onlyTeam) && (
-            <button type="button" className={`atn-toggle${onlyTeam ? ' is-active' : ''}`} aria-pressed={onlyTeam} onClick={() => setOnlyTeam(value => !value)}>Circles</button>
-          )}
-          <button type="button" className={`atn-toggle${openOnly ? ' is-active' : ''}`} aria-pressed={openOnly} title="Hide merged, closed and completed items"
-            onClick={() => {
-              const next = !openOnly;
-              setOpenOnly(next);
-              try { window.localStorage.setItem(OPEN_ONLY_KEY, String(next)); } catch { /* the toggle still works for this visit */ }
-            }}>Open only</button>
           <div className="atn-filters" data-tabs="page" data-size="sm" role="tablist" aria-label="Filter what needs attention" onKeyDown={moveTab}>
             {filters.map(id => (
               <button key={id} type="button" role="tab" aria-selected={filter === id} tabIndex={filter === id ? 0 : -1} onClick={() => setFilter(id)}>
@@ -219,30 +219,26 @@ export default function AttentionList({
               </button>
             ))}
           </div>
-          {(summary !== '' || more || less) && (
+          <div className="filter-words">
+            <FilterToggle on={openOnly} title="Hide merged, closed and completed items" onChange={next => {
+              setOpenOnly(next);
+              try { window.localStorage.setItem(OPEN_ONLY_KEY, String(next)); } catch { /* the filter still works for this visit */ }
+            }}>Open only</FilterToggle>
+            {(directories.some(directory => directory.circles.length > 0) || onlyTeam) && <FilterToggle on={onlyTeam} onChange={setOnlyTeam}>Circles</FilterToggle>}
+          </div>
+          {summary !== '' && (
             <div className="atn-head__side">
-              {summary !== '' && <>
-                <span className="atn-head__hidden" title="Hidden this session. Snoozed items come back when their snooze ends; acknowledged ones come back when something new happens on them.">
-                  <EyeOff size={14} aria-hidden="true" />{summary}
-                </span>
-                <span className="atn-head__dot" aria-hidden="true">·</span>
-                <button type="button" className="atn-head__link" aria-expanded={showHandled} onClick={() => setShowHandled(value => !value)}>{showHandled ? 'hide' : 'view'}</button>
-                <span className="atn-head__dot" aria-hidden="true">·</span>
-                <button type="button" className="atn-head__link" title="Restore all acknowledged and snoozed items to the list" onClick={() => restore(session)}>restore</button>
-              </>}
-              {(more || less) && <>
-                {summary !== '' && <span className="atn-head__rule" aria-hidden="true" />}
-                {more && <button type="button" className="atn-head__link" title={`Show ${MORE_STEP} more`} onClick={() => setShown(shown + MORE_STEP)}>
-                  more<ChevronDown size={14} aria-hidden="true" />
-                </button>}
-                {more && less && <span className="atn-head__dot" aria-hidden="true">·</span>}
-                {less && <button type="button" className="atn-head__link" title={`Back to the first ${ATTENTION_CARD_LIMIT}`} onClick={() => setShown(ATTENTION_CARD_LIMIT)}>
-                  less<ChevronUp size={14} aria-hidden="true" />
-                </button>}
-              </>}
+              <span className="atn-head__hidden" title="Hidden this session. Snoozed items come back when their snooze ends; acknowledged ones come back when something new happens on them.">
+                <EyeOff size={14} aria-hidden="true" />{summary}
+              </span>
+              <span className="atn-head__dot" aria-hidden="true">·</span>
+              <button type="button" className="atn-head__link" aria-expanded={showHandled} onClick={() => setShowHandled(value => !value)}>{showHandled ? 'hide' : 'view'}</button>
+              <span className="atn-head__dot" aria-hidden="true">·</span>
+              <button type="button" className="atn-head__link" title="Restore all acknowledged and snoozed items to the list" onClick={() => restore(session)}>restore</button>
             </div>
           )}
         </>}
+        {tools && <span className="atn-head__tools">{tools}</span>}
       </div>
 
       {showHandled && sessionItems.length > 0 && (
@@ -269,12 +265,16 @@ export default function AttentionList({
       {cards.length > 0 ? <>
         {fresh.length > 0 && <>
           <div className="atn-group">New since you looked</div>
-          <div className="item-list" role="list" aria-label="New since you looked">{fresh.map(item => row(item, true))}</div>
+          <div className="item-list is-plain" role="list" aria-label="New since you looked">{fresh.map(item => row(item, true))}</div>
         </>}
         {earlier.length > 0 && <>
           {fresh.length > 0 && <div className="atn-group">Earlier</div>}
-          <div className="item-list" role="list" aria-label={fresh.length > 0 ? 'Earlier' : undefined}>{earlier.map(item => row(item))}</div>
+          <div className="item-list is-plain" role="list" aria-label={fresh.length > 0 ? 'Earlier' : undefined}>{earlier.map(item => row(item))}</div>
         </>}
+        {(more > 0 || less) && <div className="atn-more">
+          {more > 0 && <button type="button" className="atn-head__link" onClick={show(shown + MORE_STEP, shown)}>Show {more} more</button>}
+          {less && <button type="button" className="atn-head__link" onClick={show(ATTENTION_CARD_LIMIT, ATTENTION_CARD_LIMIT - 1)}>Show fewer</button>}
+        </div>}
       </> : !myPrs && summary !== '' ? (
         <div className="atn-clear is-hidden"><EyeOff size={14} aria-hidden="true" />All acknowledged or snoozed for now.</div>
       ) : known && (
@@ -302,9 +302,9 @@ export default function AttentionList({
             </button>
           )}
         </div>
-        <div className="item-list" role="list">
+        <div className="item-list is-plain" role="list">
           {(showAllApproved ? approved : approved.slice(0, ATTENTION_CARD_LIMIT)).map(item => (
-            <AttentionRow key={item.key} item={item} viewerLogin={viewerLogin} showRepo={false} compact circle={circleOf(item)}
+            <AttentionRow key={item.key} item={item} viewerLogin={viewerLogin} showRepo={false} circle={circleOf(item)}
               onToday={todayKeys?.has(item.key.toLowerCase()) ?? false} onOpen={() => onOpen(item)} />
           ))}
         </div>
@@ -329,8 +329,8 @@ export function ApprovedRow({ item, onOpen }: { item: AttentionItem; onOpen: () 
   const text = ci === 'PASSING' ? 'checks pass' : ci === 'PENDING' ? 'checks running' : failing > 0 ? plural(failing, 'failing check') : 'checks failing';
   return (
     <div role="listitem">
-      <ItemRow className="atn-row is-compact" label={`Pull request ${reference}: ${item.title}`} onOpen={onOpen}
-        icon={<SourceIcon source="pr" size={16} tinted />} title={item.title} marks={<span className="card-key">{reference}</span>} meta={null}
+      <ItemRow className="atn-row" label={`Pull request ${reference}: ${item.title}`} onOpen={onOpen}
+        icon={<SourceIcon source="pr" size={16} tinted />} title={item.title} marks={<span className="card-key">{reference}</span>}
         age={<CardAge at={attentionTime(item)} />}>
         <div className="item-row__latest">
           <div className="item-row__meta item-row__line">

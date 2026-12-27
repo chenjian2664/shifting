@@ -50,7 +50,7 @@ export async function runAttentionActions(): Promise<void> {
   try {
     render();
     assert(host.textContent?.includes('Assigned to you') === true, 'Issue must explain its attention reason');
-    button('Start development for #7').click();
+    button('Start task for #7').click();
     assert(started === 1 && opened === 0, 'Start must not also open the issue row');
     host.querySelector<HTMLElement>('.item-row')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     assert(opened === 1 && started === 1, 'Keyboard open must not start development');
