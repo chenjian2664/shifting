@@ -37,7 +37,6 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
-import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static java.util.Objects.requireNonNull;
 
 /** The things that saved links and stored rows name, as a page shows them. */
@@ -141,14 +140,14 @@ public class WorkRefs
     {
         int number = WorkLink.pullRequestNumber(key).orElseThrow();
         return WorkLink.repositoryId(key).flatMap(identities::findRepository).flatMap(repository -> identities.findInstance(repository.instanceId()).map(host -> {
-            String name = repository.fullPath() + (host.provider() == GITLAB ? "!" : "#") + number;
+            String name = host.provider().pullRequestName(repository.fullPath(), number);
             return new WorkRef(WorkRef.PULL_REQUEST, name, stored.map(PullRequest::title).orElse(""), "", stored.map(WorkRefs::state).orElse(""),
                     Optional.of(address(host, repository, number)), Optional.empty());
         }));
     }
 
     /** A saved link marks every request the way GitHub does, and only its address tells which host it is on. */
-    private static String request(String name, WorkLink link)
+    static String request(String name, WorkLink link)
     {
         return link.address().filter(address -> address.contains("/merge_requests/")).isPresent() ? name.replace('#', '!') : name;
     }

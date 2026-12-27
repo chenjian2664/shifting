@@ -64,6 +64,15 @@ public enum HostingProvider
         return URI.create(webBaseUrl + "/" + path + pullRequestsPath + number);
     }
 
+    /**
+     * What pull request {@code number} in the repository at {@code path} is called. GitLab numbers its merge requests apart from its issues and marks
+     * them with "!".
+     */
+    public String pullRequestName(String path, int number)
+    {
+        return path + (this == GITLAB ? "!" : "#") + number;
+    }
+
     /** The web page of commit {@code sha} in the repository at {@code path} on a server of this provider. */
     public URI commitUrl(URI webBaseUrl, String path, String sha)
     {

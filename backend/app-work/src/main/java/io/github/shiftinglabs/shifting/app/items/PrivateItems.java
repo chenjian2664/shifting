@@ -108,6 +108,8 @@ public class PrivateItems
     private static final int ADDRESS = 2000;
     /** More pull requests than any real chain of rounds has; it only bounds the reads. */
     private static final int ROUNDS = 20;
+    /** A pull request that was picked or typed. On GitLab the issue with its number is another thing, and there, too, a pick writes # for both. */
+    private static final Pattern REQUEST = Pattern.compile("(?i)(\\b(?:pr|mr|(?:pull|merge)[ -]request)s?[:\\s]\\s*[^\\s#]*)#(?=\\d)");
     // No task starts from an event any more, but one that did is still told by it.
     private static final Pattern GOOGLE = Pattern.compile("\\((?:Gmail message|Google Calendar event) \\S+\\)");
     /** What was still open on the pull request that the user went on from: its findings, and its threads. */
@@ -420,7 +422,7 @@ public class PrivateItems
     /** What the other thing of a saved link goes by: its own key, and its name. */
     private static Stream<String> names(WorkLink link)
     {
-        return Stream.concat(Stream.of(link.to()), LookUp.name(link.to(), link.title()).stream());
+        return Stream.concat(Stream.of(link.to()), LookUp.name(link.to(), link.title()).map(name -> WorkRefs.request(name, link)).stream());
     }
 
     private Stream<WorkLink> read(String taskId)
@@ -563,7 +565,8 @@ public class PrivateItems
     /** All of the task's words without what the user quotes there or may have pasted, so that nobody else's text names anything for them. */
     private List<String> own(AgentTask task)
     {
-        return words(task, messages(task).orElse(ImmutableList.of())).stream().map(UserWords::own).collect(toImmutableList());
+        return words(task, messages(task).orElse(ImmutableList.of())).stream().map(UserWords::own).map(own -> REQUEST.matcher(own).replaceAll("$1!"))
+                .collect(toImmutableList());
     }
 
     /** Whether the task's messages bring something private. What a task without a log was told can no longer be known. */

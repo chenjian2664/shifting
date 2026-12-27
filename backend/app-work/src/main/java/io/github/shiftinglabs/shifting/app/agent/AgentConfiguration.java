@@ -246,6 +246,7 @@ public class AgentConfiguration
             AgentProperties properties,
             AgentReviewStore reviews,
             PullRequestTaskStore pullRequestTasks,
+            WorkspaceStore workspaces,
             ObjectProvider<DevelopmentFollowupCoordinator> development,
             ObjectProvider<AssistantDecisions> decisions,
             ObjectProvider<DevelopmentBranchService> branches,
@@ -279,7 +280,8 @@ public class AgentConfiguration
                 runtimeRegistry,
                 codeQueries,
                 task -> skills.instructions(task) + relatedContext.instructions(task)
-                        + pullRequestTasks.findByTaskId(task.id().toString()).map(PullRequestTaskService::instructions).orElse(""),
+                        + pullRequestTasks.findByTaskId(task.id().toString()).flatMap(assignment -> workspaces.findById(assignment.workspaceId())
+                                .map(workspace -> PullRequestTaskService.instructions(workspace.server().provider(), assignment))).orElse(""),
                 TaskToolCatalog.builder()
                         .reviews(reviewBridges)
                         .mcpServers(task -> mcpServers.sessionServers(task.workspaceId().orElseThrow(), task.defaults().mcpServerIds()))

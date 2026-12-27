@@ -454,6 +454,23 @@ class TestHostedItems
         assertThat(items.open("owner/service#5")).startsWith("owner/service#5 “A secret plan”");
     }
 
+    /** GitLab counts requests and issues apart, so the one that the work came from says nothing about the other. */
+    @Test
+    void aRequestOfAClosedGitLabProjectDoesNotOpenTheIssueWithItsNumber()
+    {
+        ItemsFixture gitlab = new ItemsFixture(GITLAB_COM);
+        gitlab.hostIssue(gitlab.target(gitlab.repository(10, "group/team", PRIVATE)), 5, "A secret leak", "");
+        gitlab.pull(10, "group/team", 5, "Stream uploads to disk", "stream", "");
+
+        gitlab.publicWith(WorkLink.pullRequest(10, 5));
+        assertThat(gitlab.open("group/team!5")).startsWith("group/team!5 “Stream uploads to disk”");
+        assertThat(gitlab.open("group/team#5")).startsWith("group/team#5 ").doesNotContain("secret");
+
+        gitlab.publicWith("https://gitlab.com/group/team/-/issues/5");
+        assertThat(gitlab.open("group/team#5")).startsWith("group/team#5 “A secret leak”");
+        assertThat(gitlab.open("group/team!5")).startsWith("group/team!5 ").doesNotContain("Stream");
+    }
+
     @Test
     void theTaskThatStartedFromAnIssueKeepsWhatItAccepted()
     {
