@@ -434,9 +434,10 @@ and cross-feature browser tests in the host, and provider behavior tests in the
 owning package. Include checks for affected consuming packages and relevant
 host behavior when shared UI, exported contracts, or application wiring change.
 
-Vitest runs one worker for every two cores, at most four, because browser
-suites each build a bundle and launch Electron. This keeps browser startup and
-shutdown from being starved by unrestricted parallel builds. CI splits the
+The host Vitest run compiles the Tailwind utilities once and shares the CSS
+with its workers. Each browser suite still builds its own bundle, and each
+fixture run gets a fresh Electron profile. Vitest runs one worker for every
+two cores, at most four, to leave room for Electron startup and shutdown. CI splits the
 tests by area across three runners, and the backend modules into three groups
 on their own runners. Those runners take two to four times as long as a
 developer Mac, so a browser suite sets its test and hook limits for a Mac and

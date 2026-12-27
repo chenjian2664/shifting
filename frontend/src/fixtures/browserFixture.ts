@@ -14,14 +14,13 @@
 
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import electron from 'electron';
-import { compile } from '@tailwindcss/node';
-import { Scanner } from '@tailwindcss/oxide';
 import { build, type Plugin } from 'esbuild';
+import { inject } from 'vitest';
 import { electronFixtureLifecycle, reapElectronAfterQuit } from './electronFixtureLifecycle';
 
 export type ScenarioResult = { name: string; error?: string };
@@ -57,18 +56,11 @@ export type BrowserFixture = {
   timeoutMs?: number;
 };
 
-let tailwindCss: Promise<string> | undefined;
-
-async function compileTailwind(path: string): Promise<string> {
-  const compiler = await compile(await readFile(path, 'utf8'), { base: dirname(path), onDependency: () => {} });
-  return compiler.build(new Scanner({ sources: compiler.sources }).scan());
-}
-
-/** Compiles the Tailwind stylesheet as Vite's plugin does in the app; esbuild would leave its utilities out. */
+/** esbuild alone would leave out the utilities Vite generates for the app. */
 const tailwind: Plugin = {
   name: 'tailwind',
-  setup: ({ onLoad }) => onLoad({ filter: /[\\/]css[\\/]tailwind\.css$/ }, async ({ path }) =>
-    ({ contents: await (tailwindCss ??= compileTailwind(path)), loader: 'css', resolveDir: dirname(path) })),
+  setup: ({ onLoad }) => onLoad({ filter: /[\\/]css[\\/]tailwind\.css$/ }, ({ path }) =>
+    ({ contents: inject('browserStyles'), loader: 'css', resolveDir: dirname(path) })),
 };
 
 /** One bundle per suite; each run still gets its own Electron process and browser profile. */
