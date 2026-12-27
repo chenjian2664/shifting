@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.workspace;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.util.concurrent.Uninterruptibles;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GitHubCredential;
@@ -35,6 +36,7 @@ import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.core.store.RemoteSourceStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -50,7 +52,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -59,6 +63,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.bothProviders;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.capabilities;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -192,6 +197,35 @@ class TestWorkspaceRepositoryService
         assertThat(service.listRetiredWorkspaces()).isEmpty();
         assertThat(Files.readString(taskWorktree.resolve("unfinished.txt"))).isEqualTo("local work");
         verify(provisioning).synchronizeCode(workspace.id());
+    }
+
+    @Test
+    @Timeout(20)
+    void rewatchingDuringACloneDoesNotWaitForIt()
+            throws Exception
+    {
+        when(gitHub.fetchRepository("token", 100L)).thenReturn(Optional.of(direct(100, "owner")));
+        WorkspaceRepositoryService service = service(store, gitHub);
+        Workspace workspace = watch(service, 100);
+        service.unwatch(workspace.id());
+        CountDownLatch cloning = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(1);
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<Boolean> clone = executor.submit(() -> WorkspaceOperationLocks.withLock(workspace.id(), () -> {
+                cloning.countDown();
+                return Uninterruptibles.awaitUninterruptibly(done, 15, SECONDS);
+            }));
+            try {
+                assertThat(cloning.await(5, SECONDS)).isTrue();
+                assertThat(watch(service, 100).id()).isEqualTo(workspace.id());
+                assertThat(store.isWatched(workspace.id())).isTrue();
+                assertThat(clone.isDone()).isFalse();
+            }
+            finally {
+                done.countDown();
+            }
+        }
     }
 
     @Test

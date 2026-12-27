@@ -203,14 +203,15 @@ public class WorkspaceRepositoryService
             throw WorkspaceException.invalidRepository("GitHub did not return your fork of the monitored repository. Review the watch preview and retry.");
         }
         if (existing.isPresent()) {
-            Workspace workspace = existing.orElseThrow();
-            return WorkspaceOperationLocks.withLock(workspace.id(), () -> {
-                routeUpstream(workspace.id(), routing.upstream());
-                store.setWatched(workspace.id(), true);
-                Workspace watched = requireWorkspace(store, workspace.id());
-                scheduleIncompleteWork(watched, true);
-                return watched;
-            });
+            String id = existing.orElseThrow().id();
+            // A clone holds the lock for minutes, and every other watch would wait here with this one: only another routing takes it.
+            if (!matchesWatch(existing.orElseThrow(), routing)) {
+                WorkspaceOperationLocks.withLock(id, () -> routeUpstream(id, routing.upstream()));
+            }
+            store.setWatched(id, true);
+            Workspace watched = requireWorkspace(store, id);
+            scheduleIncompleteWork(watched, true);
+            return watched;
         }
         return createWorkspace(pushRepository, routing.upstream(), command.name());
     }
