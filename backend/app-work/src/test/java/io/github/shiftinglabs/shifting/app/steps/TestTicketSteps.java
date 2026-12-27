@@ -268,6 +268,19 @@ class TestTicketSteps
     }
 
     @Test
+    void aCommentThatFailedSaysWhatAnotherTryPostsAlsoBesideARuleThatTellsOfAll()
+    {
+        String id = started(Optional.of(DONE));
+        links(id, "owner/repo#41");
+        String all = "The work is done:\n- owner/repo#40 merged: " + URL + "\n- owner/repo#41 merged: https://github.com/owner/repo/pull/41";
+        assertThat(only()).extracting(Ticket::says, Ticket::ruleSays).containsExactly(all, all);
+        for (String end : ImmutableList.of(WorkItemService.NOT_POSTED, WorkItemService.UNCONFIRMED)) {
+            work.receipt("workspace", id, WorkItemService.update(TASK, "merged", URL) + end, "The update was not posted: Jira sign-in ended");
+            assertThat(only()).as(end).extracting(Ticket::says, Ticket::ruleSays).containsExactly("Pull request merged: " + URL, all);
+        }
+    }
+
+    @Test
     void aPullRequestThatClosedHasTheCommentAboutThat()
     {
         String id = started(Optional.empty());

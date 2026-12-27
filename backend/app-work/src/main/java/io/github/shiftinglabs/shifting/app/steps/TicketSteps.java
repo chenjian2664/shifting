@@ -179,11 +179,15 @@ public class TicketSteps
         return closed.map(event -> new WorkItemClosing(rule, label, WorkItemClosing.Stage.CLOSED, event.detail(), false)).or(() -> view.closing().filter(_ -> current));
     }
 
-    /** The comment that a start chose goes out first, and then the one of the rule only tells of other pull requests. */
+    /**
+     * The comment that a start chose goes out first, and then the one of the rule only tells of other pull requests. After it failed, another try posts
+     * the same words.
+     */
     private static String says(WorkItemView view, Optional<GoalItemView> own, Optional<EndComment> comment, List<GoalItemView> pulls, String ruleSays)
     {
         boolean ruled = view.closing().filter(closing -> closing.rule().comment()).isPresent();
-        return own.filter(_ -> comment.isPresent() && (!ruled || pulls.size() == 1))
+        boolean tried = comment.filter(chosen -> chosen.state() == State.FAILED || chosen.state() == State.UNSURE).isPresent();
+        return own.filter(_ -> comment.isPresent() && (tried || !ruled || pulls.size() == 1))
                 .flatMap(pull -> pull.url().map(url -> IssueDevelopmentService.words(WorkItemService.ended(merges(pull)), url))).orElse(ruleSays);
     }
 

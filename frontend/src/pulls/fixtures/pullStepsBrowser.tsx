@@ -324,6 +324,21 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(words.textContent?.includes('Limits and the key\n\nThe limit') === true && words.textContent.includes('Our key is abc123.'), `What the yes is for: ${words.textContent}`);
       });
     }],
+    ['a row shows all that it writes wherever a click sends it, or it is there to be looked at before it goes', () => {
+      const words = `${'The limit is in the settings now. '.repeat(8)}\n\nOur key is abc123.`, mail: StepAction = { ...MAIL, subject: 'Limits and the key', body: words };
+      const goes = ticket({ closing: { rule: rule({ mode: 'ASK' }), source: 'DEMO-7', stage: 'READY', detail: 'All linked work is done.', dismissed: false } });
+      const lost = ticket({ key: 'jira:cloud:2', label: 'DEMO-9', says: 'It merged, and our key is abc123.', closing: null, comment: { taskId: 'task-1', state: 'FAILED', detail: 'The sign-in to this Jira site ended.' } });
+      // The start of a task chose another comment than the rule has.
+      const both = ticket({ key: 'jira:cloud:3', label: 'DEMO-10', says: 'Pull request merged, and our key is abc123.', ruleSays: 'The work is done, and our key is abc123.', closing: goes.closing,
+        comment: { taskId: 'task-2', state: 'FAILED', detail: 'The sign-in to this Jira site ended.' } });
+      const cases = [step(mail, { state: 'ASKS', since: DAYS_AGO }), step(mail, { state: 'FAILED', detail: 'Google sign-in ended' }), step(mail, { state: 'UNSURE', detail: 'No answer from Google' }),
+        step(mail, { waitsFor: 'Goes in a few minutes, so that you can look at it first' })];
+      return each({ ...none, tickets: [goes, lost, both], steps: [...cases, step(mail)] }, async ({ host }) => {
+        const all = [...host.querySelectorAll<HTMLElement>('.pull-step__words .slate-tl-quote-text')].map(each => each.textContent);
+        const mails = `“Limits and the key\n\n${words}”`, wanted = [`“${goes.says}”`, `“${lost.says}”`, `“${both.ruleSays}”`, `“${both.says}”`, mails, mails, mails, mails];
+        assert(JSON.stringify(all) === JSON.stringify(wanted), `What the rows show: ${all.join('\n---\n')}`);
+      }, { state: 'merged' });
+    }],
     ['an agent’s idea waits for Add or Leave out', () => each({ ...none, steps: [step(TICKET, { state: 'IDEA', agent: 'codex' }), step(MAIL, { state: 'IDEA' })] }, async ({ host, calls, rows }) => {
       button('Add', host).click();
       await until(() => rows().includes('Create a ticket in DEMO | “Name the limit in the API docs”'), 'The first is planned');

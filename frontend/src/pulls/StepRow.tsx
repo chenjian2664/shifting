@@ -234,8 +234,8 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   }
   const name = stepWords(action, result);
   const due = isDue(moment, pull);
-  // The yes to an idea is for all that it writes, so nothing of that is cut off, here too.
-  const full = spelled || state === 'IDEA';
+  // A yes is for all that it writes, and so is a look before it goes, so nothing of that is cut off, here too.
+  const full = spelled || state !== 'PLANNED' || step.waitsFor !== null;
   const said = full ? null : stepSays(action, pull.address);
   // The part of the page is about the merge. Under an answer, those for the opening stand by themselves.
   const opens = moment === 'OPENED' && !due && !spelled ? 'When it opens' : null;
@@ -312,11 +312,11 @@ function CommentRow({ workspaceId, pull, ticket, comment, ...row }: TicketProps 
   const tell = (what: 'drop' | 'again' | 'found') => answer(() => window.bridge.answerPullComment(workspaceId, pull.number ?? 0, ticket.workItemId ?? '', comment.taskId, what));
   const show = url === null ? undefined : () => openWebLink(url);
   const look = useLook(`${ticket.revision}`, show, { open, found: tell('found'), again: tell('again') });
-  const opens = show === undefined ? undefined : open(show);
+  const opens = show === undefined ? undefined : open(show), words = `“${ticket.says}”`;
   switch (comment.state) {
     case 'DONE': return <StepLine {...shared} icon={done} name={`Commented on ${label}`} says={standsAt(ticket)} onOpen={opens} />;
-    case 'FAILED': return <StepLine {...shared} {...warning} name={`No comment on ${label}`} says={detail} onOpen={opens} act={{ label: 'Try again', run: tell('again') }} />;
-    case 'UNSURE': return <StepLine {...shared} {...unknown} name={`Maybe commented on ${label}`} says={detail} onOpen={opens} {...look} />;
+    case 'FAILED': return <StepLine {...shared} {...warning} name={`No comment on ${label}`} says={detail} words={words} onOpen={opens} act={{ label: 'Try again', run: tell('again') }} />;
+    case 'UNSURE': return <StepLine {...shared} {...unknown} name={`Maybe commented on ${label}`} says={detail} words={words} onOpen={opens} {...look} />;
     default: return <StepLine {...shared} icon={ticketIcon(ticket)} name={`Comment on ${label}`} says="What became of the pull request" onOpen={opens} onLeaveOut={tell('drop')} />;
   }
 }
@@ -331,7 +331,11 @@ function RuleRow({ workspaceId, pull, ticket, closing, spelled = false, ...row }
   const { rule, stage, detail } = closing;
   const comments = rule.comment || comment?.state === 'PLANNED' || comment?.state === 'STARTED';
   const name = ticketWords(ticket, { ...rule, comment: comments });
-  const change = { ...shared, title: comments ? ticket.says : ticket.title, words: spelled && comments ? `“${ticket.says}”` : undefined, onOpen: edit, onLeaveOut: answer(() => set(null, ticket.revision)) };
+  // The comment that the start of a task chose has a row of its own once it went wrong. What the rule posts, if anything then, is its own.
+  const says = comment?.state === 'FAILED' || comment?.state === 'UNSURE' ? ticket.ruleSays : ticket.says;
+  // As with any other step, a click that sends the comment has its words beside it.
+  const full = spelled || stage === 'READY' || stage === 'FAILED';
+  const change = { ...shared, title: comments ? says : ticket.title, words: full && comments ? `“${says}”` : undefined, onOpen: edit, onLeaveOut: answer(() => set(null, ticket.revision)) };
   const closes = (does: string) => ({ label: does, run: answer(() => onTicket(workspaceId, () => window.bridge.closeWorkItemSource(workspaceId, workItemId ?? ''))) });
   switch (stage) {
     // What really happened, which is less than the rule says when somebody had closed it already.
