@@ -29,6 +29,9 @@ public interface ChatMessageRepository
 {
     boolean existsByConversationIdAndFromIdAndWithheldFalseAndEventNull(String conversationId, String fromId);
 
+    /** What waits there until the two are friends, in order. */
+    List<ChatMessageEntity> findByConversationIdAndUntilFriendsTrueAndDeletedFalseOrderByNumber(String conversationId);
+
     /** The latest messages of someone in a conversation that only they see. */
     @Query("SELECT m.number FROM ChatMessageEntity m WHERE m.conversationId = :conversationId AND m.fromId = :fromId AND m.withheld = true ORDER BY m.number DESC")
     List<Long> withheld(String conversationId, String fromId, Limit limit);

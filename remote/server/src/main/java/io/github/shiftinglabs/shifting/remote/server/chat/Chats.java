@@ -113,8 +113,9 @@ import static java.util.function.Function.identity;
  * chat.
  *
  * <p>A first message to someone who isn't a friend opens a request: it waits under their Requests, and its sender can't write more
- * until they accept or write back. A message their privacy or a block keeps from them is withheld: its sender sees it sent, and they
- * never see it, so nobody is told no. Whoever comes with someone's invite code is their friend from the start.
+ * until they accept or write back. To someone who takes messages from friends only it goes as a friend request with its words, and it's
+ * theirs to see once they accept. One a block keeps from them they never see, and its sender sees it sent, so nobody is told no. Whoever
+ * comes with someone's invite code is their friend from the start.
  */
 @Service
 public class Chats
@@ -409,8 +410,14 @@ public class Chats
             case Send send -> send(accountId, send, now, out);
             case Edit edit -> own(accountId, edit.id())
                     .filter(message -> mayTouch(accountId, message))
-                    .ifPresent(message -> change(message, () -> message.edit(edit.text(), now), out));
-            case Delete delete -> own(accountId, delete.id()).ifPresent(message -> change(message, () -> talk.delete(message, out), out));
+                    .ifPresent(message -> {
+                        change(message, () -> message.edit(edit.text(), now), out);
+                        asked(message, out).ifPresent(request -> request.note(note(edit.text())));
+                    });
+            case Delete delete -> own(accountId, delete.id()).ifPresent(message -> {
+                change(message, () -> talk.delete(message, out), out);
+                asked(message, out).ifPresent(request -> request.state(CANCELLED));
+            });
             case React react -> react(accountId, react, now, out);
             case Read read -> seat(read.conversation().toString(), accountId).ifPresent(seat -> {
                 long upTo = Math.min(read.number(), seat.conversation().getMessages());
@@ -558,11 +565,14 @@ public class Chats
      */
     private void ask(String accountId, Ask ask, long now, Out out)
     {
-        Optional<AccountEntity> other = known(accountId, ask.githubId(), now);
-        if (other.isEmpty() || friends.existsById(ChatFriendEntity.id(accountId, other.get().getId())) || talk.blocked(accountId, other.get().getId())) {
+        known(accountId, ask.githubId(), now).ifPresent(other -> ask(accountId, other.getId(), ask.note(), now, out));
+    }
+
+    private void ask(String accountId, String otherId, Optional<String> note, long now, Out out)
+    {
+        if (friends.existsById(ChatFriendEntity.id(accountId, otherId)) || talk.blocked(accountId, otherId)) {
             return;
         }
-        String otherId = other.get().getId();
         boolean blocked = talk.blocked(otherId, accountId);
         Optional<ChatRequestEntity> theirs = requests.findByFromIdAndToIdAndStateInAndAskedAtGreaterThan(otherId, accountId, ImmutableSet.of(WAITING), now - REQUEST_LIFETIME)
                 .stream().findFirst();
@@ -576,7 +586,7 @@ public class Chats
             return;
         }
         boolean refused = blocked || person(otherId).privacy().requests() == Privacy.Who.SHARED && shared(person(accountId).repositories(), otherId) == 0;
-        requests.save(new ChatRequestEntity(UUID.randomUUID(), accountId, otherId, ask.note(), refused ? DROPPED : WAITING, now));
+        requests.save(new ChatRequestEntity(UUID.randomUUID(), accountId, otherId, note, refused ? DROPPED : WAITING, now));
         out.changed.add(otherId);
     }
 
@@ -584,7 +594,40 @@ public class Chats
     {
         request.state(ACCEPTED);
         befriend(request.getFromId(), request.getToId(), now);
+        List<ChatMessageEntity> waited = release(request.getFromId(), request.getToId());
         retell(request.getFromId(), request.getToId(), out);
+        waited.forEach(message -> tellMessage(seat(message.getConversationId(), message.getFromId()).orElseThrow(), message, out));
+    }
+
+    /** The friend request a message went as, which says what the message says and goes with it. */
+    private Optional<ChatRequestEntity> asked(ChatMessageEntity message, Out out)
+    {
+        if (!message.isUntilFriends()) {
+            return Optional.empty();
+        }
+        String toId = seat(message.getConversationId(), message.getFromId()).orElseThrow().theirs().getAccountId();
+        Optional<ChatRequestEntity> request = requests.findByFromIdAndToIdAndStateInAndAskedAtGreaterThan(message.getFromId(), toId, PENDING, message.getSentAt() - 1).stream()
+                .filter(asked -> asked.getAskedAt() == message.getSentAt())
+                .findFirst();
+        request.ifPresent(ignored -> out.changed.addAll(ImmutableSet.of(message.getFromId(), toId)));
+        return request;
+    }
+
+    /** What waited until these two are friends, for both to see from now on. */
+    private List<ChatMessageEntity> release(String accountId, String otherId)
+    {
+        return between(accountId, otherId).map(seat -> {
+            List<ChatMessageEntity> waited = messages.findByConversationIdAndUntilFriendsTrueAndDeletedFalseOrderByNumber(seat.conversation().getId());
+            waited.forEach(message -> {
+                message.release();
+                message.changed(seat.conversation().nextChange());
+            });
+            if (!waited.isEmpty()) {
+                seat.mine().list(true);
+                seat.theirs().list(true);
+            }
+            return waited;
+        }).orElse(ImmutableList.of());
     }
 
     private void befriend(String accountId, String otherId, long now)
@@ -599,7 +642,8 @@ public class Chats
     /**
      * A message to one person. Writing back accepts a request and brings a hidden conversation back. It's withheld when the
      * other blocked the sender, or, before the other accepted, when it isn't the sender's first, has files, or the other's privacy
-     * turns it away. The other's phones hear it unless it's withheld, a request, muted, or they turned direct messages off.
+     * turns it away; then it asks to be friends, and waits for that. The other's phones hear it unless it's withheld, a request, muted, or
+     * they turned direct messages off.
      */
     private void send(String accountId, Send send, long now, Out out)
     {
@@ -618,9 +662,10 @@ public class Chats
         String conversationId = seat.conversation().getId();
         String otherId = seat.theirs().getAccountId();
         boolean open = friends.existsById(ChatFriendEntity.id(accountId, otherId)) || seat.theirs().isAccepted();
-        boolean withheld = talk.blocked(otherId, accountId) ||
-                !open && (!send.files().isEmpty() || messages.existsByConversationIdAndFromIdAndWithheldFalseAndEventNull(conversationId, accountId) ||
-                        !mayMessage(otherId, accountId));
+        boolean blocked = talk.blocked(otherId, accountId);
+        boolean turnedAway = !open && !mayMessage(otherId, accountId);
+        boolean withheld = blocked || turnedAway ||
+                !open && (!send.files().isEmpty() || messages.existsByConversationIdAndFromIdAndWithheldFalseAndEventNull(conversationId, accountId));
         if (withheld && messages.withheld(conversationId, accountId, Limit.of(MOST_WITHHELD)).size() == MOST_WITHHELD) {
             return;
         }
@@ -629,8 +674,16 @@ public class Chats
                 .isPresent());
         ChatMessageEntity message = new ChatMessageEntity(send.id(), conversationId, seat.conversation().nextNumber(), seat.conversation().nextChange(),
                 accountId, send.text(), replyTo, now, withheld);
+        if (turnedAway && !blocked) {
+            message.keepUntilFriends();
+        }
         talk.attach(message, send, out);
         say(seat, message, out);
+        if (turnedAway) {
+            // A block keeps the request away as well, and its sender sees no difference.
+            ask(accountId, otherId, note(send.text()), now, out);
+            out.changed.add(accountId);
+        }
         if (!withheld && open) {
             ring(seat, message, talk.pushed(person(otherId), accountId, send), out);
         }
@@ -944,6 +997,18 @@ public class Chats
             Optional<ChatMemberEntity> theirs = both.stream().filter(member -> !member.getAccountId().equals(accountId)).findFirst();
             return mine.isPresent() && theirs.isPresent() ? Optional.of(new Seat(conversation, mine.get(), theirs.get())) : Optional.empty();
         });
+    }
+
+    /** What a friend request says for a message: all of it, or as much of its start as a note holds; nothing where it's only files. */
+    private static Optional<String> note(String text)
+    {
+        String words = ChatFrame.BLANK.trimFrom(text);
+        if (words.length() > ChatFrame.MAX_NOTE) {
+            // Not half of a character that takes two.
+            int end = ChatFrame.MAX_NOTE - 1;
+            words = words.substring(0, Character.isLowSurrogate(words.charAt(end)) ? end - 1 : end) + "…";
+        }
+        return Optional.of(words).filter(some -> !some.isEmpty());
     }
 
     /** What a push shows of a message: all of it, or its start. */

@@ -24,6 +24,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -31,8 +32,8 @@ import java.util.UUID;
 import static java.util.Objects.requireNonNull;
 
 /**
- * A message as it stands. One withheld goes to its sender's devices alone, now and later: the other had blocked the sender, takes
- * no messages from them, or hasn't accepted the request the sender already sent.
+ * A message as it stands. One withheld goes to its sender's devices alone: for good where the other had blocked the sender or hasn't
+ * accepted the request the sender already sent, and until the two are friends where the other takes no messages from anyone else.
  */
 @Entity
 @Table(name = "chat_message", indexes = {
@@ -100,6 +101,11 @@ public class ChatMessageEntity
 
     @Column(nullable = false)
     private boolean withheld;
+
+    /** It's withheld only until they're friends. */
+    @Column(name = "until_friends", nullable = false)
+    @ColumnDefault("false")
+    private boolean untilFriends;
 
     /** Who pinned it for everyone in its conversation, and when. */
     @Getter(AccessLevel.NONE)
@@ -177,6 +183,18 @@ public class ChatMessageEntity
     public Optional<Long> getEditedAt()
     {
         return Optional.ofNullable(editedAt);
+    }
+
+    public void keepUntilFriends()
+    {
+        this.untilFriends = true;
+    }
+
+    /** The other sees it from now on. */
+    public void release()
+    {
+        this.withheld = false;
+        this.untilFriends = false;
     }
 
     /** The conversation's latest change touched it. */

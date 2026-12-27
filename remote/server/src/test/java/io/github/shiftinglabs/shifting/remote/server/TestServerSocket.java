@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.remote.server;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableListMultimap;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Iterables;
 import io.github.shiftinglabs.shifting.remote.protocol.AccountEntry;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Conversation.Member;
@@ -2011,13 +2012,13 @@ class TestServerSocket
         chats.handle(sam, new ChatFrame.Unblock(leeGitHub.id()));
         assertThat(caughtUp(sam).answers()).filteredOn(ChatFrame.Conversation.class::isInstance).hasSize(1);
 
-        // Taking messages from friends only, Lee's first message to Jane is withheld too; accepted friends talk freely.
+        // Taking messages from friends only, Jane has Lee's first one once they're friends, who talk freely.
         chats.handle(jane, new ChatFrame.Settings(new Privacy(Privacy.Who.FRIENDS, Privacy.Who.ANYONE, true, true, true), Notifications.DEFAULT));
         assertThat(chats.handle(lee, send(JANE_GITHUB, "Hi Jane")).tells()).extracting(Chats.Tell::accountId).containsOnly(lee);
         befriend(jane, lee);
         Chats.Handled friendly = chats.handle(lee, send(JANE_GITHUB, "Now we're friends"));
         assertThat(told(friendly, jane, ChatFrame.Conversation.class).getLast().status()).isEqualTo(Status.OPEN);
-        assertThat(texts(caughtUp(jane))).containsExactlyInAnyOrder("Hi Sam", "Are you there?", "Hi Jane", "Now we're friends");
+        assertThat(texts(caughtUp(jane))).containsExactlyInAnyOrder("Hi Sam", "Are you there?", "Hi Jane", "Hi Jane", "Now we're friends");
 
         // A request hidden from the list stays hidden; someone removed takes their conversations along.
         chats.handle(sam, new ChatFrame.Settings(new Privacy(Privacy.Who.ANYONE, Privacy.Who.ANYONE, true, true, true), Notifications.DEFAULT));
@@ -2031,7 +2032,85 @@ class TestServerSocket
         Chats.Handled late = chats.handle(lee, send(fromLee, "Still there?"));
         assertThat(only(late, ChatFrame.Conversation.class).status()).isEqualTo(Status.HIDDEN);
         assertThat(late.tells()).isEmpty();
-        assertThat(texts(caughtUp(jane))).containsExactly("Now we're friends");
+        assertThat(texts(caughtUp(jane))).containsExactly("Hi Jane", "Now we're friends");
+    }
+
+    @Test
+    void aFirstMessageToSomeoneWhoTakesOnlyFriendsAsksToBeOneAndComesOnceTheyAccept()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        String text = "Hi Jane, " + "about the login page. ".repeat(20).strip();
+        // As everyone starts, she takes them from friends and from people who share a repository, and Sam shares none.
+        Chats.Handled wrote = chats.handle(sam, send(JANE_GITHUB, text));
+        ChatFrame.Conversation waiting = told(wrote, sam, ChatFrame.Conversation.class).getLast();
+        assertThat(waiting.status()).isEqualTo(Status.WAITING);
+        assertThat(wrote.tells()).extracting(Chats.Tell::accountId).containsOnly(sam);
+        assertThat(wrote.changed()).contains(jane, sam);
+        assertThat(chatState(sam).outgoing()).extracting(request -> request.person().github()).containsExactly(JANE_GITHUB);
+        // What he adds meanwhile waits as well, and asks no second time.
+        chats.handle(sam, send(waiting.id(), "And the logout page"));
+        ChatFrame.Request asked = Iterables.getOnlyElement(chatState(jane).incoming());
+        assertThat(asked.note().orElseThrow()).hasSize(ChatFrame.MAX_NOTE).startsWith("Hi Jane, about the login page.").endsWith("…");
+        assertThat(caughtUp(jane).answers()).doesNotHaveAnyElementsOfTypes(ChatFrame.Conversation.class, ChatFrame.Messages.class);
+
+        // The conversation comes before what's in it, all of it unread.
+        List<ChatFrame> heard = chats.handle(jane, new ChatFrame.Answer(asked.id(), ChatFrame.Answer.Choice.ACCEPT)).tells().stream()
+                .filter(tell -> tell.accountId().equals(jane)).map(Chats.Tell::frame).toList();
+        assertThat(heard.getFirst()).isInstanceOfSatisfying(ChatFrame.Conversation.class, opened -> {
+            assertThat(opened.status()).isEqualTo(Status.OPEN);
+            assertThat(opened.unread()).isEqualTo(2);
+        });
+        assertThat(texts(caughtUp(jane))).containsExactly(text, "And the logout page");
+        assertThat(texts(caughtUp(sam))).containsExactly(text, "And the logout page");
+        assertThat(heard.stream().filter(ChatFrame.Messages.class::isInstance)).hasSize(2);
+    }
+
+    @Test
+    void theFriendRequestAMessageWentAsFollowsIt()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        ChatFrame.Send first = send(JANE_GITHUB, "Hi Jnae");
+        UUID conversation = told(chats.handle(sam, first), sam, ChatFrame.Conversation.class).getLast().id();
+        clock.advance(Duration.ofMinutes(1));
+        ChatFrame.Send second = send(conversation, "It's about the login page");
+        chats.handle(sam, second);
+        assertThat(chats.handle(sam, new ChatFrame.Edit(first.id(), "Hi Jane", Optional.empty())).changed()).contains(jane);
+        // Only its own message changes it.
+        chats.handle(sam, new ChatFrame.Edit(second.id(), "It's about the logout page", Optional.empty()));
+        assertThat(chatState(jane).incoming()).extracting(ChatFrame.Request::note).containsExactly(Optional.of("Hi Jane"));
+
+        assertThat(chats.handle(sam, new ChatFrame.Delete(first.id())).changed()).contains(jane);
+        assertThat(chatState(jane).incoming()).isEmpty();
+        assertThat(chatState(sam).outgoing()).isEmpty();
+        // The next one asks again, and one from before it changes nothing of that.
+        clock.advance(Duration.ofMinutes(1));
+        chats.handle(sam, send(conversation, "Do you have a minute?"));
+        chats.handle(sam, new ChatFrame.Edit(second.id(), "It's about signing out", Optional.empty()));
+        assertThat(chatState(jane).incoming()).extracting(ChatFrame.Request::note).containsExactly(Optional.of("Do you have a minute?"));
+        // Friends after all, she sees what's left of it.
+        befriend(jane, sam);
+        assertThat(texts(caughtUp(jane))).containsExactly("It's about signing out", "Do you have a minute?");
+    }
+
+    @Test
+    void whatABlockKeptAwayStaysAwayFromSomeoneWhoTakesOnlyFriendsToo()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        chats.handle(jane, new ChatFrame.Block(SAM_GITHUB.id()));
+        // As with anyone else she doesn't take messages from, as far as Sam can tell.
+        Chats.Handled wrote = chats.handle(sam, send(JANE_GITHUB, "Hello?"));
+        assertThat(told(wrote, sam, ChatFrame.Conversation.class).getLast().status()).isEqualTo(Status.WAITING);
+        assertThat(chatState(sam).outgoing()).hasSize(1);
+        assertThat(chatState(jane).incoming()).isEmpty();
+        chats.handle(jane, new ChatFrame.Unblock(SAM_GITHUB.id()));
+        assertThat(chatState(jane).incoming()).isEmpty();
+        chats.handle(jane, new ChatFrame.Ask(SAM_GITHUB.id(), Optional.empty()));
+        chats.handle(sam, new ChatFrame.Answer(Iterables.getOnlyElement(chatState(sam).incoming()).id(), ChatFrame.Answer.Choice.ACCEPT));
+        assertThat(chatState(jane).friends()).hasSize(1);
+        assertThat(texts(caughtUp(jane))).isEmpty();
     }
 
     @Test

@@ -76,6 +76,11 @@ public class ChatRequestEntity
         return Optional.ofNullable(note);
     }
 
+    public void note(Optional<String> note)
+    {
+        this.note = note.orElse(null);
+    }
+
     public void state(State state)
     {
         this.state = requireNonNull(state, "state is null");
