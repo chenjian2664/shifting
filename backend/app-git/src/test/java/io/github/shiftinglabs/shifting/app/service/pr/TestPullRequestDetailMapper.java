@@ -74,6 +74,8 @@ class TestPullRequestDetailMapper
         assertThat(PullRequestDetailMapper.toCheckRuns(checks)).extracting(PullRequestDetail.CheckRun::category).containsExactly(category);
         assertThat(PullRequestDetailMapper.aggregateCiStatus(checks)).isEqualTo(expected);
         assertThat(PullRequestDetailMapper.failingCheckNames(checks)).isEqualTo(expected == PullRequestDetail.CiStatus.FAILING ? ImmutableList.of("build") : ImmutableList.of());
+        assertThat(PullRequestDetailMapper.storedChecks(checks)).isEqualTo(new StoredChecks(
+                expected, new PassedChecks(expected == PullRequestDetail.CiStatus.PASSING ? 1 : 0, 1), PullRequestDetailMapper.failingCheckNames(checks)));
     }
 
     @Test
@@ -91,6 +93,7 @@ class TestPullRequestDetailMapper
         var checks = ImmutableList.of(check("build", "completed", "failure"), new PrCheckRunState(2L, "build", "waiting", null, null, "check_run", null, null));
         assertThat(PullRequestDetailMapper.aggregateCiStatus(checks)).isEqualTo(PullRequestDetail.CiStatus.PENDING);
         assertThat(PullRequestDetailMapper.failingCheckNames(checks)).isEmpty();
+        assertThat(PullRequestDetailMapper.storedChecks(checks).passed()).isEqualTo(new PassedChecks(0, 1));
     }
 
     @Test

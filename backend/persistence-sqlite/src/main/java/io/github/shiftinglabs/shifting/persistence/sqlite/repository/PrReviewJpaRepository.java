@@ -19,14 +19,23 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 public interface PrReviewJpaRepository
         extends JpaRepository<PrReviewEntity, Long>
 {
     List<PrReviewEntity> findByPrId(Long prId);
 
+    /** Comments decide nothing, and their texts are most of what is stored of reviews. */
+    @Query("SELECT e.prId AS prId, e.login AS login, e.state AS state, e.submittedAt AS submittedAt FROM PrReviewEntity e "
+            + "WHERE e.prId IN :ids AND e.state NOT IN ('COMMENTED', 'PENDING') ORDER BY e.id")
+    List<Verdict> findVerdicts(@Param("ids") Set<Long> ids);
+
     @Modifying
     @Query("DELETE FROM PrReviewEntity e WHERE e.prId = :prId")
     void deleteByPrId(@Param("prId") Long prId);
+
+    record Verdict(long prId, String login, String state, Instant submittedAt) {}
 }

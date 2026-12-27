@@ -35,6 +35,9 @@ public record AttentionPullRequest(
         Instant attentionActivityAt,
         List<PrCommitLine> commitsSinceReview,
         List<String> failingChecks,
+        // Both as in ListedPullRequest.
+        Optional<PassedChecks> checks,
+        List<String> approvedBy,
         boolean mentioned,
         // What the mention's newest activity says, once read: an alert waits for it, and none is sent when it asks nothing.
         EventRead mentionRead,

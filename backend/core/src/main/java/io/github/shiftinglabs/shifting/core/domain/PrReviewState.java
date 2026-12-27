@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -50,5 +51,15 @@ public record PrReviewState(Long remoteId, String login, String avatarUrl, boole
                 .filter(review -> !"COMMENTED".equals(review.state()) && !"PENDING".equals(review.state()))
                 .forEach(review -> verdicts.put(review.login().toLowerCase(Locale.ROOT), review));
         return verdicts.values();
+    }
+
+    /** Who approves by their latest verdict, the oldest approval first. */
+    public static List<String> approvers(List<PrReviewState> reviews)
+    {
+        return latestVerdicts(reviews).stream()
+                .filter(review -> GithubReviewState.APPROVED.equals(review.state()))
+                .sorted(Comparator.comparing((PrReviewState review) -> Optional.ofNullable(review.submittedAt()).orElse(Instant.EPOCH)).thenComparing(PrReviewState::login))
+                .map(PrReviewState::login)
+                .collect(toImmutableList());
     }
 }

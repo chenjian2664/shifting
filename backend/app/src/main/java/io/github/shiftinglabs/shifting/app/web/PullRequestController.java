@@ -16,6 +16,8 @@ package io.github.shiftinglabs.shifting.app.web;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.service.pr.AttentionList;
 import io.github.shiftinglabs.shifting.app.service.pr.AttentionPullRequest;
+import io.github.shiftinglabs.shifting.app.service.pr.ListedPullRequest;
+import io.github.shiftinglabs.shifting.app.service.pr.ListedPullRequestPage;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestBrief;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestFileContent;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
@@ -24,11 +26,9 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.domain.DiffCommit;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
-import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestCheckLog;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetailRefresh;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
 import io.github.shiftinglabs.shifting.core.domain.RepoUser;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryLabel;
 import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
@@ -68,9 +68,9 @@ public class PullRequestController
     }
 
     @GetMapping("/prs")
-    public PullRequestPage list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size)
+    public ListedPullRequestPage list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size)
     {
-        return pullRequests.listPullRequests(page, size);
+        return pullRequests.listed(pullRequests.listPullRequests(page, size));
     }
 
     @GetMapping("/prs/attention")
@@ -85,15 +85,15 @@ public class PullRequestController
     }
 
     @GetMapping("/prs/stored")
-    public Optional<PullRequest> stored(@RequestParam("repo") String repo, @RequestParam("number") int number, PullRequestRoute route)
+    public Optional<ListedPullRequest> stored(@RequestParam("repo") String repo, @RequestParam("number") int number, PullRequestRoute route)
     {
-        return pullRequests.findStored(pullRequests.prepareStoredRead(route, repo, number));
+        return pullRequests.findStored(pullRequests.prepareStoredRead(route, repo, number)).map(pullRequests::listed);
     }
 
     @GetMapping("/prs/lookup")
-    public PullRequest lookup(@RequestParam("repo") String repo, @RequestParam("number") int number, PullRequestRoute route)
+    public ListedPullRequest lookup(@RequestParam("repo") String repo, @RequestParam("number") int number, PullRequestRoute route)
     {
-        return pullRequests.lookupPullRequest(pullRequests.prepareRead(route, repo, number));
+        return pullRequests.listed(pullRequests.lookupPullRequest(pullRequests.prepareRead(route, repo, number)));
     }
 
     /** For a hover card, which must neither reach the provider nor mark the pull request viewed the way opening its detail does. */
@@ -124,9 +124,9 @@ public class PullRequestController
     }
 
     @PatchMapping("/prs/{prId}/monitor")
-    public PullRequest monitor(@PathVariable long prId, @RequestBody MonitorRequest request, PullRequestRoute route)
+    public ListedPullRequest monitor(@PathVariable long prId, @RequestBody MonitorRequest request, PullRequestRoute route)
     {
-        return pullRequests.setMonitored(prId, request.monitored(), route);
+        return pullRequests.listed(pullRequests.setMonitored(prId, request.monitored(), route));
     }
 
     public record MonitorRequest(Boolean monitored)

@@ -87,6 +87,9 @@ public interface PrDetailStore
     /** Reads the cached check runs of each requested PR in stored order; a PR without any has no entry. */
     Map<Long, List<PrCheckRunState>> findCheckRuns(Set<Long> prIds);
 
+    /** Reads who approves each requested PR by their latest verdict, the oldest approval first, without review texts; a PR without a verdict has no entry. */
+    Map<Long, List<String>> findApprovers(Set<Long> prIds);
+
     Optional<String> findCheckRunsEtag(long prId);
 
     Optional<String> findCommitStatusesEtag(long prId);

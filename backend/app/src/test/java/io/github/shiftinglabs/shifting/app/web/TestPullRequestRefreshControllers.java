@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.AttentionList;
+import io.github.shiftinglabs.shifting.app.service.pr.PassedChecks;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestBrief;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
@@ -47,6 +48,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestCheckLog;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetailRefresh;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
 import io.github.shiftinglabs.shifting.core.domain.Workspace.Topology;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
 import io.github.shiftinglabs.shifting.core.hosting.HostingCapabilities;
@@ -71,6 +73,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
@@ -201,6 +204,8 @@ class TestPullRequestRefreshControllers
         when(pullRequests.findCachedCommitsSinceReview(candidates)).thenReturn(ImmutableMap.of(12L, ImmutableList.of(
                 new PrCommitLine("4f1a2c9", "Map CommitFailedException", Optional.of("alice"), NOW))));
         when(pullRequests.findCachedFailingChecks(candidates)).thenReturn(ImmutableMap.of(13L, ImmutableList.of("ci / test")));
+        when(pullRequests.findCachedPassedChecks(candidates)).thenReturn(ImmutableMap.of(12L, new PassedChecks(9, 14)));
+        when(pullRequests.findCachedApprovers(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(13L, ImmutableList.of("maya", "sam")));
         when(pullRequests.findMentioned(candidates)).thenReturn(ImmutableSet.of(13L));
         when(pullRequests.findCommented(candidates)).thenReturn(ImmutableSet.of(12L));
         when(pullRequests.findFixedIssues(candidates)).thenReturn(ImmutableMap.of(12L, 5));
@@ -229,6 +234,11 @@ class TestPullRequestRefreshControllers
                 .andExpect(jsonPath("$[0].commitsSinceReview[0].sha").value("4f1a2c9"))
                 .andExpect(jsonPath("$[0].commitsSinceReview[0].message").value("Map CommitFailedException"))
                 .andExpect(jsonPath("$[0].failingChecks").isEmpty())
+                .andExpect(jsonPath("$[0].checks.passed").value(9))
+                .andExpect(jsonPath("$[0].checks.total").value(14))
+                .andExpect(jsonPath("$[0].approvedBy").isEmpty())
+                .andExpect(jsonPath("$[1].checks").value(nullValue()))
+                .andExpect(jsonPath("$[1].approvedBy", contains("maya", "sam")))
                 .andExpect(jsonPath("$[0].mentioned").value(false))
                 .andExpect(jsonPath("$[0].commented").value(true))
                 .andExpect(jsonPath("$[1].commented").value(false))
@@ -255,6 +265,8 @@ class TestPullRequestRefreshControllers
         verify(pullRequests).findCachedAttentionActivities(candidates);
         verify(pullRequests).findCachedCommitsSinceReview(candidates);
         verify(pullRequests).findCachedFailingChecks(candidates);
+        verify(pullRequests).findCachedPassedChecks(candidates);
+        verify(pullRequests).findCachedApprovers(ImmutableSet.of(12L, 13L));
         verify(pullRequests).findMentioned(candidates);
         verify(pullRequests).findCommented(candidates);
         verify(pullRequests).findFixedIssues(candidates);
@@ -350,15 +362,46 @@ class TestPullRequestRefreshControllers
         mvc.perform(get("/prs/stored").queryParam("repo", "owner/repository").queryParam("number", "12"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(12))
-                .andExpect(jsonPath("$.repo").value("owner/repository"));
+                .andExpect(jsonPath("$.repo").value("owner/repository"))
+                .andExpect(jsonPath("$.checks").value(nullValue()))
+                .andExpect(jsonPath("$.approvedBy").isEmpty());
         mvc.perform(get("/prs/stored").queryParam("repo", "owner/repository").queryParam("number", "13"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("null"));
 
         verify(pullRequests).findStored(read("owner/repository", 12));
         verify(pullRequests).findStored(read("owner/repository", 13));
+        verify(pullRequests).findCachedPassedChecks(ImmutableList.of(attentionPullRequest(12)));
+        verify(pullRequests).findCachedApprovers(ImmutableSet.of(12L));
         verifyNoMoreInteractions(ignoreStubs(pullRequests));
         verifyNoInteractions(refresh);
+    }
+
+    @Test
+    void aPageAndTheAnswerToMonitoringSayHowManyChecksPassedAndWhoApproved()
+            throws Exception
+    {
+        PullRequestService pullRequests = pullRequests();
+        PullRequest row = attentionPullRequest(12);
+        when(pullRequests.listPullRequests(0, 50)).thenReturn(new PullRequestPage(ImmutableList.of(row), 0, 50, 1, 1, false));
+        when(pullRequests.setMonitored(12, true, PullRequestRoute.of(null, null))).thenReturn(row);
+        when(pullRequests.findCachedPassedChecks(ImmutableList.of(row))).thenReturn(ImmutableMap.of(12L, new PassedChecks(9, 14)));
+        when(pullRequests.findCachedApprovers(ImmutableSet.of(12L))).thenReturn(ImmutableMap.of(12L, ImmutableList.of("maya")));
+        var mvc = routed(new PullRequestController(pullRequests, mock(PullRequestRefreshService.class))).build();
+
+        mvc.perform(get("/prs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalPullRequests").value(1))
+                .andExpect(jsonPath("$.pullRequests[0].id").value(12))
+                .andExpect(jsonPath("$.pullRequests[0].pullRequest").doesNotExist())
+                .andExpect(jsonPath("$.pullRequests[0].checks.passed").value(9))
+                .andExpect(jsonPath("$.pullRequests[0].checks.total").value(14))
+                .andExpect(jsonPath("$.pullRequests[0].approvedBy[0]").value("maya"));
+        mvc.perform(patch("/prs/12/monitor").contentType(MediaType.APPLICATION_JSON).content("{\"monitored\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(12))
+                .andExpect(jsonPath("$.checks.passed").value(9))
+                .andExpect(jsonPath("$.approvedBy[0]").value("maya"));
     }
 
     @Test
@@ -846,6 +889,8 @@ class TestPullRequestRefreshControllers
         when(service.prepareStoredRead(any(PullRequestRoute.class), anyString(), anyInt())).thenAnswer(call -> read(call.getArgument(1), call.getArgument(2)));
         // The rows are built from the cached reads stubbed in each test.
         when(service.attention(any())).thenCallRealMethod();
+        when(service.listed(any(PullRequest.class))).thenCallRealMethod();
+        when(service.listed(any(PullRequestPage.class))).thenCallRealMethod();
         when(service.attentionList()).thenAnswer(_ -> new AttentionList("boot-7-42", service.attention(Optional.empty())));
         return service;
     }

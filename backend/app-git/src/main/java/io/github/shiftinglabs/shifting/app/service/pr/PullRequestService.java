@@ -142,7 +142,8 @@ public class PullRequestService
     private final StoredFacts<String> authorAvatars;
     private final StoredFacts<String> headShas;
     private final StoredFacts<PrActivitySummary> latestActivities;
-    private final StoredFacts<List<String>> failingCheckNames;
+    private final StoredFacts<StoredChecks> storedChecks;
+    private final StoredFacts<List<String>> approvers;
     private volatile SavedTimes savedTimes;
     private final Object candidatesLock = new Object();
     private Candidates storedCandidates;
@@ -203,8 +204,9 @@ public class PullRequestService
         this.authorAvatars = new StoredFacts<>(details::findAuthorAvatarUrls);
         this.headShas = new StoredFacts<>(details::findHeadShas);
         this.latestActivities = new StoredFacts<>(details::findLatestActivities);
-        this.failingCheckNames = new StoredFacts<>(ids -> details.findCheckRuns(ids).entrySet().stream()
-                .collect(toImmutableMap(Map.Entry::getKey, entry -> PullRequestDetailMapper.failingCheckNames(entry.getValue()))));
+        this.storedChecks = new StoredFacts<>(ids -> details.findCheckRuns(ids).entrySet().stream()
+                .collect(toImmutableMap(Map.Entry::getKey, entry -> PullRequestDetailMapper.storedChecks(entry.getValue()))));
+        this.approvers = new StoredFacts<>(details::findApprovers);
         this.viewStateStore = requireNonNull(viewStateStore, "viewStateStore is null");
         this.credentialService = requireNonNull(credentialService, "credentialService is null");
         this.connections = requireNonNull(connections, "connections is null");
@@ -229,6 +231,27 @@ public class PullRequestService
     {
         checkPage(page, pageSize);
         return store.findPage(page, pageSize);
+    }
+
+    /** The page with what its rows show of their stored details. */
+    public ListedPullRequestPage listed(PullRequestPage page)
+    {
+        List<PullRequest> rows = page.pullRequests();
+        Map<Long, PassedChecks> checks = findCachedPassedChecks(rows);
+        Map<Long, List<String>> approvedBy = findCachedApprovers(rows.stream().map(PullRequest::id).collect(toImmutableSet()));
+        return new ListedPullRequestPage(rows.stream().map(row -> listed(row, checks, approvedBy)).collect(toImmutableList()), page.page(), page.pageSize(),
+                page.totalPullRequests(), page.openPullRequests(), page.hasMore());
+    }
+
+    /** One row as the list it goes into has it. */
+    public ListedPullRequest listed(PullRequest row)
+    {
+        return listed(row, findCachedPassedChecks(ImmutableList.of(row)), findCachedApprovers(ImmutableSet.of(row.id())));
+    }
+
+    private static ListedPullRequest listed(PullRequest row, Map<Long, PassedChecks> checks, Map<Long, List<String>> approvedBy)
+    {
+        return new ListedPullRequest(row, Optional.ofNullable(checks.get(row.id())), approvedBy.getOrDefault(row.id(), ImmutableList.of()));
     }
 
     /**
@@ -272,6 +295,8 @@ public class PullRequestService
         Map<Long, Instant> attentionActivities = findCachedAttentionActivities(candidates);
         Map<Long, List<PrCommitLine>> commits = findCachedCommitsSinceReview(candidates);
         Map<Long, List<String>> failingChecks = findCachedFailingChecks(candidates);
+        Map<Long, PassedChecks> checks = findCachedPassedChecks(candidates);
+        Map<Long, List<String>> approvedBy = findCachedApprovers(ids);
         Set<Long> mentioned = findMentioned(candidates);
         Set<Long> commented = findCommented(candidates);
         Map<Long, Integer> fixedIssues = findFixedIssues(candidates);
@@ -279,7 +304,8 @@ public class PullRequestService
         return candidates.stream()
                 .map(pullRequest -> new AttentionPullRequest(pullRequest, heads.get(pullRequest.id()), avatars.get(pullRequest.id()), activities.get(pullRequest.id()),
                         attentionActivities.get(pullRequest.id()), commits.getOrDefault(pullRequest.id(), ImmutableList.of()),
-                        failingChecks.getOrDefault(pullRequest.id(), ImmutableList.of()), mentioned.contains(pullRequest.id()), mentionReads.get(pullRequest.id()),
+                        failingChecks.getOrDefault(pullRequest.id(), ImmutableList.of()), Optional.ofNullable(checks.get(pullRequest.id())),
+                        approvedBy.getOrDefault(pullRequest.id(), ImmutableList.of()), mentioned.contains(pullRequest.id()), mentionReads.get(pullRequest.id()),
                         commented.contains(pullRequest.id()),
                         Optional.ofNullable(fixedIssues.get(pullRequest.id())),
                         routes.getOrDefault(pullRequest.id(), none).workspaceId().orElse(null),
@@ -549,7 +575,37 @@ public class PullRequestService
                         || activityIsCurrent(pullRequest, freshness.getOrDefault(pullRequest.id(), PrDetailFreshness.unknown()).checksAt()))
                 .map(PullRequest::id)
                 .collect(toImmutableSet());
-        return failingCheckNames.find(failing, savedTimes());
+        return storedChecks.find(failing, savedTimes()).entrySet().stream().collect(toImmutableMap(Map.Entry::getKey, entry -> entry.getValue().failing()));
+    }
+
+    /** How many checks of each open pull request passed, where the stored runs are those its CI status tells of. */
+    public Map<Long, PassedChecks> findCachedPassedChecks(List<PullRequest> pullRequests)
+    {
+        List<PullRequest> open = pullRequests.stream().filter(PullRequest::open).collect(toImmutableList());
+        Map<Long, StoredChecks> stored = storedChecks.find(open.stream().map(PullRequest::id).collect(toImmutableSet()), savedTimes());
+        Map<Long, PrDetailFreshness> freshness = details.findFreshness(stored.keySet());
+        Map<Long, Instant> since = store.findCiStatusTimes(stored.keySet());
+        return open.stream()
+                .filter(pullRequest -> stored.containsKey(pullRequest.id()))
+                .filter(pullRequest -> freshness.getOrDefault(pullRequest.id(), PrDetailFreshness.unknown()).checksAt()
+                        .filter(readAt -> tellOfStatus(stored.get(pullRequest.id()), readAt, pullRequest, Optional.ofNullable(since.get(pullRequest.id())))).isPresent())
+                .collect(toImmutableMap(PullRequest::id, pullRequest -> stored.get(pullRequest.id()).passed()));
+    }
+
+    /**
+     * A push or a rerun starts other runs, so those stored before say nothing of the new ones. A detail read can also see the new runs
+     * before the summary that gives the row their status, so runs read since the push that say the same as the row count, too.
+     */
+    private static boolean tellOfStatus(StoredChecks checks, Instant readAt, PullRequest pullRequest, Optional<Instant> statusSince)
+    {
+        return statusSince.filter(since -> !readAt.isBefore(since)).isPresent()
+                || checks.status() == pullRequest.ciStatus() && (pullRequest.headPushedAt() == null || !readAt.isBefore(pullRequest.headPushedAt()));
+    }
+
+    /** Who approves each pull request by their latest verdict, the oldest approval first. */
+    public Map<Long, List<String>> findCachedApprovers(Set<Long> prIds)
+    {
+        return approvers.find(prIds, savedTimes());
     }
 
     private static boolean activityIsCurrent(PullRequest pullRequest, Optional<Instant> checkedAt)

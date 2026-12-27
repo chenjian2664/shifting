@@ -74,6 +74,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestCheckLog;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetailRefresh;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RecentReason;
 import io.github.shiftinglabs.shifting.core.domain.RecentTextKind;
@@ -949,6 +950,64 @@ class TestPullRequestService
         verify(detailStore).findFreshness(ImmutableSet.of(12L));
         verifyNoMoreInteractions(detailStore);
         verifyNoInteractions(gitHub, writes, repositories, actions, accounts, diffStore, metadata);
+    }
+
+    /** The checks came to their status a minute after the review, and the times below are seconds from it. */
+    @ParameterizedTest
+    @CsvSource({
+            "PENDING, 60, , true",
+            "PENDING, 59, 30, true",
+            "PENDING, 59, , true",
+            "PENDING, 29, 30, false",
+            "PENDING, , 30, false",
+            "FAILING, 59, 30, false",
+            "FAILING, 60, 30, true",
+            ", 59, 30, false"})
+    void countsPassedChecksOnlyFromTheRunsTheStatusTellsOf(PullRequestDetail.CiStatus status, Integer read, Integer pushed, boolean known)
+    {
+        PullRequest open = attentionPullRequest(12, null, null, Optional.ofNullable(pushed).map(REVIEWED_AT::plusSeconds).orElse(null), status);
+        PullRequest merged = storedPullRequest("merged", REVIEWED_AT, REVIEWED_AT);
+        when(detailStore.findSyncedTimes()).thenReturn(ImmutableMap.of(12L, REVIEWED_AT));
+        when(detailStore.findCheckRuns(ImmutableSet.of(12L))).thenReturn(ImmutableMap.of(12L, ImmutableList.of(
+                new PrCheckRunState(1L, "ci / test", "in_progress", null, null, "check_run", REVIEWED_AT, null),
+                new PrCheckRunState(2L, "ci / lint", "completed", "success", null, "check_run", REVIEWED_AT, REVIEWED_AT),
+                new PrCheckRunState(3L, "ci / docs", "completed", "skipped", null, "check_run", REVIEWED_AT, REVIEWED_AT))));
+        when(detailStore.findFreshness(ImmutableSet.of(12L))).thenReturn(ImmutableMap.of(12L,
+                new PrDetailFreshness(Optional.empty(), Optional.empty(), Optional.ofNullable(read).map(REVIEWED_AT::plusSeconds), Optional.empty())));
+        when(store.findCiStatusTimes(ImmutableSet.of(12L))).thenReturn(ImmutableMap.of(12L, REVIEWED_AT.plusSeconds(60)));
+
+        assertThat(service.findCachedPassedChecks(ImmutableList.of(open))).isEqualTo(known ? ImmutableMap.of(12L, new PassedChecks(2, 3)) : ImmutableMap.of());
+        assertThat(service.findCachedPassedChecks(ImmutableList.of(merged))).isEmpty();
+        verifyNoInteractions(gitHub, summaries, writes, repositories, actions, accounts, diffStore, metadata);
+    }
+
+    @Test
+    void listsAPageWithItsChecksAndApproversInOneReadEach()
+    {
+        PullRequest running = attentionPullRequest(12, null, null, null, PullRequestDetail.CiStatus.PENDING);
+        PullRequest approved = attentionPullRequest(13, null, null, null, PullRequestDetail.CiStatus.PASSING);
+        PullRequest unread = attentionPullRequest(14, null, null, null, PullRequestDetail.CiStatus.PENDING);
+        when(store.findPage(1, 3)).thenReturn(new PullRequestPage(ImmutableList.of(running, approved, unread), 1, 3, 9, 7, true));
+        when(detailStore.findSyncedTimes()).thenReturn(ImmutableMap.of(12L, REVIEWED_AT, 13L, REVIEWED_AT));
+        when(detailStore.findCheckRuns(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(12L, ImmutableList.of(
+                new PrCheckRunState(1L, "ci / test", "queued", null, null, "check_run", null, null))));
+        when(detailStore.findFreshness(ImmutableSet.of(12L))).thenReturn(ImmutableMap.of(12L,
+                new PrDetailFreshness(Optional.empty(), Optional.empty(), Optional.of(REVIEWED_AT), Optional.empty())));
+        when(detailStore.findApprovers(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(13L, ImmutableList.of("maya", "sam")));
+
+        ListedPullRequestPage page = service.listed(service.listPullRequests(1, 3));
+        assertThat(page).isEqualTo(new ListedPullRequestPage(ImmutableList.of(
+                new ListedPullRequest(running, Optional.of(new PassedChecks(0, 1)), ImmutableList.of()),
+                new ListedPullRequest(approved, Optional.empty(), ImmutableList.of("maya", "sam")),
+                new ListedPullRequest(unread, Optional.empty(), ImmutableList.of())), 1, 3, 9, 7, true));
+        // A page that is read again while no detail was saved keeps what it knows, and one row says the same as its page.
+        assertThat(service.listed(service.listPullRequests(1, 3))).isEqualTo(page);
+        assertThat(service.listed(approved)).isEqualTo(page.pullRequests().get(1));
+
+        verify(detailStore).findSyncedTimes();
+        verify(detailStore).findCheckRuns(any());
+        verify(detailStore).findApprovers(any());
+        verify(detailStore, never()).find(anyLong());
     }
 
     @ParameterizedTest

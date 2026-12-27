@@ -99,6 +99,13 @@ final class PullRequestDetailMapper
         return candidate.remoteId() != null && (kept.remoteId() == null || candidate.remoteId() > kept.remoteId());
     }
 
+    static StoredChecks storedChecks(List<PrCheckRunState> checkRuns)
+    {
+        List<PrCheckRunState> latest = dedupeCheckRunsByName(checkRuns);
+        int passed = (int) latest.stream().filter(checkRun -> checkCiStatus(checkRun) == PullRequestDetail.CiStatus.PASSING).count();
+        return new StoredChecks(aggregateCiStatus(checkRuns), new PassedChecks(passed, latest.size()), failingCheckNames(checkRuns));
+    }
+
     /** The names of the latest runs that fail, in the order the aggregate CI status reads them. */
     static List<String> failingCheckNames(List<PrCheckRunState> checkRuns)
     {

@@ -47,6 +47,7 @@ import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrDetailJpa
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrDetailJpaRepository.StateSummary;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrDetailJpaRepository.SyncedTime;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrReviewJpaRepository;
+import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrReviewJpaRepository.Verdict;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrTimelineJpaRepository;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrTimelineJpaRepository.ActivityCandidate;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrTimelineJpaRepository.ChangeEvent;
@@ -73,6 +74,7 @@ import java.util.function.Function;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableListMultimap.toImmutableListMultimap;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
@@ -341,6 +343,19 @@ public class SqlitePrDetailStore
             checkRuns.computeIfAbsent(checkRun.getPrId(), ignored -> new ArrayList<>()).add(checkRun.toDomain());
         }
         return checkRuns.entrySet().stream().collect(toImmutableMap(Map.Entry::getKey, entry -> ImmutableList.copyOf(entry.getValue())));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, List<String>> findApprovers(Set<Long> prIds)
+    {
+        requireNonNull(prIds, "prIds is null");
+        if (prIds.isEmpty()) {
+            return ImmutableMap.of();
+        }
+        ImmutableListMultimap<Long, PrReviewState> verdicts = reviewRepo.findVerdicts(prIds).stream().collect(toImmutableListMultimap(Verdict::prId,
+                row -> new PrReviewState(null, row.login(), null, false, row.state(), row.submittedAt(), null, null, null)));
+        return Multimaps.asMap(verdicts).entrySet().stream().collect(toImmutableMap(Map.Entry::getKey, entry -> PrReviewState.approvers(entry.getValue())));
     }
 
     private static void mergeActivity(Map<Long, PrActivitySummary> latest, long prId, PrActivitySummary activity)

@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.agent.RepositorySignIn;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
+import io.github.shiftinglabs.shifting.app.service.pr.ListedPullRequestPage;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
@@ -43,7 +44,6 @@ import io.github.shiftinglabs.shifting.core.domain.IssueFilter;
 import io.github.shiftinglabs.shifting.core.domain.IssueStanding;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
 import io.github.shiftinglabs.shifting.core.domain.RemoteSource;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssueDetail;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryMetadataSnapshot;
@@ -176,9 +176,9 @@ public class WorkspaceController
     }
 
     @GetMapping("/{workspaceId}/pull-requests")
-    public PullRequestPage pullRequests(@PathVariable String workspaceId, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size)
+    public ListedPullRequestPage pullRequests(@PathVariable String workspaceId, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size)
     {
-        return pullRequests.listWorkspacePullRequests(workspaceId, page, size, "");
+        return pullRequests.listed(pullRequests.listWorkspacePullRequests(workspaceId, page, size, ""));
     }
 
     @GetMapping("/{workspaceId}/pull-requests/merged")

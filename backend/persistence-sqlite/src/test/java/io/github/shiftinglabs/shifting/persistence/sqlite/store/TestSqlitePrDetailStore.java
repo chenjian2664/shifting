@@ -418,6 +418,23 @@ class TestSqlitePrDetailStore
     }
 
     @Test
+    void namesTheApproversOfEveryRequestedPullRequestWithoutReadingReviewTexts()
+    {
+        store.saveCached(prId, detail(ImmutableList.of(
+                new PrReviewState(1L, "sam", null, false, "APPROVED", NOW.plusSeconds(60), "Ship it", null, null),
+                new PrReviewState(2L, "maya", null, false, "APPROVED", NOW, "Good", null, null),
+                new PrReviewState(3L, "maya", null, false, "COMMENTED", NOW.plusSeconds(90), "One more thing", null, null)), ImmutableList.of()));
+        store.saveCached(prId + 1, detail(ImmutableList.of(review(4, "lee", "Looks odd")), ImmutableList.of()));
+        store.saveCached(prId + 2, detail(ImmutableList.of(new PrReviewState(5L, "ana", null, false, "APPROVED", NOW, null, null, null)), ImmutableList.of()));
+        reviews.flush();
+        RecordingStatementInspector.STATEMENTS.clear();
+
+        assertThat(store.findApprovers(ImmutableSet.of(prId, prId + 1))).containsExactlyEntriesOf(ImmutableMap.of(prId, ImmutableList.of("maya", "sam")));
+        assertThat(RecordingStatementInspector.STATEMENTS).singleElement().satisfies(sql -> assertThat(sql).contains("pr_reviews").doesNotContain("body"));
+        assertThat(store.findApprovers(ImmutableSet.of())).isEmpty();
+    }
+
+    @Test
     void keepsReviewVerdictsAndRequestRecipientsWithTheirOwnEvents()
     {
         store.saveCached(prId, detail(new PrTimelineEvent(1L, "reviewed", "reviewer", NOW, null, PrTimelinePayload.builder().state("APPROVED").build(), Optional.empty())));
