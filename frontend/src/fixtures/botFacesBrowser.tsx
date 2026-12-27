@@ -89,8 +89,8 @@ export async function run(): Promise<{ passed: true }> {
         message('one', 4, '`src/retry.ts:41` waits as long as the server says. A mirror that answers `Retry-After: 86400` hangs the job for a day.', null), message('two', 1, 'Right. I capped the wait at 30 seconds and added a test with that header.', 'task')]} /></Part>
     </div>
     <div style={column}>
-      <Part title="On a card on Home"><div className="home-facts"><TaskFacts notice={notice('one', null, 4)} who="Dev agent" when="4 min ago" /></div>
-        <div className="home-facts" style={{ marginTop: 8 }}><TaskFacts notice={notice('two', 'review', 12)} who="Reviewer" when="12 min ago" /></div></Part>
+      <Part title="On a card on Home"><div className="home-facts"><TaskFacts notice={notice('one', null, 4)} who="Dev agent" /></div>
+        <div className="home-facts" style={{ marginTop: 8 }}><TaskFacts notice={notice('two', 'review', 12)} who="Reviewer" /></div></Part>
       <Part title="In a pull request, for the same bot">{nameless}</Part>
       <Part title="In a chat, for a bot GitHub has no picture of"><FromChat.Provider value>{nameless}</FromChat.Provider></Part>
     </div>

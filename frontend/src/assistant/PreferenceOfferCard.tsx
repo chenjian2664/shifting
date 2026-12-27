@@ -40,7 +40,7 @@ export default function PreferenceOfferCard({ item, answered, onAnswered }: {
   return (
     <OfferForm label="Offered preference" busy={busy} error={error} ready={text.trim() !== ''} save="Save preference"
       onSave={() => void answer(text.trim())} onNotNow={() => void answer(null)}
-      head={<div className="assistant-draft__head"><SquareLibrary size={14} aria-hidden="true" /><span>Preference</span></div>}
+      icon={<SquareLibrary size={16} aria-hidden="true" />} what="Preference"
       note={<span className="assistant-draft__note" title="Saved in Settings → Rules, under How you work">Every task and the Assistant follow it</span>}>
       <textarea className="assistant-draft__body" aria-label="Preference" value={text} maxLength={MAXIMUM} readOnly={busy}
         onChange={event => setText(event.target.value)} />

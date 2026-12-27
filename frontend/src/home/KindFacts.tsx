@@ -12,10 +12,10 @@
  * limitations under the License.
  */
 import { useEffect, useState } from 'react';
-import { Check, FileText, ListChecks, LoaderCircle, X } from 'lucide-react';
+import { Clock, FileText, ListChecks } from 'lucide-react';
 import type { JiraIssueDetail } from '@shifting/jira/contracts';
 import { TimelineQuote } from '@shifting/ui/slate';
-import { plural } from '@shifting/ui/displayText';
+import { plural, weekdayDate } from '@shifting/ui/displayText';
 import Avatar from '../Avatar';
 import { renderMarkdown } from '../agents/markdown';
 import MarkdownBody from '../pulls/MarkdownBody';
@@ -57,11 +57,10 @@ export function CodeComment({ path, line, login, avatarUrl, text, repo, onAsk }:
   );
 }
 
-const CHECKS = { PASSING: { icon: Check, words: 'Checks pass' }, FAILING: { icon: X, words: 'Checks fail' }, PENDING: { icon: LoaderCircle, words: 'Checks are running' } } as const;
 const TASK = /^\s*[-*] \[([ xX])\] (.+)$/gm;
 const DAY_MS = 86_400_000;
 
-/** A draft's checks, its description's checklist and how long it has been a draft, as icons and counts, then what is left on the list. */
+/** How far a draft's checklist is and how long it has been a draft, then what is left on the list. Its checks are why it is asked about, as the head says. */
 export function DraftFacts({ target, now }: { target: AgendaTargetDto; now: number }) {
   const { repo, number } = target;
   const pull = useStoredPullRequest(repo ?? '', number ?? 0, target.workspaceId ?? undefined, target.accountId ?? undefined);
@@ -69,17 +68,12 @@ export function DraftFacts({ target, now }: { target: AgendaTargetDto; now: numb
   if (repo === null || number === null || pull === null) return null;
   const tasks = [...(brief?.body ?? '').matchAll(TASK)].map(([, mark, text]) => ({ done: mark !== ' ', text: text.trim() }));
   const left = tasks.find(task => !task.done);
-  const checks = pull.ciStatus != null && pull.ciStatus !== 'NONE' ? CHECKS[pull.ciStatus] : null;
   const days = pull.createdAt === null ? 0 : Math.floor((now - Date.parse(pull.createdAt)) / DAY_MS);
-  const CheckIcon = checks?.icon;
-  if (checks === null && tasks.length === 0 && days < 1) return null;
+  if (tasks.length === 0 && days < 1) return null;
   return <>
     <div className="home-facts" role="list" aria-label="The draft at a glance">
-      {checks !== null && CheckIcon !== undefined && <span role="listitem" className={pull.ciStatus === 'PASSING' ? 'is-add' : pull.ciStatus === 'FAILING' ? 'is-del' : ''}
-        title={checks.words}><CheckIcon size={16} aria-hidden="true" /><span className="home-facts__words">{checks.words}</span></span>}
-      {tasks.length > 0 && <span role="listitem" title={`${tasks.filter(task => task.done).length} of ${tasks.length} checklist items done`}>
-        <ListChecks size={16} aria-hidden="true" />Checklist {tasks.filter(task => task.done).length}/{tasks.length}</span>}
-      {days >= 1 && <span role="listitem" className="home-facts__words">{plural(days, 'day')} in draft</span>}
+      {tasks.length > 0 && <span role="listitem"><ListChecks size={16} aria-hidden="true" />{tasks.filter(task => task.done).length} of {plural(tasks.length, 'checklist item')} done</span>}
+      {days >= 1 && <span role="listitem"><Clock size={16} aria-hidden="true" />{plural(days, 'day')} in draft</span>}
     </div>
     {left !== undefined && <p className="home-why">Left on your checklist: “{left.text}”.</p>}
   </>;
@@ -102,7 +96,7 @@ export function TicketFolds({ item, target }: { item: string; target: AgendaTarg
   if (detail === null) return null;
   const { issue, links } = detail;
   const blocks = links.filter(link => link.relation.toLowerCase() === 'blocks').map(link => link.issue.key);
-  const due = issue.dueDate === null ? null : new Date(`${issue.dueDate}T00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const due = issue.dueDate === null ? null : weekdayDate(issue.dueDate);
   const facts = [due === null ? '' : `Due ${due}.`, blocks.length === 0 ? '' : `It blocks ${blocks.join(', ')}.`].filter(Boolean);
   return <>
     {facts.length > 0 && <p className="home-why">{facts.join(' ')}</p>}
@@ -114,7 +108,7 @@ export function TicketFolds({ item, target }: { item: string; target: AgendaTarg
       )}
       <Fold item={item} name="linked" label="Linked" count={links.length} hint={links.slice(0, 2).map(link => link.issue.key).join(', ')}>
         {() => <ul className="home-linked">{links.map(link => (
-          <li key={link.id}><span className="home-linked__relation">{link.relation}</span><code>{link.issue.key}</code><span>{link.issue.title}</span></li>
+          <li key={link.id}><span className="home-linked__relation">{link.relation}</span><span className="home-linked__key">{link.issue.key}</span><span>{link.issue.title}</span></li>
         ))}</ul>}
       </Fold>
     </Folds>

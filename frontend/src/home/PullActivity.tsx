@@ -230,9 +230,9 @@ export function RequestThreads({ target, threads, limit = threads.length }: { ta
   </>;
 }
 
-/** The event a request stands for, as the line under what its card asks: who did it and when. */
-export function RequestLine({ event, ...drawing }: { event: PullEvent } & PullDrawing) {
+/** The event a request stands for, as the line under what its card asks: who did it and, unless the card says since when it waits, when. */
+export function RequestLine({ event, timed = true, ...drawing }: { event: PullEvent; timed?: boolean } & PullDrawing) {
   const line = lineOf(event, drawing);
-  return <p className="slate-tl-text"><span className="slate-tl-actor">{line.actor}</span>{' '}<span className="slate-tl-action">{line.action}</span>{' '}
-    <time className="slate-tl-time" dateTime={event.at}>{eventTime(event.at)}</time></p>;
+  return <p className="slate-tl-text"><span className="slate-tl-actor">{line.actor}</span>{' '}<span className="slate-tl-action">{line.action}</span>
+    {timed && <>{' '}<time className="slate-tl-time" dateTime={event.at}>{eventTime(event.at)}</time></>}</p>;
 }

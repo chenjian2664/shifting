@@ -11,15 +11,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { clock, shortDate, weekdayDate, weekdayName } from '@shifting/ui/displayText';
 import type { AppPage } from '../AppSidebar';
 import { isLive, type RunningTask } from '../agents/runningTaskModel';
 import { pullRequestFromRoute, type ZoomedReference } from '../githubReference';
 import { reviewFromRoute } from '../reviews/route';
 import { issueAttentionKey } from '../home/attention';
-import { clockTime, dayText } from '../home/today';
+import { repoName } from '../home/work';
 import { isoDay } from '../recent/model';
 import { isDecision, type AppNotice } from '../notices/contracts';
-import { SETTINGS_ENTRIES, isWorkspaceSection, settingsRoute } from '../settings/routes';
+import { isWorkspaceSection, sectionNamed, settingsRoute } from '../settings/routes';
 import type { AgendaTargetDto, AssistantIntent, AssistantItemDto, AssistantReceiptDto, AssistantRowDto, AssistantSummaryDto, ReportSpan } from '../types';
 import { inDecision, laneOf, waitsOnUser, type Lane, type ResultDigest } from './results';
 import { workspaceLocationFromRoute, workspaceRoute, type WorkspaceTab } from '../workspaces/model';
@@ -180,10 +181,13 @@ export function localDay(at: string | number): string {
 export type PillState = 'working' | 'waiting' | 'done' | 'stopped' | 'failed';
 export type TaskPill = { task: RunningTask; state: PillState; notice: AppNotice | null };
 
+/** Who is up: the user, then a report to read, then the agents. */
+const TURN: Record<PillState, number> = { waiting: 0, failed: 1, stopped: 1, done: 1, working: 2 };
+
 /**
- * The tasks shown as pills, in Running's order: those at work or waiting on the user, those that ended with a report the user has not
- * read, which is the task's notice while it lasts, and the one whose card is `open`, until the user closes it. A task's decision comes
- * before its other notices, then its newest.
+ * The tasks shown as pills: those waiting on the user, those that ended with a report the user has not read, which is the task's notice
+ * while it lasts, then those at work, each in Running's order, and the one whose card is `open`, until the user closes it. A task's
+ * decision comes before its other notices, then its newest.
  */
 export function taskPills(tasks: RunningTask[], notices: AppNotice[], open: RunningTask | null = null): TaskPill[] {
   // One that left the list is over, whatever it was last listed as.
@@ -195,7 +199,24 @@ export function taskPills(tasks: RunningTask[], notices: AppNotice[], open: Runn
     if (task.status === 'RUNNING') return [{ task, state: 'working', notice }];
     if (notice === null && task.id !== open?.id) return [];
     return [{ task, state: task.status === 'FAILED' || notice?.kind === 'FAILURE' ? 'failed' : task.status === 'STOPPED' ? 'stopped' : 'done', notice }];
-  });
+  }).toSorted((left, right) => TURN[left.state] - TURN[right.state]);
+}
+
+/**
+ * What a task goes by, beside the icon that says its kind: a review or a backport by its pull request's title, and a review whose pull
+ * request was not read yet by its number.
+ */
+export function pillName({ kind, title, repository, pullRequestNumber, pullRequestTitle }: RunningTask): string {
+  if (kind !== 'REVIEW' && kind !== 'CHERRY_PICK') return title;
+  // One that reviews a task's changes goes by that task.
+  return pullRequestTitle || (kind === 'REVIEW' && pullRequestNumber !== null && !title.startsWith('Review: ') ? `${repoName(repository)} #${pullRequestNumber}`
+    : title.replace(/^Review: /, ''));
+}
+
+/** How the tasks behind the count stand, such as "2 wait on you, 7 at work". */
+export function pillWords(waiting: number, working: number, reports: number): string {
+  return [waiting > 0 && `${waiting} ${waiting === 1 ? 'waits' : 'wait'} on you`, working > 0 && `${working} at work`, reports > 0 && `${reports} to read`]
+    .filter(part => part !== false).join(', ');
 }
 
 // Words that open a question, so ↵ answers them instead of starting work.
@@ -238,15 +259,15 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /** When a conversation last moved: the time today, the weekday this week, the date before that. */
 export function conversationWhen(at: string, now = Date.now()): string {
   const time = Date.parse(at);
-  if (localDay(time) === localDay(now)) return clockTime(at);
-  return new Date(time).toLocaleDateString('en-US', now - time < WEEK_MS ? { weekday: 'short' } : { month: 'short', day: 'numeric' });
+  if (localDay(time) === localDay(now)) return clock(at);
+  return now - time < WEEK_MS ? weekdayName(time, 'short') : shortDate(time);
 }
 
 /** A timeline day's header: Today, Yesterday, or its date. */
 export function dayLabel(day: string, now: number = Date.now()): string {
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
-  return day === localDay(now) ? 'Today' : day === localDay(yesterday.getTime()) ? 'Yesterday' : dayText(day);
+  return day === localDay(now) ? 'Today' : day === localDay(yesterday.getTime()) ? 'Yesterday' : weekdayDate(day);
 }
 
 export type TimelineDay = { day: string | null; refs: string[] };
@@ -308,10 +329,8 @@ export function pageRoute(page: string): string | null {
     const tab = TABS.find(each => each === (repository[2] ?? 'home'));
     return tab === undefined ? null : workspaceRoute(repository[1], tab);
   }
-  // Receipts a released version saved open the Skills page, whose instructions the Rules page now holds.
-  const section = page === 'settings/skills' ? 'settings/rules' : page;
-  const entry = SETTINGS_ENTRIES.find(each => `settings/${each.section}` === section);
-  if (entry !== undefined) return isWorkspaceSection(entry.section) ? null : settingsRoute(entry.section);
+  const section = page.startsWith('settings/') ? sectionNamed(page.slice('settings/'.length)) : null;
+  if (section !== null) return isWorkspaceSection(section) ? null : settingsRoute(section);
   return PAGES.some(each => each === page) ? `#/${page}` : null;
 }
 
@@ -391,6 +410,22 @@ export function inAnswerOrder(items: AssistantItemDto[]): AssistantItemDto[] {
 
 // A turn goes on after it waits on a card or looks stuck; any other report says how it ended. AssistantService.java holds the twin.
 const GOES_ON = ['approval:', 'stuck:'];
+
+// AssistantCalendar.java writes when a meeting or a reminder is without knowing the Mac's clock: "Mon, Dec 28, 16:00".
+const WHEN = /([A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, )(\d{2}:\d{2})\b/;
+
+/**
+ * A receipt's words around the one place they name, which links to it, and what its detail adds: where the words name no place, `place` is
+ * empty and `more` is the link, and a number they have already is not told again.
+ */
+export function receiptWords(line: string, detail: string | null): { before: string; place: string; after: string; more: string | null } {
+  const text = line.replace(WHEN, (_, day: string, time: string) => day + clock(time));
+  const [, repository, number] = /^[^\s/]+\/([^\s#]+)#(\d+)$/.exec(detail ?? '') ?? [];
+  const named = /“[^”]+”|#\d+/.exec(text);
+  const more = number === undefined ? detail?.replace(/^[^\s/]+\/(\S+)(?= · |$)/, '$1') ?? null : text.includes(`#${number}`) ? null : `${repository} #${number}`;
+  if (named !== null) return { before: text.slice(0, named.index), place: named[0], after: text.slice(named.index + named[0].length), more };
+  return number === undefined ? { before: '', place: text, after: '', more } : { before: text, place: '', after: '', more };
+}
 
 /** The receipts whose turn has ended: a later report said how, or a later receipt started another turn of the same task. */
 export function endedTurns(items: AssistantItemDto[]): ReadonlySet<string> {

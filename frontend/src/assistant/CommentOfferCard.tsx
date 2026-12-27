@@ -50,12 +50,7 @@ export default function CommentOfferCard({ item, answered, onAnswered }: {
   return (
     <OfferForm label="Offered comment" busy={busy} error={error} ready={text.trim() !== ''} save="Comment"
       onSave={post} onNotNow={() => void answer(null)}
-      head={<div className="assistant-draft__head">
-        <SourceIcon source="pr" />
-        <span>Comment on #{pr.number}</span>
-        <span className="assistant-spacer" />
-        <span className="assistant-draft__repo">{pr.repo}</span>
-      </div>}
+      icon={<SourceIcon source="pr" size={16} />} what={`Comment on #${pr.number}`} repository={pr.repo}
       note={<span className="assistant-draft__note">Posts as you</span>}>
       <MarkdownEditor value={text} onChange={next => setText(next.slice(0, MAXIMUM))} repository={pr.repo ?? undefined} textareaRef={box} ariaLabel="Comment"
         pictures={pr.repo === null || pr.number === null ? undefined : { page: `https://github.com/${pr.repo}/issues/${pr.number}`, until: 'you comment' }}

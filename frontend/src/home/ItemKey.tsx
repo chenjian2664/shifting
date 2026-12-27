@@ -13,6 +13,7 @@
  */
 import type { ReactNode } from 'react';
 import { CircleDot, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Laptop, Square, type LucideIcon } from 'lucide-react';
+import { refText } from '@shifting/ui/displayText';
 import { JiraIcon } from '@shifting/jira/renderer';
 import { pullRequestState, useStoredPullRequest } from '../pulls/PullRequestStateIcon';
 import { AccountPullRequestScope, WorkspacePullRequestScope, useHostingPresentation } from '../pulls/PullRequestWorkspace';
@@ -28,19 +29,19 @@ function HostScope({ target, children }: { target: Target; children: ReactNode }
 }
 
 /** The host's mark and the key as that host writes it: a GitLab merge request is `group/project!45`, everything else `#45`. */
-function HostKey({ target, text }: { target: Target; text: string }) {
+function HostKey({ target, text, quiet }: { target: Target; text: string; quiet: boolean }) {
   const gitlab = useHostingPresentation().server?.provider === 'GITLAB';
   const key = gitlab && target.kind === 'PULL' ? text.replace(/#(\d+)$/, '!$1') : text;
-  return <><HostMark gitlab={gitlab} muted size={14} className="item-key__mark" /><span className="item-key__text">{key}</span></>;
+  return <>{(gitlab || !quiet) && <HostMark gitlab={gitlab} muted size={14} className="item-key__mark" />}<span className="item-key__text">{refText(key)}</span></>;
 }
 
 /**
  * Where an item lives: its provider's mark, then its key in the provider's own form, always together and always muted. The mark is never
  * coloured, so it never competes with the item's state.
  */
-export function ItemKey({ target, text }: { target: Target; text: string }) {
+export function ItemKey({ target, text, quiet = false }: { target: Target; text: string; /** In a list GitHub is the usual, so only another host has its mark. */ quiet?: boolean }) {
   if ((target.kind === 'PULL' || target.kind === 'ISSUE') && target.repo !== null) {
-    return <span className="item-key"><HostScope target={target}><HostKey target={target} text={text} /></HostScope></span>;
+    return <span className="item-key"><HostScope target={target}><HostKey target={target} text={text} quiet={quiet} /></HostScope></span>;
   }
   const Mark = target.kind === 'JIRA' ? null : Laptop;
   return (

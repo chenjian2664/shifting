@@ -12,10 +12,10 @@
  * limitations under the License.
  */
 
+import { clock, weekdayDate, weekdayName } from '@shifting/ui/displayText';
 import { Button, WaitButton } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
 import { AlarmClock, ArrowRight, Calendar, Check, Clock, GitPullRequest, Mail, Users, Video } from 'lucide-react';
-import { clock24 } from '../calendar/day';
 import { showGhost, useEventEditor } from '../calendar/offers';
 import { openTarget } from '../home/TodayList';
 import type { AssistantCalendarAnswer, AssistantCalendarOfferDto, AssistantItemDto } from '../types';
@@ -25,7 +25,7 @@ import { useOffered } from './unsent';
 type Time = AssistantCalendarOfferDto['times'][number];
 type Guest = AssistantCalendarOfferDto['guests'][number];
 
-const span = (time: Time): string => `${clock24(time.start)}–${clock24(time.end)}`;
+const span = (time: Time): string => `${clock(time.start)}–${clock(time.end)}`;
 const sameDay = (a: Date, b: Date): boolean => a.toDateString() === b.toDateString();
 
 /** "today", "tomorrow" or "Thu, Dec 10". */
@@ -35,11 +35,11 @@ function dayName(at: string, now = new Date()): string {
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
   if (sameDay(date, tomorrow)) return 'tomorrow';
-  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return weekdayDate(date);
 }
 
 /** A time chip's words: "Thu 10:30", or "10:30" today. */
-const chip = (time: Time): string => dayName(time.start) === 'today' ? clock24(time.start) : `${new Date(time.start).toLocaleDateString('en-US', { weekday: 'short' })} ${clock24(time.start)}`;
+const chip = (time: Time): string => dayName(time.start) === 'today' ? clock(time.start) : `${weekdayName(time.start, 'short')} ${clock(time.start)}`;
 
 const initials = (guest: Guest): string => (guest.name || guest.email).split(/[\s@.]+/).filter(part => part !== '').slice(0, 2).map(part => part[0].toUpperCase()).join('');
 
@@ -120,7 +120,7 @@ export default function CalendarOfferCard({ item, answered, onAnswered }: { item
       </div>
       {chosen !== null && offer.kind === 'EVENT' && (
         <div className="assistant-cal-offer__rows">
-          <div className="assistant-cal-row"><Clock size={16} aria-hidden="true" /><span>{dayName(chosen.start)}</span><span className="assistant-cal-mono">{span(chosen)}</span></div>
+          <div className="assistant-cal-row"><Clock size={16} aria-hidden="true" /><span>{dayName(chosen.start)}</span><span className="assistant-cal-time">{span(chosen)}</span></div>
           {offer.guests.map(guest => {
             const state = freeAt(guest, time);
             return (
@@ -135,8 +135,8 @@ export default function CalendarOfferCard({ item, answered, onAnswered }: { item
       )}
       {chosen !== null && offer.kind === 'MOVE' && offer.was !== null && <>
         <div className="assistant-cal-row">
-          <Clock size={16} aria-hidden="true" /><span className="assistant-cal-mono is-was">{span(offer.was)}</span><ArrowRight size={14} aria-hidden="true" />
-          <span className="assistant-cal-mono">{span(chosen)}</span><span className="assistant-cal-muted">{dayName(chosen.start)}</span>
+          <Clock size={16} aria-hidden="true" /><span className="assistant-cal-time is-was">{span(offer.was)}</span><ArrowRight size={14} aria-hidden="true" />
+          <span className="assistant-cal-time">{span(chosen)}</span><span className="assistant-cal-muted">{dayName(chosen.start)}</span>
         </div>
         {offer.guests.length > 0 && (
           <div className="assistant-cal-row">

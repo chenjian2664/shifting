@@ -14,8 +14,8 @@
 import { Button, Failure, Loading, Spinner, TimelineItem, WaitButton, WorkLineage } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import {
-  Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListChecks, ListTodo, MessageCircle,
-  MessageCircleQuestion, MessageSquareReply, Search, Send, ShieldAlert, ShieldCheck, ShieldOff, Sparkle, Square, SquareTerminal, Terminal, TriangleAlert, Undo2, Upload, X, XCircle,
+  Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, CodeXml, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListTodo, MessageCircle,
+  MessageCircleQuestion, MessageSquareReply, Search, Send, ShieldAlert, ShieldCheck, ShieldOff, Sparkle, Square, Terminal, TriangleAlert, Upload, X, XCircle,
   type LucideIcon,
 } from 'lucide-react';
 import BotFace from '../BotFace';
@@ -27,8 +27,8 @@ import type { PinnedRequest } from '../home/DecisionTimeline';
 import { HoldSign } from '../home/HoldSign';
 import { Stopped, useHoldScope, useKept, type Acting, type HeldRun, type HoldSubject, type HoldWords } from '../home/hold';
 import { zoomReference } from '../githubReference';
-import { clock, plural } from '@shifting/ui/displayText';
-import { ago, relativeTime } from '@shifting/ui/relativeTime';
+import { clock, exactTime, plural, refText } from '@shifting/ui/displayText';
+import { relativeTime } from '@shifting/ui/relativeTime';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { latestStep, newestSteps, PendingApprovalCard, shellCommand, type ApprovalDecider, type TaskStep } from '../agents/AgentConversation';
 import { DECIDE_FOR_ME } from '../agents/contracts';
@@ -63,6 +63,7 @@ import type { AgentEventEnvelope } from '../agents/events';
 import type { AddedFile, AgendaTargetDto, AgentPendingApprovalDto, AssistantDecisionLevel, AssistantRuleActionDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { useNow, useTimeLeft } from '../useNow';
+import { receiptWords } from './model';
 import { firstSentence, type ResultDigest } from './results';
 import { useReviewAnswers } from './ReviewAnswers';
 import { SmallAsk } from './SmallCard';
@@ -71,7 +72,7 @@ import { keepUnsentWords, keyOf, letGo, useUnsentWords } from './unsent';
 import { usePointTarget } from './pointTargets';
 
 const STEP_POLL_MS = 2000;
-const TASK: CardKind = { label: 'Task', icon: ListChecks };
+const TASK: CardKind = { label: 'Task', icon: CodeXml };
 const REVIEW: CardKind = { label: 'Review', icon: Eye };
 
 export const heading = (notice: AppNotice): string => notice.pullRequestTitle ?? notice.title;
@@ -140,14 +141,13 @@ function AgentFact({ who, notice, model, effort }: { who: string; notice: AppNot
     <BotFace who={notice.reviewId === null ? 'dev' : 'reviewer'} size={16} />{who}</span>;
 }
 
-/** A task's facts on a Home card: its repository, the agent that works on it, and when it last did. */
-export function TaskFacts({ notice, who, when }: { notice: AppNotice; who: string; when: string }) {
+/** A task's facts on a Home card: its repository and the agent that works on it. */
+export function TaskFacts({ notice, who }: { notice: AppNotice; who: string }) {
   const { task, model } = useAgentTask(notice.taskId.startsWith('rule:') ? null : notice.taskId, notice.workspaceId);
   const repo = pullOf(notice)?.repo ?? notice.repository;
   return <>
     <RepoName repo={repo} />
     <AgentFact who={who} notice={notice} model={model} effort={task?.defaults.effort ?? null} />
-    <span>{when}</span>
   </>;
 }
 
@@ -189,7 +189,7 @@ export type AgentRequest = {
   /** The review threads it shows itself, which leave only a line in the history. */
   shown?: PinnedRequest['shown'];
   event: { icon: LucideIcon; actor?: string; action: ReactNode; at: string; body?: ReactNode;
-    /** `action` is the question the answer is to, so no time follows it. */
+    /** `action` is the question the answer is to, so no time follows it; what waits says since when at its end. */
     asks?: boolean };
 };
 
@@ -197,9 +197,8 @@ export type AgentRequest = {
 function RequestEvent({ event, waits, children }: { event: AgentRequest['event']; waits: boolean; children: ReactNode }) {
   const now = useNow(waits);
   const Icon = event.icon;
-  const says = { icon: <Icon />, actor: event.actor, action: event.action, time: event.asks === true ? undefined : eventTime(event.at),
-    dateTime: event.at, children: <div className="request-body">{event.body}{children}</div> };
-  return waits ? <WaitingItem {...says} since={event.at} now={now} /> : <TimelineItem {...says} />;
+  const says = { icon: <Icon />, actor: event.actor, action: event.action, children: <div className="request-body">{event.body}{children}</div> };
+  return waits ? <WaitingItem {...says} since={event.at} now={now} /> : <TimelineItem {...says} time={event.asks === true ? undefined : eventTime(event.at)} dateTime={event.at} />;
 }
 
 /** How long an answer stays in view before it arrives: history that loads over it first moves it away, unseen. */
@@ -213,42 +212,51 @@ const arrived = new Set<string>();
 
 /**
  * A decision card's answer: `ref` goes on it, and `data-arrived` marks it once it has come into view, which draws its box's edge or fades
- * its tint. `key` tells one ask from another, also when its card is drawn again. While the answer is below the window, `jump` ends the card
- * with a button that takes the user to it and says what it asks, when something waits on the user.
+ * its tint. `key` tells one ask from another, also when its card is drawn again. While its buttons are not whole in sight, `jump` ends the
+ * card with a button that takes the user to them and says what it asks, when something waits on the user.
  */
 export function useAnswer(key: string): { ref: (element: HTMLDivElement | null) => void; jump: (ask?: Pick<DecisionAsk, 'icon' | 'text'>) => ReactNode } {
   const [answer, setAnswer] = useState<HTMLDivElement | null>(null);
   const [below, setBelow] = useState(false);
+  // The user looks for the buttons: a field over them in sight is no answer yet.
+  const [buttons, setButtons] = useState<Element | null>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a read that comes later can put others in their place
+  useEffect(() => { setButtons(answer?.querySelector(':scope > .assistant-actions') ?? answer); });
   const ref = useCallback((element: HTMLDivElement | null) => {
     element?.toggleAttribute('data-arrived', arrived.has(key));
     setAnswer(element);
   }, [key]);
   useEffect(() => {
-    if (answer === null) { setBelow(false); return; }
+    if (answer === null || buttons === null) { setBelow(false); return; }
     let arrival: number | undefined;
     let observer: IntersectionObserver;
-    // Home's composer covers the window's bottom, and is measured only after the card first shows.
-    const covered = () => parseFloat(getComputedStyle(answer).getPropertyValue('--home-composer')) || 0;
+    // Home's composer covers the window's bottom, and the 20px that the page keeps under it. It is measured only after the card first shows.
+    const covered = () => {
+      const composer = parseFloat(getComputedStyle(answer).getPropertyValue('--home-composer')) || 0;
+      return composer === 0 ? 0 : composer + 20;
+    };
     const watch = (bottom: number) => {
       observer = new IntersectionObserver(entries => {
         // A busy page gets several changes in one call, oldest first; only the last still holds.
         const entry = entries[entries.length - 1];
         window.clearTimeout(arrival);
         if (covered() !== bottom) { observer.disconnect(); watch(covered()); return; }
-        setBelow(!entry.isIntersecting && entry.boundingClientRect.top >= (entry.rootBounds?.bottom ?? window.innerHeight));
-        if (entry.isIntersecting) arrival = window.setTimeout(() => { arrived.add(key); answer.toggleAttribute('data-arrived', true); }, ARRIVE_DELAY_MS);
-      }, { rootMargin: `0px 0px -${bottom}px` });
-      observer.observe(answer);
+        // A part of a pixel may be cut off.
+        const whole = entry.intersectionRatio > 0.98;
+        setBelow(!whole && entry.boundingClientRect.bottom > (entry.rootBounds?.bottom ?? window.innerHeight));
+        if (whole) arrival = window.setTimeout(() => { arrived.add(key); answer.toggleAttribute('data-arrived', true); }, ARRIVE_DELAY_MS);
+      }, { rootMargin: `0px 0px -${bottom}px`, threshold: [0, 1] });
+      observer.observe(buttons);
     };
     watch(covered());
     return () => { window.clearTimeout(arrival); observer.disconnect(); };
-  }, [answer, key]);
+  }, [answer, buttons, key]);
   return { ref, jump: ask => {
-    if (!below || answer === null) return null;
+    if (!below || answer === null || buttons === null) return null;
     const Icon = ask?.icon ?? ChevronDown;
     return <div className={`decision-jump${ask === undefined ? '' : ' is-ask'}`}>
       <Button size="sm" type="button" className={ask === undefined ? undefined : JUMP_TO_ASK} title="Go to your answer" onClick={() => {
-        answer.scrollIntoView({ block: 'center' });
+        buttons.scrollIntoView({ block: 'center' });
         answer.querySelector<HTMLTextAreaElement>('textarea')?.focus({ preventScroll: true });
       }}><Icon aria-hidden="true" />{ask === undefined ? 'Jump to your answer' : <><span>{plainLine(ask.text)}</span><ArrowDown aria-hidden="true" /></>}</Button>
     </div>;
@@ -313,7 +321,7 @@ export function CardRow({ strip, state, tip, verdict, source, agent, rule, subje
       ? { icon: CircleQuestionMark, tone: 'needs' as const, who: decision?.who, action: 'needs your decision', at: decision?.at ?? '', text: verdict, needs: decision?.needs, body: decision?.folds, answered: decision?.answered }
       : { icon: request.event.icon, tone: request.ask.tone, who: request.event.actor, action: asks ? request.ask.text : request.event.action, at: request.event.at, text: asks ? verdict : request.ask.text, needs: request.needs, body: request.event.body };
     return <SmallAsk {...says} id={id} text={plainLine(says.text)} waits={strip !== 'fyi'} actions={actions}
-      side={asks ? null : expiresAt === undefined ? <time dateTime={says.at} title={new Date(says.at).toLocaleString()}>{eventTime(says.at)}</time> : <DeadlineTimer expiresAt={expiresAt} />}>{children}</SmallAsk>;
+      side={asks ? null : expiresAt === undefined ? <time dateTime={says.at} title={exactTime(says.at)}>{eventTime(says.at)}</time> : <DeadlineTimer expiresAt={expiresAt} />}>{children}</SmallAsk>;
   }
   // On Home a card is a decision card, an agent's question, or a request, which ends in the event that waits on the user.
   if (scope !== null && decision !== undefined) {
@@ -332,8 +340,7 @@ export function CardRow({ strip, state, tip, verdict, source, agent, rule, subje
           facts={<>
             {scope.pullFacts ?? <RepoName repo={decision.repo} />}
             {decision.agent}
-            <span>{answered === undefined ? `asked ${ago(decision.at)}` : 'you answered just now'}</span>
-            {answered === undefined && decision.lineage}
+            {answered === undefined ? decision.lineage : <span>you answered just now</span>}
           </>}
           ask={{ icon: CircleQuestionMark, tone: 'needs', text: plainLine(verdict) }} needs={decision.needs} people={decision.people} />
         {failed !== undefined && <FailTile why={failed} />}
@@ -391,32 +398,35 @@ export function ActingButtons({ acting, children }: { acting?: Acting; children:
 }
 
 /** How long ago a card's news came, as its right side shows it. */
-export const Age = ({ at }: { at: string }) => <time className="assistant-age" dateTime={at} title={new Date(at).toLocaleString()}>{relativeTime(at, { suffix: false })}</time>;
+export const Age = ({ at }: { at: string }) => <time className="assistant-age" dateTime={at} title={exactTime(at)}>{relativeTime(at, { suffix: false })}</time>;
 
-/** The label on the cards that are not news, such as a drafted issue or an offered rule. */
-/** The form an offer or a draft is answered in: its head, its fields with the last failure, a note, and the buttons. */
-export function OfferForm({ className = 'assistant-draft', label, head, children, note, actions, busy, error, ready, save, onSave, onNotNow }: {
-  className?: string; label: string; head: ReactNode; children: ReactNode; note: ReactNode; actions?: ReactNode;
+/** The form an offer or a draft is answered in: what it is, its fields with the last failure, a note, and the buttons. */
+export function OfferForm({ label, icon, what, repository, about, children, note, actions, busy, error, ready, save, onSave, onNotNow }: {
+  label: string; icon: ReactNode; what: string; repository?: string | null;
+  /** Said of it before its fields. */
+  about?: ReactNode;
+  children: ReactNode; note: ReactNode; actions?: ReactNode;
   busy: boolean; error: string | null; ready: boolean; save: string; onSave: () => void; onNotNow?: () => void;
 }) {
   // Which of the two answers is on its way.
   const [leaving, setLeaving] = useState(false);
   return (
-    <form className={className} aria-label={label} onSubmit={event => { event.preventDefault(); setLeaving(false); onSave(); }}>
-      <span className="assistant-card__state">Proposal</span>
-      {head}
+    <form className="assistant-draft" aria-label={label} onSubmit={event => { event.preventDefault(); setLeaving(false); onSave(); }}>
+      <div className="assistant-draft__head">{icon}<span className="assistant-draft__what">{what}</span>{repository != null && <span className="assistant-draft__repo">{repository}</span>}</div>
+      {about}
       <div className="assistant-draft__fields">
         {children}
         {error !== null && <p className="assistant-draft__error" role="alert"><TriangleAlert size={14} aria-hidden="true" />{error}</p>}
       </div>
       <div className="assistant-draft__actions">
         {note}
-        <span className="assistant-spacer" />
-        {actions}
-        {onNotNow && <Button variant="outline" size="sm" type="button" className="assistant-button" pending={busy && leaving} disabled={busy && !leaving}
-          onClick={() => { setLeaving(true); onNotNow(); }}>Not now</Button>}
-        {/* Secondary: a conversation stacks offers, and only one filled action may share a screen. is-primary stays: ⌘↵ finds it. */}
-        <Button variant="secondary" size="sm" type="submit" className="assistant-button is-primary" pending={busy && !leaving} disabled={!ready || busy && leaving}>{save}</Button>
+        <span className="assistant-draft__buttons">
+          {actions}
+          {onNotNow && <Button variant="ghost" size="sm" type="button" className="assistant-button" pending={busy && leaving} disabled={busy && !leaving}
+            onClick={() => { setLeaving(true); onNotNow(); }}>Not now</Button>}
+          {/* An outline: a conversation stacks offers, and only one filled action may share a screen. is-primary stays: ⌘↵ finds it. */}
+          <Button variant="outline" size="sm" type="submit" className="assistant-button is-primary" pending={busy && !leaving} disabled={!ready || busy && leaving}>{save}</Button>
+        </span>
       </div>
     </form>
   );
@@ -717,23 +727,31 @@ export function Choices({ options, label, value, recommended = 0, disabled, who 
   </div>;
 }
 
-/**
- * What an action did, on one line, with one link to where it happened; a private change also offers Undo. `extra` buttons go before the
- * link, and `children`, such as a reply box, on a line of their own under the text.
- */
-export function ReceiptRow({ receipt, extra, children }: { receipt: Receipt; extra?: ReactNode; children?: ReactNode }) {
-  const { error, run } = useAsyncAction();
-  const Icon = receipt.icon;
-  const { link, undo } = receipt;
-  return <div className={`assistant-receipt${receipt.tone === undefined ? '' : ` is-${receipt.tone}`}`} data-card={receipt.noticeId}>
+/** What was done, as a line of the conversation: its sign and its words, then what is left to do about it. */
+export function ReceiptLine({ icon: Icon, tone, title, noticeId, words, children }: {
+  icon: LucideIcon; tone?: Receipt['tone'] | 'refused'; title?: string; noticeId?: string; words: ReactNode; children?: ReactNode;
+}) {
+  return <div className={`assistant-receipt${tone === undefined ? '' : ` is-${tone}`}`} title={title} data-card={noticeId}>
     <Icon className="assistant-receipt__icon" size={14} aria-hidden="true" />
-    <span className="assistant-receipt__text" title={`${receipt.lead} · ${receipt.rest}`}><span className="assistant-receipt__lead">{receipt.lead}</span> · {receipt.rest}</span>
-    {undo !== undefined && <WaitButton variant="outline" size="sm" className="assistant-button" onClick={() => run(undo)}><Undo2 size={12} aria-hidden="true" />Undo</WaitButton>}
-    {extra}
-    {link !== undefined && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={link.open}>{link.label}{link.external === true && <ArrowUpRight size={12} aria-hidden="true" />}</Button>}
-    {error !== null && <span className="assistant-error" role="alert">{error}</span>}
+    <div className="assistant-receipt__text">{words}</div>
     {children}
   </div>;
+}
+
+/** Where it happened, among a receipt's words. */
+export const ReceiptPlace = ({ title, onOpen, children }: { title?: string; onOpen: () => void; children: ReactNode }) =>
+  <button type="button" className="assistant-receipt__to" title={title} onClick={onOpen}>{children}</button>;
+
+/** What an action on a card did, with a link to where it happened; a private change also offers Undo. `extra` is another word behind it. */
+export function ReceiptRow({ receipt: { icon, tone, noticeId, lead, rest, link, undo }, extra }: { receipt: Receipt; extra?: ReactNode }) {
+  const { error, run } = useAsyncAction();
+  const { before, place, after } = receiptWords(rest, null);
+  return <ReceiptLine icon={icon} tone={tone} noticeId={noticeId} words={<span className="assistant-receipt__lead">
+    {lead} · {before}{link === undefined ? place : <ReceiptPlace title={link.label} onOpen={link.open}>{place}</ReceiptPlace>}{after}</span>}>
+    {undo !== undefined && <WaitButton variant="ghost" size="sm" className="assistant-button" onClick={() => run(undo)}>Undo</WaitButton>}
+    {extra}
+    {error !== null && <span className="assistant-error" role="alert">{error}</span>}
+  </ReceiptLine>;
 }
 
 /**
@@ -748,11 +766,9 @@ export function Settled({ notice, children }: { notice: AppNotice; children: Rea
   if (receipt !== undefined && acting === undefined) return <ReceiptRow receipt={receipt} />;
   const cleared = clearingTitle(notice.id);
   if (cleared !== undefined) {
-    return <div className="assistant-receipt is-muted" data-card={notice.id}>
-      <X className="assistant-receipt__icon" size={14} aria-hidden="true" />
-      <span className="assistant-receipt__text"><span className="assistant-receipt__lead">Dismissed</span> · {cleared}</span>
-      <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => undoClear(notice.id)}><Undo2 size={12} aria-hidden="true" />Undo</Button>
-    </div>;
+    return <ReceiptLine icon={X} tone="muted" noticeId={notice.id} words={<><span className="assistant-receipt__lead">Dismissed</span><span className="assistant-receipt__more">{cleared}</span></>}>
+      <Button variant="ghost" size="sm" type="button" className="assistant-button" onClick={() => undoClear(notice.id)}>Undo</Button>
+    </ReceiptLine>;
   }
   return <>{children}</>;
 }
@@ -786,8 +802,10 @@ export function DeadlineTimer({ expiresAt }: { expiresAt: string }) {
 }
 
 /** Stop, asked first, since it ends the turn's work. */
-export function StopButton({ turnId, stop: plain = false }: {
+export function StopButton({ turnId, stop: plain = false, quiet = false }: {
   turnId: string;
+  /** Plain words, behind what a receipt says. */
+  quiet?: boolean;
   /** A running card's own Stop, in the danger colour; the confirmation is the same. */
   stop?: boolean;
 }) {
@@ -802,7 +820,7 @@ export function StopButton({ turnId, stop: plain = false }: {
     {plain
       ? <Button variant="outline" size="sm" type="button" className="assistant-button is-stop text-destructive" title="Stop this task; nothing it changed is merged"
         onClick={ask}><Square size={12} aria-hidden="true" />Stop</Button>
-      : <Button variant={main ? 'default' : 'outline'} size="sm" type="button" className="assistant-button" onClick={ask}>Stop work…</Button>}
+      : <Button variant={quiet ? 'ghost' : main ? 'default' : 'outline'} size="sm" type="button" className="assistant-button" onClick={ask}>Stop work…</Button>}
     {asking && (
       <ConfirmDialog title="Stop this work?" confirmLabel="Stop work" destructive pending={busy} error={error}
         onConfirm={() => void run(async () => { await window.bridge.cancelAgentTurn(turnId); setStopped(true); })} onCancel={() => setAsking(false)}>
@@ -997,11 +1015,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
   }, [approvalId, reviewId, taskId, turnId]);
 
   // A stale notice must never offer permission again after a rule or another surface answered it.
-  if (approval === null) return <div className="assistant-receipt" data-card={notice.id}>
-    <ShieldCheck className="assistant-receipt__icon" size={14} aria-hidden="true" />
-    <span className="assistant-receipt__text">{error ?? 'Request no longer pending'} · {heading(notice)}</span>
-    <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={onOpen}>Open task</Button>
-  </div>;
+  if (approval === null) return <ReceiptLine icon={ShieldCheck} noticeId={notice.id} words={<>{error ?? 'Request no longer pending'}{' '}<ReceiptPlace title="Open task" onOpen={onOpen}>{heading(notice)}</ReceiptPlace></>} />;
   const resolve: ApprovalDecider = (id, decision, answers) => {
     const resolved = (reviewId === null
       ? window.bridge.resolveAgentApproval(id, decision, answers)
@@ -1042,7 +1056,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
     return (
       <CardRow strip="decide" id={notice.id} urgent={urgent} verdict={verdict} source={source} agent={notice.laneId}
         request={{ mark: kind.icon, kind: kind.label, title: notice.title, open: { label: notice.reviewId === null ? 'Open task' : 'Open review', run: onOpen },
-          facts: <TaskFacts notice={notice} who={who} when={`asked ${ago(notice.occurredAt)}`} />, ask: { icon: CircleQuestionMark, tone: 'needs', text: verdict },
+          facts: <TaskFacts notice={notice} who={who} />, ask: { icon: CircleQuestionMark, tone: 'needs', text: verdict },
           event: { icon: CircleQuestionMark, actor: who, action: small ? 'needs your decision' : single === null ? `asked ${plural(questions.length, 'question')}` : 'asked a question', at: notice.occurredAt } }}
         subject={<NoticeSubject notice={notice} />} state={<StatePill text="Question" />} expiresAt={expiresAt}
         actions={<ActionRow start={<ViewConversation onOpen={onOpen} />}
@@ -1078,16 +1092,16 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
     : approval !== undefined && lines !== null && lines.runs === null && why === null && lines.needs.length === 0 && approval.detail !== ''
       && <pre className="assistant-command is-block">{approval.detail}</pre>;
   const wants = approval === undefined || lines === null ? null : approvalWants(approval, lines);
-  // A small card's question already says that it leaves the sandbox.
-  const needed = (lines?.needs ?? []).filter(need => !small || wants === null || need.text !== OUTSIDE);
+  // The question already says that it leaves the sandbox.
+  const needed = (lines?.needs ?? []).filter(need => wants === null || need.text !== OUTSIDE);
   const request: AgentRequest = { mark: (notice.reviewId === null ? TASK : REVIEW).icon, kind: (notice.reviewId === null ? TASK : REVIEW).label, title: notice.title,
     open: { label: notice.reviewId === null ? 'Open task' : 'Open review', run: onOpen },
-    facts: <TaskFacts notice={notice} who={who} when={`asked ${ago(notice.occurredAt)}`} />,
+    facts: <TaskFacts notice={notice} who={who} />,
     ask: { icon: ShieldAlert, tone: 'needs', text: approval === undefined || lines === null ? heading(notice)
       : asked?.question ?? (small && wants !== null ? `Let ${who} ${wants}?` : approvalVerdict(who, approval, lines, 'wants')) },
     // Only what no rule allows comes to the user.
     needs: approval === undefined ? undefined : asked !== null ? [asked.as, asked.facts].filter(Boolean).join(' · ') : small ? why ?? undefined : 'No allow rule covers it.',
-    event: { icon: ShieldAlert, actor: who, action: small ? 'needs your approval' : wants === null ? 'asked for your approval' : `asked to ${wants}`, at: notice.occurredAt, body: lines === null ? undefined : <>
+    event: { icon: ShieldAlert, actor: who, action: 'needs your approval', at: notice.occurredAt, body: lines === null ? undefined : <>
       {(lines.runs !== null || why !== null && !small || needed.length > 0) && <div className="home-approval__what">
         {lines.runs !== null && <code title="The exact command it asks to run">{lines.runs}</code>}
         {why !== null && !small && <p className="home-approval__why">“{why}”</p>}
@@ -1160,11 +1174,7 @@ function RepliesCard({ notice, onOpen, onClear }: NoticeCardProps) {
   const { taskId, workspaceId } = notice;
   const { value: replies, error: unread, read } = useLoaded(() => window.bridge.readHeldReviewReplies(taskId, workspaceId), notice.id);
   // Posted, kept back or answered elsewhere: a stale card must not offer the post again.
-  if (replies !== null && replies.length === 0) return <div className="assistant-receipt" data-card={notice.id}>
-    <MessageSquareReply className="assistant-receipt__icon" size={14} aria-hidden="true" />
-    <span className="assistant-receipt__text">Replies no longer held · {heading(notice)}</span>
-    <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={onOpen}>Open work</Button>
-  </div>;
+  if (replies !== null && replies.length === 0) return <ReceiptLine icon={MessageSquareReply} noticeId={notice.id} words={<>Replies no longer held{' '}<ReceiptPlace title="Open work" onOpen={onOpen}>{heading(notice)}</ReceiptPlace></>} />;
   const answer = (act: (taskId: string, workspaceId: string) => Promise<unknown>) => async () => { await act(taskId, workspaceId); onClear(); };
   const postAt = replies?.[0]?.postAt;
   const posting = postAt !== undefined && notice.expiresAt === undefined ? postAt : undefined;
@@ -1182,7 +1192,7 @@ function RepliesCard({ notice, onOpen, onClear }: NoticeCardProps) {
     </li>)}
   </ul>;
   const request: AgentRequest = { mark: MessageSquareReply, kind: noticeLabel(notice), title: notice.pullRequestTitle ?? notice.title, open: { label: 'Open task', run: onOpen },
-    facts: <TaskFacts notice={notice} who={who} when={`held ${ago(notice.occurredAt)}`} />, ask: { icon: MessageSquareReply, tone: 'needs', text: notice.message },
+    facts: <TaskFacts notice={notice} who={who} />, ask: { icon: MessageSquareReply, tone: 'needs', text: notice.message },
     needs: posting === undefined ? undefined : `They post at ${clock(posting)} unless you keep them back.`,
     event: { icon: MessageSquareReply, actor: who, action: replies === null ? 'drafted replies' : `drafted ${plural(replies.length, 'reply', 'replies')}`,
       at: notice.occurredAt, body: list } };
@@ -1326,8 +1336,8 @@ function ReminderCard({ notice, onOpen, onClear }: NoticeCardProps) {
   const home = useHoldScope() !== null;
   const answer = (act: (id: string) => Promise<unknown>) => async () => { await act(notice.taskId); onClear(); };
   return (
-    <CardRow strip="decide" id={notice.id} verdict={notice.title} source={notice.pullRequest ?? 'Calendar'}
-      request={{ mark: AlarmClock, kind: 'Reminder', title: notice.title, open: { label: 'Open day', run: onOpen }, facts: <span>{notice.pullRequest ?? 'Calendar'}</span>,
+    <CardRow strip="decide" id={notice.id} verdict={notice.title} source={refText(notice.pullRequest ?? 'Calendar')}
+      request={{ mark: AlarmClock, kind: 'Reminder', title: notice.title, open: { label: 'Open day', run: onOpen }, facts: <span>{refText(notice.pullRequest ?? 'Calendar')}</span>,
         ask: { icon: AlarmClock, tone: 'needs', text: notice.message }, event: { icon: AlarmClock, action: 'Your reminder rang', at: notice.occurredAt } }}
       state={<StatePill text="Reminder" />}
       actions={<ActionBar primary={{ id: 'done', label: 'Done', icon: Check, run: answer(window.bridge.reminderDone) }}
@@ -1369,7 +1379,7 @@ function TaskNoticeCard({ notice, digest, onOpen, onClear }: NoticeCardProps) {
   const { anyway, send: deliver } = useTaskAnswer(notice, scope === null ? answering.error !== null : scope.failed !== undefined);
   // What the user sent, shown as their decision while it waits with Undo or runs.
   const [sent, setSent] = useKept<Decision['answered'] | null>(notice.id, 'sent', null);
-  const open: CardAction = { id: 'open', label: NOTICE_ACTIONS[notice.kind] === 'View task' ? 'Open task' : NOTICE_ACTIONS[notice.kind], icon: stuck ? SquareTerminal
+  const open: CardAction = { id: 'open', label: NOTICE_ACTIONS[notice.kind] === 'View task' ? 'Open task' : NOTICE_ACTIONS[notice.kind], icon: stuck ? CodeXml
     : notice.kind === 'RECOVERY' ? Search : undefined, run: async () => onOpen() };
   if (asked) {
     // The notice asks the agent's decision itself, or starts its report when it named none: a long one shows its first sentence as the
@@ -1459,7 +1469,7 @@ function TaskNoticeCard({ notice, digest, onOpen, onClear }: NoticeCardProps) {
   return (
     <CardRow strip="decide" id={notice.id} urgent={left?.urgent === true} verdict={told ?? verdict}
       request={{ mark: kind.icon, kind: kind.label, title: notice.title, open: { label: open.label, run: onOpen },
-        facts: <TaskFacts notice={notice} who={who} when={ago(notice.occurredAt)} />,
+        facts: <TaskFacts notice={notice} who={who} />,
         ask: { icon: Mark, tone: stuck || notice.kind === 'RECOVERY' ? 'bad' : 'needs', text: told ?? verdict },
         event: { icon: Mark, actor: who, action: noticeLabel(notice).toLowerCase(), at: notice.occurredAt, body: <>
           {stuck && <StoppedOn taskId={notice.taskId} />}

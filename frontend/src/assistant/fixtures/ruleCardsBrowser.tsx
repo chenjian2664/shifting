@@ -143,6 +143,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const answeredCount = () => answered;
       const previous = window.bridge;
       window.bridge = { ...previous,
+        checkAgentRule: async (text: string) => {
+          if (!text.includes('\ndoes: ')) throw new Error('Add a "does" line to the header');
+          return ruleOf('Review pull requests that touch storage', 'REVIEW_REQUESTED', 'REVIEW', 'REVIEWED', { withinDays: text.includes('\nwithin: ') ? 14 : 3, repositories: ['acme/warehouse'], paths: ['src/storage/**'] });
+        },
         answerAssistantRule: async (...args: unknown[]) => {
           answers.push(args);
           if (refuse) {
@@ -157,13 +161,30 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         const text = fixture.host.textContent ?? '';
         assert(text.includes('Review pull requests that touch storage') && text.includes('You reviewed 9 of the 11') && text.includes('Only watches at first'),
           `The card names the rule and the data behind it: ${text}`);
-        const box = element<HTMLTextAreaElement>('textarea', fixture.host);
-        assert(box.value === STORAGE, 'The whole rule file shows, to change in place');
+        const box = () => element<HTMLTextAreaElement>('textarea', fixture.host), told = STORAGE.split('---\n').at(-1) ?? '';
+        const alerted = () => fixture.host.querySelector('[role="alert"]')?.textContent ?? '';
+        assert(box().value === told && !/---|agrees-when/.test(text) && !/---|agrees-when/.test(box().value), `Only what the agent is told shows, to change in place: ${box().value}`);
+        await until(() => fixture.host.textContent?.includes('When a review is requested from you in acme/warehouse and it touches src/storage: an agent reads the change') === true, 'A sentence says what the rule does');
+        changeInput(box(), told.replace('bugs and missing tests', 'bugs ')); await settle();
+        assert(box().value.includes('bugs '), 'A blank can be typed');
+        changeInput(box(), told.replace('bugs and missing tests', 'bugs')); await settle();
         const edited = STORAGE.replace('bugs and missing tests', 'bugs');
-        changeInput(box, edited); await settle();
+        button('Edit as text', fixture.host).click(); await settle();
+        assert(box().value === edited, `The file has what was changed in words: ${box().value}`);
+        // What Shifting can't read stays as text and says why, and so does what a sentence can't tell.
+        changeInput(box(), edited.replace('\ndoes: ', '\ndoing: ')); await settle();
+        button('Back to words', fixture.host).click(); await settle();
+        assert(alerted().includes('"does" line') && box().value.includes('doing: '), `A file that is no rule stays, with the reason: ${alerted()}`);
         button('Save rule', fixture.host).click(); await settle();
-        const alert = fixture.host.querySelector('[role="alert"]')?.textContent ?? '';
-        assert(alert.includes('At most 50 rules') && answeredCount() === 0, `A refused save says why and keeps the card: ${alert}`);
+        assert(alerted().includes('"does" line') && answers.length === 0, 'It is not sent either');
+        changeInput(box(), edited.replace('\ndoes: ', '\nwithin: 14d\ndoes: ')); await settle();
+        button('Back to words', fixture.host).click(); await settle();
+        assert(alerted().includes('stays as text') && box().value.includes('within: 14d'), `A rule with more to it stays as text: ${alerted()}`);
+        changeInput(box(), edited); await settle();
+        button('Back to words', fixture.host).click(); await settle();
+        assert(box().getAttribute('aria-label') === null && !box().value.includes('---') && alerted() === '', 'The words are back');
+        button('Save rule', fixture.host).click(); await settle();
+        assert(alerted().includes('At most 50 rules') && answeredCount() === 0, `A refused save says why and keeps the card: ${alerted()}`);
         button('Save rule', fixture.host).click(); await settle();
         assert(JSON.stringify(answers[1]) === JSON.stringify(['c1', 'offer-1', edited]) && answeredCount() === 1, `Save sends the rule as changed: ${JSON.stringify(answers)}`);
         button('Not now', fixture.host).click(); await settle();
@@ -338,6 +359,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           channels: {}, checkedAt: null }],
         sendSlack: async ({ text }: { text: string }) => { posts.push(text); await posted.promise; return { permalink: '', ts: '1' }; },
         answerAssistantSlack: async () => {},
+        checkAgentRule: async () => ruleOf('Review pull requests that touch storage', 'REVIEW_REQUESTED', 'REVIEW', 'REVIEWED'),
       } as unknown as Bridge;
       const offer = (item: AssistantItemDto, id: string): AssistantItemDto => ({ ...item, id });
       const draft = { workspaceId: 'ws1', workItemId: 'w1', repository: 'acme/warehouse', body: 'It fails.' };

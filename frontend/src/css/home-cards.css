@@ -23,10 +23,10 @@
 /* A comment in its diff: both numbers, marked where the comment covers the line. It scrolls in place, both ways. */
 .comment-excerpt { min-height: 60px; max-height: 148px; box-sizing: border-box; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); position: relative; }
 :is(.comment-excerpt, .chat-embed__code) > .pull-diff-scroll { overflow: visible; }
-.comment-excerpt .pull-diff-code { font-size: var(--font-size-sm); line-height: 18px; }
+.comment-excerpt .pull-diff-code { font-size: var(--font-size-sm); line-height: 16px; }
 .comment-excerpt .pull-diff-code__line-column { width: 38px; }
 .comment-excerpt .pull-diff-code > tbody > tr > td { height: 18px; padding: 0 var(--space-3) 0 0; }
-.comment-excerpt .pull-diff-code > tbody > tr > .is-line { width: 38px; min-width: 0; padding: 0 var(--space-2) 0 0; border: 0; background: var(--background); font-size: var(--font-size-sm); }
+.comment-excerpt .pull-diff-code > tbody > tr > .is-line { width: 38px; min-width: 0; padding: 0 var(--space-2) 0 0; border: 0; background: var(--background); font-size: var(--font-size-sm); line-height: 16px; }
 .comment-excerpt .pull-diff-code > tbody > tr:is(.is-add, .is-del) > .is-line { color: inherit; }
 .comment-excerpt .pull-diff-code > tbody > tr.is-add > td { background: color-mix(in oklab, var(--success-text) 12%, var(--background)); }
 .comment-excerpt .pull-diff-code > tbody > tr.is-del > td { background: color-mix(in oklab, var(--destructive) 10%, var(--background)); }
@@ -61,12 +61,14 @@
 .home-checklist > li > svg.is-good { color: var(--success-text); }
 .home-checklist > li > svg.is-bad { color: var(--destructive); }
 
-.home-merge { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
+/* What a merge or finished work has, on one line. */
+.home-merge { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-5); }
 .home-merge > div { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); line-height: 20px; }
 .home-merge > div > svg { flex: none; color: var(--success-text); }
 .home-merge > div > span { min-width: 0; overflow-wrap: anywhere; }
-.home-merge__value { font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; }
-.home-merge__name { color: var(--muted-foreground); }
+.home-merge > .home-merge__size { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.home-merge__size > .is-add { color: var(--success-text); }
+.home-merge__size > .is-del { color: var(--destructive); }
 
 .home-delivered { display: flex; flex-direction: column; margin: 0; border-bottom: 1px solid var(--border); }
 .home-delivered__row { display: flex; min-width: 0; gap: var(--space-4); padding: var(--card-pad-y) 0; border-top: 1px solid var(--border); line-height: 20px; }
@@ -159,6 +161,7 @@
 .card-thread__text > :last-child { margin-bottom: 0; }
 /* Nothing in a card is bold, whatever an agent wrote. */
 :is(.card-thread, .home-chat) :is(.card-thread__text, .markdown-body, .agt-md) :is(strong, b, th, h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: inherit; line-height: inherit; }
+:is(.card-thread, .home-chat) :is(.markdown-body, .agt-md) h1 { border: 0; padding: 0; }
 .card-thread__text.is-failed { color: var(--destructive); }
 .card-thread__typing { display: flex; height: 22px; align-items: center; gap: var(--space-2); }
 
@@ -219,7 +222,7 @@
 
 .comment-choices > button:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .comment-choices__text { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
-.comment-choices__tag { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.comment-choices__tag { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 /* Words an agent suggests in the talk. */
 .card-thread__words { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-1-5); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
@@ -246,54 +249,51 @@
 .home-updates__body, .home-updates__talk { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-3); margin: calc(-1 * var(--space-2)); padding: var(--space-2); overflow-x: hidden; overflow-y: auto; }
 /* Nothing in the scrolling middle shrinks, so a list that clips its corners, such as Approved by me, keeps its height. */
 .home-updates__body > * { flex: none; }
-.home-updates__lead { display: flex; min-width: 0; flex: none; align-items: flex-start; gap: var(--space-2-5); }
-.home-updates__lead > :not(.home-updates__said) { flex: none; }
-.home-updates__said { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding-top: var(--space-0-5); }
-.home-updates__icon { display: grid; width: 28px; height: 28px; place-items: center; color: var(--muted-foreground); }
-:is(.home-updates__title, .home-updates__text, .home-updates__file, .home-updates__approved, .home-updates__finished, .decision-history) { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
-.home-updates__title { max-width: 100%; color: var(--foreground); overflow-wrap: anywhere; text-wrap: pretty; }
-:is(.home-updates__title, .home-updates__text, .home-updates__file):hover { text-decoration: underline; }
+:is(.home-updates__row-text, .home-updates__approved, .home-updates__finished, .decision-history) { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .home-updates__quote { margin: 0; color: var(--muted-foreground); overflow-wrap: anywhere; text-wrap: pretty; }
-.home-updates__file {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--muted-foreground);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.home-updates__ask { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
-.home-updates__list { display: flex; min-width: 0; flex: none; flex-direction: column; border-top: 1px solid var(--border); }
-.home-updates__row { display: flex; min-width: 0; flex-direction: column; border-bottom: 1px solid var(--border); }
-.home-updates__line { display: flex; min-width: 0; min-height: 37px; align-items: center; gap: var(--space-2-5); }
-.home-updates__line > :not(.home-updates__text, .home-updates__where) { flex: none; }
-/* A row's item, its state and key, in the same muted line as where it lives on a card. */
-.home-updates__where { display: inline-flex; min-width: 0; max-width: 40%; flex: 0 1 auto; align-items: center; gap: var(--space-1-5); }
-.home-updates__said > .home-updates__where { max-width: 100%; }
+/* The updates lie on the page, two lines each: the item, then who did what. */
+.home-updates__list { display: flex; min-width: 0; flex-direction: column; gap: 2px; margin-inline: calc(-1 * var(--space-2)); }
+.home-updates__row { display: flex; min-width: 0; flex-direction: column; border-radius: var(--radius-md); }
+.home-updates__row:hover, .home-updates__row.is-open { background: var(--hover); }
+.home-updates__line { display: grid; min-width: 0; grid-template-columns: 16px minmax(0, 1fr) auto auto; align-items: start; column-gap: var(--space-2); padding: var(--space-1-5) var(--space-2); }
+.home-updates__line > .item-state { margin-top: 2px; }
+.home-updates__line > .card-age { min-width: 28px; text-align: right; }
+.home-updates__row-text { display: flex; min-width: 0; flex-direction: column; gap: 2px; color: inherit; }
+.home-updates__what { display: flex; min-width: 0; align-items: baseline; gap: var(--space-2); }
+:is(.home-updates__title, .home-updates__who) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-updates__what > .item-key { flex: none; }
+.home-updates__dot { width: 6px; height: 6px; flex: none; align-self: center; border-radius: 50%; background: var(--info); }
+.home-updates__who { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.home-updates__who > span { color: var(--foreground); }
 .home-updates__new { flex: none; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* One that is marked, or about to be, keeps its place and dims, with Undo where its two buttons were. */
-.home-updates__marks { display: inline-flex; width: calc(2 * var(--control-height-sm) + var(--space-2-5)); min-height: var(--control-height-sm); align-items: center; gap: var(--space-2-5); }
+.home-updates__marks { display: inline-flex; width: calc(2 * var(--control-height-sm) + var(--space-0-5)); min-height: var(--control-height-sm); align-items: center; gap: var(--space-0-5); margin-block: -4px; margin-right: calc(-1 * var(--space-2)); }
+/* Its words end where the text does, as the signs of its rows do. */
+.home-updates > .home-head > [data-slot='button']:last-child { margin-right: calc(-1 * var(--space-2-5)); }
+/* They end where the list does, which would cut a ring around them. */
+.home-updates__marks > button:focus-visible { outline-offset: -2px; }
 .home-updates__marks > svg { margin-left: 6px; color: var(--muted-foreground); }
 .home-updates__marks > .mw-step { width: 100%; font-weight: var(--font-weight-regular); }
-:is(.home-updates__line, .home-updates__opened, .home-updates__lead) > :not(.home-updates__marks) { transition: opacity var(--fade-in); }
-:is(.is-marked > .home-updates__line, .is-marked > .home-updates__opened, .home-updates__lead.is-marked) > :not(.home-updates__marks) { opacity: 0.5; }
+/* The check stays in sight; the menu comes under the hand. */
+.home-updates__row:not(:hover, :focus-within, .is-open) .home-updates__marks > [aria-haspopup='menu']:not([aria-expanded='true']) { opacity: 0; }
+:is(.home-updates__line, .home-updates__opened) > :not(.home-updates__marks) { transition: opacity var(--fade-in); }
+.is-marked > :is(.home-updates__line, .home-updates__opened) > :not(.home-updates__marks) { opacity: 0.5; }
 /* What follows the updates, in one piece as they close up. */
-.home-updates__rest { display: flex; min-width: 0; flex-direction: column; gap: var(--space-3); }
+.home-updates__rest { display: flex; min-width: 0; flex-direction: column; }
 .home-updates__rest:empty { display: none; }
 /* The words for an empty list wait until the last are gone. */
 .home-updates__body > .upfront-note { transition: opacity var(--fade-in); }
 .home-updates__body:has(> [data-leaving]) > .upfront-note { opacity: 0; transition: none; }
 /* An update opened in place: what was said, where, then Open and Ask. */
-.home-updates__opened { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1-5); padding: 0 0 var(--space-3) var(--space-5); }
+.home-updates__opened { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1-5); padding: 0 var(--space-2) var(--space-2) var(--space-8); }
 .home-updates__path { color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
 .home-updates__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-left: calc(-1 * var(--space-2-5)); }
-.home-updates__text { min-width: 0; flex: 1; overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
-:is(.home-updates__approved, .home-updates__finished, .decision-history) { display: flex; min-width: 0; min-height: 37px; flex: none; align-items: center; gap: var(--space-2); color: var(--muted-foreground); }
+:is(.home-updates__approved, .home-updates__finished, .decision-history) { display: flex; min-width: 0; min-height: 36px; flex: none; align-items: center; gap: var(--space-2); color: var(--muted-foreground); }
 :is(.home-updates__approved, .home-updates__finished, .decision-history):hover { color: var(--foreground); }
-.home-updates__count { font-variant-numeric: tabular-nums; }
-.home-updates__foot { display: flex; min-width: 0; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.home-updates__count { font-size: var(--font-size-sm); line-height: inherit; font-variant-numeric: tabular-nums; }
+/* Right under the last update, on the edge of its words. */
+.home-updates__body > .home-updates__older { height: var(--control-height-sm); align-self: flex-start; margin: calc(-1 * var(--space-2)) 0 0 var(--space-4); padding: 0 var(--space-2); color: var(--muted-foreground); }
+.home-updates__older > span { font-weight: var(--font-weight-regular); }
 
 /*
  * A card's long parts, a row each under what it says first. A row opens its part in place and the card grows: Home scrolls as one page,
@@ -340,37 +340,40 @@
 /* The changed files, a line each: the path wraps rather than scroll sideways. */
 .home-files { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1-5); margin: 0; padding: 0; list-style: none; }
 .home-files > li { display: flex; min-width: 0; align-items: baseline; gap: var(--space-2); }
-.home-files code { min-width: 0; font-size: var(--font-size-sm); line-height: 18px; overflow-wrap: anywhere; }
-:is(.home-files, .home-fold__hint, .home-facts) .is-add { color: var(--success-text); }
-:is(.home-files, .home-fold__hint, .home-facts) .is-del { color: var(--destructive); }
-.home-files > li > :is(.is-add, .is-del) { flex: none; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.home-files code { min-width: 0; font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
+:is(.home-files, .home-fold__hint) .is-add { color: var(--success-text); }
+:is(.home-files, .home-fold__hint) .is-del { color: var(--destructive); }
+.home-files > li > .is-add + .is-del { margin-left: calc(-1 * var(--space-0-5)); }
+.home-files > li > :is(.is-add, .is-del) { flex: none; font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
 
-/* The change at a glance: icons and counts, their sentence on hover. */
+/* A draft at a glance. */
 .home-facts { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-4); }
 .home-facts > span { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1-5); font-variant-numeric: tabular-nums; }
 .home-facts > span > svg { flex: none; color: var(--muted-foreground); }
-.home-facts > span.is-add > svg { color: var(--success-text); }
-.home-facts > span.is-del > svg { color: var(--destructive); }
-.home-facts__words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Home's composer stays at the window's bottom while a long card goes under it, and the card's buttons stop just above it. Its ground
-   starts under the box's round corners, so the card shows right up to the box and nothing shows below it. */
-.mw-home > .assistant-home { position: sticky; bottom: 0; z-index: 2; background: linear-gradient(transparent var(--radius-xl), var(--background) 0);
+   starts under the box's round corners, so the card shows right up to the box and nothing shows below it. Under a short card it stands there too. */
+.mw-home > .assistant-home { position: sticky; bottom: 0; z-index: 2; margin-top: auto; background: linear-gradient(transparent var(--radius-xl), var(--background) 0);
   box-shadow: 0 var(--space-5) 0 0 var(--background); }
+/* What goes under it fades out rather than being cut through; the way to a card's buttons has a fade of its own. */
+.mw-home:not(:has(.decision-jump)) > .assistant-home::before { position: absolute; inset: auto 0 100%; height: var(--space-4); background: linear-gradient(transparent, var(--background)); content: ''; pointer-events: none; }
 
 /*
  * Where an item lives and what it is. The provider's mark and the key sit together, muted, so they never compete with the state: a small
  * tinted badge with its word on a card, the icon alone in a row.
  */
-.item-key { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 16px;
-  white-space: nowrap; }
+.item-key { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .item-key__mark { flex: none; }
 .item-key__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .item-state { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); height: 20px; padding: 0 var(--space-2) 0 var(--space-1-5); border-radius: var(--radius-full);
   background: color-mix(in oklab, currentColor 12%, transparent); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 .item-state.is-icon { height: auto; padding: 0; background: none; }
 .item-state.is-open { color: var(--success-text); }
-.item-state.is-draft, .item-state.is-todo { color: var(--draft); }
+.item-state:is(.is-draft, .is-todo) { color: var(--muted-foreground); }
+.item-state.is-icon:is(.is-draft, .is-todo) { color: var(--draft); }
 .item-state.is-merged { color: var(--merged-text); }
 .item-state.is-closed { color: var(--closed); }
 
@@ -400,7 +403,7 @@
 /* What someone said on the code while its thread is not stored yet: the file and line, then their words. */
 .code-comment { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .code-comment__file { display: flex; min-width: 0; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-3); border-bottom: 1px solid var(--border);
-  background: var(--muted); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 20px; }
+  background: var(--muted); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .code-comment__file > svg { flex: none; }
 .code-comment__file > code { min-width: 0; overflow: hidden; color: var(--foreground); font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .code-comment__line { flex: none; }
@@ -413,7 +416,6 @@
 /* A ticket's linked tickets: how each is linked, its key and its title. */
 .home-linked { display: flex; flex-direction: column; gap: var(--space-1-5); margin: 0; padding: 0; list-style: none; }
 .home-linked > li { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
-.home-linked__relation { color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.home-linked code { color: var(--muted-foreground); font-size: var(--font-size-sm); }
+:is(.home-linked__relation, .home-linked__key) { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 .home-caught > p { margin: 0; color: var(--muted-foreground); }

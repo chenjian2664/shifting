@@ -11,16 +11,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, DiffStat, Loading } from '@shifting/ui/slate';
 import { useContext } from 'react';
 import { ArrowUpRight, Bot, CircleCheck, CircleDot, CircleX, GitPullRequest, LoaderCircle, Maximize2, NotebookPen, type LucideIcon } from 'lucide-react';
+import { lineCount, refText } from '@shifting/ui/displayText';
 import Avatar from '../Avatar';
 import { SourceIcon } from '../cards/Card';
 import { zoomReference } from '../githubReference';
 import type { AppNotice } from '../notices/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useStoredPullRequest } from '../pulls/PullRequestStateIcon';
-import { MergeFacts, PersonName, RepoName } from './HomeCard';
+import { PersonName, RepoName } from './HomeCard';
 import { ItemKey, ItemState } from './ItemKey';
 import { AccountPullRequestScope, WorkspacePullRequestScope } from '../pulls/PullRequestWorkspace';
 import ReferenceCard, { previewMarkdown, stateChip, useHoverCard } from '../ReferenceCard';
@@ -112,10 +113,10 @@ function RefChip({ item, onOpen }: { item: RefItem; onOpen: (ref: RefItem) => vo
   const type = TYPES[item.kind];
   const Icon = type.icon;
   return (
-    <button type="button" className={`upfront-ref is-${item.kind}`} title={`${type.name} ${item.key}${item.title === '' ? '' : ` · ${item.title}`}. Click to open it here.`}
+    <button type="button" className={`upfront-ref is-${item.kind}`} title={`${type.name} ${refText(item.key)}${item.title === '' ? '' : ` · ${item.title}`}. Click to open it here.`}
       onClick={event => { event.stopPropagation(); onOpen(item); }}>
       {Icon === undefined ? <SourceIcon source="jira" size={12} /> : <Icon size={12} className="upfront-ref__icon" aria-hidden="true" />}
-      <span className="upfront-ref__key">{item.key}</span>
+      <span className="upfront-ref__key">{refText(item.key)}</span>
       {item.title !== '' && <span className="upfront-ref__title">{item.title}</span>}
       <Maximize2 size={12} className="upfront-ref__open" aria-hidden="true" />
     </button>
@@ -133,12 +134,12 @@ function PullChip({ item, repo, number, onOpen }: { item: RefItem; repo: string;
   const open = () => { hover.close(); onOpen(item); };
   return (
     <span className="upfront-ref__hover" onMouseEnter={event => hover.show(event.currentTarget)} onMouseLeave={() => hover.hide()}>
-      <button type="button" className="upfront-ref is-pr" aria-label={`Pull request ${item.key}${item.title === '' ? '' : `: ${item.title}`}. Opens it here.`}
+      <button type="button" className="upfront-ref is-pr" aria-label={`Pull request ${refText(item.key)}${item.title === '' ? '' : `: ${item.title}`}. Opens it here.`}
         onClick={event => { event.stopPropagation(); open(); }}>
         <GitPullRequest size={12} className="upfront-ref__icon" aria-hidden="true" />
-        {slash > 0 && <RepoAvatar owner={repo.slice(0, slash)} repo={repo.slice(slash + 1)} size={14} radius={3} />}
+        {slash > 0 && <RepoAvatar owner={repo.slice(0, slash)} repo={repo.slice(slash + 1)} size={14} />}
         {pull?.author != null && <Avatar login={pull.author} avatarUrl={pull.authorAvatarUrl} size={16} className="upfront-ref__avatar" />}
-        <span className="upfront-ref__key">{item.key}</span>
+        <span className="upfront-ref__key">{refText(item.key)}</span>
         {item.title !== '' && <span className="upfront-ref__title">{item.title}</span>}
         <PullSize pull={pull} brief={brief} />
         <Maximize2 size={12} className="upfront-ref__open" aria-hidden="true" />
@@ -174,50 +175,36 @@ function Author({ login, avatarUrl, viewer }: { login: string | null | undefined
  * A decision card's line of facts: the item's state and who opened it, where it lives, then the lines a pull request changes and its checks, all as
  * stored; nothing reaches the host. A pull request the card's own arrow does not open is opened from its number by `onOpen`.
  */
-export function ItemFacts({ target, text, author, viewer, onOpen }: { target: AgendaTargetDto; text: string; author?: string | null; viewer?: string; onOpen?: () => void }) {
+export function ItemFacts({ target, text, author, viewer, onOpen, checked = true }: { target: AgendaTargetDto; text: string; author?: string | null; viewer?: string; onOpen?: () => void;
+  /** Whether its checks are named, which a card about them says itself. */
+  checked?: boolean;
+}) {
   const { kind, repo, number } = target;
   if (kind === 'PULL' && repo !== null && number !== null) {
-    return <PullFactsLine repo={repo} number={number} workspaceId={target.workspaceId ?? undefined} accountId={target.accountId ?? undefined} target={target} viewer={viewer} onOpen={onOpen} />;
+    return <PullFactsLine repo={repo} number={number} workspaceId={target.workspaceId ?? undefined} accountId={target.accountId ?? undefined} target={target} viewer={viewer} onOpen={onOpen} checked={checked} />;
   }
   return <>
     <ItemState target={target} />
     <Author login={author} viewer={viewer} />
-    {repo !== null ? <RepoName repo={repo}>{text}</RepoName> : <span className="decision-card__repo"><ItemKey target={target} text={text} /></span>}
+    {repo !== null ? <RepoName repo={repo}>{refText(text)}</RepoName> : <span className="decision-card__repo"><ItemKey target={target} text={text} /></span>}
   </>;
 }
 
-function PullFactsLine({ repo, number, workspaceId, accountId, target, viewer, onOpen }: {
-  repo: string; number: number; workspaceId?: string; accountId?: number; target: AgendaTargetDto; viewer: string | undefined; onOpen?: () => void;
+function PullFactsLine({ repo, number, workspaceId, accountId, target, viewer, onOpen, checked }: {
+  repo: string; number: number; workspaceId?: string; accountId?: number; target: AgendaTargetDto; viewer: string | undefined; onOpen?: () => void; checked: boolean;
 }) {
   const pull = useStoredPullRequest(repo, number, workspaceId, accountId);
   // A row not yet filled from its detail counts no lines.
   const lines = pull !== null && pull.additions + pull.deletions > 0 ? pull : null;
-  const checks = pull?.ciStatus != null && pull.ciStatus !== 'NONE' ? FACT_CHECKS[pull.ciStatus] : null;
+  const checks = checked && pull?.ciStatus != null && pull.ciStatus !== 'NONE' ? FACT_CHECKS[pull.ciStatus] : null;
   const CheckIcon = checks?.icon;
   return <>
     {pull !== null && <ItemState target={target} pull={pull} />}
     <Author login={pull?.author} avatarUrl={pull?.authorAvatarUrl} viewer={viewer} />
     <RepoName repo={repo} title={`${pull === null ? `#${number}` : pull.title} · Open it here`} onOpen={onOpen}>{repo} #{number}</RepoName>
-    {lines !== null && <span title={`${lines.additions} lines added, ${lines.deletions} removed`}>
-      <span className="is-add">+{lines.additions}</span> <span className="is-del">−{lines.deletions}</span></span>}
+    {lines !== null && <DiffStat additions={lines.additions} deletions={lines.deletions} bar={false} title={`${lines.additions} lines added, ${lines.deletions} removed`} />}
     {checks !== null && CheckIcon !== undefined && <span className={`decision-card__checks ${checks.tone}`}><CheckIcon size={14} aria-hidden="true" />{checks.words}</span>}
   </>;
-}
-
-/** What the stored row of a pull request says a merge has: its review decision, its checks and no conflicts. */
-export function StoredMergeFacts({ target, checks }: { target: AgendaTargetDto; checks: string | null }) {
-  const { repo, number } = target;
-  if (target.kind !== 'PULL' || repo === null || number === null) return null;
-  return <MergeRow repo={repo} number={number} workspaceId={target.workspaceId ?? undefined} accountId={target.accountId ?? undefined} checks={checks} />;
-}
-
-function MergeRow({ repo, number, workspaceId, accountId, checks }: { repo: string; number: number; workspaceId?: string; accountId?: number; checks: string | null }) {
-  const pull = useStoredPullRequest(repo, number, workspaceId, accountId);
-  return <MergeFacts facts={[
-    ...pull?.reviewDecision === 'APPROVED' ? [{ name: 'Approved' }] : [],
-    ...checks === 'passing' ? [{ name: 'Checks pass' }] : [],
-    ...pull?.mergeable === true ? [{ name: 'No conflicts' }] : [],
-  ]} />;
 }
 
 /** The change's size: files, lines added and removed, and commits, each once known. A row not yet filled from its detail counts no lines. */
@@ -229,7 +216,7 @@ function PullSize({ pull, brief }: { pull: PullRequestDto | null; brief: Brief |
   return (
     <span className="upfront-ref__size">
       {files !== null && <span>{files} {files === 1 ? 'file' : 'files'}</span>}
-      {lines && <><span className="is-add">+{pull.additions}</span><span className="is-del">−{pull.deletions}</span></>}
+      {lines && <><span className="is-add">+{lineCount(pull.additions)}</span><span className="is-del">−{lineCount(pull.deletions)}</span></>}
       {commits !== null && <span>{commits} {commits === 1 ? 'commit' : 'commits'}</span>}
     </span>
   );

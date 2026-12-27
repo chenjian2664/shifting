@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, GitPullRequest, History } from 'lucide-react';
+import { ChevronDown, ChevronUp, GitPullRequest } from 'lucide-react';
 import { Failure, Loading, Timeline as Rail, TimelineGroup, TimelineMore, TimelineQuote, type ContextWords } from '@shifting/ui/slate';
-import { plural } from '@shifting/ui/displayText';
+import { plural, shortDate } from '@shifting/ui/displayText';
 import { renderMarkdown } from '../agents/markdown';
 import { useHostingPresentation } from '../pulls/PullRequestWorkspace';
 import { ActivitySection, DecisionNowItem, type DecisionNow, type DecisionSince } from './HomeCard';
@@ -92,6 +92,8 @@ export type PinnedRequest = {
   item: (own: { event: PullEvent; drawing: PullDrawing } | undefined) => ReactNode;
   /** A thread's desk is open, which keeps the thread on screen. */
   open?: boolean;
+  /** Its box shows no words of its own, so the event above it, which it answers, stays. */
+  bare?: boolean;
 };
 
 export function DecisionTimeline({ selected, events, messages, now, request, talking = false, done = false }: {
@@ -233,7 +235,7 @@ function Activity({ event, current, saved, stored, unread, read, now, request, t
     const oldest = rows.toReversed();
     // The count is only whole once every page of the task's history is in.
     const meta = oldest.length === 0 || activity.earlier != null ? undefined
-      : `${plural(oldest.length, 'event')} since ${new Date(oldest[0].at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+      : `${plural(oldest.length, 'event')} since ${shortDate(oldest[0].at)}`;
     const waited = now === undefined || drawing === null ? [] : waitedEvents(events, now.at, drawing);
     const since: DecisionSince = waited.length === 0 || now === undefined ? undefined
       : { icon: <GitPullRequest />, title: `On ${target === null ? 'the pull request' : `#${target.number}`} while it waited`, meta: `others, not ${now.who}`, events: waited };
@@ -241,11 +243,10 @@ function Activity({ event, current, saved, stored, unread, read, now, request, t
       text: <TimelineQuote lines={4} boxed={false} more="Show the whole message">{renderMarkdown(started.text, repo)}</TimelineQuote> };
     // Under the user's message, only what the task did since.
     const log = started === undefined ? activity.lines : activity.lines.filter(line => Date.parse(line.at) >= Date.parse(started.at));
-    // The request always ends the history. One older than the event above it says why it stands there.
-    const older = now === undefined && event.label !== 'FYI' && Date.parse(event.at) < Math.max(...rows.map(row => Date.parse(row.at)));
-    return <ActivitySection meta={meta} notes={notes} refit={now?.answered !== undefined} hold={request?.open}
+    // The request always ends the history, also when something above it is newer.
+    return <ActivitySection meta={meta} notes={notes} refit={now?.answered !== undefined} hold={request?.open} bare={request?.bare}
       pinned={now !== undefined ? <DecisionNowItem now={now} asked={message} log={log.map(contextLine)} since={since} />
-        : <>{older && <TimelineGroup label="Waiting on you" />}{request?.item(own === undefined || drawing === null ? undefined : { event: own, drawing })}</>}>
+        : request?.item(own === undefined || drawing === null ? undefined : { event: own, drawing })}>
       {oldest.map((row, index) => item(row, index === oldest.length - 1))}
     </ActivitySection>;
   }
@@ -288,14 +289,14 @@ export function TimelineList() {
   useEffect(() => open ? pollVisible(read, 60_000) : undefined, [open, read]);
   return <>
     <button type="button" className="decision-history" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <History size={14} aria-hidden="true" />Decision history<span className="upfront__spacer" />
+      Decision history<span className="upfront__spacer" />
       {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
     </button>
     {open && <div className="decision-history__list">
       {rows === null ? unread === null ? <Loading className="p-0">Loading history…</Loading> : <Failure line className="px-0" title="Couldn’t load your decision history" why={unread} onRetry={read} />
         : rows.length === 0 ? <p>No open tasks or pull requests with decisions.</p> : rows.map(row => {
           const pull = pullTarget(row);
-          return <Fold key={row.work} item={row.work} name="timeline" label={pull === null ? 'Task' : `${pull.repo}#${pull.number}`} hint={row.title}>
+          return <Fold key={row.work} item={row.work} name="timeline" label={pull === null ? 'Task' : `${pull.repo} #${pull.number}`} hint={row.title}>
             {() => <SavedTimeline event={row} />}
           </Fold>;
         })}

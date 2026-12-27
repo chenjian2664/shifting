@@ -39,7 +39,7 @@ export default function StandardsOfferCard({ item, answered, onAnswered }: {
   return (
     <OfferForm label="Offered pull request rules" busy={busy} error={error} ready={rules.length > 0}
       save={rules.length > 1 ? `Save ${rules.length} rules` : 'Save rule'} onSave={() => void answer(rules)} onNotNow={() => void answer(null)}
-      head={<div className="assistant-draft__head"><ListChecks size={14} aria-hidden="true" /><span>A pull request is good if…</span></div>}
+      icon={<ListChecks size={16} aria-hidden="true" />} what="A pull request is good if…"
       note={<span className="assistant-draft__note" title="Saved in Settings → Rules, under What makes a pull request good; each brief checks them">
         {repository === null ? 'For every repository' : `For ${repository} only`}
       </span>}>

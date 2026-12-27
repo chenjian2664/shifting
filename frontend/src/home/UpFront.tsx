@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { plural } from '@shifting/ui/displayText';
+import { plural, refText, weekdayDate } from '@shifting/ui/displayText';
 import BotFace from '../BotFace';
 import { moveTab } from '../tabNavigation';
 import { Button, Spinner, TimelineQuote } from '@shifting/ui/slate';
@@ -19,7 +19,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSS
 import { createPortal } from 'react-dom';
 import {
   AlarmClock, ArrowRight, ArrowUpRight, AtSign, Bell, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleArrowRight, CircleCheck, CircleDot, CircleMinus,
-  CirclePause, CircleX, Clock, Eye, EyeOff, FileDiff, FileSearch, FileText, GitMerge, GitPullRequest, GitPullRequestDraft, Info, Link, ListChecks, ListTodo,
+  CirclePause, CircleX, Clock, CodeXml, Eye, EyeOff, FileDiff, FileText, GitMerge, GitPullRequest, GitPullRequestDraft, Info, Link, ListTodo,
   MessageCircleQuestion, MessageSquareReply, MessagesSquare, PackageCheck, RotateCcw, Scale, Send, ShieldAlert, Sparkle, SquareKanban, TriangleAlert, Wrench,
   type LucideIcon } from 'lucide-react';
 import { useRunningTasks } from '../agents/RunningTasks';
@@ -40,7 +40,7 @@ import { pollVisible } from '../ide/pollVisible';
 import { errorMessage } from '../errorMessage';
 import { useAsyncAction } from '../useAsyncAction';
 import { useNow } from '../useNow';
-import { isOwnWork, type WorkItem } from './work';
+import { isOwnWork, workRows, type WorkItem } from './work';
 import type { AttentionItem } from './attention';
 import { isUnderLayer, useAsk, useCardAsk } from './askInCard';
 import { askDraft } from './askTarget';
@@ -52,7 +52,7 @@ import { DeskSlot, ResolveThread, ThreadDesk, type DeskHow } from './ThreadDesk'
 import { cardAgents } from './cardAgents';
 import { agendaEvent, linkedPulls, noticeEvent, pullTarget, workKey, type Trigger } from './decisionWork';
 import { DecisionTimeline, TimelineList, isReview, useSaveEvents, receiptEvent, type PinnedRequest } from './DecisionTimeline';
-import { ActivitySection, AiSummary, AnswerField, CardHead, DecisionHead, FailedChecks, FailTile, WaitingItem, eventTime, withPeople, type CardKind, type DecisionAsk } from './HomeCard';
+import { ActivitySection, AiSummary, AnswerField, CardHead, DecisionHead, FailedChecks, FailTile, MergeFacts, WaitingItem, approvals, beyondAsk, eventTime, withPeople, type CardKind, type DecisionAsk } from './HomeCard';
 import { CodeComment, DraftFacts, TicketFolds, changesAsked } from './KindFacts';
 import ReviewsLine from '../reviews/ReviewsLine';
 import { LateReview } from '../reviews/LateReview';
@@ -62,7 +62,7 @@ import { reviewRoute } from '../reviews/route';
 import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
 import { useHandOver } from './handOver';
-import { HoldSign, spaced } from './HoldSign';
+import { HoldSign } from './HoldSign';
 import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdOver, holdState, isActing, retryOf, shownHolds, toggle, undo, useHoldPage, useHomeShows, useKept, usePageHolds, useShowsHold,
   type Acting, type Held, type Hold, type HoldScope, type HoldSubject, type HoldWords, type PartHold } from './hold';
 import WeekCard from './WeekCard';
@@ -74,11 +74,11 @@ import { usePullDecisions } from './usePullDecisions';
 import { REASONS } from './PickParts';
 import PicksSheet from './PicksSheet';
 import { StartItemDialog } from '../agents/StartItemDialog';
-import { ItemFacts, RefChips, StoredMergeFacts, noticeRefs, openRef, pickRefs, repoKey, type RefItem } from './RefChips';
+import { ItemFacts, RefChips, noticeRefs, openRef, pickRefs, repoKey, type RefItem } from './RefChips';
 import { EventBody, PullParts, RequestLine, RequestThreads, type ThreadDesks } from './PullActivity';
 import type { PullEvent } from './pullTimeline';
 import { HISTORY_CHANGED } from './timelineEvent';
-import { dayText, pickKey } from './today';
+import { whereText } from './today';
 import { REPLY, SlackDecideCard, slackKind, slackVerdict } from './SlackDecideCard';
 import { handoffBack, handoffChip, handoffLive } from './SlackHandoffTalk';
 import { useSlackCards } from './useSlackCards';
@@ -86,6 +86,7 @@ import { CloseDecideCard, closeVerb, useReadyToClose } from './CloseDecideCard';
 import { StepsDecideCard, stepAsk, useWaitingSteps, type OnStepAnswer } from './StepsDecideCard';
 import type { WaitingSteps } from '../pulls/steps';
 import { routedPullRequestBridge } from '../pulls/PullRequestWorkspace';
+import { useStoredPullRequest } from '../pulls/PullRequestStateIcon';
 import type { WorkItemDto } from '../workitems/contracts';
 import { openTarget, pullTask, usePickStep } from './TodayList';
 import { QueueHold } from './QueueHold';
@@ -375,7 +376,8 @@ const BY: Record<HomeDecisionDto['source'], string> = { MAC: 'on this Mac', PHON
 
 function finishedOf(row: HomeDecisionDto): FinishedDecision {
   const detail = rowDetail(row.detail);
-  return { key: row.id, itemKey: row.key, pending: detail?.pending ?? row.outcome, done: row.outcome, tone: TONES[row.tone], verdict: row.verdict,
+  // A phone writes the whole "owner/repo#34".
+  return { key: row.id, itemKey: row.key.slice(row.key.lastIndexOf('/') + 1), pending: detail?.pending ?? row.outcome, done: row.outcome, tone: TONES[row.tone], verdict: row.verdict,
     by: detail?.by ?? BY[row.source], options: row.options.length > 0 ? row.options : undefined, chosen: row.chosen ?? undefined,
     recommended: detail?.recommended ?? undefined, refs: detail?.refs, at: Date.parse(row.at), failed: row.failed,
     left: row.source === 'APP' ? row.card : undefined };
@@ -806,7 +808,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   // The pick an action just left.
   const pickHolds = holds.filter(each => each.key.startsWith('pick:'));
   const [leftPick] = shownHolds(pickHolds.filter(each => each.phase !== 'failed'), now).sort((left, right) => (right.doneAt ?? right.at) - (left.doneAt ?? left.at));
-  const date = agenda === null ? dayText(new Date().toISOString().slice(0, 10)) : dayText(agenda.day);
+  const date = agenda === null ? weekdayDate(new Date().toISOString().slice(0, 10)) : weekdayDate(agenda.day);
   const pick = (next: UpFrontTab) => {
     stepped();
     setState(current => ({ ...current, tab: next, back: null, settling: false }));
@@ -892,7 +894,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
         );
       })()}
       {noted !== undefined && note !== undefined && (
-        <span key={`${noted.key}:${noted.at}`} className="upfront__note" role="status" title={noted.verdict}><HoldSign acting={{ ...note, onUndo: undoNewest }} item={spaced(noted.itemKey)} /></span>
+        <span key={`${noted.key}:${noted.at}`} className="upfront__note" role="status" title={noted.verdict}><HoldSign acting={{ ...note, onUndo: undoNewest }} item={refText(noted.itemKey)} /></span>
       )}
       <div className="upfront__navigation">
         {noted === undefined && tab === 'decide' && position !== null && (
@@ -914,15 +916,14 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       <div className="upfront__stack" ref={stack} data-stage={stage}>
       {justDone !== undefined && !staying && (tab === 'decide' || tab === 'today') && <JustDone card={justDone.card} done={justDone.done} onHold={holdCard} failed={failedOf(justDone.card.key)}
         acting={acting(justDone.card.key)} />}
-      {tab === 'decide' && <NextSlot>{next !== undefined
-        && <UpNext card={next} position={counted(next) ? `${Math.min(before + (!staying && counted(queue[0]) ? 2 : 1), count)} of ${count}` : null} onClick={stepNext} />}</NextSlot>}
+      {tab === 'decide' && <NextSlot>{next !== undefined && <UpNext card={next} onClick={stepNext} />}</NextSlot>}
       <div className={`upfront__body is-${tab}`} ref={head} onClickCapture={stage !== 'arriving' ? undefined : event => {
         event.preventDefault();
         event.stopPropagation();
       }}>
         {tab === 'decide' && saveFailed && <div className="home-fold__note" role="status">Couldn’t save some timeline entries.</div>}
         {tab === 'decide' && <Decide queue={queue} now={now} settling={state.settling || decisionInProgress} failedOf={failedOf} acting={acting} onHold={holdCard} onPart={holdPart} onHoldItem={hold}
-          onStep={answerStep} {...reads.current} openPicks={picks.length - handled} onTab={pick} />}
+          onStep={answerStep} {...reads.current} empty={<CaughtUp work={work} reviews={lined.length} picks={picks.length - handled} onTab={pick} />} />}
         {tab === 'today' && <>
           {state.back !== null && queue[0] !== undefined && (
             <BackBanner back={state.back} verdict={cardVerdict(queue[0])} now={now}
@@ -934,7 +935,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
         </>}
         {tab === 'updates' && failedUpdate && <FailTile why={failedOf(`${UPDATE_START}${failedUpdate.key}`) ?? 'Task could not start'}
           onRetry={() => setUpdate(failedUpdate)} />}
-        {tab === 'updates' && <UpdatesCard attention={attention} missing={missing} skip={skipUpdate} viewerLogin={login} marking={marking} finished={<><TimelineList /><FinishedFold today={today} cards={cards} day={day} /></>}
+        {tab === 'updates' && <UpdatesCard attention={attention} missing={missing} skip={skipUpdate} viewerLogin={login} marking={marking} finished={<FinishedFold today={today} cards={cards} day={day} history={<TimelineList />} />}
           onOpen={item => onOpenUpdate?.(item)}
           onStart={setUpdate} onMark={(items, words, run) => {
             const [one] = items.length === 1 ? items : [];
@@ -1022,12 +1023,16 @@ function JustDone({ card, done, onHold, failed, acting }: {
   );
 }
 
-/** Decide with nothing left: where the next things are, and the way there. */
-function CaughtUp({ openPicks, onTab }: { openPicks: number; onTab: (tab: UpFrontTab) => void }) {
+/** Decide with nothing left: what still waits elsewhere, counted as the lines over the card count it, and the way there. */
+export function CaughtUp({ work, reviews, picks, onTab }: { work: WorkItem[]; reviews: number; picks: number; onTab: (tab: UpFrontTab) => void }) {
+  const needs = workRows(work).filter(row => row.group === 'needs').length;
+  const waits = [needs > 0 && `${needs} ${needs === 1 ? 'needs' : 'need'} you in My work`, reviews > 0 && `${plural(reviews, 'review')} to do`, picks > 0 && `${plural(picks, 'pick')} for today`]
+    .filter(Boolean).join(' · ');
+  const title = waits === '' ? 'All caught up' : 'Nothing left to decide';
   return (
-    <article className="upfront-pick is-sheet home-caught" aria-label="All caught up">
-      <CardHead kind={{ label: 'All caught up', icon: Check, tone: 'good' }} />
-      <p>{openPicks > 0 ? `${openPicks} ${openPicks === 1 ? 'pick remains' : 'picks remain'} for today.` : 'No decisions or picks left for today.'}</p>
+    <article className="upfront-pick is-sheet home-caught" aria-label={title}>
+      <CardHead kind={{ label: title, icon: Check, tone: 'good' }} />
+      <p>{waits === '' ? 'No decisions or picks left for today.' : waits}</p>
       <div className="upfront-pick__foot">
         <Button size="sm" type="button" className="upfront-button is-primary" onClick={() => onTab('today')}>Go to Today</Button>
         <Button variant="ghost" size="sm" type="button" onClick={() => onTab('updates')}>View updates</Button>
@@ -1037,7 +1042,7 @@ function CaughtUp({ openPicks, onTab }: { openPicks: number; onTab: (tab: UpFron
 }
 
 /** Decide: the open decision. */
-function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHoldItem, onStep, today, attention, reviews, openPicks, onTab }: {
+function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHoldItem, onStep, today, attention, reviews, empty }: {
   queue: QueueCard[];
   now: number;
   settling: boolean;
@@ -1053,15 +1058,15 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
   attention: readonly AttentionItem[];
   /** The reviews asked of the user, for the one that came back here. */
   reviews: readonly Review[];
-  openPicks: number;
-  onTab: (tab: UpFrontTab) => void;
+  /** What stands here once nothing is left. */
+  empty: ReactNode;
 }) {
   const [first] = queue;
   useShowsHold(first?.key ?? null);
   if (first === undefined) {
     return today.agenda === null ? <DayUnread today={today} reading="Loading what waits on you…" failed="Couldn’t load what waits on you" />
       : settling ? <div className="upfront-note" role="status"><Check size={14} aria-hidden="true" />All decided. Today is next.</div>
-        : <CaughtUp openPicks={openPicks} onTab={onTab} />;
+        : empty;
   }
   if (isCloseCard(first)) return <CloseDecideCard key={first.key} work={first.close} hold={onHoldItem} failed={failedOf(first.key)} acting={acting(first.key)} />;
   if (isStepsCard(first)) {
@@ -1096,17 +1101,16 @@ function NextSlot({ children }: { children: ReactNode }) {
   return last.current === false ? null : <div className="upfront-next__slot" inert={children === false}>{last.current}</div>;
 }
 
-/** The next decision, one bordered row above the card: what it is, its title, where it stands, and a click steps to it. */
-function UpNext({ card, position, onClick }: { card: NextCard; position: string | null; onClick: () => void }) {
+/** The next decision, one more of the lines above the card: its kind as an icon, its title and the time it has left, and a click steps to it. */
+function UpNext({ card, onClick }: { card: NextCard; onClick: () => void }) {
   const kind = peekKind(card);
   const Icon = kind.icon;
   return (
     <button type="button" className="upfront-next" title={`Go to the next one: ${cardVerdict(card)}`} onClick={onClick}>
-      <span className="upfront-next__label">Up next</span>
-      <span className="upfront-next__kind"><Icon size={14} aria-hidden="true" />{kind.label}</span>
+      <Icon size={16} role="img" aria-label={kind.label} />
+      <span>Up next:</span>
       <span className="upfront-next__title">{cardVerdict(card)}</span>
       {'notice' in card && card.notice.expiresAt !== undefined && <DeadlineTimer expiresAt={card.notice.expiresAt} />}
-      {position !== null && <span className="upfront-next__position">{position}</span>}
       <ArrowRight size={16} className="upfront-next__arrow" aria-hidden="true" />
     </button>
   );
@@ -1125,7 +1129,7 @@ function peekKind(card: NextCard): CardKind {
   const group = decideGroup(card);
   return notice.kind === 'FAILURE' ? { label: noticeLabel(notice), icon: TriangleAlert } : notice.kind === 'QUESTION' ? { label: 'Question', icon: MessageCircleQuestion }
     : notice.kind === 'APPROVAL' ? { label: 'Approval', icon: ShieldAlert } : group === 'fyi' ? toldFinish(notice) ? { label: noticeLabel(notice), icon: Bell } : { label: 'FYI', icon: Info }
-      : group === 'results' ? notice.reviewId === null ? { label: 'Work delivered', icon: PackageCheck } : { label: 'Review finished', icon: FileSearch }
+      : group === 'results' ? notice.reviewId === null ? { label: 'Work delivered', icon: PackageCheck } : { label: 'Review finished', icon: Eye }
         : group === 'next' ? { label: 'Next step', icon: CircleArrowRight } : { label: noticeLabel(notice), icon: CirclePause };
 }
 
@@ -1194,7 +1198,7 @@ function HeldRow({ held, onToggle }: { held: Held; onToggle: () => void }) {
         <Icon size={14} className={`upfront-held__icon${waiting ? '' : ` is-${held.tone ?? 'success'}`}`} aria-hidden="true" />
         <span className="upfront-held__outcome" title={waiting ? held.pending : held.done}>{waiting ? held.pending : held.done}</span>
         <span className="upfront-held__verdict">{held.verdict}</span>
-        <span className="upfront-held__key">{held.itemKey}</span>
+        <span className="upfront-held__key">{refText(held.itemKey)}</span>
         <span className="upfront__spacer" />
         {!waiting && <>
           <span className="upfront-held__when">just now</span>
@@ -1285,6 +1289,9 @@ function queueKind(card: AgendaCard, drafted = false): { label: string; icon: Lu
       : item.reason === 'asked' ? { label: 'Changes requested', icon: FileDiff, tone: 'needs' } : { label: 'Your PR', icon: GitPullRequest, tone: 'needs' };
 }
 
+/** The steps whose card says itself how the checks stand. */
+const ABOUT_CHECKS: ReadonlySet<AgendaItemDto['action']> = new Set(['merge', 'rerun', 'mark_ready']);
+
 /** Why a step of the user's own pull request is a chore, and how it can leave their hands. */
 const CHORE_WHY: Partial<Record<AgendaItemDto['action'], string>> = {
   rerun: 'Rerun the checks, or let Fix hand the cause to the pull request’s task. Shifting can do both for you: turn them on in Rules.',
@@ -1319,7 +1326,7 @@ function markOf(target: AgendaTargetDto, action: AgendaItemDto['action']): { ico
     case 'ISSUE': return { icon: CircleDot, label: 'Issue' };
     case 'JIRA': return { icon: SquareKanban, label: 'Jira ticket' };
     case 'WORK': return { icon: ListTodo, label: 'Work item' };
-    default: return { icon: ListChecks, label: 'Task' };
+    default: return { icon: CodeXml, label: 'Task' };
   }
 }
 
@@ -1348,7 +1355,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
   const sheet = useRef<HTMLDivElement>(null);
   usePointTarget(sheet, { kind: 'card', ref: item.ref, label: item.title });
   const answer = useAnswer(`${card.key}:${item.at ?? ''}`);
-  const key = pickKey(item.target, 'global', item.where);
+  const key = whereText(item.target, 'global', item.where);
   const step = usePickStep(item, key, openTarget, today.start);
   const read = today.agenda?.reads[item.ref];
   const { repo, number } = item.target;
@@ -1360,7 +1367,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
   const replyIn = replyAction?.thread ?? null;
   const refs = pickRefs(item, key);
   const subject = { event: card.event, verdict: item.title, itemKey: pickShort(item, key), by: [card.group === 'people' ? 'Waiting on you' : 'Your pull request', key].join(' · '), refs,
-    ...card.group === 'work' && { pull: key.toLowerCase() } };
+    ...card.group === 'work' && repo !== null && number !== null && { pull: `${repo}#${number}`.toLowerCase() } };
   const here = usePageHolds('home').find(each => each.key === card.key);
   // The same step can have been asked for in My work, where it waits under its row's key. The last one says where the step stands.
   const inWork = usePageHolds('work').find(each => each.pull !== undefined && each.pull === subject.pull && !holdOver(each, item.at ?? ''));
@@ -1493,6 +1500,10 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
   const kind = queueKind(card, draft !== null);
   const mark = markOf(item.target, item.action);
   const happening = read?.happening || item.why;
+  // What a merge has, as stored. Until that is read, or while its checks still run, the head keeps saying why it is ready.
+  const mergeable = useStoredPullRequest(repo ?? '', item.action === 'merge' ? number : null, item.target.workspaceId ?? undefined, item.target.accountId ?? undefined);
+  const approved = mergeable?.reviewDecision === 'APPROVED';
+  const told = item.action === 'merge' && !read?.happening && approved && checks !== 'pending';
   const history = queueHistory(read, item.why, draft !== null);
   // Where the menu that opened the rule's history is.
   const [why, setWhy] = useState<DOMRect | null>(null);
@@ -1503,7 +1514,17 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
     if (draft !== null) return quote;
     if (card.group === 'people') return item.action === 'review' ? null : quote;
     if (item.action === 'rerun') return <FailedChecks checks={row?.failingChecks ?? []} onAsk={ask.quote} onLog={open} />;
-    if (item.action === 'merge') return <>{own !== undefined && <EventBody event={own.event} {...own.drawing} />}<StoredMergeFacts target={item.target} checks={checks} /></>;
+    if (item.action === 'merge') {
+      const approvers = mergeable?.approvedBy?.length ? mergeable.approvedBy : own === undefined ? [] : [own.event.actor];
+      return <>
+        {own !== undefined && <EventBody event={own.event} {...own.drawing} />}
+        <MergeFacts facts={[
+          ...!approved ? [] : approvers.length === 0 ? ['Approved'] : approvals(approvers),
+          ...checks === 'passing' ? ['Checks pass'] : [],
+          ...mergeable?.mergeable === true ? ['No conflicts'] : [],
+        ]} />
+      </>;
+    }
     if (item.action === 'mark_ready') return <DraftFacts target={item.target} now={now} />;
     if (item.reason === 'asked') {
       const [review, ...its] = own?.event.kind === 'group' ? own.event.activities : [];
@@ -1638,12 +1659,14 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
   const asks = requestAsk(card.entry, { drafted: draft !== null, inThread: answering !== null && replyTo !== null, from: saidThere?.login });
   const pinned: PinnedRequest['item'] = own => {
     const Icon = kind.icon;
-    const at = item.at ?? card.event?.at;
+    // Since when it waits stands at the box's end; one that does not know says when it came.
+    const timed = item.at === null, at = timed ? card.event?.at : undefined;
+    // Why it is here, unless the head says the same, or who asked stands right above. A merge's line of facts says it.
+    const reason = item.action === 'merge' ? null : own !== undefined ? <RequestLine {...own.drawing} event={own.event} timed={timed} />
+      : draft === null && beyondAsk(happening, item.why || kind.label) !== '' && <p className="slate-tl-text">{named(item.why || kind.label)}{at != null && <>{' '}<time className="slate-tl-time" dateTime={at}>{eventTime(at)}</time></>}</p>;
     const says = { icon: <Icon />, action: named(asks), children: (
       <div className="request-body">
-        {own === undefined
-          ? <p className="slate-tl-text">{named(item.why || kind.label)}{at != null && <>{' '}<time className="slate-tl-time" dateTime={at}>{eventTime(at)}</time></>}</p>
-          : <RequestLine {...own.drawing} event={own.event} />}
+        {reason}
         {content(own)}
         {review?.ready != null && review.ready > 0 && <p className="home-why">{plural(review.ready, 'comment')} {review.ready === 1 ? 'is' : 'are'} ready for you to check.</p>}
         <div ref={answer.ref} className="decision-answer">
@@ -1678,8 +1701,8 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
       )}
       <DecisionHead mark={mark.icon} kind={mark.label} yours={card.group === 'work' && item.target.kind === 'PULL'} title={item.title} tip={key}
         open={{ label: number === null ? 'Open it here' : `Open #${number}`, run: open }} side={ask.back}
-        facts={<><ItemFacts target={item.target} text={key} author={item.author} viewer={viewer?.login} />{card.entry.chore && <ChoreMark action={item.action} />}</>}
-        ask={{ icon: kind.icon, tone: kind.tone, text: happening }} needs={read?.why || undefined} people={people} />
+        facts={<><ItemFacts target={item.target} text={key} author={item.author} viewer={viewer?.login} checked={!ABOUT_CHECKS.has(item.action)} />{card.entry.chore && <ChoreMark action={item.action} />}</>}
+        ask={{ icon: kind.icon, tone: kind.tone, text: happening, head: told ? kind.label : undefined }} needs={read?.why || undefined} people={people} />
       {failed !== undefined && <FailTile why={failed} onRetry={threadFailed || review !== undefined ? undefined : retryOf(lost, main.words ?? {}, main.run)} />}
       <div className="upfront-pick__main">
         {about !== '' && about !== happening && <AiSummary>{named(about)}</AiSummary>}
@@ -1687,7 +1710,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
         {ask.line}
         {card.event !== undefined
           ? <DecisionTimeline selected={card.event} events={eventsOf(card)} messages={ask.messages} talking={ask.active} done={acting?.phase === 'done'}
-            request={{ own: ownEvent, shown, item: pinned, open: deskThread !== null }} />
+            request={{ own: ownEvent, shown, item: pinned, open: deskThread !== null, bare: card.group === 'people' && item.action !== 'start' && quote === null }} />
           : <ActivitySection pinned={pinned(undefined)} />}
       </div>
       {answer.jump({ icon: kind.icon, text: asks })}
@@ -1707,18 +1730,18 @@ function useFinishedRows(today: TodayAgenda, cards: WaitingCard[]): { picks: Age
 }
 
 /** Updates' last fold: what was finished in the last day, counted when folded and listed when open; nothing when there is none. */
-function FinishedFold({ today, cards, day }: { today: TodayAgenda; cards: WaitingCard[]; day: Handled }) {
+function FinishedFold({ today, cards, day, history }: { today: TodayAgenda; cards: WaitingCard[]; day: Handled; /** Earlier decisions, its last line. */ history: ReactNode }) {
   const rows = useFinishedRows(today, cards);
   const [open, setOpen] = useState(false);
   const count = rows.picks.length + rows.decisions.length + day.did.length + day.quiet.length;
-  if (count === 0) return null;
+  if (count === 0) return history;
   return <>
     <button type="button" className="home-updates__finished" aria-expanded={open} onClick={() => setOpen(shown => !shown)}
       title="What you and the Assistant finished in the last day">
       <span>Finished</span><span className="home-updates__count">{count}</span><span className="upfront__spacer" />
       {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
     </button>
-    {open && <div className="home-updates__finished-list"><Finished {...rows} day={day} /></div>}
+    {open && <div className="home-updates__finished-list"><Finished {...rows} day={day} />{history}</div>}
   </>;
 }
 
@@ -1745,7 +1768,7 @@ function Finished({ picks, decisions, day, now }: { picks: AgendaItemDto[]; deci
       <div className="upfront-group"><span className="upfront-group__label">Today’s work</span><span className="upfront-group__count">{work.length}</span></div>
       <div className="upfront-list" role="list" aria-label="Today’s work you handled">
         {shownWork.map(item => {
-          const key = pickKey(item.target, 'global', item.where);
+          const key = whereText(item.target, 'global', item.where);
           const out = item.status === 'tomorrow' ? 'Tomorrow' : item.status === 'less' ? 'Less like this'
             : item.finish?.kind === 'review' ? 'Review merged' : item.finish?.kind === 'shipped' ? 'Merged' : item.doneText ?? 'Done';
           const Icon = item.status === 'tomorrow' ? AlarmClock : item.status === 'less' ? CircleMinus : Check;
@@ -1753,10 +1776,10 @@ function Finished({ picks, decisions, day, now }: { picks: AgendaItemDto[]; deci
           const why = item.why === '' ? '' : `${item.why.charAt(0).toUpperCase()}${item.why.slice(1)}.`;
           return (
             <div key={item.ref} role="listitem" className="upfront-list__item">
-              <button type="button" className="upfront-list__row" onClick={() => flip(rowKey)} aria-expanded={open.has(rowKey)} title={`${out} · ${item.title} · ${key}`}>
+              <button type="button" className="upfront-list__row" onClick={() => flip(rowKey)} aria-expanded={open.has(rowKey)} title={`${out} · ${item.title} · ${refText(key)}`}>
                 <Icon size={14} className={item.status === 'done' ? 'is-success' : 'is-muted'} aria-hidden="true" />
                 <span className="upfront-list__text"><span className="upfront-list__out">{out}</span><span className="upfront-list__what">{item.title}</span>
-                  <span className="upfront-list__key">{pickShort(item, key)}</span></span>
+                  <span className="upfront-list__key">{refText(pickShort(item, key))}</span></span>
                 <span className="upfront-list__when">{when(item.doneAt === null ? null : Date.parse(item.doneAt))}</span>
                 {open.has(rowKey) ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
               </button>
@@ -1777,10 +1800,10 @@ function Finished({ picks, decisions, day, now }: { picks: AgendaItemDto[]; deci
       <div className="upfront-list" role="list" aria-label="Decided in the last 24 hours">
         {decisions.map(row => (
           <div key={row.key} role="listitem" className="upfront-list__item">
-            <button type="button" className="upfront-list__row" onClick={() => flip(row.key)} aria-expanded={open.has(row.key)} title={`${row.failed ?? row.done} · ${row.verdict} · ${row.itemKey}`}>
+            <button type="button" className="upfront-list__row" onClick={() => flip(row.key)} aria-expanded={open.has(row.key)} title={`${row.failed ?? row.done} · ${row.verdict} · ${refText(row.itemKey)}`}>
               {row.failed === null ? <Check size={14} className={`is-${row.tone}`} aria-hidden="true" /> : <Clock size={14} className="is-danger" aria-hidden="true" />}
               <span className="upfront-list__text"><span className="upfront-list__out">{row.failed === null ? row.done : `Couldn’t finish: ${row.pending}`}</span>
-                <span className="upfront-list__what">{row.verdict}</span><span className="upfront-list__key">{row.itemKey}</span></span>
+                <span className="upfront-list__what">{row.verdict}</span><span className="upfront-list__key">{refText(row.itemKey)}</span></span>
               <span className="upfront-list__when">{ago(row.at)}</span>
               {open.has(row.key) ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
             </button>

@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useState, type ReactNode } from 'react';
+import { lineCount } from '@shifting/ui/displayText';
 import { Button, Loading } from '@shifting/ui/slate';
 import { fileName, isTestFile } from '../pulls/code-tests/codeModel';
 import { AccountPullRequestScope, WorkspacePullRequestScope } from '../pulls/PullRequestWorkspace';
@@ -78,8 +79,8 @@ export function Files({ item, where }: { item: string; where: Where }) {
       {shown.map(file => (
         <li key={file.filename} title={file.filename}>
           <code>{file.filename}</code>
-          {file.additions > 0 && <span className="is-add">+{file.additions}</span>}
-          {file.deletions > 0 && <span className="is-del">−{file.deletions}</span>}
+          {file.additions > 0 && <span className="is-add">+{lineCount(file.additions)}</span>}
+          {file.deletions > 0 && <span className="is-del">−{lineCount(file.deletions)}</span>}
         </li>
       ))}
       {files.length > SHOWN_FILES && (

@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, useContext, useState, type ComponentProps, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, FolderPen, MessageCircleQuestion,
   MessageSquareText, RotateCcw, Sparkle, TriangleAlert, UserRound, type LucideIcon } from 'lucide-react';
 import { ActivityTimeline, Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, TimelineDecision, TimelineItem, WaitMark, WaitSeconds, type ContextLogLine, type ContextWords } from '@shifting/ui/slate';
+import { lineCount, plural } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { TO_AGENT } from '../agents/pasted';
 import RepoAvatar from '../RepoAvatar';
@@ -80,7 +81,7 @@ export function waited(at: string, now: number): string | undefined {
   const minutes = Math.floor((now - Date.parse(at)) / 60_000);
   if (!Number.isFinite(minutes) || minutes < 0) return undefined;
   const hours = Math.floor(minutes / 60);
-  return `waiting ${minutes < 60 ? `${Math.max(minutes, 1)} min` : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`}`;
+  return `waiting ${minutes < 60 ? `${Math.max(minutes, 1)}m` : hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`}`;
 }
 
 /** The amber edge of what waits on the user, which draws itself once. */
@@ -90,7 +91,7 @@ export const WaitingEdge = () => <svg className="decision-box__edge" aria-hidden
  * What waits on the user, which ends a card's activity: a box of its own, with how long it has waited. Its edge draws itself in amber once
  * the answer in it comes into view (`useAnswer`).
  */
-export function WaitingItem({ since, now, children, ...event }: Pick<ComponentProps<typeof TimelineItem>, 'icon' | 'actor' | 'action' | 'time' | 'dateTime' | 'children'>
+export function WaitingItem({ since, now, children, ...event }: Pick<ComponentProps<typeof TimelineItem>, 'icon' | 'actor' | 'action' | 'children'>
   & { since: string | null; now: number }) {
   const wait = since === null ? undefined : waited(since, now);
   return (
@@ -131,22 +132,48 @@ export function DecisionNowItem({ now, asked, log = [], since }: { now: Decision
   const context = <QuestionContext asked={asked} log={log} since={since}
     last={now.last === null ? undefined : { text: now.last, time: stepTime(now.at), dateTime: now.at }} />;
   return (
-    <WaitingItem icon={<CircleQuestionMark />} actor={now.who} action="needs your decision" time={eventTime(now.at)} dateTime={now.at} since={now.at} now={clock}>
+    <WaitingItem icon={<CircleQuestionMark />} actor={now.who} action="needs your decision" since={now.at} now={clock}>
       <DecisionRequest context={context}>{now.body}</DecisionRequest>
     </WaitingItem>
   );
 }
 
+/** What stands under a card on Home: its own edge, the gap, the composer at rest and the page's end. Its buttons stay above all of that. */
+const HOME_FOOT = 84;
+
 /**
- * A decision's activity under its heading, as Slate's ActivityTimeline: the first events, the middle folded, as many of the latest as
- * fit with the question on screen, then what it waits on.
+ * A decision's activity under its heading, as Slate's ActivityTimeline: as many of the latest events as fit with the buttons in sight, the
+ * ones before them folded behind a pill in the heading, then what it waits on.
  */
-export function ActivitySection({ meta, notes, pinned, refit, hold, children }: { meta?: string; notes?: ReactNode; pinned: ReactNode; refit?: unknown; hold?: boolean; children?: ReactNode }) {
+export function ActivitySection({ meta, notes, pinned, refit, hold, bare = false, children }: {
+  meta?: string;
+  notes?: ReactNode;
+  pinned: ReactNode;
+  refit?: unknown;
+  hold?: boolean;
+  /** What waits has no words of its own: the event right above says what it answers, so that one is never folded. */
+  bare?: boolean;
+  children?: ReactNode;
+}) {
+  const section = useRef<HTMLElement>(null);
+  const [tall, setTall] = useState(0);
+  // Its threads and facts come after the history was fitted, so it is fitted again once they stand, but never while the user writes in it.
+  useEffect(() => {
+    const own = section.current;
+    if (own === null) return;
+    const sized = new ResizeObserver(() => {
+      const box = own.querySelector('.decision-box');
+      if (box !== null && !own.contains(document.activeElement)) setTall(Math.round(box.getBoundingClientRect().height));
+    });
+    sized.observe(own);
+    return () => sized.disconnect();
+  }, []);
   return (
-    <section className="decision-activity" aria-label="Activity">
-      <div className="decision-activity__head"><h3>Activity</h3>{meta !== undefined && <span>{meta}</span>}</div>
+    <section ref={section} className="decision-activity" aria-label="Activity">
+      <div className="decision-activity__head"><h3>Activity</h3>{meta !== undefined && <span className="decision-activity__meta">{meta}</span>}</div>
       {notes}
-      <ActivityTimeline className="decision-timeline" aria-label="Activity, oldest first" fitRoot=".assistant-card, .upfront-pick" refitKey={refit} hold={hold} pinned={pinned}>
+      <ActivityTimeline className="decision-timeline" aria-label="Activity, oldest first" fitRoot=".assistant-card, .upfront-pick" head={0} minTail={bare ? 1 : 0} bottomGap={HOME_FOOT}
+        refitKey={`${String(refit)}:${tall}`} hold={hold} pinned={pinned}>
         {children}
       </ActivityTimeline>
     </section>
@@ -169,7 +196,7 @@ export function PersonName({ login }: { login: string }) {
 /** Where an item lives: its repository's avatar, then its name or its key there, which `onOpen` opens. */
 export function RepoName({ repo, children = repo, title, onOpen }: { repo: string; children?: ReactNode; title?: string; onOpen?: () => void }) {
   const [owner, name = ''] = repo.split('/');
-  const body = <><RepoAvatar owner={owner} repo={name} size={16} radius={4} />{children}</>;
+  const body = <><RepoAvatar owner={owner} repo={name} size={16} />{children}</>;
   return onOpen === undefined ? <span className="decision-card__repo">{body}</span>
     : <button type="button" className="decision-card__repo" title={title} onClick={onOpen}>{body}</button>;
 }
@@ -186,7 +213,15 @@ export function withPeople(text: string, people: readonly (string | null | undef
 }
 
 /** What a decision card's ask says and how it is marked: amber while it waits on the user, red for a failure, green for good news. */
-export type DecisionAsk = { icon: LucideIcon; tone: 'needs' | 'bad' | 'good' | 'muted'; text: string };
+export type DecisionAsk = {
+  icon: LucideIcon;
+  tone: 'needs' | 'bad' | 'good' | 'muted';
+  text: string;
+  /** What the head says in place of `text` where the card itself has those words right under it. The line that stays while they scroll away still says `text`. */
+  head?: string;
+  /** At the end of the head's ask, such as how long it has waited, on a card with no box that says it. */
+  aside?: ReactNode;
+};
 
 const bare = (text: string) => text.replace(/[`*]/g, '').replace(/\s+/g, ' ').trim().replace(/[.!?…]+$/, '').toLowerCase();
 
@@ -256,7 +291,7 @@ export function DecisionHead({ mark: Mark, kind, yours = false, title, tip, open
   const mark = <span className="decision-card__mark" role="img" aria-label={named} title={named}>
     <Mark size={16} aria-hidden="true" />{yours && <span className="decision-card__yours" aria-hidden="true"><UserRound /></span>}
   </span>;
-  const arrow = open !== undefined && <Button variant="ghost" size="icon-sm" type="button" aria-label={open.label} title={open.label} onClick={open.run}>
+  const arrow = open !== undefined && <Button variant="ghost" size="icon-sm" type="button" className="decision-card__arrow" aria-label={open.label} title={open.label} onClick={open.run}>
     <ArrowUpRight aria-hidden="true" />
   </Button>;
   const name = open === undefined ? title : <button type="button" className="decision-card__open" aria-description={open.label} onClick={open.run}>{title}</button>;
@@ -283,7 +318,8 @@ export function DecisionHead({ mark: Mark, kind, yours = false, title, tip, open
       </header>
       <div className="decision-card__ask">
         {asks}
-        <p className="decision-card__ask-words">{words(ask.text, rest)}</p>
+        <p className="decision-card__ask-words">{words(ask.head ?? ask.text, rest)}</p>
+        {ask.aside}
       </div>
     </div>
     <div className="decision-card__bar">
@@ -372,19 +408,21 @@ export function FailedChecks({ checks, onAsk, onLog }: {
   );
 }
 
-/** What a merge needs and has, only as stored; a number shows only where one is known. */
-export function MergeFacts({ facts }: { facts: readonly { value?: string; name: string }[] }) {
-  if (facts.length === 0) return null;
+/** What a pull request has, a check each, only as stored; then how much it changes, when `size` is given. */
+export function MergeFacts({ facts, size }: { facts: readonly string[]; size?: { additions: number; deletions: number; files: number } }) {
+  if (facts.length === 0 && size === undefined) return null;
   return (
-    <div className="home-merge" role="list" aria-label="What a merge needs">
-      {facts.map(fact => (
-        <div key={fact.name} role="listitem"><CircleCheck size={16} aria-hidden="true" />
-          <span>{fact.value !== undefined && <span className="home-merge__value">{fact.value} </span>}<span className={fact.value === undefined ? undefined : 'home-merge__name'}>{fact.name}</span></span>
-        </div>
-      ))}
+    <div className="home-merge" role="list" aria-label="What the pull request has">
+      {facts.map(fact => <div key={fact} role="listitem"><CircleCheck size={16} aria-hidden="true" /><span>{fact}</span></div>)}
+      {size !== undefined && <div role="listitem" className="home-merge__size">
+        <span className="is-add">+{lineCount(size.additions)}</span><span className="is-del">−{lineCount(size.deletions)}</span>in {plural(size.files, 'file')}
+      </div>}
     </div>
   );
 }
+
+/** Who approved a pull request, as one of its facts; none when nobody has or it is not known. */
+export const approvals = (logins: readonly string[]): string[] => logins.length === 0 ? [] : [logins.length === 1 ? `${logins[0]} approved` : `${logins.length} approvals`];
 
 const DELIVERED = { changed: { label: 'Changed', icon: FolderPen }, checked: { label: 'Checked', icon: CircleCheck }, unchecked: { label: 'Not checked', icon: CircleAlert } } as const;
 

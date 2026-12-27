@@ -67,7 +67,7 @@ describe('A finished task on Home', () => {
     expect(html).toContain('<h2 class="decision-card__name" title="Cache parsed manifests between builds · owner/repo · PR #479"><button type="button" class="decision-card__open"');
     expect(html).toContain('>Cache parsed manifests between builds</button></h2>');
     expect(words(html)).toContain('Opened #479 as a draft. Mark it ready, so reviewers see it.');
-    expect(words(html)).toMatch(/Dev agent finished .* waiting/);
+    expect(words(html)).toMatch(/Dev agent finished waiting \d/);
     expect(html).toContain('Manifests are now cached by a hash of their contents.');
     // The step leads, then going on with the work, Later and Dismiss, ⋯ with the pull request, and Open task at the row's end.
     const at = (text: string) => html.indexOf(text);
@@ -103,7 +103,7 @@ describe('Stopped work on Home', () => {
     const html = onHome(notice({ id: 'failed:turn', kind: 'FAILURE', message: 'No space left on device while writing target/debug/deps.',
       report: { delivery: 'INTERRUPT', deliveryReason: '', state: 'FAILED', noticeId: 'failed:turn', target: null, sourceTurnId: 'turn', outcome: null, evidence: [],
         ruleActions: [], assessment: 'The build ran out of disk space. A retry needs room first.' } as unknown as AppNotice['report'] }), digest());
-    expect(words(html)).toContain('Dev agent stopped: the build ran out of disk space. Retry it, or open the task to see why.');
+    expect(words(html)).toContain('Dev agent stopped: the build ran out of disk space. Retry it, or open the task.');
     expect(html).toContain('<div class="request-alert" role="alert">');
     expect(words(html)).toContain('No space left on device while writing target/debug/deps.');
     expect(html).toMatch(primary('Retry'));
@@ -120,7 +120,7 @@ describe('A finished review on Home', () => {
     expect(html).toContain('role="img" aria-label="Review" title="Review"');
     expect(html).toContain('>Speed up the file tree</button></h2>');
     expect(words(html)).toContain('Reviewer left 2 comments on #468; one is high. Submit them as your review.');
-    expect(words(html)).toMatch(/Reviewer reviewed it, 2 comments only you can see .* waiting/);
+    expect(words(html)).toMatch(/Reviewer finished a review only you can see waiting \d/);
     expect(html).toContain('aria-label="Add a note to your review (optional)"');
     expect(html).toMatch(primary('Submit review'));
     expect(html.indexOf('Add a note to your review')).toBeLessThan(html.indexOf('Submit review</button>'));

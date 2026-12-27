@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { setClock } from '@shifting/ui/displayText';
 import { describe, expect, it } from 'vitest';
 import type { RunningTask } from '../agents/runningTaskModel';
 import type { AppNotice } from '../notices/contracts';
@@ -19,8 +20,8 @@ import { workspaceAgentTaskRoute, workspaceIssueRoute, workspacePullRequestRoute
 import { settingsRoute } from '../settings/routes';
 import {
   CONVERSATIONS_ROUTE, answeredOffers, arrivedOpen, comeBack, conversationFromRoute, conversationRoute, createdDrafts, dayLabel, decisionOrder, endedTurns, inAnswerOrder, intentChoices,
-  linkRefs, localDay, matchingConversations, taskPills,
-  pageRoute, receiptPlace, reportActivity, refFromHref, refLabel, rowState, rowTitle, screenRef, takesSuggestion, timelineDays, waitingCards,
+  linkRefs, localDay, matchingConversations, pillName, pillWords, taskPills,
+  pageRoute, receiptPlace, receiptWords, reportActivity, refFromHref, refLabel, rowState, rowTitle, screenRef, takesSuggestion, timelineDays, waitingCards,
 } from './model';
 
 const target: AgendaTargetDto = { kind: 'PULL', workspaceId: 'ws', repo: 'owner/repository', number: 31402, id: null, connectionId: null, cloudId: null };
@@ -51,6 +52,24 @@ describe('refLabel', () => {
     expect(refLabel('issue:ws:owner/repository#9')).toBe('#9');
     expect(refLabel('work:w-22')).toBe('work item');
     expect(refLabel('jira:cloud:10042')).toBe('Jira ticket');
+  });
+});
+
+describe('receiptWords', () => {
+  it('links the one place a receipt names, and tells its repository and number once', () => {
+    expect(receiptWords('Started “Load the lists together”', 'owner/repository · on main')).toEqual({ before: 'Started ', place: '“Load the lists together”', after: '', more: 'repository · on main' });
+    expect(receiptWords('Couldn’t merge #7 yet', 'owner/repository#7')).toEqual({ before: 'Couldn’t merge ', place: '#7', after: ' yet', more: null });
+    expect(receiptWords('Approved “Fix paging”', 'owner/repository#7')).toMatchObject({ place: '“Fix paging”', more: 'repository #7' });
+    // The words name no place: the detail is the link, or the whole line where there is none.
+    expect(receiptWords('Marked it ready', 'owner/repository#7')).toEqual({ before: 'Marked it ready', place: '', after: '', more: 'repository #7' });
+    expect(receiptWords('Opened Settings', null)).toEqual({ before: '', place: 'Opened Settings', after: '', more: null });
+  });
+
+  it('says when a meeting or a reminder is by this Mac’s clock', () => {
+    setClock(12);
+    try { expect(receiptWords('Moved Design review to Thu, Dec 31, 13:00 · emailed 2 guests', null).place).toBe('Moved Design review to Thu, Dec 31, 1:00 PM · emailed 2 guests'); }
+    finally { setClock(24); }
+    expect(receiptWords('Reminder: Cut release notes · Mon, Dec 28, 16:00', null).place).toBe('Reminder: Cut release notes · Mon, Dec 28, 16:00');
   });
 });
 
@@ -172,7 +191,7 @@ describe('lists', () => {
     expect(localDay(now)).toBe('2026-10-17');
     expect(dayLabel('2026-10-17', now)).toBe('Today');
     expect(dayLabel('2026-10-16', now)).toBe('Yesterday');
-    expect(dayLabel('2026-10-13', now)).toBe('Tue 13 Oct');
+    expect(dayLabel('2026-10-13', now)).toBe('Tue, Oct 13');
   });
 
   it('names where a row stands, a pull request by what it needs first', () => {
@@ -207,7 +226,9 @@ describe('opens', () => {
 
   it('names the route of each page the assistant may open', () => {
     expect(pageRoute('settings/models')).toBe(settingsRoute('models'));
-    expect(pageRoute('settings/workflow')).toBe('#/settings/agents/workflow');
+    expect(pageRoute('settings/workflow')).toBe('#/settings/agents/rules');
+    expect(pageRoute('settings/assistant')).toBe('#/settings/agents/assistant');
+    expect(pageRoute('settings/features')).toBe('#/settings/agents/assistant');
     expect(pageRoute('settings/rules')).toBe('#/settings/agents/rules');
     expect(pageRoute('settings/skills')).toBe('#/settings/agents/rules');
     expect(pageRoute('pulls')).toBe('#/pulls');
@@ -327,7 +348,7 @@ describe('task pills', () => {
       [notice('approval:a', 'APPROVAL', 't2', 10), notice('finished:old', 'TURN_FINISHED', 't2', 5), notice('finished:t4', 'TURN_FINISHED', 't4', 20),
         notice('failed:t6', 'FAILURE', 't6', 30)]);
     expect(pills.map(pill => [pill.task.id, pill.state, pill.notice?.id ?? null])).toEqual([
-      ['t1', 'working', null], ['t2', 'waiting', 'approval:a'], ['t3', 'waiting', null], ['t4', 'done', 'finished:t4'], ['t6', 'failed', 'failed:t6'],
+      ['t2', 'waiting', 'approval:a'], ['t3', 'waiting', null], ['t4', 'done', 'finished:t4'], ['t6', 'failed', 'failed:t6'], ['t1', 'working', null],
     ]);
   });
 
@@ -336,8 +357,23 @@ describe('task pills', () => {
     const open = task('t1', 'RUNNING');
     expect(states([task('t1', 'COMPLETED'), task('t2', 'COMPLETED')], open)).toEqual([['t1', 'done']]);
     expect(states([task('t1', 'STOPPED')], open)).toEqual([['t1', 'stopped']]);
-    expect(states([task('t2', 'RUNNING')], open)).toEqual([['t2', 'working'], ['t1', 'done']]);
+    expect(states([task('t2', 'RUNNING')], open)).toEqual([['t1', 'done'], ['t2', 'working']]);
     expect(states([], task('t1', 'FAILED'))).toEqual([['t1', 'failed']]);
+  });
+
+  it('calls a review and a backport by their pull request, and any other task by its own name', () => {
+    const named = (kind: RunningTask['kind'], title: string, pullRequestTitle: string | null = null, pullRequestNumber: number | null = 12) =>
+      pillName({ ...task('t1', 'RUNNING'), repository: 'owner/connectors', kind, title, pullRequestTitle, pullRequestNumber });
+    expect(named('REVIEW', 'Review: Retry later', 'Retry an upload later')).toBe('Retry an upload later');
+    expect(named('REVIEW', 'Review owner/connectors#12')).toBe('connectors #12');
+    expect(named('REVIEW', 'Review: Retry later')).toBe('Retry later');
+    expect(named('CHERRY_PICK', 'Backport: Sign downloads', 'Sign downloads')).toBe('Sign downloads');
+    expect(named('TASK', 'Rename the setting', 'Give the setting its new name')).toBe('Rename the setting');
+  });
+
+  it('counts in words those that wait first', () => {
+    expect(pillWords(2, 7, 0)).toBe('2 wait on you, 7 at work');
+    expect(pillWords(1, 0, 3)).toBe('1 waits on you, 3 to read');
   });
 });
 

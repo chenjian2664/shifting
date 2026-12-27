@@ -19,7 +19,9 @@ import type { WaitingCard } from '../assistant/model';
 import type { ResultDigest } from '../assistant/results';
 import type { AppNotice } from '../notices/contracts';
 import { waitingStep, waitingSteps } from '../pulls/fixtures/waitingSteps';
-import { Delivered, FailedChecks, MergeFacts } from './HomeCard';
+import { pr } from '../pulls/fixtures/pullRequest';
+import { pullRequestItem } from './attention';
+import { Delivered, FailedChecks, MergeFacts, approvals } from './HomeCard';
 import { handoffChip } from './SlackHandoffTalk';
 import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, actingOf, holdState, shownHolds, undoSeconds, type Held } from './hold';
 import type { AgendaItemDto, AgentRuleRunDto, EventReadDto, PullDecisionDto, SlackCardDto, SlackHandoffDto, WaitingDto } from '../types';
@@ -28,8 +30,9 @@ import { BUILT_IN, ruleNotice, startNotice } from '../rules/fixtures/builtInRule
 import { pickHistory } from './PickParts';
 import { noticeRefs } from './RefChips';
 import { areaFolder } from './today';
+import { myWorkItems } from './work';
 import { holdChoices } from './QueueHold';
-import { INITIAL_WINDOW, deadlineNext, decideGroup, decideQueue, isFyi, nextWindow, passedAfter, passedBefore, pinnedHead, queueHistory, shownTab, steppedQueue, targetKey,
+import { CaughtUp, INITIAL_WINDOW, deadlineNext, decideGroup, decideQueue, isFyi, nextWindow, passedAfter, passedBefore, pinnedHead, queueHistory, shownTab, steppedQueue, targetKey,
   doneHere, liveCard, sourcesOf, upFrontQueue, updateKey, type WindowState } from './UpFront';
 import { todayHead, todayProgress } from './TodayCard';
 import { receiptEvent } from './DecisionTimeline';
@@ -536,7 +539,29 @@ describe('A question’s options', () => {
   });
 });
 
+describe('Decide with nothing left', () => {
+  const work = (count: number) => myWorkItems({ tasks: [], activity: {}, work: [], viewerLogin: 'me',
+    candidates: Array.from({ length: count }, (_, index) => pullRequestItem(pr({ repo: 'owner/repo', number: index + 1, author: 'me', state: 'open', reviewDecision: 'CHANGES_REQUESTED' }))) });
+  const says = (needs: number, reviews: number, picks: number) => {
+    const html = renderToStaticMarkup(<CaughtUp work={work(needs)} reviews={reviews} picks={picks} onTab={() => {}} />);
+    return [/aria-label="([^"]*)"/.exec(html)?.[1], /<p>([^<]*)<\/p>/.exec(html)?.[1]];
+  };
+
+  it('names what still waits elsewhere, and calls it a day only when nothing does', () => {
+    expect(says(2, 4, 3)).toEqual(['Nothing left to decide', '2 need you in My work · 4 reviews to do · 3 picks for today']);
+    expect(says(1, 1, 1)).toEqual(['Nothing left to decide', '1 needs you in My work · 1 review to do · 1 pick for today']);
+    expect(says(0, 0, 2)).toEqual(['Nothing left to decide', '2 picks for today']);
+    expect(says(0, 0, 0)).toEqual(['All caught up', 'No decisions or picks left for today.']);
+  });
+});
+
 describe('A card’s own facts on Home', () => {
+  it('say what a pull request has in one list, and how much it changes at its end', () => {
+    const html = renderToStaticMarkup(<MergeFacts facts={[...approvals(['sam']), 'Checks pass']} size={{ additions: 84, deletions: 21, files: 5 }} />);
+    expect(html.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|')).toBe('|sam approved|Checks pass|+84|−21|in 5 files|');
+    expect([approvals([]), approvals(['sam', 'ana'])]).toEqual([[], ['2 approvals']]);
+  });
+
   it('leaves out what is not stored', () => {
     expect(renderToStaticMarkup(<><MergeFacts facts={[]} /><FailedChecks checks={[]} /><Delivered checked={[]} /></>)).toBe('');
     const checks = renderToStaticMarkup(<FailedChecks checks={['catalog-tests']} onAsk={() => {}} onLog={() => {}} />);

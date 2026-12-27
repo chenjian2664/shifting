@@ -60,7 +60,7 @@ export default function SlackSendCard({ item, answered, onAnswered }: {
   return (
     <OfferForm label="Offered Slack message" busy={busy} error={error} ready={text.trim() !== '' && team !== null} save="Send"
       onSave={() => void answer(text.trim())} onNotNow={() => void answer(null)}
-      head={<div className="assistant-draft__head"><SlackMark size={14} /><span>To {to}</span></div>}
+      icon={<SlackMark size={16} />} what={`To ${to}`}
       note={<span className="assistant-draft__note">{team === null ? 'Open this workspace as a Slack page to send' : 'Posts as you in Slack'}</span>}>
       <textarea className="assistant-draft__body" aria-label="Slack message" value={text} maxLength={MAXIMUM} readOnly={busy}
         onChange={event => setText(event.target.value)} />
