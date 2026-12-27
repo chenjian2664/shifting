@@ -21,7 +21,6 @@ import SetupShell from './onboarding/SetupShell';
 import { copied } from './said';
 import { Dialog } from './settings/primitives';
 import { openChats } from './settings/RemoteServerPage';
-import { RowMenu } from './WorkRowMenu';
 
 const STEPS = ['Join your account', 'Approve this computer', 'Open your server'];
 
@@ -83,7 +82,6 @@ export default function ClientGate({ children }: { children: ReactNode }) {
     openChats,
     Avatar,
     Dialog,
-    RowMenu,
     client: true,
   }));
   return <RemoteHostProvider host={host}><Gate>{children}</Gate></RemoteHostProvider>;

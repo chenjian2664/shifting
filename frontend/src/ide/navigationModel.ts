@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { shortDate } from '@shifting/ui/displayText';
 import type { BlameSpan } from './contracts';
 
 export function blameAt(spans: readonly BlameSpan[], line: number): BlameSpan | undefined {
@@ -27,7 +28,7 @@ export function blameAt(spans: readonly BlameSpan[], line: number): BlameSpan | 
 
 export const uncommitted = (span: BlameSpan) => /^0+$/.test(span.commit);
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
-export const blameDate = (span: BlameSpan) => new Date(span.authoredAt).toLocaleDateString(undefined, { year: '2-digit', month: '2-digit', day: '2-digit' });
+export const blameDate = (span: BlameSpan) => shortDate(span.authoredAt, true);
 
 /** Monaco's custom line-number renderer accepts HTML, including repository-controlled author names. */
 export function blameLine(spans: readonly BlameSpan[], line: number): string {

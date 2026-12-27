@@ -28,7 +28,7 @@ testBrowserScenarios([
   },
   {
     name: 'browses the repo line, cherry-picks and backports a merged pull request in Chromium',
-    expected: 10, timeout: 30_000,
+    expected: 11, timeout: 30_000,
     fixture: {
       prefix: 'shifting-commits-repo-line-',
       entry: 'src/commits/fixtures/repoLineBrowser.tsx',
@@ -74,7 +74,7 @@ testBrowserScenarios([
   },
   {
     name: 'sets up Google Workspace and reads, writes and reviews Gmail and Calendar in Chromium',
-    expected: 20, timeout: 60_000,
+    expected: 21, timeout: 60_000,
     fixture: { prefix: 'shifting-google-', entry: 'src/integrations/fixtures/googleBrowser.tsx', global: 'GoogleTests', styles: true, width: 1120, height: 820 },
   },
   {
@@ -91,7 +91,7 @@ testBrowserScenarios([
   },
   {
     name: 'preserves Recent across navigation and loads pages without redundant requests in Chromium',
-    expected: 14, timeout: 30_000,
+    expected: 15, timeout: 30_000,
     fixture: {
       prefix: 'shifting-recent-loading-',
       entry: 'src/recent/fixtures/loadingBrowser.tsx',

@@ -14,6 +14,7 @@
 import { pendingCommentScope } from '../pulls/pendingReviewComment';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { exactTime, setClock } from '@shifting/ui/displayText';
 import { watchHands, watchSoft } from '@shifting/ui/soft';
 import LogoLoading from '../LogoLoading';
 import Said from '../said';
@@ -370,7 +371,7 @@ function Workbench({ runtime, context, connection }: { runtime: IdeRuntime; cont
         <button disabled={!selected} onClick={() => { setHistory(null); void gitHistory?.focus(selected ?? undefined).catch(cause => setError(String(cause))); }}>Current file history</button>
       </nav>}
       {bottom === 'history' && history && <section className="ide-history" aria-label="Commit details">
-        <div><strong>{history.commit.message.split('\n')[0]}</strong><p>{history.commit.author} · {new Date(history.commit.authoredAt).toLocaleString()}</p><code>{history.commit.sha}</code>
+        <div><strong>{history.commit.message.split('\n')[0]}</strong><p>{history.commit.author} · {exactTime(history.commit.authoredAt)}</p><code>{history.commit.sha}</code>
           <p>{history.commit.message.split('\n').slice(1).join('\n')}</p>
           {history.commit.parents.length > 1 && <label>Compare parent <select aria-label="Compare parent" value={history.parent ?? ''}
             onChange={event => { void chooseCommit(history.commit.sha, event.target.value); }}>{history.commit.parents.map(parent => <option key={parent} value={parent}>{parent.slice(0, 12)}</option>)}</select></label>}
@@ -430,4 +431,5 @@ function App() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('The editor root is missing');
+setClock(window.ideWorkbench.clock);
 createRoot(root).render(<App />);

@@ -45,13 +45,13 @@ type PlaceFlags = {
   chatOn?: boolean;
 };
 
-type Place = { page: AppPage; label: string; glyph: ReactNode };
+export type RailPlace = { page: AppPage; label: string; glyph: ReactNode };
 
 /** The places in the column, top to bottom; ⌘1–⌘9 open the first nine. */
-export function railPlaces(flags: PlaceFlags): Place[] {
-  const chats: Place = { page: 'chats', label: 'Chats', glyph: icon(MessageSquare) };
+export function railPlaces(flags: PlaceFlags): RailPlace[] {
+  const chats: RailPlace = { page: 'chats', label: 'Chats', glyph: icon(MessageSquare) };
   if (flags.chatsOnly) return [chats];
-  const places: (Place | false)[] = [
+  const places: (RailPlace | false)[] = [
     flags.githubConnected && { page: 'home', label: 'Home', glyph: icon(House) },
     (flags.githubConnected || flags.jiraConnected) && { page: 'work', label: 'My work', glyph: icon(ListTodo) },
     { page: 'workspaces', label: 'Workspaces', glyph: icon(FolderGit2) },
@@ -104,7 +104,7 @@ export function RailPlaces(props: PlaceProps & PlaceFlags) {
   const host = useCloudHost();
   const waiting = useChat(waitingCount);
   const needed = useWorkCount();
-  const badgeOf = (page: AppPage) => page === 'chats' && waiting > 0 ? { count: waiting, label: `${waiting} waiting` }
+  const badgeOf = (page: AppPage) => page === 'chats' && waiting > 0 ? { count: waiting, label: `${waiting} waiting`, quiet: true }
     : page === 'work' && needed > 0 ? { count: needed, label: `${needed} need you` } : undefined;
   return (
     <nav className="app-sidebar__nav browser-rail__places" aria-label="Places">
