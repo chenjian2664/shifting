@@ -73,6 +73,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -596,6 +597,26 @@ class TestMergedPullRequestResolver
                 mock(GitHubNotificationClient.class), mock(GitHubReadScopes.class), Runnable::run);
         return new MergedPullRequestResolver(workspaces, remotes, credentials, hosting, integrations(pullRequests(GITHUB_COM.provider(), contents, mock(PullRequestWriter.class))),
                 runner);
+    }
+
+    @Test
+    void aRangeThatJustLandedNamesItsPullRequestBeforeTheCommitHistoryKnowsIt()
+    {
+        git(source, "merge", "--squash", "feature");
+        commit(source, "Squash PR");
+        String landed = head(source);
+        MergedPullRequestRange range = new MergedPullRequestRange(PR, 3, "main", Instant.EPOCH, landed, original, seed, ImmutableList.of(landed));
+        HostingTarget target = hosting.repositoryTarget(WORKSPACE, "internal/p3");
+        when(hosting.storedRepository(WORKSPACE, 3)).thenReturn(Optional.of(target.repository()));
+        when(hosting.storedRepositoryTarget(WORKSPACE, 3, "internal/p3")).thenReturn(target);
+        CherryPickPreviewService previews = previews();
+
+        CherryPickPreview preview = previews.preview(command(seed, landed), range);
+
+        assertThat(preview.commits()).extracting(commit -> commit.pullRequest().orElseThrow().url()).containsExactly("https://github.com/internal/p3/pull/7");
+        assertThat(preview.warnings()).noneMatch(warning -> warning.contains("ull-request"));
+        // The start reads it from there.
+        assertThat(previews.find(preview.previewId())).contains(preview);
     }
 
     private CherryPickPreviewService previews()

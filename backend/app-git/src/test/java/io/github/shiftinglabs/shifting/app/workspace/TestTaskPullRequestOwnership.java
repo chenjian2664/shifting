@@ -30,6 +30,12 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionId;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem.Disposition;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem.PullRequestRefView;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickLifecycle.Stage;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
@@ -395,6 +401,46 @@ class TestTaskPullRequestOwnership
         when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "upstream/repo", 7, "context")));
         unlinkedUpstream();
         assertThat(ownership.startedFrom(task)).isEmpty();
+    }
+
+    @Test
+    void whatACherryPickOpenedComesFromThePullRequestsThatItBringsOver()
+    {
+        unlinkedUpstream();
+        CherryPickExecution execution = cherryPick("upstream").recordEmptySkipped("4".repeat(40), NOW).withLifecycle(lifecycle -> lifecycle.inStage(Stage.PUBLISH), NOW)
+                .recordPush("origin", "pick", "c".repeat(40), NOW).recordPullRequest(40, "https://github.com/owner/repo/pull/40", NOW);
+        when(pullRequests.findByHostingRepository(43L, 15)).thenReturn(Optional.of(pullRequest(15, "merged", PullRequest.Origin.OTHER)));
+
+        ownership.broughtOver(execution);
+
+        // Two commits of one, one that the user left out, one of which nothing was left, and one without a pull request.
+        assertThat(saved).extracting(WorkLink::from, WorkLink::kind, WorkLink::to, WorkLink::title).containsExactly(
+                tuple(WorkLink.pullRequest(42, 40), CAME_FROM, WorkLink.pullRequest(43, 12), "upstream/repo#12 PR #12"),
+                tuple(WorkLink.pullRequest(42, 40), CAME_FROM, WorkLink.pullRequest(43, 15), "upstream/repo#15 Task"));
+
+        // One that opened nothing yet, and one whose source nobody knows.
+        saved.clear();
+        ownership.broughtOver(cherryPick("upstream"));
+        ownership.broughtOver(cherryPick("nobody").withLifecycle(lifecycle -> lifecycle.inStage(Stage.PUBLISH), NOW).recordPush("origin", "pick", "c".repeat(40), NOW)
+                .recordPullRequest(40, "https://github.com/owner/repo/pull/40", NOW));
+        assertThat(saved).isEmpty();
+    }
+
+    private static CherryPickExecution cherryPick(String source)
+    {
+        return CherryPickExecution.create(CherryPickExecutionId.random(), "key", new CherryPickExecution.Workspace("workspace", RepoRef.of("owner", "repo"),
+                        RepoRef.of("owner", "repo"), "upstream", "origin", "main", "shifting-base", "pick", Path.of("/tmp/pick"), "codex", Optional.of(RepoRef.of(source, "repo")),
+                        Optional.empty(), Optional.empty()), Optional.of(new CherryPickExecution.PullRequestDraft("Cherry-pick", "Body")),
+                new CherryPickExecution.Range("a".repeat(40), "b".repeat(40), "c".repeat(40)),
+                ImmutableList.of(picked(1, Optional.of(12), Disposition.TO_CHERRY_PICK), picked(2, Optional.of(12), Disposition.TO_CHERRY_PICK),
+                        picked(3, Optional.of(13), Disposition.USER_SKIPPED), picked(4, Optional.of(14), Disposition.TO_CHERRY_PICK),
+                        picked(5, Optional.empty(), Disposition.TO_CHERRY_PICK), picked(6, Optional.of(15), Disposition.TO_CHERRY_PICK)), true, NOW);
+    }
+
+    private static CherryPickItem picked(int position, Optional<Integer> number, Disposition disposition)
+    {
+        return CherryPickItem.planned(position, Integer.toString(position).repeat(40), "d".repeat(40), "Commit " + position,
+                number.map(pull -> new PullRequestRefView(pull, "PR #" + pull, "https://github.com/upstream/repo/pull/" + pull)), disposition);
     }
 
     @Test

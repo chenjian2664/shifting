@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.workspace;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Multimaps;
@@ -24,11 +25,17 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRows;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution.Delivery;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem.Disposition;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem.PullRequestRefView;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem.Result;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
@@ -36,6 +43,8 @@ import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -68,7 +77,10 @@ import static java.util.function.Function.identity;
 @Component
 public class TaskPullRequestOwnership
 {
+    private static final Logger log = LoggerFactory.getLogger(TaskPullRequestOwnership.class);
     private static final int TITLE = 200;
+    /** A range can bring over hundreds of pull requests, and a page shows each of them. */
+    private static final int BROUGHT_OVER = 20;
 
     private final WorkspaceStore workspaces;
     private final PullRequestTaskStore assignments;
@@ -304,6 +316,38 @@ public class TaskPullRequestOwnership
     public void cameFrom(String workspaceId, int number, String sourceWorkspaceId, int source)
     {
         key(workspaceId, number).flatMap(key -> link(key, CAME_FROM, workspaceId, sourceWorkspaceId, source, clock.instant())).ifPresent(links::save);
+    }
+
+    /**
+     * Saves which pull requests the one that a cherry-pick opened brings over. No workspace need watch their repository. The new one is open by now, so
+     * a failure here is not the caller's.
+     */
+    public void broughtOver(CherryPickExecution execution)
+    {
+        try {
+            String workspaceId = execution.workspace().workspaceId();
+            List<HostingRepository> source = workspaces.findById(workspaceId).flatMap(workspace -> execution.workspace().sourceRepository()
+                    .map(repository -> identities.findRepositories(workspace.server(), repository.fullName()))).orElse(ImmutableList.of());
+            // Of two that had the name nobody can tell which one it was.
+            if (source.size() == 1) {
+                execution.delivery().flatMap(Delivery::pullRequestNumber).flatMap(number -> key(workspaceId, number))
+                        .ifPresent(key -> broughtOver(key, execution, source.getFirst()).forEach(links::save));
+            }
+        }
+        catch (RuntimeException failure) {
+            log.warn("What the cherry-pick {} brings over is not saved", execution.id(), failure);
+        }
+    }
+
+    private Stream<WorkLink> broughtOver(String key, CherryPickExecution execution, HostingRepository source)
+    {
+        return execution.items().stream().filter(item -> item.disposition() == Disposition.TO_CHERRY_PICK && item.result() != Result.EMPTY_SKIPPED)
+                .flatMap(item -> item.pullRequest().stream()).collect(toImmutableMap(PullRequestRefView::number, identity(), (first, _) -> first)).values().stream()
+                .limit(BROUGHT_OVER).map(pull -> {
+                    String title = pullRequests.findByHostingRepository(source.id(), pull.number()).map(PullRequest::title).orElse(pull.title());
+                    return new WorkLink(key, CAME_FROM, WorkLink.pullRequest(source.id(), pull.number()), execution.workspace().workspaceId(), execution.createdAt(),
+                            clip(source.fullPath() + "#" + pull.number() + " " + title, TITLE), Optional.of(pull.url()));
+                });
     }
 
     /**

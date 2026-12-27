@@ -15,10 +15,13 @@ package io.github.shiftinglabs.shifting.app.cherrypick;
 
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem.ConflictPath;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem.PullRequestRefView;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem.Result;
 
 import java.util.List;
 import java.util.Optional;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.cut;
 import static java.util.Objects.requireNonNull;
 
@@ -32,6 +35,8 @@ import static java.util.Objects.requireNonNull;
 final class CherryPickPromptBuilder
 {
     private static final int MAX_LISTED_PATHS = 50;
+    private static final int MAX_LISTED_PULLS = 20;
+    private static final String LOOK_UP = " (look_up opens it with its discussion and what it came from)";
 
     private CherryPickPromptBuilder() {}
 
@@ -41,7 +46,8 @@ final class CherryPickPromptBuilder
         StringBuilder prompt = new StringBuilder()
                 .append("Resolve only this cherry-pick.\n\n")
                 .append("Source commit: ").append(item.sourceSha()).append('\n')
-                .append("Subject: ").append(item.title()).append('\n')
+                .append("Subject: ").append(subject(item)).append('\n')
+                .append(item.pullRequest().map(pull -> "Pull request it comes from: " + pull.url() + LOOK_UP + "\n").orElse(""))
                 .append("Original target parent: ").append(expectedParentSha).append('\n')
                 .append("Conflict snapshot commit: ").append(conflictCommitSha).append('\n')
                 .append(fixupCommitSha.map(sha -> "Fixup commit to repair: " + sha + "\n").orElse(""))
@@ -86,14 +92,21 @@ final class CherryPickPromptBuilder
         return prompt.toString();
     }
 
-    static String buildAndTest(String targetBranch, String baseSha, String tipSha, List<String> modules, int attempt, int maxAttempts, Optional<String> problem,
-            Optional<String> userNote)
+    static String buildAndTest(String targetBranch, String baseSha, String tipSha, List<CherryPickItem> items, List<String> modules, int attempt, int maxAttempts,
+            Optional<String> problem, Optional<String> userNote)
     {
         StringBuilder prompt = new StringBuilder()
                 .append("Build and test this cherry-picked range before Shifting publishes it.\n\n")
                 .append("Target branch: ").append(targetBranch).append('\n')
                 .append("Range: ").append(baseSha).append("..").append(tipSha).append('\n')
                 .append("Attempt: ").append(attempt).append(" of ").append(maxAttempts).append('\n');
+        // Their addresses alone, since strangers wrote their titles.
+        List<String> pulls = items.stream().filter(item -> item.result() == Result.APPLIED).flatMap(item -> item.pullRequest().stream()).map(PullRequestRefView::url).distinct()
+                .collect(toImmutableList());
+        pulls.stream().limit(MAX_LISTED_PULLS).forEach(pull -> prompt.append("Pull request it brings over: ").append(pull).append(LOOK_UP).append('\n'));
+        if (pulls.size() > MAX_LISTED_PULLS) {
+            prompt.append("And ").append(pulls.size() - MAX_LISTED_PULLS).append(" more pull requests\n");
+        }
         if (modules.isEmpty()) {
             prompt.append("No Maven module was found for the changed files; use the project's own build.\n");
         }
@@ -122,6 +135,12 @@ final class CherryPickPromptBuilder
                 inspects Git and decides.
                 """);
         return prompt.toString();
+    }
+
+    /** A subject often ends in the number of its pull request, which alone reads as one of the repository that the commit goes to. */
+    private static String subject(CherryPickItem item)
+    {
+        return item.pullRequest().map(pull -> item.title().replace(" (#" + pull.number() + ")", "")).orElse(item.title());
     }
 
     private static void appendConflicts(StringBuilder prompt, List<ConflictPath> conflicts)

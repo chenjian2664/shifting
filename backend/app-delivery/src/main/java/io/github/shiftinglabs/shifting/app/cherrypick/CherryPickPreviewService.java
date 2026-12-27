@@ -38,6 +38,7 @@ import io.github.shiftinglabs.shifting.core.domain.CommitEnrichment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestAssociation;
 import io.github.shiftinglabs.shifting.core.store.CommitHistoryStore;
 import org.springframework.stereotype.Service;
@@ -196,6 +197,14 @@ public class CherryPickPreviewService
      */
     public CherryPickPreview preview(PreviewCherryPickRangeCommand command)
     {
+        return preview(command, Optional.empty());
+    }
+
+    /**
+     * @param known the pull request that the whole range is of
+     */
+    private CherryPickPreview preview(PreviewCherryPickRangeCommand command, Optional<PullRequestAssociation> known)
+    {
         requireNonNull(command, "command is null");
         Path repository = command.repository();
         requireRepository(repository);
@@ -223,7 +232,7 @@ public class CherryPickPreviewService
                 .filter(sha -> evidence(sha, targetAncestors, originLines).isEmpty())
                 .collect(toImmutableList());
         Map<String, ConflictPreview> conflicts = conflictScout.scout(repository, targetSha, planned);
-        Map<String, PullRequestAssociation> associations = persistedAssociations(command, range, warnings);
+        Map<String, PullRequestAssociation> associations = associations(command, range, known, warnings);
 
         ImmutableList.Builder<CherryPickCommitPreview> commits = ImmutableList.builderWithExpectedSize(range.size());
         int position = 1;
@@ -278,7 +287,7 @@ public class CherryPickPreviewService
                 "Preview does not match the saved merged pull request");
         checkArgument(readRepository(command.repository(), command.sourceRemote()).fullName().equalsIgnoreCase(source.pullRequest().repoFullName()),
                 "Source remote does not match the saved merged pull request");
-        CherryPickPreview preview = preview(command);
+        CherryPickPreview preview = preview(command, association(command.workspaceId(), source));
         if (!preview.sourceRepository().fullName().equalsIgnoreCase(source.pullRequest().repoFullName())
                 || !preview.commits().stream().map(CherryPickCommitPreview::sourceSha).collect(toImmutableList()).equals(source.commits())) {
             cache.invalidate(preview.previewId());
@@ -287,15 +296,20 @@ public class CherryPickPreviewService
         return preview;
     }
 
-    private Map<String, PullRequestAssociation> persistedAssociations(PreviewCherryPickRangeCommand command, List<RangeCommit> range, List<String> warnings)
+    private Map<String, PullRequestAssociation> associations(PreviewCherryPickRangeCommand command, List<RangeCommit> range, Optional<PullRequestAssociation> known,
+            List<String> warnings)
     {
+        Map<String, PullRequestAssociation> associations = new LinkedHashMap<>();
+        // The synchronized history learns of commits only some time after they landed.
+        known.ifPresent(pull -> range.forEach(commit -> associations.put(commit.sha(), pull)));
         OptionalLong remoteId = command.sourceRepositoryId();
         Optional<HostingRepository> repository = remoteId.isEmpty() ? Optional.empty() : hosting.storedRepository(command.workspaceId(), remoteId.getAsLong());
         if (repository.isEmpty()) {
-            warnings.add("Pull-request grouping is unavailable until commit history has been synchronized. " + "Every commit is listed individually and stays selectable.");
-            return ImmutableMap.of();
+            if (known.isEmpty()) {
+                warnings.add("Pull-request grouping is unavailable until commit history has been synchronized. " + "Every commit is listed individually and stays selectable.");
+            }
+            return ImmutableMap.copyOf(associations);
         }
-        Map<String, PullRequestAssociation> associations = new LinkedHashMap<>();
         enrichment.findEnrichment(repository.orElseThrow().id(), range.stream().map(RangeCommit::sha).collect(toImmutableList()))
                 .commits().stream()
                 .filter(value -> value.pullRequestNumber().isPresent())
@@ -305,6 +319,16 @@ public class CherryPickPreviewService
             warnings.add(missing + " commit(s) have no stored pull-request association. " + "They are listed individually and stay selectable.");
         }
         return ImmutableMap.copyOf(associations);
+    }
+
+    private Optional<PullRequestAssociation> association(String workspaceId, MergedPullRequestRange source)
+    {
+        return hosting.storedRepository(workspaceId, source.repositoryId()).map(repository -> {
+            HostingServer server = hosting.storedRepositoryTarget(workspaceId, source.repositoryId(), repository.fullPath()).access().server();
+            int number = source.pullRequest().number();
+            return new PullRequestAssociation(number, "PR #" + number, server.provider().pullRequestUrl(server.webBaseUrl(), repository.fullPath(), number).toString(),
+                    source.baseBranch(), source.mergedAt().toString());
+        });
     }
 
     private static PullRequestAssociation association(CommitEnrichment enrichment)

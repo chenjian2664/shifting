@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorkspaceGit;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -72,6 +73,7 @@ public class WorkspacePullRequestService
     private final Clock clock;
     private final WorkspaceRelationships relationships;
     private final BackportChainStore chains;
+    private final TaskPullRequestOwnership ownership;
     private final Striped<Lock> locks = Striped.lock(64);
 
     public WorkspacePullRequestService(
@@ -84,7 +86,7 @@ public class WorkspacePullRequestService
             PullRequestService pullRequestCatalog,
             CiAutofixService ciAutofix,
             Clock clock,
-            WorkspaceRelationships relationships, BackportChainStore chains)
+            WorkspaceRelationships relationships, BackportChainStore chains, TaskPullRequestOwnership ownership)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.executions = requireNonNull(executions, "executions is null");
@@ -97,6 +99,7 @@ public class WorkspacePullRequestService
         this.clock = requireNonNull(clock, "clock is null");
         this.relationships = requireNonNull(relationships, "relationships is null");
         this.chains = requireNonNull(chains, "chains is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
     }
 
     private CherryPickExecution push(Workspace workspace, CherryPickExecution execution)
@@ -247,6 +250,8 @@ public class WorkspacePullRequestService
                 }
                 pullRequestCatalog.observeWorkspacePullRequest(workspace.id(), pullRequestNumber(execution));
             }
+            // Also when an earlier try stopped after the pull request was recorded.
+            ownership.broughtOver(execution);
             return execution;
         });
     }

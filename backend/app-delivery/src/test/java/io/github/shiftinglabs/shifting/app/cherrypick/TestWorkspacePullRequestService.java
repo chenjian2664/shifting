@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorkspaceGit;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceCodeSyncResult;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
@@ -356,6 +357,22 @@ class TestWorkspacePullRequestService
     }
 
     @Test
+    void savesWhatAPublishedCherryPickBringsOverAlsoWhenTheFirstTryStopped()
+    {
+        Fixture fixture = fixture(directWorkspace(), true, "release");
+        CherryPickExecution execution = publishing(fixture);
+        doThrow(new RuntimeException("projection failed")).doNothing().when(fixture.pullRequestCatalog()).observeWorkspacePullRequest("workspace", 12);
+        assertThatThrownBy(() -> fixture.service().publish(execution.id())).hasMessage("projection failed");
+        verifyNoInteractions(fixture.ownership());
+
+        CherryPickExecution published = fixture.service().publish(execution.id());
+
+        assertThat(published.delivery().orElseThrow().pullRequestNumber()).contains(12);
+        verify(fixture.ownership()).broughtOver(published);
+        verify(fixture.pullRequests(), times(1)).create(any(), any(), any(), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
     void retargetingABoundPullRequestBlocksDeliveryAndPreservesItsBranch()
     {
         Fixture fixture = fixture(directWorkspace(), true, "release");
@@ -477,6 +494,7 @@ class TestWorkspacePullRequestService
         CiAutofixService ciAutofix = mock(CiAutofixService.class);
         WorkspaceRelationships relationships = mock(WorkspaceRelationships.class);
         BackportChainStore chains = mock(BackportChainStore.class);
+        TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
         WorkspacePullRequestService service = new WorkspacePullRequestService(
                 workspaceStore,
                 executionStore,
@@ -487,7 +505,7 @@ class TestWorkspacePullRequestService
                 pullRequestCatalog,
                 ciAutofix,
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                relationships, chains);
+                relationships, chains, ownership);
         return new Fixture(
                 service,
                 workspace,
@@ -496,7 +514,7 @@ class TestWorkspacePullRequestService
                 git,
                 pullRequests,
                 pullRequestCatalog,
-                ciAutofix, relationships, chains, reads, workspaceStore, executionStore);
+                ciAutofix, relationships, chains, reads, workspaceStore, executionStore, ownership);
     }
 
     private CherryPickExecution completedExecution(Workspace workspace, String targetBranch)
@@ -605,7 +623,8 @@ class TestWorkspacePullRequestService
             PullRequestWriter pullRequests,
             PullRequestService pullRequestCatalog,
             CiAutofixService ciAutofix,
-            WorkspaceRelationships relationships, BackportChainStore chains, PullRequestContentReader reads, WorkspaceStore workspaceStore, CherryPickExecutionStore executions)
+            WorkspaceRelationships relationships, BackportChainStore chains, PullRequestContentReader reads, WorkspaceStore workspaceStore, CherryPickExecutionStore executions,
+            TaskPullRequestOwnership ownership)
     {
         private Fixture
         {

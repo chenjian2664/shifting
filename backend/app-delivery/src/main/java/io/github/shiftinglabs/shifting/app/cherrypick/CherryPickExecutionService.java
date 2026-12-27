@@ -702,6 +702,7 @@ public class CherryPickExecutionService
                 journalled.workspace().targetBranch(),
                 journalled.lifecycle().baseSha(),
                 tip,
+                journalled.items(),
                 touchedModules(worktree, journalled.lifecycle().baseSha(), tip),
                 attempt,
                 MAX_BUILD_TURNS,
