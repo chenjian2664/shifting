@@ -37,8 +37,10 @@ header + .pull-step__form { margin-top: 0; padding-top: 0; border-top: 0; }
 .pull-step__form:has(+ *) { margin-bottom: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
 .pull-step__field { display: grid; min-width: 0; gap: var(--space-1-5); }
 .pull-step__field > span { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
-.pull-step__field > :is(input, select) { width: 100%; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 var(--space-2); border: 1px solid var(--input); border-radius: var(--control-radius); background: transparent; color: var(--foreground); font: inherit; }
-[data-theme='green-dark'] .pull-step__field > :is(input, select) { background: color-mix(in oklab, var(--input) 30%, transparent); }
+.pull-step__field > :is(input, select, .pull-step__people) { width: 100%; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 var(--space-2); border: 1px solid var(--input); border-radius: var(--control-radius); background: transparent; color: var(--foreground); font: inherit; }
+[data-theme='green-dark'] .pull-step__field > :is(input, select, .pull-step__people) { background: color-mix(in oklab, var(--input) 30%, transparent); }
+/* Who gets an email is read to the end, so the field grows with them. */
+.pull-step__field > .pull-step__people { height: auto; min-height: 32px; padding-block: 5px; field-sizing: content; line-height: 20px; overflow-wrap: anywhere; resize: none; }
 .pull-step__field > [data-slot="textarea"] { max-height: 240px; box-sizing: border-box; overflow-wrap: anywhere; }
 .pull-step__pair { display: grid; gap: var(--space-2); grid-template-columns: 1fr 1fr; }
 .pull-step__check { display: flex; align-items: center; gap: var(--space-2); }

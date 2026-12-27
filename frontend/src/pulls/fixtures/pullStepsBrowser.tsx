@@ -174,6 +174,8 @@ export const MESSAGES: PullMessage[] = [
   { key: 'talk', conversation: 'talk-1', kind: 'talk', title: 'Uploads fail', who: 'you and the Assistant', how: 'ASKED', at: ago(31), address: '#/assistant/talk-1', place: null, answers: [] },
   { key: 'mail', conversation: 'MAIL:p1:t1', kind: 'mail', title: 'Upload limits for the demo', who: 'cleo', how: 'ASKED', at: ago(30), address: 'https://mail.google.com/mail/?authuser=dan%40demo.example#all/t1', place: null, answers: [] },
 ];
+/** Who gets an email, and what it says, in its form. */
+const TO = '.pull-step__people', MESSAGE = 'textarea:not(.pull-step__people)';
 /** The open menu, not one on its way out. */
 const menu = (): HTMLElement | null => document.querySelector<HTMLElement>('.atn-menu:not([data-leaving])');
 const inMenu = (label: string): HTMLButtonElement => {
@@ -342,6 +344,19 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['nobody at a public mail service is named like a colleague', () => each({ ...none, steps: [step({ ...MAIL, from: 'demo-dan@gmail.com', to: ['demo-cleo@gmail.com', 'ben@demo.example'] })] }, async ({ rows }) => {
       assert(rows()[0].startsWith('Email demo-cleo@gmail.com and ben@demo.example | '), `Who gets it: ${rows()[0]}`);
     })],
+    ['everybody who gets an email is in sight in its form, however many they are', () => each({ ...none, steps: [step({ ...MAIL, to: Array.from({ length: 7 }, (_, at) => `somebody.with.a.name.${at}@customer.example`), cc: ['eve@other.example', 'a.rather.long.name.of.somebody@a-rather-long-company-name.example'] })] }, async ({ host }) => {
+      element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
+      await until(() => host.querySelectorAll(TO).length === 2, 'Its form opens');
+      await settle();
+      for (const field of host.querySelectorAll<HTMLTextAreaElement>(TO)) assert(field.scrollHeight <= field.clientHeight && field.clientHeight > 40, `${field.value} takes ${field.scrollHeight} of ${field.clientHeight}`);
+      const [to] = host.querySelectorAll<HTMLTextAreaElement>(TO), enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      to.dispatchEvent(enter);
+      assert(enter.defaultPrevented, 'Enter begins no line among them');
+      changeInput(to, 'cleo@demo.example');
+      await settle();
+      assert(to.offsetHeight === element('.pull-step__field > input', host).offsetHeight, `One is as high as any other field: ${to.offsetHeight}`);
+      button('Cancel', host).click();
+    })],
     ['an agent’s idea waits for Add or Leave out', () => each({ ...none, steps: [step(TICKET, { state: 'IDEA', agent: 'codex' }), step(MAIL, { state: 'IDEA' })] }, async ({ host, calls, rows }) => {
       button('Add', host).click();
       await until(() => rows().includes('Create a ticket in DEMO | “Name the limit in the API docs”'), 'The first is planned');
@@ -398,7 +413,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert([...shown.host.querySelectorAll('.pull-step__act')].map(each => each.textContent).join() === 'Send', 'An idea after the merge goes out with its yes, so the button says so');
       assert(shown.host.querySelector('.pull-step__words')?.textContent === `“An upload over the limit says why now: ${ADDRESS}”`, 'All that it says can be read');
       const form = await choose(shown, 'Send an email');
-      const to = element<HTMLInputElement>('input', form);
+      const to = element<HTMLTextAreaElement>(TO, form);
       changeInput(to, 'cleo@demo.example');
       await settle();
       assert(!button('Send', form).disabled, 'It could go out');
@@ -704,7 +719,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const { host } = shown;
       const typed = async (words: string) => {
         const mail = await choose(shown, 'Send an email');
-        const to = element<HTMLInputElement>('input', mail);
+        const to = element<HTMLTextAreaElement>(TO, mail);
         changeInput(to, words);
         await settle();
         return { mail, to, add: button('Add', mail) };
@@ -1047,13 +1062,13 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const form = async () => {
         element<HTMLButtonElement>('.pull-step .pull-details__row', turn.host).click();
         await until(() => turn.host.querySelector('.pull-step__form') !== null, 'The form opens');
-        return element<HTMLTextAreaElement>('.pull-step__form textarea', turn.host);
+        return element<HTMLTextAreaElement>(`.pull-step__form ${MESSAGE}`, turn.host);
       };
       try {
         await until(() => turn.host.querySelector('.pull-step') !== null, 'What it planned shows');
         changeInput(await form(), 'What I wrote before it opened.');
         await settle();
-        element('.pull-step__form textarea', turn.host).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        element(`.pull-step__form ${MESSAGE}`, turn.host).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         about = pull('OPEN');
         window.dispatchEvent(new Event(STEPS_CHANGED));
         await until(() => turn.host.textContent?.includes('When #40 merges') === true, 'It has a pull request');
@@ -1154,7 +1169,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const panel = element('.pull-details', host);
       panel.style.height = '420px';
       const goesOn: [string, (box: HTMLElement) => void][] = [
-        ['wrote in it', box => changeInput(element<HTMLTextAreaElement>('textarea', box), 'The demo works with 20 MB now.\n')],
+        ['wrote in it', box => changeInput(element<HTMLTextAreaElement>(MESSAGE, box), 'The demo works with 20 MB now.\n')],
         ['scrolled on', () => { panel.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); }],
       ];
       for (const [what, goOn] of goesOn) {

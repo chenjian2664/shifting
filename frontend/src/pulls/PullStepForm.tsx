@@ -125,7 +125,7 @@ function useFormFocus(back = false): RefObject<HTMLFormElement | null> {
 /** A form that is `busy` stays on Escape, to say how it went. */
 function onKey(event: KeyboardEvent, busy: boolean, fold: () => void): void {
   // What a form does cannot be taken back, so only its button does it.
-  if (event.key === 'Enter' && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) event.preventDefault();
+  if (event.key === 'Enter' && event.target instanceof HTMLElement && event.target.matches('input, select, .pull-step__people')) event.preventDefault();
   // An input method takes Escape to drop what it offers.
   if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
   event.preventDefault();
@@ -402,10 +402,10 @@ function MailFields({ action, busy, onChange, onRefused }: FieldsProps<'EMAIL'>)
   return <>
     {senders.length > 1 && <Field label="From"><select value={action.from} disabled={busy} onChange={event => onChange({ ...action, from: event.target.value })}>
       {senders.map(account => <option key={account} value={account}>{account}</option>)}</select></Field>}
-    <Field label="To"><input type="text" inputMode="email" value={to} disabled={busy} aria-invalid={wrong.length > 0} onBlur={() => setLeft(true)}
+    <Field label="To"><textarea className="pull-step__people" rows={1} inputMode="email" value={to} disabled={busy} aria-invalid={wrong.length > 0} onBlur={() => setLeft(true)}
       onChange={event => { setLeft(false); setTo(event.target.value); onChange({ ...action, to: addresses(event.target.value) }); }} />
       {wrong.length > 0 && <small className="pull-details__error" role="alert">No email address: {wrong.join(', ')}</small>}</Field>
-    {action.cc.length > 0 && <Field label="Cc"><input type="text" value={action.cc.join(', ')} disabled={busy} readOnly /></Field>}
+    {action.cc.length > 0 && <Field label="Cc"><textarea className="pull-step__people" rows={1} value={action.cc.join(', ')} disabled={busy} readOnly /></Field>}
     <Field label="Subject"><input value={action.subject} maxLength={1000} disabled={busy} onChange={event => onChange({ ...action, subject: event.target.value })} /></Field>
     <Field label="Message"><Textarea value={action.body} maxLength={32_000} disabled={busy} onChange={event => onChange({ ...action, body: event.target.value })} /></Field>
   </>;
