@@ -87,7 +87,7 @@ class PullRequestStory
     static final String STARTED = "started:";
     private static final String STEP = "step:";
     private static final String WENT = "went:";
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
 
     private final TaskPullRequestOwnership ownership;
     private final WorkOrigins origins;

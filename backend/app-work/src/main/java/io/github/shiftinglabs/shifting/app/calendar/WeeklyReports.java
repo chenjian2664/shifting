@@ -83,7 +83,7 @@ public class WeeklyReports
     private static final int BULLET = 240;
     private static final int LISTED = 30;
     private static final int OPEN = 8;
-    private static final DateTimeFormatter DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
     private static final DateTimeFormatter WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH);
     private static final DateTimeFormatter MONTH_YEAR = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
     private static final Pattern MARK = Pattern.compile("^(?:[-*•]|\\d+[.)])\\s*");
@@ -370,12 +370,12 @@ public class WeeklyReports
                 days.stream().mapToInt(CalendarService.Day::tasksStarted).sum());
     }
 
-    /** "# Thu 19 Nov, so far", "# Week of 16–20 Nov" or "# November 2026, so far". */
+    /** "# Thu, Nov 19, so far", "# Week of Nov 16 – 20" or "# November 2026, so far". */
     private String title(Span span, LocalDate start, LocalDate today)
     {
         String soFar = span.end(start).isBefore(today) ? "" : ", so far";
         return switch (span) {
-            case DAY -> "# " + WEEKDAY.format(start) + " " + DAY_MONTH.format(start) + soFar;
+            case DAY -> "# " + WEEKDAY.format(start) + ", " + DAY.format(start) + soFar;
             case WEEK -> "# Week of " + range(start, today);
             case MONTH -> "# " + MONTH_YEAR.format(start) + soFar;
         };
@@ -404,17 +404,17 @@ public class WeeklyReports
     {
         Instant at = Optional.ofNullable(pr.headPushedAt()).filter(pushed -> pushed.isAfter(pr.createdAt())).orElse(pr.createdAt());
         LocalDate day = at.atZone(zone).toLocalDate();
-        return ChronoUnit.DAYS.between(day, today) < 7 ? WEEKDAY.format(day) : DAY_MONTH.format(day);
+        return ChronoUnit.DAYS.between(day, today) < 7 ? WEEKDAY.format(day) : DAY.format(day);
     }
 
-    /** The week's working days, such as "16–20 Nov", and ", so far" while the week goes on. */
+    /** The week's working days, such as "Nov 16 – 20", and ", so far" while the week goes on. */
     private String range(LocalDate week, LocalDate today)
     {
         List<LocalDate> working = Stream.iterate(week, day -> day.plusDays(1)).limit(7).filter(day -> agenda.schedule().workingDay(day.getDayOfWeek()))
                 .collect(toImmutableList());
         LocalDate from = working.isEmpty() ? week : working.getFirst();
         LocalDate to = working.isEmpty() ? week.plusDays(6) : working.getLast();
-        String span = from.getMonth() == to.getMonth() ? from.getDayOfMonth() + "–" + DAY_MONTH.format(to) : DAY_MONTH.format(from) + " – " + DAY_MONTH.format(to);
+        String span = DAY.format(from) + " – " + (from.getMonth() == to.getMonth() ? to.getDayOfMonth() : DAY.format(to));
         return span + (today.isAfter(to) ? "" : ", so far");
     }
 

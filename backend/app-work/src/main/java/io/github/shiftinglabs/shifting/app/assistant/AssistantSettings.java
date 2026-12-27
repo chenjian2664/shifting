@@ -36,7 +36,7 @@ import java.util.Map;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static java.util.Objects.requireNonNull;
 
-/** The assistant's switches in Settings → Agents → Features and Rules. */
+/** The assistant's switches in Settings → Agents → Assistant and Rules. */
 @Component
 public class AssistantSettings
 {

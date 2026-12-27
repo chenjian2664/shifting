@@ -121,7 +121,8 @@ public class AssistantCalendar
     private static final int DESCRIPTION = 4000;
     private static final int BODY = 5000;
     private static final Duration LONGEST = Duration.ofHours(8);
-    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.ENGLISH);
+    // A window finds this form in a receipt and writes its time by the Mac's own clock.
+    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE, MMM d, HH:mm", Locale.ENGLISH);
     private static final Map<String, Set<String>> MEETING_FIELDS = ImmutableMap.of("events", ImmutableSet.of("op", "first", "last", "query"));
     private static final Map<String, Set<String>> FIELDS = ImmutableMap.<String, Set<String>>builder()
             .putAll(MEETING_FIELDS)

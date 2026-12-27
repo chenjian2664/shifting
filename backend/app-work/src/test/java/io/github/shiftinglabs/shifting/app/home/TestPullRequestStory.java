@@ -199,7 +199,7 @@ class TestPullRequestStory
 
         tell();
 
-        assertThat(row("agent:" + id).links()).extracting(WorkRef::facts).containsExactly("1 turn · ended 3 Dec");
+        assertThat(row("agent:" + id).links()).extracting(WorkRef::facts).containsExactly("1 turn · ended Dec 3");
         assertThat(row("read:" + id).text()).isEqualTo("“Upload limits”");
         assertThat(rows).doesNotContainKey("unread:" + id);
     }

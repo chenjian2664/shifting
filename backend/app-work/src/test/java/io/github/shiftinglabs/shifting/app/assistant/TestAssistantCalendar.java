@@ -261,7 +261,7 @@ class TestAssistantCalendar
         assertThat(draft.getValue().meet()).isTrue();
         assertThat(draft.getValue().attendees()).containsExactly("dana@example.net");
         verify(reminders).create(any());
-        assertThat(sent.text()).startsWith("Invite sent · Retry backoff").endsWith("reminder set");
+        assertThat(sent.text()).matches("Invite sent · Retry backoff · [A-Z][a-z]{2}, Dec \\d{1,2}, \\d{2}:\\d{2} · reminder set");
 
         AssistantCalendarOffer move = new AssistantCalendarOffer(AssistantCalendarOffer.Kind.MOVE, "p1", "you@example.net", Optional.of("you@example.net"), Optional.of("Calendar"),
                 Optional.of("review"), "Design review", ImmutableList.of(time("08:00", "09:00")), Optional.of(time("06:00", "07:00")), ImmutableList.of(), "", false,

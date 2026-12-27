@@ -139,7 +139,7 @@ class TestWeeklyReports
 
         WeeklyReports.Report written = reports.find(Span.WEEK, MONDAY).orElseThrow();
         assertThat(written.text()).isEqualTo("""
-                # Week of 16–20 Nov, so far
+                # Week of Nov 16 – 20, so far
 
                 - Shipped the content-addressed layout.
                 - Reviewed two changes for sam and riley.
@@ -185,7 +185,7 @@ class TestWeeklyReports
         assertThat(reports(MoreExecutors.newDirectExecutorService(), Instant.parse("2026-12-08T12:00:00Z")).find(Span.WEEK, MONDAY).orElseThrow().past()).isTrue();
         // In progress and Next stand as they do now, whichever week the report is for.
         assertThat(reports(MoreExecutors.newDirectExecutorService(), Instant.parse("2026-12-08T12:00:00Z")).write(Span.WEEK, LocalDate.parse("2026-11-30")).text())
-                .startsWith("# Week of 30 Nov – 4 Dec\n\n## In progress\n- Checks failing: ");
+                .startsWith("# Week of Nov 30 – Dec 4\n\n## In progress\n- Checks failing: ");
         assertThatThrownBy(() -> reports.write(Span.WEEK, LocalDate.parse("2026-11-23"))).isInstanceOf(IllegalArgumentException.class).hasMessage("That week hasn't started yet");
         assertThatThrownBy(() -> reports.write(Span.WEEK, THURSDAY)).isInstanceOf(IllegalArgumentException.class).hasMessage("That isn't the first day of a week");
     }
@@ -197,7 +197,7 @@ class TestWeeklyReports
         WeeklyReports.Report signedOut = reports(MoreExecutors.newDirectExecutorService(), NOW).write(Span.WEEK, MONDAY);
         assertThat(signedOut.issue()).contains(WeeklyReport.Issue.NO_MODEL);
         assertThat(signedOut.drafting()).isFalse();
-        assertThat(signedOut.text()).startsWith("# Week of 16–20 Nov, so far\n\n## Shipped\n");
+        assertThat(signedOut.text()).startsWith("# Week of Nov 16 – 20, so far\n\n## Shipped\n");
 
         doReturn(model).when(setup).requireUsableDevelopmentAgent();
         doThrow(new IllegalStateException("The model timed out")).when(textOnly).answer(eq(model), anyString(), anyString(), anyString());
@@ -242,7 +242,7 @@ class TestWeeklyReports
         assertThat(day.start()).isEqualTo("2026-11-19");
         // A day says what it did; what is in progress and next belongs to a week's or a month's report.
         assertThat(day.text()).isEqualTo("""
-                # Thu 19 Nov, so far
+                # Thu, Nov 19, so far
 
                 - Shipped the content-addressed layout.
                 - Reviewed two changes for sam and riley.
