@@ -35,8 +35,10 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -114,7 +116,8 @@ class SlackMessages
     @Override
     public List<Item.Link> naming(Viewer viewer, Item item, List<String> parts, Predicate<String> names)
     {
-        return messages.inChannelsHolding(parts, NAMING).stream().filter(message -> names.test(SlackPrompt.words(post(message), MESSAGE)))
+        Predicate<String> allowed = allowed(viewer);
+        return messages.inChannelsHolding(parts, NAMING).stream().filter(message -> names.test(SlackPrompt.words(post(message), MESSAGE, allowed)))
                 // The link to an answer need not say which thread it is in.
                 .flatMap(message -> SlackAddress.of(message.permalink()).map(link -> new SlackAddress(link.host(), link.channel(), message.threadRoot())).stream()
                         .filter(address -> group.at(address.host()).isPresent())
@@ -219,12 +222,12 @@ class SlackMessages
     {
         Workspace workspace = window.workspace(address.host());
         viewer.check(address.link(), names(address));
-        Optional<Item> kept = kept(address).map(read -> thread(address, read.thread(), "read " + ago(Duration.between(read.at(), clock.instant())) + " ago"));
+        Optional<Item> kept = kept(address).map(read -> thread(viewer, address, read.thread(), "read " + ago(Duration.between(read.at(), clock.instant())) + " ago"));
         if (viewer.local() || !viewer.attended()) {
             return kept.orElseThrow(() -> new ItemUnavailableException(viewer.local() ? NOT_ASKED : "not read yet, and Shifting asks Slack only in a turn the user starts"));
         }
         try {
-            return thread(address, window.thread(workspace.team(), address.channel(), address.ts()), "read now");
+            return thread(viewer, address, window.thread(workspace.team(), address.channel(), address.ts()), "read now");
         }
         catch (SlackFailure failure) {
             // What Slack no longer shows the user is not told from the copy.
@@ -232,9 +235,9 @@ class SlackMessages
         }
     }
 
-    private static Item thread(SlackAddress address, SlackThread thread, String age)
+    private Item thread(Viewer viewer, SlackAddress address, SlackThread thread, String age)
     {
-        return item(address.card(), ref(address, thread), age, ImmutableList.of(NOTICE), thread);
+        return item(viewer, address.card(), ref(address, thread), age, ImmutableList.of(NOTICE), thread);
     }
 
     private Item channel(Viewer viewer, String name)
@@ -251,17 +254,26 @@ class SlackMessages
         SlackPlaces.Place channel = places.channel(name, open, "The link to one of its messages tells which one is meant");
         String address = channel.workspace().url().replaceFirst("/?$", "/archives/" + channel.channel());
         WorkRef ref = new WorkRef(WorkRef.SLACK, name, name + " in " + channel.workspace().name(), "", "", Optional.of(address), Optional.empty());
-        return item(card(channel.channel()), ref, "read now",
+        return item(viewer, card(channel.channel()), ref, "read now",
                 ImmutableList.of(NOTICE, "Its last messages, without the answers in their threads. The thread of one opens at " + address + "/ and the number behind its time"),
                 window.history(channel.workspace().team(), channel.channel()));
     }
 
-    /** Strangers write in an open workspace, too, so what these messages link to stays closed until the user names it. */
-    private static Item item(String card, WorkRef ref, String age, List<String> facts, SlackThread thread)
+    /** What Slack or an app shows of a page is as closed as the page. */
+    private Predicate<String> allowed(Viewer viewer)
     {
+        // One thread can link the same few sites a thousand times.
+        Map<Optional<String>, Boolean> known = new HashMap<>();
+        return address -> known.computeIfAbsent(SourceAccess.host(address), _ -> access.pageRefusal(viewer.workspaceId(), address).isEmpty());
+    }
+
+    /** Strangers write in an open workspace, too, so what these messages link to stays closed until the user names it. */
+    private Item item(Viewer viewer, String card, WorkRef ref, String age, List<String> facts, SlackThread thread)
+    {
+        Predicate<String> allowed = allowed(viewer);
         // The words of a message are indented, so none of them passes for another person's.
         String said = thread.posts().stream().map(post -> (clip(post.authorName(), NAME) + " · " + time(post.sentAt()) + " · p" + post.ts().replace(".", "") + "\n  "
-                + SlackPrompt.words(post, MESSAGE)).stripTrailing()).collect(joining("\n"));
+                + SlackPrompt.words(post, MESSAGE, allowed)).stripTrailing()).collect(joining("\n"));
         return new Item(WorkLink.slack(card), ref, age, false, ImmutableSet.of(), Optional.empty(), facts, said, ImmutableList.of(), ImmutableList.of(), ImmutableList.of());
     }
 }

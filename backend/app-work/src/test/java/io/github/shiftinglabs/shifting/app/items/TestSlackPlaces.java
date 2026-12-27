@@ -91,6 +91,15 @@ class TestSlackPlaces
     }
 
     @Test
+    void whatStandsBelowTheFirstWordsTakesNoRoomFromThem()
+    {
+        when(window.thread("T1", "C1", TS)).thenReturn(new SlackThread("C1", Optional.of("#uploads"), ImmutableList.of(
+                SlackThread.Post.read(TS, "B1", "Builds", "Build 7 of owner/repo failed on main after 12 minutes", Optional.of("""
+                        {"attachments": [{"fields": [{"title": "Commit", "value": "Raise the limit for large uploads"}]}]}""")))));
+        assertThat(places.thread("workspace", ANSWER).about()).contains("Build 7 of owner/repo failed on main after 12 minutes Commi…");
+    }
+
+    @Test
     void aChannelToWriteInIsTheOneThatTheUserMeans()
     {
         when(window.channels("T1")).thenReturn(ImmutableList.of(new Channel("C1", "uploads"), new Channel("C2", "general")));

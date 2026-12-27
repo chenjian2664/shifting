@@ -30,6 +30,7 @@ import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.service.settings.SourceAccess.NOT_ALLOWED;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -40,6 +41,7 @@ public class SlackPlaces
     private static final String IN = " in ";
     /** How much of a thread's beginning tells it from another. */
     private static final int ABOUT = 60;
+    private static final int MESSAGE = 2_000;
 
     private final SlackWindow window;
     private final SlackThreads threads;
@@ -85,7 +87,8 @@ public class SlackPlaces
             return new Place(workspace, address.channel(), Optional.empty(), thread.posts().stream().filter(post -> !post.authorId().equals(workspace.userId())).findFirst()
                     .map(SlackMessages::author).orElse("Slack"), Optional.empty());
         }
-        String begins = SlackMessages.plain(SlackPrompt.words(thread.posts().getFirst(), ABOUT));
+        // Cut at the end, so that what stands below the words takes no room from them.
+        String begins = clip(SlackMessages.plain(SlackPrompt.words(thread.posts().getFirst(), MESSAGE, link -> access.pageRefusal(workspaceId, link).isEmpty())), ABOUT);
         return new Place(workspace, address.channel(), Optional.of(address.ts()), SlackMessages.called(thread), Optional.of(begins).filter(words -> !words.isEmpty()));
     }
 

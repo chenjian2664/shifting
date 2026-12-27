@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.slack.SlackCards;
 import io.github.shiftinglabs.shifting.app.slack.SlackHandoffs;
 import io.github.shiftinglabs.shifting.app.slack.SlackThread;
@@ -89,7 +90,8 @@ class TestAssistantHandoff
     private final AssistantFiles files = new AssistantFiles(new AgentProperties(Path.of("/tmp/handoff-files"), Duration.ZERO, "", "codex", Path.of("/tmp/codex-home"), "claude",
             Path.of("/tmp/claude-home")));
     private final WorkLinkStore links = mock(WorkLinkStore.class);
-    private final AssistantHandoff handoff = new AssistantHandoff(starts, settings, handoffs, cards, threads, guard, files, links, new ObjectMapper(),
+    private final SourceAccess access = mock(SourceAccess.class);
+    private final AssistantHandoff handoff = new AssistantHandoff(starts, settings, handoffs, cards, threads, guard, files, links, access, new ObjectMapper(),
             Clock.fixed(NOW, ZoneOffset.UTC));
     private final List<AssistantItem> items = new ArrayList<>();
 
@@ -248,7 +250,7 @@ class TestAssistantHandoff
 
     private String brief(String card)
     {
-        return handoff.brief(card, "is this a bug?", ImmutableList.of("Is it a bug?"), Optional.empty()).text();
+        return handoff.brief("ws1", card, "is this a bug?", ImmutableList.of("Is it a bug?"), Optional.empty()).text();
     }
 
     private static SlackThread.Post post(int index, String author, String text, String structure)

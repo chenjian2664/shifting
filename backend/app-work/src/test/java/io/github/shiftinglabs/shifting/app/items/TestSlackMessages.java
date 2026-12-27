@@ -333,6 +333,24 @@ class TestSlackMessages
         assertThat(items.open("https://demo.slack.com/archives/C2/p1797079600000003")).endsWith(" is private");
     }
 
+    @Test
+    void whatAnAppPostedIsReadWithItsLinksAndLeadsOn()
+    {
+        items.ticket("10009", "DEMO-9", "The proxy closes connections", "");
+        slackHas(said(SlackThread.Post.read(FIRST, "B1", "Builds", "", Optional.of("""
+                {"blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "DEMO-9 was created"}},
+                    {"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Open"}, "url": "https://demo.atlassian.net/browse/DEMO-9"}]}]}""")),
+                THREAD.posts().getLast()));
+
+        assertThat(items.open(LINK)).contains("Its text names: DEMO-9 “The proxy closes connections”",
+                " · p1797079000000001\n  DEMO-9 was created\n  Open (https://demo.atlassian.net/browse/DEMO-9)\ncleo · ");
+
+        // The user keeps the site out of the repository, and what its app writes in Slack is the site's.
+        when(items.limits.pageRefusal(anyString(), eq("https://demo.atlassian.net/browse/DEMO-9"))).thenReturn(Optional.of("demo.atlassian.net is not allowed in owner/repo"));
+        assertThat(items.open(LINK)).contains(" · p1797079000000001\n  [link: https://demo.atlassian.net/browse/DEMO-9, not allowed in this repository]\ncleo · ")
+                .doesNotContain("was created");
+    }
+
     private void slackHas(SlackThread thread)
     {
         doReturn(thread).when(items.slack).thread("T1", "C1", FIRST);

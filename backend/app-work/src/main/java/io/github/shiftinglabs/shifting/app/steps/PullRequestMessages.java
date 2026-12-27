@@ -88,6 +88,7 @@ public class PullRequestMessages
     private static final Pattern POSTED = Pattern.compile("/p(\\d{10})(\\d{6})");
     private static final String TALK = "talk";
     private static final int WORDS = 200;
+    private static final int MESSAGE = 2_000;
 
     public enum How
     {
@@ -278,7 +279,8 @@ public class PullRequestMessages
 
     private static String firstWords(SlackThread thread)
     {
-        return clip(SlackPrompt.words(thread.posts().getFirst(), WORDS), WORDS);
+        // The user reads this one, who has it in Slack as well.
+        return clip(SlackPrompt.words(thread.posts().getFirst(), MESSAGE, _ -> true), WORDS);
     }
 
     private List<Instant> answers(SlackAddress address, SlackThread thread, Instant met, Read reading)

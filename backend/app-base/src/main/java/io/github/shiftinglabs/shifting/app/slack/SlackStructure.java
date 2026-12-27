@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.slack;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -25,25 +26,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static com.google.common.base.MoreObjects.firstNonNull;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.slack.SlackBlocks.LENGTH;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.ellipsize;
 
 /**
- * What Slack keeps of a message beside its words, under Slack's own names: its files, the previews of its links and the messages it
+ * What Slack keeps of a message beside its words, under Slack's own names: its blocks, its files, the previews of its links and the messages it
  * forwards, and the names of the people it mentions. Of all that Slack sends it keeps the few fields a prompt tells, each cut to size.
  */
-public record SlackStructure(List<File> files, List<Attachment> attachments, Map<String, String> names)
+public record SlackStructure(SlackBlocks blocks, List<File> files, List<Attachment> attachments, Map<String, String> names)
 {
-    private static final SlackStructure NONE = new SlackStructure(ImmutableList.of(), ImmutableList.of(), ImmutableMap.of());
+    private static final SlackStructure NONE = new SlackStructure(SlackBlocks.NONE, ImmutableList.of(), ImmutableList.of(), ImmutableMap.of());
     private static final ObjectMapper JSON = JsonContracts.mapper().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     private static final int MOST = 10;
     private static final int LINE = 200;
     private static final int ADDRESS = 500;
-    private static final int TEXT = 2_000;
 
     public SlackStructure
     {
+        blocks = firstNonNull(blocks, SlackBlocks.NONE);
         files = first(files);
         attachments = first(attachments);
         names = names == null ? ImmutableMap.of() : ImmutableMap.copyOf(names);
@@ -57,21 +60,26 @@ public record SlackStructure(List<File> files, List<Attachment> attachments, Map
             name = line(name);
             title = line(title);
             filetype = line(filetype);
-            permalink = address(permalink);
+            permalink = present(permalink).filter(SlackStructure::fits);
         }
     }
 
-    /** The preview of a link, or a forwarded message, which has an author and no title. */
-    public record Attachment(Optional<String> title, @JsonProperty("author_name") Optional<String> authorName, @JsonProperty("title_link") Optional<String> titleLink,
-            @JsonProperty("from_url") Optional<String> fromUrl, Optional<String> text, List<File> files)
+    /** The preview of a link, a forwarded message, which has an author and no title, or what an app puts below its words. */
+    public record Attachment(Optional<String> pretext, Optional<String> title, @JsonProperty("author_name") Optional<String> authorName,
+            @JsonProperty("title_link") Optional<String> titleLink, @JsonProperty("from_url") Optional<String> fromUrl, Optional<String> text,
+            @JsonAlias("message_blocks") SlackBlocks blocks, SlackBlocks fields, SlackBlocks actions, List<File> files)
     {
         public Attachment
         {
+            pretext = pretext.map(words -> ellipsize(words, LENGTH));
+            blocks = firstNonNull(blocks, SlackBlocks.NONE).beside(text.orElse(""));
+            fields = firstNonNull(fields, SlackBlocks.NONE);
+            actions = firstNonNull(actions, SlackBlocks.NONE);
             title = line(title);
             authorName = line(authorName);
-            titleLink = address(titleLink);
-            fromUrl = address(fromUrl);
-            text = text.map(words -> ellipsize(words, TEXT));
+            titleLink = present(titleLink);
+            fromUrl = present(fromUrl);
+            text = text.map(words -> ellipsize(words, LENGTH));
             files = first(files);
         }
     }
@@ -98,9 +106,14 @@ public record SlackStructure(List<File> files, List<Attachment> attachments, Map
         return text.map(value -> clip(value, LINE)).filter(value -> !value.isEmpty());
     }
 
-    /** One that is too long is left out, since half an address opens nothing. */
-    private static Optional<String> address(Optional<String> url)
+    private static Optional<String> present(Optional<String> url)
     {
-        return url.filter(value -> !value.isBlank() && value.length() <= ADDRESS);
+        return url.filter(value -> !value.isBlank());
+    }
+
+    /** Whether an address is told. One that is too long is left out, since half an address opens nothing. */
+    static boolean fits(String address)
+    {
+        return address.length() <= ADDRESS;
     }
 }

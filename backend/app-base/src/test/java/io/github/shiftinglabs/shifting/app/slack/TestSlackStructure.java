@@ -27,21 +27,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestSlackStructure
 {
     @Test
-    void readsFilesLinksAndNamesAndLeavesTheRestOut()
+    void readsBlocksFilesLinksAndNamesAndLeavesTheRestOut()
     {
         SlackStructure structure = read("""
-                {"blocks": [{"type": "rich_text", "elements": [{"type": "user", "user_id": "U5"}]}],
+                {"blocks": [{"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [{"type": "user", "user_id": "U5"}]}]}],
                  "files": [{"id": "F1", "name": null, "title": "Report", "filetype": "pdf", "permalink": "https://demo.slack.com/files/U1/F1/report.pdf", "size": 12}],
                  "attachments": [{"id": 1, "title": "Limits", "title_link": "https://wiki.demo.example/limits", "text": "At most 10 MB.", "service_name": "Wiki"},
                                  {"author_name": "Ben", "from_url": "https://demo.slack.com/archives/C1/p1", "is_share": true, "files": [{"name": "log.txt"}]}],
                  "names": {"U5": "Ben"}}""");
 
+        assertThat(structure.blocks()).isEqualTo(new SlackBlocks("<@U5>", true));
         assertThat(structure.files()).containsExactly(new SlackStructure.File(Optional.empty(), Optional.of("Report"), Optional.of("pdf"),
                 Optional.of("https://demo.slack.com/files/U1/F1/report.pdf")));
         assertThat(structure.attachments()).containsExactly(
-                new SlackStructure.Attachment(Optional.of("Limits"), Optional.empty(), Optional.of("https://wiki.demo.example/limits"), Optional.empty(),
-                        Optional.of("At most 10 MB."), ImmutableList.of()),
-                new SlackStructure.Attachment(Optional.empty(), Optional.of("Ben"), Optional.empty(), Optional.of("https://demo.slack.com/archives/C1/p1"), Optional.empty(),
+                new SlackStructure.Attachment(Optional.empty(), Optional.of("Limits"), Optional.empty(), Optional.of("https://wiki.demo.example/limits"), Optional.empty(),
+                        Optional.of("At most 10 MB."), null, null, null, ImmutableList.of()),
+                new SlackStructure.Attachment(Optional.empty(), Optional.empty(), Optional.of("Ben"), Optional.empty(), Optional.of("https://demo.slack.com/archives/C1/p1"),
+                        Optional.empty(), null, null, null,
                         ImmutableList.of(new SlackStructure.File(Optional.of("log.txt"), Optional.empty(), Optional.empty(), Optional.empty()))));
         assertThat(structure.names()).isEqualTo(ImmutableMap.of("U5", "Ben"));
     }
@@ -60,7 +62,7 @@ class TestSlackStructure
         assertThat(structure.files().getFirst().permalink()).isEmpty();
         assertThat(structure.attachments()).hasSize(10);
         assertThat(structure.attachments().getFirst().title()).contains("One line");
-        assertThat(structure.attachments().getFirst().text().orElseThrow()).hasSize(2000);
+        assertThat(structure.attachments().getFirst().text().orElseThrow()).hasSize(8000);
         assertThat(structure.attachments().getFirst().files()).hasSize(10);
     }
 
@@ -70,6 +72,28 @@ class TestSlackStructure
     void whatHasAnotherShapeThanSlacksIsLeftOut(String json)
     {
         assertThat(read(json)).isEqualTo(SlackStructure.read(Optional.empty()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "3", "\"words\"", "[1, null, [], {}]", "{\"type\": \"section\"}", "[{\"type\": null, \"text\": null}]",
+            "[{\"type\": \"rich_text_section\", \"elements\": 7}]", "[{\"type\": \"table\", \"rows\": [3, [null]]}]", "[{\"type\": \"button\", \"url\": {}}]",
+            "[{\"message\": {\"blocks\": 3}}]", "[{\"type\": \"no_such_block\", \"level\": \"info\"}]"})
+    void oddBlocksTakeNothingElseWithThem(String blocks)
+    {
+        SlackStructure structure = read("{\"blocks\":" + blocks + ",\"files\":[{\"name\":\"log.txt\"}],"
+                + "\"attachments\":[{\"title\":\"Limits\",\"fields\":" + blocks + ",\"blocks\":" + blocks + "}]}");
+
+        assertThat(structure.files()).hasSize(1);
+        assertThat(structure.attachments()).singleElement().satisfies(attachment -> assertThat(attachment.title()).contains("Limits"));
+    }
+
+    @Test
+    void ofManyBlocksTheBeginningIsKept()
+    {
+        String block = "{\"type\":\"section\",\"text\":{\"type\":\"mrkdwn\",\"text\":\"" + "t".repeat(3000) + "\"}}";
+        assertThat(read("{\"blocks\":[" + String.join(",", nCopies(50, block)) + "]}").blocks().words()).hasSize(8000).endsWith("t…");
+        // As deep as JSON can be.
+        assertThat(read("{\"blocks\":" + "[".repeat(900) + "\"deep\"" + "]".repeat(900) + "}").blocks().words()).isEqualTo("deep");
     }
 
     private static SlackStructure read(String json)
