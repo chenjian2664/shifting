@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { Fragment, useState } from 'react';
+import { hourName, weekdayName } from '@shifting/ui/displayText';
 import type { TokenUsageDto } from '../types';
 
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)'];
@@ -28,15 +29,7 @@ export function tokenCount(count: number): string {
   return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(count);
 }
 
-export function hourName(hour: number): string {
-  return new Date(2000, 0, 1, hour).toLocaleTimeString([], { hour: 'numeric' });
-}
-
-function dayName(date: string, today: boolean): string {
-  if (today) return 'Today';
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString([], { weekday: 'short' });
-}
+const dayName = (date: string, today: boolean): string => today ? 'Today' : weekdayName(date, 'short');
 
 /** A dot per hour of the last seven days; its area grows with the tokens used in that hour. */
 export function Punchcard({ hours }: { hours: TokenUsageDto['hours'] }) {

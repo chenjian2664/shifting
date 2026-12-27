@@ -22,31 +22,33 @@ export function FocusBreakSettings() {
     <>
       <div className="setw-section"><span className="setw-section-title">Focus breaks</span></div>
       <SettingsCard>
-        <SettingsRow title="Break reminders" subtitle="Take a screen break when it’s time to rest.">
+        <SettingsRow title="Break reminders">
           <Toggle on={preferences.enabled} label="Break reminders" onChange={enabled => updatePreferences({ ...preferences, enabled })} />
         </SettingsRow>
-        <SettingsRow title="Break companion">
-          <SelectPill quiet ariaLabel="Break companion" value={preferences.companion}
-            label={preferences.companion === 'windows-update' ? 'Windows update' : 'Chubby orange cat'}
-            options={[{ value: 'chubby-cat', label: 'Chubby orange cat' }, { value: 'windows-update', label: 'Windows update' }]}
-            onSelect={value => updatePreferences({ ...preferences, companion: value === 'windows-update' ? value : 'chubby-cat' })} />
-        </SettingsRow>
-        <SettingsRow title="Focus time">
-          <SelectPill quiet ariaLabel="Focus time" value={String(preferences.workMinutes)} label={`${preferences.workMinutes} min`}
-            options={WORK_MINUTES.map(minutes => ({ value: String(minutes), label: `${minutes} min` }))}
-            onSelect={value => updatePreferences({ ...preferences, workMinutes: Number(value) })} />
-        </SettingsRow>
-        <SettingsRow title="Break time">
-          <SelectPill quiet ariaLabel="Break time" value={String(preferences.breakMinutes)} label={`${preferences.breakMinutes} min`}
-            options={BREAK_MINUTES.map(minutes => ({ value: String(minutes), label: `${minutes} min` }))}
-            onSelect={value => updatePreferences({ ...preferences, breakMinutes: Number(value) })} />
-        </SettingsRow>
-        {preferences.enabled && <SettingsRow title={paused ? 'Timer paused' : phase === 'entering' ? 'Companion is arriving' : phase === 'break' ? 'Taking a break' : 'Next break'} subtitle={`${formatFocusTime(remainingSeconds)} remaining`}>
-          <Button variant="outline" type="button" className="setw-btn" onClick={togglePause}>{paused ? 'Resume timer' : 'Pause timer'}</Button>
-          <Button variant="outline" type="button" className="setw-btn" onClick={startBreak}>Take a break now</Button>
-        </SettingsRow>}
-        <div className="setw-foot-row"><span>Enabling reminders or changing times starts a fresh focus session. Focus time pauses while Shifting is hidden. Agents keep running during breaks.</span></div>
+        {preferences.enabled && <>
+          <SettingsRow title="Break companion">
+            <SelectPill quiet ariaLabel="Break companion" value={preferences.companion}
+              label={preferences.companion === 'windows-update' ? 'Windows update' : 'Chubby orange cat'}
+              options={[{ value: 'chubby-cat', label: 'Chubby orange cat' }, { value: 'windows-update', label: 'Windows update' }]}
+              onSelect={value => updatePreferences({ ...preferences, companion: value === 'windows-update' ? value : 'chubby-cat' })} />
+          </SettingsRow>
+          <SettingsRow title="Focus time">
+            <SelectPill quiet ariaLabel="Focus time" value={String(preferences.workMinutes)} label={`${preferences.workMinutes} min`}
+              options={WORK_MINUTES.map(minutes => ({ value: String(minutes), label: `${minutes} min` }))}
+              onSelect={value => updatePreferences({ ...preferences, workMinutes: Number(value) })} />
+          </SettingsRow>
+          <SettingsRow title="Break time">
+            <SelectPill quiet ariaLabel="Break time" value={String(preferences.breakMinutes)} label={`${preferences.breakMinutes} min`}
+              options={BREAK_MINUTES.map(minutes => ({ value: String(minutes), label: `${minutes} min` }))}
+              onSelect={value => updatePreferences({ ...preferences, breakMinutes: Number(value) })} />
+          </SettingsRow>
+          <SettingsRow title={paused ? 'Timer paused' : phase === 'entering' ? 'Companion is arriving' : phase === 'break' ? 'Taking a break' : 'Next break'} subtitle={`${formatFocusTime(remainingSeconds)} remaining`}>
+            <Button variant="outline" type="button" className="setw-btn" onClick={togglePause}>{paused ? 'Resume timer' : 'Pause timer'}</Button>
+            <Button variant="outline" type="button" className="setw-btn" onClick={startBreak}>Take a break now</Button>
+          </SettingsRow>
+        </>}
       </SettingsCard>
+      {preferences.enabled && <div className="setw-footnote">The timer pauses while Shifting is hidden. Agents keep running during breaks.</div>}
     </>
   );
 }

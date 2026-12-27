@@ -260,9 +260,10 @@ export async function run() {
         assert(clock.count() === 1 && view.host.textContent?.includes('25:00 remaining'), 'Default reminders start a fresh focus timer');
         button('Break reminders', view.host).click(); await settle();
         assert(clock.count() === 0 && view.host.querySelector('dialog') === null, 'Disabled reminders create no timer or break');
+        assert(view.host.querySelector('[aria-label="Focus time"], [aria-label="Break companion"]') === null, 'Without reminders nothing asks how long they are');
+        button('Break reminders', view.host).click(); await settle();
         button('Focus time', view.host).click(); await settle(); button('15 min', element('[role="listbox"]', view.host)).click(); await settle();
         button('Break time', view.host).click(); await settle(); button('1 min', element('[role="listbox"]', view.host)).click(); await settle();
-        button('Break reminders', view.host).click(); await settle();
         const stored = parseFocusPreferences(JSON.parse(localStorage.getItem(FOCUS_PREFERENCES_KEY) ?? '{}'));
         assert(stored.enabled && stored.workMinutes === 15 && stored.breakMinutes === 1 && stored.companion === 'chubby-cat', 'Settings persist selected times and the default companion');
         clock.tick(30_000); await settle();

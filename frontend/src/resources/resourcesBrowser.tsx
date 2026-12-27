@@ -230,6 +230,24 @@ export async function showTab(label: 'Shifting' | 'This Mac', shows = label === 
   return true;
 }
 
+let own = '', sorted = '';
+/** A window too small for the column that the rows are sorted by gives them their own order back, until there is room for it again. */
+export async function checkSortedAway(phase: 'sort' | 'narrow' | 'wide') {
+  const names = () => [...document.querySelectorAll('.rs-table .rs-title')].map(title => title.textContent).join('|');
+  const heading = [...document.querySelectorAll<HTMLButtonElement>('.rs-table .rs-sort')].find(button => button.textContent === 'Disk');
+  assert(heading !== undefined, 'Disk has no heading');
+  if (phase === 'sort') {
+    own = names();
+    heading.click();
+    await until(() => names() !== own, 'Sorting by disk use did not reorder');
+    sorted = names();
+    return true;
+  }
+  assert(heading.checkVisibility() === (phase === 'wide'), `Disk in a ${phase} window`);
+  await until(() => names() === (phase === 'narrow' ? own : sorted), `The order in a ${phase} window: ${names()}`);
+  return true;
+}
+
 export function checkLayout() {
   const page = element<HTMLElement>('.rs-body');
   assert(page.scrollWidth <= page.clientWidth + 1, 'The page scrolls sideways');

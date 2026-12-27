@@ -11,11 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Braces, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CirclePause, Clock, Code, Cpu, Eye, Folder, FolderOpen, Globe, HardDrive, Radio,
   MemoryStick, Server, Square, SquareTerminal, Trash2, TriangleAlert, AppWindow, Bot, Terminal,
 } from 'lucide-react';
+import { weekdayName } from '@shifting/ui/displayText';
 import { Button, Loading, Spinner, WaitButton } from '@shifting/ui/slate';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { UnreadParts } from '../settings/Unread';
@@ -50,6 +51,9 @@ const COLUMNS: Array<{ key: SortKey; label: string; title: string; group: 'now' 
   { key: 'cost', label: 'Cost', title: 'At API prices, as the provider reports; your plan may cost less', group: 'period' },
 ];
 
+/** Puts a cell under its column, whose line in the grid has its name, and lets a small window leave it out. */
+const at = (column: SortKey) => ({ 'data-col': column, style: { gridColumn: column } });
+
 type Tab = 'shifting' | 'mac';
 const TAB_KEY = 'shifting.resources-tab';
 
@@ -83,6 +87,13 @@ function ShiftingTab() {
   const [tasks, setTasks] = useState<ResourceTasksDto | null>(null);
   const [period, setPeriod] = useState<ResourcePeriod>('D7');
   const [sort, setSort] = useState<Sort>(null);
+  /** Whether a small window left out the column that the rows are sorted by. They stand in their own order until it is back. */
+  const [sortedAway, setSortedAway] = useState(false);
+  const watchSorted = useCallback((heading: HTMLElement) => {
+    const watch = new ResizeObserver(() => setSortedAway(!heading.checkVisibility()));
+    watch.observe(heading);
+    return () => watch.disconnect();
+  }, []);
   const [folded, setFolded] = useState<Set<GroupId>>(() => new Set(['finished']));
   const [open, setOpen] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -105,7 +116,7 @@ function ShiftingTab() {
     void window.bridge.refreshResourceDisk().catch(() => undefined).then(() => window.bridge.getResourceDisk()).then(setDisk, () => undefined);
   };
 
-  const groups = useMemo(() => groupRows(tasks, now, disk, sort), [disk, now, sort, tasks]);
+  const groups = useMemo(() => groupRows(tasks, now, disk, sortedAway ? null : sort), [disk, now, sort, sortedAway, tasks]);
   const offered = useMemo(() => cleanups(tasks, disk), [disk, tasks]);
   const segments = useMemo(() => diskSegments(tasks, disk), [disk, tasks]);
   const largest = useMemo(() => {
@@ -201,16 +212,13 @@ function ShiftingTab() {
           <div className="rs-tile__head"><Eye size={14} aria-hidden="true" />Your time on tasks</div>
           <div className="rs-tile__value"><b>{tasks === null ? '—' : minutes(today * 1000) || '0m'}</b><span className="rs-sub">today</span></div>
           <div className="rs-days" aria-hidden="true">
-            {days.map((day, index) => {
-              const date = new Date(`${day.day}T12:00:00`);
-              return (
-                <span key={day.day} className={`rs-day${index === days.length - 1 ? ' is-today' : ''}`}
-                  title={`${date.toLocaleDateString(undefined, { weekday: 'long' })} · ${minutes(day.seconds * 1000) || '0m'}`}>
-                  <i style={{ height: `${Math.max(2, Math.round(day.seconds / dayMax * 28))}px` }} />
-                  <span>{date.toLocaleDateString(undefined, { weekday: 'narrow' })}</span>
-                </span>
-              );
-            })}
+            {days.map((day, index) => (
+              <span key={day.day} className={`rs-day${index === days.length - 1 ? ' is-today' : ''}`}
+                title={`${weekdayName(day.day)} · ${minutes(day.seconds * 1000) || '0m'}`}>
+                <i style={{ height: `${Math.max(2, Math.round(day.seconds / dayMax * 28))}px` }} />
+                <span>{weekdayName(day.day, 'narrow')}</span>
+              </span>
+            ))}
           </div>
         </div>
       </section>
@@ -228,16 +236,15 @@ function ShiftingTab() {
         <div className="rs-scroll" tabIndex={0} role="region" aria-label="Task resource columns">
           <div className="rs-table" role="table" aria-label="Tasks and what they use">
             <div className="rs-tr rs-th1" role="row">
-              <span className="rs-grp" role="columnheader" style={{ gridColumn: '4 / span 3' }}>Now</span>
-              <span className="rs-grp" role="columnheader" style={{ gridColumn: '8 / span 4' }}>{periodLabel}</span>
+              <span className="rs-grp" role="columnheader" style={{ gridColumn: 'cpu / now-end' }}>Now</span>
+              <span className="rs-grp" role="columnheader" style={{ gridColumn: 'worked / act' }}>{periodLabel}</span>
             </div>
             <div className="rs-tr rs-th2" role="row">
               <span role="columnheader" style={{ gridColumn: '1 / span 3', paddingLeft: 66 }}>Task</span>
-              {COLUMNS.map((column, index) => {
+              {COLUMNS.map(column => {
                 const on = sort?.key === column.key;
                 return (
-                  <span key={column.key} role="columnheader" aria-sort={on ? (sort?.descending ? 'descending' : 'ascending') : 'none'}
-                    style={{ gridColumn: index < 3 ? index + 4 : index + 5 }}>
+                  <span key={column.key} ref={on ? watchSorted : undefined} role="columnheader" aria-sort={on ? (sort?.descending ? 'descending' : 'ascending') : 'none'} {...at(column.key)}>
                     <button type="button" className={`rs-sort${on ? ' is-on' : ''}${on && !sort?.descending ? ' is-asc' : ''}`} title={column.title}
                       onClick={() => toggleSort(column.key)}>{column.label}<ChevronDown size={14} aria-hidden="true" /></button>
                   </span>
@@ -255,13 +262,13 @@ function ShiftingTab() {
                       <ChevronRight size={14} className={`rs-chev${shown ? ' is-on' : ''}`} aria-hidden="true" />
                       <span>{group.name}</span><span className="rs-muted rs-num">{group.rows.length}</span>
                     </button>
-                    <span className="rs-gsum" role="cell">{percent(group.cpu)}</span>
-                    <span className="rs-gsum" role="cell">{bytes(group.memory)}</span>
-                    <span className="rs-gsum" role="cell">{bytes(group.disk)}</span>
-                    <span className="rs-gsum" role="cell" style={{ gridColumn: 8 }}>{minutes(group.worked)}</span>
-                    <span className="rs-gsum" role="cell">{minutes(group.yourTime * 1000)}</span>
-                    <span className="rs-gsum" role="cell">{tokens(group.tokens)}</span>
-                    <span className="rs-gsum" role="cell">{group.cost > 0 ? `$${group.cost.toFixed(2)}` : ''}</span>
+                    <span className="rs-gsum" role="cell" {...at('cpu')}>{percent(group.cpu)}</span>
+                    <span className="rs-gsum" role="cell" {...at('memory')}>{bytes(group.memory)}</span>
+                    <span className="rs-gsum" role="cell" {...at('disk')}>{bytes(group.disk)}</span>
+                    <span className="rs-gsum" role="cell" {...at('worked')}>{minutes(group.worked)}</span>
+                    <span className="rs-gsum" role="cell" {...at('yourTime')}>{minutes(group.yourTime * 1000)}</span>
+                    <span className="rs-gsum" role="cell" {...at('tokens')}>{tokens(group.tokens)}</span>
+                    <span className="rs-gsum" role="cell" {...at('cost')}>{group.cost > 0 ? `$${group.cost.toFixed(2)}` : ''}</span>
                   </div>
                   {shown && group.rows.map(row => (
                     <Fragment key={row.id}>
@@ -345,16 +352,16 @@ function TaskRow({ row, open, largest, busy, onToggle, onStop, onTrash }: {
       )}</span>
       <span role="cell"><span className={`rs-tile-icon ${state.className}`} title={state.label} role="img" aria-label={state.label}>{state.icon}</span></span>
       <span role="cell" className="rs-name"><span className="rs-title rs-cut" title={row.title}>{row.title}</span><span className="rs-sub rs-cut" title={row.sub}>{row.sub}</span></span>
-      <Measure value={percent(row.cpu)} width={share(row.cpu, largest.cpu)} />
-      <Measure value={bytes(row.memory)} width={share(row.memory, largest.memory)} />
-      <Measure value={bytes(row.diskBytes)} width={share(row.diskBytes, largest.disk)} title={task?.worktreeOwnerId ? 'Its worktree belongs to the task it reviews' : undefined} />
-      <span role="cell" className="rs-c" style={{ gridColumn: 8 }}>{minutes(row.worked)}</span>
-      <span role="cell" className="rs-c">{minutes(row.yourTime * 1000)}</span>
-      <span role="cell" className="rs-c">{tokens(row.tokens)}</span>
-      <span role="cell" className="rs-c" title={task?.unpriced ? `${task.agent} reports no price for some turns` : 'At API prices, as the provider reports; your plan may cost less'}>
+      <Measure column="cpu" value={percent(row.cpu)} width={share(row.cpu, largest.cpu)} />
+      <Measure column="memory" value={bytes(row.memory)} width={share(row.memory, largest.memory)} />
+      <Measure column="disk" value={bytes(row.diskBytes)} width={share(row.diskBytes, largest.disk)} title={task?.worktreeOwnerId ? 'Its worktree belongs to the task it reviews' : undefined} />
+      <span role="cell" className="rs-c" {...at('worked')}>{minutes(row.worked)}</span>
+      <span role="cell" className="rs-c" {...at('yourTime')}>{minutes(row.yourTime * 1000)}</span>
+      <span role="cell" className="rs-c" {...at('tokens')}>{tokens(row.tokens)}</span>
+      <span role="cell" className="rs-c" {...at('cost')} title={task?.unpriced ? `${task.agent} reports no price for some turns` : 'At API prices, as the provider reports; your plan may cost less'}>
         {task ? cost(row.cost, task.unpriced, row.tokens > 0) : ''}
       </span>
-      <span role="cell" className="rs-act">
+      <span role="cell" className="rs-act" style={{ gridColumn: 'act' }}>
         {task && (row.state === 'RUNNING' || row.state === 'WAITING') && (
           <WaitButton variant="ghost" size="icon-sm" aria-label="Stop this task" title="Stop this task" busy={busy} onClick={() => onStop(task)}><Square size={14} aria-hidden="true" /></WaitButton>
         )}
@@ -366,8 +373,8 @@ function TaskRow({ row, open, largest, busy, onToggle, onStop, onTrash }: {
   );
 }
 
-function Measure({ value, width, title }: { value: string; width: string; title?: string }) {
-  return <span role="cell" className="rs-c" title={title}>{value}<i className="rs-mini" style={{ width }} /></span>;
+function Measure({ column, value, width, title }: { column: SortKey; value: string; width: string; title?: string }) {
+  return <span role="cell" className="rs-c" title={title} {...at(column)}>{value}<i className="rs-mini" style={{ width }} /></span>;
 }
 
 function processIcon(name: string): ReactNode {

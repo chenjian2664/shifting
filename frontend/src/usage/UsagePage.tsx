@@ -11,11 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { clock } from '@shifting/ui/displayText';
 import { Button, Failure, RefreshButton } from '@shifting/ui/slate';
+import { Gauge } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ModelOptionDto, ProviderUsageDto, TokenUsageDto, UsageAccountDto } from '../types';
 import { modelName } from '../agents/AgentConversation';
 import { errorMessage } from '../errorMessage';
+import { SettingsCard, SettingsRow } from '../settings/primitives';
 import { settingsRoute } from '../settings/routes';
 import { Unread } from '../settings/Unread';
 import { ProviderIcon } from '../agents/ProviderIcon';
@@ -77,7 +80,7 @@ export default function UsagePage() {
   return <div className="setw-page usage-page">
     <div className="usage-head">
       <h1>Usage</h1>
-      {checked > 0 && <span className="usage-muted">Checked {new Date(checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
+      {checked > 0 && <span className="usage-muted">Checked {clock(checked)}</span>}
       <RefreshButton aria-label="Refresh usage" title="Refresh usage (cached for up to a minute)" onRefresh={load} />
     </div>
     {data === null ? <Unread what="usage" error={error} read={load} line /> : <>
@@ -101,8 +104,11 @@ function Limits({ data, now, failed, onRetry }: { data: UsageReads; now: number;
       <span className="setw-section-title">Plan limits</span>
       {hasLimits && <span className="setw-section-note">Projected at the current rate</span>}
     </div>
-    <div className="setw-card usage-card">
-      {rows.length === 0 && <p className="usage-empty">No accounts to report yet. <a className="setw-link" href={settingsRoute('models')}>Manage model accounts</a></p>}
+    {rows.length === 0 ? <SettingsCard>
+      <SettingsRow icon={<span className="setw-tile"><Gauge size={16} aria-hidden="true" /></span>} title="No account yet" subtitle="Add an agent’s account and its plan shows here.">
+        <Button variant="outline" type="button" className="setw-btn" onClick={() => { window.location.hash = settingsRoute('models'); }}>Open Models</Button>
+      </SettingsRow>
+    </SettingsCard> : <div className="setw-card usage-card">
       <div className="usage-lim" style={{ '--usage-columns': columns } as CSSProperties}>
         {plans.map(({ account, usage, why }) => <Fragment key={account.id}>
           <div className="usage-acct">
@@ -131,7 +137,7 @@ function Limits({ data, now, failed, onRetry }: { data: UsageReads; now: number;
             : <span className="usage-muted usage-cut" title={usage.message ?? undefined}>{usage.message ?? 'No balance to show'}</span>}
         </div>;
       })}
-    </div>
+    </div>}
   </section>;
 }
 

@@ -21,13 +21,18 @@ const render = (cap: number, usedToday: number) => renderToStaticMarkup(<DailyLe
 describe('DailyLearningCard', () => {
   it('shows the daily cap and what today used', () => {
     const markup = render(1_000_000, 420_000);
-    expect(markup).toContain('Daily learning');
-    expect(markup).toContain('value="1000000"');
-    expect(markup).toContain('Used today: 420K of 1M');
-    expect(markup).toContain('0 turns them off');
+    expect(markup).toContain('Memory learns by itself each day');
+    expect(markup).toContain('From the pull requests closed the day before · 420K tokens used today');
+    expect(markup).toContain('>Up to 1M<');
+  });
+
+  it('shows a number that is none of the sizes', () => {
+    expect(render(750_000, 0)).toContain('>Up to 750K<');
   });
 
   it('says Off at 0', () => {
-    expect(render(0, 0)).toContain('>Off<');
+    const markup = render(0, 0);
+    expect(markup).toContain('>Off<');
+    expect(markup).not.toContain('used today');
   });
 });

@@ -12,17 +12,18 @@
  * limitations under the License.
  */
 
-.rs-page { container: resources / inline-size; --rs-open: color-mix(in oklab, var(--muted) 50%, transparent); display: flex; flex-direction: column; height: 100%; box-sizing: border-box;
+.rs-page { container: resources / inline-size; --rs-open: color-mix(in oklab, var(--muted) 50%, transparent); --rs-edge: calc((100% - 1200px) / 2);
+  --rs-start: max(var(--window-row-inset, var(--space-6)), var(--rs-edge)); display: flex; flex-direction: column; height: 100%; box-sizing: border-box;
   color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
 .rs-page :where(h1, h2, p):not(:where(dialog *)) { margin: 0; font: inherit; }
-/* The head and its switch stay put; what the switch shows scrolls under them. */
-.rs-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); box-sizing: content-box; max-width: 1200px; padding: var(--space-1) var(--space-6); }
-/* The scrollbar's 9px track is always kept and taken out of the right padding, so the cards end where the head does. */
-.rs-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-4); overflow: auto; scrollbar-gutter: stable; padding: var(--space-4) calc(var(--space-6) - 9px) var(--space-8) var(--space-6); }
-.rs-body > :not(dialog) { width: 100%; max-width: 1200px; flex: none; }
+/* The head and its switch stay put; what the switch shows scrolls under them. In the window row it begins and ends where the cards do, but keeps clear of the window's buttons. */
+.rs-head { --window-row-inset: var(--rs-start); --ask-bar-room: max(var(--space-6), var(--rs-edge)); flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-6); }
+/* The scrollbar's 9px track is always kept on both sides and taken out of the padding, so the cards begin and end where the head does. */
+.rs-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-4); overflow: auto; scrollbar-gutter: stable both-edges; padding: var(--space-4) calc(var(--space-6) - 9px) var(--space-8); }
+.rs-body > :not(dialog) { width: 100%; max-width: 1200px; flex: none; margin-inline: auto; }
 .rs-head h1 { font-size: var(--font-size-xl); line-height: 32px; font-weight: var(--font-weight-semibold); }
 .rs-tabs { margin-left: auto; }
-.rs-live { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.rs-live { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .rs-live > i { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--success); }
 .rs-muted { color: var(--muted-foreground); }
 .rs-num { font-variant-numeric: tabular-nums; }
@@ -46,13 +47,10 @@
 .rs-spark__line { fill: none; stroke: var(--foreground); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .rs-dbar { display: flex; gap: var(--space-0-5); height: 8px; overflow: hidden; border-radius: calc(var(--radius-sm) - 1px); background: var(--muted); }
 .rs-dbar > i { min-width: 2px; }
-.rs-k-tasks { background: var(--chart-4); }
-.rs-k-repositories { background: var(--chart-3); }
-.rs-k-app { background: var(--chart-2); }
+.rs-k-tasks { background: light-dark(var(--chart-5), var(--chart-1)); }
+.rs-k-repositories { background: var(--chart-2); }
+.rs-k-app { background: light-dark(var(--chart-1), var(--chart-3)); }
 .rs-k-free { background: var(--series-1); }
-:root[data-theme='green-dark'] .rs-k-tasks { background: var(--chart-1); }
-:root[data-theme='green-dark'] .rs-k-repositories { background: var(--chart-2); }
-:root[data-theme='green-dark'] .rs-k-app { background: var(--chart-3); }
 .rs-dkey { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1) var(--space-3); font-size: var(--font-size-sm); line-height: 16px; }
 .rs-dkey > span { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
 .rs-dkey > span > i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
@@ -71,19 +69,20 @@
 .rs-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
 .rs-scroll:focus-visible { outline-offset: -2px; }
 .rs-table { min-width: 960px; padding-bottom: var(--space-1-5); }
-.rs-tr { display: grid; grid-template-columns: 26px 24px minmax(200px, 1fr) 64px 78px 76px 8px 72px 84px 68px 68px 36px; column-gap: var(--space-2); align-items: center; padding: 0 var(--space-4); }
+.rs-tr { display: grid; grid-template-columns: 26px 24px minmax(200px, 1fr) [cpu] 64px [memory] 78px [disk] 76px [now-end] 8px [worked] 72px [yourTime] 84px [tokens] 68px [cost] 68px [act] 36px; column-gap: var(--space-2); align-items: center; padding: 0 var(--space-4); }
 .rs-th1 { padding-top: var(--space-1-5); }
 .rs-grp { padding-bottom: var(--space-1); border-bottom: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-align: center; }
 .rs-th2 { height: 36px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); font: var(--action-font); }
-.rs-sort { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-0-5); width: 100%; height: var(--control-height-sm); padding: 0; border: 0; border-radius: var(--control-radius);
+/* The arrow stands before the word, so a heading ends where its numbers do. */
+.rs-sort { display: flex; flex-direction: row-reverse; align-items: center; gap: var(--space-0-5); width: 100%; height: var(--control-height-sm); padding: 0; border: 0; border-radius: var(--control-radius);
   background: none; color: var(--muted-foreground); font: inherit; white-space: nowrap; cursor: pointer; }
 .rs-sort:hover, .rs-sort.is-on { color: var(--foreground); }
 .rs-sort > svg { flex: none; opacity: 0; }
 .rs-sort:is(.is-on, :hover, :focus-visible) > svg { opacity: 1; }
 .rs-sort.is-asc > svg { transform: rotate(180deg); }
-.rs-ghead { height: 36px; border-bottom: 1px solid var(--border); background: var(--card-band); font-size: var(--ui-font-size); }
+.rs-ghead { height: 36px; border-bottom: 1px solid var(--border); background: var(--fill); font-size: var(--ui-font-size); }
 .rs-gbtn { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height-sm); padding: 0 var(--space-2) 0 0; border: 0; border-radius: var(--control-radius); background: none; color: inherit; font: inherit; cursor: pointer; }
-.rs-gsum { color: var(--muted-foreground); font-size: var(--font-size-sm); text-align: right; font-variant-numeric: tabular-nums; }
+.rs-gsum { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-align: right; font-variant-numeric: tabular-nums; }
 .rs-row { min-height: 52px; border-bottom: 1px solid var(--border); }
 .rs-row.is-open { border-bottom-color: transparent; background: var(--rs-open); }
 .rs-row:hover { background: var(--hover); }
@@ -167,6 +166,17 @@
 .rs-ditem:first-child { border-top: 0; }
 .rs-warn { display: flex; align-items: center; gap: var(--space-1); color: var(--warning-text); font-size: var(--font-size-sm); line-height: 16px; }
 
+/* With less room the columns that a row also tells in its fold step aside, so tokens and cost never do. */
+@container resources (max-width: 1010px) {
+  .rs-table { min-width: 0; }
+  .rs-tr { grid-template-columns: 26px 24px minmax(160px, 1fr) [cpu] 64px [memory] 78px [disk] 76px [now-end] 8px [worked] 72px [tokens] 68px [cost] 68px [act] 36px; }
+  .rs-tr > [data-col='yourTime'] { display: none; }
+}
+@container resources (max-width: 850px) {
+  .rs-tr { grid-template-columns: 26px 24px minmax(120px, 1fr) [cpu] 64px [memory] 78px [now-end] 8px [worked tokens] 68px [cost] 68px [act] 36px; }
+  .rs-tr > :is([data-col='disk'], [data-col='worked']) { display: none; }
+}
+
 @container resources (max-width: 1000px) {
   .rs-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rs-tile--wide { grid-column: auto; }
@@ -177,5 +187,5 @@
 @container resources (max-width: 560px) {
   .rs-tiles { grid-template-columns: minmax(0, 1fr); }
   .rs-head { padding-inline: var(--space-4); }
-  .rs-body { padding: var(--space-3) var(--space-1-5) var(--space-10) var(--space-4); }
+  .rs-body { padding: var(--space-3) calc(var(--space-4) - 9px) var(--space-10); }
 }

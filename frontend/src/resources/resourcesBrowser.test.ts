@@ -33,7 +33,12 @@ it('shows tasks, their details, the clean-up and this Mac, keeps unpushed work u
       window.setSize(700, 1000);
       await untilWidth(700);
       await window.webContents.executeJavaScript("ResourcesTests.showTab('Shifting').then(() => ResourcesTests.checkLayout())");
-      if (process.env.SHIFTING_RESOURCES_CAPTURE) require('fs').writeFileSync(process.env.SHIFTING_RESOURCES_CAPTURE + '-narrow-shifting.png', (await window.webContents.capturePage()).toPNG());`,
+      if (process.env.SHIFTING_RESOURCES_CAPTURE) require('fs').writeFileSync(process.env.SHIFTING_RESOURCES_CAPTURE + '-narrow-shifting.png', (await window.webContents.capturePage()).toPNG());
+      for (const [width, phase] of [[1200, 'sort'], [700, 'narrow'], [1200, 'wide']]) {
+        window.setSize(width, 1000);
+        await untilWidth(width);
+        await window.webContents.executeJavaScript('ResourcesTests.checkSortedAway("' + phase + '")');
+      }`,
   });
   expect(results).toMatchObject({ groups: true, details: true, trash: true, mac: true });
 }, deadline(40_000));
