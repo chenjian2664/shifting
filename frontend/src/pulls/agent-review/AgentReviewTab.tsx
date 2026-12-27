@@ -31,6 +31,7 @@ import {
   initialAgentTaskState,
   readRecentAgentHistory,
   startAgentConversationSession,
+  unloadedTurnIds,
   type AgentTaskAction,
 } from '../../agents/model';
 import { alreadySent, CHECKING_ACCEPTANCE, unconfirmedRequest } from '../../agents/contracts';
@@ -70,7 +71,7 @@ import SetAsidePoint from './SetAsidePoint';
 import { LocalNote, SEVERITIES, severityOf, Tile, type Severity, type TileTone } from './parts';
 import type { AgentReviewDto, ReviewFindingDto } from './contracts';
 import { findingLines } from './contracts';
-import { askQueues, completeCoverage, findingInResults, isExplanationRun, latestRun, messagesFor, newCommits, newLinesOnly, openFindings, provisional, queued, reviewConversationEvents, reviewElapsed, reviewPasses, reviewProgress, reviewRecoveryRequired, reviewRequests, reviewRunning, reviewSize, reviewStatus, reviewWorktreeNotice, setAside, ASIDE_DROPPED, type AsidePoint } from './model';
+import { askQueues, completeCoverage, findingInResults, isExplanationRun, latestRun, messagesFor, newCommits, newLinesOnly, provisional, queued, reviewConversationEvents, reviewElapsed, reviewPasses, reviewProgress, reviewRecoveryRequired, reviewRequests, reviewRunning, reviewSize, reviewStatus, reviewWorktreeNotice, setAside, ASIDE_DROPPED, type AsidePoint } from './model';
 import { clock, plural, shortSha } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { recordReviewAttentionAction, useFindingActions } from './useFindingActions';
@@ -231,17 +232,6 @@ export default function AgentReviewTab({
   const currentRun = review === null ? null : latestRun(review);
   const worktreeNotice = review === null ? null : reviewWorktreeNotice(review);
   const run = review?.runs.find(item => item.id === reportRunId) ?? currentRun;
-  const findings = review === null ? [] : openFindings(review);
-  const withdrawn = review === null ? [] : review.findings.filter(finding => finding.state === 'WITHDRAWN' && findingInResults(review, finding));
-  const rounds = review === null ? [] : review.runs.filter(item => !isExplanationRun(item));
-  const listed = [...findings, ...withdrawn];
-  // The newest round, unless its attempt ended without a result and found nothing: then the last review that did stays in view.
-  const lastRound = rounds.at(-1) ?? null;
-  const newestRound = lastRound !== null && lastRound.state !== 'RUNNING' && (lastRound.state !== 'ACCEPTED' || !completeCoverage(lastRound))
-    && !listed.some(finding => finding.runId === lastRound.id) ? rounds.findLast(item => listed.some(finding => finding.runId === item.id)) ?? lastRound : lastRound;
-  const roundRun = round === 'all' ? null : round === 'last' ? newestRound : rounds.find(item => item.id === round) ?? null;
-  const inRound = (finding: ReviewFindingDto) => roundRun === null || finding.runId === roundRun.id;
-
   const now = useNow(running);
   // History is read only while Activity is open; a development task's Summary says whether it is shown.
   const activity = useReviewActivity(review, run, mode === 'cards' && panel === 'activity', running);
@@ -488,10 +478,7 @@ export default function AgentReviewTab({
   }, [conversationBridge, dispatchConversation, refresh, reviewId, taskId]);
 
   // Turn settings are what each message ran with, and only the durable turn records them.
-  const turnIds = useMemo(
-    () => [...new Set(events.map(event => event.turnId).filter((id): id is string => id !== null))],
-    [events]);
-  const unloaded = turnIds.filter(id => turns[id] === undefined).join(',');
+  const unloaded = useMemo(() => unloadedTurnIds({ events, turns }).join(','), [events, turns]);
   const turnsRead = useBackgroundRead(unloaded !== '', unloaded, async current => {
     const loaded = await Promise.all(unloaded.split(',').map(id => window.bridge.getAgentTurn(id)));
     if (current()) loaded.forEach(turn => dispatchConversation({ type: 'turn/loaded', turn }));
@@ -705,36 +692,113 @@ export default function AgentReviewTab({
     }
   });
 
-  const failedReviewNotice = status?.status === 'failed' ? <div className="agr-banner is-danger">
-    <span className="agr-banner__chip">Could not finish</span>
-    <div className="agr-banner__text">
-      {status.detail}{' '}
-      {provisional(review) ? 'Saved work from this attempt is provisional.' : 'The previous completed review is shown below.'}
-      {' '}Resume review starts another review attempt with your saved context. Chat messages only continue the discussion.
-    </div>
-    <Button size="sm" type="button" className="agr-action is-primary" disabled={busy || recovery || localRun} title={localRunReason}
-      onClick={() => { void resume(); }}>Resume review</Button>
-    {onOpenWorkspace !== undefined && <Button variant="ghost" size="sm" type="button" className="agr-action is-quiet" onClick={onOpenWorkspace}>See what happened</Button>}
-  </div> : null;
-  const conversationNotices = <>
-    {error !== null && <div className="agr-error" role="alert">{error}</div>}
-    {updateNotice?.reviewId === review.id && updateNotice.runId === currentRun?.id && (status?.status === 'ready' || status?.status === 'nofindings') && (
-      <div className="agr-banner is-neutral" role="status">
-        <span className="agr-banner__chip">{updateNotice.reused ? 'Previous review reused' : 'Nothing new to review'}</span>
-        <div className="agr-banner__text">{updateNotice.reused
-          ? 'The code and commit messages are unchanged. The previous review still applies.'
-          : 'The current changes are already covered by this review.'}</div>
+  const cardBusy = busy || recovery || findingActions.busy;
+  const card = (finding: ReviewFindingDto, quiet = false) => <ReviewFindingCard review={review} finding={finding}
+    viewerLogin={viewer?.login ?? ''} viewerAvatarUrl={viewer?.avatarUrl ?? null}
+    actions={quiet ? { ...actions, onNavigate: undefined } : actions} busy={cardBusy} defaultOpen={quiet ? false : undefined} />;
+  const recoveryDialog = recovery && recoveryConfirmation?.reviewId === review.id && (
+    <ConfirmDialog title="Recover this review’s runtime?" confirmLabel="Recover runtime" pending={busy} error={error}
+      onConfirm={confirmRuntimeRecovery} onCancel={() => setRecoveryConfirmation(null)}>
+      <p>Only this review’s agent runtime is affected. Its conversation, findings and worktree are kept.</p>
+      <p>{recoveryConfirmation.impact.activeTurnId === null
+        ? 'This checks and stops any remaining agent activity from the interrupted turn.'
+        : 'The current response will be interrupted and pending approvals declined.'}</p>
+      <p>Once cleanup is verified, use Resume to continue the same review. Nothing is resent automatically.</p>
+    </ConfirmDialog>
+  );
+  if (mode === 'conversation') {
+    const failedReviewNotice = status?.status === 'failed' ? <div className="agr-banner is-danger">
+      <span className="agr-banner__chip">Could not finish</span>
+      <div className="agr-banner__text">
+        {status.detail}{' '}
+        {provisional(review) ? 'Saved work from this attempt is provisional.' : 'The previous completed review is shown below.'}
+        {' '}Resume review starts another review attempt with your saved context. Chat messages only continue the discussion.
       </div>
-    )}
-    {findingActions.error !== null && <div className="agr-error" role="alert">{findingActions.error}</div>}
-    {recovery && (
-      <div className="agr-banner is-danger" role="status">
-        Provider shutdown could not be verified. New turns and worktree changes are blocked until recovery finishes.
-        <Button variant="outline" size="sm" type="button" className="agr-action" pending={pendingAction === 'recover'} disabled={busy && pendingAction !== 'recover'}
-          onClick={requestRuntimeRecovery}>Recover runtime</Button>
+      <Button size="sm" type="button" className="agr-action is-primary" disabled={busy || recovery || localRun} title={localRunReason}
+        onClick={() => { void resume(); }}>Resume review</Button>
+      {onOpenWorkspace !== undefined && <Button variant="ghost" size="sm" type="button" className="agr-action is-quiet" onClick={onOpenWorkspace}>See what happened</Button>}
+    </div> : null;
+    const conversationNotices = <>
+      {error !== null && <div className="agr-error" role="alert">{error}</div>}
+      {updateNotice?.reviewId === review.id && updateNotice.runId === currentRun?.id && (status?.status === 'ready' || status?.status === 'nofindings') && (
+        <div className="agr-banner is-neutral" role="status">
+          <span className="agr-banner__chip">{updateNotice.reused ? 'Previous review reused' : 'Nothing new to review'}</span>
+          <div className="agr-banner__text">{updateNotice.reused
+            ? 'The code and commit messages are unchanged. The previous review still applies.'
+            : 'The current changes are already covered by this review.'}</div>
+        </div>
+      )}
+      {findingActions.error !== null && <div className="agr-error" role="alert">{findingActions.error}</div>}
+      {recovery && (
+        <div className="agr-banner is-danger" role="status">
+          Provider shutdown could not be verified. New turns and worktree changes are blocked until recovery finishes.
+          <Button variant="outline" size="sm" type="button" className="agr-action" pending={pendingAction === 'recover'} disabled={busy && pendingAction !== 'recover'}
+            onClick={requestRuntimeRecovery}>Recover runtime</Button>
+        </div>
+      )}
+    </>;
+    return (
+      <div className="agr-pane">
+        {conversationNotices}{failedReviewNotice}
+        <ReviewActivity
+          key={review.id}
+          conversationPanel={conversationPanel}
+          review={review}
+          onOpenReview={onOpenReview}
+          localReview={localReview === undefined ? undefined : { ...localReview, threads: localReview.threads.filter(thread => thread.taskId === review.task.id) }}
+          findingCard={card}
+          events={events}
+          pendingMessage={conversation.pendingMessage}
+          turns={turns}
+          models={models}
+          providers={providers}
+          onSelectModel={selection => { void run_(async () => {
+            const updated = await window.bridge.configureAgentReview(review.id, review.task.version, selection.laneId, selection.model, selection.effort, selection.serviceTier);
+            onReviewChange(updated);
+          }); }}
+          pendingApprovals={approvals}
+          failure={gaveUp}
+          connection={conversation.connection}
+          gap={conversation.gap}
+          lastSequence={conversation.lastSequence}
+          reviewSequence={reviewSequence}
+          history={{
+            before: historyBefore(conversation),
+            after: historyAfter(conversation),
+            loading: historyLoading,
+            onLoad: (direction: 'older' | 'newer' | 'latest') => { void loadHistory(direction); },
+            onFollow: (following: boolean) => {
+              const resumed = following && !followingHistory.current;
+              followingHistory.current = following;
+              // At the end no other part is missed.
+              if (following) setHistoryFailure(null);
+              if (resumed && conversationRef.current.lastSequence > (conversationRef.current.events.at(-1)?.sequence ?? 0)) void loadHistory('latest');
+            },
+          }}
+          now={now}
+          composer={composer}
+          busy={busy}
+          onCompose={text => { if (!busy) submissions.draftChanged(review.task.id, text, []); setComposer(text); }}
+          onSend={() => { void message('TURN'); }}
+          onSteer={() => { void message('STEER'); }}
+          onQueue={() => { void message('QUEUE'); }}
+          onStop={() => {
+            // Stop shows at the press; the reply, or the read after a failure, says what became of it.
+            if (review.activeTurn !== null) onReviewChange({ ...review, activeTurn: { ...review.activeTurn, cancellationRequestedAt: new Date().toISOString() } });
+            void stop();
+          }}
+          onDecide={decide}
+          onResumeQueue={() => applyReview(() => window.bridge.resumeAgentReviewQueue(review.id), 'prompt')}
+          onRemoveQueued={queuedInputId => applyReview(() => window.bridge.removeAgentReviewQueued(review.id, queuedInputId), 'update')}
+          onSteerQueued={queuedInputId => {
+            const turnId = review.activeTurn?.id;
+            return turnId === undefined ? undefined : applyReview(() => window.bridge.steerAgentReviewQueued(review.id, queuedInputId, turnId), 'prompt');
+          }} />
+      {recoveryDialog}
       </div>
-    )}
-  </>;
+    );
+  }
+
   const askWhole = () => run_(async () => {
     const body = askText.trim();
     if (body === '') return;
@@ -754,11 +818,19 @@ export default function AgentReviewTab({
     recordReviewAttentionAction(review, 'update');
   });
 
-  const cardBusy = busy || recovery || findingActions.busy;
-  const card = (finding: ReviewFindingDto, quiet = false) => <ReviewFindingCard review={review} finding={finding}
-    viewerLogin={viewer?.login ?? ''} viewerAvatarUrl={viewer?.avatarUrl ?? null}
-    actions={quiet ? { ...actions, onNavigate: undefined } : actions} busy={cardBusy} defaultOpen={quiet ? false : undefined} />;
-  const retained = review.findings.filter(finding => !findingInResults(review, finding) && finding.stateReason !== ASIDE_DROPPED);
+  const listed = review.findings.filter(finding => findingInResults(review, finding));
+  const inResults = new Set(listed);
+  const retained = review.findings.filter(finding => !inResults.has(finding) && finding.stateReason !== ASIDE_DROPPED);
+  const findings = listed.filter(finding => finding.state !== 'WITHDRAWN');
+  const withdrawn = listed.filter(finding => finding.state === 'WITHDRAWN');
+  const rounds = review.runs.filter(item => !isExplanationRun(item));
+  const byRound = Map.groupBy(listed, finding => finding.runId);
+  // Keep the previous result visible if the newest attempt ended without one.
+  const lastRound = rounds.at(-1) ?? null;
+  const newestRound = lastRound !== null && lastRound.state !== 'RUNNING' && (lastRound.state !== 'ACCEPTED' || !completeCoverage(lastRound))
+    && !byRound.has(lastRound.id) ? rounds.findLast(item => byRound.has(item.id)) ?? lastRound : lastRound;
+  const roundRun = round === 'all' ? null : round === 'last' ? newestRound : rounds.find(item => item.id === round) ?? null;
+  const inRound = (finding: ReviewFindingDto) => roundRun === null || finding.runId === roundRun.id;
   const elapsed = reviewElapsed(review, now);
   const progress = reviewProgress(review);
   const pass = run === null ? -1 : reviewPasses(run).indexOf('active');
@@ -841,7 +913,7 @@ export default function AgentReviewTab({
   const placed = new Set<string>();
   const place = (finding: ReviewFindingDto, hidden = false) => {
     placed.add(finding.id);
-    return <div key={finding.id} hidden={hidden}>{card(finding, !findingInResults(review, finding))}</div>;
+    return <div key={finding.id} hidden={hidden}>{card(finding, !inResults.has(finding))}</div>;
   };
   const cards = [
     ...groups.flatMap(group => [
@@ -892,16 +964,6 @@ export default function AgentReviewTab({
     const link = event.target instanceof Element ? event.target.closest('a.agr-context__link') : null;
     if (link !== null && document.getElementById(decodeURIComponent(link.getAttribute('href')?.slice(1) ?? '')) === null) flushSync(() => setPanel('evidence'));
   };
-  const recoveryDialog = recovery && recoveryConfirmation?.reviewId === review.id && (
-    <ConfirmDialog title="Recover this review’s runtime?" confirmLabel="Recover runtime" pending={busy} error={error}
-      onConfirm={confirmRuntimeRecovery} onCancel={() => setRecoveryConfirmation(null)}>
-      <p>Only this review’s agent runtime is affected. Its conversation, findings and worktree are kept.</p>
-      <p>{recoveryConfirmation.impact.activeTurnId === null
-        ? 'This checks and stops any remaining agent activity from the interrupted turn.'
-        : 'The current response will be interrupted and pending approvals declined.'}</p>
-      <p>Once cleanup is verified, use Resume to continue the same review. Nothing is resent automatically.</p>
-    </ConfirmDialog>
-  );
   const notice = (tone: TileTone, Icon: LucideIcon, text: ReactNode, action?: ReactNode, role?: 'alert' | 'status') => <div className="sm-rows">
     <div className="sm-row is-top" role={role}>
       <Tile tone={tone}><Icon size={12} aria-hidden="true" /></Tile>
@@ -923,71 +985,8 @@ export default function AgentReviewTab({
     <div className="sm-muted sm-small">{status?.detail} {provisional(review) ? 'Saved work from this attempt is provisional.' : 'The previous completed review is shown below.'}</div>
     {onOpenWorkspace !== undefined && <button type="button" className="sm-tl" onClick={onOpenWorkspace}>See what happened</button>}
   </>, <Button variant="outline" size="sm" type="button" className="sm-btn" disabled={blocked} title={localRunReason} onClick={() => { void resume(); }}>Try again</Button>);
-  if (mode === 'conversation') {
-    return (
-      <div className="agr-pane">
-        {conversationNotices}{failedReviewNotice}
-        <ReviewActivity
-          key={review.id}
-          conversationPanel={conversationPanel}
-          review={review}
-          onOpenReview={onOpenReview}
-          localReview={localReview === undefined ? undefined : { ...localReview, threads: localReview.threads.filter(thread => thread.taskId === review.task.id) }}
-          findingCard={finding => <ReviewFindingCard review={review} finding={finding} viewerLogin={viewer?.login ?? ''} viewerAvatarUrl={viewer?.avatarUrl ?? null}
-            actions={actions} busy={busy || recovery || findingActions.busy} />}
-          events={events}
-          pendingMessage={conversation.pendingMessage}
-          turns={turns}
-          models={models}
-          providers={providers}
-          onSelectModel={selection => { void run_(async () => {
-            const updated = await window.bridge.configureAgentReview(review.id, review.task.version, selection.laneId, selection.model, selection.effort, selection.serviceTier);
-            onReviewChange(updated);
-          }); }}
-          pendingApprovals={approvals}
-          failure={gaveUp}
-          connection={conversation.connection}
-          gap={conversation.gap}
-          lastSequence={conversation.lastSequence}
-          reviewSequence={reviewSequence}
-          history={{
-            before: historyBefore(conversation),
-            after: historyAfter(conversation),
-            loading: historyLoading,
-            onLoad: (direction: 'older' | 'newer' | 'latest') => { void loadHistory(direction); },
-            onFollow: (following: boolean) => {
-              const resumed = following && !followingHistory.current;
-              followingHistory.current = following;
-              // At the end no other part is missed.
-              if (following) setHistoryFailure(null);
-              if (resumed && conversationRef.current.lastSequence > (conversationRef.current.events.at(-1)?.sequence ?? 0)) void loadHistory('latest');
-            },
-          }}
-          now={now}
-          composer={composer}
-          busy={busy}
-          onCompose={text => { if (!busy) submissions.draftChanged(review.task.id, text, []); setComposer(text); }}
-          onSend={() => { void message('TURN'); }}
-          onSteer={() => { void message('STEER'); }}
-          onQueue={() => { void message('QUEUE'); }}
-          onStop={() => {
-            // Stop shows at the press; the reply, or the read after a failure, says what became of it.
-            if (review.activeTurn !== null) onReviewChange({ ...review, activeTurn: { ...review.activeTurn, cancellationRequestedAt: new Date().toISOString() } });
-            void stop();
-          }}
-          onDecide={decide}
-          onResumeQueue={() => applyReview(() => window.bridge.resumeAgentReviewQueue(review.id), 'prompt')}
-          onRemoveQueued={queuedInputId => applyReview(() => window.bridge.removeAgentReviewQueued(review.id, queuedInputId), 'update')}
-          onSteerQueued={queuedInputId => {
-            const turnId = review.activeTurn?.id;
-            return turnId === undefined ? undefined : applyReview(() => window.bridge.steerAgentReviewQueued(review.id, queuedInputId, turnId), 'prompt');
-          }} />
-      {recoveryDialog}
-      </div>
-    );
-  }
   const head = <ReviewHead state={headState} primary={primary} menu={menu} onMenuOpen={() => setCommitsWanted(true)}
-    rounds={rounds.map(item => ({ id: item.id, headSha: item.headSha, when: relativeTime(item.endedAt ?? item.createdAt), count: listed.filter(finding => finding.runId === item.id).length }))}
+    rounds={rounds.map(item => ({ id: item.id, headSha: item.headSha, when: relativeTime(item.endedAt ?? item.createdAt), count: byRound.get(item.id)?.length ?? 0 }))}
     round={roundRun?.id ?? 'all'} onRound={setRound} total={listed.length} counts={counts} severity={severity} onSeverity={setSeverity} provisional={provisionalCount}
     panel={panel} onPanel={togglePanel} activityNote={activityNote} evidence={run?.evidence.length ?? 0}
     asked={askMessages.filter(message => message.author === 'USER').length} canAsk={canAsk} />;
@@ -1091,7 +1090,7 @@ export default function AgentReviewTab({
                 {currentRun !== null && <span className="sm-muted sm-small">{reviewSize(currentRun)}, round {Math.max(1, rounds.indexOf(currentRun) + 1)} · {shortSha(currentRun.headSha)}</span>}
               </div>
             </>}
-            {roundRun !== null && listed.length > 0 && !listed.some(inRound) && <p className="sm-muted sm-small">No findings in this round.</p>}
+            {roundRun !== null && listed.length > 0 && !byRound.has(roundRun.id) && <p className="sm-muted sm-small">No findings in this round.</p>}
 
             {cards}
             <LocalComments localReview={localReview} />
