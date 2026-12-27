@@ -450,6 +450,38 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(action.title === 'Limit by plan' && action.text === 'Let each plan have its own limit, and say so.', `A name stays: ${JSON.stringify(action)}`);
       assert(rows().length === 1, 'One step');
     })],
+    ['each change that comes meanwhile is told once more before a form writes over it', async () => {
+      const told = async (host: HTMLElement, put: (revision: number) => void, saved: () => boolean) => {
+        const save = async () => { button('Save', host).click(); await settle(); await until(() => host.querySelector('.pull-step__form') === null || host.querySelector('[role="alert"]')?.textContent?.endsWith('changed meanwhile. Look at it again.') === true, 'It says how it went'); };
+        for (const revision of [1, 2]) {
+          put(revision);
+          window.dispatchEvent(new Event(STEPS_CHANGED));
+          await settle();
+          await save();
+          assert(!saved(), `The change to ${revision} is one that the user has not heard of`);
+        }
+        await save();
+        assert(saved(), 'What they were told of is theirs to change');
+      };
+      await each({ ...none, steps: [step(NEXT, { id: 'next' })] }, async ({ host, put, rows }) => {
+        element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
+        await settle();
+        changeInput(element<HTMLTextAreaElement>('textarea', host), 'Let each plan have its own limit.');
+        await settle();
+        await told(host, revision => put({ ...none, steps: [step(NEXT, { id: 'next', revision })] }), () => rows().length === 1);
+      });
+      let current = ticket();
+      await each(none, async ({ host, rows }) => {
+        element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
+        await settle();
+        changeInput(element<HTMLInputElement>('.pull-step__form input:not([type="checkbox"])', host), 'Released');
+        await settle();
+        await told(host, revision => { current = ticket({ revision: 3 + revision }); }, () => rows().length === 1);
+      }, {}, {
+        getPullSteps: async () => structuredClone({ ...none, tickets: [current] }),
+        setPullTicketRule: async (_workspace: string, _number: number, { revision }: { revision: number }) => { if (revision !== current.revision) throw new Error('DEMO-7 changed meanwhile. Look at it again.'); },
+      });
+    }],
     ['what changed meanwhile is told and shown again', () => each({ ...none, steps: [step(SLACK, { id: 'late', state: 'ASKS', since: DAYS_AGO })] }, async ({ host, put, rows }) => {
       put({ ...none, steps: [step(SLACK, { id: 'late', state: 'DONE', revision: 2 })] });
       button('Send', host).click();

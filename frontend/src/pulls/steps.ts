@@ -118,6 +118,9 @@ export type WaitingSteps = {
   steps: WaitingStep[];
 };
 
+/** Whether something was refused since a step or a ticket was not as the user saw it any more. */
+export const isStale = (why: string): boolean => why.includes('changed meanwhile');
+
 /** What the user says to a step that waits: do it now, it is there already, or do not do it. */
 export type StepAnswer = 'send' | 'found' | 'leave-out';
 

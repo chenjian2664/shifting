@@ -22,7 +22,7 @@ import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
 import { pollVisible } from '../ide/pollVisible';
 import { placeOf, whyItAsks } from '../pulls/StepRow';
-import { STEPS_CHANGED, type StepAnswer, type WaitingStep, type WaitingSteps } from '../pulls/steps';
+import { isStale, STEPS_CHANGED, type StepAnswer, type WaitingStep, type WaitingSteps } from '../pulls/steps';
 import { useAsyncAction } from '../useAsyncAction';
 import { useAsk } from './askInCard';
 import { Stopped, useKept, type HeldRun, type HoldWords, type PartHold } from './hold';
@@ -78,7 +78,7 @@ export function useWaitingSteps(): { waiting: WaitingSteps[]; ready: boolean; an
     let changed = null as Stopped | null;
     const next = await window.bridge.answerWaitingStep(id, leftAt.current.get(shown) ?? revision, said).catch(async (refusal: unknown) => {
       // The same click on one that somebody changed since would be refused each time. What waits by now says whether there is still something to look at.
-      if (/changed meanwhile/.test(errorMessage(refusal))) {
+      if (isStale(errorMessage(refusal))) {
         changed = new Stopped(errorMessage(refusal));
         const now = await window.bridge.listWaitingSteps().catch(() => null);
         if (now !== null) return now;

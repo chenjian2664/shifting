@@ -29,7 +29,7 @@ import type { CloseRule } from '../workitems/contracts';
 import type { PullMessage, SlackPlace } from './messages';
 import { displayState } from './PullRequestHeader';
 import { unsentWords } from './ReviewDrafts';
-import { stepText, withAddress, type PullStep, type StepAction, type StepMoment, type StepPull, type StepTicket } from './steps';
+import { isStale, stepText, withAddress, type PullStep, type StepAction, type StepMoment, type StepPull, type StepTicket } from './steps';
 
 export type StepKind = StepAction['kind'];
 type Of<K extends StepKind> = Extract<StepAction, { kind: K }>;
@@ -147,6 +147,16 @@ export function useTold(place: RefObject<HTMLElement | null>): (what: string) =>
   };
 }
 
+/**
+ * Once the user was told that something changed meanwhile, what they save next is meant for how it stood by then, which `take` hears of. What comes after that is a
+ * change they know nothing of, so it is told, too.
+ */
+function useToldOf(error: string | null, revision: number, take: (revision: number) => void): void {
+  const now = useRef({ revision, take });
+  now.current = { revision, take };
+  useEffect(() => { if (error !== null && isStale(error)) now.current.take(now.current.revision); }, [error]);
+}
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="pull-step__field"><span>{label}</span>{children}</label>;
 }
@@ -184,8 +194,7 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
     if (said(action) === said(start.action)) typed.delete(key);
     else typed.set(key, { moment, action, revision });
   }, [key, start, moment, action, revision]);
-  // It changed meanwhile, and the user was told. What they save next is meant for what stands there now.
-  useEffect(() => { if (error !== null && step !== null) setRevision(step.revision); }, [error, step]);
+  useToldOf(error, step?.revision ?? 0, setRevision);
   const waits = step !== null && step.state !== 'PLANNED' && step.state !== 'IDEA';
   const chooseMoment = useCallback((next: StepMoment) => {
     // Words that nobody touched go with the moment.
@@ -448,7 +457,7 @@ export function TicketRuleForm({ ticket, onSave, onClose }: { ticket: StepTicket
   useEffect(() => { words.write('rule', sameRule(fields, start) ? undefined : fields); }, [words, fields, start]);
   const { busy, error, run } = useAsyncAction();
   const form = useFormFocus(), told = useTold(form);
-  useEffect(() => { if (error !== null) setFields(now => ({ ...now, revision: ticket.revision })); }, [error, ticket.revision]);
+  useToldOf(error, ticket.revision, revision => change({ revision }));
   const leave = () => { pressedAway(); words.write('rule', undefined); onClose(); };
   const save = () => {
     if (busy) return;
