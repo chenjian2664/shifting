@@ -369,7 +369,7 @@ with commas, and add `-T 2` so independent modules, such as `app-review` and
 
 ```bash
 cd backend
-mvn -q install -DskipTests -Dcheckstyle.skip -Dlicense.skip
+mvn -q -T 2 install -DskipTests -Dcheckstyle.skip -Dlicense.skip
 mvn -T 2 -pl :app-review,:agent-core -amd verify
 ```
 

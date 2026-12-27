@@ -60,16 +60,18 @@ jobs:
       - name: Install upstream modules without tests
         if: matrix.upstream != ''
         working-directory: backend
-        run: mvn -B -q install -DskipTests -Dcheckstyle.skip -Dlicense.skip -pl '${{ matrix.upstream }}' -am
+        run: mvn -B -q -T 2 install -DskipTests -Dcheckstyle.skip -Dlicense.skip -pl '${{ matrix.upstream }}' -am
       - name: Verify modules
         working-directory: backend
-        run: mvn -B -fae verify -pl '${{ matrix.modules }}'
+        run: mvn -B -T 2 -fae verify -pl '${{ matrix.modules }}'
       - name: Upload backend test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: backend-test-reports-${{ strategy.job-index }}-${{ github.run_attempt }}
-          path: backend/**/target/surefire-reports/
+          path: |
+            backend/**/target/surefire-reports/
+            remote/**/target/surefire-reports/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -85,9 +87,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # The static checks use Electron's types. Only the test and package jobs need its binary.
       - name: Install dependencies
         working-directory: frontend
-        run: npm ci
+        run: npm ci --prefer-offline --ignore-scripts
       - name: Lint
         working-directory: frontend
         run: npm run lint
@@ -126,7 +129,7 @@ jobs:
           key: electron-download-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
       - name: Install dependencies
         working-directory: frontend
-        run: npm ci
+        run: npm ci --prefer-offline
       - name: Test Java runtime packaging
         run: node --test scripts/java-runtime.test.mjs
       - name: Test dictation helper build
@@ -168,16 +171,17 @@ jobs:
             # Wrap Vitest once. This image's xvfb-run mixes stderr into stdout, where each fixture returns JSON.
             prefix: xvfb-run -a
             # Concurrent windows on one display can interrupt each other's hover tests.
-            files: --maxWorkers=1 src/pulls/ src/commits/ src/hosting/ src/workspaces/
+            files: --maxWorkers=1 src/{pulls,commits,hosting,workspaces}/
+          # Keep the Assistant's entry points with it to balance the two Mac runners.
           - name: Agents, Assistant, IDE
             os: macos-latest
-            files: src/agents/ src/assistant/ src/memory/ src/artifacts/ src/ide/
+            files: src/{agents,assistant,memory,artifacts,ide,chat,dictation,home,workitems,focus}/
           # Everything not in the groups above, so a new folder needs no CI change.
           # Vitest 1 takes one --exclude, so the folders share one brace glob.
           - name: App, settings, integrations
             os: macos-latest
             files: >-
-              --exclude 'src/{pulls,commits,hosting,workspaces,agents,assistant,memory,artifacts,ide}/**'
+              --exclude 'src/{pulls,commits,hosting,workspaces,agents,assistant,memory,artifacts,ide,chat,dictation,home,workitems,focus}/**'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
@@ -185,18 +189,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-java@v4
-        with:
-          java-version: '25'
-          check-latest: true
-          distribution: temurin
       - uses: actions/cache@v6
         with:
-          path: ~/Library/Caches/electron
+          path: ${{ runner.os == 'Linux' && '~/.cache/electron' || '~/Library/Caches/electron' }}
           key: electron-download-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
       - name: Install dependencies
         working-directory: frontend
-        run: npm ci
+        run: npm ci --prefer-offline
       - name: Test
         working-directory: frontend
         run: ${{ matrix.prefix }} npm test -- ${{ matrix.files }} --reporter=default --reporter=github-actions --reporter=junit --outputFile=test-results/junit.xml
