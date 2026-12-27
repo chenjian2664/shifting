@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { weekdayDate } from '@shifting/ui/displayText';
 import type { TeamActivityEvent, TeamActivityFilter, TeamCircle, TeamMember, TeamStatistics } from './types';
 
 /** Every count on the page links to Activity with its exact filter; these are the counts and their names. */
@@ -103,7 +104,7 @@ export function dayHeader(at: string, now = Date.now()): string {
   yesterday.setDate(yesterday.getDate() - 1);
   if (day.toDateString() === new Date(now).toDateString()) return 'Today';
   if (day.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return day.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  return weekdayDate(day);
 }
 
 /** Up to three non-zero contributions for a member row; never a ranking or a score. */

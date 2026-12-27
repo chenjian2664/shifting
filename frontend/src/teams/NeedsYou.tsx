@@ -103,11 +103,9 @@ export function needAge(need: CircleNeed): { at: string; title: string } {
 type SnoozeAnchor = { need: CircleNeed; anchor: DOMRect };
 
 /** Review requests and assigned issues from circle people, grouped by what they ask of the viewer. */
-export default function NeedsYou({ needs, circles, allMemberLogins, viewerLogin, showCircle, handled, setHandled, notify, onPerson, onActivity, emptyScope }: {
+export default function NeedsYou({ needs, circles, viewerLogin, showCircle, handled, setHandled, notify, onPerson, onActivity, emptyScope }: {
   needs: CircleNeed[];
   circles: TeamCircle[];
-  /** Everyone in any circle, so a latest actor outside them all is labeled. */
-  allMemberLogins: ReadonlySet<string>;
   viewerLogin: string | null;
   /** All circles names each row's circle; a single circle does not repeat its own name. */
   showCircle: boolean;
@@ -147,16 +145,14 @@ export default function NeedsYou({ needs, circles, allMemberLogins, viewerLogin,
     { label: 'Review requested', rows: needs.filter(need => need.action === 'review') },
     { label: 'Assigned issues', rows: needs.filter(need => need.action === 'assigned') },
   ].filter(section => section.rows.length > 0);
-  const outside = (login: string | null) => login !== null && !allMemberLogins.has(login.toLowerCase())
-    && login.toLowerCase() !== viewerLogin?.toLowerCase();
   const circlesOf = (remoteId: number) => showCircle ? circles.filter(circle => circle.members.some(person => person.remoteId === remoteId)) : [];
   return <div className="cir-needs">
     {sections.map(section => <section key={section.label} aria-label={section.label}>
       <div className="atn-head"><span className="atn-head__label">{section.label}</span><span className="atn-count">{section.rows.length}</span></div>
-      <div className="item-list" role="list">
+      <div className="item-list is-plain" role="list">
         {/* The sections already say where each item stands. */}
         {section.rows.map(need => <AttentionRow key={need.item.key} item={need.item} viewerLogin={viewerLogin} showRepo showState={false} age={needAge(need)}
-          circle={{ match: need.match, circles: circlesOf(need.match.member.remoteId), outside, onPerson }}
+          circle={{ match: need.match, circles: circlesOf(need.match.member.remoteId), onPerson }}
           onOpen={() => openAttentionItem(need.item)} onAcknowledge={() => acknowledge(need.item)} onSnooze={anchor => setSnooze({ need, anchor })} />)}
       </div>
     </section>)}

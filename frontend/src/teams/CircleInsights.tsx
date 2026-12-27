@@ -35,9 +35,8 @@ const COLUMNS: [Metric, keyof TeamStatistics, string][] = [
 const shared = (statistics: TeamStatistics) => `${statistics.sharedPullRequests} PRs · ${statistics.sharedIssues} issues`;
 
 /** Headline counts, secondary counts, updates per day and a per-person table; every number opens its updates. */
-export default function CircleInsights({ snapshot, caption, members, personId, onDrill, onPerson }: {
+export default function CircleInsights({ snapshot, members, personId, onDrill, onPerson }: {
   snapshot: TeamActivitySnapshot;
-  caption: string;
   members: ReadonlyMap<number, TeamMember>;
   personId: number | null;
   onDrill: (metric: Metric, memberId?: number) => void;
@@ -48,7 +47,6 @@ export default function CircleInsights({ snapshot, caption, members, personId, o
   const gaps = snapshot.days.some(day => !day.collected);
   const people = [...snapshot.people].sort((left, right) => left.login.localeCompare(right.login));
   return <div className="cir-insights">
-    <div className="cir-muted">{caption}</div>
     <div className="cir-tiles">
       {TILES.map(([metric, field, detail]) => {
         const value = statistics[field];
@@ -84,20 +82,22 @@ export default function CircleInsights({ snapshot, caption, members, personId, o
       <div className="cir-heading"><h2>By person</h2></div>
       <div className="cir-table cir-table--scroll">
         <div className="cir-person-row cir-person-row--head">
-          <span>Person</span>{COLUMNS.map(([metric, , label]) => <span key={metric}>{label}</span>)}<span title="Shared PRs · shared issues">Shared PRs · issues</span>
+          <span>Person</span>{COLUMNS.map(([metric, , label]) => <span key={metric}>{label}</span>)}
+          <span title="Pull requests you both took part in">Shared PRs</span><span title="Issues you both took part in">Shared issues</span>
         </div>
         {people.map(person => {
           const member = members.get(person.memberId);
-          const cell = (metric: Metric, value: number | string, label: string, empty: boolean) =>
-            <button type="button" key={metric} className={`cir-cell${empty ? ' is-empty' : ''}`} onClick={() => onDrill(metric, person.memberId)}
-              aria-label={`${person.login}, ${label}, ${value}`}
-              title={empty ? 'No recorded observation' : `Show ${person.login}’s ${label.toLowerCase()}`}>{empty && typeof value === 'number' ? '–' : value}</button>;
+          // A zero is left out, and its place still opens the activity.
+          const cell = (metric: Metric, value: number, label: string) =>
+            <button type="button" key={label} className="cir-cell" onClick={() => onDrill(metric, person.memberId)} aria-label={`${person.login}, ${label}, ${value}`}
+              title={value === 0 ? 'No recorded observation' : `Show ${person.login}’s ${label.toLowerCase()}`}>{value === 0 ? '' : value}</button>;
           return <div className="cir-person-row" key={person.memberId}>
             <button type="button" className="cir-person-link" onClick={() => onPerson(person.memberId)}>
               <Avatar login={person.login} avatarUrl={member?.avatarUrl} size={20} /><span>{person.login}</span>
             </button>
-            {COLUMNS.map(([metric, field, label]) => cell(metric, person.statistics[field], label, person.statistics[field] === 0))}
-            {cell('shared', shared(person.statistics), 'Shared work', person.statistics.sharedPullRequests + person.statistics.sharedIssues === 0)}
+            {COLUMNS.map(([metric, field, label]) => cell(metric, person.statistics[field], label))}
+            {cell('shared', person.statistics.sharedPullRequests, 'Shared pull requests')}
+            {cell('shared', person.statistics.sharedIssues, 'Shared issues')}
           </div>;
         })}
       </div>

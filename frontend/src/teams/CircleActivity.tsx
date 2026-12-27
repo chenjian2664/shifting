@@ -11,12 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { exactTime } from '@shifting/ui/displayText';
 import { Button } from '@shifting/ui/slate';
 import { Fragment, useState } from 'react';
 import { ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, CircleDot, GitMerge, GitPullRequest } from 'lucide-react';
 import Avatar from '../Avatar';
 import { ItemRow, Pill } from '../cards/Card';
 import { openActivityLink } from '../githubReference';
+import { repoName } from '../home/work';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { activityVerb, actorRole, dayHeader, groupTeamActivity, workByline, workState } from './activity';
 import type { TeamActivityEvent, TeamActivitySnapshot, TeamMember } from './types';
@@ -30,8 +32,6 @@ const STATE_ICONS = {
   issue: <CircleDot size={16} aria-hidden="true" />,
   closed: <CircleCheck size={16} aria-hidden="true" />,
 };
-
-const exact = (at: string) => new Date(at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** One actor's update: who, what, and whether it was a direct interaction with the viewer. */
 export function ActorLine({ event, people, viewerLogin, names }: {
@@ -97,26 +97,24 @@ export default function CircleActivity({ snapshot, people, viewerLogin, days, pe
       });
       return <Fragment key={key}>
         {newDay && <div className="cir-day">{day}</div>}
-        <ItemRow className="cir-group" label={`${lead.title}, ${lead.repository} #${lead.number}`} onOpen={() => { void openActivityLink(lead.url); }}
+        <ItemRow className="cir-group is-plain" label={`${lead.title}, ${lead.repository} #${lead.number}`} onOpen={() => { void openActivityLink(lead.url); }}
           icon={<span className={`cir-state is-${workState(group)}`}>{STATE_ICONS[workState(group)]}</span>}
           title={lead.title}
-          marks={<span className="card-key">#{lead.number}</span>}
+          marks={<span className="card-key">{repoName(lead.repository)} #{lead.number}</span>}
           meta={<>
             <ActorLine event={lead} people={people} viewerLogin={viewerLogin} names={names} />
-            <span className="cir-sep">·</span>
-            <span className="cir-muted">{lead.repository}</span>
-            {!activityVerb(lead, viewerLogin, names).includes('your') && <span className="cir-muted">{workByline(lead, viewerLogin)}</span>}
+            {!activityVerb(lead, viewerLogin, names).includes('your') && lead.subjectAuthorLogin !== lead.actorLogin && <span className="cir-muted">{workByline(lead, viewerLogin)}</span>}
             {group.length > 1 && <button type="button" className="cir-more" aria-expanded={open} onClick={event => { event.stopPropagation(); toggle(); }}>
               {open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
               {open ? `Hide ${group.length - 1} more` : `+${group.length - 1} more`}
             </button>}
           </>}
-          age={<time className="card-age" dateTime={lead.occurredAt} title={exact(lead.occurredAt)}>{relativeTime(lead.occurredAt, { suffix: false })}</time>}>
+          age={<time className="card-age" dateTime={lead.occurredAt} title={exactTime(lead.occurredAt)}>{relativeTime(lead.occurredAt, { suffix: false })}</time>}>
           {open && <div className="cir-updates">
             {group.slice(1).map(event => <div className="cir-update" key={event.id}>
               <ActorLine event={event} people={people} viewerLogin={viewerLogin} names={names} />
               <span className="cir-spacer" />
-              <time className="card-age" dateTime={event.occurredAt} title={exact(event.occurredAt)}>{relativeTime(event.occurredAt, { suffix: false })}</time>
+              <time className="card-age" dateTime={event.occurredAt} title={exactTime(event.occurredAt)}>{relativeTime(event.occurredAt, { suffix: false })}</time>
               <button type="button" className="cir-link" aria-label="Open this update" onClick={click => { click.stopPropagation(); void openActivityLink(event.url); }}>
                 Open<ArrowUpRight size={12} aria-hidden="true" />
               </button>

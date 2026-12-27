@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import StarButton from '../starred/StarButton';
+import { shortDate } from '@shifting/ui/displayText';
 import { Button, Failure, Loading, RefreshMark } from '@shifting/ui/slate';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, LockKeyhole, Pencil, Plus, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
@@ -23,6 +24,7 @@ import { errorMessage } from '../errorMessage';
 import { useMenu } from '@shifting/ui/useMenu';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { ago } from '@shifting/ui/relativeTime';
+import { Filter } from '../FilterBar';
 import { ACTIVITY_TYPES, METRICS, membersOf, people, type ActivityType, type Metric } from './activity';
 import CircleActivity, { ACTIVITY_LIMIT_MAX } from './CircleActivity';
 import CircleDialog, { CircleIcon } from './CircleDialog';
@@ -47,7 +49,10 @@ type Editing = { circle: TeamCircle | null; name: string } | null;
 type ToastState = { id: number; text: string; undo?: () => void };
 type View = { circleId: string | null; tab: Tab };
 const TEMPLATES = ['Internal engineering', 'Trusted OSS', 'Connector maintainers'];
-const PERIODS = [7, 30, 90];
+type Period = number | 'custom';
+const PERIODS: { value: Period; label: string }[] = [
+  { value: 30, label: 'Past 30 days' }, { value: 7, label: 'Past 7 days' }, { value: 90, label: 'Past 90 days' }, { value: 'custom', label: 'Custom days' },
+];
 const VIEW_KEY = 'shifting.circles.view.v2';
 const ACCOUNT_KEY = 'shifting.circles.account.v1';
 const ALL_CIRCLES: CircleAvatar = { color: 'gray', shape: 'circle' };
@@ -114,7 +119,7 @@ export default function TeamsPage() {
   const provider = directory === null ? '' : providerName(directory.server);
   const [view, setView] = useState<View & { account?: number }>({ circleId: null, tab: 'needs' });
   const [person, setPerson] = useState<number | null>(null);
-  const [period, setPeriod] = useState<number | 'custom'>(30);
+  const [period, setPeriod] = useState<Period>(30);
   const [customDays, setCustomDays] = useState(14);
   const [type, setType] = useState<ActivityType>('all');
   const [metric, setMetric] = useState<Metric | null>(null);
@@ -127,6 +132,7 @@ export default function TeamsPage() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastId = useRef(0);
+  const personButton = useRef<HTMLButtonElement>(null);
   const currentAccount = useRef(account);
   currentAccount.current = account;
 
@@ -163,7 +169,6 @@ export default function TeamsPage() {
   const members = membersOf(scope);
   const everyone = membersOf(circles);
   const byId = new Map(everyone.map(member => [member.remoteId, member]));
-  const logins = new Set(everyone.map(member => member.login.toLowerCase()));
   const personMember = members.find(member => member.remoteId === person) ?? null;
   const inspected = inspect === null ? null : byId.get(inspect) ?? null;
   const days = period === 'custom' ? customDays : period;
@@ -325,6 +330,11 @@ export default function TeamsPage() {
           : { tone: coverage.partial ? 'partial' : 'ok', text: `${coverage.partial ? 'Partial ·' : 'Updated'} ${ago(coverage.lastRefreshedAt)}` };
   const title = circle?.name ?? 'All circles';
   const counts: Partial<Record<Tab, number>> = { needs: needs.length, members: members.length };
+  const periodFilter = <div className="filter-words">
+    <Filter name="Period" value={period} options={PERIODS} onChange={value => { setPeriod(value); setLimit(100); }} />
+    {period === 'custom' && <label className="cir-days">Past<input type="number" min={1} max={90} value={customDays} aria-label="Past days, 1 to 90"
+      onChange={event => { const value = Math.round(Number(event.target.value)); if (value >= 1 && value <= 90) { setCustomDays(value); setLimit(100); } }} />days</label>}
+  </div>;
   const emptyScope = personMember?.login ?? (circle ? `people in ${circle.name}` : 'people in your circles');
 
   return <PullRequestWorkspaceProvider server={directory.server}><div className="cir-page">
@@ -374,24 +384,25 @@ export default function TeamsPage() {
             </Button>}
           </div>
         </header>
-        <ContributionCard key={directory.accountId} provider={directory.server.provider} accountId={directory.accountId} login={directory.accountLogin} />
-
         <div className="sh-page-tabs">
           <nav data-tabs="page" role="tablist" aria-label="Circle views"
             onKeyDown={event => arrowFocus(event, ['ArrowLeft', 'ArrowRight'], button => setTab(TABS[Number(button.dataset.index)][0]))}>
             {TABS.map(([id, label], index) => <button key={id} type="button" role="tab" data-index={index} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
               title={`⌘${index + 1}`} onClick={() => setTab(id)}>
-              {label}{counts[id] !== undefined && <span className="sh-page-tabs__count">{counts[id]}</span>}
+              {label}{(counts[id] ?? 0) > 0 && <span className="sh-page-tabs__count">{counts[id]}</span>}
             </button>)}
           </nav>
           <div className="sh-page-tabs__tools">
+            {(tab === 'insights' || tab === 'members') && periodFilter}
             {tab !== 'members' && <>
-              <div className="cir-anchor cir-person-select">
-                <button type="button" className="cir-select" aria-haspopup="listbox" aria-expanded={popover === 'person'} aria-label="Person" title="Filter by person"
+              <div className="cir-anchor cir-person-select filter-words">
+                <button ref={personButton} type="button" className={`jira-chip-button${personMember ? ' is-on' : ''}`} aria-haspopup="listbox" aria-expanded={popover === 'person'} aria-label={`Person: ${personMember?.login ?? 'Everyone'}`}
                   onClick={() => toggle('person')}>
-                  {personMember ? <Avatar login={personMember.login} avatarUrl={personMember.avatarUrl} size={16} /> : <Users size={14} aria-hidden="true" />}
-                  <span className="cir-ellipsis">{personMember?.login ?? 'Everyone'}</span><ChevronDown size={12} aria-hidden="true" />
+                  {personMember && <Avatar login={personMember.login} avatarUrl={personMember.avatarUrl} size={16} />}
+                  <span className="jira-chip-button__value">{personMember?.login ?? 'Everyone'}</span>{!personMember && <ChevronDown size={14} aria-hidden="true" />}
                 </button>
+                {personMember && <button type="button" className="mw-filter__off" aria-label="Everyone" title="Everyone" onClick={() => { setPerson(null); setPopover(null); setLimit(100); personButton.current?.focus(); }}>
+                  <X size={14} aria-hidden="true" /></button>}
                 {popover === 'person' && <PersonFilter members={members} selected={personMember} onClose={() => setPopover(null)}
                   onSelect={id => { setPerson(id); setPopover(null); setLimit(100); }} />}
               </div>
@@ -411,23 +422,16 @@ export default function TeamsPage() {
           </div>
         </div>
 
-        {tab !== 'needs' && <div className="sh-page-filters">
-          <div data-tabs="page" data-size="sm" role="group" aria-label="Period">
-            {PERIODS.map(value => <button key={value} type="button" aria-pressed={period === value} title={`Past ${value} days`}
-              onClick={() => { setPeriod(value); setLimit(100); }}>{value}d</button>)}
-            <button type="button" aria-pressed={period === 'custom'} title="Custom period, 1–90 days"
-              onClick={() => setPeriod('custom')}>Custom</button>
-          </div>
-          {period === 'custom' && <label className="cir-days">Past<input type="number" min={1} max={90} value={customDays} aria-label="Past days, 1 to 90"
-            onChange={event => { const value = Math.round(Number(event.target.value)); if (value >= 1 && value <= 90) { setCustomDays(value); setLimit(100); } }} />days</label>}
-          {tab === 'activity' && (metric === null
+        {tab === 'activity' && <div className="sh-page-filters">
+          {metric === null
             ? <div data-tabs="page" data-size="sm" role="group" aria-label="Activity type">
               {ACTIVITY_TYPES.map(([id, label]) => <button key={id} type="button" aria-pressed={type === id}
                 onClick={() => { setType(id); setLimit(100); }}>{label}</button>)}
             </div>
             : <span className="cir-metric-chip">From Insights: <span className="cir-strong">{METRICS[metric]}</span>
               <button type="button" aria-label="Clear metric filter" onClick={() => { setMetric(null); setLimit(100); }}><X size={14} aria-hidden="true" /></button>
-            </span>)}
+            </span>}
+          <div className="cir-period">{periodFilter}</div>
         </div>}
 
         <div className="cir-body">
@@ -441,7 +445,7 @@ export default function TeamsPage() {
           </div>}
           {activity.error && <Failure line={tab === 'needs' || activity.snapshot !== null} title="Couldn’t load activity" why={activity.error} onRetry={activity.reload} />}
           {attention.error && tab === 'needs' && <div className="cir-banner is-quiet" role="status">{attention.error}</div>}
-          {tab === 'needs' ? <NeedsYou needs={needs} circles={circles} allMemberLogins={logins} viewerLogin={viewerLogin} showCircle={circle === null}
+          {tab === 'needs' ? <NeedsYou needs={needs} circles={circles} viewerLogin={viewerLogin} showCircle={circle === null}
             handled={attention.handled} setHandled={attention.setHandled} notify={notify} onPerson={setInspect} onActivity={() => setTab('activity')} emptyScope={emptyScope} />
             : activity.snapshot === null ? !activity.error && <LoadingRows />
               : tab === 'activity' ? <CircleActivity snapshot={activity.snapshot} people={byId} viewerLogin={viewerLogin} days={days}
@@ -450,8 +454,10 @@ export default function TeamsPage() {
                 onWiden={() => { setPeriod(90); setLimit(100); }} onClear={() => { setPerson(null); setMetric(null); setType('all'); setLimit(100); }} />
                 : tab === 'members' ? <CircleMembers circle={circle} circles={circles} members={members} statistics={activity.snapshot.people} periodLabel={periodLabel}
                   inspected={inspect} busy={busy} onInspect={setInspect} onRemove={member => { if (circle) removeMember(circle, member); }} onAddPeople={() => setPopover('add')} />
-                  : <CircleInsights snapshot={activity.snapshot} caption={`${personMember?.login ?? title} · ${periodLabel}`} members={byId}
-                    personId={personMember?.remoteId ?? null} onDrill={drill} onPerson={setInspect} />}
+                  : <>
+                    <CircleInsights snapshot={activity.snapshot} members={byId} personId={personMember?.remoteId ?? null} onDrill={drill} onPerson={setInspect} />
+                    <ContributionCard key={directory.accountId} provider={directory.server.provider} accountId={directory.accountId} login={directory.accountLogin} />
+                  </>}
         </div>
       </div>
       {inspected && <PersonPanel member={inspected} server={directory.server} circles={circles} backLabel={title} needs={personNeeds} snapshot={panel.snapshot} periodLabel={periodLabel}
@@ -539,7 +545,7 @@ function CoveragePopover({ coverage, refreshError, refreshing, onRefresh, onClos
     <div className="cir-strong">Observed activity</div>
     {coverage && <p>{coverage.lastRefreshedAt ? `Last refreshed ${ago(coverage.lastRefreshedAt)}.` : 'Not collected yet.'} {coverage.membersScanned} of {coverage.memberCount} people
       and {coverage.repositoriesScanned} of {coverage.repositoryCount} repositories scanned in the latest pass.</p>}
-    <p>Up to 90 days are kept{coverage?.observedSince ? `, since ${new Date(coverage.observedSince).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}.
+    <p>Up to 90 days are kept{coverage?.observedSince ? `, since ${shortDate(coverage.observedSince, true)}` : ''}.
       Private repositories are collected only when watched and accessible to this account.</p>
     {errors.length > 0 && <div className="cir-coverage__errors">{errors.map((text, index) => <span key={index}>{text}</span>)}</div>}
     <div className="cir-coverage__actions">

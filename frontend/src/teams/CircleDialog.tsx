@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, Failure, Loading } from '@shifting/ui/slate';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, CircleAlert, TriangleAlert, X } from 'lucide-react';
 import Avatar from '../Avatar';
 import { useModalDialog } from '../useModalDialog';
@@ -67,7 +67,11 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
   const [avatar, setAvatar] = useState<CircleAvatar>(() => circle?.avatar ?? firstFreeAvatar(circles));
   const [selected, setSelected] = useState<Selected[]>([]);
   const [query, setQuery] = useState('');
-  const [focus, setFocus] = useState(0);
+  // The list of people lies over the rest of the form while its field is used, so nothing moves for it. `moved` is the row the user went to in it.
+  const [picking, setPicking] = useState(false);
+  const [moved, setMoved] = useState<number | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const list = useId();
   const [repositories, setRepositories] = useState<string[]>(circle?.repositories ?? []);
   const [draft, setDraft] = useState('');
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
@@ -95,7 +99,8 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
   const normalized = query.trim().replace(/^@/, '').toLowerCase();
   const options = (contributors ?? []).filter(person => !normalized || person.login.toLowerCase().includes(normalized)
     || known.get(person.id)?.name.toLowerCase().includes(normalized)).sort((left, right) => left.login.localeCompare(right.login)).slice(0, SHOWN);
-  const active = Math.min(focus, Math.max(0, options.length - 1));
+  // Until something is typed or gone to, no row is lit, so Return adds nobody by chance.
+  const active = Math.min(moved ?? (normalized === '' ? -1 : 0), options.length - 1);
   const bad = unverifiedPerson(error, selected);
 
   function toggle(person: Contributor) {
@@ -110,9 +115,12 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
   function pickerKey(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      setFocus(Math.max(0, Math.min(options.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1))));
+      if (!picking) { setPicking(true); return; }
+      const next = Math.max(0, Math.min(options.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1)));
+      setMoved(next);
+      document.getElementById(`${list}-${next}`)?.scrollIntoView({ block: 'nearest' });
     }
-    else if (event.key === 'Enter') { event.preventDefault(); if (options[active]) toggle(options[active]); }
+    else if (event.key === 'Enter') { event.preventDefault(); if (picking && active >= 0) toggle(options[active]); }
     else if (event.key === 'Backspace' && query === '' && selected.length > 0) remove(selected[selected.length - 1].remoteId);
   }
   /** The typed repository, normalized, or null after naming what is wrong with it. */
@@ -149,8 +157,8 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
     onKeyDown={event => event.stopPropagation()}
     onCancel={event => {
       event.preventDefault();
-      // Escape clears a people search before it closes the dialog.
-      if (query !== '') setQuery('');
+      // Escape closes the list of people before the dialog.
+      if (picking) { setPicking(false); setQuery(''); setMoved(null); }
       else if (!busy) cancel.current();
     }}>
     <div className="cir-dialog__head">
@@ -163,6 +171,44 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
           placeholder="Trusted OSS" onChange={event => { setName(event.target.value); setNameError(false); }} />
         {nameError && <span className="cir-field__error">Give the circle a name.</span>}
       </label>
+      {circle === null ? <div className="cir-field cir-field--people">
+        <span>People <span className="cir-muted">· {selected.length > 0 ? `${selected.length} selected` : 'optional'}</span></span>
+        <div className="cir-tokens" onClick={() => { field.current?.focus(); setPicking(true); }}>
+          {selected.map(person => <span key={person.remoteId} className={`cir-token${person.login === bad ? ' is-bad' : ''}`}>
+            <Avatar login={person.login} avatarUrl={person.avatarUrl} size={18} allowGitHubFallback={server.provider === 'GITHUB'} /><span className="cir-ellipsis">{person.login}</span>
+            <button type="button" className="cir-token__x" aria-label={`Remove ${person.login}`} onClick={event => { event.stopPropagation(); remove(person.remoteId); }}><X size={12} aria-hidden="true" /></button>
+          </span>)}
+          <input ref={field} value={query} placeholder="Type a name or username to filter" aria-label="Filter cached contributors" role="combobox" aria-autocomplete="list" aria-expanded={picking} aria-controls={picking ? list : undefined}
+            aria-activedescendant={picking && active >= 0 ? `${list}-${active}` : undefined} onFocus={() => setPicking(true)} onBlur={() => setPicking(false)}
+            onChange={event => { setQuery(event.target.value); setMoved(null); setPicking(true); }} onKeyDown={pickerKey} />
+        </div>
+        {picking && <div className="cir-picker" id={list} role="listbox" aria-label="Cached contributors" aria-multiselectable="true" onMouseDown={event => event.preventDefault()}>
+          {options.map((person, index) => {
+            const on = selected.some(item => item.remoteId === person.id);
+            const circlesOf = circles.filter(item => item.members.some(member => member.remoteId === person.id)).map(item => item.name);
+            const display = known.get(person.id)?.name;
+            const label = display && display !== person.login ? `${display} · @${person.login}` : `@${person.login}`;
+            return <button type="button" role="option" id={`${list}-${index}`} aria-selected={on} aria-label={label} key={person.id} tabIndex={-1}
+              className="slate-menu__item" data-lit={index === active ? '' : undefined} onPointerMove={() => setMoved(index)} onClick={() => { setMoved(index); toggle(person); }}>
+              <Avatar login={person.login} avatarUrl={person.avatarUrl} size={20} allowGitHubFallback={false} />
+              <span className="slate-menu__label">{label}{person.bot && <span className="pr-bot">Bot</span>}</span>
+              <span className="slate-menu__note">{circlesOf.length > 0 ? `In ${circlesOf[0]}${circlesOf.length > 1 ? ` +${circlesOf.length - 1}` : ''}` : ''}</span>
+              <span className="slate-menu__check">{on && <Check aria-hidden="true" />}</span>
+            </button>;
+          })}
+          {contributors === null && (unread === null ? <p className="slate-menu__about"><Loading className="p-0">Loading cached contributors…</Loading></p>
+            : <Failure line title="Couldn’t load contributors" why={unread} onRetry={read} />)}
+          {contributors !== null && options.length === 0 && (contributors.length === 0
+            ? <div className="cir-picker__empty"><strong>No cached contributors yet</strong>
+              <span>Shifting only searches people it has already seen in your watched repositories. Watch a repository and let it sync, or create the circle now and add people later.</span></div>
+            : <div className="cir-picker__empty"><strong>No contributors match “{query}”</strong>
+              <span>Search covers usernames and display names of contributors cached across your watched repositories. It doesn’t search {providerName(server)}.</span></div>)}
+        </div>}
+      </div> : <div className="cir-people-note">
+        <span>{people(circle.members.length)}</span>
+        <Button variant="outline" size="sm" type="button" className="sh-button" onClick={onManagePeople}>Manage people</Button>
+      </div>}
+
       <div className="cir-field">
         <span>Avatar</span>
         <div className="cir-avatar-field">
@@ -187,47 +233,8 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
           onChange={event => setDescription(event.target.value)} />
       </label>
 
-      {circle === null ? <div className="cir-field">
-        <span>People <span className="cir-muted">· {selected.length > 0 ? `${selected.length} selected` : 'optional'}</span></span>
-        <div className="cir-tokens">
-          {selected.map(person => <span key={person.remoteId} className={`cir-token${person.login === bad ? ' is-bad' : ''}`}>
-            <Avatar login={person.login} avatarUrl={person.avatarUrl} size={18} allowGitHubFallback={server.provider === 'GITHUB'} /><span className="cir-ellipsis">{person.login}</span>
-            <button type="button" className="cir-token__x" aria-label={`Remove ${person.login}`} onClick={() => remove(person.remoteId)}><X size={12} aria-hidden="true" /></button>
-          </span>)}
-          <input value={query} placeholder="Type a name or username to filter" aria-label="Filter cached contributors" aria-autocomplete="list"
-            onChange={event => { setQuery(event.target.value); setFocus(0); }} onKeyDown={pickerKey} />
-        </div>
-        <div className="cir-picker" role="listbox" aria-label="Cached contributors" aria-multiselectable="true">
-          {options.map((person, index) => {
-            const on = selected.some(item => item.remoteId === person.id);
-            const circlesOf = circles.filter(item => item.members.some(member => member.remoteId === person.id)).map(item => item.name);
-            const display = known.get(person.id)?.name;
-            const label = display && display !== person.login ? `${display} · @${person.login}` : `@${person.login}`;
-            return <button type="button" role="option" aria-selected={on} aria-label={label} key={person.id} tabIndex={-1}
-              className="slate-menu__item" data-lit={index === active ? '' : undefined} onPointerMove={() => setFocus(index)}
-              onMouseDown={event => event.preventDefault()} onClick={() => { setFocus(index); toggle(person); }}>
-              <span className="slate-menu__check">{on && <Check aria-hidden="true" />}</span>
-              <Avatar login={person.login} avatarUrl={person.avatarUrl} size={20} allowGitHubFallback={false} />
-              <span className="slate-menu__label">{label}{person.bot && <span className="pr-bot">Bot</span>}</span>
-              <span className="slate-menu__note">{circlesOf.length > 0 ? `In ${circlesOf[0]}${circlesOf.length > 1 ? ` +${circlesOf.length - 1}` : ''}` : ''}</span>
-            </button>;
-          })}
-          {contributors === null && (unread === null ? <p className="slate-menu__about"><Loading className="p-0">Loading cached contributors…</Loading></p>
-            : <Failure line title="Couldn’t load contributors" why={unread} onRetry={read} />)}
-          {contributors !== null && options.length === 0 && (contributors.length === 0
-            ? <div className="cir-picker__empty"><strong>No cached contributors yet</strong>
-              <span>Shifting only searches people it has already seen in your watched repositories. Watch a repository and let it sync, or create the circle now and add people later.</span></div>
-            : <div className="cir-picker__empty"><strong>No contributors match “{query}”</strong>
-              <span>Search covers usernames and display names of contributors cached across your watched repositories. It doesn’t search {providerName(server)}.</span></div>)}
-        </div>
-        <span className="cir-help">From contributors cached across your watched repositories. Typing only filters — use ↑ ↓ and Return, or click, to select.</span>
-      </div> : <div className="cir-people-note">
-        <span>{people(circle.members.length)}</span>
-        <Button variant="outline" size="sm" type="button" className="sh-button" onClick={onManagePeople}>Manage people</Button>
-      </div>}
-
       <div className="cir-field">
-        <span>Repositories <span className="cir-muted">· optional</span></span>
+        <span>Repositories <span className="cir-muted">· {repositories.length === 0 ? 'any' : 'only these'}</span></span>
         <div className="cir-tokens">
           {repositories.map(repository => {
             const unwatched = watched !== null && !watched.includes(repository);
@@ -248,7 +255,6 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
             onClick={() => addRepository(repository)}>{repository}</button>)}
         </div>}
         {repositoryError && <span className="cir-field__error">{repositoryError}</span>}
-        <span className="cir-help">Leave empty to include activity from any repository. Scope only filters — it doesn’t watch repositories or change access.</span>
       </div>
 
       {error !== null && <div className="cir-alert" role="alert">

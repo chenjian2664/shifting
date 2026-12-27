@@ -298,6 +298,9 @@ async function firstUse() {
   assert(text().includes('Give the circle a name.') && f.created.length === 0, 'A blank name must be refused before saving');
   await input('Circle name', 'Review friends');
   await input('Circle description', 'People whose reviews I trust');
+  await press('Filter cached contributors', 'ArrowDown');
+  await press('Filter cached contributors', 'Enter');
+  assert(document.querySelector('.cir-picker') !== null && document.querySelector('.cir-token') === null, 'Return must add nobody before someone is looked for');
   await input('Filter cached contributors', '@ali');
   await press('Filter cached contributors', 'Enter');
   assert(document.querySelector('.cir-token')?.textContent?.includes('alice') === true, 'Return must select the highlighted contributor');
@@ -381,7 +384,7 @@ async function insightsDrill() {
   assert(document.querySelector('[aria-label="Activity type"]') !== null && f.queries.at(-1)?.filter === 'all', 'Clearing the metric must restore the type chips');
   await openTab('Insights');
   const cell = [...document.querySelectorAll<HTMLButtonElement>('.cir-person-row')].find(row => row.textContent?.includes('bob'))?.querySelectorAll<HTMLButtonElement>('.cir-cell')[0];
-  assert(cell?.textContent === '–' && cell.title === 'No recorded observation', 'A zero must read as no observation');
+  assert(cell?.textContent === '' && cell.title === 'No recorded observation' && cell.ariaLabel === 'bob, PRs opened, 0', 'A zero must be left out, and still say what it is');
   cell.click(); await settled();
   assert(f.queries.at(-1)?.memberId === bob.remoteId && f.queries.at(-1)?.filter === 'prs-opened', 'A person cell must drill into that person’s metric');
 }
@@ -408,9 +411,9 @@ async function needsYou() {
     origin: 'REVIEW_REQUESTED', requestedReviewers: ['viewer'] })] });
   await settled();
   const rows = document.querySelectorAll('.cir-needs .item-row');
-  assert(rows.length === 1 && rows[0].textContent?.includes('alice') === true && rows[0].textContent.includes('authored'),
+  assert(rows.length === 1 && rows[0].textContent?.includes('alice') === true && rows[0].textContent.includes('repository #24830'),
     'Needs you must list a member’s review request and leave others out');
-  assert(rows[0].textContent.includes('Latest: mallory (not in your circles) commented'), 'The latest actor must be labeled apart from the member');
+  assert(rows[0].querySelector('.item-row__event')?.textContent?.startsWith('mallory ') === true, 'Its news must say who wrote last');
   const comment = rows[0].querySelector('.item-row__detail');
   assert(comment !== null && getComputedStyle(comment).display === 'none', 'The comment must stay folded until the line is hovered');
   const words = comment.textContent?.trim().split(/\s+/) ?? [];
@@ -456,7 +459,8 @@ async function failedReads() {
   const { getTeams, getTeamActivity } = window.bridge;
   const before = document.querySelector('.cir-feed')?.textContent;
   window.bridge.getTeamActivity = async () => { throw new Error('The backend is busy'); };
-  await click('90d');
+  await click('Past 30 days');
+  await click('Past 90 days');
   assert(document.querySelector('.slate-state.is-line')?.textContent?.startsWith('Couldn’t load activityThe backend is busy') === true, 'A period that could not be read must say so');
   assert(before !== undefined && document.querySelector('.cir-feed')?.textContent === before, 'Over what was shown');
   window.bridge.getTeamActivity = getTeamActivity;
@@ -473,6 +477,8 @@ async function failedReads() {
   window.bridge.fetchTeamContributors = async () => { throw new Error('The backend is busy'); };
   await until(() => document.querySelector('[aria-label="New circle"], [title="New circle"]') !== null || text().includes('New circle'), 'The page is back');
   await click('New circle');
+  assert(document.querySelector('.cir-picker') === null, 'The list of people must wait for its field');
+  await press('Filter cached contributors', 'ArrowDown');
   assert(document.querySelector('.cir-picker')?.textContent === 'Couldn’t load contributorsThe backend is busyTry again', `People that could not be read are not missing: ${document.querySelector('.cir-picker')?.textContent}`);
   window.bridge.fetchTeamContributors = fetchTeamContributors;
   await click('Try again');
@@ -575,7 +581,7 @@ export async function run() {
 export async function hoverTarget(): Promise<{ x: number; y: number }> {
   await mount(seededDirectory(), { prs: [alicePr()] });
   await settled();
-  const line = document.querySelector('.item-row__latest-line')?.getBoundingClientRect();
+  const line = document.querySelector('.item-row__event')?.getBoundingClientRect();
   assert(line !== undefined, 'Missing latest line');
   return { x: Math.round(line.left + 40), y: Math.round(line.top + line.height / 2) };
 }
