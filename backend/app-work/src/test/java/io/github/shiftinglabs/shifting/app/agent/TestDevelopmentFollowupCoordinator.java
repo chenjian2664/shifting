@@ -620,6 +620,26 @@ class TestDevelopmentFollowupCoordinator
     }
 
     @Test
+    void aPublicationLeftToTheDeliveryBringsOutExistingWork()
+    {
+        prepare(local(HEAD, false), local(HEAD, false), FULL, true);
+        // A late tool of another turn leaves nothing to this one.
+        coordinator.publicationLeft(taskId, TurnId.random());
+        advance();
+        noFollowup();
+
+        prepare(local(HEAD, false), local(HEAD, false), FULL, true);
+        coordinator.publicationLeft(taskId, source.id());
+        when(git.inspectPublication(worktree, route)).thenReturn(publication(Optional.empty(), Optional.empty()), publication(Optional.of(HEAD), Optional.of(pr(HEAD, true))));
+        generated(CREATE_DRAFT_PR, true);
+
+        advance();
+
+        verify(turns).startGeneratedTurn(eq(taskId), eq(origin(CREATE_DRAFT_PR)), contains(DevelopmentTools.PUBLISH_TOOL_NAME));
+        verify(turns).finishDevelopmentContinuation(taskId, source.id());
+    }
+
+    @Test
     void aSettledTurnLeavesNothingPendingForTheNextOne()
     {
         prepare(local(BASE, false), local(HEAD, false), DevelopmentAutomation.COMMIT_ONLY, true);

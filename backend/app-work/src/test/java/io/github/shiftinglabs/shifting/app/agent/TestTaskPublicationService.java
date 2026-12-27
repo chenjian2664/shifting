@@ -87,6 +87,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -155,8 +156,10 @@ class TestTaskPublicationService
     private final WorkItemPublicationService workItems = mock(WorkItemPublicationService.class);
     private final IssueClient issues = mock(IssueClient.class);
     private final CommentWordsService samples = mock(CommentWordsService.class);
+    private final DevelopmentFollowupCoordinator delivery = mock(DevelopmentFollowupCoordinator.class);
+    private final ObjectProvider<DevelopmentFollowupCoordinator> followups = mock();
     private final TaskPublicationService service = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
-            refresh, words, workItems, samples);
+            refresh, words, workItems, samples, followups);
     private final WorkspaceHostingRead selected = HostingTestFixture.route("owner/repo", "token");
     private Optional<PullRequestRef> assigned = Optional.empty();
     private Optional<String> remoteHead = Optional.empty();
@@ -174,6 +177,7 @@ class TestTaskPublicationService
     @BeforeEach
     void setUp()
     {
+        when(followups.getObject()).thenReturn(delivery);
         when(replacements.eligible(id)).thenReturn(Optional.of(task));
         when(turns.findActive(id)).thenReturn(Optional.of(turn));
         when(git.capture(task)).thenAnswer(ignored -> new DevelopmentBaseline(worktree, route(),
@@ -337,8 +341,14 @@ class TestTaskPublicationService
         when(git.branchHeld(worktree, OLD)).thenReturn(true);
         PreparedWrite prepared = service.push(id, rebase.id(), Optional.of("yes, rebase it"));
         assertThat(prepared.authorization()).isPresent();
+        verifyNoInteractions(delivery);
         assertThat(prepared.execute().get()).startsWith("Nothing was pushed now").contains("after this turn", "readyForDelivery=true");
         verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
+        // The turn may have added nothing to the branch, so its delivery hears that this was left to it.
+        verify(delivery).publicationLeft(id, rebase.id());
+        PreparedWrite opened = service.createPullRequest(id, rebase.id(), new PullRequestRequest("Fix ordering", ""), Optional.of("yes, rebase it"));
+        assertThat(opened.execute().get()).startsWith("Nothing was created now").contains("after this turn", "readyForDelivery=true");
+        verify(delivery, times(2)).publicationLeft(id, rebase.id());
 
         when(words.authorize(id, rebase.id(), Optional.of("push it"), "push")).thenReturn(Optional.of("push it"));
         service.push(id, rebase.id(), Optional.of("push it")).execute().get();
@@ -687,7 +697,7 @@ class TestTaskPublicationService
         TaskPublicationService currentService = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
                 refresh, new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
                         mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems,
-                samples);
+                samples, followups);
         when(turns.list(id)).thenReturn(ImmutableList.of(turn));
         List<ThreadAnswer> both = ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), true));
         List<ThreadAnswer> replyOnly = ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), false));
@@ -1051,7 +1061,7 @@ class TestTaskPublicationService
         userSaid(logs, message);
         return new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests, refresh,
                 new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
-                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, samples);
+                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, samples, followups);
     }
 
     private WorkspaceHostingRead issueRoute(HostingProvider provider, String path)

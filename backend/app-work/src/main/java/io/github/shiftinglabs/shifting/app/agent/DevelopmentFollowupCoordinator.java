@@ -162,6 +162,15 @@ public class DevelopmentFollowupCoordinator
         }
     }
 
+    /**
+     * Has the turn's delivery publish what the branch holds, also when the turn adds nothing to it: one of its tools left the publication to it, and
+     * an earlier turn may have made the commits.
+     */
+    public void publicationLeft(TaskId taskId, TurnId turnId)
+    {
+        accepted.computeIfPresent(taskId, (_, source) -> source.turnId().equals(turnId) ? new Accepted(turnId, source.baseline(), true, source.remote()) : source);
+    }
+
     /** Keeps the accepted destination and starting revision while adopting a verified unpublished name. */
     public void branchRenamed(TaskId taskId, TaskWorktree previous, TaskWorktree renamed)
     {

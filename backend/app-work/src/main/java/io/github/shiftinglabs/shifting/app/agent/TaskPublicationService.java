@@ -56,6 +56,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingUrls;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -132,13 +133,15 @@ public class TaskPublicationService
     private final TaskTurnWords words;
     private final WorkItemPublicationService workItems;
     private final CommentWordsService samples;
+    private final ObjectProvider<DevelopmentFollowupCoordinator> followups;
     private final Striped<Lock> operations = Striped.lock(64);
     // ponytail: never trimmed; each entry is a turn that created an issue, and only its own later requests read it
     private final Set<TurnId> issueTurns = ConcurrentHashMap.newKeySet();
 
     public TaskPublicationService(TaskPullRequestReplacementService replacements, AgentTurnStore turns, QueuedInputStore queue, DevelopmentGitInspector git,
             WorkspaceHostingService hosting, HostingIntegrations integrations, TaskPullRequestOwnership ownership, PullRequestService pullRequests,
-            PullRequestRefreshService refresh, TaskTurnWords words, WorkItemPublicationService workItems, CommentWordsService samples)
+            PullRequestRefreshService refresh, TaskTurnWords words, WorkItemPublicationService workItems, CommentWordsService samples,
+            ObjectProvider<DevelopmentFollowupCoordinator> followups)
     {
         this.replacements = requireNonNull(replacements, "replacements is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -152,6 +155,7 @@ public class TaskPublicationService
         this.words = requireNonNull(words, "words is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
         this.samples = requireNonNull(samples, "samples is null");
+        this.followups = requireNonNull(followups, "followups is null");
     }
 
     /** The open, attended development tasks these actions serve, as pull request replacement does. */
@@ -188,11 +192,17 @@ public class TaskPublicationService
                 + baseline.route().assignedPullRequest().map(pr -> "\nUpdates PR #" + pr.number()).orElse("");
         Optional<String> authorization = authorization(id, turnId, said, "push");
         if (authorization.isEmpty() && publishesAfterTurn(id, turnId)) {
-            return new PreparedWrite(preview, () -> "Nothing was pushed now. This task's automation pushes " + abbreviate(head) + " to " + where
-                    + " after this turn, through Shifting's publication step, once you report readyForDelivery=true; no approval is needed.",
-                    Optional.of("the task's automation publishes after the turn"));
+            return leftToDelivery(id, turnId, preview, "Nothing was pushed now. This task's automation pushes " + abbreviate(head) + " to " + where);
         }
         return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> pushNow(id, turnId, baseline, head, remote, where)), authorization);
+    }
+
+    private PreparedWrite leftToDelivery(TaskId id, TurnId turnId, String preview, String said)
+    {
+        return new PreparedWrite(preview, () -> {
+            followups.getObject().publicationLeft(id, turnId);
+            return said + " after this turn, through Shifting's publication step, once you report readyForDelivery=true; no approval is needed.";
+        }, Optional.of("the task's automation publishes after the turn"));
     }
 
     // Delivery after a user turn pushes its committed work whenever the turn's accepted automation creates pull requests.
@@ -234,8 +244,7 @@ public class TaskPublicationService
         Optional<String> authorization = said.filter(text -> PULL_REQUEST_REQUEST.matcher(UserWords.normal(text)).find())
                 .flatMap(_ -> authorization(id, turnId, said, "pr", "pull request"));
         if (authorization.isEmpty() && publishesAfterTurn(id, turnId)) {
-            return new PreparedWrite(preview, () -> "Nothing was created now. This task's automation opens the draft pull request after this turn, through Shifting's "
-                    + "publication step, once you report readyForDelivery=true; no approval is needed.", Optional.of("the task's automation publishes after the turn"));
+            return leftToDelivery(id, turnId, preview, "Nothing was created now. This task's automation opens the draft pull request");
         }
         return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> createPullRequestNow(id, turnId, baseline, remote, where, title, body)), authorization);
     }
