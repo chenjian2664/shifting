@@ -19,6 +19,8 @@ struct GitHubClient: HostingClient {
   let account: HostingAccount
   let token: String
   var session: URLSession = .shared
+  /// The repositories the user watches, on any host.
+  var watched: [ReadWorkspace] = []
 
   private var graphQLURL: URL {
     // GitHub Enterprise serves GraphQL beside its REST root, not under it.
@@ -107,7 +109,7 @@ struct GitHubClient: HostingClient {
       repository(owner: $owner, name: $name) {
         issue(number: $number) {
           \(Self.issueRow) body url thread: comments(last: 30) { nodes { author { login } createdAt body } }
-          assignees(first: 20) { nodes { login } } milestone { title } closedByPullRequestsReferences(first: 10) { nodes { number title state } }
+          assignees(first: 20) { nodes { login } } milestone { title } closedByPullRequestsReferences(first: 10) { nodes { \(Self.linked) } }
         }
       }
     }
@@ -118,7 +120,7 @@ struct GitHubClient: HostingClient {
     return HostingIssueDetail(issue: issue, body: node.body ?? "", url: node.url,
                               comments: (node.thread?.nodes ?? []).compactMap { $0.map { HostingIssueComment(author: $0.author?.login ?? "ghost", at: $0.createdAt, body: $0.body) } },
                               assignees: (node.assignees?.nodes ?? []).compactMap { $0?.login }, milestone: node.milestone?.title,
-                              linked: (node.closedByPullRequestsReferences?.nodes ?? []).compactMap { $0?.link })
+                              linked: links(node.closedByPullRequestsReferences, on: repository))
   }
 
   /// A pull request or issue for a chat's card, whichever the number is, with its review threads when a link names one's comment.
@@ -204,7 +206,7 @@ struct GitHubClient: HostingClient {
           commitCount: commits(first: 1) { totalCount }
           allLabels: labels(first: 20) { nodes { name } }
           latestReviews(first: 50) { nodes { state author { login } } }
-          assignees(first: 20) { nodes { login } } milestone { title } closingIssuesReferences(first: 10) { nodes { number title state } }
+          assignees(first: 20) { nodes { login } } milestone { title } closingIssuesReferences(first: 10) { nodes { \(Self.linked) } }
           checkSuites: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
             __typename
             ... on CheckRun { name status conclusion startedAt completedAt databaseId detailsUrl }
@@ -215,7 +217,7 @@ struct GitHubClient: HostingClient {
     }
     """
     let data: DetailData = try await graphQL(query, ["owner": owner, "name": name, "number": number])
-    guard let repository = data.repository, let node = repository.pullRequest, let pullRequest = node.row.pullRequest(viewer: data.viewer.login)
+    guard let found = data.repository, let node = found.pullRequest, let pullRequest = node.row.pullRequest(viewer: data.viewer.login)
     else { throw HostingClientError.notFound }
     let checks = (node.checkSuites.nodes.first??.commit.statusCheckRollup?.contexts.nodes ?? []).compactMap { $0?.check }
     let facts = HostingPullRequestFacts(commits: node.commitCount?.totalCount, additions: node.additions, deletions: node.deletions,
@@ -228,11 +230,11 @@ struct GitHubClient: HostingClient {
                                         canDeleteBranch: node.viewerCanDeleteHeadRef == true && node.headRef != nil,
                                         reviewers: node.latestReviews?.nodes.compactMap { $0.flatMap { review in review.author.map { HostingReviewer(login: $0.login, state: review.state) } } },
                                         assignees: node.assignees?.nodes.compactMap { $0?.login }, milestone: node.milestone?.title,
-                                        linked: node.closingIssuesReferences?.nodes.compactMap { $0?.link }, openedAt: node.createdAt,
+                                        linked: node.closingIssuesReferences.map { links($0, on: repository) }, openedAt: node.createdAt,
                                         association: node.authorAssociation)
     return HostingPullRequestDetail(viewer: data.viewer.login, pullRequest: pullRequest, body: node.body, headRef: node.headRefName,
                                     baseRef: node.baseRefName, checks: checks,
-                                    viewerCanWrite: ["ADMIN", "MAINTAIN", "WRITE"].contains(repository.viewerPermission ?? ""), facts: facts)
+                                    viewerCanWrite: ["ADMIN", "MAINTAIN", "WRITE"].contains(found.viewerPermission ?? ""), facts: facts)
   }
 
   func timeline(repository: String, number: Int, after: String?) async throws -> HostingTimelinePage {
@@ -590,6 +592,19 @@ struct GitHubClient: HostingClient {
   } } } } }
   """
 
+  private static let linked = "number title state repository { nameWithOwner visibility }"
+
+  /// The items linked to one in `repository`. GitHub also names those in private repositories this sign-in can read; they stay out
+  /// unless the user watches the repository or the page is in it. One GitHub does not call public counts as private.
+  private func links(_ found: Connection<Linked>?, on repository: String) -> [HostingLink] {
+    (found?.nodes ?? []).compactMap(\.self).filter { item in
+      guard let home = item.repository else { return false }
+      let isHome = { (name: String) in name.caseInsensitiveCompare(home.nameWithOwner) == .orderedSame }
+      return home.visibility == "PUBLIC" || isHome(repository)
+        || watched.contains { isHome($0.repository) && $0.provider == account.provider.rawValue && $0.serverHost.lowercased() == account.serverHost }
+    }.map(\.link)
+  }
+
   private func graphQL<T: Decodable>(_ query: String, _ variables: [String: Any?]) async throws -> T {
     var request = URLRequest(url: graphQLURL)
     request.httpMethod = "POST"
@@ -625,9 +640,11 @@ struct GitHubClient: HostingClient {
   private struct Milestone: Decodable { let title: String }
   /// An issue or pull request another one names; merged counts as closed.
   private struct Linked: Decodable {
+    struct Repository: Decodable { let nameWithOwner: String; let visibility: String? }
     let number: Int
     let title: String
     let state: String
+    let repository: Repository?
     var link: HostingLink {
       HostingLink(number: number, title: title, closed: state != "OPEN")
     }

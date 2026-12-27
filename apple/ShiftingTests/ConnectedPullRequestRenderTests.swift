@@ -165,6 +165,12 @@ final class ConnectedPullRequestRenderTests: XCTestCase {
     XCTAssertNil(relaunched.reads.state(query, macID: fixture.mac.id).message)
     XCTAssertNil(relaunched.reads.state(.catalog, macID: fixture.mac.id).data)
     _ = try PullRequestActionContext(read: relaunched.reads.state(query, macID: fixture.mac.id), request: fixture.request(), grant: grant, requiresWrite: true)
+
+    // On another repository's page, the kept list says which private repository's issues may show.
+    let other = try ReadQuery.pullRequest(workspaceID: XCTUnwrap(PhoneRepository(provider: .github, serverHost: "github.com", name: "example/other")).workspaceID, number: 12)
+    await relaunched.load(other, macID: fixture.mac.id, store: fresh)
+    guard case let .pullRequest(page) = relaunched.reads.state(other, macID: fixture.mac.id).data else { return XCTFail("No pull request shown") }
+    XCTAssertEqual(page.facts?.linked, [HostingLink(number: 4, title: "Focus is lost", closed: false)])
     let interests = await cloud.interests
     XCTAssertEqual(interests.map(\.query), [.catalog])
     sync.accountChanged(store: store)
@@ -584,6 +590,9 @@ private actor PRRenderCloud: CompanionCloud {
       "reviewRequests": {"nodes": [{"requestedReviewer": {"__typename": "User", "login": "reviewer"}}]}, "requests": {"nodes": []},
       "rollup": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]},
       "body": "Adds keyboard navigation and preserves focus after refresh.", "headRefName": "improve-search", "baseRefName": "main",
+      "closingIssuesReferences": {"nodes": [
+        {"number": 4, "title": "Focus is lost", "state": "OPEN", "repository": {"nameWithOwner": "example/project", "visibility": "PRIVATE"}},
+        {"number": 5, "title": "Secret", "state": "OPEN", "repository": {"nameWithOwner": "example/secret", "visibility": "PRIVATE"}}]},
       "checkSuites": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
         {"__typename": "CheckRun", "name": "Tests", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "\(at)", "completedAt": "\(at)"}]}}}}]}}}}}
     """)

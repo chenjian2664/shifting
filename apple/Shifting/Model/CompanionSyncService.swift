@@ -1367,7 +1367,7 @@ final class CompanionSyncService {
       return .missing("This repository has no hosting account on its Mac.", keepsData: false)
     }
     guard let account = hosting.account(provider: workspace.provider, serverHost: workspace.serverHost, login: workspace.hostingLogin),
-          let client = hosting.client(for: account)
+          let client = hosting.client(for: account, watched: listed(macID))
     else {
       return .missing("Sign in to \(workspace.serverHost)\(workspace.hostingLogin.map { " as \($0)" } ?? "") in Settings → GitHub and GitLab to read pull requests on this iPhone.",
                       keepsData: false)
@@ -1381,10 +1381,15 @@ final class CompanionSyncService {
     if let phone = PhoneRepository(workspaceID: workspaceID) {
       return phone.workspace
     }
+    return listed(macID).first { $0.id == workspaceID }
+  }
+
+  /// The repositories the user watches on a Mac: its list once that is here, else the last one this iPhone kept.
+  private func listed(_ macID: UUID) -> [ReadWorkspace] {
     if case let .catalog(catalog) = reads.state(.catalog, macID: macID).data {
-      return catalog.workspaces.first { $0.id == workspaceID }
+      return catalog.workspaces
     }
-    return kept[macID]?.workspaces.first { $0.id == workspaceID }
+    return kept[macID]?.workspaces ?? []
   }
 
   /// The sign-in that reads a repository's pull requests and issues here; nil without one.

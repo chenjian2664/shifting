@@ -111,11 +111,16 @@ struct GitHubClientTests {
     {"number": 8, "title": "Show an estimated date", "state": "CLOSED", "updatedAt": "2033-05-18T03:33:20Z", "author": {"login": "author-user"},
      "repository": {"nameWithOwner": "example/project"}, "labels": {"nodes": [{"name": "bug"}]}, "comments": {"totalCount": 2}, "linked": {"totalCount": 1}
     """
+    // GitHub names every pull request this sign-in can read, a private repository's too.
+    let linked = [(9, "example/project", #""PRIVATE""#), (10, "Example/Watched", #""PRIVATE""#), (11, "example/secret", #""PRIVATE""#), (12, "example/inside", #""INTERNAL""#),
+                  (13, "example/unknown", "null"), (14, "example/public", #""PUBLIC""#)].map {
+      #"{"number": \#($0.0), "title": "Add the date", "state": "MERGED", "repository": {"nameWithOwner": "\#($0.1)", "visibility": \#($0.2)}}"#
+    }.joined(separator: ", ")
     let token = HostingStub.route { request in
       if (request.json?["variables"] as? [String: Any])?["terms"] != nil {
         return StubResponse(json: #"{"data": {"search": {"pageInfo": {"hasNextPage": true, "endCursor": "page-2"}, "nodes": [\#(issue)}]}}}"#)
       }
-      return StubResponse(json: #"{"data": {"repository": {"issue": \#(issue), "body": "Steps", "url": "https://github.com/example/project/issues/8", "thread": {"nodes": [{"author": null, "createdAt": "2033-05-18T03:00:00Z", "body": "Seen too"}]}, "assignees": {"nodes": [{"login": "author-user"}]}, "milestone": {"title": "Next"}, "closedByPullRequestsReferences": {"nodes": [{"number": 9, "title": "Add the date", "state": "MERGED"}]}}}}}"#)
+      return StubResponse(json: #"{"data": {"repository": {"issue": \#(issue), "body": "Steps", "url": "https://github.com/example/project/issues/8", "thread": {"nodes": [{"author": null, "createdAt": "2033-05-18T03:00:00Z", "body": "Seen too"}]}, "assignees": {"nodes": [{"login": "author-user"}]}, "milestone": {"title": "Next"}, "closedByPullRequestsReferences": {"nodes": [\#(linked)]}}}}}"#)
     }
     defer { HostingStub.forget(token) }
     let search = HostingIssueSearch(repositories: ["example/project"], involvement: .mentioned, closed: true, text: " date ")
@@ -129,7 +134,15 @@ struct GitHubClientTests {
     let detail = try await client(token).issue(repository: "example/project", number: 8)
     #expect(detail.issue == found && detail.body == "Steps" && detail.url == "https://github.com/example/project/issues/8")
     #expect(detail.comments.map(\.author) == ["ghost"] && detail.comments.first?.body == "Seen too")
-    #expect(detail.assignees == ["author-user"] && detail.milestone == "Next" && detail.linked == [HostingLink(number: 9, title: "Add the date", closed: true)])
+    #expect(detail.assignees == ["author-user"] && detail.milestone == "Next")
+    // Only the issue's own repository and public ones show, and a private one the user watches on this host.
+    #expect(detail.linked == [9, 14].map { HostingLink(number: $0, title: "Add the date", closed: true) })
+    func watching(_ name: String, on host: String = "github.com", _ provider: String = "GITHUB") -> ReadWorkspace {
+      ReadWorkspace(id: name, name: name, repository: name, watched: true, hostingAccountID: nil, hostingRepositoryID: nil, provider: provider, serverHost: host, lastMetadataSyncAt: nil)
+    }
+    var watcher = client(token)
+    watcher.watched = [watching("example/watched"), watching("example/secret", on: "github.example.com"), watching("example/inside", "GITLAB")]
+    #expect(try await watcher.issue(repository: "example/project", number: 8).linked.map(\.number) == [9, 10, 14])
   }
 
   @Test func readsWhatAChatLinksWhicheverKindItIsWithEachCommentsOwnAddress() async throws {
@@ -173,7 +186,9 @@ struct GitHubClientTests {
         "mergedBy": {"login": "maintainer"}, "mergeCommit": {"abbreviatedOid": "0f9a8e7"},
         "viewerCanDeleteHeadRef": true, "headRef": {"id": "ref-1"},
         "latestReviews": {"nodes": [{"state": "APPROVED", "author": {"login": "a"}}, {"state": "CHANGES_REQUESTED", "author": {"login": "b"}}, {"state": "APPROVED", "author": null}]},
-        "assignees": {"nodes": [{"login": "maintainer"}]}, "milestone": null, "closingIssuesReferences": {"nodes": [{"number": 4, "title": "Slow cart", "state": "OPEN"}]},
+        "assignees": {"nodes": [{"login": "maintainer"}]}, "milestone": null, "closingIssuesReferences": {"nodes": [
+          {"number": 4, "title": "Slow cart", "state": "OPEN", "repository": {"nameWithOwner": "example/project", "visibility": "INTERNAL"}},
+          {"number": 5, "title": "Secret", "state": "OPEN", "repository": {"nameWithOwner": "example/secret", "visibility": "PRIVATE"}}]},
         "checkSuites": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
           {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "FAILURE", "startedAt": "2033-05-18T03:00:00Z", "completedAt": "2033-05-18T03:10:00Z",
            "databaseId": 77, "detailsUrl": "https://github.example.com/example/project/actions/runs/5/job/77"},

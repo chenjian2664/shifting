@@ -189,10 +189,11 @@ final class HostingAccounts {
     return token
   }
 
-  func client(for account: HostingAccount) -> (any HostingClient)? {
+  /// `watched` are the repositories whose private items may show on other repositories' pages.
+  func client(for account: HostingAccount, watched: [ReadWorkspace] = []) -> (any HostingClient)? {
     guard let token = token(for: account) else { return nil }
     return switch account.provider {
-    case .github: GitHubClient(account: account, token: token, session: session)
+    case .github: GitHubClient(account: account, token: token, session: session, watched: watched)
     case .gitlab: GitLabClient(account: account, token: token, session: session)
     }
   }
