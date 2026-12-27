@@ -357,7 +357,7 @@ export const run = () => runScenarios([
       assert(visible(host, 'a[href^="#"]').length === 0, 'Links to other settings are left out');
       window.bridge.connectJira = async () => ({ id: 'j', authType: 'oauth', tokenEmail: null, state: 'pending', account: null, sites: [], authorizationUrl: 'https://auth.example.com', pairingCode: null, error: null, duplicateOf: null });
       window.bridge.listJiraConnections = async () => [await window.bridge.connectJira()];
-      await click(host, 'Sign in with browser');
+      await click(host, 'Add account'); await click(document.body, 'Sign in with Jira');
       await until(() => view.did.includes('outside https://auth.example.com'), `The browser has it: ${view.did.join()}`);
       await click(host, 'Back'); await title(host, NAMES.connections);
       assert(document.activeElement === jira, 'The keyboard is back where it was');

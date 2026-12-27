@@ -12,15 +12,26 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
+import { KeyRound, LogOut, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import Avatar from '../Avatar';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { SaveButton, SettingsCard, SettingsRow, StatusDot } from '../settings/primitives';
+import { HostMark } from '../RepoAvatar';
+import { AccountRow, AddAction, MoreMenu, SaveButton, SettingsCard } from '../settings/primitives';
 import { useLoaded } from '../settings/saves';
 import { Unread } from '../settings/Unread';
 import type { HostingConnectionDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
-import { clearGitLabPermissions, GitLabConnectionForm, GitLabPermissions } from './GitLabAccounts';
+import { host } from '../webAddress';
+import { clearGitLabPermissions } from './GitLabAccounts';
+import { GitLabDialog } from './GitLabDialog';
+
+/** What is wrong with an account, or null. One whose permissions were never checked says nothing. */
+function problem({ connected, permissions }: HostingConnectionDto): string | null {
+  if (!connected) return 'Signed out';
+  if (permissions === null || permissions.status === 'VERIFIED') return null;
+  return permissions.detail || (permissions.status === 'MISSING' ? 'A permission is missing' : 'Its permissions could not be read');
+}
 
 export default function GitLabSettings() {
   const [accounts, setAccounts] = useState<HostingConnectionDto[]>([]);
@@ -35,7 +46,7 @@ export default function GitLabSettings() {
     setAccounts(rows => rows.some(row => row.account.id === account.account.id)
       ? rows.map(row => row.account.id === account.account.id ? account : row)
       : [...rows, account]);
-    // A sign-in in the browser may finish after its form was closed, with another one open.
+    // A sign-in in the browser may finish after its dialog was closed, with another one open.
     setEditing(open => open === editing ? null : open);
   };
   const change = (id: number, part: Partial<HostingConnectionDto>) => setAccounts(rows => rows.map(row => row.account.id === id ? { ...row, ...part } : row));
@@ -47,33 +58,27 @@ export default function GitLabSettings() {
 
   return <div className="setw-page"><h1>GitLab</h1>
     <div className="setw-section"><span className="setw-section-title">Accounts</span></div>
-    {loaded === null ? <SettingsCard><Unread what="your GitLab accounts" error={unread} read={read} line /></SettingsCard> : <>
-      {accounts.map(account => <SettingsCard key={account.account.id}>
-        <SettingsRow title={<>
-          <Avatar login={account.account.login} size={30} allowGitHubFallback={false} />
-          <span>{account.account.login}</span><StatusDot tone={account.connected ? 'ok' : 'idle'} />
-        </>} subtitle={`${account.instance.webBaseUrl} · ${account.connected ? 'Connected' : 'Disconnected'}`}>
-          {editing !== account.account.id && <>
-            <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing(account.account.id)}>{account.connected ? 'Update…' : 'Reconnect'}</Button>
-            {account.connected && <Button variant="destructive" type="button" className="setw-btn is-danger" onClick={() => setDisconnecting(account)}>Disconnect</Button>}
-          </>}
-        </SettingsRow>
-        {account.connected && <SettingsRow title="API permissions" subtitle={<GitLabPermissions permissions={account.permissions} />}>
-          <SaveButton variant="outline" className="setw-btn" unsaved="Not checked." busy={editing !== null}
-            onClick={() => checkPermissions(account.account.id)}>Check permissions</SaveButton>
-        </SettingsRow>}
-        {editing === account.account.id && <div className="setw-row hosting-account-form">
-          <GitLabConnectionForm server={account.instance} onConnecting={target => setAccounts(rows => clearGitLabPermissions(rows, target))} onConnected={connected} />
-          <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing(null)}>Cancel</Button>
-        </div>}
-      </SettingsCard>)}
-      {editing === 'new' || accounts.length === 0 ? <SettingsCard>
-        <div className="setw-row hosting-account-form">
-          <GitLabConnectionForm onConnecting={target => setAccounts(rows => clearGitLabPermissions(rows, target))} onConnected={connected} />
-          {accounts.length > 0 && <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing(null)}>Cancel</Button>}
-        </div>
-      </SettingsCard> : <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing('new')}>Add GitLab account</Button>}
-    </>}
+    {loaded === null ? <SettingsCard><Unread what="your GitLab accounts" error={unread} read={read} line /></SettingsCard>
+      : <SettingsCard footer={accounts.length === 0 ? undefined : <AddAction pictures label="Add an account" onClick={() => setEditing('new')} />}>
+        {accounts.length === 0 && <AccountRow picture={<span className="setw-tile"><HostMark gitlab size={16} /></span>} name="No GitLab account yet" whose="Connect one to see its merge requests beside your pull requests.">
+          <Button type="button" className="setw-btn-primary" onClick={() => setEditing('new')}>Add account</Button>
+        </AccountRow>}
+        {accounts.map(account => {
+          const { account: { id, login }, instance, connected: signedIn } = account, wrong = problem(account);
+          return <AccountRow key={id} picture={<Avatar login={login} size={32} allowGitHubFallback={false} />} name={login} wrong={wrong} whose={host(instance.webBaseUrl)}>
+            {!signedIn ? <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing(id)}>Sign in</Button> : <>
+              {wrong !== null && <SaveButton variant="outline" className="setw-btn" unsaved="Not checked." onClick={() => checkPermissions(id)}>Check again</SaveButton>}
+              <MoreMenu label={`More for ${login}`} items={[
+                { label: 'Sign in again…', icon: <KeyRound aria-hidden="true" />, run: () => setEditing(id) },
+                { label: 'Check permissions', icon: <ShieldCheck aria-hidden="true" />, unsaved: 'Not checked.', tells: 'Checked', run: () => checkPermissions(id) },
+                { label: 'Disconnect…', icon: <LogOut aria-hidden="true" />, destructive: true, run: () => setDisconnecting(account) },
+              ]} />
+            </>}
+          </AccountRow>;
+        })}
+      </SettingsCard>}
+    {editing !== null && <GitLabDialog key={editing} server={accounts.find(each => each.account.id === editing)?.instance}
+      onConnecting={target => setAccounts(rows => clearGitLabPermissions(rows, target))} onConnected={connected} onClose={() => setEditing(null)} />}
     {disconnecting !== null && <DisconnectDialog account={disconnecting} onClose={() => setDisconnecting(null)}
       onDisconnected={() => { change(disconnecting.account.id, { connected: false, permissions: null }); setDisconnecting(null); }} />}
   </div>;

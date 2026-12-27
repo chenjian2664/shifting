@@ -237,7 +237,7 @@ function RepositoryRow({ repository, workspace, left, slow, onChange, onAsk, onR
   const inOrder = useInOrder();
   const { owner, repo, secret, github, about } = repository;
   const copying = workspace !== undefined && workspace.lastCodeSyncAt === null;
-  return <SettingsRow icon={<RepoAvatar owner={owner} repo={repo} size={24} radius={6} github={github} />}
+  return <SettingsRow icon={<RepoAvatar owner={owner} repo={repo} size={24} github={github} />}
     title={<>{owner}/{repo}{secret && <Lock size={12} role="img" aria-label="Private" className="text-muted-foreground" />}</>}
     subtitle={copying ? slow ? 'Not copied yet' : `Copying to ${keptOn()}…` : workspace === undefined && left ? `Its copy stays on ${keptOn()}.` : about === '' ? undefined : about}>
     {copying && slow && <SaveButton variant="outline" className="setw-btn" unsaved="Not started." onClick={onRetry}>Try again</SaveButton>}

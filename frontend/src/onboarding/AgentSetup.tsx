@@ -60,10 +60,9 @@ export default function AgentSetup({ models, checking, unchecked, busy, onCheck,
           {isDeepSeekKeyLane(provider.id) && <Button variant="ghost" type="button" className="setw-btn is-quiet" disabled={saving || checking}
             onClick={() => setRemoving(models.apiKeys.find(key => provider.label === `${key.provider} · ${key.alias}`) ?? null)}>Remove key</Button>}
         </ProviderRow>
-        {/* What the row's own button is for, Download or Sign in, is no failure to explain. A DeepSeek key has neither. */}
-        {provider.diagnostic && !['READY', 'DEGRADED', 'UNSUPPORTED'].includes(provider.readiness)
+        {/* What the row's own button is for, Download or Sign in, is no failure to explain, and what is wrong with an account the row says itself. */}
+        {provider.diagnostic && !['READY', 'DEGRADED', 'UNSUPPORTED', 'AUTHENTICATION_REQUIRED'].includes(provider.readiness)
           && !(runsOnCodex(provider.id) && provider.readiness === 'CLI_MISSING')
-          && !(provider.readiness === 'AUTHENTICATION_REQUIRED' && !isDeepSeekKeyLane(provider.id))
           && <p className="setup-provider-detail">{provider.diagnostic}</p>}
         {setupCommand(provider) !== null && <CommandToRun command={setupCommand(provider) ?? ''} />}
       </div>)}

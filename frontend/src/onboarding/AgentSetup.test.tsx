@@ -31,5 +31,5 @@ it('leaves out what a row’s own button is for, Download or Sign in, and keeps 
     ] }} />);
   expect(html).not.toContain('Unable to start process');
   expect(html).not.toContain('Claude sign-in required');
-  expect(html).toContain('DeepSeek rejected this API key.');
+  expect(html).toContain('</svg>DeepSeek rejected this API key<');
 });

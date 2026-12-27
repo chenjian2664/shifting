@@ -12,24 +12,27 @@
  * limitations under the License.
  */
 import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { keptOn } from '../clientWindow';
 import ErrorDetails from '../ErrorDetails';
-import { providerName } from '../pulls/PullRequestWorkspace';
 import { errorMessage } from '../errorMessage';
 import { openWebPage } from '../openWebPage';
 import type { GitLabCliStatusDto, HostingConnectionDto, HostingPermissionsDto, HostingServerDto } from '../types';
 import { SaveState, useSetting } from '../settings/primitives';
 import { useLoaded } from '../settings/saves';
-import { useAsyncAction } from '../useAsyncAction';
 import '../css/settings-window.css';
 import './hosting.css';
 
-export function GitLabConnectionForm({ server, onConnecting, onConnected }: {
+type GitLabSignIn = {
   server?: HostingServerDto;
   onConnecting?: (server: HostingServerDto) => void;
-  onConnected: (account: HostingConnectionDto) => void;
-}) {
+  /** A refusal is told where the sign-in was asked for. */
+  onConnected: (account: HostingConnectionDto) => unknown;
+};
+const isGitLabCom = (url: string) => url.trim().replace(/\/+$/, '').toLowerCase() === 'https://gitlab.com';
+
+/** Signs in to a GitLab server, in the browser or with a token. The setup draws it as a form, Settings as a dialog, and it goes on once that is closed. */
+export function useGitLabSignIn({ server, onConnecting, onConnected }: GitLabSignIn) {
   const [url, setUrl] = useState(server?.webBaseUrl ?? 'https://gitlab.com');
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState<'install' | 'cli' | 'token' | null>(null);
@@ -56,7 +59,7 @@ export function GitLabConnectionForm({ server, onConnecting, onConnected }: {
       }
       onConnecting?.(target);
       const account = await (cli ? window.bridge.connectHostingCliAccount(target) : window.bridge.connectHostingAccount({ ...target, token: token.trim() }));
-      setToken(''); onConnected(account);
+      setToken(''); await onConnected(account);
     } catch (failure) { setError(errorMessage(failure)); }
     // Told only now, so the pressed button keeps its words as long as it waits.
     finally { if (installed !== null) setCliStatus(installed); setBusy(null); }
@@ -74,6 +77,16 @@ export function GitLabConnectionForm({ server, onConnecting, onConnected }: {
       await openWebPage(target.href);
     } catch (failure) { setError(errorMessage(failure)); }
   };
+  const openHomebrew = () => { void openWebPage('https://brew.sh').catch(failure => setError(errorMessage(failure))); };
+  return {
+    url, setUrl, token, setToken, busy, error, cliStatus, unchecked, checkCli: () => { setError(null); return checkCli(); }, connect, openTokenPage, openHomebrew,
+    // GitLab.com always runs the newest release, so only a company server can still have the old page.
+    olderTokenPage: !isGitLabCom(url),
+  };
+}
+
+export function GitLabConnectionForm(props: GitLabSignIn) {
+  const { url, setUrl, token, setToken, busy, error, cliStatus, unchecked, checkCli, connect, openTokenPage, openHomebrew, olderTokenPage } = useGitLabSignIn(props), { server } = props;
   return <form className="hosting-form" onSubmit={event => {
     event.preventDefault();
     void connect(false);
@@ -93,18 +106,15 @@ export function GitLabConnectionForm({ server, onConnecting, onConnected }: {
       {(busy === 'install' || busy === 'cli') && <Loading className="p-0">{busy === 'install' ? 'Installing GitLab CLI…' : 'Waiting for GitLab…'}</Loading>}
       {cliStatus !== null && !cliStatus.ready && !cliStatus.homebrewAvailable && <>
         <p>Install Homebrew first, then check again. You can also connect with a personal access token below.</p>
-        <Button variant="outline" type="button" className="setw-btn" disabled={busy !== null} onClick={() => {
-          void openWebPage('https://brew.sh').catch(failure => setError(errorMessage(failure)));
-        }}>Open Homebrew setup</Button>
+        <Button variant="outline" type="button" className="setw-btn" disabled={busy !== null} onClick={openHomebrew}>Open Homebrew setup</Button>
       </>}
-      {cliStatus !== null && <WaitButton variant="link" className="h-auto p-1" busy={busy !== null} onClick={() => { setError(null); return checkCli(); }}>Check again</WaitButton>}
+      {cliStatus !== null && <WaitButton variant="link" className="h-auto p-1" busy={busy !== null} onClick={checkCli}>Check again</WaitButton>}
     </section>
     <label>Or use a personal access token<input aria-label="GitLab personal access token" type="password" required value={token} disabled={busy !== null}
       autoComplete="off" spellCheck={false} onChange={event => setToken(event.target.value)} /></label>
     <button type="button" className="setw-link" disabled={busy !== null} onClick={() => { void openTokenPage('/-/user_settings/personal_access_tokens'); }}>
       Create access token</button>
-    {/* GitLab.com always runs the newest release, so only a company server can still have the old page. */}
-    {url.trim().replace(/\/+$/, '').toLowerCase() !== 'https://gitlab.com' &&
+    {olderTokenPage &&
       <button type="button" className="setw-link" disabled={busy !== null} onClick={() => { void openTokenPage('/-/profile/personal_access_tokens'); }}>
         Page not found? Open the older token page</button>}
     <p>The shortcut preselects the required <code>api</code> permission. If your server does not preselect it, select it before generating the token.
@@ -114,28 +124,7 @@ export function GitLabConnectionForm({ server, onConnecting, onConnected }: {
   </form>;
 }
 
-/** GitHub accounts connect with a token on the workspace's server; the app's main sign-in stays in Integrations → GitHub. */
-function GitHubConnectionForm({ server, onConnected }: { server: HostingServerDto; onConnected: (account: HostingConnectionDto) => void }) {
-  const [token, setToken] = useState('');
-  const { busy, error, run } = useAsyncAction();
-  return <form className="hosting-form" onSubmit={event => {
-    event.preventDefault();
-    const { provider, webBaseUrl, apiBaseUrl } = server;
-    void run(async () => {
-      const account = await window.bridge.connectHostingAccount({ provider, webBaseUrl, apiBaseUrl, token: token.trim() });
-      setToken('');
-      onConnected(account);
-    });
-  }}>
-    <label>GitHub personal access token<input aria-label="GitHub personal access token" type="password" required value={token} disabled={busy}
-      autoComplete="off" spellCheck={false} onChange={event => setToken(event.target.value)} /></label>
-    <p>The token is stored encrypted on this Mac.</p>
-    {error !== null && <ErrorDetails message={error} className="setw-error" />}
-    <Button variant="outline" type="submit" className="setw-btn" pending={busy} disabled={token.trim() === ''}>Connect GitHub</Button>
-  </form>;
-}
-
-export function GitLabPermissions({ permissions }: { permissions: HostingPermissionsDto | null }) {
+function GitLabPermissions({ permissions }: { permissions: HostingPermissionsDto | null }) {
   if (permissions === null) return <p>Permissions have not been checked.</p>;
   const label = { VERIFIED: 'Permissions verified', MISSING: 'Missing permissions', UNAVAILABLE: 'Permissions unavailable' }[permissions.status];
   return <div className="hosting-permissions" role={permissions.status === 'MISSING' ? 'alert' : 'status'}>
@@ -145,13 +134,14 @@ export function GitLabPermissions({ permissions }: { permissions: HostingPermiss
   </div>;
 }
 
+export const isOnServer = (instance: HostingServerDto, server: HostingServerDto) =>
+  instance.provider === server.provider && instance.webBaseUrl === server.webBaseUrl && instance.apiBaseUrl === server.apiBaseUrl;
+
 export function clearGitLabPermissions(accounts: HostingConnectionDto[], server: HostingServerDto): HostingConnectionDto[] {
-  return accounts.map(account => account.instance.provider === server.provider && account.instance.webBaseUrl === server.webBaseUrl
-    && account.instance.apiBaseUrl === server.apiBaseUrl ? { ...account, permissions: null } : account);
+  return accounts.map(account => isOnServer(account.instance, server) ? { ...account, permissions: null } : account);
 }
 
-function AccountSelect({ name, selected, choices, disabled, onSelect }: {
-  name: string;
+function AccountSelect({ selected, choices, disabled, onSelect }: {
   selected?: number;
   choices: HostingConnectionDto[];
   disabled: boolean;
@@ -161,7 +151,7 @@ function AccountSelect({ name, selected, choices, disabled, onSelect }: {
     const account = choices.find(row => row.account.id === id);
     return account && onSelect(account);
   });
-  return <select aria-label={`${name} account`} value={shown ?? ''} disabled={disabled} onChange={event => change(Number(event.target.value))}>
+  return <select aria-label="GitLab account" value={shown ?? ''} disabled={disabled} onChange={event => change(Number(event.target.value))}>
     <option value="" disabled>Choose an account</option>
     {choices.map(account => <option key={account.account.id} value={account.account.id} disabled={!account.connected}>
       {account.account.login} · {account.instance.webBaseUrl}{account.connected ? '' : ' · disconnected'}
@@ -169,6 +159,7 @@ function AccountSelect({ name, selected, choices, disabled, onSelect }: {
   </select>;
 }
 
+/** The setup's choice of a GitLab account, with the form that adds one. */
 export default function GitLabAccounts({ selected, server, onSelect, autoSelectFirst = false, disabled = false }: {
   selected?: number;
   server?: HostingServerDto;
@@ -179,18 +170,14 @@ export default function GitLabAccounts({ selected, server, onSelect, autoSelectF
   const [accounts, setAccounts] = useState<HostingConnectionDto[]>([]);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Without a server this is GitLab onboarding, which picks the server in its form.
-  const provider = server?.provider ?? 'GITLAB';
-  const name = providerName({ provider });
   const { value: loaded, error: unread, read } = useLoaded(async () => { setAccounts(await window.bridge.listHostingAccounts()); return true; });
+  // Without a server the form picks it.
+  const choices = useMemo(() => accounts.filter(({ instance }) => server === undefined ? instance.provider === 'GITLAB' : isOnServer(instance, server)), [accounts, server]);
   useEffect(() => {
     if (!autoSelectFirst || selected !== undefined) return;
-    const first = accounts.find(account => account.connected && account.instance.provider === provider && (server === undefined
-      || account.instance.webBaseUrl === server.webBaseUrl && account.instance.apiBaseUrl === server.apiBaseUrl));
+    const first = choices.find(account => account.connected);
     if (first) void Promise.resolve(onSelect(first)).catch(failure => setError(errorMessage(failure)));
-  }, [accounts, autoSelectFirst, selected, server, provider, onSelect]);
-  const choices = accounts.filter(account => account.instance.provider === provider && (server === undefined
-    || account.instance.webBaseUrl === server.webBaseUrl && account.instance.apiBaseUrl === server.apiBaseUrl));
+  }, [choices, autoSelectFirst, selected, onSelect]);
   const permissions = choices.find(account => account.account.id === selected)?.permissions ?? null;
   const choose = async (account: HostingConnectionDto) => {
     setError(null);
@@ -201,15 +188,14 @@ export default function GitLabAccounts({ selected, server, onSelect, autoSelectF
     setAccounts(rows => [...rows.filter(row => row.account.id !== account.account.id), account]); setAdding(false); void choose(account);
   };
   return <div className="hosting-accounts">
-    {loaded === null ? unread === null ? <Loading className="px-0">Loading {name} accounts…</Loading> : <Failure line className="px-0" title={`Couldn’t load ${name} accounts`} why={unread} onRetry={read} /> : <>
+    {loaded === null ? unread === null ? <Loading className="px-0">Loading GitLab accounts…</Loading> : <Failure line className="px-0" title="Couldn’t load GitLab accounts" why={unread} onRetry={read} /> : <>
       {choices.length > 0 && <SaveState>{({ mark, failure }) => <>
-        <label>{name} account<AccountSelect name={name} selected={selected} choices={choices} disabled={disabled} onSelect={onSelect} />{mark}</label>
+        <label>GitLab account<AccountSelect selected={selected} choices={choices} disabled={disabled} onSelect={onSelect} />{mark}</label>
         {failure}
       </>}</SaveState>}
       {permissions !== null && <GitLabPermissions permissions={permissions} />}
-      {(adding || choices.length === 0) ? provider === 'GITHUB' && server !== undefined ? <GitHubConnectionForm server={server} onConnected={connected} />
-        : <GitLabConnectionForm server={server} onConnecting={target => setAccounts(rows => clearGitLabPermissions(rows, target))} onConnected={connected} />
-        : <button type="button" className="setw-link" disabled={disabled} onClick={() => setAdding(true)}>Add or reconnect a {name} account</button>}
+      {adding || choices.length === 0 ? <GitLabConnectionForm server={server} onConnecting={target => setAccounts(rows => clearGitLabPermissions(rows, target))} onConnected={connected} />
+        : <button type="button" className="setw-link" disabled={disabled} onClick={() => setAdding(true)}>Add or reconnect a GitLab account</button>}
     </>}
     {error !== null && <ErrorDetails message={error} className="setw-error" />}
   </div>;

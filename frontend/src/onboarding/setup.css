@@ -6,10 +6,10 @@
 .setup-brand { font-size: var(--font-size-xl); line-height: 24px; font-weight: var(--font-weight-semibold); }
 .setup-sidebar ol { list-style: none; padding: 0; margin: var(--space-6) 0; display: grid; gap: var(--space-4); }
 .setup-sidebar li { display: flex; align-items: center; gap: var(--space-3); font-size: var(--ui-font-size); color: var(--muted-foreground); }
-.setup-sidebar li > span { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--border); border-radius: 50%; font-size: var(--font-size-sm); }
+.setup-sidebar li > span { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--border); border-radius: 50%; font-size: var(--font-size-sm); line-height: 1; }
 .setup-sidebar li[aria-current] { color: var(--foreground); font-weight: var(--font-weight-medium); }
 .setup-sidebar li[aria-current] > span { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
-.setup-low { margin-top: auto; -webkit-app-region: no-drag; font-size: var(--font-size-sm); line-height: 1.8; color: var(--muted-foreground); }
+.setup-low { margin-top: auto; -webkit-app-region: no-drag; font-size: var(--font-size-sm); line-height: 20px; color: var(--muted-foreground); }
 .setup-low > span { display: block; }
 .setup-low > button { margin-top: var(--space-2); }
 .setup-low > .setup-look { display: flex; align-items: center; gap: var(--space-2); }
@@ -21,7 +21,7 @@
 .setup-main > header, .setup-main > .slate-loading, .setup-body, .setup-error, .setup-footer { max-width: 850px; margin-inline: auto; }
 .setup-main > .slate-loading { padding-inline: 0; }
 .setup-main h1 { font-size: var(--font-size-xl); line-height: 24px; font-weight: var(--font-weight-semibold); margin: var(--space-2) 0; outline: none; }
-.setup-main header p { margin: 0; color: var(--muted-foreground); line-height: 1.5; max-width: 650px; }
+.setup-main header p { margin: 0; color: var(--muted-foreground); line-height: 20px; max-width: 650px; }
 .setup-body { padding: var(--space-6) 0; }
 .setup-body :is(.setw-card, .setw-search-field) { margin-bottom: var(--space-3); }
 .setup-body .setw-row-sub { max-width: 560px; }
@@ -33,8 +33,8 @@
 .setup-footer > span { flex: 1; }
 .setup-text-button { border: 0; padding: var(--space-2) 0; color: var(--muted-foreground); background: transparent; font-weight: var(--font-weight-medium); }
 .setup-text-button:hover:not(:disabled) { color: var(--foreground); }
-.setup-footer > span { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 18px; text-align: right; }
-.setup-hint { font-size: var(--font-size-sm); color: var(--muted-foreground); line-height: 18px; margin: var(--space-2) 0; }
+.setup-footer > span { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-align: right; }
+.setup-hint { font-size: var(--font-size-sm); color: var(--muted-foreground); line-height: 16px; margin: var(--space-2) 0; }
 .setup-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); overflow-wrap: anywhere; background: var(--destructive-subtle); color: var(--destructive); padding: var(--space-3); border-radius: var(--radius-md); font: var(--control-font); }
 .setup-main > .setup-error { margin-block: var(--space-4); }
 :is(.setup-provider, .slate-state) + .setup-provider { border-top: 1px solid var(--border); }
@@ -47,7 +47,7 @@
 .setup-fold > label { display: grid; gap: var(--space-1); font: var(--action-font); }
 .setup-fold > .setup-hint { margin: 0; }
 .setup-fold .hosting-form { margin-block: 0; }
-.setup-warning { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--warning-subtle); color: var(--warning-text); font-size: var(--font-size-sm); line-height: 18px; }
+.setup-warning { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--warning-subtle); color: var(--warning-text); font-size: var(--font-size-sm); line-height: 16px; }
 .setup-cmd { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); }
 .setup-cmd code { flex: 1; overflow-x: auto; font-size: var(--font-size-sm); white-space: nowrap; }
 .setup-cmd button { display: grid; flex: none; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); }
@@ -55,7 +55,7 @@
 .setup-provider > .setup-cmd { margin: 0 var(--space-4) var(--space-3); }
 .setup-keys { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); padding: var(--card-pad-y) var(--space-4); font-size: var(--ui-font-size); }
 .setup-keys > span { display: flex; align-items: center; gap: var(--space-2); }
-.setup-keys kbd { padding: var(--space-0-5) var(--space-1-5); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); }
+.setup-keys kbd { padding: var(--space-0-5) var(--space-1-5); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); line-height: 16px; }
 .setup-chat { max-width: 520px; padding-top: var(--space-5); }
 /* A settings page on its own. Its links to the others lead nowhere before the app shows, so what holds one is left out. */
 .setup-inner:focus-visible { outline: none; }
@@ -73,4 +73,4 @@
 .getting-ready__bar::-webkit-progress-bar { background: var(--muted); }
 .getting-ready__bar::-webkit-progress-value { background: var(--primary); border-radius: var(--radius-full); }
 .almost-there { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.almost-there > [role="status"] { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 18px; }
+.almost-there > [role="status"] { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
