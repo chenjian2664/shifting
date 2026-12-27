@@ -89,6 +89,7 @@ public class LookUp
     private static final String COMMENTS_NAME = "Its comments name";
     static final String NAMED_BY = "Pull requests that name it";
     private static final String CAME = "Came from";
+    static final String MADE_IN = "Made in";
     static final String WORKED = "Worked on in";
     static final String REQUESTS = "Pull requests";
     static final String OPENED = "Read";
@@ -97,7 +98,7 @@ public class LookUp
     static final String NAMES_IT = "What else names it";
     static final String READ_IN = "Last read in";
     /** What the thing itself does not say, so a private one does not lead there. */
-    private static final Set<String> FROM_OUTSIDE = ImmutableSet.of(NAMED_BY, NAMED_IN, WENT_ON, NAMES_IT, READ_IN);
+    private static final Set<String> FROM_OUTSIDE = ImmutableSet.of(MADE_IN, NAMED_BY, NAMED_IN, WENT_ON, NAMES_IT, READ_IN);
     private static final String UNKNOWN = "nothing Shifting can open goes by that name";
     private static final Pattern TICKET = Pattern.compile("(?i)(?:https://[^/\\s]+/\\S*)?\\b[a-z][a-z0-9_]*-\\d+");
     private static final Set<AgendaRefs.Kind> OWN = Sets.immutableEnumSet(AgendaRefs.Kind.TASK, AgendaRefs.Kind.WORK, AgendaRefs.Kind.EPIC);
@@ -499,6 +500,7 @@ public class LookUp
         Stream<Item.Link> before = Stream.concat(Stream.of(item.key()), request ? item.tasks().stream().map(WorkLink::task) : Stream.of())
                 .flatMap(key -> origins.of(key, Optional.of(item.key())).stream()).filter(link -> own || link.workspaceId().equals(viewer.workspaceId()))
                 .filter(link -> !item.tasks().contains(WorkLink.taskId(link.to()).orElse(""))).map(link -> new Item.Link(CAME, name(viewer, link.to(), link.title())));
+        Stream<Item.Link> maker = origins.madeIn(item.key()).stream().map(link -> new Item.Link(MADE_IN, name(viewer, link.to(), link.title())));
         Stream<Item.Link> by = tasks.stream().map(task -> new Item.Link(WORKED, AgendaRefs.task(task)));
         List<WorkLink> saved = links.from(item.key());
         Stream<Item.Link> made = saved.stream().filter(link -> link.kind() == WORKS_ON).map(link -> new Item.Link(REQUESTS, name(viewer, link.to(), link.title())));
@@ -514,7 +516,7 @@ public class LookUp
         List<String> comments = names(viewer, String.join("\n", item.comments()), item.home());
         // Neither the thing itself nor the task that asks is news.
         Set<String> seen = Sets.newHashSet(same(item.name()), same(AgendaRefs.task(viewer.task().id().toString())));
-        List<Item.Link> ways = Stream.of(before, by, made, item.links().stream(), naming(viewer, item), after, opened,
+        List<Item.Link> ways = Stream.of(before, maker, by, made, item.links().stream(), naming(viewer, item), after, opened,
                         text.stream().map(name -> new Item.Link(TEXT_NAMES, name)), comments.stream().map(name -> new Item.Link(COMMENTS_NAME, name)), readIn)
                 .flatMap(each -> each).map(link -> usual(viewer, link))
                 .filter(link -> !link.name().isBlank() && !origins.deleted(link.name()) && !seen.contains(same(link.name()))).collect(toImmutableList());

@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.Descript
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.IssueRequest;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.PullRequestRequest;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.ThreadAnswer;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
@@ -68,6 +69,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
@@ -155,11 +157,13 @@ class TestTaskPublicationService
     private final PullRequest linked = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
     private final WorkItemPublicationService workItems = mock(WorkItemPublicationService.class);
     private final IssueClient issues = mock(IssueClient.class);
+    private final WorkOrigins made = mock(WorkOrigins.class);
+    private final ObjectProvider<WorkOrigins> origins = mock();
     private final CommentWordsService samples = mock(CommentWordsService.class);
     private final DevelopmentFollowupCoordinator delivery = mock(DevelopmentFollowupCoordinator.class);
     private final ObjectProvider<DevelopmentFollowupCoordinator> followups = mock();
     private final TaskPublicationService service = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
-            refresh, words, workItems, samples, followups);
+            refresh, words, workItems, origins, samples, followups);
     private final WorkspaceHostingRead selected = HostingTestFixture.route("owner/repo", "token");
     private Optional<PullRequestRef> assigned = Optional.empty();
     private Optional<String> remoteHead = Optional.empty();
@@ -178,6 +182,7 @@ class TestTaskPublicationService
     void setUp()
     {
         when(followups.getObject()).thenReturn(delivery);
+        when(origins.getObject()).thenReturn(made);
         when(replacements.eligible(id)).thenReturn(Optional.of(task));
         when(turns.findActive(id)).thenReturn(Optional.of(turn));
         when(git.capture(task)).thenAnswer(ignored -> new DevelopmentBaseline(worktree, route(),
@@ -697,7 +702,7 @@ class TestTaskPublicationService
         TaskLogStore logs = mock(TaskLogStore.class);
         TaskPublicationService currentService = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
                 refresh, new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
-                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems,
+                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, origins,
                 samples, followups);
         when(turns.list(id)).thenReturn(ImmutableList.of(turn));
         List<ThreadAnswer> both = ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), true));
@@ -898,6 +903,8 @@ class TestTaskPublicationService
         assertThat(prepared.execute().get()).isEqualTo("Created " + own.repository().webUrl() + (provider == HostingProvider.GITLAB ? "/-" : "") + "/issues/9.");
         verify(issues).create(targeting(own.repository()), eq("Lost null"), eq("Steps"));
         verifyNoInteractions(workItems);
+        // Later work on it leads back to this task.
+        verify(made).made(id.toString(), WorkItemLink.issueIdentity(own.session().access().server().host(), 42), Instant.EPOCH);
     }
 
     @ParameterizedTest
@@ -1062,7 +1069,7 @@ class TestTaskPublicationService
         userSaid(logs, message);
         return new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests, refresh,
                 new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
-                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, samples, followups);
+                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, origins, samples, followups);
     }
 
     private WorkspaceHostingRead issueRoute(HostingProvider provider, String path)

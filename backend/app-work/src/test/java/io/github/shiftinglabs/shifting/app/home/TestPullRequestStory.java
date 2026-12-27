@@ -220,6 +220,19 @@ class TestPullRequestStory
 
         assertThat(row("started:" + key).text()).isEqualTo("Slack, #support → DEMO-7 Uploads fail and Upload limits");
         assertThat(row("started:" + key).links()).extracting(WorkRef::name).containsExactly("Slack, #support", "DEMO-7", "work:limits");
+
+        // An agent made the ticket in another task, from which the user gets to the rest.
+        AgentTask maker = task("Raise the limit", "workspace", true);
+        when(origins.madeIn(ticket)).thenReturn(Optional.of(new WorkLink(ticket, CAME_FROM, WorkLink.task(maker.id().toString()), "workspace", OPENED,
+                "task “Raise the limit”", NONE)));
+        tell();
+        assertThat(row("started:" + key).links()).extracting(WorkRef::name).containsExactly("Slack, #support", "task:" + maker.id(), "DEMO-7", "work:limits");
+
+        // The user went on in that task, too, which is one thing.
+        when(origins.of(key, Optional.of(PULL))).thenReturn(ImmutableList.of(new WorkLink(key, CAME_FROM, WorkLink.task(maker.id().toString()), "workspace", OPENED,
+                "task “Raise the limit”", NONE), new WorkLink(key, CAME_FROM, ticket, "workspace", OPENED, "DEMO-7 Uploads fail", NONE)));
+        tell();
+        assertThat(row("started:" + key).links()).extracting(WorkRef::name).containsExactly("task:" + maker.id(), "DEMO-7");
     }
 
     @Test

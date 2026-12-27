@@ -34,8 +34,11 @@ import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
@@ -54,10 +57,14 @@ import static java.util.Objects.requireNonNull;
  * work item, a pull request or a task that split it off is read from where that start is kept. One from a Slack message, an email, an ended task
  * or a pull request that has ended, a ticket made from an answer, a web page that was attached, and a pull request that goes on from another have
  * a saved link.
+ *
+ * <p>So has an issue or a ticket that an agent made for later work, but that work is not another round of the maker's: it takes over neither what
+ * the maker was asked nor where that came from, and is only told in which task the thing was made.
  */
 @Component
 public class WorkOrigins
 {
+    private static final Logger log = LoggerFactory.getLogger(WorkOrigins.class);
     // Longer than any real walk; it only bounds the reads.
     private static final int STEPS = 20;
     private static final int TITLE = 200;
@@ -104,6 +111,42 @@ public class WorkOrigins
     }
 
     /**
+     * Saves in which task an agent made an issue or a ticket. That is there by now, so a failure here is not the caller's.
+     *
+     * @param key that of the issue or the ticket
+     */
+    public void made(String taskId, String key, Instant at)
+    {
+        try {
+            tasks.find(TaskId.valueOf(taskId)).ifPresent(task -> links.save(new WorkLink(key, CAME_FROM, WorkLink.task(taskId), task.workspaceId().orElseThrow(), at,
+                    WorkLink.taskTitle(clip(task.title(), TITLE)), Optional.empty())));
+        }
+        catch (RuntimeException failure) {
+            log.warn("The task {} is not saved as the maker of {}", taskId, key, failure);
+        }
+    }
+
+    /** The task in which an agent made this issue or ticket for later work, or wrote the work item that was published as it. */
+    public Optional<WorkLink> madeIn(String key)
+    {
+        return !isTracked(key) ? Optional.empty() : Stream.concat(Stream.of(key), workItems.findByIdentity(key).stream().map(item -> WorkLink.work(item.id())))
+                .flatMap(from -> links.from(from).stream()).filter(link -> link.kind() == CAME_FROM && WorkLink.taskId(link.to()).isPresent() && kept(link.to()))
+                // What of() goes through is told there.
+                .filter(link -> !link.from().equals(key) || madeForLater(link)).findFirst();
+    }
+
+    private static boolean isTracked(String key)
+    {
+        return key.startsWith("ISSUE:") || key.startsWith("JIRA:");
+    }
+
+    /** One that was made from the answer to a question in Slack goes on from that. */
+    private boolean madeForLater(WorkLink link)
+    {
+        return WorkLink.taskId(link.to()).isPresent() && links.from(link.to()).stream().noneMatch(start -> start.kind() == CAME_FROM && WorkLink.isSlack(start.to()));
+    }
+
+    /**
      * Whether an open task belongs to an issue, a ticket or a work item, also one that it was tied to later. What such a task did is published
      * by Shifting alone.
      */
@@ -142,7 +185,7 @@ public class WorkOrigins
     /** What a start button carried comes before what the user attached to it. */
     private Stream<WorkLink> direct(String key)
     {
-        Stream<WorkLink> saved = links.from(key).stream().filter(link -> link.kind() == CAME_FROM);
+        Stream<WorkLink> saved = links.from(key).stream().filter(link -> link.kind() == CAME_FROM && !(isTracked(key) && madeForLater(link)));
         return Stream.concat(WorkLink.taskId(key).flatMap(id -> tasks.find(TaskId.valueOf(id))).stream()
                 .flatMap(task -> task.interactive() ? started(task) : owner(task).stream()), saved);
     }

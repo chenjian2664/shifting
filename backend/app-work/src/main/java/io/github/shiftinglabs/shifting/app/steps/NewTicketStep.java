@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.steps;
 
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workitem.UnifiedWorkItem;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemCommand;
@@ -29,6 +30,7 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import org.springframework.stereotype.Component;
@@ -59,14 +61,16 @@ class NewTicketStep
     private final WorkItemStore items;
     private final WorkItemPublicationService publications;
     private final HeldSources held;
+    private final WorkOrigins origins;
 
-    NewTicketStep(JiraService jira, WorkItemService work, WorkItemStore items, WorkItemPublicationService publications, HeldSources held)
+    NewTicketStep(JiraService jira, WorkItemService work, WorkItemStore items, WorkItemPublicationService publications, HeldSources held, WorkOrigins origins)
     {
         this.jira = requireNonNull(jira, "jira is null");
         this.work = requireNonNull(work, "work is null");
         this.items = requireNonNull(items, "items is null");
         this.publications = requireNonNull(publications, "publications is null");
         this.held = requireNonNull(held, "held is null");
+        this.origins = requireNonNull(origins, "origins is null");
     }
 
     @Override
@@ -125,7 +129,9 @@ class NewTicketStep
                 }
             }
         }
-        return made(id).map(created -> new Outcome(State.DONE, ticket.relates().flatMap(key -> relate(step.workspaceId(), created, key)), Optional.of(created.url())))
+        Optional<JiraIssueSource> made = made(id);
+        made.ifPresent(created -> step.taskId().ifPresent(task -> origins.made(task, WorkLink.jira(created.cloudId(), created.issueId()), created.updatedAt())));
+        return made.map(created -> new Outcome(State.DONE, ticket.relates().flatMap(key -> relate(step.workspaceId(), created, key)), Optional.of(created.url())))
                 .orElseGet(() -> new Outcome(State.UNSURE, Optional.of(LOST), Optional.of(AgendaRefs.work(id))));
     }
 

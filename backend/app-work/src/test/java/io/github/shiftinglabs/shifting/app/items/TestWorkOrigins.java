@@ -50,7 +50,9 @@ import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -82,6 +84,54 @@ class TestWorkOrigins
 
         assertThat(origins.of(WorkLink.task(fix.id().toString()), Optional.empty())).extracting(WorkLink::title)
                 .containsExactly("DEMO-7 Uploads fail over 10 MB", "task “Why do uploads fail?”", "Slack, #support");
+        assertThat(origins.madeIn(TICKET)).as("that ticket goes on from the question").isEmpty();
+    }
+
+    @Test
+    void workOnWhatAnAgentMadeForLaterIsNoOtherRoundOfTheTaskThatMadeIt()
+    {
+        AgentTask maker = task("Raise the limit");
+        String made = WorkLink.task(maker.id().toString());
+        String issue = "ISSUE:github.com:7031";
+        String later = WorkLink.task(TaskId.random().toString());
+        when(links.from(later)).thenReturn(ImmutableList.of(link(later, issue, "owner/repo#31 Name the limit")));
+        when(links.from(made)).thenReturn(ImmutableList.of(link(made, TICKET, "DEMO-7 Uploads fail over 10 MB")));
+
+        origins.made(maker.id().toString(), issue, NOW);
+        WorkLink saved = link(issue, made, "task “Raise the limit”");
+        verify(links).save(saved);
+        when(links.from(issue)).thenReturn(ImmutableList.of(saved));
+
+        assertThat(origins.of(later, Optional.empty())).extracting(WorkLink::to).containsExactly(issue);
+        assertThat(origins.of(issue, Optional.empty())).isEmpty();
+        assertThat(origins.madeIn(issue)).contains(saved);
+
+        // An agent's work item says it too, once it is published.
+        when(links.from(issue)).thenReturn(ImmutableList.of());
+        when(workItems.findByIdentity(issue)).thenReturn(Optional.of(item(maker, NOW)));
+        WorkLink written = link("WORK:upload-limits", made, "task “Raise the limit”");
+        when(links.from("WORK:upload-limits")).thenReturn(ImmutableList.of(written));
+        assertThat(origins.madeIn(issue)).contains(written);
+
+        // Also when that answered a question in Slack, since nothing goes on from a work item that was published.
+        when(links.from(made)).thenReturn(ImmutableList.of(link(made, WorkLink.slack("slack:C1:1"), "Slack, #support")));
+        assertThat(origins.of(issue, Optional.empty())).isEmpty();
+        assertThat(origins.madeIn(issue)).contains(written);
+
+        // Of a deleted one that left no pull request nothing is there to open.
+        when(tasks.find(maker.id())).thenReturn(Optional.empty());
+        assertThat(origins.madeIn(issue)).isEmpty();
+    }
+
+    @Test
+    void aMakerThatIsGoneOrCannotBeSavedChangesNothing()
+    {
+        origins.made(TaskId.random().toString(), "ISSUE:github.com:7031", NOW);
+        verify(links, never()).save(any());
+
+        doThrow(new IllegalStateException("The database is locked")).when(links).save(any());
+        origins.made(task("Raise the limit").id().toString(), "ISSUE:github.com:7031", NOW);
+        verify(links).save(any());
     }
 
     @Test

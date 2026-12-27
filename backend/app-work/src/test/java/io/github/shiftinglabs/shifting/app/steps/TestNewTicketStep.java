@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
 import io.github.shiftinglabs.shifting.app.service.epic.InMemoryEpicStore;
@@ -38,6 +39,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
@@ -66,6 +68,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
@@ -93,7 +96,8 @@ class TestNewTicketStep
                 }
             }, clock);
     private final WorkItemPublicationService publications = new WorkItemPublicationService(work, workspaces, mock(WorkspaceIssueService.class), jira, clock);
-    private final NewTicketStep tickets = new NewTicketStep(jira, work, items, publications, held);
+    private final WorkOrigins made = mock(WorkOrigins.class);
+    private final NewTicketStep tickets = new NewTicketStep(jira, work, items, publications, held, made);
 
     @BeforeEach
     void setUp()
@@ -146,6 +150,22 @@ class TestNewTicketStep
         assertThat(tickets.repeatable()).isTrue();
         assertThat(run(2, TICKET)).isEqualTo(Outcome.done(Optional.of(CREATED)));
         created(1);
+    }
+
+    @Test
+    void theTicketLeadsBackToTheTaskThatPlannedItAndItsWorkItemDoesNot()
+    {
+        PullRequestStep planned = step(1, TICKET).toBuilder().taskId(Optional.of("t1")).build();
+        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "No such type"))
+                .doReturn(new JiraIssueSource("connection", "cloud", "10012", "DEMO-12", CREATED, "Name", "", NOW))
+                .when(jira).publishWorkItem(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        assertThat(tickets.run(planned, Optional.empty()).state()).isEqualTo(State.FAILED);
+        verifyNoInteractions(made);
+
+        assertThat(tickets.run(planned, Optional.empty()).state()).isEqualTo(State.DONE);
+        // The user may have changed its words, and then they are not for that task to read.
+        verify(made).made("t1", WorkLink.jira("cloud", "10012"), NOW);
+        verifyNoMoreInteractions(made);
     }
 
     @Test

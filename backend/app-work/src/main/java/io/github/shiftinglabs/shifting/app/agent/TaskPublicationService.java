@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.ai.AgentAttribution;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
@@ -45,6 +46,7 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.domain.CreatedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
@@ -52,6 +54,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail.ActivityIte
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingUrls;
 import org.slf4j.Logger;
@@ -132,6 +135,7 @@ public class TaskPublicationService
     private final PullRequestRefreshService refresh;
     private final TaskTurnWords words;
     private final WorkItemPublicationService workItems;
+    private final ObjectProvider<WorkOrigins> origins;
     private final CommentWordsService samples;
     private final ObjectProvider<DevelopmentFollowupCoordinator> followups;
     private final Striped<Lock> operations = Striped.lock(64);
@@ -140,7 +144,7 @@ public class TaskPublicationService
 
     public TaskPublicationService(TaskPullRequestReplacementService replacements, AgentTurnStore turns, QueuedInputStore queue, DevelopmentGitInspector git,
             WorkspaceHostingService hosting, HostingIntegrations integrations, TaskPullRequestOwnership ownership, PullRequestService pullRequests,
-            PullRequestRefreshService refresh, TaskTurnWords words, WorkItemPublicationService workItems, CommentWordsService samples,
+            PullRequestRefreshService refresh, TaskTurnWords words, WorkItemPublicationService workItems, ObjectProvider<WorkOrigins> origins, CommentWordsService samples,
             ObjectProvider<DevelopmentFollowupCoordinator> followups)
     {
         this.replacements = requireNonNull(replacements, "replacements is null");
@@ -154,6 +158,7 @@ public class TaskPublicationService
         this.refresh = requireNonNull(refresh, "refresh is null");
         this.words = requireNonNull(words, "words is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
+        this.origins = requireNonNull(origins, "origins is null");
         this.samples = requireNonNull(samples, "samples is null");
         this.followups = requireNonNull(followups, "followups is null");
     }
@@ -441,8 +446,10 @@ public class TaskPublicationService
         HostingTarget target = current.destination().target();
         try {
             if (current.item().isEmpty()) {
-                return "Created " + integrations.of(target).issues()
-                        .create(target, current.title(), target.access().server().provider().withoutCommands(current.body())).url() + ".";
+                HostedIssueSource created = integrations.of(target).issues()
+                        .create(target, current.title(), target.access().server().provider().withoutCommands(current.body()));
+                origins.getObject().made(id.toString(), WorkItemLink.issueIdentity(created.host(), created.issueId()), created.updatedAt());
+                return "Created " + created.url() + ".";
             }
             WorkItem item = current.item().orElseThrow();
             // The new issue has no URL here until the issue cache reads it.

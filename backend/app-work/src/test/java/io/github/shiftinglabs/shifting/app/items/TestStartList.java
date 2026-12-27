@@ -955,6 +955,19 @@ class TestStartList
     }
 
     @Test
+    void ofTheTaskThatMadeAnIssueForLaterTheListHasALineAndNotItsRequest()
+    {
+        AgentTask maker = saved("Stream uploads", -120, "Stream them", "They stream now.");
+        String issue = WorkItemLink.issueIdentity("github.com", 7031);
+        items.hostIssue(items.target(), 31, "Name the limit in the docs", "It is 10 MB");
+        cameFrom(issue, "owner/repo#31 Name the limit in the docs");
+        when(items.origins.madeIn(issue)).thenReturn(Optional.of(link(issue, CAME_FROM, WorkLink.task(maker.id().toString()), "task “Stream uploads”")));
+
+        assertThat(read(sent(SentWords.typed("Do it")))).contains("Started from\n- owner/repo#31 “Name the limit in the docs”",
+                "Earlier work on it\n- task:" + maker.id() + " “Stream uploads” · task, open · last answer: “They stream now.”\n").doesNotContain("The user asked", "Stream them");
+    }
+
+    @Test
     void anotherNextTaskIsNoLastRoundHoweverNewItIs()
     {
         AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now.");

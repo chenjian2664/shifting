@@ -191,6 +191,22 @@ class TestWholeChain
         assertThat(items.open("DEMO-7")).contains("Uploads fail over 10 MB", "What else names it: " + THREAD + " “ben in #uploads” · Slack messages\n");
     }
 
+    /** The task that made an issue for later work is one step away, and who may not know of it gets only a count. */
+    @Test
+    void anIssueLeadsToTheTaskInWhichAnAgentMadeIt()
+    {
+        AgentTask maker = items.saved(task("workspace", "A secret plan"));
+        when(items.origins.madeIn("ISSUE:github.com:7031"))
+                .thenReturn(Optional.of(link("ISSUE:github.com:7031", CAME_FROM, WorkLink.task(maker.id().toString()), "task “A secret plan”")));
+        assertThat(items.open("owner/repo#31")).contains("Made in: task:" + maker.id() + " “A secret plan” · task, open\n");
+
+        items.publicWith();
+        when(items.gate.holds(maker)).thenReturn(true);
+        // The other one is the ticket that names the issue.
+        assertThat(items.open("owner/repo#31")).contains("Links left out because they may be private or belong to another repository: 2\n")
+                .doesNotContain("secret", maker.id().toString());
+    }
+
     /** What the user adds while an agent works is as much a part of the work as what it began with. */
     @Test
     void whatWasAddedWhileAnAgentWorkedOpensForTheNextTask()

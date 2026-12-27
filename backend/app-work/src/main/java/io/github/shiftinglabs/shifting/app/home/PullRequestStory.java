@@ -190,7 +190,8 @@ class PullRequestStory
     /** What the thing with this key came from, the first thing first, as its text says it. */
     private List<WorkRef> started(String key, String pull)
     {
-        return inOrder(key, origins.of(key, Optional.of(pull))).map(refs::to).collect(toImmutableList());
+        return inOrder(key, origins.of(key, Optional.of(pull))).flatMap(link -> Stream.concat(origins.madeIn(link.to()).stream(), Stream.of(link))).map(refs::to)
+                .distinct().collect(toImmutableList());
     }
 
     private static Stream<WorkLink> inOrder(String key, List<WorkLink> from)
