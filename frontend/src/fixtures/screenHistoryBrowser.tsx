@@ -15,7 +15,6 @@ import { flushSync } from 'react-dom';
 import { prDetail } from '../pulls/fixtures/pullRequest';
 import { EMPTY_TIMELINE_PAYLOAD } from '../pulls/model';
 import { zoomReference } from '../githubReference';
-import { LEAVE_PAGE } from '../Zoom';
 import { openWorkListApp } from './workListApp';
 import { assert, button, changeInput, element, settle, until } from './harness';
 import '../index.css';
@@ -187,22 +186,7 @@ export async function runWorkspace(): Promise<{ name: string }[]> {
     await until(() => window.location.hash === '#/workspaces', 'With nothing over the workspace, Workspaces lists them all');
     passed.push({ name: 'all workspaces' });
 
-    // Stands for a card with unsaved work, which holds the leaving back until it is answered.
-    const held: (() => void)[] = [];
-    const hold = (event: Event) => { event.preventDefault(); held.push((event as CustomEvent<() => void>).detail); };
     window.location.hash = home; await overview('The workspace again');
-    window.addEventListener(LEAVE_PAGE, hold);
-    try {
-      for (const [name, press] of ways) {
-        openPin(7); await pull(`${name}: the pull request opens again`);
-        await press(); await settle();
-        assert(held.length === 1 && page() !== undefined, `${name}: unsaved work is asked about, and nothing closes meanwhile: asked ${held.length} times`);
-        held.pop()?.(); await overview(`${name}: once that is answered the Overview is back`);
-      }
-    }
-    finally { window.removeEventListener(LEAVE_PAGE, hold); }
-    passed.push({ name: 'unsaved work' });
-
     openPin(7); await pull('A pull request before a double click');
     const place = button('Workspaces', places());
     place.click(); await settle(); place.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));

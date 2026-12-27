@@ -53,28 +53,6 @@ export const KeptPage = memo(function KeptPage({ shown, children }: { shown: boo
 /** Whether this page is in a tab beside a task's conversation, whose tab closes it. */
 export const PageInTab = createContext(false);
 
-/** Back or Forward is about to close the card on top. A listener that prevents it runs the event's `detail` itself. */
-export const LEAVE_PAGE = 'shifting:leave-page';
-
-/** Whether Back or Forward would close this card: it is on top, with no web page over it. A page stays ready instead. */
-export const BackLeaves = createContext(false);
-
-/** Asks before Back drops a card's unsaved work; `leave` runs what it is given at once when there is none. A card Back leaves some other way is not `active`. */
-export function useLeavePage(leave: (act: () => void) => void, active = true): void {
-  const asks = useContext(BackLeaves) && active;
-  const latest = useRef(leave);
-  latest.current = leave;
-  useEffect(() => {
-    if (!asks) return;
-    const listen = (event: Event) => {
-      event.preventDefault();
-      latest.current((event as CustomEvent<() => void>).detail);
-    };
-    window.addEventListener(LEAVE_PAGE, listen);
-    return () => window.removeEventListener(LEAVE_PAGE, listen);
-  }, [asks]);
-}
-
 export type ZoomControls = {
   full: boolean;
   toggle: () => void;

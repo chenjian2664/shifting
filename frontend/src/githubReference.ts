@@ -169,7 +169,7 @@ export async function openGitHubReference(reference: GitHubReference, preview?: 
  * A github.com pull request or issue link from a web page or another app: Shifting's own page when it can show it,
  * else GitHub's page.
  */
-export async function openGitHubLink(url: string, showWebPage: () => Promise<void>, keepPage = false): Promise<void> {
+export async function openGitHubLink(url: string, showWebPage: () => Promise<void>): Promise<void> {
   const link = new URL(url);
   link.pathname = link.pathname.replace(/\/(?:files|commits|checks)\/?$/, '');
   const reference = parseGitHubReference(link.href);
@@ -182,8 +182,6 @@ export async function openGitHubLink(url: string, showWebPage: () => Promise<voi
     : found?.kind === 'pull' ? { kind: 'pull', repo: found.detail.repo, number }
       : found?.kind === 'issue' && found.workspaceId !== null ? { kind: 'issue', repo, number, workspaceId: found.workspaceId } : null;
   if (target === null) return showWebPage();
-  // A page beside the app stays; the pull request or issue opens on the app's side.
-  if (!keepPage) await window.bridge.hideInAppBrowser();
   zoomReference(target);
 }
 

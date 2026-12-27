@@ -95,6 +95,8 @@ export function useScreenHistory({ page, cards, web, tabs, show }: Screen & { ta
   goInPage: (direction: -1 | 1) => boolean;
   /** Goes to the step before or after this one; false when there is none that way. */
   go: (direction: -1 | 1) => boolean;
+  /** What that step shows; null when there is none that way. */
+  ahead: (direction: -1 | 1) => Screen | null;
 } {
   // Kept beside the browser's history by entry: a reload starts it over, and its older entries then show their route alone.
   const steps = useRef(new Map<string, Step>());
@@ -240,12 +242,17 @@ export function useScreenHistory({ page, cards, web, tabs, show }: Screen & { ta
     if (next !== null) travel(next.key);
     return next !== null;
   };
-  const moves = useRef({ goInPage, go });
-  moves.current = { goInPage, go };
+  const ahead = (direction: -1 | 1): Screen | null => {
+    const next = beyond(direction);
+    return next === null ? null : stepOf(next);
+  };
+  const moves = useRef({ goInPage, go, ahead });
+  moves.current = { goInPage, go, ahead };
   return {
     canGoBack: withinPage(-1) || beyond(-1) !== null,
     canGoForward: withinPage(1) || beyond(1) !== null,
     goInPage: useCallback(direction => moves.current.goInPage(direction), []),
     go: useCallback(direction => moves.current.go(direction), []),
+    ahead: useCallback(direction => moves.current.ahead(direction), []),
   };
 }

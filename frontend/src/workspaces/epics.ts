@@ -20,6 +20,7 @@ import type { JiraIssue } from '../jira/contracts';
 import { pollVisible } from '../ide/pollVisible';
 import type { Bridge, ItemStartChoice } from '../types';
 import { workspaceRoute } from './model';
+import { closeCards } from '../closeCards';
 import { createListeners } from '../listeners';
 import { errorMessage } from '../errorMessage';
 import { useInOrder, useLoaded, type Known } from '../settings/saves';
@@ -281,9 +282,11 @@ let waitingStart: EpicStart | null = null;
 
 /** Hands the start to its workspace's page; when another page is on screen, the workspace opens and takes it there. */
 export function startEpicWork(start: EpicStart): void {
-  waitingStart = start;
-  window.dispatchEvent(new CustomEvent(EPIC_START));
-  if (waitingStart !== null) window.location.hash = workspaceRoute(start.workspaceId);
+  closeCards(() => {
+    waitingStart = start;
+    window.dispatchEvent(new CustomEvent(EPIC_START));
+    if (waitingStart !== null) window.location.hash = workspaceRoute(start.workspaceId);
+  });
 }
 
 /** The start waiting for this workspace, taken once. */

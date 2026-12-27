@@ -310,7 +310,6 @@ describe('pull request and issue links from web pages and other apps', () => {
       fetchWorkspaceIssue: vi.fn(async (): Promise<unknown> => null),
       fetchPullRequestDetailByRef: vi.fn(async () => { if (detail === null) throw new Error('Not found'); return detail; }),
       fetchGitHubIssuePreview: vi.fn(async () => { if (issue === null) throw new Error('Not found'); return issue; }),
-      hideInAppBrowser: vi.fn(async () => {}),
     };
     const dispatchEvent = vi.fn();
     vi.stubGlobal('window', { bridge, dispatchEvent, location: { hash: '#/home' } });
@@ -322,16 +321,8 @@ describe('pull request and issue links from web pages and other apps', () => {
     await openGitHubLink('https://github.com/owner/repo/pull/7/files?w=1', web);
     expect(bridge.findStoredPullRequest).toHaveBeenCalledWith('owner/repo', 7);
     expect(bridge.fetchPullRequestDetailByRef).not.toHaveBeenCalled();
-    expect(bridge.hideInAppBrowser).toHaveBeenCalledOnce();
     expect(zoomed(dispatchEvent)).toEqual([{ kind: 'pull', repo: 'Owner/Repo', number: 7 }]);
     expect(web).not.toHaveBeenCalled();
-  });
-
-  it('keeps a page beside the app open while the pull request opens on the app side', async () => {
-    const { bridge, dispatchEvent, web } = stub({ repo: 'owner/repo', number: 7 }, null);
-    await openGitHubLink('https://github.com/owner/repo/pull/7', web, true);
-    expect(bridge.hideInAppBrowser).not.toHaveBeenCalled();
-    expect(zoomed(dispatchEvent)).toEqual([{ kind: 'pull', repo: 'owner/repo', number: 7 }]);
   });
 
   it('asks GitHub for one not stored, and shows GitHub\'s page when Shifting can\'t read it', async () => {
@@ -344,7 +335,6 @@ describe('pull request and issue links from web pages and other apps', () => {
     const missing = stub(null, null);
     await openGitHubLink('https://github.com/private/repo/pull/9', missing.web);
     expect(missing.web).toHaveBeenCalledOnce();
-    expect(missing.bridge.hideInAppBrowser).not.toHaveBeenCalled();
   });
 
   it('shows an issue of a watched repository on Shifting\'s page, and any other on GitHub\'s', async () => {
@@ -352,7 +342,6 @@ describe('pull request and issue links from web pages and other apps', () => {
     const watching = stub(null, null, issue);
     await openGitHubLink('https://github.com/Owner/Repo/issues/5', watching.web);
     expect(watching.bridge.findStoredPullRequest).not.toHaveBeenCalled();
-    expect(watching.bridge.hideInAppBrowser).toHaveBeenCalledOnce();
     expect(zoomed(watching.dispatchEvent)).toEqual([{ kind: 'issue', repo: 'Owner/Repo', number: 5, workspaceId: 'workspace' }]);
     const other = stub(null, null, issue);
     await openGitHubLink('https://github.com/other/repo/issues/5', other.web);

@@ -12,7 +12,9 @@
  * limitations under the License.
  */
 
+import { closeCards } from '../closeCards';
 import type { ReportSpan, WeeklyReportDto, WeeklyReportMarkDto } from '../types';
+import { openRoute } from '../workListOpening';
 
 /** What the report button says for a week: write one, the Assistant writing it, or the saved one. */
 export type ReportButton = { label: string; icon: 'sparkles' | 'file-text' | null; busy: boolean; title: string };
@@ -132,9 +134,11 @@ export type CalendarAsk = { day: string; report: boolean; span?: ReportSpan };
 let asked: CalendarAsk | null = null;
 
 function ask(value: CalendarAsk): void {
-  asked = value;
-  window.dispatchEvent(new Event(OPEN_CALENDAR));
-  window.location.hash = '#/calendar';
+  closeCards(() => {
+    asked = value;
+    window.dispatchEvent(new Event(OPEN_CALENDAR));
+    openRoute('#/calendar');
+  });
 }
 
 /** Opens the Calendar at a week, with its Summary beside it. */

@@ -13,17 +13,18 @@
  */
 import { Activity, useEffect, useRef, useState, type ReactNode } from 'react';
 import { afterMotion } from './afterMotion';
+import { CardKey } from './closeCards';
 import type { ZoomedReference } from './githubReference';
 import { layerKey } from './screenHistory';
-import { BackLeaves, LayerCovered } from './Zoom';
+import { LayerCovered } from './Zoom';
 
 /** One card over the page. Closed, it stops at once, and its picture stays for its way out (css/zoom.css). */
-function ZoomLayer({ open, under, inert, onGone, children }: { open: boolean; /** Another card lies on it. */ under: boolean; inert: boolean; onGone: () => void; children: ReactNode }) {
+function ZoomLayer({ card, open, under, inert, onGone, children }: { card: string; open: boolean; /** Another card lies on it. */ under: boolean; inert: boolean; onGone: () => void; children: ReactNode }) {
   const layer = useRef<HTMLDivElement>(null);
   const gone = useRef(onGone);
   gone.current = onGone;
   useEffect(() => open ? undefined : afterMotion(layer.current?.firstElementChild, () => gone.current()), [open]);
-  return <div ref={layer} className="zoom-layer" style={{ display: 'contents' }} data-kept={open ? undefined : ''} data-under={under ? '' : undefined} inert={inert || !open}>
+  return <div ref={layer} className="zoom-layer" style={{ display: 'contents' }} data-card={card} data-kept={open ? undefined : ''} data-under={under ? '' : undefined} inert={inert || !open}>
     <Activity mode={open ? 'visible' : 'hidden'}><div className="zoom-layer__card" style={{ display: 'contents' }}>{children}</div></Activity>
   </div>;
 }
@@ -48,8 +49,8 @@ export function ZoomLayers({ layers, covered, behind, children }: {
   return <>{cards.map(card => {
     const key = layerKey(card), open = layers.includes(card), under = open && card !== layers.at(-1);
     return <LayerCovered.Provider key={key} value={covered || under}>
-      <ZoomLayer open={open} under={under} inert={under || behind} onGone={() => setDrawn(current => current.filter(each => layerKey(each) !== key))}>
-        <BackLeaves.Provider value={!behind && !under}>{children(card)}</BackLeaves.Provider>
+      <ZoomLayer card={key} open={open} under={under} inert={under || behind} onGone={() => setDrawn(current => current.filter(each => layerKey(each) !== key))}>
+        <CardKey.Provider value={key}>{children(card)}</CardKey.Provider>
       </ZoomLayer>
     </LayerCovered.Provider>;
   })}</>;

@@ -12,24 +12,36 @@
  * limitations under the License.
  */
 import { useCallback, useRef, useState } from 'react';
+import { useAskedToClose } from '../closeCards';
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { IdeUnsavedChanges } from './contracts';
 
-/** The code in a screen's editor that is not saved: `track` hears of it, and `ask` runs what drops it once `question` is answered with yes. */
-export function useUnsavedCode() {
-  const unsaved = useRef<IdeUnsavedChanges>({ files: [], drafts: 0 });
-  const [asked, setAsked] = useState<{ changes: IdeUnsavedChanges; act: () => void } | null>(null);
-  const track = useCallback((changes: IdeUnsavedChanges) => { unsaved.current = changes; }, []);
-  const ask = useCallback((act: () => void) => {
-    const changes = unsaved.current;
-    if (changes.files.length === 0 && changes.drafts === 0) act();
-    else setAsked({ changes, act });
+const goOn = (act: () => void): void => act();
+
+/**
+ * The code in a screen's editor that is not saved: `track` hears of it, and `ask` runs what drops it once `question` is answered with yes.
+ * `leave` is for what takes the whole screen's place. In a card it goes on at once, since whatever closes a card asks it first; `left` then
+ * hears that it closes.
+ */
+export function useUnsavedCode(left?: () => void) {
+  const changes = useRef<IdeUnsavedChanges>({ files: [], drafts: 0 });
+  const [asked, setAsked] = useState<{ changes: IdeUnsavedChanges; yes: () => void; no?: () => void } | null>(null);
+  const track = useCallback((next: IdeUnsavedChanges) => { changes.current = next; }, []);
+  const unsaved = useCallback(() => changes.current.files.length > 0 || changes.current.drafts > 0, []);
+  const open = useCallback((yes: () => void, no?: () => void) => {
+    setAsked({ changes: changes.current, yes, no });
+    return () => setAsked(null);
   }, []);
+  const ask = useCallback((act: () => void) => {
+    if (unsaved()) open(act);
+    else act();
+  }, [open, unsaved]);
+  const inCard = useAskedToClose({ unsaved, ask: open, left });
   const question = asked !== null && <ConfirmDialog title="Discard unsaved changes?" confirmLabel="Discard"
-    onConfirm={() => { setAsked(null); asked.act(); }} onCancel={() => setAsked(null)}>
+    onConfirm={() => { setAsked(null); asked.yes(); }} onCancel={() => { setAsked(null); asked.no?.(); }}>
     <UnsavedChanges {...asked.changes} />
   </ConfirmDialog>;
-  return { track, ask, question };
+  return { track, ask, leave: inCard ? goOn : ask, question };
 }
 
 export default function UnsavedChanges({ files, drafts }: IdeUnsavedChanges) {

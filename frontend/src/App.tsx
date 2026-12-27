@@ -29,6 +29,7 @@ import Toast from './Toast';
 import { slideWorkList } from './slideWorkList';
 import { readWorkListWidth, WorkListEdge } from './WorkListEdge';
 import ChatsPage, { useOpenChat } from './chat/ChatsPage';
+import { closeCards, dropQuestion, holdsUnsaved, onYes } from './closeCards';
 import { sameJson } from './dataCache';
 import { errorMessage } from './errorMessage';
 import { useChat } from './chat/chatStore';
@@ -63,7 +64,7 @@ import InAppBrowser from './InAppBrowser';
 import { BesideEdge, besideFits, besideWidth, readBeside, readBesideWidth, saveBeside, useWindowWidth } from './PageBeside';
 import LogoLoading from './LogoLoading';
 import { useLeaveOpening } from './Opening';
-import { navigationShortcutDirection, type NavigationMode } from './navigationHistory';
+import { navigationShortcutDirection, type NavigateEvent, type NavigationMode } from './navigationHistory';
 import HostingOnboarding from './hosting/HostingOnboarding';
 import { CloudGate } from './onboarding/CloudStart';
 import SetupFlow from './onboarding/SetupFlow';
@@ -111,7 +112,7 @@ import { EPIC_START } from './workspaces/epics';
 import WorkspaceShell from './workspaces/WorkspaceShell';
 import WorkspaceBar from './workspaces/WorkspaceBar';
 import WorkspaceItemLayer from './workspaces/WorkspaceItemLayer';
-import { KeptPage, LayerCovered, LEAVE_PAGE, PageView, ZoomAsPage } from './Zoom';
+import { KeptPage, LayerCovered, PageView, ZoomAsPage } from './Zoom';
 import { ZoomLayers } from './ZoomLayers';
 import { OPEN_AS_PAGE, openFromWorkList, ROUTE_AGAIN, taskPageRoute, type PageTarget } from './workListOpening';
 import { readPageOpening } from './pageOpening';
@@ -265,7 +266,7 @@ function AppContent() {
   }, []);
   // A pull request or issue link from a page or another app opens Shifting's own page when it can.
   useEffect(() => window.bridge.onInAppBrowserGitHubLink(({ url, tabId }) => browserAction(openGitHubLink(url,
-    () => tabId === null ? window.bridge.openInAppBrowser(url, undefined, true) : window.bridge.inAppNavigate(tabId, url, true), besideNow.current))), [browserAction]);
+    () => tabId === null ? window.bridge.openInAppBrowser(url, undefined, true) : window.bridge.inAppNavigate(tabId, url, true)))), [browserAction]);
   useEffect(() => window.bridge.onInAppBrowserCopied(say), []);
   // An empty group opens a New page in it, to find the first page to add.
   const openGroup = useCallback((groupId: string) => {
@@ -295,7 +296,8 @@ function AppContent() {
     }
     return window.bridge.hideInAppBrowser();
   }, [tabGroup]);
-  const backToApp = useCallback(() => browserAction(hidePage()), [browserAction, hidePage]);
+  // The press that brings the app back opens something there, which may have to ask first. The web page goes only after that, and stays on a no.
+  const backToApp = useCallback(() => { window.setTimeout(() => onYes(() => browserAction(hidePage()))); }, [browserAction, hidePage]);
   const workspaceRef = useRef(workspace);
   /** The one the page is about, there or not. */
   const placeWorkspace = useRef<string | null>(null);
@@ -361,14 +363,12 @@ function AppContent() {
     return (web === null ? hidePage() : window.bridge.selectInAppBrowserTab(web))
       .catch(cause => setBrowserError(cause instanceof Error ? cause.message : 'Unable to update web pages.'));
   };
-  const { canGoBack, canGoForward, goInPage, go } = useScreenHistory({ page: pageLayer, cards: layers, web: browserTab?.id ?? null, tabs: browser.tabs, show: showScreen });
-  // Back and Forward ask first when the card they close holds unsaved work.
+  const { canGoBack, canGoForward, goInPage, go, ahead: stepAhead } = useScreenHistory({ page: pageLayer, cards: layers, web: browserTab?.id ?? null, tabs: browser.tabs, show: showScreen });
   const step = useCallback((direction: -1 | 1, inPage = false) => {
     if (inPage && goInPage(direction)) return;
-    let left = false;
-    const leave = () => { if (!left) left = go(direction); };
-    if (window.dispatchEvent(new CustomEvent(LEAVE_PAGE, { cancelable: true, detail: leave }))) leave();
-  }, [go, goInPage]);
+    const next = stepAhead(direction);
+    if (next !== null) closeCards(() => { go(direction); }, next.cards.map(layerKey));
+  }, [go, goInPage, stepAhead]);
   useEffect(() => window.bridge.onInAppBrowserStep?.(({ direction, inPage }) => step(direction, inPage)), [step]);
   // Coming back from an item or a web page is when a pick may have finished: Today, Lately and Growth read again.
   const over = layers.length + (pageLayer === null ? 0 : 1) + (browserOpen ? 1 : 0);
@@ -418,21 +418,35 @@ function AppContent() {
     }
     // Asked for twice, it is on its way.
     if (hashAhead()) return;
-    askFor(null);
-    setLayers([]);
-    setPageLayer(null);
-    setTaskSwitcher(null);
+    closeCards(() => {
+      askFor(null);
+      setLayers([]);
+      setPageLayer(null);
+      setTaskSwitcher(null);
+    });
   }, [askFor]);
-
-  /** Closes what covers the route; a card with unsaved work asks first. */
-  const uncoverRoute = useCallback(() => {
-    const leave = () => {
-      openPage(window.location.hash);
-      // Pressed twice, a place would go on from the page it has just brought back.
-      pressedAway();
+  // An address closes every card, whatever sets it: a place, a link anywhere, the phone. So it changes only once the cards said yes.
+  useEffect(() => {
+    const hold = (event: Event) => {
+      const { navigationType, hashChange, destination } = event as NavigateEvent;
+      if (navigationType !== 'push' || !hashChange || !holdsUnsaved()) return;
+      event.preventDefault();
+      closeCards(() => {
+        // The answer was given in the app, which is where it goes on.
+        if (!besideNow.current) backToApp();
+        openPage(new URL(destination.url).hash);
+      });
     };
-    if (window.dispatchEvent(new CustomEvent(LEAVE_PAGE, { cancelable: true, detail: leave }))) leave();
-  }, [openPage]);
+    window.navigation.addEventListener('navigate', hold);
+    return () => window.navigation.removeEventListener('navigate', hold);
+  }, [backToApp, openPage]);
+
+  /** Closes what covers the route. */
+  const uncoverRoute = useCallback(() => closeCards(() => {
+    openPage(window.location.hash);
+    // Pressed twice, a place would go on from the page it has just brought back.
+    pressedAway();
+  }), [openPage]);
   useEffect(() => {
     window.addEventListener(ROUTE_AGAIN, uncoverRoute);
     return () => window.removeEventListener(ROUTE_AGAIN, uncoverRoute);
@@ -551,8 +565,10 @@ function AppContent() {
   useEffect(() => window.bridge.onAssistantOpenCard?.(id => {
     backToApp();
     setPaletteOpen(false);
-    openPage('#/home');
-    showDecide(id);
+    closeCards(() => {
+      openPage('#/home');
+      showDecide(id);
+    });
   }), [backToApp, openPage]);
 
   // ⌘L's box is one floating box among the others: it closes theirs and goes back to the app from a web page, as ⌘J does, and steps aside for them.
@@ -589,7 +605,10 @@ function AppContent() {
   }, []);
 
   // A reminder's alert opens the Calendar on its day.
-  useEffect(() => window.bridge.onCalendarOpenDay?.(openCalendarDay), []);
+  useEffect(() => window.bridge.onCalendarOpenDay?.(day => {
+    backToApp();
+    openCalendarDay(day);
+  }), [backToApp]);
 
   useEffect(() => window.bridge.onAppNoticeOpen?.(target => {
     if (target.workItemId) {
@@ -602,10 +621,7 @@ function AppContent() {
     }
     backToApp();
     setPaletteOpen(false);
-    if (target.artifact) {
-      openPage(workspaceRoute(target.workspaceId, 'artifacts'));
-      openArtifact(target.workspaceId, target.taskId);
-    }
+    if (target.artifact) openArtifact(target.workspaceId, target.taskId);
     else if (target.reviewId !== null) openPage(workspaceReviewTaskRoute(target.workspaceId, target.reviewId));
   }), [backToApp, openPage]);
 
@@ -635,12 +651,12 @@ function AppContent() {
       setPaletteOpen(false);
       askFor(null);
     };
-    const showPage = (target: PageTarget) => {
+    const showPage = (target: PageTarget) => closeCards(() => {
       uncover();
       setLayers([]);
       // The address's own page has it already, under whatever closes here.
       setPageLayer(taskPageRoute(target) === window.location.hash ? null : target);
-    };
+    });
     const open = (event: Event) => {
       const target = (event as CustomEvent<ZoomedReference>).detail;
       // A start, such as an Epic's Run, still opens its composer when its page is already there.
@@ -654,6 +670,8 @@ function AppContent() {
         showPage(target);
         return;
       }
+      // It is what was asked for last, and would lie unseen over a card that asks.
+      dropQuestion();
       uncover();
       // A reference that is already open comes back to the top, as it was, instead of opening twice.
       setLayers(current => [
@@ -737,10 +755,11 @@ function AppContent() {
       stop?.();
     };
   }, [status]);
-  // Another web page in front takes the place of what was open to find one.
+  // Another web page in front takes the place of what was open to find one, or to ask.
   const frontPage = browser.activeTabId;
   useEffect(() => {
     if (frontPage === null) return;
+    dropQuestion();
     setPaletteOpen(false);
     setTaskSwitcher(null);
   }, [frontPage]);
@@ -773,9 +792,10 @@ function AppContent() {
     if (current) navigateTo(workspacePullRequestRoute(current.id, number), mode);
   }, [navigateTo]);
 
-  // Closing goes back to what was there before it. A pull request's page closes only on its way to another route.
-  const closePage = (target: PageTarget) => { if (target.kind === 'pull' || !go(-1)) setPageLayer(null); };
-  const closeLayer = (key: string) => setLayers(current => current.filter(layer => layerKey(layer) !== key));
+  // Closing goes back to what was there before it.
+  const closePage = () => { if (!go(-1)) setPageLayer(null); };
+  const closeLayer = (key: string) => closeCards(() => setLayers(current => current.filter(layer => layerKey(layer) !== key)),
+    layers.map(layerKey).filter(each => each !== key));
 
   const selectAgentTask = useCallback((taskId: string | null, mode: NavigationMode) => {
     const current = workspaceRef.current;
@@ -932,9 +952,9 @@ function AppContent() {
       return false;
     }
     // Read before the browser steps aside: a busy Mac hardly runs a page that is out of view.
-    openNewTask(space.id, await askedInput(draft, pages));
+    const opened = openNewTask(space.id, await askedInput(draft, pages));
     backToApp();
-    return true;
+    return opened;
   }, [backToApp]);
 
   // A web page attaches to the task you can see: the top layer's, the page's, or the one the route opened when no page covers it; with none,
@@ -983,7 +1003,7 @@ function AppContent() {
         ? await window.bridge.attachPagePictureDraft().then(found => found && { text: found.line, images: found.attachments, pageIds: [] })
         : await window.bridge.attachPageTextDraft().then(found => found && { text: found.text, images: [], pageIds: found.pageId === undefined ? [] : [found.pageId] });
       if (taken === null) return;
-      openNewTask(workspaceId, taken);
+      void openNewTask(workspaceId, taken);
     }
     // Over the app, the page steps aside so the composer shows; beside it, both stay.
     if (!besideNow.current) backToApp();
@@ -1006,10 +1026,12 @@ function AppContent() {
       return;
     }
     setTaskSwitcher(null);
-    if (workspaceId === null) { navigatePage('workspaces'); return; }
-    const route = workspaceRoute(workspaceId, 'tasks');
-    openPage(route);
-    setComposerFocus({ route, workspaceId });
+    closeCards(() => {
+      if (workspaceId === null) { navigatePage('workspaces'); return; }
+      const route = workspaceRoute(workspaceId, 'tasks');
+      openPage(route);
+      setComposerFocus({ route, workspaceId });
+    });
   }, [navigatePage, openPage, taskSwitcher]);
 
   // What a page hands to a workspace's new-task box shows with the box. The list of archived tasks has none.
@@ -1120,13 +1142,15 @@ function AppContent() {
       uncoverRoute();
       return;
     }
-    setLayers([]);
-    setPageLayer(null);
-    setTaskSwitcher(null);
-    if (target === 'shortcuts') {
-      navigateTo(settingsRoute('shortcuts'), 'push');
-    }
-    else navigatePage(target);
+    closeCards(() => {
+      setLayers([]);
+      setPageLayer(null);
+      setTaskSwitcher(null);
+      if (target === 'shortcuts') {
+        navigateTo(settingsRoute('shortcuts'), 'push');
+      }
+      else navigatePage(target);
+    });
   }), [backToApp, browserAction, browserTab?.private, browserTab?.spaceId, initialAgentTaskId, layers, navigatePage, navigateTo, openTaskComposer, page, pageLayer, placeFlags, status, taskSwitcher, toggleList, uncoverRoute, workspace]);
 
   const inWorkspace = page === 'workspaces' && workspace !== null;
@@ -1139,8 +1163,10 @@ function AppContent() {
       uncoverRoute();
       return;
     }
-    setPageLayer(null);
-    navigatePage(next);
+    closeCards(() => {
+      setPageLayer(null);
+      navigatePage(next);
+    });
   };
   const taskAttention = useTaskAttention(status === 'ready' && inWorkspace
     ? [{ id: workspace.id, name: '', repository: `${workspace.monitoredOwner}/${workspace.monitoredRepo}` }] : []);
@@ -1168,11 +1194,10 @@ function AppContent() {
     const { ref, target, hash } = thing.work;
     // Under the web page it is still as it was left.
     if (ref === workScreen) return;
-    const leave = () => {
+    closeCards(() => {
       openPage(target === null ? hash : window.location.hash);
       if (target !== null) openFromWorkList(target);
-    };
-    if (window.dispatchEvent(new CustomEvent(LEAVE_PAGE, { cancelable: true, detail: leave }))) leave();
+    });
   };
 
   if (status !== 'ready') {
@@ -1315,7 +1340,8 @@ function AppContent() {
             workspaces: settingsWorkspaces.value ?? [],
             workspaceId: settingsWorkspace?.id ?? null,
             onSection: goToSettings,
-            onWorkspace: id => { setSettingsWorkspaceId(id); goToSettings(settingsPage, id); },
+            // A workspace's own page follows its address, which may have to ask first.
+            onWorkspace: id => { if (isWorkspaceSection(settingsPage)) goToSettings(settingsPage, id); else setSettingsWorkspaceId(id); },
             onExit: () => { window.location.hash = '#/home'; },
           }}
           workspace={inWorkspace ? workspace : null}
@@ -1404,7 +1430,7 @@ function AppContent() {
         {/* In an order that never changes: a page that moves in the document loses its scroll. */}
         {keptPages.map(page => ({ page, key: layerKey(page) })).sort((one, other) => one.key < other.key ? -1 : 1).map(({ page, key }) =>
           <KeptPage key={key} shown={page === pageLayer}>
-            <div style={{ display: 'contents' }} inert={appCovered || layers.length > 0}>{layerView(page, () => closePage(page))}</div>
+            <div style={{ display: 'contents' }} inert={appCovered || layers.length > 0}>{layerView(page, closePage)}</div>
           </KeptPage>)}
       </ZoomAsPage.Provider>
     </div>

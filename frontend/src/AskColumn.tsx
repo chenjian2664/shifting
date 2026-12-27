@@ -118,7 +118,7 @@ type Props = {
   onClose: () => void;
   /** Leaves the browser for the app, then goes on. */
   onLeave: (go: () => void) => void;
-  /** Hands the words and pages to a new task and leaves the browser for it; false when there is nowhere to start one. */
+  /** Hands the words and pages to a new task and leaves the browser for it; false when there is nowhere to start one, or a card on screen stays for its unsaved code. */
   onStartTask: (draft: string, pages: AskedPage[]) => Promise<boolean>;
 };
 

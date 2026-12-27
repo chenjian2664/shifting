@@ -446,7 +446,6 @@ const appNotices = new NoticeHost(() => mainWindow,
   },
   async notice => {
     if (notice.kind === 'REMINDER') {
-      browserTabs.hide();
       // ponytail: the day the alarm rang, which is the reminder's own day unless its alarm went off before midnight.
       const rang = new Date(notice.occurredAt);
       mainWindow?.webContents.send('calendar:open-day',
@@ -461,7 +460,6 @@ const appNotices = new NoticeHost(() => mainWindow,
       if (review.id !== notice.reviewId || review.workspaceId !== notice.workspaceId || review.task.id !== notice.taskId) throw new Error('This review no longer matches the notice.');
     }
     else await backendJson(`${backendBase()}/agent/tasks/${encodeURIComponent(notice.taskId)}?workspaceId=${encodeURIComponent(notice.workspaceId)}`);
-    browserTabs.hide();
     mainWindow?.webContents.send('notices:open-task', { taskId: notice.taskId, workspaceId: notice.workspaceId, turnId: notice.turnId, reviewId: notice.reviewId,
       workItemId: notice.workItemId ?? null, artifact });
     mainWindow?.webContents.focus();

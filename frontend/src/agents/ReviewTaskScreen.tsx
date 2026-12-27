@@ -113,7 +113,7 @@ function LocalReviewWorkspace({ review, onReviewChange, onBack, headerAction }: 
   const navigateToChanges = (target: ReviewNavigationTarget): void => { setNavigation(target); setTab('changes'); };
   return <div className="pulls-page pulls-page--review-workspace">
     <section className="agr-workspace-conversation" aria-label="Review agent conversation">
-      <TaskHeader topbar onBack={() => code.ask(onBack)} actions={headerAction} status={<LostMark lost={lost} />}
+      <TaskHeader topbar onBack={() => code.leave(onBack)} actions={headerAction} status={<LostMark lost={lost} />}
         title={`${review.repo} · ${review.replay === undefined ? 'Local review'
           : `Replay of #${review.replay.number} · ${review.replay.memory ? 'with' : 'without'} memory`}`} />
       <AgentReviewTab workspaceId={review.workspaceId} viewer={null} review={review} onReviewChange={onReviewChange}

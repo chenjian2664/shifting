@@ -24,7 +24,8 @@ import { NO_PULL_REQUEST_CHANGES, NO_PULL_REQUEST_DETAIL } from '../TaskPullRequ
 import ReviewTaskScreen from '../ReviewTaskScreen';
 import { TaskCard } from '../TaskCard';
 import CherryPickTaskScreen from '../../commits/CherryPickTaskScreen';
-import { BackLeaves, LayerCovered, LEAVE_PAGE, ZoomActions } from '../../Zoom';
+import { CardKey, closeCards } from '../../closeCards';
+import { LayerCovered, ZoomActions } from '../../Zoom';
 import type { BriefSubject } from '../../artifacts/contracts';
 import PullsScreen from '../../pulls/PullsScreen';
 import PullRequestViews, { ChangesTools } from '../../pulls/PullRequestViews';
@@ -633,13 +634,10 @@ export async function unsavedExit(): Promise<string> {
   // The sample's live events edit a file, and this task changes nothing.
   bridge.subscribeAgentTask = async (id, _after, listener) => { listener({ subscriptionId: 'preview', taskId: id, kind: 'state', state: 'open' }); return () => {}; };
   bridge.listAgentTaskChanges = async () => { asked++; return { [taskId]: { uncommitted: false, commits: 0 } }; };
-  // The window's Back, as App presses it: a page with unsaved work asks, and leaves itself once the answer is yes.
-  const goBack = () => {
-    const leave = () => { exits++; };
-    if (window.dispatchEvent(new CustomEvent(LEAVE_PAGE, { cancelable: true, detail: leave }))) leave();
-  };
+  // The window's Back, as App presses it: a card with unsaved work asks, and leaves itself once the answer is yes.
+  const goBack = () => closeCards(() => { exits++; });
   try {
-    flushSync(() => root.render(<BackLeaves.Provider value><AgentTaskScreen workspaceId="workspace-1" taskId={taskId} bridge={bridge} /></BackLeaves.Provider>));
+    flushSync(() => root.render(<CardKey.Provider value="task"><AgentTaskScreen workspaceId="workspace-1" taskId={taskId} bridge={bridge} /></CardKey.Provider>));
     await until(() => asked > 0 && host.querySelector('.agt-compose') !== null, 'The task loaded');
     await settle();
     assert(host.querySelector('.agt-changes-chip') === null, 'A task that changed nothing offers no Changes');

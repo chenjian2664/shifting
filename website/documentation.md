@@ -1394,6 +1394,8 @@ does not restart its language service. This keeps more memory in use for a
 faster return. Other unused editors can release their runtime after about two
 minutes out of view. Returning to one of those editors restarts it and restores
 its tabs; language navigation may take a moment to become ready.
+Before a card with unsaved edits closes, Shifting shows it and asks, also when
+another card or a web page lies over it. **Cancel** leaves everything as it was.
 Unsaved edits, running tests, pending operations, and open terminal sessions
 keep the runtime alive. A silent terminal is still protected; use `exit` when
 you are finished with its shell.

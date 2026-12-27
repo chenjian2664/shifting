@@ -92,4 +92,7 @@
 .zoom-layer:not([data-kept]):has(.zoom-card:not(.is-full)) ~ .zoom-layer { --zoom-step: var(--space-3); }
 .zoom-layer:not([data-kept]):has(.zoom-card:not(.is-full)) ~ .zoom-layer:not([data-kept]):has(.zoom-card:not(.is-full)) ~ .zoom-layer { --zoom-step: var(--space-6); }
 .zoom-layer:not([data-kept]):has(.zoom-card:not(.is-full)) ~ .zoom-layer .zoom-scrim { background-color: transparent; }
-.zoom-layer[data-under] .zoom-card:not(.is-full)::after { background-color: color-mix(in oklab, rgb(0 0 0) 16%, var(--background)); opacity: 1; transition: opacity 60ms ease-out, background-color var(--fade-in); }
+.zoom-layer[data-under]:not([data-asks]) .zoom-card:not(.is-full)::after { background-color: color-mix(in oklab, rgb(0 0 0) 16%, var(--background)); opacity: 1; transition: opacity 60ms ease-out, background-color var(--fade-in); }
+
+/* A card that asks before it closes is in sight (closeCards.ts), without its shade, and what lies on it is not, nor a dialog open there. */
+.zoom-layer[data-aside] :is(.zoom-card, .zoom-scrim, dialog), .zoom-layer[data-aside] dialog::backdrop, .inapp-browser-overlay[data-aside] { opacity: 0; }

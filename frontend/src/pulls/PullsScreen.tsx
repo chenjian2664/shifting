@@ -39,10 +39,10 @@ import UserAvatar from '../UserAvatar';
 import { useModalDialog } from '../useModalDialog';
 import { useResizablePane } from '../useResizablePane';
 import { workspaceReviewTaskRoute } from '../workspaces/model';
-import { KeptPage, LayerCovered, useKeyboardIn, useLeavePage, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
+import { KeptPage, LayerCovered, useKeyboardIn, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { resizeCard } from '../resizeCard';
 import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
-import { openInPlace } from '../workListOpening';
+import { openInPlace, openRoute } from '../workListOpening';
 import AgentReviewTab, { type ReviewNavigationTarget } from './agent-review/AgentReviewTab';
 import { TaskReviewColumn } from './agent-review/TaskReviewSummary';
 import PullBrief from './PullBrief';
@@ -464,27 +464,19 @@ function PullsContent({
   const [codeTabKey, setCodeTabKey] = useState<string | null>(null);
   const [summaryTabKey, setSummaryTabKey] = useState<string | null>(null);
   // Unsaved Tears of time drafts live only in that tab; leaving the PR or closing the pane asks first.
-  const { track: trackCode, ask: withCodeDrafts, question: codeQuestion } = useUnsavedCode();
-  const leavePull = useCallback((act: () => void) => withCodeDrafts(() => {
+  const looked = useCallback(() => {
     const pr = selectedPullRequest.current?.pr;
     if (pr !== undefined) void completeAttentionVisit(pullRequestAttentionKey(pr));
-    act();
-  }), [withCodeDrafts]);
-  const closePane = useMemo(() => onClose === undefined ? undefined : () => leavePull(onClose), [leavePull, onClose]);
+  }, []);
+  const { track: trackCode, ask: withCodeDrafts, leave, question: codeQuestion } = useUnsavedCode(looked);
   const run = useContext(PullRunContext);
   useEffect(() => {
     if (run === null) return;
     const { leave } = run;
-    leave.current = leavePull;
+    leave.current = act => withCodeDrafts(() => { looked(); act(); });
     return () => { leave.current = null; };
-  }, [run, leavePull]);
-  const navigate = (route: string): void => withCodeDrafts(() => {
-    onClose?.();
-    window.location.hash = route;
-  });
+  }, [looked, run, withCodeDrafts]);
   const asPage = useContext(ZoomAsPage);
-  // Back never leaves a run's page through here: it goes through the run's own history.
-  useLeavePage(leavePull, run === null);
   const [paneOpen, setPaneOpen] = useState(true);
   // A review's conversation folds away too; one of the two sides always shows.
   const [talkOpen, setTalkOpen] = useState(true);
@@ -498,13 +490,12 @@ function PullsContent({
   // One layer for both hosts: the list zooms its own pane, a preview opens already zoomed.
   const zoomLayer = detailZoomed || overlay;
   const leaveZoom = useCallback(() => {
-    if (closePane === undefined) {
-      const pr = selectedPullRequest.current?.pr;
-      if (pr !== undefined) void completeAttentionVisit(pullRequestAttentionKey(pr));
+    if (onClose === undefined) {
+      looked();
       resizeCard(overlayRef.current?.querySelector<HTMLElement>('.pull-detail.is-zoomed') ?? null, () => setDetailZoomed(false));
     }
-    else closePane();
-  }, [closePane]);
+    else onClose();
+  }, [looked, onClose]);
   const zoom = useZoom(leaveZoom, zoomLayer);
   const zoomClass = zoomLayer ? ` is-zoomed ${zoom.cardClass}` : '';
   const detailPane = useResizablePane(null, DETAIL_MIN, DETAIL_MAX, 'start');
@@ -1029,7 +1020,7 @@ function PullsContent({
   const taskActions = usePullRequestTaskActions({
     repo: selectedPr?.repo, number: selectedPr?.number, title: detail?.title ?? selectedPr?.title, authored, open: (detail ?? selectedPr)?.state?.toLowerCase() === 'open',
     workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: currentReviewContext?.developerTask != null,
-    onRetryContext: retryReviewContext, onOpen: target => withCodeDrafts(() => openInPlace(target, asPage)),
+    onRetryContext: retryReviewContext, onOpen: target => leave(() => openInPlace(target, asPage)),
   });
 
   const openFindingInReview = (findingId: string) => {
@@ -1130,8 +1121,8 @@ function PullsContent({
   const beside = reviewWorkspace !== undefined && talkShown;
   const details = usePullDetails(agentView ? null : detailTab, selectedPr === null ? '' : `${selectedPr.repo}#${selectedPr.number}`);
   useAttentionVisit(detail === null || selectedPr === null ? null : pullRequestItem(selectedPr, 'updated', scopedWorkspaceId ?? null));
-  const nextTask = useNextTask({ pr: selectedPr, detail, workspaceId, mine: authored || developerTask !== null || review !== null, developerTask, leave: withCodeDrafts });
-  const work = usePullWork({ developerTask, review, actions: nextTask.shown ? { ...taskActions, choices: nextTask.choices } : taskActions, onOpen: target => withCodeDrafts(() => openInPlace(target, asPage)),
+  const nextTask = useNextTask({ pr: selectedPr, detail, workspaceId, mine: authored || developerTask !== null || review !== null, developerTask, leave });
+  const work = usePullWork({ developerTask, review, actions: nextTask.shown ? { ...taskActions, choices: nextTask.choices } : taskActions, onOpen: target => leave(() => openInPlace(target, asPage)),
     ...reviewWorkspace === undefined ? {} : { reviewOpen: talkShown, onShowReview: () => setTalkOpen(true) } });
   const openLarger = () => resizeCard(overlayRef.current?.querySelector<HTMLElement>('.pull-detail') ?? null, () => setDetailZoomed(true));
   const actions = reviewWorkspace !== undefined ? reviewWorkspace.actions : zoomLayer ? !asPage && <ZoomActions {...zoom} label="pull request details" className="work-head__action" />
@@ -1371,7 +1362,7 @@ function PullsContent({
                       ownStream={reviewWorkspace === undefined && detailTab === 'review'} localReview={localReview}
                       focusFindingId={focusFindingId} focusReviewCard={reviewCardFocus}
                       onOpenWorkspace={review === null || reviewWorkspace !== undefined ? undefined
-                        : () => navigate(workspaceReviewTaskRoute(review.workspaceId, review.id))}
+                        : () => leave(() => openRoute(workspaceReviewTaskRoute(review.workspaceId, review.id)))}
                       onNavigateToChanges={navigateToChanges} />;
                 }}
               </PullBrief>

@@ -44,7 +44,7 @@ import type {
   WorkspaceDto
 } from '../types';
 import { useNow } from '../useNow';
-import { LayerCovered, useLeavePage } from '../Zoom';
+import { LayerCovered } from '../Zoom';
 import { RemovedFromQueue, type ApprovalDecider, type AttachmentPreview } from './AgentConversation';
 import { AgentTaskBody } from './AgentTaskBody';
 import type { ReviewCardFocus } from './InstructionCard';
@@ -175,7 +175,6 @@ export default function AgentTaskScreen({
   const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
   // Unsaved Tears of time drafts in the side panel are dropped when the panel closes or the task screen is left.
   const code = useUnsavedCode();
-  useLeavePage(code.ask);
   const [ciFailure, setCiFailure] = useState<{ title: string; why: string } | null>(null);
   const [openAgent, setOpenAgent] = useState<string | null>(null);
   // Null until the person picks a view; until then the panel opens on the task's pull request, or on Changes without one.
@@ -1378,7 +1377,7 @@ export default function AgentTaskScreen({
       providerStatusFresh={authenticationTurnId !== null && providerStatusTurnId === authenticationTurnId}
       providerChecking={providerChecking}
       composerRef={composerRef}
-      onLeave={code.ask}
+      onLeave={code.leave}
       onSend={() => { void send(); }}
       onCancel={() => { void cancel(); }}
       onComplete={complete}

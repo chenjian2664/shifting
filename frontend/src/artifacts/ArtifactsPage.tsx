@@ -19,6 +19,7 @@ import { AgentConversation, ConversationComposer, useApprovalReads, useConversat
 import type { AgentEventEnvelope } from '../agents/events';
 import { LostMark } from '../agents/TaskTopBar';
 import { messageArrived, type PendingMessage } from '../agents/model';
+import { closeCards } from '../closeCards';
 import { addToDraft } from '../agents/pageBlocks';
 import { prepareAgentInput, usePreparedAgentInput } from '../agents/preparedInput';
 import type { AgentHistoryPageDto } from '../types';
@@ -31,6 +32,7 @@ import { errorMessage } from '../errorMessage';
 import { useNow } from '../useNow';
 import { useResizablePane } from '../useResizablePane';
 import { LayerCovered } from '../Zoom';
+import { openRoute } from '../workListOpening';
 import { workspaceRoute } from '../workspaces/model';
 import type { ArtifactOfferDto, ArtifactPageDto, ArtifactReaderPage, ArtifactRowDto, ArtifactViewDto } from './contracts';
 import '../css/artifacts.css';
@@ -48,9 +50,11 @@ const OPEN_ARTIFACT = 'shifting:open-artifact';
 
 /** Shows a conversation in its workspace's Artifacts; `view` is what a page that just started it already has. */
 export function openArtifact(workspaceId: string, id: string, view: ArtifactViewDto | null = null): void {
-  started = { workspaceId, id, view };
-  window.dispatchEvent(new Event(OPEN_ARTIFACT));
-  window.location.hash = workspaceRoute(workspaceId, 'artifacts');
+  closeCards(() => {
+    started = { workspaceId, id, view };
+    window.dispatchEvent(new Event(OPEN_ARTIFACT));
+    openRoute(workspaceRoute(workspaceId, 'artifacts'));
+  });
 }
 
 /** Artifacts: the conversations of a workspace, then one conversation with its pages beside it. Keyed by workspace. */

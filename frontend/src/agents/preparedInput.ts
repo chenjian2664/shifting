@@ -14,6 +14,7 @@
 import { useEffect, useRef } from 'react';
 import type { About } from '../ContextChip';
 import type { AgentAttachmentDto, AgentDraftAttachmentDto } from '../types';
+import { closeCards } from '../closeCards';
 import { withoutSecrets } from '../webPageRules';
 import { createTaskDraft, type TaskDraft } from './model';
 import { addToDraft, noteBlock, splitPages, type PageBlock } from './pageBlocks';
@@ -82,10 +83,21 @@ export function prepareNewTaskInput(workspaceId: string, input: NewTaskInput): v
 /** App's one listener goes to the workspace's new-task box, whatever is in front of it. */
 export const OPEN_NEW_TASK = 'shifting:open-new-task';
 
-/** Puts something into a workspace's new-task box and shows the box, with the cursor in it. Nothing starts before the user sends it. */
-export function openNewTask(workspaceId: string, input: NewTaskInput): void {
-  prepareNewTaskInput(workspaceId, input);
-  window.dispatchEvent(new CustomEvent<string>(OPEN_NEW_TASK, { detail: workspaceId }));
+/**
+ * Puts something into a workspace's new-task box and shows the box, with the cursor in it. Nothing starts before the user sends it. False when
+ * a card on screen stays for its unsaved work instead: then nothing was put there.
+ */
+export function openNewTask(workspaceId: string, input: NewTaskInput): Promise<boolean> {
+  return new Promise(done => closeCards(() => {
+    prepareNewTaskInput(workspaceId, input);
+    window.dispatchEvent(new CustomEvent<string>(OPEN_NEW_TASK, { detail: workspaceId }));
+    done(true);
+  }, [], () => {
+    // The main process holds what a page attached until a box takes it.
+    if (input.images.length > 0) void window.bridge.discardAgentDraftAttachments(input.images.map(image => image.id)).catch(() => {});
+    if (input.pageIds.length > 0) void window.bridge.discardPageTextDrafts(input.pageIds).catch(() => {});
+    done(false);
+  }));
 }
 
 // The lines of the pull requests that the user goes on from with a button, until a task has taken them.
@@ -93,8 +105,10 @@ const nextTasks = new Set<string>();
 
 /** Opens the box of the task that goes on from a pull request, with the line that names it. */
 export function openNextTask(workspaceId: string, text: string): void {
-  splitPages(text).pages.forEach(page => { if (page.kind === 'pull') nextTasks.add(page.source); });
-  openNewTask(workspaceId, { text, images: [], pageIds: [] });
+  closeCards(() => {
+    splitPages(text).pages.forEach(page => { if (page.kind === 'pull') nextTasks.add(page.source); });
+    void openNewTask(workspaceId, { text, images: [], pageIds: [] });
+  });
 }
 
 /**

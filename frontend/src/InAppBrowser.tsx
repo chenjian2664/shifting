@@ -67,7 +67,7 @@ type Props = {
   onOpenWork: (row: RecentRowDto) => void;
   /** Whether the Assistant is on, which answers Ask. */
   assistantOn: boolean;
-  /** Starts a task with this text drafted and these pages attached, from Ask, and leaves the browser for it; false when there is nowhere to start one. */
+  /** Starts a task with this text drafted and these pages attached, from Ask, and leaves the browser for it; false when there is nowhere to start one, or a card on screen stays for its unsaved code. */
   onStartTask: (draft: string, pages: AskedPage[]) => Promise<boolean>;
   /** The task an attached page goes to, as the page menu names it; null, or left out, with nowhere to attach it. */
   attachTo?: string | null;
