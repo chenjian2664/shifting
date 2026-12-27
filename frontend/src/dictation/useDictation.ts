@@ -79,7 +79,7 @@ export function nextView(view: DictationView, event: DictationEvent, now = Date.
   }
 }
 
-/** Why a dictation stopped before any audio, in the user's words; each points at the Voice setting that fixes it. */
+/** Why a dictation stopped before any audio, in the user's words; each points at the setting that fixes it. */
 export function startFailure(code: string): string {
   switch (code) {
     case 'microphone-denied': return 'Shifting can’t use the microphone.';
@@ -177,7 +177,7 @@ export function useAutoSend(): AutoSend {
   return useSyncExternalStore(subscribeAutoSend, currentAutoSend, () => AUTO_SEND);
 }
 
-// The Voice setting, read once and kept current for every composer in this window.
+// The dictation setting, read once and kept current for every composer in this window.
 const OFF: VoiceSettings = { enabled: false, spoken: null, written: null };
 let voice = OFF;
 let watching = false;
@@ -269,7 +269,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
     }
   };
 
-  /** The first click on the mic turns Voice on, which asks for the microphone once, and then listens. */
+  /** The first click on the mic turns dictation on, which asks for the microphone once, and then listens. */
   const turnOn = async () => {
     const turn = ++wanted.current;
     setTurningOn(true);
@@ -321,7 +321,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
 
   useEffect(() => {
     if (listening === null) return;
-    // The window can have been left before, while Voice was turned on or the helper started. After macOS's question for the microphone it has the focus a moment late.
+    // The window can have been left before, while dictation was turned on or the helper started. After macOS's question for the microphone it has the focus a moment late.
     const late = window.setTimeout(() => { if (!document.hasFocus()) blur(); }, 500);
     const blur = () => {
       window.clearTimeout(late);
@@ -404,7 +404,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
   };
 
   return {
-    /** Every composer on a Mac has the mic, also while Voice is off. */
+    /** Every composer on a Mac has the mic, also while dictation is off. */
     available: on || typeof window !== 'undefined' && window.bridge?.canWorkHere === true && typeof window.bridge.setVoiceEnabled === 'function',
     on,
     /** The written language's name while dictated words are translated before they reach the draft. */

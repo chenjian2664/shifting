@@ -152,7 +152,7 @@ describe('voice support', () => {
   });
 });
 
-describe('the Voice setting', () => {
+describe('the dictation setting', () => {
   it('turns on after asking for the microphone and reserving the language, and tells every window', async () => {
     host.microphoneStatus = 'not-determined';
     const dictation = new Dictation(host);

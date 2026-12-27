@@ -35,7 +35,7 @@ let canSend = true;
 let escapes = 0;
 /** How long the microphone takes to come on, or null when a test says it itself. */
 let microphone: number | null = 0;
-/** What turning Voice on, such as macOS asking for the microphone, and a start still wait for. */
+/** What turning dictation on, such as macOS asking for the microphone, and a start still wait for. */
 let permission: Promise<void> = Promise.resolve();
 let starts: Promise<void> = Promise.resolve();
 
@@ -125,13 +125,13 @@ async function listening(id: string): Promise<HTMLTextAreaElement> {
 
 export function run() {
   return runScenarios([
-    ['Shows the mic while Voice is off, which the first click turns on', async () => {
+    ['Shows the mic while dictation is off, which the first click turns on', async () => {
       await mount();
-      assert(mic()?.getAttribute('aria-label') === 'Dictate (turns on Voice)', `The mic says what its first click does: ${mic()?.getAttribute('aria-label')}`);
+      assert(mic()?.getAttribute('aria-label') === 'Dictate (turns dictation on)', `The mic says what its first click does: ${mic()?.getAttribute('aria-label')}`);
       nextToggle = { enabled: false, spoken: null, written: null, support: { state: 'needs-model', macos: '26.1' } };
       mic()?.click();
       await until(() => strip().includes('The speech model isn’t downloaded yet.'), 'A Mac that isn’t ready says what is missing');
-      assert(calls.join() === 'enable true' && [...host.querySelectorAll('.agt-dictation button')].some(each => each.textContent === 'Open Voice settings'), `Nothing listens, and the setting is one click away: ${calls.join()}`);
+      assert(calls.join() === 'enable true' && [...host.querySelectorAll('.agt-dictation button')].some(each => each.textContent === 'Open Dictation settings'), `Nothing listens, and the setting is one click away: ${calls.join()}`);
       nextToggle = { enabled: true, spoken: null, written: null, support: { state: 'ready', macos: '26.1' } };
       nextStart = { id: 'd0' };
       mic()?.click();
@@ -209,7 +209,7 @@ export function run() {
       starts = asks.promise;
       nextStart = { id: 'd40' };
       mic()?.click();
-      await until(() => calls.includes('start'), 'Voice is on by now');
+      await until(() => calls.includes('start'), 'Dictation is on by now');
       await mount();
       await asks.go();
       assert(calls.includes('cancel d40'), `One that starts too late is stopped: ${calls.join()}`);
@@ -390,8 +390,8 @@ export function run() {
       nextStart = { refused: 'microphone-denied' };
       mic()?.click();
       await until(() => strip().includes('Shifting can’t use the microphone.'), 'A blocked start says why');
-      button('Open Voice settings', host).click();
-      assert(window.location.hash === settingsRoute('dictation'), 'The strip opens the Voice setting');
+      button('Open Dictation settings', host).click();
+      assert(window.location.hash === settingsRoute('dictation'), 'The strip opens the Dictation settings');
       const input = await listening('d6');
       await send({ id: 'd6', type: 'done', text: '' });
       assert(strip().includes('No speech heard') && input.value === DRAFT, 'Silence inserts nothing');

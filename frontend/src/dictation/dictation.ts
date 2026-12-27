@@ -109,7 +109,7 @@ function readLines(child: ChildProcessWithoutNullStreams, receive: (line: Line) 
   });
 }
 
-/** Owns the helper processes, the recordings kept for Retry, and the per-Mac Voice switch. */
+/** Owns the helper processes, the recordings kept for Retry, and the per-Mac switch. */
 export class Dictation {
   private stored: VoiceSettings | null = null;
   private session: Session | null = null;
@@ -413,7 +413,7 @@ export class Dictation {
       fs.renameSync(`${this.host.settingsFile}.tmp`, this.host.settingsFile);
     }
     catch (error) {
-      console.warn('Unable to save the Voice setting', error);
+      console.warn('Unable to save the dictation setting', error);
     }
     this.host.broadcast('voice:changed', next);
   }

@@ -116,7 +116,7 @@ describe('a composer dictation view', () => {
     expect(nextView(listening, { id: 'd1', type: 'cancelled' })).toEqual({ kind: 'idle' });
   });
 
-  it('points a refusal at the Voice setting unless another composer is dictating', () => {
+  it('points a refusal at the dictation setting unless another composer is dictating', () => {
     expect(refusalNotice('busy')).toMatchObject({ settings: false });
     expect(refusalNotice('microphone-denied')).toMatchObject({ settings: true });
   });

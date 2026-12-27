@@ -67,7 +67,7 @@ function strip(dictation: Dictation): ReactNode {
     case 'notice':
       return <div className="agt-dictation" role="status">
         <span className="agt-dictation__words">{view.text}</span>
-        {view.settings && <button type="button" onClick={dictation.openSettings}>Open Voice settings</button>}
+        {view.settings && <button type="button" onClick={dictation.openSettings}>Open Dictation settings</button>}
       </div>;
   }
 }
@@ -93,7 +93,7 @@ export default function Composer({ inputRef, header, onKeyDown, onChange, onPoin
   const line = strip(dictation);
   const listening = dictation.view.kind === 'listening';
   const mic = dictation.available
-    ? <IconButton label={listening ? 'Stop dictation' : dictation.on ? 'Dictate (hold right ⌥)' : 'Dictate (turns on Voice)'} tone={listening ? 'active' : undefined} pressed={listening}
+    ? <IconButton label={listening ? 'Stop dictation' : dictation.on ? 'Dictate (hold right ⌥)' : 'Dictate (turns dictation on)'} tone={listening ? 'active' : undefined} pressed={listening}
       disabled={dictation.micDisabled} onClick={dictation.toggle}>
       <Mic size={16} aria-hidden="true" />
     </IconButton>

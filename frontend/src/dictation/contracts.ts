@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-/** The first support check that fails on this Mac, in the order the Voice setting shows them; `ready` when none does. */
+/** The first support check that fails on this Mac, in the order Settings shows them; `ready` when none does. */
 export type VoiceState =
   | 'macos-too-old'
   | 'unavailable'
