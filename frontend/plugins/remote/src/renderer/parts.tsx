@@ -12,6 +12,8 @@
  * limitations under the License.
  */
 
+import { shortDate } from '@shifting/ui/displayText';
+import { ago as elapsed } from '@shifting/ui/relativeTime';
 import { SettingsRow } from '@shifting/ui/settings';
 import { Badge, WaitButton } from '@shifting/ui/slate';
 import { CircleAlert, Cloud, Laptop, Monitor, Smartphone } from 'lucide-react';
@@ -67,12 +69,13 @@ export function Outline({ label, ...press }: Press & { label?: string }) {
   return <WaitButton variant="outline" className="setw-btn" aria-label={label} {...press} />;
 }
 
-export function Primary(press: Press) {
-  return <WaitButton className="setw-btn-primary" {...press} />;
+/** Takes a row's thing out of its list. */
+export function Quiet(press: Press) {
+  return <WaitButton variant="ghost" className="setw-btn is-quiet" {...press} />;
 }
 
-export function Danger(press: Press) {
-  return <WaitButton variant="destructive" className="setw-btn is-danger" {...press} />;
+export function Primary(press: Press) {
+  return <WaitButton className="setw-btn-primary" {...press} />;
 }
 
 /** Asks before something only the server can do. Without its answer the dialog stays, says why with `failure`, and can try again. */
@@ -89,8 +92,14 @@ export function AskDialog({ busy, work, failure, onClose, ...dialog }: {
   return <Dialog {...dialog} pending={busy} error={failed ? failure : null} onConfirm={ask} onCancel={onClose} />;
 }
 
+/** A card's last line: something to do, and a word on it. */
 export function Foot({ children }: { children: ReactNode }) {
   return <div className="setw-foot-row">{children}</div>;
+}
+
+/** What a card doesn't say itself, once, under it. */
+export function Under({ children }: { children: ReactNode }) {
+  return <div className="setw-footnote">{children}</div>;
 }
 
 export function Note({ children }: { children: ReactNode }) {
@@ -108,16 +117,12 @@ export function DeviceTile({ kind }: { kind: RemoteDeviceKind }) {
 }
 
 export function day(at: number): string {
-  return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return shortDate(at);
 }
 
-/** "just now", "2 min ago", "3 h ago", then the day. */
+/** "just now", "2m ago", "3h ago", then the day. */
 export function ago(at: number, now: number): string {
-  const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
-  return day(at);
+  return now - at < 24 * 60 * 60_000 ? elapsed(at, now) : day(at);
 }
 
 /** 482913 as 482 913, easier to read aloud. */

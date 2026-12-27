@@ -12,13 +12,12 @@
  * limitations under the License.
  */
 
-import { SettingsCard } from '@shifting/ui/settings';
-import { Button } from '@shifting/ui/slate';
+import { MoreMenu, SettingsCard } from '@shifting/ui/settings';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
-import { Check, Copy, Ellipsis, MessageSquare, Ticket, Trash2, UserCheck } from 'lucide-react';
+import { Check, Copy, MessageSquare, Ticket, Trash2, UserCheck } from 'lucide-react';
 import { useState } from 'react';
 import { MOST_CODES, type RemoteInviteCode, type RemoteInviteCodes, type RemotePeople } from '../contracts';
-import { useRemoteHost, type RemoteRowMenu } from './host';
+import { useRemoteHost } from './host';
 import { AskDialog, Foot, Outline, Pill, Primary, Section, Tile, TileRow, ago, day, icon } from './parts';
 
 const ONCE = 'Each code makes one account, once.';
@@ -39,10 +38,9 @@ export function inviteText(server: string, host: string, code: string): string {
 export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, error, change }: {
   server: string; host: string; codes: NonNullable<RemotePeople['codes']>; people: RemotePeople['people']; chatsAs?: string; now: number; busy: boolean; error: string | null; change: Change;
 }) {
-  const { Avatar, RowMenu, copied, openChats } = useRemoteHost();
+  const { Avatar, copied, openChats } = useRemoteHost();
   const [making, setMaking] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [menu, setMenu] = useState<RemoteRowMenu | null>(null);
   const [usedShown, setUsedShown] = useState(codes.used <= FEW);
   /** The code whose invite was just copied, which shows what to paste until it's clicked away. */
   const [given, setGiven] = useState<string | null>(null);
@@ -53,12 +51,6 @@ export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, e
     if (done) void change({ action: 'copied', code });
     return done;
   });
-  const more = (code: RemoteInviteCode, anchor: HTMLElement) => setMenu(menu === null ? { label: code.code, anchor, items: [
-    { label: 'Copy code', icon: <Copy aria-hidden="true" />, run: () => void give(code, code.code, 'Code copied') },
-    // One somebody has stops working for them, so that asks first.
-    { label: 'Delete code', icon: <Trash2 aria-hidden="true" />, destructive: true,
-      run: () => { if (code.copiedAt === undefined) void change({ action: 'delete', code: code.code }); else setDeleting(code.code); } },
-  ] } : null);
   const none = left + used === 0;
   const Make = none ? Primary : Outline;
   return <>
@@ -84,8 +76,12 @@ export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, e
                 <p className="remote-quiet">This is what you paste to your friend. The address is the same for everyone, and the code isn’t in it.</p>
               </div>}
             </span>
-            <Button variant="ghost" size="icon-sm" type="button" aria-label={`More for ${code.code}`} aria-haspopup="menu" aria-expanded={menu?.label === code.code}
-              onClick={event => more(code, event.currentTarget)}><Ellipsis /></Button>
+            <MoreMenu label={`More for ${code.code}`} items={[
+              { label: 'Copy code', icon: <Copy aria-hidden="true" />, run: () => void give(code, code.code, 'Code copied') },
+              // One somebody has stops working for them, so that asks first.
+              { label: 'Delete code', icon: <Trash2 aria-hidden="true" />, destructive: true,
+                run: () => { if (code.copiedAt === undefined) void change({ action: 'delete', code: code.code }); else setDeleting(code.code); } },
+            ]} />
           </TileRow>;
         }
         const person = people.find(({ email }) => email === code.usedBy);
@@ -100,7 +96,6 @@ export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, e
         </TileRow>;
       })}
     </SettingsCard>
-    <RowMenu menu={menu} onClose={() => setMenu(null)} />
     {making && <MakeCodes busy={busy} error={error} change={change} onClose={() => setMaking(false)} />}
     {deleting !== null && <AskDialog title="Delete this code?" confirmLabel="Delete code" danger busy={busy} failure={error}
       work={() => change({ action: 'delete', code: deleting })} onClose={() => setDeleting(null)}>

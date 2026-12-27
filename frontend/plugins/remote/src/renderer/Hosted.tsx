@@ -18,7 +18,7 @@ import { ArrowUpRight, BellRing, Bot, CircleX, Clock, Cloud, MessagesSquare, Ser
 import type { ReactNode } from 'react';
 import { SERVICE_NAME, type RemoteAccount, type RemoteInvitation, type RemoteServerStatus } from '../contracts';
 import { useRemoteHost } from './host';
-import { AskDialog, Foot, Outline, Pill, Primary, SEEN, SeveralDigits, Tile, TileRow, icon, listed, spaced } from './parts';
+import { AskDialog, Foot, Outline, Pill, Primary, SEEN, SeveralDigits, Tile, TileRow, Under, icon, listed, spaced } from './parts';
 
 const GUIDE = 'https://github.com/shifting-labs/shifting/tree/main/remote';
 const CONTACT = 'https://github.com/shifting-labs/shifting/issues';
@@ -75,7 +75,7 @@ export function StartCard({ service, happened, busy, onSignIn, onCancel, onOwn }
 }) {
   const ours = service === SERVICE_NAME;
   return <>
-    <SettingsCard footer={ours ? <Foot><span>{SERVICE_NEEDS}</span></Foot> : undefined}>
+    <SettingsCard>
       {onCancel !== undefined ? <TileRow tile={<Tile><Spinner size={16} /></Tile>} title={service} sub="Waiting for your browser…" live>
         <Outline onClick={onSignIn}>Open again</Outline><Outline onClick={onCancel}>Cancel</Outline>
       </TileRow> : <TileRow tile={happened === null ? <Tile><Cloud {...icon} /></Tile>
@@ -85,6 +85,7 @@ export function StartCard({ service, happened, busy, onSignIn, onCancel, onOwn }
       </TileRow>}
       {ours && SERVICE_ADDS.map(({ Icon, title, sub }) => <TileRow key={sub} tile={<Tile><Icon {...icon} /></Tile>} title={title} sub={sub} />)}
     </SettingsCard>
+    {ours && <Under>{SERVICE_NEEDS}</Under>}
     <SettingsCard>
       <OwnServerRow sub="One that you or your company runs. Join with its setup line."><Outline busy={busy} onClick={onOwn}>Join</Outline></OwnServerRow>
     </SettingsCard>

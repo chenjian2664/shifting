@@ -15,9 +15,6 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import type { RemoteBridge } from '../contracts';
 
-/** An open row menu: what it's for, its choices, and the button it hangs from. */
-export type RemoteRowMenu = { label: string; items: { label: string; icon: ReactNode; run: () => void; destructive?: boolean }[]; anchor: HTMLElement };
-
 export type RemoteHost = {
   bridge: RemoteBridge;
   /** The service's server, which goes by the service's name; none in an app that has no address for it. */
@@ -35,8 +32,6 @@ export type RemoteHost = {
   client?: boolean;
   /** A person's picture on GitHub. */
   Avatar: ComponentType<{ login: string; size?: number }>;
-  /** The app's menu for a row, held under the … that opens it. */
-  RowMenu: ComponentType<{ menu: RemoteRowMenu | null; onClose: () => void }>;
   /** The settings window's dialog, so removing asks first the way other settings do. */
   Dialog: ComponentType<{
     title: string; children: ReactNode; confirmLabel: string; confirmDisabled?: boolean; cancelLabel?: string | null; pending?: boolean; error?: string | null;

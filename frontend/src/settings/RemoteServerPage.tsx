@@ -17,7 +17,6 @@ import Avatar from '../Avatar';
 import { isClientWindow } from '../clientWindow';
 import { knownCloud } from '../cloudServer';
 import { copied } from '../said';
-import { RowMenu } from '../WorkRowMenu';
 import { Dialog } from './primitives';
 
 export const openChats = (githubID?: number): void => { window.location.hash = githubID === undefined ? '#/chats' : `#/chats/${githubID}`; };
@@ -34,7 +33,6 @@ export const remoteHost = (): RemoteHost => ({
   openChats,
   Avatar,
   Dialog,
-  RowMenu,
   client: isClientWindow(),
 });
 

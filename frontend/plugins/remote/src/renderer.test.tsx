@@ -25,7 +25,7 @@ import { JoinReview, lookUpGitHubUser } from './renderer/RemoteServerSettings';
 const invoke = vi.fn();
 const host: RemoteHost = {
   bridge: createRemoteBridge({ invoke, subscribe: () => () => undefined }, null), service: null, macName: vi.fn(), openExternal: vi.fn(), copied: vi.fn(), openChats: vi.fn(),
-  findGitHubUser: vi.fn(), Avatar: ({ login }) => <img alt={login} />, RowMenu: () => null, Dialog: ({ title, children, confirmLabel }) => <>{title}{children}<button>{confirmLabel}</button></>,
+  findGitHubUser: vi.fn(), Avatar: ({ login }) => <img alt={login} />, Dialog: ({ title, children, confirmLabel }) => <>{title}{children}<button>{confirmLabel}</button></>,
 };
 const act: RemoteActions = { join: vi.fn(), leave: vi.fn(), retry: vi.fn(), check: vi.fn(), compare: vi.fn(), confirm: vi.fn(), decide: vi.fn(), manage: vi.fn(),
   inviteCodes: vi.fn(), openHost: vi.fn(), signIn: vi.fn(), startOver: vi.fn(), deleteAccount: vi.fn() };
@@ -259,7 +259,7 @@ it('lets you approve your own next devices, once the device says the digits matc
   const member: RemoteServerStatus = { ...base, joining: null, state: 'connected', admin: false, account };
   const connected = page(member);
   expect(connected).toContain('shifting.example.com Connected as jane@example.com Remove Waiting for you Travel Mac wants to join your account '
-    + 'Approve it if Travel Mac shows the same digits · asked 1 min ago 482 913 Decline Approve');
+    + 'Approve it if Travel Mac shows the same digits · asked 1m ago 482 913 Decline Approve');
   expect(connected).toContain('Your devices Studio Mac This Mac · first device Jane’s iPhone Approved by Studio Mac · joined Dec 9 Remove '
     + 'Every device here reaches every computer in your account, until you remove it.');
   expect(connected).not.toContain('People');
@@ -269,14 +269,14 @@ it('lets you approve your own next devices, once the device says the digits matc
     .toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   // Until Travel Mac's person says the digits match, it can't be let in.
   const unconfirmed = { ...member, account: { ...account, waiting: [{ ...account.waiting[0], confirmed: false }] } };
-  expect(page(unconfirmed)).toContain('Choose They match on Travel Mac if it shows the same digits · asked 1 min ago 482 913 Decline Approve');
+  expect(page(unconfirmed)).toContain('Choose They match on Travel Mac if it shows the same digits · asked 1m ago 482 913 Decline Approve');
   expect(buttons(unconfirmed)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   // A host has nothing to tap, so its person types the digits into it.
   const host = { ...member, account: { ...account, waiting: [{ ...account.waiting[0], name: 'My server', kind: 'host' as const, digits: '731204', confirmed: false }] } };
   expect(page(host)).toContain('My server wants to join your account On the host, run docker compose exec host shifting-host confirm 731204 731 204 Decline Approve');
   expect(buttons(host)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   expect(page({ ...host, account: { ...host.account, waiting: [{ ...host.account.waiting[0], confirmed: true }] } }))
-    .toContain('Approve it if My server shows the same digits · asked 1 min ago 731 204 Decline Approve');
+    .toContain('Approve it if My server shows the same digits · asked 1m ago 731 204 Decline Approve');
   const settled = page({ ...member, account: { ...account, waiting: [], devices: [{ ...account.devices[1], approvedBy: 'Jane’s iPhone' }, account.devices[0]] } });
   expect(settled).not.toContain('Waiting for you');
   expect(settled).toContain('Your devices Studio Mac This Mac · joined Dec 8');
@@ -326,20 +326,22 @@ it('shows an admin the people, their devices and the open invites', () => {
   const account: RemoteAccount = { email: 'admin@example.com', admin: true, waiting: [],
     devices: [{ ...studio, thisDevice: true, online: true }, { ...iphone, approvedBy: 'Studio Mac', thisDevice: false, online: false }] };
   const admin: RemoteServerStatus = { ...base, email: 'admin@example.com', state: 'connected', admin: true, account, people: { people: [you, sam, jane], invites } };
-  const people = page(admin);
+  const people = page(admin), peopleHtml = markup(<RemoteServerContents status={admin} now={now} macName="Studio Mac" busy={false} retrying={false} act={act} />);
   expect(people).toContain('shifting.example.com Connected as admin@example.com · admin Remove');
   expect(people).toContain('Your devices Studio Mac This Mac · first device iPhone 15 Approved by Studio Mac · joined Dec 2 Remove');
   // The setup line names nobody on GitHub, so the first admin adds their own username.
   expect(people).toContain('People admin@example.com You · no GitHub username · admin · 2 devices Add GitHub username Step down '
-    + 'sam@example.com @sam-example · Admin · 1 device · joined Dec 4 Make member Remove '
-    + 'jane@example.com @jane-example · Member · 2 devices · joined Dec 8 Make admin Remove kim@example.com @kim-example · Invited Dec 10 · ends Dec 17 New link Cancel invite '
+    + 'sam@example.com @sam-example · Admin · 1 device · joined Dec 4 '
+    + 'jane@example.com @jane-example · Member · 2 devices · joined Dec 8 kim@example.com @kim-example · Invited Dec 10 · ends Dec 17 New link '
     + 'Invites work once, for 7 days, for the email and GitHub username you name. Admins never see anyone’s tasks, prompts or code. Invite someone');
+  // What else can be done with one of them is behind their ….
+  for (const each of ['sam@example.com', 'jane@example.com', 'kim@example.com']) expect(peopleHtml).toContain(`aria-label="More for ${each}"`);
+  expect(peopleHtml).not.toContain('is-danger');
   // Used and ended invites go; a person's devices stay folded until their email is pressed.
   expect(people).not.toContain('lee@example.com');
   expect(people).not.toContain('Invited Dec 6');
   expect(people).not.toContain('Travel Mac');
-  expect(markup(<RemoteServerContents status={admin} now={now} macName="Studio Mac" busy={false} retrying={false} act={act} />))
-    .toContain('<button type="button" class="remote-person" aria-expanded="false">jane@example.com');
+  expect(peopleHtml).toContain('<button type="button" class="remote-person" aria-expanded="false">jane@example.com');
   // The last admin can't step down.
   const alone = page({ ...admin, people: { people: [you, jane], invites } });
   expect(alone).toContain('You · no GitHub username · admin · 2 devices Add GitHub username jane@example.com');
@@ -390,7 +392,7 @@ it('says what a client can do when it asks, and names it a client among your dev
       { deviceID: 'C2C2C2C2-0000-4000-8000-000000000002', name: 'Linux desktop', kind: 'client', joinedAt: at(10), approvedBy: 'Studio Mac', thisDevice: false,
         online: true }] } };
   expect(page(status)).toContain('Work laptop wants to join your account A client: it can do everything on your own server that your Macs can. '
-    + 'Approve it if Work laptop shows the same digits · asked 1 min ago 482 913 Decline Approve');
+    + 'Approve it if Work laptop shows the same digits · asked 1m ago 482 913 Decline Approve');
   expect(page(status)).toContain('Linux desktop Client · approved by Studio Mac · joined Dec 10 Remove');
   expect(buttons(status)).toEqual(['Remove', 'Decline', 'Approve', 'Remove']);
 });

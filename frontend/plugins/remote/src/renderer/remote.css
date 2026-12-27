@@ -16,8 +16,8 @@
 /* Addresses, invites and links, as typed or pasted. */
 :root:root:root .remote-mono { font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 20px; }
 .remote-mono::placeholder { font-family: var(--font-sans); font-size: var(--ui-font-size); }
-/* Invite codes: one an admin gives out, or crossed out once it's used, its open menu's button, and how many to make. */
-.remote-invite-code { font-family: var(--font-mono); font-size: 13px; font-weight: var(--font-weight-medium); white-space: nowrap; }
+/* Invite codes: one an admin gives out, or crossed out once it's used, and how many to make. */
+.remote-invite-code { font-family: var(--font-mono); font-size: var(--ui-font-size); line-height: 20px; font-weight: var(--font-weight-medium); white-space: nowrap; }
 s.remote-invite-code { color: var(--muted-foreground); }
 /* What an invite says, under the button that copied it. */
 .remote-copied { anchor-scope: --copied; }
@@ -26,8 +26,7 @@ s.remote-invite-code { color: var(--muted-foreground); }
   padding: var(--space-3-5) var(--space-4); }
 .remote-copied__what > p { margin: 0; }
 .remote-copied__what > p:first-child { padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-lg); background: var(--muted); user-select: text; }
-.remote-copied__what > .remote-quiet { margin-top: var(--space-2-5); font-size: var(--font-size-sm); line-height: 18px; }
-.remote-page [aria-haspopup="menu"][aria-expanded="true"] { background: var(--hover); }
+.remote-copied__what > .remote-quiet { margin-top: var(--space-2-5); font-size: var(--font-size-sm); line-height: 16px; }
 .remote-many { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) 0 var(--space-1); }
 .setw-dialog-body .remote-many input { width: 80px; }
 /* A person's devices, opened under them. */
@@ -48,7 +47,7 @@ s.remote-invite-code { color: var(--muted-foreground); }
 
 .remote-page .setw-input.remote-digits { width: 168px; height: auto; text-align: center; }
 
-:root .setw-link.remote-link { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; padding: 0; font-size: var(--font-size-sm); }
+:root .setw-link.remote-link { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; padding: 0; font-size: var(--font-size-sm); line-height: 16px; }
 
 .setw-dialog-body .remote-text { margin: 0; }
 .setw-dialog-body .remote-text + .remote-text { margin-top: var(--space-2); }

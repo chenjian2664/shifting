@@ -12,10 +12,10 @@
  * limitations under the License.
  */
 
-import { SettingsCard, SettingsRow } from '@shifting/ui/settings';
+import { MoreMenu, SettingsCard, SettingsRow } from '@shifting/ui/settings';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
-import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, Mail, Server, TriangleAlert, User } from 'lucide-react';
+import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, Mail, Server, Trash2, TriangleAlert, User, UserCheck, UserMinus } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, type RemoteAccount, type RemoteChoice, type RemoteDevice, type RemoteGitHubUser, type RemoteInvitation,
@@ -26,7 +26,7 @@ import {
 } from './Hosted';
 import { useRemoteHost } from './host';
 import { InviteCodes } from './InviteCodes';
-import { AskDialog, Danger, DeviceTile, FieldRow, Foot, Note, Outline, Primary, SEEN, Section, SeveralDigits, Tile, TileRow, ago, day, icon, listed, spaced } from './parts';
+import { AskDialog, DeviceTile, FieldRow, Foot, Note, Outline, Primary, Quiet, SEEN, Section, SeveralDigits, Tile, TileRow, Under, ago, day, icon, listed, spaced } from './parts';
 
 /** Each resolves true once the helper took it; a failure shows above the page, and in the dialog that asked for it. */
 export type RemoteActions = {
@@ -248,14 +248,15 @@ function People({ people, you, now, busy, act, ask, newLink }: {
   const [opened, setOpened] = useState<string | null>(null);
   // The server always keeps one admin, so the last one can't step down.
   const admins = people.people.filter(person => person.admin).length;
+  const note = people.total !== undefined && people.total > people.people.length
+    ? <>The newest {people.people.length} of {people.total} people. On the server, <code>shifting-server people</code> lists everyone.</>
+    : `${people.codes === undefined ? 'Invites work once, for 7 days, for the email and GitHub username you name.' : 'New people come in with a code.'} Admins never see anyone’s tasks, prompts or code.`;
   return <>
     <Section>People</Section>
-    <SettingsCard footer={<Foot>
-      <span>{people.total !== undefined && people.total > people.people.length
-        ? <>The newest {people.people.length} of {people.total} people. On the server, <code>shifting-server people</code> lists everyone.</>
-        : `${people.codes === undefined ? 'Invites work once, for 7 days, for the email and GitHub username you name.' : 'New people come in with a code.'} Admins never see anyone’s tasks, prompts or code.`}</span>
-      {people.codes === undefined && <Outline busy={busy} onClick={() => ask({ kind: 'invite', email: '', login: '', asked: null })}>Invite someone</Outline>}
-    </Foot>}>
+    <SettingsCard footer={people.codes === undefined ? <Foot>
+      <span>{note}</span>
+      <Outline busy={busy} onClick={() => ask({ kind: 'invite', email: '', login: '', asked: null })}>Invite someone</Outline>
+    </Foot> : undefined}>
       {people.people.map(person => {
         const me = same(person.email, you);
         const opens = !me && person.devices.length > 0;
@@ -270,15 +271,16 @@ function People({ people, you, now, busy, act, ask, newLink }: {
               : `${handle ?? 'No GitHub username'} · ${person.admin ? 'Admin' : 'Member'} · ${devicesText(person.devices.length)} · joined ${day(person.joinedAt)}`}>
             {/* The setup line names nobody on GitHub, so the first admin adds their own. */}
             {person.github === undefined && <Outline busy={busy} onClick={() => ask({ kind: 'github', email: person.email, you: me })}>Add GitHub username</Outline>}
-            {me ? person.admin && admins > 1 ? <Outline busy={busy} onClick={() => act.manage('member', person.email)}>Step down</Outline> : undefined : <>
-              {person.admin ? <Outline busy={busy} onClick={() => act.manage('member', person.email)}>Make member</Outline>
-                : <Outline busy={busy} onClick={() => ask({ kind: 'admin', email: person.email })}>Make admin</Outline>}
-              <Outline busy={busy} onClick={() => ask({ kind: 'person', email: person.email, devices: person.devices.length })}>Remove</Outline>
-            </>}
+            {me ? person.admin && admins > 1 && <Outline busy={busy} onClick={() => act.manage('member', person.email)}>Step down</Outline>
+              : <MoreMenu label={`More for ${person.email}`} busy={busy} items={[
+                person.admin ? { label: 'Make member', icon: <UserMinus aria-hidden="true" />, run: () => act.manage('member', person.email) }
+                  : { label: 'Make admin…', icon: <UserCheck aria-hidden="true" />, run: () => ask({ kind: 'admin', email: person.email }) },
+                { label: 'Remove…', icon: <Trash2 aria-hidden="true" />, destructive: true, run: () => ask({ kind: 'person', email: person.email, devices: person.devices.length }) },
+              ]} />}
           </TileRow>
           {unfolded && person.devices.map(device => <TileRow key={device.deviceID} indent tile={<DeviceTile kind={device.kind} />} title={device.name}
             sub={`Joined ${day(device.joinedAt)}`}>
-            <Outline busy={busy} onClick={() => ask({ kind: 'theirs', deviceID: device.deviceID, name: device.name })}>Remove</Outline>
+            <Quiet busy={busy} onClick={() => ask({ kind: 'theirs', deviceID: device.deviceID, name: device.name })}>Remove</Quiet>
           </TileRow>)}
         </Fragment>;
       })}
@@ -286,9 +288,12 @@ function People({ people, you, now, busy, act, ask, newLink }: {
         <TileRow key={invite.email} tile={<Tile><Mail {...icon} /></Tile>} title={invite.email}
           sub={`${invite.github === undefined ? '' : `@${invite.github.login} · `}Invited ${day(invite.madeAt)} · ends ${day(invite.expiresAt)}`}>
           <Outline busy={busy} onClick={() => newLink(invite.email, invite.github)}>New link</Outline>
-          <Outline busy={busy} onClick={() => act.manage('uninvite', invite.email)}>Cancel invite</Outline>
+          <MoreMenu label={`More for ${invite.email}`} busy={busy} items={[
+            { label: 'Cancel invite', icon: <Trash2 aria-hidden="true" />, destructive: true, run: () => act.manage('uninvite', invite.email) },
+          ]} />
         </TileRow>)}
     </SettingsCard>
+    {people.codes !== undefined && <Under>{note}</Under>}
   </>;
 }
 
@@ -425,11 +430,9 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
   const close = () => setAsking(null);
   const mark = hosted ? <Cloud {...icon} /> : <Server {...icon} />;
   const leave = () => setAsking({ kind: 'server' });
-  const plainRemove = <Outline busy={busy} onClick={leave}>{hosted ? 'Sign out' : 'Remove'}</Outline>;
-  const remove = hosted ? plainRemove : <Danger busy={busy} onClick={leave}>Remove</Danger>;
+  const remove = <Outline busy={busy} onClick={leave}>{hosted ? 'Sign out' : 'Remove'}</Outline>;
   const askAgain = status !== null && status.email !== '' && <Outline busy={busy} onClick={() => act.join({ host: status.host,
     ...(status.fingerprint === undefined ? {} : { fingerprint: status.fingerprint }), email: status.email, name: status.name })}>Ask again</Outline>;
-  const onICloud = client || hosted ? undefined : <Foot><span>Your iPhones still reach this Mac through iCloud meanwhile.</span></Foot>;
   const show = (next: 'invite' | 'device') => { setForm(next); setNote(null); };
   /** What the link of each sign-in page this Mac opened brings back; whichever its person finishes in counts. */
   const opened = useRef<string[]>([]);
@@ -564,12 +567,15 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
     const left = status.nextTryAt === undefined ? 0 : Math.ceil((status.nextTryAt - now) / 1000);
     body = !retrying && status.nextTryAt === undefined
       ? <SettingsCard><TileRow tile={<Tile><Spinner size={16} /></Tile>} title={shown} sub="Connecting…" live>{remove}</TileRow></SettingsCard>
-      : <SettingsCard footer={onICloud}>
-        <TileRow tile={left > 0 ? <Tile tone="warning">{mark}</Tile> : <Tile tone="warning"><Spinner size={16} /></Tile>} title={shown}
-          sub={left > 0 ? `Can’t reach it · trying again in ${left} s` : 'Can’t reach it · trying now'} live>
-          <Outline busy={busy} disabled={left <= 0} onClick={() => act.retry()}>Try now</Outline>{remove}
-        </TileRow>
-      </SettingsCard>;
+      : <>
+        <SettingsCard>
+          <TileRow tile={left > 0 ? <Tile tone="warning">{mark}</Tile> : <Tile tone="warning"><Spinner size={16} /></Tile>} title={shown}
+            sub={left > 0 ? `Can’t reach it · trying again in ${left} s` : 'Can’t reach it · trying now'} live>
+            <Outline busy={busy} disabled={left <= 0} onClick={() => act.retry()}>Try now</Outline>{remove}
+          </TileRow>
+        </SettingsCard>
+        {!client && !hosted && <Under>Your iPhones still reach this Mac through iCloud meanwhile.</Under>}
+      </>;
   }
   else if (status.state === 'waiting' && hosted) {
     body = <WaitingCard service={shown} page={pageName(ours)} status={status} busy={busy} onCancel={act.leave} onConfirm={act.confirm}
@@ -579,32 +585,38 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
     // The digits come once a device of the account starts comparing with this Mac; this Mac's person says they match first.
     const { comparisons = [] } = status;
     const one = comparisons.at(0);
-    body = <SettingsCard footer={<Foot><span>Requests last 24 hours. This page moves on by itself once you approve.</span></Foot>}>
-      <TileRow tile={<Tile><Spinner size={16} /></Tile>} title={shown} sub={`Waiting for you to approve it on ${one === undefined ? 'one of your devices' : listed(comparisons.map(({ name }) => name), 'disjunction')}`} live>
-        <Outline busy={busy} onClick={() => act.leave()}>Cancel request</Outline>
-      </TileRow>
-      {comparisons.length > 1 ? <SeveralDigits comparisons={comparisons} busy={busy} onConfirm={act.confirm} />
-        : <SettingsRow title="Your code" subtitle={one === undefined ? `Open Settings → ${pageName(ours)} on one of your devices.`
-          : one.confirmed ? `Now type them on ${one.name}.` : `Does ${one.name} show the same digits? Tap They match, then type them there.`}>
-          {one !== undefined && <output aria-label="Request code" className="remote-code">{spaced(one.digits)}</output>}
-          {one?.confirmed === false && <Primary busy={busy} onClick={() => act.confirm(one.digits)}>They match</Primary>}
-        </SettingsRow>}
-    </SettingsCard>;
+    body = <>
+      <SettingsCard>
+        <TileRow tile={<Tile><Spinner size={16} /></Tile>} title={shown} sub={`Waiting for you to approve it on ${one === undefined ? 'one of your devices' : listed(comparisons.map(({ name }) => name), 'disjunction')}`} live>
+          <Outline busy={busy} onClick={() => act.leave()}>Cancel request</Outline>
+        </TileRow>
+        {comparisons.length > 1 ? <SeveralDigits comparisons={comparisons} busy={busy} onConfirm={act.confirm} />
+          : <SettingsRow title="Your code" subtitle={one === undefined ? `Open Settings → ${pageName(ours)} on one of your devices.`
+            : one.confirmed ? `Now type them on ${one.name}.` : `Does ${one.name} show the same digits? Tap They match, then type them there.`}>
+            {one !== undefined && <output aria-label="Request code" className="remote-code">{spaced(one.digits)}</output>}
+            {one?.confirmed === false && <Primary busy={busy} onClick={() => act.confirm(one.digits)}>They match</Primary>}
+          </SettingsRow>}
+      </SettingsCard>
+      <Under>Requests last 24 hours. This page moves on by itself once you approve.</Under>
+    </>;
   }
   else if (status.state === 'declined' || status.state === 'expired') {
     body = <SettingsCard>
       <TileRow tile={status.state === 'declined' ? <Tile tone="bad"><CircleX {...icon} /></Tile> : <Tile tone="warning"><Clock {...icon} /></Tile>} title={shown}
         sub={status.state === 'expired' ? 'No answer within 24 hours.' : status.declinedBy === undefined ? 'This request was declined.' : `${status.declinedBy} declined this request.`}>
-        {askAgain}{plainRemove}
+        {askAgain}{remove}
       </TileRow>
     </SettingsCard>;
   }
   else if (status.state === 'removed') {
-    body = <SettingsCard footer={client ? undefined : <Foot><span>Your iPhones still reach this Mac through iCloud.</span></Foot>}>
-      <TileRow tile={<Tile tone="bad"><CircleX {...icon} /></Tile>} title={shown} sub={`${Here} was removed from your account.`}>
-        {askAgain}{plainRemove}
-      </TileRow>
-    </SettingsCard>;
+    body = <>
+      <SettingsCard>
+        <TileRow tile={<Tile tone="bad"><CircleX {...icon} /></Tile>} title={shown} sub={`${Here} was removed from your account.`}>
+          {askAgain}{remove}
+        </TileRow>
+      </SettingsCard>
+      {!client && <Under>Your iPhones still reach this Mac through iCloud.</Under>}
+    </>;
   }
   else if (status.state === 'refused') {
     body = <SettingsCard>{status.closeCode === 4426
@@ -614,12 +626,12 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
         ? <TileRow tile={<Tile tone="warning"><Copy {...icon} /></Tile>} title={shown} sub={`Another copy of Shifting on ${here} is using this server.`}>{remove}</TileRow>
         : status.closeCode === 4429
           ? <TileRow tile={<Tile tone="warning"><Clock {...icon} /></Tile>} title={shown} sub="Too many requests from here. Ask again in an hour.">
-            {askAgain}{plainRemove}
+            {askAgain}{remove}
           </TileRow>
           : status.closeCode === 4423
             ? <TileRow tile={<Tile tone="bad"><Ban {...icon} /></Tile>} title={shown}
               sub={hosted ? <>Your account is blocked. If that’s a mistake, <ContactLink />.</> : 'An admin suspended your account.'}>
-              <Outline busy={busy} onClick={() => act.retry()}>Try again</Outline>{plainRemove}
+              <Outline busy={busy} onClick={() => act.retry()}>Try again</Outline>{remove}
             </TileRow>
             : <TileRow tile={<Tile tone="bad"><CircleX {...icon} /></Tile>} title={shown}
               sub={status.closeCode === 4403 && !status.joining ? `${Here} isn’t in an account here any more.` : `That server didn’t accept ${here}.`}>{remove}</TileRow>}
@@ -644,14 +656,15 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
           chatsAs={status.chat === true && status.account?.github !== undefined ? you : undefined} now={now} busy={busy} error={error} change={act.inviteCodes} />}
       {account !== undefined && <>
         <Section>Your devices</Section>
-        <SettingsCard footer={<Foot><span>Every device here reaches every computer in your account, until you remove it.</span></Foot>}>
+        <SettingsCard>
           {devices.map(device =>
             <TileRow key={device.deviceID} tile={<DeviceTile kind={device.kind} />} title={device.name} sub={deviceText(device, Here, account.hasBook)}>
               {/* A client opens onto its Cloud host by itself. */}
               {device.kind === 'host' && !client && <Outline busy={busy} disabled={!device.online} onClick={() => act.openHost(device.deviceID)}>Open window</Outline>}
-              {device.thisDevice ? undefined : <Outline busy={busy} disabled={!mayRemove(account)} onClick={() => setAsking({ kind: 'device', device })}>Remove</Outline>}
+              {device.thisDevice ? undefined : <Quiet busy={busy} disabled={!mayRemove(account)} onClick={() => setAsking({ kind: 'device', device })}>Remove</Quiet>}
             </TileRow>)}
         </SettingsCard>
+        <Under>Every device here reaches every computer in your account, until you remove it.</Under>
       </>}
       {hosted && !admin && <SettingsCard>
         <SettingsRow title="Delete your account" subtitle={`${shown} forgets you and all your devices.`}>
