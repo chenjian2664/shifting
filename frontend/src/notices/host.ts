@@ -13,6 +13,7 @@
  */
 import { app, ipcMain, Notification, shell, WebContentsView, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
+import { clock, refText } from '@shifting/ui/displayText';
 import { ANSWERS_NOTICE, APPROVAL_NOTICE, DECIDE_NOTICE, NOTICE_WIDTH, QUESTION_NOTICE, REPLIES_NOTICE, RULE_NOTICE, RULE_RESULT_NOTICE, announces, interrupts, isDecision, noticeLabel, parseNotices,
   type AppNotice, type NoticeSnapshot } from './contracts';
 import { NoticeStore } from './store';
@@ -197,10 +198,10 @@ export class NoticeHost {
     // Platform support does not imply permission: unsigned macOS builds also pass isSupported() and then fail.
     if (!announces(notice) || this.nativeDisabled || !Notification.isSupported()) return null;
     // A notification stays in Notification Center, so it names when the wait ends rather than a count that goes stale.
-    const until = notice.expiresAt === undefined ? null : new Date(notice.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const until = notice.expiresAt === undefined ? null : clock(notice.expiresAt);
     try {
       const reminder = notice.kind === 'REMINDER';
-      const shown = reminder ? new Notification({ title: notice.title, body: [notice.pullRequest, notice.message].filter(Boolean).join(' · '),
+      const shown = reminder ? new Notification({ title: notice.title, body: [notice.pullRequest && refText(notice.pullRequest), notice.message].filter(Boolean).join(' · '),
         actions: [{ type: 'button', text: 'Snooze 10 min' }, { type: 'button', text: 'Done' }] })
         : new Notification({ title: `${noticeLabel(notice)} · ${until === null ? notice.repository : `until ${until}`}`, body: notice.title });
       if (reminder) {

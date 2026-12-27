@@ -96,12 +96,12 @@ export async function run() {
     state = { ...state, notices: state.notices.map(notice => notice.id !== 'done' ? notice : { ...notice, pullRequest: 'shifting/shifting#58',
       message: 'Draft PR #58 · checks running' }) }; listener(state); await wait();
     front = alert(); assert(front, 'Delivered alert missing');
-    assert(front.querySelector('.app-notice__ref')?.textContent === 'shifting/shifting#58'
+    assert(front.querySelector('.app-notice__ref')?.textContent === 'shifting/shifting #58'
       && front.querySelector('.app-notice__message')?.textContent === 'Draft PR #58 · checks running', 'A completion with a pull request says where it stands');
     state = { ...state, notices: state.notices.map(notice => notice.id !== 'done' ? notice : { ...notice, title: 'Review shifting/shifting#42', reviewId: 'review',
       pullRequest: 'shifting/shifting#42', pullRequestTitle, changes: { update: false, commits: 2, files: 3, additions: 42, deletions: 12 } }) }; listener(state); await wait();
     front = alert(); assert(front, 'Review alert missing');
-    assert(front.querySelector('h2')?.textContent === pullRequestTitle && front.querySelector('.app-notice__ref')?.textContent === 'shifting/shifting#42',
+    assert(front.querySelector('h2')?.textContent === pullRequestTitle && front.querySelector('.app-notice__ref')?.textContent === 'shifting/shifting #42',
       'Review alerts show both the PR title and its identity');
     assert(front.querySelector('.app-notice__head')?.textContent?.startsWith('Review finished'), 'Review completions name the review');
     const counts = [...front.querySelectorAll('.app-notice__changes span')];

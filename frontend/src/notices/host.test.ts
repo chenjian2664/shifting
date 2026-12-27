@@ -14,6 +14,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import type { BrowserWindow } from 'electron';
+import { clock } from '@shifting/ui/displayText';
 import { NoticeHost } from './host';
 import { noticeAction, reminderNotice, type AppNotice, type NoticeSnapshot } from './contracts';
 
@@ -450,7 +451,7 @@ it('rings a reminder on macOS while Shifting is in front, even one that rang whi
   read.mockResolvedValue([reminder]); await host.refresh();
   expect(desktop.notifications).toHaveLength(1);
   const shown = desktop.notifications[0] as Shown & { options: { actions: unknown[] } };
-  expect(shown.options).toEqual({ title: 'Reply on retry backoff', body: 'acme/warehouse#412 · Does it reset?',
+  expect(shown.options).toEqual({ title: 'Reply on retry backoff', body: 'acme/warehouse #412 · Does it reset?',
     actions: [{ type: 'button', text: 'Snooze 10 min' }, { type: 'button', text: 'Done' }] });
   shown.emit('action', { actionIndex: 1 });
   await vi.waitFor(() => expect(remind).toHaveBeenCalledWith('r1', 'done'));
@@ -465,7 +466,7 @@ it('sends an unanswered approval to macOS again in its last minute, once, naming
   const { host, read, window } = setup();
   await host.refresh();
   vi.spyOn(window, 'isFocused').mockReturnValue(false);
-  const until = (iso: string) => `Approval needed · until ${new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  const until = (iso: string) => `Approval needed · until ${clock(iso)}`;
   const approval = { ...notice, expiresAt: new Date(Date.now() + 150_000).toISOString() };
   read.mockResolvedValue([approval]); await host.refresh();
   expect(desktop.notifications).toHaveLength(1);

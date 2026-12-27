@@ -13,7 +13,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { X } from 'lucide-react';
-import { plural } from '@shifting/ui/displayText';
+import { lineCount, plural, refText } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
 import { useNow, useTimeLeft } from '../useNow';
 import { announces, needsAction, noticeAction, noticeLabel as label, shownAlert, unreadFinish, type AppNotice, type NoticeBridge, type NoticeSnapshot } from './contracts';
@@ -48,9 +48,9 @@ function NoticeCard({ notice, active, onDismiss, onOpen }: { notice: AppNotice; 
       <button type="button" className="app-notice__close" aria-label={`Close ${label(notice).toLowerCase()} notification`} onClick={() => onDismiss(true)}><X size={14} /></button>
     </div>
     <div className="app-notice__subject"><h2 title={heading}>{heading}</h2>
-      {notice.pullRequest && <div className="app-notice__ref" title={notice.pullRequest}>{notice.pullRequest}</div>}</div>
+      {notice.pullRequest && <div className="app-notice__ref" title={refText(notice.pullRequest)}>{refText(notice.pullRequest)}</div>}</div>
     {changes ? <div className="app-notice__changes">{changes.update && <span>Update</span>}<span>{plural(changes.commits, 'commit')}</span>
-      <span>{plural(changes.files, 'file')}</span><span className="is-added">+{changes.additions}</span><span className="is-deleted">−{changes.deletions}</span></div>
+      <span>{plural(changes.files, 'file')}</span><span className="is-added">+{lineCount(changes.additions)}</span><span className="is-deleted">−{lineCount(changes.deletions)}</span></div>
       : (actionable || delivered || notice.kind === 'NEXT_WORK') && <p className="app-notice__message" title={notice.message}>{notice.message}</p>}
     <div className="app-notice__actions"><button type="button" onClick={onOpen}>{noticeAction(notice)}</button>
       <span title={notice.repository}>{notice.repository}</span></div>
