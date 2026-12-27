@@ -238,6 +238,27 @@ export async function runCases(): Promise<{ name: string; error?: string }[]> {
       windowButton('Back').click(); await lies.shows('recent · page 7 · card Task', 'that Back leaves');
       assert(question() === null, 'Nobody is asked while the card stays');
     }],
+    ['its editor is in sight unless something lies over it', async () => {
+      const lies = await at(null), { shows, asks, answer, pull, webPages, editor } = lies;
+      const inView = (visible: boolean, why: string) => until(() => editor.visible === visible, why);
+      await inView(true, 'The page under the card does not cover its editor');
+      zoomReference(pull(8)); await shows('recent · page 7 · card Task · card 8', 'Another card lies over it'); await inView(false, 'and covers it');
+      key('Escape'); await shows('recent · page 7 · card Task', 'That card closes'); await inView(true, 'and the editor comes back');
+      webPages.open('docs'); await shows('recent · page 7 · card Task · docs', 'A web page lies over it'); await inView(false, 'and covers it');
+      windowButton('Back').click(); await shows('recent · page 7 · card Task', 'which Back leaves'); await inView(true, 'and the editor comes back');
+      place('Calendar').click(); await settle(); await asks(); await inView(false, 'A dialog covers it');
+      await answer('Cancel'); await inView(true, 'and the editor comes back');
+      const companion = document.createElement('dialog');
+      companion.open = true; companion.textContent = 'A companion is arriving'; companion.setAttribute('data-focus-break-entrance', '');
+      element('.pulls-page--overlay').append(companion); await inView(false, 'A focus break covers it, wherever it is drawn');
+      companion.remove(); await inView(true, 'and the editor comes back');
+      const panel = document.createElement('section');
+      panel.setAttribute('role', 'dialog'); panel.textContent = 'Ask the guide';
+      element('.pulls-page--overlay').append(panel); await settle(); await settle();
+      assert(panel.getClientRects().length > 0 && editor.visible, 'A panel that is open in the page under the card does not cover it');
+      lies.task.append(panel); await inView(false, 'and one in the card does');
+      panel.remove(); await inView(true, 'until it goes');
+    }],
     ['Forward', async () => {
       const lies = await at('card'), covered = lies.look();
       lies.openPin(9); await settle(); await lies.asks(); await lies.answer('Discard'); await lies.shows('recent · page 9', 'A row takes their place');

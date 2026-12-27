@@ -29,6 +29,7 @@ import type { IdeContext, IdeRequest, IdeUnsavedChanges } from './contracts';
 import { routedPullRequestBridge, useHostingPresentation } from '../pulls/PullRequestWorkspace';
 import { useFocusBreakSurface } from '../focus/background';
 import { errorMessage } from '../errorMessage';
+import { placeCovered } from '../placeCovered';
 import { bytes } from '../resources/model';
 
 export type IdeSurfaceProps = {
@@ -226,7 +227,7 @@ export default function IdeSurface(props: IdeSurfaceProps) {
     const target = element.current;
     if (!id || idRef.current !== id || !target) return;
     const present = (allowFocusRestore = true) => {
-      const obscured = [...document.querySelectorAll('dialog:modal, [role="dialog"]:not([hidden]), [data-focus-break-entrance]')].some(dialog => !dialog.contains(target) && dialog.getClientRects().length > 0);
+      const obscured = placeCovered(target);
       const bounds = target.getBoundingClientRect();
       const active = current.current.active && !error && bounds.width > 0 && bounds.height > 0;
       const visible = active && !obscured;

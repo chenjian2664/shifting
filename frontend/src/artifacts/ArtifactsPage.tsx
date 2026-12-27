@@ -29,6 +29,7 @@ import { ago } from '@shifting/ui/relativeTime';
 import { useNoticeSource } from '../notices/useNoticeSource';
 import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
 import { errorMessage } from '../errorMessage';
+import { placeCovered } from '../placeCovered';
 import { useNow } from '../useNow';
 import { useResizablePane } from '../useResizablePane';
 import { LayerCovered } from '../Zoom';
@@ -470,7 +471,7 @@ export function ArtifactFrame({ workspaceId, artifactId, pageId, pages, bare = f
     let live = true;
     let awaitingPage = true;
     const present = (allowFocusRestore = true) => {
-      const obscured = [...document.querySelectorAll('dialog:modal, [role="dialog"]:not([hidden]), [data-focus-break-entrance]')].some(dialog => !dialog.contains(frame) && dialog.getClientRects().length > 0);
+      const obscured = placeCovered(frame);
       const box = frame.getBoundingClientRect();
       const active = error === null && !covered && box.width > 0 && box.height > 0;
       const visible = active && !obscured;

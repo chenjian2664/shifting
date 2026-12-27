@@ -28,7 +28,7 @@ it.each(['card', 'web'])('asks about unsaved code under a %s before anything clo
 
 it('asks about unsaved code whatever else happens to its card', async () => {
   const results = await runBrowserFixture<ScenarioResult[]>({ ...fixture, body: `const results = await window.webContents.executeJavaScript('UnsavedCard.runCases()');` });
-  expect(results).toEqual(['its own ways to close', 'a pull request and a review with an editor', 'two at once', 'what lies over it goes alone', 'Forward', 'what was used last', 'a web page beside it',
+  expect(results).toEqual(['its own ways to close', 'a pull request and a review with an editor', 'two at once', 'what lies over it goes alone', 'its editor is in sight unless something lies over it', 'Forward', 'what was used last', 'a web page beside it',
     'a newer press', 'an alert that opens a card', 'a sheet open in the card over it', 'a web page that comes while it asks', 'a link in the web page over it', 'Back to a web page', 'words for a new task', 'a pull request over it that leads on',
     'a page stays ready'].map(name => ({ name })));
 }, deadline(90_000));
