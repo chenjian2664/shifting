@@ -2225,7 +2225,8 @@ write and runs on the user's own words in that turn that name it, or else after 
 one-shot approval. On the user's own open pull request, the task keeps the
 description, title and labels current and answers review threads without
 either: that is the task's standing job, granted when the user starts it. A push that the turn's accepted automation publishes anyway
-needs neither: delivery makes it after the turn, behind its privacy inspection.
+needs neither: delivery makes it after the turn, behind its privacy inspection,
+also when the turn itself added nothing to the branch.
 Words count only when the user typed them in a message of the active turn and
 that message does not say not to; turns the application started and review-fix
 turns never authorize by words. Every message to an agent says which part of it
@@ -2485,7 +2486,11 @@ Merging needs the user's own word merge, and the pull request open, approved
 with no changes requested, its checks passing, no review thread open and
 nothing on the host blocking it, at the head commit Shifting held when the user
 asked; it goes through the card's merge service with the card's method, or the
-squash, rebase or merge commit the words name. A pull request's discussion is
+squash, rebase or merge commit the words name. What an agent prepared for a
+pull request and Shifting holds goes out on the user's words as well. Typed on
+its card, or naming send or post, they count as that card's click; any others,
+such as to fix the comments, send only what leaves the user nothing to read.
+A pull request's discussion is
 read from its stored detail, never from its host on the turn: a copy older
 than the pull request's activity says when it is from and is read again in the
 background. Each call is logged and leaves a receipt in the
@@ -2617,8 +2622,9 @@ from the job. A review, answers to reviewers, a fix and a task for an issue are
 prepared, since a click still follows. A merge, a rerun, a permission and the
 check of a finished task have nothing to prepare, so a yes lets them act; a
 review that follows every push does too, since its findings stay drafts either
-way. Only a fix can go one step further, to a push without the click: what
-speaks in the user's name always waits for it. Rules use the existing approval,
+way. A fix and answers to reviewers can go one step further, to a push without
+the click, and each time only while they leave the user nothing to read. Rules
+use the existing approval,
 private-review and checked-merge services. The approval boundary matches typed
 operations and exact hosts before publishing a pending request, and persists the
 resolution and rule attribution together. Generic shell text is insufficient to
@@ -2627,8 +2633,9 @@ authorize a permission.
 A rule that watches counts how often in a row the user did its job by hand. A
 case agrees when they did so before the rule's days were over: a yes is known at
 once and a no only then, so the first case still open ends the count. At 5 in a
-row, or 10 for reviews, the count becomes a question, as it does for a fix rule
-whose last 10 fixes the user pushed as they were. Every answer starts the count
+row, or 10 for reviews, the count becomes a question, as it does for a rule
+whose last 10 fixes, or 5 answers to reviewers, the user sent as they were.
+Every answer starts the count
 from zero. A yes turns the rule on, and a second Not now removes it. Once the
 user decided about any rule, no other question comes for a day. Home, the pull
 request's page and the Assistant read the same list of questions, so an answer
@@ -2680,7 +2687,11 @@ continues after its rule is paused, edited, or removed. A saved run whose pull
 request is gone ends unless its merge was already sent. A read that fails for a
 short time before the merge is sent, as when the host is out of reach or at its
 rate limit, leaves the run waiting for the next look; an ended sign-in or
-missing access ends it. A run that ends without a merge keeps the reason. A
+missing access ends it. A run that ends without a merge keeps the reason. When
+the merge queue drops a pull request over failed checks, for the first time at
+that commit, their logs are read as the rerun rule reads those of a push. Where
+none says that the same code would fail again, the merge starts over once, with
+every check made anew; otherwise it waits for a new push. A
 merge works wherever the user can write, watched or not, by the route the queue
 opens the pull request with, and only on one its own login opened. A rule
 limited to the user's own lines reads them from the watched repository's clone,
@@ -2724,8 +2735,8 @@ branch gets a new push. Once on, it has the pull request's development task make
 the fix in a held turn, as answers to reviewers are made, and the fix waits in
 the same card. A task whose agent is at work, or with work the user has not
 pushed, is left alone. A run is used when the user pushes the fix, and unused
-when they choose not to. Handed the push too, the rule sends a fix whose tests
-pass by itself, and leaves any other to the user's click.
+when they choose not to. Handed the push too, the rule sends what leaves the
+user nothing to read by itself, and any other fix waits for their click.
 
 The rule that checks finished work reads the user's open development tasks whose
 latest result says their agent called the work ready, once for each such turn.
@@ -2745,7 +2756,8 @@ comment. Watching, a run agrees when the branch gets a new push or the user
 answers the comment. Once on, `ReviewAnswers` moves the task's clean checkout on
 to the pull request's newest commit and starts a held turn with the comments of
 people who can push. A task with changes or commits the user has not pushed is
-left alone.
+left alone. Handed the push and the replies too, the rule sends what leaves the
+user nothing to read by itself.
 
 A held turn is known by its key. Its session has no host command line, push,
 saved sign-in, connected server or question card, and publication, pull request
@@ -2765,13 +2777,29 @@ the answers' place. While answers wait, no rule merges the pull request or sends
 its task work. The phone leaves the card out, since it can't show what the click
 sends.
 
-Nobody reads the code of a fix that a rule pushes by itself, or of a change the
-user picked. Where the repository it goes to or the one its pull request targets
-is public, or the host has not said, the held turn is therefore asked to look
-through its outgoing commits for private text, in the words a draft publication
-and CI repair use. The commits go out only when the turn reports nothing left;
-otherwise the card waits for the user. A private or internal destination needs no
-look. One that became public meanwhile does, so there the card asks again.
+Held work also goes out without the click: from a rule the user handed that, or
+on their words, to the Assistant or to the task, whose agent is told what waits
+and whose delivery takes its commits along. It then leaves the user nothing to
+read. Every reply says only that the change was made, no reviewer asks for a
+decision or wrote again, the tests of the change passed or it touches only
+prose, and the host would not merge it by itself. Anything else waits on the
+card, and so does everything when a push fails or the rule no longer stands as
+the user left it. The replies wait until their commit is on the pull request, so
+that a click, a word and a rule send them by one path.
+
+A commit that went out this way is known as unread, also below later ones. The
+task's own Auto-merge then waits for an approval of that commit or of the head,
+since many hosts let an approval of an older one stand. It goes on without one
+only when the last the user said in the task about merging, after the work was
+asked for, is to do it. A merge rule needs an approval of the head at any time.
+
+Nobody reads the code of what goes out by itself, or of a change the user
+picked. Where the repository it goes to or the one its pull request targets is
+public, or the host has not said, a held turn is therefore asked to look through
+its outgoing commits for private text, in the words a draft publication and CI
+repair use. The commits go out only when the turn reports nothing left; otherwise
+the card waits for the user. A private or internal destination needs no look. One
+that became public meanwhile does, so there the card asks again.
 
 An automatic private review records its start before invoking the review service.
 An interrupted start becomes an uncertain result rather than replaying silently.
@@ -2804,7 +2832,8 @@ local work, an investigation or a task on someone else's pull request, stays at 
 local commit. Review fix posts the task agent's replies to reviewers only once the fix
 they describe is the pull request's pushed head, and resolves only threads the
 agent reported fixed. Auto-merge merges only the head it checked, after the
-user's delay. Both record a post or merge as started before sending it, so an
+user's delay, and takes a pull request that its queue dropped once more as a
+rule does. Both record a post or merge as started before sending it, so an
 uncertain outcome is shown to the user rather than sent again.
 
 A repository's Reviewer adds one review round before a task first delivers new

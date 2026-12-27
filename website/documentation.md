@@ -1049,6 +1049,11 @@ last saw. It merges the way the card's **Merge** does, or squashes, rebases or
 makes a merge commit when you say so; a branch with a merge queue merges through
 the queue. When it can't, its receipt says why.
 
+When an agent already [answered your reviewers or made a fix](#answer-reviewers)
+and it waits for you, say "send it", or what you want done, such as "fix the
+comments and merge it". The Assistant pushes it and posts the replies, or says
+what you have to look at first.
+
 **Decide for me** is on by default. When a task stops to push its branch or
 edit its PR description, and your messages in that task or your rules under
 **How you work** already ask for that, the Assistant answers the card for you and the task says
@@ -2307,7 +2312,10 @@ done and red when one needs you. Click it to see how each step stands:
   [Answer your reviewers](#answer-reviewers).
 - **Auto-merge:** merges after the delay in **Settings → Agents → Workflow**,
   once GitHub allows it and no review thread is open. Where your account can't
-  merge, the task says so and doesn't try.
+  merge, the task says so and doesn't try. With a change that went out without
+  your look at it, such as one a rule pushed, it waits until someone approved
+  that change, or you told the task to merge. When the merge queue drops the
+  pull request for a check that failed by chance, it goes in once more.
 
 To have every task reviewed before it publishes, turn on **Reviewer** under
 **Workflow** in a repository's **Model overrides**. Once a task's work is
@@ -2553,7 +2561,8 @@ counted in the last 30 days.
 ### What it can do for you
 
 - **Answer your reviewers**: an agent makes the changes and writes the
-  replies. You send them with one click. See
+  replies. You send them with one click, or let the plain ones go out by
+  themselves. See
   [Answer your reviewers](#answer-reviewers).
 - **Fix failing checks and conflicts**: an agent makes the fix on your Mac. You
   push it with one click. See
@@ -2564,7 +2573,9 @@ counted in the last 30 days.
   each push. If your change did, it reruns nothing, and the card says which
   check failed and why.
 - **Merge approved pull requests**: Shifting merges your own pull request once
-  it is approved and its checks pass. It checks both again right before.
+  it is approved and its checks pass. It checks both again right before. When
+  the merge queue drops it for a check that failed by chance, it goes in once
+  more.
 - **Prepare reviews**: an agent reads a change before you do. What it finds
   waits for you as drafts that only you see. It counts a request that names
   you, not one that asks only your team.
@@ -2594,8 +2605,8 @@ counted. There is one such question a day at most.
 - **Yes, from now on** turns the rule on. You have five seconds to undo it.
 - **Not now** counts from zero again. The second one removes the rule.
 
-It never asks to approve or to request changes, to post in your name, or to
-close or delete anything.
+It never asks to approve or to request changes, to write more in your name than
+that a change is done, or to close or delete anything.
 
 Some things you do only in one place: for one repository, person, label or
 folder. Shifting finds these too. Such a rule shows under **Watching** from
@@ -2652,6 +2663,19 @@ request:
 When a test still fails, or someone else pushes to the branch, the card says so
 and sends nothing. Its button has the agent go on from there.
 
+You don't have to come back to the card. Tell the task or the Assistant what you
+want, such as "fix the comments and merge it". What is ready then goes out if
+there is nothing in it for you to read: every reply only says "done", the tests
+passed or the change is only text, no reviewer wrote again, and nothing private
+is in it. Otherwise the card stays, and the Assistant says why. To the
+Assistant, "send it" counts as a click on the card.
+
+Once you have sent 5 answers in a row as they were, Shifting asks whether to
+send such plain ones without asking. After a yes, a comment that asks for a
+simple change is fixed, pushed and answered with "done" while you are away. The
+**Assistant** line tells you afterwards. You still get the card for everything
+else, and for a pull request that GitHub is set to merge by itself.
+
 The agent answers comments on lines of code by people who can push to the
 repository, ten at a time, in the GitHub repositories you watch. Comments in the
 conversation, the summary of a review and comments by bots stay yours to answer.
@@ -2675,8 +2699,9 @@ see the code. **Push** pushes the commits after five seconds, with **Undo**.
 
 Once you have pushed 10 fixes in a row as they were, Shifting asks whether to
 push them without asking. It then asks you only when the tests don't pass, when
-replies to reviewers go out with the fix, or when the repository is public and
-the agent isn't sure that nothing private is in it.
+replies that wait for you go out with the fix, when GitHub is set to merge the
+pull request by itself, or when the repository is public and the agent isn't
+sure that nothing private is in it.
 
 <a id="pull-request-rules"></a>
 

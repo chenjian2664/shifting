@@ -365,8 +365,9 @@ thing often enough in a row: for all of their work, or for the one repository,
 person, label or folder where they do it. The question comes where they just did
 it, says what would change, and takes one click. Shifting asks one such question
 a day at most, and about one rule twice at most. A rule whose work goes unused
-stops by itself and asks whether to go on. What speaks in the user's name always
-waits for their click.
+stops by itself and asks whether to go on. What speaks in the user's name waits
+for their click, unless they said to send it and it says no more than that the
+change is made.
 
 Built-in rules also cover what the Assistant does unasked: Today's picks,
 reading what people ask, Decide for me and quiet finishes. Every rule can be
