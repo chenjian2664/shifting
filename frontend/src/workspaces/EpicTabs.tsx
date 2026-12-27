@@ -15,7 +15,7 @@
 import React from 'react';
 import type { WorkItemDto } from '../workitems/contracts';
 import { summarize } from '../workitems/model';
-import { EpicGlyph } from './EpicDrawer';
+import { EpicGlyph } from './EpicMenu';
 import { epicWork } from './epics';
 import '../css/epic-view.css';
 

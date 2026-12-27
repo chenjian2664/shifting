@@ -95,7 +95,8 @@ export async function run(): Promise<boolean> {
     render(); await settle();
     assert(element<HTMLDialogElement>('dialog.create-epic').open && button('Talk it through').getAttribute('aria-pressed') === 'true',
       'Create Epic opens on talking it through');
-    assert(document.querySelector('.create-epic__hint')?.textContent?.includes('drafts the Epic for you to approve') === true, 'An empty conversation says what happens');
+    assert(document.querySelector('.create-epic__ask')?.textContent === 'What should this Epic achieve?'
+      && element<HTMLTextAreaElement>('[aria-label="Message the agent about the Epic"]').placeholder.includes('drafts it for you to approve'), 'An empty conversation asks, and its box says what happens');
 
     // The agent asks first; closing the dialog by accident keeps the conversation.
     replies.push({ message: 'Which catalogs should cache metadata?', draft: null, create: false });

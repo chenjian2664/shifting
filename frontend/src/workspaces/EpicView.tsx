@@ -18,19 +18,18 @@ import { useListMotion } from '@shifting/ui/lists';
 import { pressedAway, pressedOn } from '@shifting/ui/usePopoverDismiss';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { SavedSelect } from '@shifting/ui/settings';
-import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, ListTree, LockKeyhole, Play, Plus,
-  RotateCcw, Search, Sparkle, SquareTerminal, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, CodeXml, ListTree, LockKeyhole, Play, Plus,
+  RotateCcw, Search, Sparkle, X } from 'lucide-react';
 import { StoryButton } from '../artifacts/StoryButton';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { CardActions, CardAge, IconButton, ItemRow, LinkKey, LocalBadge, Pill, SourceIcon } from '../cards/Card';
+import { CardActions, CardAge, IconButton, ItemRow, LinkKey, LocalBadge, Pill } from '../cards/Card';
 import type { EpicChildDto, EpicJoinDto, EpicProposalDto, EpicRecordDto, WorkItemDecision, WorkItemDto, GoalItemDto, GoalItemKind } from '../workitems/contracts';
 import { openGoalItem, startTicket } from '../workitems/open';
 import { Candidate } from '../workitems/Candidate';
-import { addable, GOAL_SOURCES, goalRef, isOpen, itemNeedsYou, progressWidths, refKey, summarize, tasksOf, waitingOn } from '../workitems/model';
+import { addable, GOAL_SOURCES, goalRef, isOpen, itemNeedsYou, progressWidths, refKey, summarize, tasksOf, waitingOn, WORK_STATES } from '../workitems/model';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import type { AttentionTone } from '../home/attention';
-import { EpicGlyph } from './EpicDrawer';
 import { assignWorkItemEpic, epicIdentity, epicWork, joinEpic, orderEpic, removeFromEpic, startEpicWork, useEpicGoals, useEpicLend, useEpicOrder, useEpicRecord,
   type EpicItem } from './epics';
 import { notifyIssueDevelopmentChanged } from './issueDevelopment';
@@ -46,7 +45,6 @@ type Waits = (button: string) => { pending: boolean; disabled: boolean };
 /** The Epic's child a row's work came from, as the source last reported it, or one the source no longer reports. */
 type Upstream = { child: EpicChildDto; former: boolean };
 
-const STATE_WORDS: Record<WorkItemDto['state'], string> = { PLANNED: 'Planned', WORKING: 'Working', DONE: 'Done', DROPPED: 'Dropped' };
 type Shown = 'ALL' | Exclude<WorkItemDto['state'], 'DROPPED'>;
 const SHOWN: Shown[] = ['ALL', 'PLANNED', 'WORKING', 'DONE'];
 type Finding = 'ALL' | 'LOCAL' | GoalItemKind;
@@ -182,8 +180,6 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
     follow.current = null;
   });
   useListMotion(list, filter);
-  const from = (kind: GoalItemKind | null): number => shown.filter((item) => (sourceOfWork(item)?.kind ?? null) === kind).length;
-  const mix = { local: from(null), issue: from('ISSUE'), jira: from('JIRA') };
   const proposals = record?.proposals ?? [];
   const chosen = picked.filter((id) => proposals.some((proposal) => proposal.id === id));
 
@@ -247,47 +243,24 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
 
   return (
     <section className="epic-view" aria-label={`Epic: ${epic.title}`}>
-      <header className="epic-view__head">
-        <h1 className="epic-view__title">{epic.title}</h1>
-        <div className="epic-view__meta">
-          <Pill tone="purple"><EpicGlyph />Epic</Pill>
-          <span>Parent of work from Local, {provider} and Jira</span>
-          <span className="item-row__sep">·</span>
-          <Button variant="ghost" size="xs" type="button" title={`Show ${sourceName}`} onClick={onShowSource}>
-            {source === null ? <LocalBadge /> : source.jira ? source.jira.key : `${source.repo} #${source.number}`}<ArrowUpRight aria-hidden="true" />
-          </Button>
-        </div>
-        {summary.total > 0 && (
+      {summary.total > 0 && (
+        <header className="epic-view__head">
           <div className="epic-progress" aria-hidden="true">
             <span className="is-done" style={{ width: widths.finished }} />
             <span className="is-working" style={{ width: widths.working }} />
           </div>
-        )}
-        <div className="epic-view__stats">
-          <div className="epic-view__counts">
-            {summary.total === 0 ? <span>No work yet</span>
-              : summary.finished === summary.total ? <span className="is-ready">All {summary.total} done{concludedAt === null ? ' · ready to conclude' : ''}</span>
-                : <>
-                  <span className="is-strong">{summary.finished} of {summary.total} done</span>
-                  {summary.working > 0 && <span className="is-working">{summary.working} working</span>}
-                  {summary.idle > 0 && <span className="is-planned">{summary.idle} planned</span>}
-                </>}
-            {summary.dropped > 0 && <span className="is-muted">{summary.dropped} dropped</span>}
-            {ready && concludedAt === null && record !== null && (
-              <Button variant="outline" size="xs" type="button" className="epic-view__conclude" disabled={busy} onClick={() => {
+          {ready && concludedAt === null && record !== null && (
+            <div className="epic-view__ready">
+              <span>All {summary.total} done · ready to conclude</span>
+              <Button variant="outline" size="xs" type="button" disabled={busy} onClick={() => {
                 setOutcome(`All ${summary.total} work items done:\n${items.filter((item) => item.state === 'DONE').map((item) => `- ${item.title}`).join('\n')}`);
                 setError(null);
                 setConcluding(true);
               }}>Conclude Epic</Button>
-            )}
-          </div>
-          <div className="epic-view__mix" aria-label="Where the work comes from">
-            {mix.local > 0 && <span className="is-local"><LockKeyhole size={12} aria-hidden="true" />{mix.local} Local</span>}
-            {mix.issue > 0 && <span className="card-src is-issue"><SourceIcon source="issue" size={12} />{mix.issue} {provider}</span>}
-            {mix.jira > 0 && <span className="card-src is-jira"><SourceIcon source="jira" size={12} />{mix.jira} Jira</span>}
-          </div>
-        </div>
-      </header>
+            </div>
+          )}
+        </header>
+      )}
       {record !== null && concludedAt !== null && (
         <section className="epic-view__concluded" aria-label="Concluded">
           <div className="epic-view__concluded-head">
@@ -323,18 +296,18 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
       <div className="epic-view__toolbar">
         <div className="epic-view__filters" data-tabs="page" data-size="sm" role="group" aria-label="Work to show">
           {SHOWN.map((value) => (
-            <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
-              {value === 'ALL' ? 'All' : STATE_WORDS[value]}<span>{value === 'ALL' ? shown.length : shown.filter((item) => item.state === value).length}</span>
+            <button type="button" key={value} data-legend={value.toLowerCase()} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+              {value === 'ALL' ? 'All' : WORK_STATES[value]}<span>{value === 'ALL' ? shown.length : shown.filter((item) => item.state === value).length}</span>
             </button>
           ))}
         </div>
         <Button variant="outline" size="sm" type="button" aria-expanded={adding} onClick={() => setAdding((value) => !value)}>
-          <Search aria-hidden="true" />Add existing
+          Add existing
         </Button>
         {record !== null && availability.development && (
-          <Button variant="outline" size="sm" type="button" className="border-merged/40 bg-(--merged-subtle) text-merged-text hover:text-merged-text dark:border-merged/40 dark:bg-(--merged-subtle)"
+          <Button variant="outline" size="sm" type="button"
             pending={record.breakingDown || waits('suggest').pending} disabled={waits('suggest').disabled} onClick={() => { setPicked([]); act('suggest', children.propose); }}>
-            <Sparkle aria-hidden="true" />Suggest work
+            <Sparkle aria-hidden="true" />Suggest
           </Button>
         )}
       </div>
@@ -356,7 +329,7 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
             {localFound.map(item => <div className="goal-result" key={item.id}>
               <LocalBadge />
               <span className="goal-result__title">{item.title}</span>
-              <span className="goal-result__sub">{item.epicId ? `In ${epicTitle(item.epicId) ?? 'another Epic'}` : STATE_WORDS[item.state]}</span>
+              <span className="goal-result__sub">{item.epicId ? `In ${epicTitle(item.epicId) ?? 'another Epic'}` : WORK_STATES[item.state]}</span>
               <Button variant="ghost" size="xs" type="button" {...waits(`add ${item.id}`)}
                 onClick={() => add(`add ${item.id}`, () => assignWorkItemEpic(workspaceId, epicId, item.id))}>{item.epicId ? 'Move here' : 'Add'}</Button>
             </div>)}
@@ -390,43 +363,35 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
               onRemove={() => act(`REMOVE ${item.id}`, async () => { await removeFromEpic(workspaceId, item.id); setNotice('Removed from this Epic. It stays in its own list.'); })} />
           </div>
         ))}
-        {listed.length === 0 && <div className="epic-view__none">No {filter === 'ALL' ? '' : `${STATE_WORDS[filter].toLowerCase()} `}work in this Epic.</div>}
+        {listed.length === 0 && <div className="epic-view__none">No {filter === 'ALL' ? '' : `${WORK_STATES[filter].toLowerCase()} `}work in this Epic.</div>}
       </div>
-      <div className="epic-view__composer">
-        <form className="epic-view__new" onSubmit={(event) => {
-          event.preventDefault();
-          const name = title.trim();
-          if (name === '' || busy) return;
-          act('new', async () => {
-            await goals.createWork({ id: crypto.randomUUID(), epicId, title: name, kind: 'DEVELOP', acceptanceCriteria: '', completionRule: 'MERGED_DELIVERY' });
-            // The next one may be half written by now.
-            setTitle((now) => (now.trim() === name ? '' : now));
-            setNotice('Added a Local work item to this Epic.');
-          });
-        }}>
-          <Plus size={14} aria-hidden="true" />
-          <LocalBadge />
-          <input aria-label="New local work item" placeholder="New local work item" value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} />
-          {title.trim() !== '' && <>
-            <span className="epic-view__enter">↵ to add</span>
-            <Button size="sm" type="submit" {...waits('new')}>Add</Button>
-          </>}
-        </form>
-        <span className="epic-view__hint">
-          New work here is always Local. Push it to {provider} or Jira later, or use Add existing to bring in an issue, ticket, pull request or task.
-        </span>
-      </div>
+      <form className="epic-view__new" onSubmit={(event) => {
+        event.preventDefault();
+        const name = title.trim();
+        if (name === '' || busy) return;
+        act('new', async () => {
+          await goals.createWork({ id: crypto.randomUUID(), epicId, title: name, kind: 'DEVELOP', acceptanceCriteria: '', completionRule: 'MERGED_DELIVERY' });
+          // The next one may be half written by now.
+          setTitle((now) => (now.trim() === name ? '' : now));
+          setNotice('Added a Local work item to this Epic.');
+        });
+      }}>
+        <Plus size={14} aria-hidden="true" />
+        <input aria-label="New local work item" title={`Stays on this Mac until you push it to ${provider} or Jira`} placeholder="New work item, on this Mac" value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} />
+        {title.trim() !== '' && <>
+          <span className="epic-view__enter">↵ to add</span>
+          <Button size="sm" type="submit" {...waits('new')}>Add</Button>
+        </>}
+      </form>
       {record !== null && (record.breakingDown || proposals.length > 0) && (
         <section className="epic-view__proposals" aria-label="Suggested work">
           <div className="epic-view__proposals-head">
             <span className="epic-view__proposals-title">
-              <Sparkle size={14} aria-hidden="true" />{record.breakingDown ? 'Suggesting work…' : `Suggested · ${proposals.length}`}
+              <Sparkle size={14} aria-hidden="true" />{record.breakingDown ? 'Suggesting work…' : <>Suggested<small>{proposals.length}</small></>}
               {record.breakingDown && <Spinner />}
             </span>
-            <span className="epic-view__proposals-sub">
-              {record.breakingDown ? `Reading ${sourceName} and the work already here` : 'Nothing joins the Epic until you accept it. Accepted work is created as Local.'}
-            </span>
-            {!record.breakingDown && proposals.length > 0 && <>
+            {record.breakingDown && <span className="epic-view__proposals-sub">Reading {sourceName} and the work already here</span>}
+            {!record.breakingDown && proposals.length > 1 && <>
               <Button variant="ghost" size="xs" type="button" onClick={() => setPicked(chosen.length === proposals.length ? [] : proposals.map((proposal) => proposal.id))}>
                 {chosen.length === proposals.length ? 'Clear selection' : 'Select all'}
               </Button>
@@ -435,14 +400,14 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
                 {chosen.length > 0 ? `Dismiss ${chosen.length}` : 'Dismiss all'}
               </Button>
               <Button key={chosen.length > 0 ? 'accept' : 'accept all'} size="xs" type="button" {...waits('accept')} onClick={() => accept('accept', chosen.length > 0 ? chosen : proposals.map((proposal) => proposal.id))}>
-                <Check aria-hidden="true" />{chosen.length > 0 ? `Accept ${chosen.length} as Local` : `Accept all ${proposals.length} as Local`}
+                <Check aria-hidden="true" />{chosen.length > 0 ? `Accept ${chosen.length}` : 'Accept all'}
               </Button>
             </>}
           </div>
           {record.breakingDown && [0, 1, 2].map((line) => <div key={line} className="epic-proposal__skeleton" aria-hidden="true"><span /><span /></div>)}
           {proposals.map((proposal) => (
             <Proposal key={proposal.id} proposal={proposal} repository={repository} waits={waits} picked={chosen.includes(proposal.id)} open={expanded === proposal.id}
-              onPick={() => setPicked(chosen.includes(proposal.id) ? chosen.filter((id) => id !== proposal.id) : [...chosen, proposal.id])}
+              onPick={proposals.length === 1 ? null : () => setPicked(chosen.includes(proposal.id) ? chosen.filter((id) => id !== proposal.id) : [...chosen, proposal.id])}
               onOpen={() => setExpanded(expanded === proposal.id ? null : proposal.id)}
               onAccept={() => accept(`accept ${proposal.id}`, [proposal.id])} onDismiss={() => dismiss(`dismiss ${proposal.id}`, [proposal.id])} />
           ))}
@@ -499,14 +464,20 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   );
 }
 
-type Detail = { text: string; tone: AttentionTone; spinning?: boolean; accept?: boolean };
+type Detail = {
+  text: string;
+  tone: AttentionTone;
+  /** Its icon turns already, so only the row's name says it in words. */
+  running?: boolean;
+  accept?: boolean;
+};
 
-/** Where the work stands, in one short detail; its full meaning is in the row's tooltip. */
+/** What to say about the work beside its state, in one short detail. */
 export function workDetail(item: WorkItemDto, items: WorkItemDto[], needsYou: ReadonlySet<string>): Detail | null {
   const merged = item.links.find((link) => link.kind === 'PULL_REQUEST' && link.state === 'MERGED');
   if (!isOpen(item)) return item.state === 'DONE' && merged !== undefined ? { text: `${merged.label} merged`, tone: 'purple' } : null;
   if (merged !== undefined) return { text: `${merged.label} merged`, tone: 'purple', accept: true };
-  if (item.links.some((link) => link.kind === 'TASK' && link.status === 'Running')) return { text: 'running', tone: 'blue', spinning: true };
+  if (item.links.some((link) => link.kind === 'TASK' && link.status === 'Running')) return { text: 'running', tone: 'blue', running: true };
   if (itemNeedsYou(item, needsYou)) return { text: 'waiting on you', tone: 'amber' };
   const review = item.links.find((link) => link.kind === 'PULL_REQUEST' && link.state === 'WORKING');
   if (review !== undefined) return { text: `${review.label} in review`, tone: 'blue' };
@@ -545,23 +516,22 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, waits, on
   const side = upstream === null ? undefined : upstream.former ? 'no longer a child' : `${upstream.child.kind === 'JIRA' ? 'Jira' : provider}: ${upstream.child.status}`;
   // Closing upstream never makes work Done on its own; it offers the same one-click Accept a merged PR does.
   const closed = upstream !== null && !upstream.former && upstream.child.closed && isOpen(item) && detail?.accept !== true ? upstream.child : null;
-  const words = [STATE_WORDS[item.state], detail?.text, side].filter((part) => part !== undefined).join(' · ');
+  const words = [WORK_STATES[item.state], detail?.text, side].filter((part) => part !== undefined).join(' · ');
   return (
     <ItemRow className={`epic-row is-${item.state.toLowerCase()}`} label={`${item.title}: ${words}`}
       onOpen={() => {
         if (source !== undefined) openGoalItem(source, workspaceId, onOpenTask);
         else zoomReference({ kind: 'work', workspaceId, itemId: item.id });
       }}
-      icon={<StateIcon item={item} running={detail?.spinning === true} />}
+      icon={<StateIcon item={item} running={detail?.running === true} />}
       title={item.title}
       marks={source === undefined ? <LocalBadge /> : <LinkKey source={GOAL_SOURCES[source.kind]} name={source.label} size={12} />}
       meta={<>
-        <span className="epic-row__state" title={words}>{STATE_WORDS[item.state]}</span>
         {tasksOf(item).map(link => <button key={link.key} type="button" className="epic-row__task"
           aria-label={`Open task ${link.title}`} onClick={event => { event.stopPropagation(); onOpenTask(link.key); }}>
-          <SquareTerminal size={14} aria-hidden="true" /><span>{link.title}</span><span>{link.status}</span>
+          <CodeXml size={14} aria-hidden="true" /><span>{link.title}</span>{link.status !== 'Running' && <span>{link.status}</span>}
         </button>)}
-        {detail !== null && <Pill tone={detail.tone} spinning={detail.spinning}>{detail.text}</Pill>}
+        {detail !== null && detail.running !== true && (detail.tone === 'neutral' ? <span>{detail.text}</span> : <Pill tone={detail.tone}>{detail.text}</Pill>)}
         {side !== undefined && <span className={`epic-row__upstream${upstream?.former === true ? ' is-former' : ''}`}>{side}</span>}
         {closed !== null && (
           <Button variant="outline" size="xs" type="button" {...waits(`ACCEPT ${item.id}`)} onClick={(event) => {
@@ -580,7 +550,7 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, waits, on
       actions={(
         <CardActions label={`Change ${item.title}`}>
           {isOpen(item) && current !== null && (
-            <IconButton label={`Open the task for ${item.title}`} title="Open task" onClick={() => onOpenTask(current.key)}><SquareTerminal size={14} /></IconButton>
+            <IconButton label={`Open the task for ${item.title}`} title="Open task" onClick={() => onOpenTask(current.key)}><CodeXml size={14} aria-hidden="true" /></IconButton>
           )}
           {isOpen(item) && current === null && onRun !== null && (
             <IconButton label={`Run ${item.title}`} title="Run" disabled={busy} onClick={onRun}><Play size={14} /></IconButton>
@@ -624,7 +594,8 @@ function Proposal({ proposal, repository, waits, picked, open, onPick, onOpen, o
   waits: Waits;
   picked: boolean;
   open: boolean;
-  onPick: () => void;
+  /** Null for the only one, where there is nothing to pick from. */
+  onPick: (() => void) | null;
   onOpen: () => void;
   onAccept: () => void;
   onDismiss: () => void;
@@ -632,8 +603,8 @@ function Proposal({ proposal, repository, waits, picked, open, onPick, onOpen, o
   const parts: [string, string | null][] = [['Background', proposal.background], ['Description', proposal.description], ['Done when', proposal.doneWhen],
     ['Evidence', proposal.evidence], ['Steps to reproduce', proposal.reproduceSteps]];
   return (
-    <div className={`epic-proposal${picked ? ' is-picked' : ''}`}>
-      <input type="checkbox" aria-label={`Select ${proposal.title}`} checked={picked} onChange={onPick} />
+    <div className={`epic-proposal${onPick === null ? ' is-only' : picked ? ' is-picked' : ''}`}>
+      {onPick !== null && <input type="checkbox" aria-label={`Select ${proposal.title}`} checked={picked} onChange={onPick} />}
       <button type="button" className="epic-proposal__text" aria-expanded={open} onClick={onOpen}>
         <span className="epic-proposal__title"><ChevronRight size={14} aria-hidden="true" />{proposal.title}</span>
         {!open && <span className="epic-proposal__done">{proposal.doneWhen}</span>}
@@ -664,7 +635,8 @@ function Proposal({ proposal, repository, waits, picked, open, onPick, onOpen, o
 function StateIcon({ item, running }: { item: WorkItemDto; running: boolean }): React.JSX.Element {
   const props = { size: 15, strokeWidth: 1.9, 'aria-hidden': true } as const;
   if (item.state === 'DONE') return <CircleCheck className="epic-state is-done" {...props} />;
-  if (item.state === 'DROPPED') return <CircleSlash className="epic-state is-dropped" {...props} />;
-  if (item.state === 'WORKING') return running ? <Spinner className="epic-state is-working" size={16} /> : <CircleDotDashed className="epic-state is-working" {...props} />;
-  return <Circle className="epic-state is-planned" {...props} />;
+  if (item.state === 'DROPPED') return <CircleSlash className="epic-state" {...props} />;
+  if (running) return <Spinner className="epic-state" size={16} />;
+  if (item.state === 'WORKING') return <CircleDotDashed className="epic-state" {...props} />;
+  return <Circle className="epic-state" {...props} />;
 }

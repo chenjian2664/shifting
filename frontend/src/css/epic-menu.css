@@ -1,0 +1,91 @@
+/* ── The Epics of a workspace ──
+   Behind a quiet button in the first row of its Overview (workspaces/EpicMenu.tsx). Cards come from cards.css; nothing here is bold. */
+
+.epic-menu { position: relative; display: inline-flex; }
+.epic-menu__button { margin-right: calc(-1 * var(--space-2)); color: var(--action-foreground); }
+.epic-menu__button:is(:hover, [aria-expanded='true']) { color: var(--foreground); }
+.epic-menu__button[aria-expanded='true'] { background: var(--hover); }
+.epic-menu__count { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: inherit; font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
+.epic-menu__list { position: absolute; z-index: 20; top: calc(100% + var(--space-1)); right: calc(-1 * var(--space-2)); width: 340px; max-height: min(480px, 60vh); overflow-y: auto; }
+
+.epic-glyph {
+  flex: none;
+  color: var(--merged-text);
+}
+
+.epic-menu__button > .epic-glyph { color: var(--muted-foreground); }
+
+/* A row of the list: it has no box of its own. */
+.epic-menu__list > .epic-card {
+  flex: none;
+  gap: var(--space-1-5);
+  padding: var(--space-2);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.epic-menu__list > .epic-card:hover { background: var(--hover); }
+
+.epic-card__title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--ui-font-size);
+  line-height: 20px;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.epic-card__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  line-height: 16px;
+}
+
+.epic-card__meta > .card-age {
+  margin-left: auto;
+}
+
+/* Work in progress, in an Epic's bar and on its page. The dark needs more of the purple for it to be seen. */
+:root { --epic-working: light-dark(color-mix(in oklab, var(--merged) 35%, var(--muted)), color-mix(in oklab, var(--merged) 60%, var(--muted))); }
+
+/* Done, then working, over the planned rest; Dropped work is counted apart. */
+.epic-card__progress {
+  display: flex;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--muted);
+}
+
+.epic-card__progress > .is-done {
+  background: var(--merged);
+}
+
+.epic-card__progress > .is-working {
+  background: var(--epic-working);
+}
+
+.epic-card__meta > .epic-card__done {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--font-size-sm);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.epic-card__meta > .epic-card__done + .card-age {
+  margin-left: 0;
+}
+
+.epic-card__children {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}

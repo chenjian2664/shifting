@@ -124,9 +124,9 @@ export async function run(): Promise<boolean> {
   try {
     render(); await settle();
     const view = element('.epic-view');
-    assert(element('.epic-view__title', view).textContent === 'Iceberg REST catalog: cache metadata', 'The view names the Epic');
-    const counts = element('.epic-view__counts').textContent ?? '';
-    assert(counts.includes('1 of 4 done') && counts.includes('2 working') && counts.includes('1 planned') && counts.includes('1 dropped'), `Counts: ${counts}`);
+    assert(view.ariaLabel === 'Epic: Iceberg REST catalog: cache metadata' && view.textContent?.includes('Iceberg REST catalog') === false, 'The Epic’s name is for screen readers, since the head over it shows it');
+    assert(element('.epic-view__filters').textContent === 'All4Planned1In progress2Done1' && document.querySelector('.epic-view__ready') === null,
+      `Only the filters count the work: ${element('.epic-view__filters').textContent}`);
     const bar = element('.epic-progress');
     const [done, working] = [...bar.children].map(child => (child as HTMLElement).getBoundingClientRect().width);
     assert(Math.abs(done - bar.getBoundingClientRect().width / 4) < 1 && Math.abs(working - bar.getBoundingClientRect().width / 2) < 1, 'The bar is done, then working, over planned');
@@ -134,12 +134,12 @@ export async function run(): Promise<boolean> {
       JSON.stringify(['Cache table metadata', 'Invalidate on DDL', 'Coordinator broadcast', 'Benchmark warm cache']), 'Open and done work in the Epic\'s order; dropped and other Epics\' work apart');
     assert(element('.epic-view__dropped > summary').textContent === '1 dropped', 'Dropped work folds away');
     assert(document.querySelector('.epic-view__found') === null && document.querySelector('.epic-row__upstream') === null, 'Without children read there is no strip');
-    assert(row('Invalidate on DDL').querySelector('.pill')?.textContent === 'running' && row('Invalidate on DDL').querySelector('.epic-state.slate-spinner') !== null, 'A running task spins');
+    assert(row('Invalidate on DDL').querySelector('.epic-state.slate-spinner') !== null && !/running|in progress/i.test(row('Invalidate on DDL').textContent ?? '')
+      && row('Invalidate on DDL').ariaLabel?.includes('In progress · running') === true, 'A running task turns the icon, which says it once; the row’s name has the words');
     assert(row('Invalidate on DDL').querySelector('.card-key')?.textContent === '#24931', 'Work from an issue names it');
     assert(row('Benchmark warm cache').querySelector('.card-key') === null, 'Work without a source shows no reference');
     assert(row('Benchmark warm cache').querySelector('.card-local') !== null && row('Invalidate on DDL').querySelector('.card-local') === null,
       'Work without an issue or ticket is Local');
-    assert(element('.epic-view__mix').textContent === '3 Local1 GitHub', `The mix counts where open work comes from: ${element('.epic-view__mix').textContent}`);
     assert(row('Benchmark warm cache').textContent?.includes('after Invalidate on DDL') === true, 'Blocked work says what it waits on');
     assert(accept('Cache table metadata') === undefined && row('Cache table metadata').textContent?.includes('#24950 merged') === true, 'Done work keeps its merge');
 
@@ -152,8 +152,8 @@ export async function run(): Promise<boolean> {
     showing('Planned').click(); await settle();
     assert(rows().length === 1 && rows()[0].textContent?.includes('Benchmark warm cache') === true, 'A filter lists one state');
     showing('Done').click(); await settle();
-    showing('Working').click(); await settle();
-    assert(rows().length === 2, 'Working work lists alone');
+    showing('In progress').click(); await settle();
+    assert(rows().length === 2, 'Work in progress lists alone');
     showing('All').click(); await settle();
 
     // Run starts work where it starts; an attempt under way opens instead, and concluded work does not run.
@@ -166,7 +166,7 @@ export async function run(): Promise<boolean> {
 
     accept('Coordinator broadcast')?.click(); await settle();
     assert(calls.at(-1) === 'decide c ACCEPT Coordinator broadcast', `Accept settles quick-added work against its title: ${calls.at(-1)}`);
-    assert(element('.epic-view__counts').textContent?.includes('2 of 4 done') === true, 'Accepted work counts as done');
+    assert(showing('Done').textContent === 'Done2', 'Accepted work counts as done');
 
     button('Move Benchmark warm cache up').click(); await settle();
     assert(calls.at(-1) === 'order a,b,d,c,e', `Moving swaps neighbours and keeps every item: ${calls.at(-1)}`);
@@ -265,7 +265,7 @@ export async function run(): Promise<boolean> {
     assert(calls.at(-1) === 'decide r ACCEPT Document the cache ACCEPTED_RESULT' && details.at(-1) === 'Closed on GitHub',
       `Accepting a closed child settles it as an accepted result: ${calls.at(-1)} / ${details.at(-1)}`);
 
-    // Suggest work asks the Development model; what it proposes waits until each proposal is accepted or dismissed.
+    // Suggest asks the Development model; what it proposes waits until each proposal is accepted or dismissed.
     let polled = 0;
     window.bridge = {
       ...window.bridge,
@@ -296,20 +296,20 @@ export async function run(): Promise<boolean> {
         return record;
       },
     } as unknown as Bridge;
-    button('Suggest work').click(); await settle();
+    button('Suggest').click(); await settle();
     assert(calls.at(-1) === `propose ${EPIC_ID} null` && element('.epic-view__proposals').textContent?.includes('Suggesting work…') === true
-      && document.querySelectorAll('.epic-proposal__skeleton').length === 3, `Suggest work starts the Epic's breakdown: ${calls.at(-1)}`);
+      && document.querySelectorAll('.epic-proposal__skeleton').length === 3, `Suggest starts the Epic's breakdown: ${calls.at(-1)}`);
     await wait(1_150);
-    assert(polled > 0 && element('.epic-view__proposals-title').textContent === 'Suggested · 4', 'The proposals arrive while the view is open');
+    assert(polled > 0 && element('.epic-view__proposals-title').textContent === 'Suggested4', 'The proposals arrive while the view is open');
     assert(rows().length === 5, 'Nothing becomes work before it is accepted');
     // Several proposals are accepted at once, one after another, each as Local work.
-    button('Accept all 4 as Local');
+    button('Accept all');
     element<HTMLInputElement>('[aria-label="Select Document the metrics"]').click(); await settle();
     element<HTMLInputElement>('[aria-label="Select Alert on cold caches"]').click(); await settle();
-    press(button('Accept 2 as Local')); await wait(20);
-    assert(document.activeElement !== button('Accept all 2 as Local'), 'The next Return does not take all the others too');
+    press(button('Accept 2')); await wait(20);
+    assert(document.activeElement !== button('Accept all'), 'The next Return does not take all the others too');
     assert(calls.slice(-2).join() === 'accept proposal proposal-3,accept proposal proposal-4', `Picked proposals are accepted in order: ${calls.slice(-2).join()}`);
-    assert(element('.epic-view__notice').textContent === 'Added 2 Local work items to this Epic.' && element('.epic-view__proposals-title').textContent === 'Suggested · 2',
+    assert(element('.epic-view__notice').textContent === 'Added 2 Local work items to this Epic.' && element('.epic-view__proposals-title').textContent === 'Suggested2',
       'Accepting says what joined and leaves the rest suggested');
     const folded = element<HTMLButtonElement>('.epic-proposal__text');
     assert(document.querySelector('.epic-proposal__detail') === null && element('.epic-proposal__done').textContent === 'Hits and misses are reported',
@@ -327,6 +327,7 @@ export async function run(): Promise<boolean> {
     findButton('Accept as Local', proposed('Expose cache metrics')).click(); await settle();
     button('Dismiss Tune the cache').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); await settle();
     assert(calls.at(-1) === 'accept proposal proposal-1', `Accept makes the proposal work, and the second press of a double click is not for the next one: ${calls.at(-1)}`);
+    assert(element('.epic-view__proposals-head').querySelector('button') === null && document.querySelector('.epic-proposal > input') === null, 'With one left there is nothing to pick, and nothing to do to all of them');
     button('Dismiss Tune the cache').click(); await settle();
     assert(calls.at(-1) === 'dismiss proposal proposal-2' && document.querySelector('.epic-view__proposals') === null, 'Dismissing the last proposal folds the list away');
     // An ask that finds no more work worth suggesting says so instead of showing nothing.
@@ -338,13 +339,13 @@ export async function run(): Promise<boolean> {
         return record;
       },
     } as unknown as Bridge;
-    button('Suggest work').click(); await settle();
+    button('Suggest').click(); await settle();
     assert(element('.epic-view__nothing').textContent === 'No more valuable work to suggest. Every cache the Epic names already has work.'
       && document.querySelector('.epic-view__proposals') === null && rows().length === 5, 'An empty answer is reported, and adds no work');
     record = { ...record, breakdownNote: null };
 
     // With all its work done the Epic concludes, recording what it delivered, and offers closing its issue.
-    assert(document.querySelector('.epic-view__conclude') === null, 'Unfinished work offers no Conclude');
+    assert(document.querySelector('.epic-view__ready') === null, 'Unfinished work offers no Conclude');
     items = [work('p', 'Invalidate on DDL', 'DONE', 0), work('s', 'Expose metrics', 'DONE', 1), work('x', 'Old spike', 'DROPPED', 2)];
     record = { ...record, offered: false };
     window.bridge = {
@@ -359,7 +360,7 @@ export async function run(): Promise<boolean> {
       closeWorkspaceIssue: async (_workspaceId: string, number: number) => { calls.push(`close ${number}`); },
     } as unknown as Bridge;
     await reopen();
-    assert(element('.epic-view__counts').textContent?.includes('All 2 done · ready to conclude') === true, 'Dropped work does not hold the Epic open');
+    assert(element('.epic-view__ready > span').textContent === 'All 2 done · ready to conclude', 'Dropped work does not hold the Epic open');
     button('Conclude Epic').click(); await settle();
     const concluding = element<HTMLDialogElement>('dialog.sh-confirm-dialog');
     const outcome = element<HTMLTextAreaElement>('textarea', concluding);
@@ -368,7 +369,7 @@ export async function run(): Promise<boolean> {
     assert(calls.at(-1) === `conclude ${EPIC_ID}` && details.at(-1) === outcome.value, `Concluding records the outcome: ${calls.at(-1)}`);
     const concluded = element('.epic-view__concluded');
     assert(concluded.textContent?.includes('Concluded') === true && element('.epic-view__outcome').textContent === outcome.value.trim()
-      && document.querySelector('.epic-view__conclude') === null && element('.epic-view__counts').textContent === 'All 2 done1 dropped',
+      && document.querySelector('.epic-view__ready') === null,
       'The view shows the conclusion in place of Conclude');
     button('Close #24918 on GitHub').click(); await settle();
     assert(calls.at(-1) === 'close 24918', `Closing the issue is its own action: ${calls.at(-1)}`);

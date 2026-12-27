@@ -207,12 +207,11 @@ function Talk({ workspaceId, creating, why, onCreate, onEdit }: {
   const latest = messages.findLastIndex((message) => message.draft !== undefined);
   // The reply never came: it failed, or the dialog closed while the agent was answering.
   const unanswered = !waiting && messages.at(-1)?.role === 'USER';
+  const attach = <AttachButton title="Add files or photos (⌘U)" enabled={!waiting && !creating} onAttach={files.attach} />;
   return (
     <div className="create-epic__talk">
       <div className="create-epic__log" role="log" aria-label="Conversation about the Epic">
-        {messages.length === 0 && (
-          <p className="create-epic__hint">Describe the Epic you have in mind. The agent asks what it needs to know, then drafts the Epic for you to approve.</p>
-        )}
+        {messages.length === 0 && <h3 className="create-epic__ask">What should this Epic achieve?</h3>}
         {messages.map((message, index) => {
           const draft = index === latest ? message.draft : undefined;
           return (
@@ -233,12 +232,12 @@ function Talk({ workspaceId, creating, why, onCreate, onEdit }: {
         <div ref={end} />
       </div>
       {why}
-      <Composer variant="thin" aria-label="Message the agent about the Epic" placeholder={messages.length === 0 ? 'What should this Epic achieve?' : 'Reply to the agent'}
-        inputRef={box} onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled={!waiting && !creating} onAttach={files.attach} />}
+      <Composer variant={messages.length === 0 ? 'fat' : 'thin'} aria-label="Message the agent about the Epic" placeholder={messages.length === 0 ? 'The agent asks what it needs, then drafts it for you to approve' : 'Reply to the agent'}
+        inputRef={box} onPaste={files.paste} header={files.chips} add={messages.length > 0 && attach}
         notice={files.error !== null && <p className="dialog-error" role="alert">{files.error}</p>}
         autoFocus value={text} maxLength={MAX_MESSAGE} onChange={(event) => setText(event.target.value)} busy={waiting} onSubmit={send}
         submitEnabled={text.trim() !== '' && !waiting && !creating} submitLabel="Send to the agent" submitTitle="Send (Enter)">
-        {messages.length > 0 && (
+        {messages.length === 0 ? attach : (
           <button type="button" className="agt-compose__chip" disabled={waiting || creating} onClick={() => { dropFiles(messages.flatMap(message => message.files ?? [])); update([]); setFailure(null); }}>Start over</button>
         )}
       </Composer>

@@ -15,9 +15,9 @@
 import { expect, it } from 'vitest';
 import { runBrowserFixture, deadline } from '../fixtures/browserFixture';
 
-it('reveals, pins and dismisses the Epic drawer at the sidebar edge without moving the page', async () => {
+it('opens the Epics from the button in the head, or makes the first, and gives the keyboard back', async () => {
   expect(await runBrowserFixture<boolean>({
-    prefix: 'shifting-epic-drawer-', entry: 'src/workspaces/fixtures/epicDrawerBrowser.tsx', global: 'EpicDrawerTests',
+    prefix: 'shifting-epic-menu-', entry: 'src/workspaces/fixtures/epicMenuBrowser.tsx', global: 'EpicMenuTests',
     styles: true, charset: true, width: 1180, height: 760,
     preload: `const { contextBridge, ipcRenderer } = require('electron');
       contextBridge.exposeInMainWorld('epicInput', (event) => ipcRenderer.invoke('epic-input', event));`,

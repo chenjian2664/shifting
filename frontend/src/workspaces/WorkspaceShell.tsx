@@ -36,7 +36,7 @@ import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import MemoryPage from '../memory/MemoryPage';
 import { settingsRoute } from '../settings/routes';
 import CreateEpicDialog from './CreateEpicDialog';
-import EpicDrawer from './EpicDrawer';
+import EpicMenu from './EpicMenu';
 import { EPIC_START, epicIdentity, lendEpicWorkspace, takeEpicStart, useConcludedEpics, useWorkItems, type EpicItem } from './epics';
 import { RelatedWorkspaceView } from './RelatedWorkspaceView';
 import WorkItemsPage from '../workitems/WorkItemsPage';
@@ -321,9 +321,7 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
       );
     }
     // The design's Home: the question, three starting points, the open tasks as windows.
-    // The Epic drawer comes first so its trigger is the next tab stop after the sidebar.
     return stage(<>
-      <EpicDrawer items={epics} concluded={concludedEpics} work={workItems} onOpen={openEpic} onCreate={() => setCreatingEpic(true)} />
       {creatingEpic && <CreateEpicDialog workspaceId={workspace.id} marked={new Set(epics.map(epicIdentity))}
         jiraConnected={attention.jiraConnected} onClose={() => setCreatingEpic(false)} onCreated={(created) => {
           setCreatingEpic(false);
@@ -331,6 +329,7 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
           else if (created.epicId !== null) setMarkedEpic(created.epicId);
         }} />}
       <AgentHome
+        epics={<EpicMenu items={epics} concluded={concludedEpics} work={workItems} onOpen={openEpic} onCreate={() => setCreatingEpic(true)} />}
         workspaceId={workspace.id}
         workByTask={workByTask}
         backports={workspace.capabilities?.forkWorkflows !== false}

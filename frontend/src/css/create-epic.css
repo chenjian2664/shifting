@@ -7,7 +7,10 @@
   flex-direction: column;
   gap: var(--space-3);
   width: 600px;
-  height: min(680px, calc(100vh - 32px));
+  height: fit-content;
+  max-height: min(680px, calc(100vh - 32px));
+  /* It grows with the talk, and its top stays where it was. */
+  margin-block: max(var(--space-4), calc((100vh - 680px) / 2)) auto;
   overflow: hidden;
 }
 
@@ -47,7 +50,7 @@
 
 .create-epic__tabs[data-tabs] { display: flex; }
 .create-epic__tabs > [aria-pressed] { flex: 1; }
-.create-epic__sources { flex: none; }
+.create-epic__sources { flex: none; margin-left: calc(-1 * var(--space-2)); }
 
 /* The conversation scrolls; the composer stays at the bottom. */
 .create-epic__talk {
@@ -59,7 +62,7 @@
 }
 
 .create-epic__log {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -67,10 +70,18 @@
   overflow-y: auto;
 }
 
+.create-epic__ask {
+  margin: var(--space-6) 0 var(--space-2);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-medium);
+  line-height: 28px;
+  text-align: center;
+}
+
 .create-epic__message {
   max-width: 88%;
   font-size: var(--ui-font-size);
-  line-height: 1.5;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
@@ -112,13 +123,14 @@
 .create-epic__label {
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .create-epic__draft-title {
   margin: 0;
   font-size: var(--ui-font-size);
   font-weight: 400;
-  line-height: 1.35;
+  line-height: 20px;
 }
 
 .create-epic__actions {
@@ -140,7 +152,7 @@
   margin: 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
-  line-height: 1.5;
+  line-height: 16px;
 }
 
 .create-epic__talk.is-unavailable {
@@ -168,12 +180,13 @@
   gap: var(--space-1);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .create-epic__form textarea.sh-input {
   height: auto;
   padding: var(--space-2) var(--space-2-5);
-  line-height: 1.5;
+  line-height: 20px;
   resize: vertical;
 }
 
@@ -184,6 +197,7 @@
   margin: 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .create-epic__search {
@@ -218,6 +232,7 @@
   flex: none;
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 /* Long titles keep the button in place. */
