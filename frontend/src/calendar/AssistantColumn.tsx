@@ -117,12 +117,14 @@ export function AssistantColumn({ conversation, chat, unread, history, onHistory
 }
 
 /** The composer pinned under the Calendar's right column: a new conversation from the day or a summary, or the next words in the one shown. */
-export function CalendarComposer({ draft, files, about, onLeaveOut, placeholder, suggestion, reach, busy, error, inputRef, onDraft, onSend }: {
+export function CalendarComposer({ draft, files, about, onLeaveOut, rest, placeholder, suggestion, reach, busy, error, inputRef, onDraft, onSend }: {
   draft: string;
   files: ReturnType<typeof useMessageFiles>;
   /** What the message is about, such as an event's Ask about this, as a chip above the words. */
   about: About | null;
   onLeaveOut: () => void;
+  /** The placeholder while the box is one line, as it is until it is used. */
+  rest: string;
   placeholder: string;
   /** The words in the placeholder that Tab or → types into an empty composer. */
   suggestion: string | null;
@@ -135,9 +137,10 @@ export function CalendarComposer({ draft, files, about, onLeaveOut, placeholder,
   onSend: (text: string) => void;
 }) {
   const text = draft.trim();
+  const [used, setUsed] = useState(false);
   return (
-    <div className="cal-ask">
-      <Composer variant="fat" inputRef={inputRef} aria-label="Ask the Assistant" placeholder={placeholder} value={draft} maxLength={16 * 1024} busy={busy}
+    <div className="cal-ask" onFocus={() => setUsed(true)} onBlur={() => setUsed(false)}>
+      <Composer variant="fat" inputRef={inputRef} aria-label="Ask the Assistant" placeholder={used ? placeholder : rest} value={draft} maxLength={16 * 1024} busy={busy}
         onChange={event => onDraft(event.target.value)} onPaste={files.paste} onKeyDown={event => {
           if (suggestion === null || event.defaultPrevented || !takesSuggestion(event, draft)) return;
           event.preventDefault();

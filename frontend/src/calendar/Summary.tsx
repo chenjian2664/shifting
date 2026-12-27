@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import { clock, weekdayDate } from '@shifting/ui/displayText';
 import { Button, Failure } from '@shifting/ui/slate';
 import { useId, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { BookOpen, ChevronLeft, ChevronRight, FileText, Sparkle } from 'lucide-react';
@@ -19,9 +20,9 @@ import { openTarget } from '../home/TodayList';
 import { isoDay } from '../recent/model';
 import { moveTab } from '../tabNavigation';
 import type { CalendarDayDto, CalendarFinishedDto, CalendarMeetingDto, ReminderDto, ReportSpan, WeeklyReportDto } from '../types';
-import { clock24, spanCounts } from './day';
+import { spanCounts } from './day';
 import { finishedTarget } from './DayView';
-import { duration, topAreas, weekdayDate } from './model';
+import { duration, topAreas } from './model';
 import { summaryLines } from './report';
 import { BlockView, ReportCopyButton } from './ReportSheet';
 import '../css/calendar.css';
@@ -32,8 +33,9 @@ const SHOWN = 3;
 
 /** Under the day's column: asks the Assistant to summarize today, this week or this month. */
 export function SummarizeChips({ onSummarize }: { onSummarize: (span: ReportSpan) => void }) {
+  // The box under them gets lower as it loses the caret, which would take the button away from under the press.
   return (
-    <div className="cal-summarize">
+    <div className="cal-summarize" onMouseDown={event => event.preventDefault()}>
       <span className="cal-muted cal-small">Summarize</span>
       <button type="button" className="cal-chip" onClick={() => onSummarize('day')}><Sparkle size={12} className="cal-ai" aria-hidden="true" />Today</button>
       <button type="button" className="cal-chip" onClick={() => onSummarize('week')}>This week</button>
@@ -90,7 +92,7 @@ export function SummaryPanel(props: SummaryProps) {
   const open = reminders.filter(reminder => reminder.doneAt === null && inSpan(isoDay(new Date(reminder.at))));
   const counts = spanCounts(done, mine, now);
   const areas = topAreas(done, today);
-  const when = (at: string) => span === 'day' ? clock24(at) : `${weekdayDate(isoDay(new Date(at)))} · ${clock24(at)}`;
+  const when = (at: string) => span === 'day' ? clock(at) : `${weekdayDate(isoDay(new Date(at)))} · ${clock(at)}`;
   return (
     <section className="cal-sum" aria-label="Summary">
       <div className="cal-sum__head">

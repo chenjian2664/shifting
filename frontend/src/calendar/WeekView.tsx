@@ -12,14 +12,14 @@
  * limitations under the License.
  */
 
-import { useLayoutEffect, useRef } from 'react';
+import { weekdayDate } from '@shifting/ui/displayText';
 import { shiftDay } from '../recent/model';
 import type { CalendarDayDto, CalendarMeetingDto } from '../types';
 import { HOUR, coversDay } from './day';
-import { DayColumn, DayPanel, Hours, PickPopover, Problems, UntimedChips, tint, type DayViewProps } from './DayView';
+import { DayColumn, DayPanel, Hours, PickPopover, Problems, UntimedChips, tint, untimedOf, useWorkingDay, type DayViewProps } from './DayView';
 import { useOpenCard } from './GridCard';
 import { MedalMarks } from './DayMedals';
-import { KINDS, WEEKDAY_SHORT, daysAfter, shade, viewTitle, weekdayDate } from './model';
+import { KINDS, WEEKDAY_SHORT, daysAfter, shade, viewTitle } from './model';
 import { leadOf, stopCounts, type DayMedal } from './timeline';
 
 export type WeekViewProps = DayViewProps & {
@@ -58,13 +58,13 @@ function allDayRows(meetings: CalendarMeetingDto[], days: string[]): { meeting: 
 
 function WeekGrid({ from, day: selected, data, now, meetings, problems, onReadAgain, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, onMark,
   onStart, medals, onSelect }: WeekViewProps) {
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useWorkingDay(meetings !== null);
   const pick = useOpenCard(from);
-  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 8 * HOUR - 8; }, []);
   const days = Array.from({ length: 7 }, (_, index) => shiftDay(from, index));
   const allDay = allDayRows(meetings ?? [], days);
   const meetingRows = allDay.reduce((rows, chip) => Math.max(rows, chip.row + 1), 0);
   const column = { data, now, meetings, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, onOpenPick: pick.open };
+  const untimed = days.map(day => untimedOf({ day, ...column }));
   return (
     <section className="cal-day cal-week" aria-label={viewTitle('week', from)}>
       <Problems problems={problems} onReadAgain={onReadAgain} />
@@ -76,7 +76,7 @@ function WeekGrid({ from, day: selected, data, now, meetings, problems, onReadAg
             medals={past ? medals.get(day) : undefined} selected={day === selected} onSelect={onSelect} />;
         })}
       </div>
-      <div className="cal-week__allday">
+      {meetingRows + untimed.reduce((sum, { picks, dated }) => sum + picks.length + dated.length, 0) > 0 && <div className="cal-week__allday">
         <span className="cal-day__label">All day</span>
         <div className="cal-week__chips">
           {allDay.map(({ meeting, first, last, row }) => (
@@ -86,13 +86,13 @@ function WeekGrid({ from, day: selected, data, now, meetings, problems, onReadAg
             </button>
           ))}
           {days.map((day, index) => (
-            <UntimedChips key={day} day={day} {...column} style={offset => ({ gridColumn: index + 1, gridRow: meetingRows + 1 + offset })} />
+            <UntimedChips key={day} {...untimed[index]} onOpenPick={pick.open} style={offset => ({ gridColumn: index + 1, gridRow: meetingRows + 1 + offset })} />
           ))}
         </div>
-      </div>
+      </div>}
       <div ref={scroller} className="cal-day__scroll">
         <div className="cal-day__grid" style={{ height: 24 * HOUR }}>
-          <Hours />
+          <Hours now={days.includes(data.today) ? now : null} />
           <div className="cal-week__cols">
             {days.map((day, index) => <DayColumn key={day} day={day} {...column} className={index > 4 ? ' is-weekend' : ''} />)}
           </div>

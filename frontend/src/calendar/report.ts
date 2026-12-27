@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import { clock, shortDate, weekdayDate, weekdayName } from '@shifting/ui/displayText';
 import { closeCards } from '../closeCards';
 import type { ReportSpan, WeeklyReportDto, WeeklyReportMarkDto } from '../types';
 import { openRoute } from '../workListOpening';
@@ -111,22 +112,11 @@ export function summaryChanged(report: WeeklyReportDto, text: string): boolean |
   return summaryLines(text).join('\n') !== summaryLines(`#\n${report.summary}`).join('\n');
 }
 
-const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const time = (date: Date): string => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-const dayMonth = (date: Date): string => `${date.getDate()} ${MONTH[date.getMonth()]}`;
-
-/** When a report was drafted, such as "Fri 16 Oct, 17:20". */
-export function writtenAt(at: string): string {
-  const date = new Date(at);
-  return `${WEEKDAY[date.getDay()]} ${dayMonth(date)}, ${time(date)}`;
-}
+/** When a report was drafted, such as "Fri, Oct 16, 17:20". */
+export const writtenAt = (at: string): string => `${weekdayDate(at)}, ${clock(at)}`;
 
 /** When the shown text was saved: a weekday and time within the week, then the day. */
-export function savedAt(at: string, now: Date): string {
-  const date = new Date(at);
-  return now.getTime() - date.getTime() < 6 * 86_400_000 ? `${WEEKDAY[date.getDay()]} ${time(date)}` : dayMonth(date);
-}
+export const savedAt = (at: string, now: Date): string => now.getTime() - Date.parse(at) < 6 * 86_400_000 ? `${weekdayName(at, 'short')} ${clock(at)}` : shortDate(at);
 
 const OPEN_CALENDAR = 'shifting:open-calendar';
 /** A span with its Summary, or a day, the Calendar is asked to open on. */

@@ -22,7 +22,7 @@ import '../../index.css';
 
 const SUMMARY = '- Shipped the storage layout.\n- Reviewed two changes for sam and riley.';
 const LISTS = [
-  '# Week of 16–20 Nov, so far',
+  '# Week of Nov 16 – 20, so far',
   '',
   '## Shipped',
   '- Move blob storage to a content-addressed layout ([owner/repo#2184](https://github.com/owner/repo/pull/2184))',

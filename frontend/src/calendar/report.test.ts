@@ -18,7 +18,7 @@ import { reportBlocks, reportButton, savedAt, segments, summaryChanged, summaryL
 
 const SUMMARY = '- Shipped the storage layout.\n- Reviewed two changes for sam and riley.';
 const DRAFTED = [
-  '# Week of 16–20 Nov, so far',
+  '# Week of Nov 16 – 20, so far',
   '',
   SUMMARY,
   '',
@@ -83,14 +83,14 @@ describe('the weekly report', () => {
     expect(reportBlocks(report({ text: lists, summary: null, issue: 'NO_MODEL' }), lists)[1].kind).toBe('no-model');
     expect(reportBlocks(report({ text: lists, summary: null, issue: 'FAILED' }), lists)[1].kind).toBe('failed');
     expect(reportBlocks(report({ past: true, draftedAt: '2026-10-16T17:20:00' }), DRAFTED)[1])
-      .toEqual({ kind: 'note', text: 'Written Fri 16 Oct, 17:20. In progress and Next are as they stood then.' });
+      .toEqual({ kind: 'note', text: 'Written Fri, Oct 16, 17:20. In progress and Next are as they stood then.' });
     // A day's report lists neither, so it has nothing to say about them.
     expect(reportBlocks(report({ span: 'day', past: true }), DRAFTED)[1].kind).toBe('summary');
-    expect(writtenAt('2026-10-16T17:20:00')).toBe('Fri 16 Oct, 17:20');
+    expect(writtenAt('2026-10-16T17:20:00')).toBe('Fri, Oct 16, 17:20');
   });
 
   it('says when it was saved: a weekday and time within the week, then the day', () => {
     expect(savedAt('2026-11-19T10:12:00', new Date('2026-11-19T15:00:00'))).toBe('Thu 10:12');
-    expect(savedAt('2026-10-16T17:20:00', new Date('2026-11-19T15:00:00'))).toBe('16 Oct');
+    expect(savedAt('2026-10-16T17:20:00', new Date('2026-11-19T15:00:00'))).toBe('Oct 16');
   });
 });

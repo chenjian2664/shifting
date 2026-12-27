@@ -15,6 +15,7 @@
 import { AlarmClock, Bot, Check, Eye, FileDiff, GitMerge, GitPullRequestArrow, GitPullRequestClosed, Lightbulb, MessageSquare, Target, type LucideIcon } from 'lucide-react';
 import type { Handled } from '../home/attention';
 import { areaFolder } from '../home/today';
+import { clock, refText, shortDate } from '@shifting/ui/displayText';
 import { isoDay, parseDay, shiftDay } from '../recent/model';
 import type { AgendaAction, AgendaDto, AgendaItemDto, AgendaTargetDto, CalendarDayDto, CalendarEventDto, CalendarFinishedDto } from '../types';
 
@@ -31,6 +32,8 @@ export type CalendarData = {
   viewer: string | null;
   /** Picks the user closed while on the page, which keep their place with Undo until they leave. */
   closedHere: ReadonlySet<string>;
+  /** Today's open picks keep their places in it while the days are looked at. */
+  plan: Plan;
 };
 
 /** A pick's change as owner/repo#number, or nothing for one without a number. */
@@ -111,13 +114,6 @@ export function showsToday(view: CalendarView, cursor: string, today: string): b
   return sameMonth(cursor, today);
 }
 
-/** "Nov 16". */
-export const shortDate = (day: string): string => `${MONTH_SHORT[parseDay(day).getMonth()]} ${parseDay(day).getDate()}`;
-/** "Monday". */
-export const weekdayName = (day: string): string => WEEKDAYS[weekday(day)];
-/** "Mon Nov 16", a month cell's tooltip lead. */
-export const weekdayDate = (day: string): string => `${WEEKDAY_SHORT[weekday(day)]} ${shortDate(day)}`;
-
 export type Tone = 'purple' | 'green' | 'yellow' | 'red' | 'blue' | 'gray';
 export type RowKind = CalendarFinishedDto['kind'] | 'snooze' | 'kept';
 
@@ -146,7 +142,7 @@ export const EVENTS: Record<CalendarEventDto['kind'], { icon: LucideIcon; tone: 
 };
 
 /** "repo#2184" from "owner/repo#2184"; nothing for a subject without a number. */
-export const refShort = (subject: string | null): string => subject !== null && subject.includes('#') ? subject.slice(subject.lastIndexOf('/', subject.indexOf('#')) + 1) : '';
+export const refShort = (subject: string | null): string => subject !== null && subject.includes('#') ? refText(subject.slice(subject.lastIndexOf('/', subject.indexOf('#')) + 1)) : '';
 
 /** "45 min", "1 h" or "1 h 30 min". */
 export function duration(hours: number): string {
@@ -180,8 +176,8 @@ export function topAreas(days: CalendarDayDto[], today: string): { area: string;
 export type Block = { start: number; end: number };
 
 /** The working day the track draws, 9:00 to 18:00. */
-export const DAY_START = 9;
-export const DAY_END = 18;
+const DAY_START = 9;
+const DAY_END = 18;
 
 // ponytail: fixed minutes by a pick's step and size; learning them from the user's own finish times would fit each person better.
 const MINUTES: Record<AgendaAction, Record<'S' | 'M' | 'L' | 'XL', number>> = {
@@ -200,19 +196,36 @@ export const estimate = (item: AgendaItemDto): number => MINUTES[item.action][it
 
 export type Placed = { item: AgendaItemDto; start: number | null; end: number | null };
 
+/** The hour today's open picks are placed from, and where each stands since, by its ref; null for one that found no free time. */
+export type Plan = { from: number; starts: Map<string, number | null> };
+
+/** What a pick's box takes at least, in hours. */
+const PICK_LEAST = 0.5;
+
 /**
- * Today's picks put into the free time between busy stretches, in the list's order, each at the start of the first gap it fits; a pick
- * that fits nowhere keeps no time. Placing from the start of the working day keeps a pick where it was as the day goes on.
+ * Today's picks put into the free time between busy stretches, in the list's order, each at the start of the first gap it fits, on a quarter; a
+ * pick that fits nowhere before the end of the working day keeps no time. One keeps its place in the plan as others leave the list, unless
+ * something else is on there by now.
  */
-export function placePicks(items: AgendaItemDto[], busy: Block[]): Placed[] {
+export function placePicks(items: AgendaItemDto[], busy: Block[], { from, starts }: Plan): Placed[] {
+  const first = Math.max(DAY_START, from);
   const taken: Block[] = [...busy];
-  return items.map(item => {
-    const length = estimate(item);
-    const stops = [DAY_START, ...taken.map(block => block.end)].filter(stop => stop < DAY_END).sort((a, b) => a - b);
+  const put = (item: AgendaItemDto, stops: number[]): Placed | null => {
+    const length = Math.max(PICK_LEAST, estimate(item));
     const start = stops.find(at => at + length <= DAY_END && taken.every(block => block.end <= at || block.start >= at + length));
-    if (start === undefined) return { item, start: null, end: null };
+    if (start === undefined) return null;
     taken.push({ start, end: start + length });
     return { item, start, end: start + length };
+  };
+  const kept = items.map(item => {
+    const start = starts.get(item.ref);
+    return start === undefined ? null : start === null ? { item, start, end: null } : put(item, [start]);
+  });
+  return items.map((item, index) => {
+    const stops = [first, ...taken.map(block => Math.ceil(block.end * 4) / 4)].filter(stop => stop >= first && stop < DAY_END).sort((a, b) => a - b);
+    const placed = kept[index] ?? put(item, stops) ?? { item, start: null, end: null };
+    starts.set(item.ref, placed.start);
+    return placed;
   });
 }
 
@@ -256,6 +269,6 @@ export function datedDays(handled: Handled, agenda: AgendaDto | null, today: str
   return days;
 }
 
-/** A dated row's verb: "Back 9:00" for a snooze, "Kept for today" for a kept pick. */
+/** A dated row's verb: "Back 09:00" for a snooze, "Kept for today" for a kept pick. */
 export const datedVerb = (dated: Dated): string => dated.kind === 'snooze' && dated.at !== null
-  ? `Back ${new Date(dated.at).getHours()}:${`${new Date(dated.at).getMinutes()}`.padStart(2, '0')}` : KINDS[dated.kind].verb;
+  ? `Back ${clock(dated.at)}` : KINDS[dated.kind].verb;

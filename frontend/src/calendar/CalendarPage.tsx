@@ -15,6 +15,7 @@
 import StarButton from '../starred/StarButton';
 import { GoogleHostProvider, useEventLayer, useGoogle } from '@shifting/google/renderer';
 import type { GoogleCalendar } from '@shifting/google/contracts';
+import { clock } from '@shifting/ui/displayText';
 import { Button, Failure, RefreshMark, useWaiting } from '@shifting/ui/slate';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject, useContext } from 'react';
 import { AlarmClock, Calendar1, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, Plus, type LucideIcon } from 'lucide-react';
@@ -35,10 +36,10 @@ import { moveTab } from '../tabNavigation';
 import { LayerCovered } from '../Zoom';
 import type { CalendarMeetingDto, CalendarMeetingsDto, CalendarRangeDto, CalendarSourcesDto, ReminderDto, ReportSpan, WeeklyReportDto } from '../types';
 import type { About } from '../ContextChip';
-import { clock24 } from './day';
+import { nextQuarter } from './day';
 import { DayView, type DayViewProps } from './DayView';
 import { useOpenCard } from './GridCard';
-import { datedDays, reportSpan, spanLabel, stepCursor, storySubjects, viewSpan, viewTitle, type CalendarData, type CalendarView } from './model';
+import { datedDays, reportSpan, spanLabel, stepCursor, storySubjects, viewSpan, viewTitle, type CalendarData, type CalendarView, type Plan } from './model';
 import { ReminderForm, ReminderPopover, reminderKey, useReminderForm, openReminderForm } from './Reminders';
 import { calendarAsk, onCalendarAsk, takeCalendarAsk } from './report';
 import ReportSheet from './ReportSheet';
@@ -154,6 +155,8 @@ function useNow(): Date {
   return now;
 }
 
+const newPlan = (): Plan => ({ from: nextQuarter(new Date()), starts: new Map() });
+
 type GoogleSubject = Parameters<NonNullable<AskAboutGoogle>>[0];
 
 /**
@@ -167,12 +170,12 @@ export default function CalendarPage({ assistantOn = false }: { assistantOn?: bo
 }
 
 /** What the day's composer suggests; Tab or → types it in, as Home's composer does. */
-const DAY_SUGGESTION = 'move my 2 pm to 4 pm';
+const daySuggestion = (): string => `move my ${clock('14:00')} to ${clock('16:00')}`;
 
-const PLACEHOLDERS: Record<Column, string> = {
-  day: `Ask about your days, or say what to arrange: “${DAY_SUGGESTION}”`,
-  summary: 'Ask about this span, or say what to change in the summary',
-  assistant: 'Reply, or ask for something else',
+const PLACEHOLDERS: Record<Column, () => { rest: string; placeholder: string }> = {
+  day: () => ({ rest: 'Ask, or say what to arrange', placeholder: `Ask about your days, or say what to arrange: “${daySuggestion()}”` }),
+  summary: () => ({ rest: 'Ask, or say what to change', placeholder: 'Ask about this span, or say what to change in the summary' }),
+  assistant: () => ({ rest: 'Reply, or ask something else', placeholder: 'Reply, or ask for something else' }),
 };
 
 /** What the right column shows: the view's own day or month, the Summary, or the Assistant's conversation. */
@@ -272,6 +275,9 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const span = reportSpan(view, cursor);
   const reports = useReport(view, span.from, summary);
   const failure = [...reads, sources].map(each => each.error).find(each => each !== null) ?? null;
+  // Picks stand after now as the page or other days come up, and keep their place while they are looked at.
+  const [plan, setPlan] = useState(newPlan);
+  useLayoutEffect(() => setPlan(newPlan()), [today, view, cursor]);
   const data = useMemo<CalendarData>(() => ({
     known: work.value !== undefined,
     failed: failure !== null,
@@ -281,7 +287,8 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     agenda,
     viewer,
     closedHere,
-  }), [work.value, failure, today, handled, agenda, viewer, closedHere]);
+    plan,
+  }), [work.value, failure, today, handled, agenda, viewer, closedHere, plan]);
   // What these days still wait for when they come up fades in as it comes; what was known stands there at once.
   const place = `${view}:${cursor}`;
   const unread = `${data.known ? '' : 'work '}${meetings.value === undefined ? 'meetings' : ''}`;
@@ -436,7 +443,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     </>,
     sheet: sheetView, side, folded, foot: (column === 'day' || assistantOn) && <div className="cal-foot">
       {column === 'day' && <SummarizeChips onSummarize={summarize} />}
-      {assistantOn && <CalendarComposer draft={draft} files={attached} about={about} onLeaveOut={() => put(draft, null)} placeholder={PLACEHOLDERS[column]} suggestion={column === 'day' ? DAY_SUGGESTION : null} reach={column === 'day'} busy={talking && (assistant.sending || assistant.busy)}
+      {assistantOn && <CalendarComposer draft={draft} files={attached} about={about} onLeaveOut={() => put(draft, null)} {...PLACEHOLDERS[column]()} suggestion={column === 'day' ? daySuggestion() : null} reach={column === 'day'} busy={talking && (assistant.sending || assistant.busy)}
         error={assistant.error} inputRef={composer} onDraft={text => put(text, about)} onSend={askAssistant} />}
     </div>,
   };
@@ -467,7 +474,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         <Button variant="outline" size="sm" type="button" onClick={() => move({ cursor: today })}>Today</Button>
         <div className="cal-top__actions">
           <h2 className="cal-title">{viewTitle(view, cursor)}</h2>
-          <Button variant="ghost" size="icon-sm" type="button" className="cal-quiet" aria-label="Refresh" title={since.length > 0 ? `Last updated ${clock24(Math.min(...since))}` : 'Refresh calendar'}
+          <Button variant="ghost" size="icon-sm" type="button" className="cal-quiet" aria-label="Refresh" title={since.length > 0 ? `Last updated ${clock(Math.min(...since))}` : 'Refresh calendar'}
             aria-busy={waiting} onClick={() => { if (!waiting) void refresh(); }}>
             <RefreshMark reading={refreshing || turning} asked={refreshing} failed={failure} rests />
           </Button>

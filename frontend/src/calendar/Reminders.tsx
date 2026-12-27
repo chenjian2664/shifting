@@ -13,9 +13,10 @@
  */
 
 import { onePress, useLeave } from '@shifting/google/renderer';
+import { clock, refText, timeValue, weekdayDate } from '@shifting/ui/displayText';
 import { Button, WaitButton } from '@shifting/ui/slate';
-import { AlarmClock, Bell, Check, Link2, Monitor, Repeat, Smartphone, Trash2, X } from 'lucide-react';
-import { useContext, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { AlarmClock, Check, Link2, Monitor, Repeat, Smartphone, Trash2, X } from 'lucide-react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { errorMessage } from '../errorMessage';
 import { createListeners } from '../listeners';
 import { ringsAt } from '../notices/contracts';
@@ -24,10 +25,8 @@ import type { ReminderDraft, ReminderDto, ReminderRepeat } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 import { LayerCovered } from '../Zoom';
-import { HOUR, clock24, hoursOf } from './day';
 import { DayField, TimeField } from './DayTimeFields';
 import { GridCard } from './GridCard';
-import { weekdayDate } from './model';
 
 const ALARMS: { minutes: number; label: string }[] = [
   { minutes: 0, label: 'At the time' }, { minutes: 5, label: '5 min before' }, { minutes: 10, label: '10 min before' },
@@ -46,13 +45,13 @@ export const remindersOn = (reminders: ReminderDto[], day: string): ReminderDto[
 export const ringing = (reminder: ReminderDto, now: Date): boolean => reminder.doneAt === null && ringsAt(reminder) <= now.getTime();
 
 /** A reminder on the hours: an amber pill at its time, struck through once done. */
-export function ReminderPill({ reminder, now, open, onPick }: { reminder: ReminderDto; now: Date; open: boolean; onPick: (click: MouseEvent<HTMLElement>) => void }) {
+export function ReminderPill({ reminder, now, open, onPick, style }: { reminder: ReminderDto; now: Date; open: boolean; onPick: (click: MouseEvent<HTMLElement>) => void; style: CSSProperties }) {
   const done = reminder.doneAt !== null;
-  const label = `Reminder: ${reminder.title}, ${clock24(reminder.at)}${done ? ', done' : ringing(reminder, now) ? ', ringing' : ''}`;
+  const label = `Reminder: ${reminder.title}, ${clock(reminder.at)}${done ? ', done' : ringing(reminder, now) ? ', ringing' : ''}`;
   return (
-    <button type="button" className={`cal-rem${done ? ' is-done' : ''}${open ? ' is-on' : ''}`} style={{ top: hoursOf(reminder.at) * HOUR - 12 }}
+    <button type="button" className={`cal-rem${done ? ' is-done' : ''}${open ? ' is-on' : ''}`} style={style}
       aria-label={label} title={label} onClick={onPick}>
-      <AlarmClock size={14} aria-hidden="true" /><span className="cal-rem__title">{reminder.title}</span><span className="cal-rem__time">{clock24(reminder.at)}</span>
+      <AlarmClock size={14} aria-hidden="true" /><span className="cal-rem__title">{reminder.title}</span><span className="cal-rem__time">{clock(reminder.at)}</span>
     </button>
   );
 }
@@ -71,10 +70,10 @@ export function ReminderPopover({ reminder, from, now, onClose, onEdit, onChange
       onEscape={deleting ? () => setDeleting(false) : onClose}>
       <div className="cal-rempop__title"><AlarmClock size={16} aria-hidden="true" /><span>{reminder.title}</span></div>
       <div className="cal-muted cal-small">
-        {weekdayDate(isoDay(new Date(reminder.at)))} · {clock24(reminder.at)}{alarm !== undefined && alarm.minutes > 0 ? ` · alarm ${alarm.label}` : ''}
+        {weekdayDate(isoDay(new Date(reminder.at)))} · {clock(reminder.at)}{alarm !== undefined && alarm.minutes > 0 ? ` · alarm ${alarm.label}` : ''}
         {reminder.repeat !== 'NEVER' && repeat !== undefined && <> · <Repeat size={12} aria-hidden="true" /> {repeat.label}</>}
       </div>
-      {reminder.link !== null && <div className="cal-rempop__link"><Link2 size={14} aria-hidden="true" /><span className="cal-cut">{reminder.link.ref} · {reminder.link.title}</span></div>}
+      {reminder.link !== null && <div className="cal-rempop__link"><Link2 size={14} aria-hidden="true" /><span className="cal-cut">{refText(reminder.link.ref)} · {reminder.link.title}</span></div>}
       {reminder.note !== '' && <p className="cal-rempop__note">{reminder.note}</p>}
       {deleting ? (
         <div className="cal-rempop__actions">
@@ -126,7 +125,7 @@ const unsaved = ({ opened, ...now }: Writing): boolean => (now.title.trim() !== 
 export function openReminderForm(reminder: ReminderDto | null, day: string, now: Date): void {
   if (writing !== null && (writing.saving || unsaved(writing))) return;
   const start = reminder === null ? null : new Date(reminder.at);
-  const opened: Written = { title: reminder?.title ?? '', note: reminder?.note ?? '', link: reminder?.link ?? null, date: start === null ? day : isoDay(start), time: start === null ? nextSlot(day, now) : clock24(start),
+  const opened: Written = { title: reminder?.title ?? '', note: reminder?.note ?? '', link: reminder?.link ?? null, date: start === null ? day : isoDay(start), time: start === null ? nextSlot(day, now) : timeValue(start),
     alarmMinutes: reminder?.alarmMinutes ?? 0, repeat: reminder?.repeat ?? 'NEVER', notifyMac: reminder?.notifyMac ?? true, notifyPhone: reminder?.notifyPhone ?? true };
   writing = { ...opened, reminder, opened, saving: false, error: null };
   notify();
@@ -156,12 +155,11 @@ export function ReminderForm({ form, onSaved }: { form: Writing; onSaved: () => 
     <dialog ref={dialog} data-soft="dialog" className="cal-dialog" aria-labelledby="cal-rem-heading" onCancel={event => { event.preventDefault(); if (!saving) leave(); }}>
       <form onSubmit={save}>
         <div className="cal-dialog__head">
-          <AlarmClock size={16} className="cal-ink is-yellow" aria-hidden="true" />
           <h2 id="cal-rem-heading">{reminder === null ? 'New reminder' : 'Edit reminder'}</h2>
           <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" disabled={saving || question !== false} onClick={leave}><X size={14} aria-hidden="true" /></button>
         </div>
         <label className="cal-field">
-          <span className="cal-field__label">What</span>
+          <span className="cal-field__label">Title</span>
           <input ref={first} className="cal-input" value={title} maxLength={300} readOnly={saving} onChange={event => change({ title: event.target.value })} />
         </label>
         <label className="cal-field">
@@ -171,7 +169,7 @@ export function ReminderForm({ form, onSaved }: { form: Writing; onSaved: () => 
         {link !== null && (
           <div className="cal-field">
             <span className="cal-field__label">Linked to</span>
-            <span className="cal-linkchip"><Link2 size={14} aria-hidden="true" /><span className="cal-cut">{link.ref} · {link.title}</span>
+            <span className="cal-linkchip"><Link2 size={14} aria-hidden="true" /><span className="cal-cut">{refText(link.ref)} · {link.title}</span>
               <button type="button" aria-label="Remove link" title="Remove link" onClick={() => change({ link: null })}><X size={12} aria-hidden="true" /></button></span>
           </div>
         )}
@@ -198,7 +196,7 @@ export function ReminderForm({ form, onSaved }: { form: Writing; onSaved: () => 
         <div className="cal-dialog__actions" onClickCapture={onePress}>
           {question || <>
             <Button variant="ghost" size="sm" type="button" disabled={saving} onClick={leave}>Cancel</Button>
-            <Button size="sm" type="submit" pending={saving} disabled={!ready}><Bell size={14} aria-hidden="true" />Save reminder</Button>
+            <Button size="sm" type="submit" pending={saving} disabled={!ready}>Save reminder</Button>
           </>}
         </div>
       </form>

@@ -18,7 +18,8 @@ import { when } from './calendarFormat';
 const event = (start: string, end: string, allDay = false): GoogleEvent => ({ id: 'e', calendarId: 'c', title: 'Sync', start, end, allDay, myReply: null, mine: true });
 
 it('says when an event is', () => {
-  expect(when(event('2026-12-10', '2026-12-11', true))).toBe('Thursday, December 10 · All day');
-  expect(when(event('2026-12-07', '2026-12-12', true))).toBe('Monday, December 7 – Friday, December 11 · All day');
-  expect(when(event(new Date(2026, 11, 10, 14).toISOString(), new Date(2026, 11, 10, 14, 45).toISOString()))).toMatch(/^Thursday, December 10 · 2:00 PM – 2:45 PM$/);
+  expect(when(event('2026-12-10', '2026-12-11', true))).toBe('Thu, Dec 10 · All day');
+  expect(when(event('2026-12-07', '2026-12-12', true))).toBe('Mon, Dec 7 – Fri, Dec 11 · All day');
+  expect(when(event(new Date(2026, 11, 10, 14).toISOString(), new Date(2026, 11, 10, 14, 45).toISOString()))).toBe('Thu, Dec 10 · 14:00–14:45');
+  expect(when(event(new Date(2026, 11, 10, 22).toISOString(), new Date(2026, 11, 11, 1).toISOString()))).toBe('Thu, Dec 10, 22:00 – Fri, Dec 11, 01:00');
 });

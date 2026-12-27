@@ -12,15 +12,15 @@
  * limitations under the License.
  */
 import { Timeline, TimelineGroup, TimelineItem } from '@shifting/ui/slate';
-import { plural } from '@shifting/ui/displayText';
+import { clock, clockWidth, plural, weekdayDate, weekdayName } from '@shifting/ui/displayText';
 import { AlarmClock, ArrowRight, CalendarClock, RotateCcw } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { openTarget } from '../home/TodayList';
 import type { CalendarFinishedDto, CalendarMeetingDto, ReminderDto } from '../types';
 import { MedalLines } from './DayMedals';
 import { finishedTarget, Nothing, tint } from './DayView';
-import { clock24, coversDay, meetingOnDay, spanCounts } from './day';
-import { KINDS, daysAfter, refShort, sameMonth, shade, viewTitle, weekdayDate, weekdayName, type CalendarData } from './model';
+import { coversDay, meetingOnDay, spanCounts } from './day';
+import { KINDS, daysAfter, refShort, sameMonth, shade, viewTitle, type CalendarData } from './model';
 import { reminderKey, remindersOn } from './Reminders';
 import { leadOf, monthStops, stopCounts, type DayMedal, type Stop } from './timeline';
 
@@ -123,16 +123,16 @@ function dayRows(day: string, { data, meetings, reminders, showWork, onOpenDay }
   const start = new Date(`${day}T00:00:00`).getTime();
   const after = daysAfter(day, data.today);
   const open = () => onOpenDay(day);
-  const meeting = (each: CalendarMeetingDto): Row => ({ key: `m:${each.calendarKey}|${each.id}`, at: each.allDay ? start : Date.parse(each.start), time: each.allDay ? 'All day' : clock24(each.start),
+  const meeting = (each: CalendarMeetingDto): Row => ({ key: `m:${each.calendarKey}|${each.id}`, at: each.allDay ? start : Date.parse(each.start), time: each.allDay ? 'All day' : clock(each.start),
     allDay: each.allDay, title: each.title || '(no title)', tip: each.title, mark: <span className="cal-dot" style={tint(each.color)} aria-hidden="true" />, meeting: true, done: false, open });
   const rows: Row[] = [
     ...meetings.filter(each => coversDay(each, day) || meetingOnDay(each, day) && !each.declined).map(meeting),
-    ...remindersOn(reminders, day).map((reminder): Row => ({ key: `r:${reminderKey(reminder)}`, at: Date.parse(reminder.at), time: clock24(reminder.at), allDay: false, title: reminder.title,
+    ...remindersOn(reminders, day).map((reminder): Row => ({ key: `r:${reminderKey(reminder)}`, at: Date.parse(reminder.at), time: clock(reminder.at), allDay: false, title: reminder.title,
       tip: `Reminder: ${reminder.title}`, mark: <AlarmClock size={14} className="cal-ink is-yellow" aria-hidden="true" />, meeting: false, done: reminder.doneAt !== null, open })),
   ];
   if (showWork && after <= 0) (data.days.get(day)?.finished ?? []).forEach((row, index) => rows.push(finishedRow(row, index, start, open)));
   if (showWork && after >= 0) {
-    (data.dated.get(day) ?? []).forEach((each, index) => rows.push({ key: `d:${index}`, at: each.at ?? start, time: each.at === null ? 'Kept' : clock24(each.at), allDay: false,
+    (data.dated.get(day) ?? []).forEach((each, index) => rows.push({ key: `d:${index}`, at: each.at ?? start, time: each.at === null ? 'Kept' : clock(each.at), allDay: false,
       title: `Back: ${each.title}`, tip: each.title, mark: <RotateCcw size={14} className="cal-ink cal-muted" aria-hidden="true" />, meeting: false, done: false, open }));
   }
   return rows.sort((a, b) => a.at - b.at);
@@ -141,7 +141,7 @@ function dayRows(day: string, { data, meetings, reminders, showWork, onOpenDay }
 function finishedRow(row: CalendarFinishedDto, index: number, start: number, openDay: () => void): Row {
   const Icon = KINDS[row.kind].icon;
   const target = finishedTarget(row);
-  return { key: `f:${index}`, at: row.at === null ? start : Date.parse(row.at), time: row.at === null ? '' : clock24(row.at), allDay: false, title: row.title, tip: rowTip(row),
+  return { key: `f:${index}`, at: row.at === null ? start : Date.parse(row.at), time: row.at === null ? '' : clock(row.at), allDay: false, title: row.title, tip: rowTip(row),
     mark: <Icon size={14} className={`cal-ink is-${KINDS[row.kind].tone}`} aria-hidden="true" />, meeting: false, done: false, open: target === null ? openDay : () => openTarget(target) };
 }
 
@@ -183,7 +183,7 @@ function DayStop({ stop, ...props }: MonthTimelineProps & { stop: Stop }) {
       {(cut ? past.slice(0, ROWS) : past).map(row => <TimeRow key={row.key} row={row} />)}
       {cut && <button type="button" className="cal-tl__more is-rows" onClick={() => setAll(true)}>{past.length - ROWS} more</button>}
       <MedalLines medals={medals} />
-      {today && <div className="cal-side__now" aria-label={`Now, ${clock24(now)}`}><span>{clock24(now)}</span></div>}
+      {today && <div className="cal-side__now" aria-label={`Now, ${clock(now)}`}><span>{clock(now)}</span></div>}
       {next.map(row => <TimeRow key={row.key} row={row} />)}
       {open && rows.length === 0 && <Nothing known={known} failed={data.failed}>Nothing on this day</Nothing>}
       {open && <button type="button" className="cal-side__open" onClick={() => onOpenDay(day)}>Open day<ArrowRight size={14} aria-hidden="true" /></button>}
@@ -210,7 +210,7 @@ function Lead({ row, rest, onMore }: { row: CalendarFinishedDto; rest: number; o
 function TimeRow({ row }: { row: Row }) {
   return (
     <button type="button" className={`cal-tl__row${row.done ? ' is-done' : ''}`} title={row.tip} onClick={row.open}>
-      <span className={`cal-tl__time${row.allDay ? ' is-words' : ''}`}>{row.time}</span>{row.mark}<span className="cal-tl__title">{row.title}</span>
+      <span className="cal-tl__time" style={{ width: clockWidth() }}>{row.time}</span>{row.mark}<span className="cal-tl__title">{row.title}</span>
     </button>
   );
 }

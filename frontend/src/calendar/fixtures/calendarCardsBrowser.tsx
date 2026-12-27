@@ -22,10 +22,13 @@ import type { AgendaDto, AgendaItemDto, AssistantItemDto, Bridge, CalendarMeetin
 import { LayerCovered } from '../../Zoom';
 import CalendarPage from '../CalendarPage';
 import { useEventEditor } from '../offers';
+import { startAtNoon } from './noon';
 import '../../index.css';
 
 /** The user's own hands: a key, or a press on what is drawn at a point, as macOS sends them. */
 declare const hands: { key: (key: string, shift?: boolean) => Promise<void>; press: (x: number, y: number, times?: number) => Promise<void> };
+
+startAtNoon();
 
 const TODAY = isoDay(new Date());
 const at = (time: string) => new Date(`${TODAY}T${time}`).toISOString();

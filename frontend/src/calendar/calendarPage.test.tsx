@@ -69,6 +69,7 @@ function data(extra: Partial<CalendarData> = {}): CalendarData {
     agenda: { day: TODAY, items: [pick(2215, 'review', 'L'), pick(2198, 'start', 'L'), pick(409, 'reply', null, 'done')] } as AgendaDto,
     viewer: 'you',
     closedHere: new Set(),
+    plan: { from: 9, starts: new Map() },
     ...extra,
   };
 }
@@ -107,7 +108,7 @@ describe('the Calendar page', () => {
   it('heads the week’s days as one line through what each finished, and puts the meetings in their day', () => {
     const shown = data({ days: new Map(days().map(each => [each.day, each.day === '2026-11-16' ? { ...each, commits: 9 } : each])) });
     const html = week(shown);
-    expect(html).toContain('aria-label="Mon Nov 16, 1 merged, 2 reviewed, 9 commits"');
+    expect(html).toContain('aria-label="Mon, Nov 16, 1 merged, 2 reviewed, 9 commits"');
     expect(html).toContain(`<span class="cal-week__lead">${LONG}</span>`);
     expect(html).toContain('title="Regular · plugin/storage"');
     expect(html).toContain('cal-node is-today">19<');
@@ -136,7 +137,10 @@ describe('the Calendar page', () => {
     expect(html).toContain('title="2 reviews (approved, changes requested or commented)"');
     expect(html).toContain('>On my work<');
     expect(html).toContain('>Recap<');
-    expect(html).toContain('Mon Nov 16');
+    expect(html).toContain('>Mon, Nov 16</h2><span class="cal-muted">3 days ago</span>');
+    // Nothing is on all day, so the row for it is not there and the lane carries its name itself.
+    expect(html).not.toContain('All day');
+    expect(html).toContain('aria-label="Work finished"><span class="cal-day__worklabel">Work</span>');
     // The list beside the grid puts the latest first.
     const list = html.slice(html.indexOf('Finished · 5'));
     expect(list.indexOf('Run the manifest migration on a copy of production')).toBeLessThan(list.indexOf(LONG));
@@ -154,18 +158,20 @@ describe('the Calendar page', () => {
   });
 
   it('puts today’s meetings on the grid and its picks in the free time around the ones the user goes to', () => {
-    const today = data({ days: new Map([[TODAY, { ...days()[3], commits: 14, tasksStarted: 2 }]]) });
+    const today = data({ days: new Map([[TODAY, { ...days()[3], commits: 14, tasksStarted: 2 }]]), plan: { from: 13.75, starts: new Map() } });
     const html = day(TODAY, today);
     expect(html).toContain('aria-label="Design review: query planner, 14:00–15:00"');
     expect(html).toContain('aria-label="Vendor pitch, 16:00–17:00, declined"');
     expect(html).toContain('class="cal-ev is-past is-short"');
     expect(html).toContain('>On call: you</span></button>');
     expect(html).toContain('aria-label="Now, 13:40"');
-    // The 45-minute review fits before the standup; the 90-minute start waits until after it. The done pick stays off the grid.
-    expect(html.match(/class="cal-pick"/g)).toHaveLength(2);
+    // The time now stands among the hours, in place of one it would lie on.
+    expect(html).toContain('>13:40</span>');
+    // The 45-minute review goes after now and the meeting ahead. The 90-minute start finds no room before the evening, so it stands with the all-day things. The done pick stays off the grid.
+    expect(html.match(/class="cal-pick"/g)).toHaveLength(1);
     expect(html).toContain('title="Review quota headers for storage responses 2215, today’s pick, about 45 min"');
-    expect(html).toContain(`top:${9 * 52 + 1}px`);
-    expect(html).toContain(`top:${10.5 * 52 + 1}px`);
+    expect(html).toMatch(new RegExp(`today’s pick, about 45 min" style="[^"]*top:${15 * 52 + 1}px`));
+    expect(html).toContain('class="cal-allday is-pick" title="Today’s pick · 1 h 30 min"');
     expect(html).not.toContain('responses 409');
     // Beside the grid: the next meeting, and the day as counts with the zeros left out.
     expect(html).toContain('Design review: query planner</div><div class="cal-muted cal-small">14:00 · in 20 min');
@@ -205,17 +211,18 @@ describe('the Calendar page', () => {
   });
 
   it('calls a coming day empty only once the plan was read', () => {
-    expect(day('2026-11-21', data())).toContain('Nothing dated');
-    expect(day('2026-11-21', data({ agenda: null }))).not.toContain('Nothing dated');
+    expect(day('2026-11-21', data())).toContain('Nothing comes back');
+    expect(day('2026-11-21', data({ agenda: null }))).not.toContain('Nothing comes back');
   });
 
   it('shows what comes back on a coming day', () => {
     const html = day('2026-11-20', data(), { meetings: [] });
     expect(html).toContain('Coming back · 1');
     expect(html).toContain('Back: Add quota headers to storage responses');
-    expect(html).toContain('Back 9:00');
+    expect(html).toContain('Back 09:00');
     expect(html).not.toContain('Finished');
-    expect(day('2026-11-21', data(), { meetings: [] })).toContain('Nothing dated');
+    expect(day('2026-11-21', data(), { meetings: [] })).not.toContain('Coming back ·');
+    expect(day('2026-11-21', data(), { meetings: [] })).toContain('Nothing comes back');
   });
 
   it('shades each day by what it finished and shows its first things, all-day ones first', () => {
@@ -254,7 +261,7 @@ describe('the Calendar page', () => {
 
   it('opens a day at its stop with all of it in time order, and a quiet day too', () => {
     const line = month(data(), [], '2026-11-16').split('data-day="2026-11-16"')[1].split('data-day=')[0];
-    expect([...line.matchAll(/class="cal-tl__time">([^<]*)</g)].map(each => each[1])).toEqual(['11:02', '13:40', '15:15', '16:20', '17:45']);
+    expect([...line.matchAll(/class="cal-tl__time"[^>]*>([^<]*)</g)].map(each => each[1])).toEqual(['11:02', '13:40', '15:15', '16:20', '17:45']);
     expect(line).toContain('aria-expanded="true"');
     expect(line).toContain('Open day');
     expect(line).not.toContain('more</button>');

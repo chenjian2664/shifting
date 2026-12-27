@@ -14,9 +14,10 @@
 
 import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
+import { weekdayDate } from '@shifting/ui/displayText';
 import { settingsRoute } from '../settings/routes';
 import type { CalendarDayDto, CalendarSourcesDto } from '../types';
-import { daysAfter, monthCells, sameMonth, shade, viewTitle, weekdayDate } from './model';
+import { daysAfter, monthCells, sameMonth, shade, viewTitle } from './model';
 
 const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 

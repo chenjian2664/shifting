@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CalendarDayDto, CalendarFinishedDto, CalendarMeetingDto, ReminderDto } from '../types';
 import type { Dated } from './model';
-import { HOUR, coversDay, dayCounts, meetingBlocks, monthItems, nextMeeting, placeMeetings, spanCounts, startsIn, workMarkers } from './day';
+import { HOUR, coversDay, dayCounts, dayHours, lean, moment, monthItems, nextMeeting, nextQuarter, placeDay, spanCounts, startsIn, workMarkers } from './day';
 
 const meeting = (id: string, start: string, end: string, extra: Partial<CalendarMeetingDto> = {}): CalendarMeetingDto => ({
   calendarKey: 'a1|primary', color: 'blue', profile: 'p1', calendarId: 'primary', id, title: id, start, end, allDay: false, declined: false, invited: false, mine: true, ...extra,
@@ -37,16 +37,60 @@ describe('the day grid', () => {
   });
 
   it('puts overlapping meetings side by side and leaves other days out', () => {
-    const placed = placeMeetings([meeting('a', at('10:00'), at('11:00')), meeting('b', at('10:30'), at('11:30')), meeting('c', at('14:00'), at('15:00')),
-      meeting('d', new Date('2026-12-10T10:00:00').toISOString(), new Date('2026-12-10T11:00:00').toISOString())], '2026-12-09');
+    const placed = placeDay(dayHours([meeting('a', at('10:00'), at('11:00')), meeting('b', at('10:30'), at('11:30')), meeting('c', at('14:00'), at('15:00')),
+      meeting('d', new Date('2026-12-10T10:00:00').toISOString(), new Date('2026-12-10T11:00:00').toISOString())], '2026-12-09'));
 
-    expect(placed.map(item => [item.meeting.id, item.start, item.end, item.column, item.columns])).toEqual([
-      ['a', 10, 11, 0, 2], ['b', 10.5, 11.5, 1, 2], ['c', 14, 15, 0, 1]]);
+    expect(placed.map(item => [item.meeting.id, item.start, item.end, item.from, item.share])).toEqual([
+      ['a', 10, 11, 0, 0.5], ['b', 10.5, 11.5, 0.5, 0.5], ['c', 14, 15, 0, 1]]);
   });
 
-  it('keeps picks out of the meetings the user goes to, inside the working day', () => {
-    expect(meetingBlocks([meeting('a', at('07:30'), at('09:30')), meeting('b', at('14:00'), at('15:00'), { declined: true }), meeting('c', at('16:00'), at('17:00'))],
-      '2026-12-09')).toEqual([{ start: 9, end: 9.5 }, { start: 16, end: 17 }]);
+  it('gives two quarters of an hour in a row, and a reminder at a meeting’s start, a place each', () => {
+    const quarters = placeDay(dayHours([meeting('stand-up', at('09:00'), at('09:15')), meeting('triage', at('09:15'), at('09:30')), meeting('later', at('09:30'), at('10:00'))], '2026-12-09'));
+    // Each is drawn higher than it lasts, so the first two would cross.
+    expect(quarters.map(each => [each.from, each.share])).toEqual([[0, 0.5], [0.5, 0.5], [0, 0.5]]);
+
+    const [planning, book] = placeDay([...dayHours([meeting('planning', at('15:00'), at('16:00'))], '2026-12-09'), moment(at('15:00'))]);
+    expect([planning.from, planning.share, book.from, book.share]).toEqual([0, 0.5, 0.5, 0.5]);
+    // One late in the evening still stands on the grid.
+    expect(moment(at('23:50'))).toEqual({ start: 23.5, end: 24 });
+  });
+
+  it('lets a later meeting lie over the one before it in a narrow day, whose first line stays free', () => {
+    const width = (things: Parameters<typeof lean>[0]) => lean(things).map(each => [Math.round(each.from * 100), Math.round((each.from + each.share) * 100)]);
+    expect(width([{ start: 11, end: 12 }, { start: 11.5, end: 12.5 }])).toEqual([[0, 100], [28, 100]]);
+    expect(lean([{ start: 11, end: 12 }, { start: 11.5, end: 12.5 }]).map(each => [each.free, each.line, each.layer])).toEqual([[0.5, 1, 0], [1, 1, 1]]);
+    // What begins within twenty minutes stands beside it, also three at once, and two together over a third.
+    expect(width([{ start: 9, end: 9.5 }, { start: 9.25, end: 9.75 }])).toEqual([[0, 50], [50, 100]]);
+    expect(width([{ start: 10, end: 11 }, { start: 10, end: 11 }, { start: 10.25, end: 11 }])).toEqual([[0, 33], [33, 67], [67, 100]]);
+    expect(width([{ start: 10, end: 11 }, { start: 10.5, end: 11.5 }, { start: 10.75, end: 11.25 }])).toEqual([[0, 100], [14, 57], [57, 100]]);
+    // One beside which there is room takes it.
+    expect(width([{ start: 10.5, end: 11.5 }, { start: 10.5, end: 11 }, { start: 11, end: 12 }])).toEqual([[0, 50], [50, 100], [50, 100]]);
+  });
+
+  it('puts what the user declined under what they go to, and never covers another name', () => {
+    const [declined, goes] = lean([{ start: 15, end: 16, declined: true }, { start: 15, end: 16 }]);
+    expect(goes.layer).toBeGreaterThan(declined.layer);
+    expect([declined.from, declined.share, declined.line]).toEqual([0, 1, goes.from]);
+
+    // Whatever a day holds, nothing begins over the first line of something the user goes to, and everything keeps a part of the width.
+    let seed = 7;
+    const next = () => { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
+    for (let round = 0; round < 300; round += 1) {
+      const day = Array.from({ length: 1 + Math.floor(next() * 7) }, () => { const start = 8 + Math.floor(next() * 16) / 4; return { start, end: start + 0.5 + Math.floor(next() * 8) / 4 }; });
+      const places = lean(day);
+      for (const [index, place] of places.entries()) {
+        expect(place.share).toBeGreaterThan(0.05);
+        expect(place.line).toBeCloseTo(1);
+        for (const [other, under] of places.entries()) {
+          const covers = place.layer > under.layer && place.from < under.from + under.share - 1e-9 && under.from < place.from + place.share - 1e-9;
+          if (covers && day[index].start < day[other].end) expect(day[index].start - day[other].start).toBeGreaterThanOrEqual(0.35);
+        }
+      }
+    }
+  });
+
+  it('finds the quarter of an hour after a moment', () => {
+    expect([at('13:40'), at('13:45'), at('23:58')].map(time => nextQuarter(new Date(time)))).toEqual([13.75, 13.75, 24]);
   });
 
   it('reads an all-day meeting up to the day before its end', () => {

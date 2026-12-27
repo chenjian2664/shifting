@@ -46,7 +46,7 @@ describe('the calendar as a timeline', () => {
   });
 
   it('stops at the days that say something, today always, and names each stretch once', () => {
-    const data: CalendarData = { known: true, failed: false, today: '2026-12-24', dated: new Map(), agenda: null, viewer: 'you', closedHere: new Set(),
+    const data: CalendarData = { known: true, failed: false, today: '2026-12-24', dated: new Map(), agenda: null, viewer: 'you', closedHere: new Set(), plan: { from: 9, starts: new Map() },
       days: new Map([day('2026-11-30', [row('merged', 'before')]), day('2026-12-02', [row('merged', 'a')]), day('2026-12-15', [row('merged', 'b')]), day('2026-12-16', []),
         day('2026-12-21', [row('opened', 'c')]), day('2026-12-24', [])]) };
     const meeting: CalendarMeetingDto = { calendarKey: 'a|c', color: 'blue', profile: 'a', calendarId: 'c', id: 'm', title: 'Q1 planning', start: '2026-12-29T10:00:00', end: '2026-12-29T11:00:00',

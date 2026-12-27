@@ -12,11 +12,12 @@
  * limitations under the License.
  */
 
+import { timeValue } from '@shifting/ui/displayText';
 import { Button, Failure, Loading, Textarea } from '@shifting/ui/slate';
 import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, useRef, type FormEvent, type KeyboardEvent, useSyncExternalStore } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
-import { clockOf, instant, isoDay, parseDay, shiftDay, when } from './calendarFormat';
+import { instant, isoDay, parseDay, shiftDay, when } from './calendarFormat';
 import { useGoogleHost } from './host';
 import { People } from './MailComposer';
 import PersonMark from './PersonMark';
@@ -51,12 +52,12 @@ const draftOf = (form: Form): GoogleEventDraft => ({
 });
 const daysOf = ({ start, end, allDay }: Pick<GoogleEvent, 'start' | 'end' | 'allDay'>) => {
   const [day, last] = allDay ? [start, shiftDay(end, -1)] : [isoDay(new Date(start)), isoDay(new Date(end))];
-  const days = Math.round((parseDay(last).getTime() - parseDay(day).getTime()) / 86_400_000), overnight = !allDay && days === 1 && clockOf(end) <= clockOf(start);
+  const days = Math.round((parseDay(last).getTime() - parseDay(day).getTime()) / 86_400_000), overnight = !allDay && days === 1 && timeValue(end) <= timeValue(start);
   return { day, days: overnight ? 0 : days, overnight };
 };
 const editForm = (item: GoogleEventDetail, profile: string): Form => ({
   profile, calendarId: item.event.calendarId, title: item.event.title, description: item.description, ...daysOf(item.event), allDay: item.event.allDay,
-  startTime: item.event.allDay ? '09:00' : clockOf(item.event.start), endTime: item.event.allDay ? '10:00' : clockOf(item.event.end),
+  startTime: item.event.allDay ? '09:00' : timeValue(item.event.start), endTime: item.event.allDay ? '10:00' : timeValue(item.event.end),
   guests: item.attendees.filter(person => !person.self).map(person => person.email), meet: false,
 });
 /** An edit over what its event says by now: only what the user changed stays, so saving it takes nothing back that was changed elsewhere. */
@@ -149,8 +150,8 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
   const create = () => { close(); openForm(newForm()); };
   const createFrom = (fill: EventFill, saved: () => void) => {
     close();
-    return openForm({ profile: fill.profile, calendarId: fill.calendarId, title: fill.title, ...daysOf({ ...fill, allDay: false }), startTime: clockOf(fill.start),
-      endTime: clockOf(fill.end), allDay: false, guests: fill.guests, description: fill.description, meet: fill.meet }, null, saved);
+    return openForm({ profile: fill.profile, calendarId: fill.calendarId, title: fill.title, ...daysOf({ ...fill, allDay: false }), startTime: timeValue(fill.start),
+      endTime: timeValue(fill.end), allDay: false, guests: fill.guests, description: fill.description, meet: fill.meet }, null, saved);
   };
 
   return {
@@ -222,10 +223,10 @@ function EventPopover({ open, covered, onClose, onReview, onReadAgain, onReply, 
                 : person.reply === 'DECLINED' ? 'No' : person.reply === 'TENTATIVE' ? 'Maybe' : 'Waiting'}>
                 {person.reply === 'ACCEPTED' ? <Check aria-hidden="true" /> : person.reply === 'DECLINED' ? <X aria-hidden="true" /> : <CircleHelp aria-hidden="true" />}</span></span>
               <span className="gw-cut">{person.name || person.email}{person.self ? ' (you)' : ''}</span>
-              <span className="gw-cap">{person.organizer ? 'Organiser' : person.optional ? 'Optional' : ''}</span>
+              <span className="gw-cap">{person.organizer ? 'Organizer' : person.optional ? 'Optional' : ''}</span>
             </li>)}
             {guests.length === 0 && <li className="gw-line"><PersonMark size={24} /><span className="gw-cut">{detail.organizer.name || detail.organizer.email}</span>
-              <span className="gw-cap">Organiser</span></li>}
+              <span className="gw-cap">Organizer</span></li>}
             {!allGuests && guests.length > 4 && <li><button type="button" className="gw-link" onClick={() => setAllGuests(true)}>{guests.length - 4} more</button></li>}
           </ul>
         </span></div>}
@@ -239,7 +240,7 @@ function EventPopover({ open, covered, onClose, onReview, onReadAgain, onReply, 
       <div className="gw-line gw-top"><span className={`gw-tile ${review.reply === 'DECLINED' ? 'is-bad' : review.reply === 'ACCEPTED' ? 'is-good' : 'is-info'}`}>
         {review.reply === 'ACCEPTED' ? <Check aria-hidden="true" /> : review.reply === 'DECLINED' ? <X aria-hidden="true" /> : <CircleHelp aria-hidden="true" />}</span>
         <span className="gw-stack-2"><span>Reply {REPLY_WORD[review.reply]} to {event.title || 'this event'}</span>
-          <span className="gw-sub">{detail.organizer.name || detail.organizer.email || 'The organiser'} sees your reply. Other guests see it in the guest list.</span></span></div>
+          <span className="gw-sub">{detail.organizer.name || detail.organizer.email || 'The organizer'} sees your reply. Other guests see it in the guest list.</span></span></div>
       <div className="gw-pop-buttons"><Button variant="outline" size="sm" type="button" disabled={writing} onClick={() => onReview(null)}>Cancel</Button>
         <Button size="sm" type="button" pending={writing} onClick={() => onReply(review.reply)}>Send reply</Button></div>
     </div>}
@@ -314,7 +315,7 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
       {!dialog.review ? <div className="gw-dialog-body">
         <label className="gw-label"><span>Title</span><input ref={begins} className="gw-input" aria-label="Title" value={form.title} autoFocus onChange={change => set({ title: change.target.value })} /></label>
         <div className="gw-when">
-          <div className="gw-label gw-grow"><label htmlFor="gw-event-day">Date</label><DayField id="gw-event-day" value={form.day} onChange={day => set({ day })} /></div>
+          <div className="gw-label gw-grow"><label htmlFor="gw-event-day">Day</label><DayField id="gw-event-day" value={form.day} onChange={day => set({ day })} /></div>
           {!form.allDay && <>
             <div className="gw-label gw-time"><label htmlFor="gw-event-start">Starts</label>
               <TimeField id="gw-event-start" value={form.startTime} onChange={startTime => set({ startTime })} /></div>
@@ -353,7 +354,7 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
           <Button ref={begins} variant="outline" size="sm" type="button" disabled={dialog.saving} onClick={edit}>Edit</Button>
           <Button size="sm" type="submit" pending={dialog.saving}>{!editing && form.guests.length > 0 ? 'Save and invite' : 'Save'}</Button>
         </> : <>
-          <Button variant="ghost" size="sm" type="button" className="gw-quiet" onClick={leave}>Cancel</Button>
+          <Button variant="ghost" size="sm" type="button" onClick={leave}>Cancel</Button>
           <Button size="sm" type="submit" disabled={!valid}>Review</Button>
         </>)}
       </div>

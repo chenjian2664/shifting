@@ -13,22 +13,16 @@
  */
 
 import { dayLayout, eventHours } from '@shifting/google/contracts';
-import { plural } from '@shifting/ui/displayText';
+import { clock, plural } from '@shifting/ui/displayText';
 import { Bot, CalendarClock, Eye, GitCommitHorizontal, GitMerge, GitPullRequestArrow, type LucideIcon } from 'lucide-react';
 import { isoDay, shiftDay } from '../recent/model';
 import type { CalendarDayDto, CalendarFinishedDto, CalendarMeetingDto, ReminderDto } from '../types';
-import { DAY_END, DAY_START, datedVerb, type Block, type Dated, type Tone } from './model';
+import { datedVerb, type Block, type Dated, type Tone } from './model';
 
 /** One hour of the day grid, in pixels. */
 export const HOUR = 52;
 
 const midnight = (day: string): Date => new Date(`${day}T00:00:00`);
-
-/** "14:05", the grid's own 24-hour clock. */
-export function clock24(at: string | number | Date): string {
-  const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
 
 /** Hours past midnight of a moment, on the local clock. */
 export const hoursOf = (at: string | number | Date): number => { const date = new Date(at); return date.getHours() + date.getMinutes() / 60; };
@@ -40,21 +34,94 @@ export const meetingOnDay = (meeting: CalendarMeetingDto, day: string): boolean 
 /** Whether an all-day meeting covers a day; Google gives the day after its last as its end. */
 export const coversDay = (meeting: CalendarMeetingDto, day: string): boolean => meeting.allDay && meeting.start <= day && day < meeting.end;
 
-export type PlacedMeeting = { meeting: CalendarMeetingDto; start: number; end: number; column: number; columns: number };
+/** What a meeting's box takes at least, in hours: a quarter of an hour alone would be too low for its name. */
+const LEAST = 22 / HOUR;
 
-/** A day's timed meetings with their hours and side-by-side columns, so overlapping ones stay readable. */
-export function placeMeetings(meetings: CalendarMeetingDto[], day: string): PlacedMeeting[] {
-  const timed = meetings.filter(meeting => meetingOnDay(meeting, day));
-  const hours = timed.map(meeting => eventHours(meeting, day));
-  const layout = dayLayout(hours);
-  return timed.map((meeting, index) => ({ meeting, ...hours[index], ...layout[index] }));
+/** A day's timed meetings with the hours their boxes take. */
+export const dayHours = (meetings: CalendarMeetingDto[], day: string): (Block & { meeting: CalendarMeetingDto; declined: boolean })[] =>
+  meetings.filter(meeting => meetingOnDay(meeting, day)).map(meeting => {
+    const { start, end } = eventHours(meeting, day);
+    return { meeting, declined: meeting.declined, start, end: Math.max(end, start + LEAST) };
+  });
+
+/** A moment on the hours, such as a reminder: half an hour of the grid holds its pill. */
+export const moment = (at: string | number): Block => {
+  const start = Math.min(hoursOf(at), 23.5);
+  return { start, end: start + 0.5 };
+};
+
+/** The quarter of an hour a moment is in, or the next one. */
+export const nextQuarter = (now: Date): number => Math.ceil(hoursOf(now) * 4) / 4;
+
+/** A part of the day's width: where it begins, and how much it takes. */
+type Width = { from: number; share: number };
+
+/** Where a thing stands in a day too narrow for columns. */
+export type Lean = Width & {
+  /** The hours its name has before something lies over the lines after them. */
+  free: number;
+  /** How much of its first line is in sight. */
+  line: number;
+  /** Which lies over which. */
+  layer: number;
+};
+
+/** A day's things side by side where they are on at the same time, so nothing lies over another's words; and how they stand where the day is too narrow for that. */
+export function placeDay<Thing extends Block & { declined?: boolean }>(things: Thing[]): (Thing & Width & { lean: Lean })[] {
+  const columns = dayLayout(things);
+  const leaning = lean(things);
+  return things.map((thing, index) => ({ ...thing, from: columns[index].column / columns[index].columns, share: 1 / columns[index].columns, lean: leaning[index] }));
 }
 
-/** The working day's busy stretches from its meetings, where picks can't go; a declined meeting leaves its time free. */
-export const meetingBlocks = (meetings: CalendarMeetingDto[], day: string): Block[] =>
-  placeMeetings(meetings.filter(meeting => !meeting.declined), day)
-    .map(({ start, end }) => ({ start: Math.max(DAY_START, start), end: Math.min(DAY_END, end) }))
-    .filter(block => block.end > block.start);
+/** How long after a box another may begin and lie over it, in hours: until then the first line of its name is not done. */
+const FIRST_LINE = 0.35;
+/** How far in from the left edge of what it lies over a box begins, and where it begins at the latest, as parts of the day's width. */
+const STEP = 0.28;
+const LAST = 0.6;
+
+/**
+ * A day too narrow for columns: what begins later lies over the one before it, set in from its left edge, and what the user goes to over what
+ * they declined. Only what begins together, so that one would hide the other's name, still stands side by side.
+ */
+export function lean(things: (Block & { declined?: boolean })[]): Lean[] {
+  const order = things.map((_, index) => index).sort((a, b) => things[a].start - things[b].start || Number(things[b].declined === true) - Number(things[a].declined === true)
+    || things[b].end - things[a].end);
+  const together = (before: number, index: number) => things[before].end > things[index].start && things[index].start - things[before].start < FIRST_LINE
+    && (things[before].declined !== true || things[index].declined === true);
+  const rows: { index: number; column: number }[][] = [];
+  for (const index of order) {
+    const row = rows.at(-1) ?? [];
+    const taken = row.filter(each => together(each.index, index)).map(each => each.column);
+    if (taken.length === 0) { rows.push([{ index, column: 0 }]); continue; }
+    let column = 0;
+    while (taken.includes(column)) column += 1;
+    row.push({ index, column });
+  }
+  const places = things.map(({ start, end }, index) => ({ from: 0, to: 1, free: end - start, line: 1, layer: order.indexOf(index) }));
+  const stands: number[] = [];
+  for (const row of rows) {
+    const columns = Math.max(...row.map(each => each.column)) + 1;
+    const step = STEP / columns;
+    const runs = (index: number) => stands.filter(before => things[before].end > things[index].start);
+    // Beside one that leaves room at its right, or else over it.
+    const edge = Math.min(LAST / columns, Math.max(0, ...row.flatMap(({ index }) => runs(index)).map(before => places[before].to <= LAST ? places[before].to : places[before].from + step)));
+    for (const { index, column } of row) {
+      const own = places[index];
+      own.from = edge + column * (1 - edge) / columns;
+      own.to = own.from + (1 - edge) / columns;
+      for (const before of runs(index)) {
+        const under = places[before];
+        if (under.to <= own.from || under.from >= own.to) continue;
+        if (row.some(each => each.index === before)) own.from = Math.max(own.from, under.from + step);
+        const after = things[index].start - things[before].start;
+        if (after < FIRST_LINE) under.line = Math.min(under.line, own.from);
+        under.free = Math.min(under.free, after);
+      }
+      stands.push(index);
+    }
+  }
+  return places.map(({ from, to, free, line, layer }) => ({ from, share: to - from, free, line: Math.min(1, (line - from) / (to - from)), layer }));
+}
 
 /**
  * The finished rows with a time, as markers down the work lane: rows of one kind in the same half hour (:00–:29 or :30–:59) share a marker,
@@ -115,12 +182,12 @@ export function monthItems(day: string, meetings: CalendarMeetingDto[], dated: D
   const timed = meetings.filter(meeting => meetingOnDay(meeting, day) && !meeting.declined).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const ended = (meeting: CalendarMeetingDto) => isoDay(now) === day && new Date(meeting.end) <= now;
   const meeting = (each: CalendarMeetingDto): MonthItem =>
-    ({ key: `${each.calendarKey}|${each.id}`, title: each.title || '(no title)', time: each.allDay ? 'All day' : clock24(each.start), color: each.color, meeting: each, dated: null,
+    ({ key: `${each.calendarKey}|${each.id}`, title: each.title || '(no title)', time: each.allDay ? 'All day' : clock(each.start), color: each.color, meeting: each, dated: null,
       reminder: null });
   const mine = reminders.filter(each => isoDay(new Date(each.at)) === day);
   const coming = (each: ReminderDto) => each.doneAt === null && new Date(each.at) >= now;
   const reminder = (each: ReminderDto): MonthItem =>
-    ({ key: `r:${each.id}|${each.at}`, title: each.title, time: clock24(each.at), color: 'amber', meeting: null, dated: null, reminder: each });
+    ({ key: `r:${each.id}|${each.at}`, title: each.title, time: clock(each.at), color: 'amber', meeting: null, dated: null, reminder: each });
   return [
     ...allDay.map(meeting),
     ...mine.filter(coming).map(reminder),

@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import type { AttentionItem, Handled } from '../home/attention';
 import type { AgendaDto, AgendaItemDto, CalendarDayDto, CalendarFinishedDto } from '../types';
 import {
-  datedDays, datedVerb, duration, placePicks, shade, showsToday, stepCursor, storySubjects, topAreas, viewSpan, viewTitle,
+  datedDays, datedVerb, duration, placePicks, shade, showsToday, stepCursor, storySubjects, topAreas, viewSpan, viewTitle, type Plan,
 } from './model';
 
 const finished = (kind: CalendarFinishedDto['kind'], title: string, extra: Partial<CalendarFinishedDto> = {}): CalendarFinishedDto => ({
@@ -93,18 +93,39 @@ describe('calendar counts and the week report', () => {
 describe('the day plan', () => {
   const busy = [{ start: 9.5, end: 10 }, { start: 11.5, end: 12 }, { start: 14, end: 15 }, { start: 16.5, end: 17 }];
 
+  const from = (hour: number): Plan => ({ from: hour, starts: new Map() });
+
   it('puts each pick into the first free time it fits, in the list order', () => {
-    const placed = placePicks([pick('owner/repo#1', 'review', 'L'), pick('owner/repo#2', 'start', 'L'), pick('owner/repo#3', 'reply', null)], busy);
-    expect(placed.map(each => [each.start, each.end])).toEqual([[10, 10.75], [12, 13.5], [9, 9.25]]);
+    const picks = [pick('owner/repo#1', 'review', 'L'), pick('owner/repo#2', 'start', 'L'), pick('owner/repo#3', 'reply', null)];
+    // The day's work begins at nine, and the shortest one still takes half an hour.
+    expect(placePicks(picks, busy, from(7)).map(each => [each.start, each.end])).toEqual([[10, 10.75], [12, 13.5], [9, 9.5]]);
     expect(duration(0.75)).toBe('45 min');
     expect(duration(1.5)).toBe('1 h 30 min');
     expect(duration(1)).toBe('1 h');
   });
 
-  it('keeps a pick that fits nowhere without a time', () => {
-    const full = [{ start: 9, end: 18 }];
-    const placed = placePicks([pick('owner/repo#1', 'review', 'M')], full);
-    expect(placed[0].start).toBeNull();
+  it('puts them after now, on a quarter, clear of what is on', () => {
+    const picks = [pick('owner/repo#1', 'review', 'L'), pick('owner/repo#2', 'reply', null)];
+    expect(placePicks(picks, busy, from(13.75)).map(each => each.start)).toEqual([15, 15.75]);
+    // A quarter of an hour is drawn higher than it lasts: what follows it begins on the next one.
+    expect(placePicks(picks, [{ start: 14, end: 14.42 }], from(14)).map(each => each.start)).toEqual([14.5, 15.25]);
+  });
+
+  it('keeps each where it stands while others leave the list, unless something else is on there by now', () => {
+    const [first, second, third] = [pick('owner/repo#1', 'review', 'L'), pick('owner/repo#2', 'start', 'L'), pick('owner/repo#3', 'review', 'L')];
+    const plan = from(14);
+    expect(placePicks([first, second, third], [], plan).map(each => each.start)).toEqual([14, 14.75, 16.25]);
+    expect(placePicks([second, third], [], plan).map(each => each.start)).toEqual([14.75, 16.25]);
+    // One that comes new takes what is free, and one on whose place a meeting was put goes on to the next.
+    expect(placePicks([pick('owner/repo#4', 'reply', null), second, third], [{ start: 16.5, end: 17 }], plan).map(each => each.start)).toEqual([14, 14.75, 17]);
+    expect(placePicks([first], [], { ...plan, starts: new Map([[first.ref, null]]) }).map(each => each.start)).toEqual([null]);
+  });
+
+  it('keeps a pick that fits nowhere, or finds no room before the evening, without a time', () => {
+    const picks = [pick('owner/repo#1', 'review', 'M'), pick('owner/repo#2', 'reply', null)];
+    expect(placePicks(picks, [{ start: 9, end: 18 }], from(9)).map(each => each.start)).toEqual([null, null]);
+    expect(placePicks(picks, [], from(17.5)).map(each => each.start)).toEqual([17.5, null]);
+    expect(placePicks(picks, [], from(20)).map(each => each.start)).toEqual([null, null]);
   });
 });
 
@@ -126,7 +147,7 @@ describe('month shades and dated things', () => {
     expect([...dated.keys()]).toEqual(['2026-11-20', '2026-11-19']);
     expect(dated.get('2026-11-19')?.map(each => datedVerb(each))).toEqual(['Back 15:00']);
     expect(dated.get('2026-11-20')?.map(each => `${datedVerb(each)}: ${each.title}`)).toEqual([
-      'Back 9:00: Add quota headers to storage responses',
+      'Back 09:00: Add quota headers to storage responses',
       'Kept for today: Pick owner/repo#9',
     ]);
   });

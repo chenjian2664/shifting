@@ -13,23 +13,18 @@
  */
 
 import { CalendarDays } from 'lucide-react';
+import { clock, typedTime, weekdayDate } from '@shifting/ui/displayText';
 import { useMenu } from '@shifting/ui/useMenu';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useEffect, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { isoDay } from '../recent/model';
-import { sameMonth, stepCursor, weekdayDate } from './model';
+import { sameMonth, stepCursor } from './model';
 import { MonthGrid } from './Sources';
 import '../css/calendar.css';
 
 // The system's date and time pickers paint the chosen value blue whatever the page's colours, so Shifting draws its own.
 
 const TIMES = Array.from({ length: 96 }, (_, index) => `${String(Math.floor(index / 4)).padStart(2, '0')}:${String(index % 4 * 15).padStart(2, '0')}`);
-
-/** A typed time as `HH:MM`, such as `9:30` as `09:30`; null until it is one. */
-function clockOf(text: string): string | null {
-  const match = /^(\d{1,2}):([0-5]\d)$/.exec(text.trim());
-  return match !== null && Number(match[1]) < 24 ? `${match[1].padStart(2, '0')}:${match[2]}` : null;
-}
 
 /** A field's own list closes when focus leaves the field. */
 const leaves = (close: () => void) => (event: FocusEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); };
@@ -61,11 +56,13 @@ export function DayField({ id, value, onChange }: { id: string; value: string; o
   );
 }
 
-/** A time to type, or to choose from every quarter hour; `onChange` hears only whole times, and half-typed text goes back when focus leaves. */
+/** A time to type, or to choose from every quarter hour; `onChange` hears only whole times, and what was typed is written as the clock does when focus leaves. */
 export function TimeField({ id, value, onChange }: { id: string; value: string; onChange: (time: string) => void }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState<string | null>(null);
   const menu = useMenu<HTMLUListElement>(() => setOpen(false), true);
+  // A time the form did not take, such as while it is being saved, gives way to the one it has.
+  const now = typed !== null ? typedTime(typed) : null, shown = typed === null || now !== null && now !== value ? clock(value) : typed;
   const near = TIMES.find(each => each >= value) ?? TIMES[TIMES.length - 1];
   useEffect(() => {
     const list = open ? document.getElementById(`${id}-list`) : null, item = list?.querySelector<HTMLElement>(`[data-time="${near}"]`);
@@ -81,13 +78,13 @@ export function TimeField({ id, value, onChange }: { id: string; value: string; 
   };
   return (
     <div className="cal-drop" onBlur={leaves(() => { setOpen(false); setTyped(null); })}>
-      <input id={id} className="cal-input is-mono" required value={typed ?? value} maxLength={5} autoComplete="off" role="combobox" aria-expanded={open}
+      <input id={id} className="cal-input" required value={shown} maxLength={8} autoComplete="off" role="combobox" aria-expanded={open}
         aria-controls={`${id}-list`} onFocus={() => setOpen(true)} onMouseDown={() => setOpen(true)} onKeyDown={key}
-        onChange={event => { const time = clockOf(event.target.value); if (time === null) setTyped(event.target.value); else choose(time); }} />
+        onChange={event => { const time = typedTime(event.target.value); setTyped(event.target.value); if (time !== null) onChange(time); }} />
       {open && (
         <ul id={`${id}-list`} ref={menu} className="cal-drop__pop is-list slate-menu" data-soft="menu" role="listbox" aria-label="Times" onMouseDown={event => event.preventDefault()}>
           {TIMES.map(each => (
-            <li key={each} role="option" aria-selected={each === value} data-time={each} className="slate-menu__item" onClick={() => { choose(each); setOpen(false); }}>{each}</li>
+            <li key={each} role="option" aria-selected={each === value} data-time={each} className="slate-menu__item" onClick={() => { choose(each); setOpen(false); }}>{clock(each)}</li>
           ))}
         </ul>
       )}

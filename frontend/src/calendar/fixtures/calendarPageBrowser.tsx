@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { setClock, weekdayDate } from '@shifting/ui/displayText';
 import { composerReads } from '../../fixtures/composerReads';
 import { flushSync } from 'react-dom';
 import { arrived, assert, button, changeInput, closeMenu, element, pastePicture, press, runScenarios, until } from '../../fixtures/harness';
@@ -22,10 +23,11 @@ import { isoDay, shiftDay } from '../../recent/model';
 import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AssistantItemDto, Bridge, CalendarFinishedDto, ReminderDraft, ReminderDto, ReportSpan, WeeklyReportDto } from '../../types';
 import CalendarPage from '../CalendarPage';
 import '../../index.css';
-import { reportSpan, weekStart, weekdayDate } from '../model';
+import { reportSpan, weekStart } from '../model';
 import { openCalendarDay, openWeekReport } from '../report';
 
 import { confirmStart, startItemFixture } from '../../home/fixtures/startItem';
+import { startAtNoon } from './noon';
 
 const WORKSPACE = 'workspace-1';
 const REPO = 'owner/repo';
@@ -57,6 +59,8 @@ const PULL = pick(`pr:${REPO}#${NUMBER}`, 'Handle empty exports', 'review', {
 });
 
 /** No Google account: the page reads its sources and meetings, and finds none. */
+startAtNoon();
+
 const CALENDAR: Partial<Bridge> = {
   getCalendarSources: async () => ({ work: true, reminders: true, accounts: [] }),
   getCalendarMeetings: async () => ({ meetings: [], problems: [] }),
@@ -283,9 +287,9 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
   try {
     flushSync(() => root.render(<CalendarPage assistantOn />));
     await until(() => composer() !== null && host.querySelector('.cal-summarize') !== null, 'The composer sits under the day, with Summarize');
-    assert(composer()?.placeholder.startsWith('Ask about your days') === true, `The day's composer says what to ask: ${composer()?.placeholder}`);
-    const send = button('Send to the Assistant', host).getBoundingClientRect();
     const box = host.querySelector('.cal-ask .agt-compose__box')?.getBoundingClientRect();
+    assert(composer()?.placeholder === 'Ask, or say what to arrange' && box?.height === 40, `Until it is used the day's composer is one line: ${composer()?.placeholder} ${box?.height}`);
+    const send = button('Send to the Assistant', host).getBoundingClientRect();
     assert(box !== undefined && box.right - send.right < 24 && box.bottom - send.bottom < 24, `Send sits at the composer's bottom right: ${send.right} of ${box?.right}`);
     const [day, week] = [button('Day', host), button('Week', host)];
     assert(getComputedStyle(day).color !== getComputedStyle(week).color && parseFloat(getComputedStyle(element('[aria-label="Calendar view"]', host), '::before').width) > 0,
@@ -315,7 +319,7 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
 
     const input = composer() as HTMLTextAreaElement;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-    await until(() => input.value === 'move my 2 pm to 4 pm', '→ in the empty composer types its suggestion');
+    await until(() => input.value === 'move my 14:00 to 16:00', '→ in the empty composer types its suggestion');
     pastePicture(input);
     await until(() => host.querySelector('.cal-ask [aria-label="Leave out pasted-image.png"]') !== null, 'A pasted picture stands over the words');
     await until(() => !button('Send to the Assistant', host).disabled, 'Words can be sent');
@@ -324,10 +328,10 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
     await until(() => sent.length === 1, 'The words go to the Assistant');
     await until(() => dropped.join() === 'shot-0', 'The picture is let go of once it went');
     assert(sent[0].files === 'shot-0' && host.querySelector('.cal-ask .ctx-chip') === null, `The picture goes with the words that begin a conversation: ${JSON.stringify(sent)}`);
-    assert(sent[0].text === 'move my 2 pm to 4 pm' && sent[0].typed === sent[0].text && sent[0].onScreen === `calendar:day:${today}`, `It begins a conversation about the day shown: ${JSON.stringify(sent)}`);
-    await until(() => host.querySelector('section[aria-label="Assistant"] .cal-talk__place')?.textContent?.includes('move my 2 pm to 4 pm') === true,
+    assert(sent[0].text === 'move my 14:00 to 16:00' && sent[0].typed === sent[0].text && sent[0].onScreen === `calendar:day:${today}`, `It begins a conversation about the day shown: ${JSON.stringify(sent)}`);
+    await until(() => host.querySelector('section[aria-label="Assistant"] .cal-talk__place')?.textContent?.includes('move my 14:00 to 16:00') === true,
       'The conversation shows in the column');
-    assert(composer()?.value === '' && composer()?.placeholder === 'Reply, or ask for something else' && host.querySelector('.cal-summarize') === null,
+    assert(composer()?.value === '' && composer()?.placeholder === 'Reply, or ask something else' && host.querySelector('.cal-summarize') === null,
       'The composer goes on with the conversation');
     const talk = element('section[aria-label="Assistant"] .home-chat', host);
     const [asked] = talks[sent[0].conversation];
@@ -406,6 +410,8 @@ async function tellsTheDaysAsATimeline(): Promise<void> {
     const [nodes, ends] = ['.cal-node', ':last-child'].map(part => [...host.querySelectorAll(`.cal-week__stop > ${part}`)].map(each => each.getBoundingClientRect()));
     const gaps = ends.slice(0, 6).map((end, at) => nodes[at + 1].left - end.right);
     assert(gaps.every(gap => gap >= 0 && gap <= 8), `One line runs from day to day: ${gaps.map(Math.round).join()}`);
+    const [head, hours] = ['.cal-week__day:last-child', '.cal-week__cols > :last-child'].map(each => element(each, host).getBoundingClientRect().left);
+    assert(head === hours, `Sunday's head stands over its hours: ${head} ${hours}`);
     button('Month', host).click();
     await until(() => cell(past) !== null, 'Month comes back');
     cell(past)?.click();
@@ -469,7 +475,7 @@ async function writesAndAnswersAReminder(): Promise<void> {
     await until(() => host.querySelector('.cal-dialog h2')?.textContent === 'New reminder', 'Reminder opens a new reminder');
     assert(button('Save reminder', host).disabled, 'A reminder needs a title');
     assert(host.querySelector('[aria-label="Notify on this Mac"]')?.getAttribute('aria-checked') === 'true', 'It rings on this Mac unless told otherwise');
-    changeInput(field('What') as HTMLInputElement, 'Reply on retry backoff');
+    changeInput(field('Title') as HTMLInputElement, 'Reply on retry backoff');
     changeInput(field('Note') as HTMLInputElement, 'Does it reset after a partial upload?');
 
     const theme = themeColor(host);
@@ -497,7 +503,7 @@ async function writesAndAnswersAReminder(): Promise<void> {
     const day = pop()?.querySelector('.cal-mini__day.is-cursor') as HTMLElement;
     assert(getComputedStyle(day).backgroundColor === theme, `The chosen day is drawn in the theme's colour: ${getComputedStyle(day).backgroundColor}`);
     button('Next month', pop() as HTMLElement).click();
-    await until(() => pop()?.querySelector('.cal-mini__day.is-cursor') === null, 'Next month steps the month');
+    await until(() => pop()?.querySelector('.cal-mini__day.is-cursor:not(.is-outside)') === null, 'Next month steps the month');
     pop()?.querySelector<HTMLButtonElement>('.cal-mini__day:not(.is-outside)')?.click();
     await until(() => pop() === null && host.querySelector('#cal-rem-day')?.textContent === `${weekdayDate(isoDay(next))}${next.getFullYear() === now.getFullYear() ? '' : `, ${next.getFullYear()}`}`,
       'Choosing a day fills the field, with its year when it is not this one, and closes the month');
@@ -522,13 +528,17 @@ async function writesAndAnswersAReminder(): Promise<void> {
     await until(card, 'and it opens once more');
     assert(host.querySelector('.cal-rempop')?.textContent?.includes('Does it reset after a partial upload?') === true, 'The card shows the note');
     assert([...host.querySelectorAll('.cal-rempop button')].some(each => each.textContent === 'Snooze 10 min'), 'A ringing reminder offers Snooze');
+    // The form holds a stored time whatever the clock on the screen says, so it can be saved on a Mac with 12 hours too.
+    setClock(12);
     button('Edit', host).click();
-    await until(() => host.querySelector('.cal-dialog h2')?.textContent === 'Edit reminder' && field('What')?.value === 'Reply on retry backoff',
+    await until(() => host.querySelector('.cal-dialog h2')?.textContent === 'Edit reminder' && field('Title')?.value === 'Reply on retry backoff',
       'Edit opens the form with the reminder’s values');
-    changeInput(field('What') as HTMLInputElement, 'Reply to Dana on retry backoff');
+    assert(host.querySelector<HTMLInputElement>('#cal-rem-time')?.value === '11:00 AM' && !button('Save reminder', host).disabled, `It has the reminder’s time: ${host.querySelector<HTMLInputElement>('#cal-rem-time')?.value}`);
+    changeInput(field('Title') as HTMLInputElement, 'Reply to Dana on retry backoff');
     button('Save reminder', host).click();
     await until(() => saved.length === 2 && host.querySelector('.cal-dialog') === null, 'Edit saves');
-    assert(saved[1].id === 'r1' && saved[1].draft.title === 'Reply to Dana on retry backoff', 'Edit saves the same reminder');
+    setClock(24);
+    assert(saved[1].id === 'r1' && saved[1].draft.title === 'Reply to Dana on retry backoff' && new Date(saved[1].draft.at).getHours() === 11, 'Edit saves the same reminder');
 
     await until(() => pill()?.textContent?.startsWith('Reply to Dana') === true, 'The edited title shows');
     pill()?.click();

@@ -12,19 +12,20 @@
  * limitations under the License.
  */
 
+import { clock, hourName, shortClock, shortDate, weekdayDate } from '@shifting/ui/displayText';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, RotateCcw, Target, ThumbsDown, ThumbsUp, Undo2, Video, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, useLayoutEffect } from 'react';
 import { useMenu } from '@shifting/ui/useMenu';
 import Avatar from '../Avatar';
-import { areaFolder, pickKey } from '../home/today';
+import { areaFolder, whereText } from '../home/today';
 import { isoDay } from '../recent/model';
 import { openTarget, usePickStep } from '../home/TodayList';
 import type { PickMark, TodayAgenda } from '../home/useTodayAgenda';
 import type { AgendaItemDto, AgendaTargetDto, CalendarEventDto, CalendarFinishedDto, CalendarMeetingDto, CalendarMeetingsDto, ReminderDto } from '../types';
-import { HOUR, clock24, coversDay, dayCounts, hoursOf, meetingBlocks, nextMeeting, placeMeetings, startsIn, workMarkers } from './day';
+import { HOUR, coversDay, dayCounts, dayHours, hoursOf, moment, nextMeeting, placeDay, startsIn, workMarkers } from './day';
 import {
-  EVENTS, KINDS, datedVerb, daysAfter, duration, estimate, pickRef, placePicks, planPicks, refShort, shortDate, weekdayDate, type CalendarData, type Dated,
+  EVENTS, KINDS, datedVerb, daysAfter, duration, estimate, pickRef, placePicks, planPicks, refShort, type CalendarData, type Dated,
   type Placed, type Tone,
 } from './model';
 import { ReminderPill, reminderKey, remindersOn } from './Reminders';
@@ -80,13 +81,24 @@ export function DayView(props: DayViewProps) {
 
 /**
  * Today's open picks, and those the user closed on this page, which keep their place with Undo; placed into the free time around the
- * meetings the user goes to, and a pick that fits nowhere keeps no time.
+ * meetings the user goes to, their reminders and what comes back, and a pick that fits nowhere keeps no time.
  */
-function todayPicks(data: CalendarData, meetings: CalendarMeetingDto[]): Placed[] {
+function todayPicks(data: CalendarData, meetings: CalendarMeetingDto[], reminders: ReminderDto[]): Placed[] {
   if (data.agenda === null || data.agenda.day !== data.today) return [];
   const picks = planPicks(data.agenda).filter(item => item.status === 'open' || data.closedHere.has(item.ref));
-  return placePicks(picks, meetingBlocks(meetings, data.today));
+  const moments = [...(data.dated.get(data.today) ?? []).flatMap(each => each.at ?? []), ...remindersOn(reminders, data.today).map(each => each.at)];
+  return placePicks(picks, [...dayHours(meetings, data.today).filter(each => !each.declined), ...moments.map(moment)], data.plan);
 }
+
+/** How many lines of a name a box of so many hours holds. */
+const linesIn = (hours: number): number => Math.max(1, Math.floor((hours * HOUR - 4) / 16));
+
+/** A thing's place on the hours; `--lean-` is the one in a week whose days are too narrow for columns. */
+const spot = ({ start, end, from, share, lean }: ReturnType<typeof placeDay>[number]) => ({
+  'data-lines': linesIn(end - start), 'data-lean-lines': linesIn(lean.free),
+  style: { '--from': from, '--share': share, '--lines': linesIn(end - start), '--lean-from': lean.from, '--lean-share': lean.share, '--lean-lines': linesIn(lean.free), '--lean-line': lean.line,
+    '--lean-layer': lean.layer, top: start * HOUR + 1, height: (end - start) * HOUR - 2 } as CSSProperties,
+});
 
 /** Where a finished row opens: its pull request, issue, task or work item; a lesson opens nothing. */
 export function finishedTarget(row: CalendarFinishedDto): AgendaTargetDto | null {
@@ -120,7 +132,7 @@ function WorkMark({ rows, top }: { rows: CalendarFinishedDto[]; top: number }) {
   const menu = useMenu(() => setOpen(false));
   const kind = KINDS[rows[0].kind];
   const verb = kind.verb || 'Merged';
-  const tip = rows.map(row => `${clock24(row.at as string)} · ${verb} · ${row.title}`).join('\n');
+  const tip = rows.map(row => `${clock(row.at as string)} · ${verb} · ${row.title}`).join('\n');
   const icon = <Ink icon={kind.icon} size={14} />;
   if (rows.length === 1) {
     const target = finishedTarget(rows[0]);
@@ -146,7 +158,7 @@ function WorkMark({ rows, top }: { rows: CalendarFinishedDto[]; top: number }) {
                 setOpen(false);
                 openTarget(target);
               }}>
-              <span className="cal-small cal-muted">{clock24(row.at as string)}</span><span className="slate-menu__label">{row.title}</span>
+              <span className="cal-small cal-muted">{clock(row.at as string)}</span><span className="slate-menu__label">{row.title}</span>
             </button>
           );
         })}
@@ -166,64 +178,78 @@ export function DayColumn({ day, data, now, meetings, showWork, openMeeting, onP
 }) {
   const after = daysAfter(day, data.today);
   const isToday = after === 0;
-  const placed = placeMeetings(meetings ?? [], day);
-  const picks = isToday && showWork && meetings !== null ? todayPicks(data, meetings) : [];
+  const picks = isToday && showWork && meetings !== null ? todayPicks(data, meetings, reminders) : [];
   const dated = showWork && after >= 0 ? data.dated.get(day) ?? [] : [];
   const ghosts = useGhosts().filter(ghost => isoDay(new Date(ghost.start)) === day);
+  const placed = placeDay([
+    ...dayHours(meetings ?? [], day),
+    ...dated.flatMap(back => back.at === null ? [] : [{ back, ...moment(back.at) }]),
+    ...remindersOn(reminders, day).map(reminder => ({ reminder, ...moment(reminder.at) })),
+    ...picks.flatMap(({ item: pick, start, end }) => start === null || end === null ? [] : [{ pick, start, end }]),
+  ]);
   return (
     <div className={`cal-day__plane${className}`}>
       {Array.from({ length: 24 }, (_, hour) => <div key={hour} className="cal-day__line" style={{ top: hour * HOUR }} />)}
-      {placed.map(({ meeting, start, end, column, columns }) => {
-        const height = Math.max(20, (end - start) * HOUR - 2);
-        const label = `${meeting.title || '(no title)'}, ${clock24(meeting.start)}–${clock24(meeting.end)}${meeting.declined ? ', declined'
-          : meeting.invited ? ', waiting for your reply' : ''}`;
-        const past = isToday ? end <= hoursOf(now) : after < 0;
+      {placed.map(each => {
+        const { style, ...lines } = spot(each);
+        if ('meeting' in each) {
+          const { meeting } = each;
+          const label = `${meeting.title || '(no title)'}, ${clock(meeting.start)}–${clock(meeting.end)}${meeting.declined ? ', declined'
+            : meeting.invited ? ', waiting for your reply' : ''}`;
+          const past = after < 0 || Date.parse(meeting.end) <= now.getTime();
+          return (
+            <button key={`${meeting.calendarKey}|${meeting.id}`} type="button" aria-label={label} title={label} {...lines}
+              className={`cal-ev${meeting.declined ? ' is-declined' : meeting.invited ? ' is-invite' : ''}${past ? ' is-past' : ''}${openMeeting === meeting.id ? ' is-on' : ''}${(each.end - each.start) * HOUR < 42 ? ' is-short' : ''}`}
+              style={{ ...tint(meeting.color), ...style }} onClick={click => onPickMeeting(meeting, click)}>
+              <span className="cal-ev__title">{meeting.title || '(no title)'}</span>
+              <span className="cal-ev__time">{clock(meeting.start)}–{clock(meeting.end)}</span>
+            </button>
+          );
+        }
+        if ('back' in each) {
+          const { back } = each;
+          return (
+            <button key={`${back.kind}:${back.subject ?? back.title}`} type="button" className={`cal-back${(back.at as number) <= now.getTime() ? ' is-past' : ''}`}
+              style={style} title={`${datedVerb(back)} · ${back.title}`} onClick={() => { const target = datedTarget(back); if (target !== null) openTarget(target); }}>
+              <RotateCcw size={14} aria-hidden="true" /><span className="cal-back__title">Back: {back.title}</span><span className="cal-back__time">{clock(back.at as number)}</span>
+            </button>
+          );
+        }
+        if ('reminder' in each) {
+          const { reminder } = each;
+          return <ReminderPill key={reminderKey(reminder)} reminder={reminder} now={now} style={style} open={openReminder === reminderKey(reminder)} onPick={click => onPickReminder(reminder, click)} />;
+        }
+        const { pick } = each;
         return (
-          <button key={`${meeting.calendarKey}|${meeting.id}`} type="button" aria-label={label} title={label}
-            className={`cal-ev${meeting.declined ? ' is-declined' : meeting.invited ? ' is-invite' : ''}${past ? ' is-past' : ''}${openMeeting === meeting.id ? ' is-on' : ''}${height < 40 ? ' is-short' : ''}`}
-            style={{ ...tint(meeting.color), top: start * HOUR + 1, height, left: `calc(${column * 100 / columns}% + 4px)`, width: `calc(${100 / columns}% - 8px)` }}
-            onClick={click => onPickMeeting(meeting, click)}>
-            <span className="cal-ev__title">{meeting.title || '(no title)'}</span>
-            <span className="cal-ev__time">{clock24(meeting.start)}–{clock24(meeting.end)}</span>
+          <button key={pick.ref} type="button" className="cal-pick" title={`${pick.title}, today’s pick, about ${duration(estimate(pick))}`} style={style} onClick={click => onOpenPick(pick.ref, click)}>
+            <Target size={14} aria-hidden="true" /><span className="cal-pick__title">{pick.title}</span>
+            <span className="cal-pick__meta">{duration(estimate(pick))} · today’s pick</span>
           </button>
         );
       })}
-      {picks.filter(placedPick => placedPick.start !== null && placedPick.end !== null).map(({ item, start, end }) => (
-        <button key={item.ref} type="button" className="cal-pick" title={`${item.title}, today’s pick, about ${duration(estimate(item))}`}
-          style={{ top: (start as number) * HOUR + 1, height: Math.max(24, ((end as number) - (start as number)) * HOUR - 2) }} onClick={click => onOpenPick(item.ref, click)}>
-          <Target size={14} aria-hidden="true" /><span className="cal-pick__title">{item.title}</span>
-          <span className="cal-pick__meta">{duration(estimate(item))} · today’s pick</span>
-        </button>
-      ))}
-      {dated.filter(each => each.at !== null).map(each => (
-        <button key={`${each.kind}:${each.subject ?? each.title}`} type="button" className={`cal-back${(each.at as number) <= now.getTime() ? ' is-past' : ''}`}
-          style={{ top: hoursOf(each.at as number) * HOUR - 12 }} title={`${datedVerb(each)} · ${each.title}`}
-          onClick={() => { const target = datedTarget(each); if (target !== null) openTarget(target); }}>
-          <RotateCcw size={14} aria-hidden="true" /><span className="cal-back__title">Back: {each.title}</span><span className="cal-back__time">{clock24(each.at as number)}</span>
-        </button>
-      ))}
-      {remindersOn(reminders, day).map(reminder => (
-        <ReminderPill key={reminderKey(reminder)} reminder={reminder} now={now} open={openReminder === reminderKey(reminder)} onPick={click => onPickReminder(reminder, click)} />
-      ))}
       {ghosts.map(ghost => (
-        <div key={ghost.id} className="cal-ev is-ghost" aria-label={`Offered: ${ghost.title}, ${clock24(ghost.start)}–${clock24(ghost.end)}`}
-          style={{ ...tint(ghost.color), top: hoursOf(ghost.start) * HOUR + 1, height: Math.max(20, (hoursOf(ghost.end) - hoursOf(ghost.start)) * HOUR - 2), left: 4, right: 4 }}>
+        <div key={ghost.id} className="cal-ev is-ghost" aria-label={`Offered: ${ghost.title}, ${clock(ghost.start)}–${clock(ghost.end)}`}
+          style={{ ...tint(ghost.color), top: hoursOf(ghost.start) * HOUR + 1, height: Math.max(20, (hoursOf(ghost.end) - hoursOf(ghost.start)) * HOUR - 2) }}>
           <span className="cal-ev__title">{ghost.title}</span>
-          <span className="cal-ev__time">{clock24(ghost.start)}–{clock24(ghost.end)}</span>
+          <span className="cal-ev__time">{clock(ghost.start)}–{clock(ghost.end)}</span>
         </div>
       ))}
-      {isToday && <div className="cal-now" style={{ top: hoursOf(now) * HOUR }} aria-label={`Now, ${clock24(now)}`} />}
+      {isToday && <div className="cal-now" style={{ top: hoursOf(now) * HOUR }} aria-label={`Now, ${clock(now)}`} />}
     </div>
   );
 }
 
-/** A day's things that have no hour: today's picks that fit no free time, and what comes back without a time. */
-export function UntimedChips({ day, data, meetings, showWork, onOpenPick, style }: Pick<ColumnProps, 'day' | 'data' | 'meetings' | 'showWork' | 'onOpenPick'> & {
-  style?: (index: number) => CSSProperties;
-}) {
+/** What a day has without an hour: today's picks that fit no free time, and what comes back without a time. */
+export function untimedOf({ day, data, meetings, showWork, reminders }: Pick<ColumnProps, 'day' | 'data' | 'meetings' | 'showWork' | 'reminders'>) {
   const after = daysAfter(day, data.today);
-  const picks = after === 0 && showWork && meetings !== null ? todayPicks(data, meetings).filter(placed => placed.start === null) : [];
-  const dated = showWork && after >= 0 ? (data.dated.get(day) ?? []).filter(each => each.at === null) : [];
+  return {
+    picks: after === 0 && showWork && meetings !== null ? todayPicks(data, meetings, reminders).filter(placed => placed.start === null) : [],
+    dated: showWork && after >= 0 ? (data.dated.get(day) ?? []).filter(each => each.at === null) : [],
+  };
+}
+
+/** A day's things that have no hour, among its all-day events. */
+export function UntimedChips({ picks, dated, onOpenPick, style }: ReturnType<typeof untimedOf> & Pick<ColumnProps, 'onOpenPick'> & { style?: (index: number) => CSSProperties }) {
   return <>
     {picks.map(({ item }, index) => (
       <button key={item.ref} type="button" className="cal-allday is-pick" style={style?.(index)} title={`Today’s pick · ${duration(estimate(item))}`}
@@ -249,13 +275,32 @@ export function PickPopover({ card, data, onClose, onMark, onStart }: {
     : <GridCard key={card.ref} label={picked.title} from={card.from} busy={busy} onClose={onClose}><PlanPick item={picked} viewer={data.viewer} onMark={onMark} onStart={onStart} onBusy={setBusy} /></GridCard>;
 }
 
-/** The hour labels down the grid's left edge. */
-export function Hours() {
+/** The hour labels down the grid's left edge, with the time now among them where it is one of the days shown; that one goes without its AM or PM. */
+export function Hours({ now }: { now: Date | null }) {
+  const at = now === null ? null : hoursOf(now);
   return (
     <div className="cal-day__hours" aria-hidden="true">
-      {Array.from({ length: 23 }, (_, index) => index + 1).map(hour => <span key={hour} style={{ top: hour * HOUR }}>{`${String(hour).padStart(2, '0')}:00`}</span>)}
+      {Array.from({ length: 23 }, (_, index) => index + 1).filter(hour => at === null || Math.abs(hour - at) > 0.3)
+        .map(hour => <span key={hour} style={{ top: hour * HOUR }}>{hourName(hour)}</span>)}
+      {now !== null && <span className="cal-day__at" style={{ top: hoursOf(now) * HOUR }}>{shortClock(now)}</span>}
     </div>
   );
+}
+
+/**
+ * The hours start with the working day in view; earlier and later ones are a scroll away. They are put there once more when the events are
+ * read, since an all-day row over them leaves less room to scroll in, unless the user moved them. From then on the hour looked at stays.
+ */
+export function useWorkingDay(read: boolean) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const put = useRef(0);
+  useLayoutEffect(() => {
+    const hours = scroller.current;
+    if (hours === null || hours.scrollTop !== put.current) return;
+    hours.scrollTop = 8 * HOUR - 8;
+    put.current = hours.scrollTop;
+  }, [read]);
+  return scroller;
 }
 
 /** The calendars and accounts whose meetings are missing from the grid, above it. */
@@ -267,34 +312,35 @@ export function Problems({ problems, onReadAgain }: Pick<DayViewProps, 'problems
 }
 
 function DayGrid({ day, data, now, meetings, problems, onReadAgain, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, onMark, onStart }: DayViewProps) {
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useWorkingDay(meetings !== null);
   const pick = useOpenCard(day);
-  // The working day starts in view; earlier and later hours are a scroll away. From then on the hour looked at stays, also on the next day.
-  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 8 * HOUR - 8; }, []);
   const after = daysAfter(day, data.today);
   const allDay = (meetings ?? []).filter(meeting => coversDay(meeting, day));
   const markers = showWork && after <= 0 ? workMarkers(data.days.get(day)?.finished ?? []) : [];
   const column = { day, data, now, meetings, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, onOpenPick: pick.open };
+  const untimed = untimedOf(column);
+  const hasAllDay = allDay.length + untimed.picks.length + untimed.dated.length > 0;
   return (
     <section className="cal-day" aria-label={weekdayDate(day)}>
       <Problems problems={problems} onReadAgain={onReadAgain} />
-      <div className="cal-day__allday">
+      {hasAllDay && <div className="cal-day__allday">
         <span className="cal-day__label">All day</span>
         <div className="cal-day__chips">
           {allDay.map(meeting => (
             <button key={`${meeting.calendarKey}|${meeting.id}`} type="button" className={`cal-allday${openMeeting === meeting.id ? ' is-on' : ''}`} style={tint(meeting.color)}
               title={meeting.title} onClick={click => onPickMeeting(meeting, click)}><span className="cal-cut">{meeting.title || '(no title)'}</span></button>
           ))}
-          <UntimedChips {...column} />
+          <UntimedChips {...untimed} onOpenPick={pick.open} />
         </div>
         {markers.length > 0 && <span className="cal-day__worklabel">Work</span>}
-      </div>
+      </div>}
       <div ref={scroller} className="cal-day__scroll">
         <div className="cal-day__grid" style={{ height: 24 * HOUR }}>
-          <Hours />
+          <Hours now={after === 0 ? now : null} />
           <DayColumn {...column} />
           {markers.length > 0 && (
             <div className="cal-day__lane" aria-label="Work finished">
+              {!hasAllDay && <span className="cal-day__worklabel">Work</span>}
               {markers.map(({ rows, top }) => <WorkMark key={`${rows[0].kind}:${rows[0].subject ?? rows[0].title}`} rows={rows} top={top} />)}
             </div>
           )}
@@ -318,7 +364,7 @@ export function PlanPick({ item, viewer, onMark, onStart, onBusy }: {
   onBusy?: (busy: boolean) => void;
 } & Pick<DayViewProps, 'onMark' | 'onStart'>) {
   const open = item.status === 'open';
-  const key = pickKey(item.target, 'global', item.where);
+  const key = whereText(item.target, 'global', item.where);
   const step = usePickStep(item, key, openTarget, onStart);
   useEffect(() => onBusy?.(step.starting), [onBusy, step.starting]);
   const opensPull = item.target.kind === 'PULL' && step.opens && !step.opensReview && step.action !== 'reply';
@@ -357,11 +403,8 @@ export function PlanPick({ item, viewer, onMark, onStart, onBusy }: {
   );
 }
 
-/** "Yesterday", "Tomorrow", or the day's date. */
-const nearName = (day: string, today: string): string => {
-  const after = daysAfter(day, today);
-  return after === -1 ? 'Yesterday' : after === 1 ? 'Tomorrow' : shortDate(day);
-};
+/** How far another day is from today, by days from it: "Yesterday", "3 days ago", "In 2 days". */
+const nearName = (after: number): string => after === -1 ? 'Yesterday' : after === 1 ? 'Tomorrow' : after < 0 ? `${-after} days ago` : `In ${after} days`;
 
 const FINISHED_SHOWN = 6;
 
@@ -401,7 +444,7 @@ export function DayPanel({ day, data, now, meetings, medals, onOpenDay }: {
     <aside className="cal-side" aria-label={isToday ? 'Today' : weekdayDate(day)}>
       <div className="cal-side__head">
         <h2>{isToday ? 'Today' : weekdayDate(day)}</h2>
-        <span className="cal-muted">{isToday ? shortDate(day) : nearName(day, data.today)}</span>
+        <span className="cal-muted">{isToday ? shortDate(day) : nearName(after)}</span>
         {onOpenDay !== undefined && (
           <button type="button" className="cal-side__open" onClick={onOpenDay}>Open day<ArrowRight size={14} aria-hidden="true" /></button>
         )}
@@ -412,7 +455,7 @@ export function DayPanel({ day, data, now, meetings, medals, onOpenDay }: {
           <span className="cal-tile" style={tint(next.color)}><Video size={16} aria-hidden="true" /></span>
           <div className="cal-next__main">
             <div className="cal-cut">{next.title || '(no title)'}</div>
-            <div className="cal-muted cal-small">{clock24(next.start)} · {startsIn(next.start, now)}</div>
+            <div className="cal-muted cal-small">{clock(next.start)} · {startsIn(next.start, now)}</div>
           </div>
           {join !== null && <Button variant="outline" size="sm" type="button" title={join.replace(/^https:\/\//, '')} onClick={() => { void window.bridge.openExternal(join); }}>Join</Button>}
         </div>
@@ -431,19 +474,19 @@ export function DayPanel({ day, data, now, meetings, medals, onOpenDay }: {
       {medals !== undefined && medals.length > 0 && <div><MedalLines medals={medals} /></div>}
       {coming ? (
         <section aria-label="Coming back">
-          <h3 className="cal-side__title">Coming back{dated.length > 0 ? ` · ${dated.length}` : ''}</h3>
-          {dated.length === 0 ? data.agenda !== null && <p className="cal-side__empty">Nothing dated</p> : dated.map(each => (
+          {dated.length > 0 && <h3 className="cal-side__title">Coming back · {dated.length}</h3>}
+          {dated.length === 0 ? data.agenda !== null && <p className="cal-side__empty">Nothing comes back</p> : dated.map(each => (
             <Row key={`${each.kind}:${each.subject ?? each.title}`} icon={KINDS[each.kind].icon} tone={KINDS[each.kind].tone} title={each.title}
               where={refShort(each.subject) || (each.repository ?? '')} time={datedVerb(each)} onOpen={() => { const target = datedTarget(each); if (target !== null) openTarget(target); }} />
           ))}
         </section>
       ) : (
         <section aria-label="Finished">
-          <h3 className="cal-side__title">Finished{finished.length > 0 ? ` · ${finished.length}` : ''}</h3>
+          {finished.length > 0 && <h3 className="cal-side__title">Finished · {finished.length}</h3>}
           {finished.length === 0 ? <Nothing known={data.known} failed={data.failed}>Nothing finished</Nothing> : (all ? finished : finished.slice(0, FINISHED_SHOWN)).map((row, index) => {
             const target = finishedTarget(row);
             return <Row key={`${row.kind}:${row.subject ?? row.title}:${index}`} icon={KINDS[row.kind].icon} tone={KINDS[row.kind].tone} title={row.title}
-              where={row.kind === 'finished' ? '' : refShort(row.subject) || (row.repository ?? '')} time={row.at === null ? '' : clock24(row.at)}
+              where={row.kind === 'finished' ? '' : refShort(row.subject) || (row.repository ?? '')} time={row.at === null ? '' : clock(row.at)}
               tip={KINDS[row.kind].verb || 'Merged'} onOpen={target === null ? undefined : () => openTarget(target)} />;
           })}
           {!all && finished.length > FINISHED_SHOWN && (
@@ -458,7 +501,7 @@ export function DayPanel({ day, data, now, meetings, medals, onOpenDay }: {
               onClick={() => openTarget(eventTarget(event))}>
               <Avatar login={event.actor} size={20} className="cal-avatar" />
               <span className="cal-cut"><span className="cal-muted">{EVENTS[event.kind].verb}</span> {refShort(event.subject)}</span>
-              <span className="cal-muted cal-small">{clock24(event.at)}</span>
+              <span className="cal-muted cal-small">{clock(event.at)}</span>
             </button>
           ))}
         </Fold>
