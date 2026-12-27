@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { createContext, useContext, useRef, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Send, Sparkle } from 'lucide-react';
 import { Button } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -25,17 +25,24 @@ import { ReplyBox, caretAtEnd } from './ReplyBox';
 import { StepSays } from './WorkStep';
 
 /** What someone wrote, with who and when over it. `children` stand after those, such as the line it is about. */
-export function Said({ who, avatarUrl, at, text, repo, on = false, children }: {
+export function Said({ who, avatarUrl, at, text, repo, on = false, onPick, answer = `Reply to ${who}`, children }: {
   who: string;
   avatarUrl: string | null;
   at: string | null;
   text: string;
   repo: string;
   on?: boolean;
+  /** Picks it as the one to answer, by a press anywhere on it, or by a button that only the keyboard and screen readers find. */
+  onPick?: () => void;
+  /** What that button says, as the box does once it is picked. */
+  answer?: string;
   children?: ReactNode;
 }) {
+  // A press that opens one of its links, or marks some of its words, does only that.
+  const pick = onPick && ((event: MouseEvent) => { if ((event.target as Element).closest('a, button') === null && window.getSelection()?.isCollapsed !== false) onPick(); });
   return (
-    <article className={`mw-ask${on ? ' is-on' : ''}`}>
+    <article className={`mw-ask${on ? ' is-on' : ''}${onPick === undefined ? '' : ' is-choice'}`} onClick={pick}>
+      {onPick !== undefined && <button type="button" className="mw-ask__pick" aria-pressed={on} aria-label={answer} onClick={onPick} />}
       <Avatar login={who} avatarUrl={avatarUrl} size={24} />
       <div>
         <div className="mw-ask__head"><span>{who}</span><time dateTime={at ?? undefined}>{relativeTime(at, { suffix: false })}</time>{children}</div>

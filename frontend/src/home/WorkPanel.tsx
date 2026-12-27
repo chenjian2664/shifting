@@ -14,6 +14,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CodeXml, ExternalLink, Maximize2, X } from 'lucide-react';
 import { JiraTypeIcon } from '@shifting/jira/renderer';
+import { refText } from '@shifting/ui/displayText';
 import { Button, Spinner } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { ApprovalCard, NoticeCard } from '../assistant/Cards';
@@ -87,11 +88,10 @@ export default function WorkPanel({ row, step, fix, today, viewer, answering, ti
     <aside className="mw-panel" aria-label="Details">
       <div className="mw-panel__bar">
         {ownTicket !== null && item.ticket !== null && <JiraTypeIcon type={item.ticket.type} size={16} />}
-        <span className="mw-cut">{row.ref}</span>
-        {ownTicket !== null && item.ticket !== null ? <>
-          <Button variant="ghost" size="icon-sm" type="button" aria-label="Open the whole page" title="Open the whole page" onClick={() => openTarget(rowTarget(row))}><Maximize2 aria-hidden="true" /></Button>
-          <Button variant="ghost" size="icon-sm" type="button" aria-label="Open in Jira" title="Open in Jira" onClick={() => { if (item.ticket !== null) void window.bridge.openInAppBrowser(item.ticket.url); }}><ExternalLink aria-hidden="true" /></Button>
-        </> : <Button variant="ghost" size="sm" type="button" title="Open the whole page" onClick={() => openTarget(rowTarget(row))}><Maximize2 aria-hidden="true" />Open</Button>}
+        <span className="mw-cut">{refText(row.ref)}</span>
+        <Button variant="ghost" size="icon-sm" type="button" aria-label="Open the whole page" title="Open the whole page" onClick={() => openTarget(rowTarget(row))}><Maximize2 aria-hidden="true" /></Button>
+        {ownTicket !== null && item.ticket !== null
+          && <Button variant="ghost" size="icon-sm" type="button" aria-label="Open in Jira" title="Open in Jira" onClick={() => { if (item.ticket !== null) void window.bridge.openInAppBrowser(item.ticket.url); }}><ExternalLink aria-hidden="true" /></Button>}
         <Button variant="ghost" size="icon-sm" type="button" aria-label="Close the details" title="Close (Esc)" onClick={onClose}><X aria-hidden="true" /></Button>
       </div>
       <div key={row.key} className="mw-panel__body">
@@ -129,7 +129,15 @@ function AgentAsks({ notice }: { notice: AppNotice }) {
 
 const SHOWN_ASKS = 3;
 
-/** What people asked, newest first, and one box that answers the comment picked. One answered here stays, and says that the reply was sent. */
+/** The line a comment is about, by its file's own name. */
+const lineOf = ({ path, line }: PullAsk): string | null => path === null ? null : `${path.slice(path.lastIndexOf('/') + 1)}${line === null ? '' : `:${line}`}`;
+/** Whom an answer goes to and where, as the box says it and a screen reader does. */
+const answerTo = (ask: PullAsk): string => [`Reply to ${ask.who}`, lineOf(ask)].filter(Boolean).join(' · ');
+
+/**
+ * What people asked, newest first, and one box that answers the comment picked. Of several, a press on one picks it, and the box says which it
+ * answers. One answered here stays, and says that the reply was sent.
+ */
 function Asked({ pr, detail, viewer, today, answering, onSent, reread }: {
   pr: WorkPr;
   detail: PullRequestDetailDto;
@@ -174,21 +182,21 @@ function Asked({ pr, detail, viewer, today, answering, onSent, reread }: {
     window.dispatchEvent(new Event('shifting:pr-attention-updated'));
     today.reload();
   };
+  const several = asks.length > 1;
   const shown = whole ? asks : asks.slice(0, SHOWN_ASKS);
   return (
     <Section title="Asked of you" count={open.length > 1 ? open.length : undefined}>
       {shown.map(each => (
-        <Said key={each.key} who={each.who} avatarUrl={each.avatarUrl} at={each.at} text={each.text} repo={pr.repo} on={asks.length > 1 && each.key === ask?.key}>
-          {each.path !== null && <code title={each.path}>{each.path.slice(each.path.lastIndexOf('/') + 1)}{each.line === null ? '' : `:${each.line}`}</code>}
-          {each.thread?.payload.resolved === true && phaseOf(each) !== 'done' && <span>Resolved</span>}
-          {phaseOf(each) === 'done' ? <ReplySent />
-            : asks.length > 1 && <Button variant="ghost" size="sm" type="button" aria-pressed={each.key === ask?.key} onClick={() => { setPicked(each.key); caretAtEnd(box); }}>Reply</Button>}
+        <Said key={each.key} who={each.who} avatarUrl={each.avatarUrl} at={each.at} text={each.text} repo={pr.repo} on={several && each.key === ask?.key} answer={answerTo(each)}
+          onPick={several && phaseOf(each) !== 'done' ? () => { setPicked(each.key); caretAtEnd(box); } : undefined}>
+          {each.path !== null && <code title={each.path}>{lineOf(each)}</code>}
+          {phaseOf(each) === 'done' ? <ReplySent /> : each.thread?.payload.resolved === true && <span>Resolved</span>}
         </Said>
       ))}
       {shown.length < asks.length && <Button variant="ghost" size="sm" type="button" onClick={() => setWhole(true)}>Show {asks.length - shown.length} more</Button>}
       {/* Whom the user writes to keeps the box, also when someone else asks meanwhile. */}
       {ask !== undefined && <div onFocus={() => setPicked(ask.key)}>
-        <WorkReply key={idOf(ask)} id={idOf(ask)} to={toOf(ask)} what="reply" label={`Reply to ${ask.who}`} placeholder={asks.length > 1 ? `Reply to ${ask.who}` : 'Reply'} submit="Reply"
+        <WorkReply key={idOf(ask)} id={idOf(ask)} to={toOf(ask)} what="reply" label={answerTo(ask)} placeholder={several ? answerTo(ask) : 'Reply'} submit="Reply"
           subject={{ verdict: pr.title, itemKey: repoKey(pr.repo, pr.number) }} target={target} place={pr.row?.htmlUrl?.includes('github.com') === false ? 'the pull request' : 'GitHub'} viewer={viewer}
           draft={prepared?.text ?? null} inputRef={box} post={post(ask)} />
       </div>}

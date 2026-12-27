@@ -45,6 +45,8 @@ const runningTask = (id: string, number: number) => ({ ...previewTask('ws1', id)
 describe('My work', () => {
   it('puts each pull request in one group, with its state and its one next step', () => {
     expect(places([
+      mine(10, { reviewDecision: 'APPROVED', approvedBy: ['sam', 'ana'], mergeable: true, mergeableState: 'clean', updatedAt: '2026-08-15T00:11:00Z' }),
+      mine(11, { reviewDecision: 'APPROVED', approvedBy: ['sam'], mergeable: true, mergeableState: 'clean', updatedAt: '2026-08-15T00:10:00Z' }),
       mine(1, { reviewDecision: 'APPROVED', mergeable: true, mergeableState: 'clean', updatedAt: '2026-08-15T00:09:00Z' }),
       mine(2, { reviewDecision: 'CHANGES_REQUESTED', updatedAt: '2026-08-15T00:08:00Z' }),
       mine(3, { ciStatus: 'FAILING', failingChecks: ['maven-checks'], updatedAt: '2026-08-15T00:07:00Z' }),
@@ -56,6 +58,8 @@ describe('My work', () => {
       mine(9, { reviewDecision: 'APPROVED', mergeable: true, mergeableState: 'clean', updatedAt: '2026-08-15T00:01:00Z',
         latestActivity: { ...feedback(), event: 'added_to_merge_queue' } }),
     ])).toEqual([
+      ['repository #10', 'ready', 'Approved by 2', 'merge'],
+      ['repository #11', 'ready', 'Approved by sam', 'merge'],
       ['repository #1', 'ready', 'Approved', 'merge'],
       ['repository #2', 'needs', 'Changes requested', 'reply'],
       ['repository #3', 'needs', '1 check failing', 'fix'],

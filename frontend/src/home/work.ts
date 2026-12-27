@@ -15,6 +15,7 @@ import { plural } from '@shifting/ui/displayText';
 import { taskCardState, taskLastMessage, type WorkspaceTask } from '../agents/attention';
 import { taskArchived } from '../agents/taskStatus';
 import { pullRequestIsMine } from '../pulls/model';
+import { readyToMerge } from '../pulls/standing';
 import { isDecision, type AppNotice } from '../notices/contracts';
 import { laneLabel } from '../settings/model';
 import type { JiraIssue } from '../jira/contracts';
@@ -132,12 +133,6 @@ function hasReviewFeedback(row: PullRequestDto): boolean {
   return [row.reviewedAt, row.headPushedAt].every(at => at === null || Date.parse(at) < Date.parse(activity.timestamp));
 }
 
-function readyToMerge(pr: WorkPr): boolean {
-  const row = pr.row;
-  return pr.state === 'open' && row !== null && row.reviewDecision === 'APPROVED' && row.mergeable === true && row.mergeableState === 'clean'
-    && row.ciStatus !== 'FAILING' && row.ciStatus !== 'PENDING';
-}
-
 /** What someone else last wrote on the pull request. */
 function lastWords({ latestActivity: activity, author }: PullRequestDto): WorkNote | null {
   if (activity == null || activity.actor === null || !activity.excerpt || activity.actor.toLowerCase() === author?.toLowerCase()) return null;
@@ -154,7 +149,10 @@ export function pullPlace(pr: WorkPr): Place {
   if (pr.state === 'draft') return place('draft', 'Draft', 'draft', 'ready');
   if (row === null) return place('review', 'Open', 'neutral');
   if (row.latestActivity?.event === 'added_to_merge_queue') return place('review', 'In the merge queue', 'neutral');
-  if (readyToMerge(pr)) return place('ready', 'Approved', 'green', 'merge');
+  if (readyToMerge(row)) {
+    const { approvedBy: by = [] } = row;
+    return place('ready', by.length === 0 ? 'Approved' : `Approved by ${by.length === 1 ? by[0] : by.length}`, 'neutral', 'merge');
+  }
   if (row.reviewDecision === 'CHANGES_REQUESTED') return place('needs', 'Changes requested', 'red', 'reply', lastWords(row));
   // A reviewer's words come next, as Today picks them: many reviewers ask for changes in a plain comment review.
   if (hasReviewFeedback(row)) return place('needs', 'Feedback received', 'amber', 'reply', lastWords(row));

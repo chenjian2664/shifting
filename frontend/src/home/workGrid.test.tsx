@@ -15,7 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AuthoredIssueDto, CalendarDayDto, CalendarFinishedDto, GrowthDto, MedalsDto } from '../types';
 import { GrowthTable, WeekTable, WorkList } from './WeekGrid';
-import { byTalk, growthItems, growthSentence, heat, isNew, levelOf, levelsReached, months, repositories, weekCommits, weekDays, weekItems, weekSentence, type WorkPick } from './workGrid';
+import { byTalk, growthItems, growthSentence, heat, isNew, levelOf, levelsReached, months, repositories, weekCommits, weekDays, weekItems, weekSentence, weekShade, type WorkPick } from './workGrid';
 
 const row = (kind: CalendarFinishedDto['kind'], repo: string, number: number, extra: Partial<CalendarFinishedDto> = {}): CalendarFinishedDto => ({
   kind, title: `Change ${number}`, subject: `owner/${repo}#${number}`, repository: `owner/${repo}`, workspaceId: null, author: 'you', additions: 10, deletions: 2, comments: 0,
@@ -43,6 +43,10 @@ describe('the week by repository', () => {
     expect(repositories(items, weekCommits(DAYS))).toEqual(['owner/engine', 'owner/reader', 'owner/docs']);
     expect([...weekCommits(DAYS)]).toEqual([['owner/engine', 5], ['owner/docs', 5]]);
     expect(weekDays('2026-12-24')).toEqual({ from: '2026-12-21', to: '2026-12-27' });
+  });
+
+  it('gives a number the same shade every week', () => {
+    expect([1, 2, 3, 4, 5, 12].map(weekShade)).toEqual([1, 2, 3, 3, 4, 4]);
   });
 
   it('says the week in words, and where most of it was only when that is so', () => {

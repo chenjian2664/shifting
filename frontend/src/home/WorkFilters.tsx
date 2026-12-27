@@ -11,10 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, X } from 'lucide-react';
-import { MenuItem, Popover } from '@shifting/jira/renderer';
+import { MenuItem } from '@shifting/jira/renderer';
 import { shortDate } from '@shifting/ui/displayText';
+import { FilterMenu } from '../FilterBar';
 import { DayField } from '../calendar/DayTimeFields';
 import { isoDay, shiftDay } from '../recent/model';
 import { repoName, type WorkGroup, type WorkRow } from './work';
@@ -43,21 +42,6 @@ function dateText({ days, from, to }: Narrow): string | null {
   if (days !== null) return DATES.find(each => each.days === days)?.label ?? null;
   if (from !== '' && to !== '') return from === to ? shortDate(from) : `${shortDate(from)} to ${shortDate(to)}`;
   return from !== '' ? `Since ${shortDate(from)}` : to !== '' ? `Until ${shortDate(to)}` : null;
-}
-
-/** One filter: a button that says what is picked, with ✕ to take it back, over its choices. It looks as the Jira tab's own menus beside it do. */
-function FilterMenu({ name, any, value, onClear, children }: { name: string; any: string; value: string | null; onClear: () => void; children: (close: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const close = () => setOpen(false);
-  return (
-    <div className="jira-anchor">
-      <button ref={button} type="button" className={`jira-chip-button${value === null ? '' : ' is-on'}`} aria-label={`${name}: ${value ?? any}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(now => !now)}>
-        <span className="jira-chip-button__value">{value ?? any}</span>{value === null && <ChevronDown size={14} aria-hidden="true" />}</button>
-      {value !== null && <button type="button" className="mw-filter__off" aria-label={any} title={any} onClick={() => { onClear(); close(); button.current?.focus(); }}><X size={14} aria-hidden="true" /></button>}
-      {open && <Popover label={name} className="mw-filter__menu" onClose={close}>{children(close)}</Popover>}
-    </div>
-  );
 }
 
 /** Where work stands, with how much of it there is; a status with nothing is left out. */

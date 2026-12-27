@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { plural } from '@shifting/ui/displayText';
+import { monthName, plural } from '@shifting/ui/displayText';
 import { weekStart } from '../calendar/model';
 import { isoDay, shiftDay } from '../recent/model';
 import type { AgendaTargetDto, AuthoredIssueDto, CalendarDayDto, CalendarFinishedDto, GrowthDto, LatelyAreaDto, MedalsDto } from '../types';
@@ -122,7 +122,10 @@ export function isNew(growth: GrowthDto | null, repository: string): boolean {
   return items.length > 0 && items.every(item => isoDay(new Date(item.at)) >= since);
 }
 
-/** A square's shade against the busiest one. */
+/** A square's shade in the week: the same number has the same one every week, so weeks can be compared. */
+export const weekShade = (count: number): 1 | 2 | 3 | 4 => count > 4 ? 4 : count > 2 ? 3 : count > 1 ? 2 : 1;
+
+/** A square's shade in Growth, against the busiest one. */
 export const heat = (count: number, busiest: number): 0 | 1 | 2 | 3 | 4 => count === 0 ? 0 : Math.min(4, Math.ceil(count / Math.max(1, busiest) * 4)) as 1 | 2 | 3 | 4;
 
 export const matches = (item: WorkItem, pick: WorkPick, weeks: readonly string[] = []): boolean =>
@@ -154,12 +157,11 @@ export function weekSentence(items: readonly WorkItem[], commits: ReadonlyMap<st
 }
 
 const PACE_WEEKS = 4;
-const monthName = (week: string, month: 'long' | 'short') => new Date(`${week}T00:00`).toLocaleDateString('en-US', { month });
 
 /** The weekly pace of the last four full weeks against the first four shown; a shorter history says its totals. */
 export function growthSentence(growth: GrowthDto): string {
   const items = growthItems(growth);
-  const month = monthName(growth.weeks[0], 'long');
+  const month = monthName(growth.weeks[0]);
   const [merged, reviewed] = [count(items, 'merged'), count(items, 'reviewed')];
   const totals = `You ${[merged > 0 && `merged ${plural(merged, 'change')}`, reviewed > 0 && `reviewed ${merged > 0 ? reviewed : plural(reviewed, 'change')} for others`]
     .filter(Boolean).join(' and ')} since ${month}`;
@@ -193,7 +195,7 @@ export function months(weeks: readonly string[]): { name: string; weeks: number 
 }
 
 /** "since September". */
-export const sinceMonth = (growth: GrowthDto): string => `since ${monthName(growth.weeks[0], 'long')}`;
+export const sinceMonth = (growth: GrowthDto): string => `since ${monthName(growth.weeks[0])}`;
 
 /** Where an item opens. */
 export const itemTarget = (item: WorkItem): AgendaTargetDto => ({ kind: item.kind === 'issue' ? 'ISSUE' : 'PULL', workspaceId: item.workspaceId, repo: item.repository,

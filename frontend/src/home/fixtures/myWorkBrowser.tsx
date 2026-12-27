@@ -203,7 +203,7 @@ async function groupsAndFiltersByStatus(): Promise<void> {
   try {
     const counted = await statuses(host);
     assert(counted === 'Needs you1,Ready to merge1,In review1,Draft1,Merged1,Closed1', `The menu counts every status and leaves out those with nothing, such as Running: ${counted}`);
-    assert(heads(host).join() === 'Needs you1,Ready to merge1,In review1,Draft1,Merged11 this week,Closed1', `The list follows the same order: ${heads(host).join()}`);
+    assert(heads(host).join() === 'Needs you1,Ready to merge1,In review1,Draft1,Merged1,Closed1', `The list follows the same order: ${heads(host).join()}`);
     assert(host.querySelectorAll('.mw-row').length === 4, 'Merged and closed work stays folded');
     assert(line(1).querySelector('.mw-row__note')?.textContent === 'riley Can the wait stop at 30 seconds?', 'A row says who asked what');
     await choose(host, 'Status', 'Merged');
@@ -232,13 +232,24 @@ async function groupsAndFiltersByStatus(): Promise<void> {
     assert(host.querySelector('.mw-find') === null && heads(host).length === 6, 'Escape puts it away with its words');
 
     await finding(host, 'nothing has these words');
-    assert(host.querySelector('.mw-row, .mw-none') === null && host.querySelector('.mw-list .slate-state')?.textContent === 'Nothing matchesClear filters', `Words that nothing has say so, with a way back: ${host.querySelector('.mw-list')?.textContent}`);
-    button('Clear filters', host).click();
+    assert(host.querySelector('.mw-row, .mw-none') === null && host.querySelector('.mw-list .slate-state')?.textContent === 'Nothing matches “nothing has these words”Clear', `Words that nothing has say so, with a way back: ${host.querySelector('.mw-list')?.textContent}`);
+    button('Clear', element('.mw-list', host)).click();
     await settle();
     assert(host.querySelector('.mw-find') === null && heads(host).length === 6, 'Which shows everything again');
 
+    const ways = () => [...host.querySelectorAll<HTMLButtonElement>('.mw-list .slate-state button')];
     await choose(host, 'Repository', 'owner/other');
     assert(host.querySelectorAll('.mw-row').length === 1 && filter(host, 'Repository').textContent === 'other', 'One repository leaves its own work');
+    await finding(host, 'change 1');
+    assert(ways().map(each => each.textContent).join() === 'All repositories1,“change”1,Clear', `What hides the rest is named with what it would bring: ${ways().map(each => each.textContent).join()}`);
+    ways()[0].click();
+    await settle();
+    const found = element<HTMLInputElement>('.mw-find input', host);
+    assert(host.querySelectorAll('.mw-row').length === 1 && filter(host, 'Repository').textContent !== 'other' && found.value === 'change 1' && document.activeElement === found,
+      `One way lets go of that one filter; the words and the caret stay: ${found.value}`);
+    found.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle();
+    await choose(host, 'Repository', 'owner/other');
     button('All repositories', host).click();
     await settle();
     assert(host.querySelectorAll('.mw-row').length === 4, 'Clearing brings the rest back');
@@ -381,7 +392,7 @@ async function followsAMergeToItsGroup(): Promise<void> {
   const lit = () => element('[data-row="merged"]', host).getAnimations().some(each => (each.effect as KeyframeEffect).getKeyframes().some(frame => String(frame.backgroundColor ?? '').includes('--selection-fill')));
   const move = () => view.row(43).dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
   try {
-    await until(() => heads(host).join() === 'Ready to merge2,Merged11 this week', 'Two can be merged');
+    await until(() => heads(host).join() === 'Ready to merge2,Merged1', 'Two can be merged');
     element<HTMLButtonElement>('.mw-row__hit', view.row(42)).click();
     await until(() => host.querySelector('.mw-panel .mw-step') !== null, 'The details offer the step too');
     const panel = () => element<HTMLElement>('.mw-panel__step', host);
@@ -396,7 +407,7 @@ async function followsAMergeToItsGroup(): Promise<void> {
     await view.told();
     assert(listed() === '42,43' && stateOf(view.row(42)) === 'Merged' && !lit(), `And for as long as the hand works in the list: ${listed()} ${stateOf(view.row(42))}`);
     view.row(43).dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
-    await until(() => heads(host).join() === 'Ready to merge1,Merged22 this week', 'Then it goes to its group');
+    await until(() => heads(host).join() === 'Ready to merge1,Merged2', 'Then it goes to its group');
     assert(listed() === '43' && lit(), `Which lights up: ${listed()}`);
   }
   finally { view.dispose(); }
@@ -415,7 +426,7 @@ async function hearsOfAMergeOnItsPage(): Promise<void> {
     const { fetchPullRequestDetailByRef: read } = window.bridge;
     window.bridge.fetchPullRequestDetailByRef = () => new Promise(() => {});
     await mergesOnItsPage(43); await settle();
-    assert(heads(host).join() === 'Ready to merge1,Merged11 this week' && element('.mw-panel .status-menu__button', host).textContent === 'Merged' && host.querySelector('.mw-panel .mw-step') === null,
+    assert(heads(host).join() === 'Ready to merge1,Merged1' && element('.mw-panel .status-menu__button', host).textContent === 'Merged' && host.querySelector('.mw-panel .mw-step') === null,
       `Row and details know at once: ${heads(host).join()}, ${host.querySelector('.mw-panel .status-menu__button')?.textContent}`);
     assert(element('.mw-panel .mw-facts', host).textContent?.includes('Merged now') === true, `and when: ${host.querySelector('.mw-panel .mw-facts')?.textContent}`);
     window.bridge.fetchPullRequestDetailByRef = read;
@@ -502,7 +513,7 @@ async function goesDownTheListWithTheKeys(): Promise<void> {
     await view.pass();
     await until(() => stateOf(view.row(2)) === 'Merged', 'It merges');
     await view.told();
-    await until(() => heads(host).join() === 'Needs you1,Ready to merge1,In review1,Merged11 this week', 'And goes to its group');
+    await until(() => heads(host).join() === 'Needs you1,Ready to merge1,In review1,Merged1', 'And goes to its group');
     await settle();
     assert(onRow() === '3' && details().startsWith('Change 2'), `The keys are on the row that took its place, and the details stay on what was merged: ${onRow()} ${details()}`);
     key('ArrowDown');
@@ -561,8 +572,8 @@ async function goesDownTheTicketsWithTheKeys(): Promise<void> {
     await settle();
     assert(shown() === null && on() === 'ENG-2', `Escape closes them, and the keys stay on the ticket: ${on()}`);
     await finding(host, 'nothing has these words');
-    assert(host.querySelector('.mw-list')?.textContent === 'Nothing matchesClear filters', `Words that no ticket has say so, with a way back: ${host.querySelector('.mw-list')?.textContent}`);
-    button('Clear filters', host).click();
+    assert(host.querySelector('.mw-list')?.textContent === 'Nothing matches “nothing has these words”Clear', `Words that no ticket has say so, with a way back: ${host.querySelector('.mw-list')?.textContent}`);
+    button('Clear', element('.mw-list', host)).click();
     await until(() => listed(host) === 'ENG-1,ENG-3,ENG-2', 'Which lists them again');
   }
   finally { view.dispose(); }
@@ -665,7 +676,7 @@ async function repliesWhereItWasAsked(): Promise<void> {
     act(view.row(46)).click();
     await until(() => host.querySelector('.mw-panel textarea') !== null, 'Reply opens the details with the question');
     await settle();
-    assert(document.activeElement === field() && field().getAttribute('aria-label') === 'Reply to riley', 'The caret waits in the reply box');
+    assert(document.activeElement === field() && field().getAttribute('aria-label') === 'Reply to riley · RetryPolicy.java:42', 'The caret waits in the reply box');
     act(view.row(46)).focus();
     act(view.row(46)).click();
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -703,6 +714,18 @@ async function repliesWhereItWasAsked(): Promise<void> {
     window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: [...rows] }));
     await until(() => host.querySelector('.mw-panel .mw-ask__text')?.textContent?.includes('And this one?') === true, 'Someone asks something else meanwhile');
     assert(field() === box && document.activeElement === box && box.value === 'No, the new limit is' && box.getAttribute('aria-label') === 'Reply to sam', `The box stays with whom the user writes to: ${field().getAttribute('aria-label')}, ${document.activeElement?.tagName}`);
+
+    const ask = (who: string) => [...host.querySelectorAll<HTMLElement>('.mw-panel .mw-ask')].find(each => each.querySelector('.mw-ask__head > span')?.textContent === who);
+    const picked = () => host.querySelector('.mw-panel .mw-ask.is-on .mw-ask__head > span')?.textContent;
+    box.blur();
+    ask('kim')?.click();
+    await until(() => document.activeElement === field() && field().getAttribute('aria-label') === 'Reply to kim · RetryPolicy.java:60', 'A press on a question answers that one');
+    assert(picked() === 'kim' && field().placeholder === 'Reply to kim · RetryPolicy.java:60' && ask('kim')?.querySelector('.mw-ask__pick')?.getAttribute('aria-label') === field().placeholder && field().value === '', `It has the fill, and the box says which line it is about: ${picked()} ${field().placeholder}`);
+    const pick = element<HTMLButtonElement>('.mw-ask__pick', ask('sam'));
+    assert(pick.tabIndex === 0 && pick.getAttribute('aria-pressed') === 'false', 'The keyboard reaches the others');
+    pick.click();
+    await until(() => document.activeElement === field() && field().getAttribute('aria-label') === 'Reply to sam' && field().value === 'No, the new limit is', 'Its words wait where they were written');
+    assert(ask('riley')?.querySelector('.mw-ask__pick') === null, 'One that is answered is not picked again');
   }
   finally { view.dispose(); }
 }
@@ -1741,7 +1764,7 @@ async function readsWhatIsNotStored(): Promise<void> {
     await until(() => host.querySelector('.mw-panel [aria-label="About"]')?.textContent?.includes('which limit was hit') === true, 'Its details are read from GitHub');
     assert(made(calls, 'read') === '[["other","library",5]]', `By its repository: ${made(calls, 'read')}`);
     assert(host.querySelector('.mw-panel textarea, .mw-panel [aria-label="Add labels"], .mw-panel [aria-label="Assignees"], .mw-panel .status-menu') === null, 'It can only be read, and says nothing it does not know');
-    button('Open', element('.mw-panel__bar', host)).click();
+    element<HTMLButtonElement>('.mw-panel__bar [aria-label="Open the whole page"]', host).click();
     await until(() => made(calls, 'browser') === '[["https://github.com/other/library/issues/5"]]', `Open leads to its page: ${made(calls, 'browser')}`);
   }
   finally { view.dispose(); }
@@ -1787,6 +1810,7 @@ async function fitsANarrowWindow(): Promise<void> {
           assert(title >= 120, `A title reads at ${state}, not ${Math.round(title)}px of it`);
           const edge = each.getBoundingClientRect().right;
           assert([...each.children].every(part => part.getBoundingClientRect().right <= edge + 1), `A row keeps its parts inside at ${state}`);
+          assert(each.offsetHeight <= 62, `A row is at most two lines at ${state}, not ${each.offsetHeight}px`);
         }
         if (open) element<HTMLButtonElement>('.mw-row__hit', view.row(1)).click();
       }

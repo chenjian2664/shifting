@@ -22,6 +22,8 @@ const COUNTED: [WorkGroup, string][] = [['needs', 'need you'], ['run', 'running'
 /** Home's one line on the viewer's own work: how much of it stands where, each count opening My work on just that. */
 export default function WorkLine({ work }: { work: WorkItem[] }) {
   const rows = useMemo(() => workRows(work), [work]);
+  // With nothing to count it would be a lone link at the top of Home, to a page that the column has.
+  if (!rows.some(row => COUNTED.some(([id]) => id === row.group))) return null;
   return (
     <nav className="mw-home__line" aria-label="My work">
       {COUNTED.map(([id, words]) => {

@@ -14,6 +14,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, Circle, CircleCheck, CircleDashed, CircleDot, CodeXml, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Ticket,
   type LucideIcon } from 'lucide-react';
+import { exactTime, monthName } from '@shifting/ui/displayText';
 import { useListMotion } from '@shifting/ui/lists';
 import { Button, Spinner } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -56,7 +57,7 @@ export function mergedWhen(at: string, now: Date): string {
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
   if (day >= monday) return 'This week';
   if (day >= new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7)) return 'Last week';
-  return day.toLocaleDateString('en', { month: 'long', ...day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' } });
+  return monthName(day, 'long', day.getFullYear() !== now.getFullYear());
 }
 
 /** Where a row's pull request stands apart from what it needs or who works on it, so a filter can say what it leaves out. */
@@ -118,7 +119,7 @@ export function WorkGroups({ list, view, rows, groups, only, onOnly, finding, no
           onClick={() => only === null ? setFolded(now => toggle(now, group.id)) : onOnly(null)}>
           <ChevronDown size={14} className={`mw-group__fold${open ? '' : ' is-folded'}`} aria-hidden="true" />
           {group.mark}<span>{group.name}</span><small>{own.length}</small>
-          {recent > 0 && <span className="mw-group__note">{recent} this week</span>}
+          {recent > 0 && recent < own.length && <span className="mw-group__note">{recent} this week</span>}
         </button>
         {open && (isEnd(group.id) ? <EndedRows rows={own} weeks={group.id === 'merged'} {...row} />
           : own.slice(0, cut).map(each => <Row key={each.key} row={each} {...row} />))}
@@ -154,6 +155,13 @@ function EndedRows({ rows, weeks, ...props }: RowProps & { rows: WorkRow[]; week
   </>;
 }
 
+/** A row's key, which gives way before its title does: whole, else its number or ticket alone, else nothing, never a cut name. */
+function RowKey({ text }: { text: string }) {
+  const number = /(?:#|^[A-Z][A-Z0-9_]*-)\d+$/.exec(text)?.[0] ?? '';
+  const name = text.slice(0, text.length - number.length);
+  return <span className="mw-row__ref" style={{ minWidth: name === '' ? 'max-content' : `${number.length + 0.5}ch` }}><span>{name}</span><span>{number}</span></span>;
+}
+
 function Row({ row, selected, onSelect, stepOf }: RowProps & { row: WorkRow }) {
   const { note, pr, state } = row;
   const step = stepOf(row);
@@ -162,22 +170,25 @@ function Row({ row, selected, onSelect, stepOf }: RowProps & { row: WorkRow }) {
   const acting = step?.acting ?? (pr?.state === 'merged' && row.byPull && row.group !== 'merged' ? { phase: 'done' as const, label: state.text, at: 0 } : undefined);
   const people = step === null && pr?.state === 'open' ? pr.row?.requestedReviewers ?? [] : [];
   const on = selected === row.key;
+  const calm = row.group === 'draft' || row.group === 'nopr';
+  // What its heading says already is not said again.
+  const stands = acting?.label ?? (calm && WORK_GROUPS.some(({ id, name }) => id === row.group && name === state.text) ? '' : state.text);
   return (
-    <div className={`mw-row${note !== null || error !== null ? ' is-loud' : ''}${on ? ' is-on' : ''}${row.group === 'draft' || row.group === 'nopr' ? ' is-calm' : ''}`} data-row={row.key}>
+    <div className={`mw-row${note !== null || error !== null ? ' is-loud' : ''}${stands !== '' && error === null ? ' has-state' : ''}${on ? ' is-on' : ''}${calm ? ' is-calm' : ''}`} data-row={row.key}>
       <button type="button" className="mw-row__hit" aria-label={`${row.title}${row.ref === '' ? '' : `, ${row.ref}`}`} aria-pressed={on} onClick={() => onSelect(row)} />
       <RowMark row={row} />
       <div className="mw-row__main">
-        <div className="mw-row__title"><span className="mw-cut" title={row.title}>{row.title}</span><span className="mw-row__ref">{row.ref}</span></div>
+        <div className="mw-row__title"><span className="mw-cut" title={row.title}>{row.title}</span>{row.ref !== '' && <RowKey text={row.ref} />}</div>
         {error !== null ? <div className="mw-row__note is-error mw-cut" role="alert" title={error}>{error}</div>
           : note !== null && <div className="mw-row__note mw-cut" title={`${note.who} ${note.text}`}><span className="mw-row__who">{note.who}</span> <span className={note.live ? 'slate-shimmer' : undefined}>{note.text}</span></div>}
       </div>
-      <span className={`mw-row__state mw-cut is-${acting === undefined ? state.tone : 'neutral'}`} title={acting?.label ?? state.text}>{acting === undefined ? state.text : <StepSays acting={acting} />}</span>
+      <span className={`mw-row__state mw-cut is-${acting === undefined ? state.tone : 'neutral'}`} title={stands}>{acting === undefined ? stands : <StepSays acting={acting} />}</span>
       <span className="mw-row__end">
         {people.slice(0, 3).map(login => <span key={login} className="mw-face" title={`${login} · review pending`}><Avatar login={login} size={20} /></span>)}
         {people.length > 3 && <span className="mw-row__others">+{people.length - 3}</span>}
         {step !== null && <StepButton step={step} className="mw-act" />}
       </span>
-      <time className="mw-row__age" dateTime={row.at} title={new Date(row.at).toLocaleString()}>{relativeTime(row.at, { suffix: false })}</time>
+      <time className="mw-row__age" dateTime={row.at} title={exactTime(row.at)}>{relativeTime(row.at, { suffix: false })}</time>
     </div>
   );
 }

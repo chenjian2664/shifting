@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ListFilter, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { useStillRows } from '@shifting/ui/lists';
-import { Button, Empty, Failure, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading, NothingFound, type WayOn, wordsAlone } from '@shifting/ui/slate';
 import { JiraConnect, JiraList, JiraListBar, JiraListTools, JiraSignedOut, JiraTicketPanel, jiraHasTickets, useJiraStore, useJiraTickets, type JiraRow } from '@shifting/jira/renderer';
 import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
@@ -72,6 +72,8 @@ function ticketNote({ note, pr, state, action }: WorkRow) {
   return pr === null || pr.state === 'merged' || pr.state === 'closed' ? null
     : <span className="mw-row__pull">{mark}<span className="mw-cut">{repoName(pr.repo)} #{pr.number} · {state.text}</span></span>;
 }
+
+const isDated = (limits: Narrow) => limits.days !== null || limits.from !== '' || limits.to !== '';
 
 const words = (row: WorkRow) => [row.title, row.ref, row.item.title, row.item.label, ...row.item.repos, ...row.item.agents, ...row.item.prs.map(pr => `${pr.repo}#${pr.number} #${pr.number}`)].join(' ').toLowerCase();
 
@@ -141,9 +143,11 @@ function Work({ github }: { github: boolean }) {
   const needle = (find ?? '').trim().toLowerCase();
   // The Jira tab narrows by person and sprint instead.
   const within = onJira ? EVERYTHING : narrow;
-  const dated = within.days !== null || within.from !== '' || within.to !== '';
-  const rows = all.filter(row => (needle === '' || needle.split(/\s+/).every(word => words(row).includes(word)))
-    && (within.repo === '' || row.item.repos.includes(within.repo)) && (!dated || changedWithin(row.at, within)));
+  const dated = isDated(within);
+  /** The rows that these words and filters leave. */
+  const left = (looked: string, limits: Narrow, group: WorkGroup | null) => all.filter(row => (looked === '' || looked.split(/\s+/).every(word => words(row).includes(word)))
+    && (limits.repo === '' || row.item.repos.includes(limits.repo)) && (!isDated(limits) || changedWithin(row.at, limits)) && (group === null || row.group === group));
+  const rows = left(needle, within, null);
   // Nothing changes places under the user's hand, nor while a row waits or says what it did.
   const list = useRef<HTMLDivElement>(null), view = JSON.stringify([tab, needle, within]);
   const still = useStillRows(list, GROUPS.map(({ id }) => ({ id, items: rows.filter(row => row.group === id) })), { keyOf: row => row.key, view, hold: telling || undefined })
@@ -201,8 +205,17 @@ function Work({ github }: { github: boolean }) {
     <JiraTicketPanel key={`${issue.cloudId}:${issue.id}`} issue={issue} disabled={signedOut} {...own} />
   );
 
-  const nothing = <Empty icon={ListFilter} title="Nothing matches">
-    <Button variant="outline" size="sm" type="button" onClick={() => { setFind(null); if (!onJira) { setOnly(null); setNarrow(EVERYTHING); } }}>Clear filters</Button></Empty>;
+  const anyTime = { ...within, days: null, from: '', to: '' }, anywhere = { ...within, repo: '' };
+  const way = (label: string, rest: WorkRow[], run: () => void): WayOn => ({ label, count: rest.length, run });
+  const nothing = <NothingFound title={needle === '' ? 'Nothing matches these filters' : `Nothing matches “${(find ?? '').trim()}”`} field={search}
+    onClear={() => { setFind(null); if (!onJira) { setOnly(null); setNarrow(EVERYTHING); } }} ways={onJira ? [] : [
+      dated && way('Any time', left(needle, anyTime, only), () => setNarrow(anyTime)),
+      within.repo !== '' && way('All repositories', left(needle, anywhere, only), () => setNarrow(anywhere)),
+      only !== null && way('Any status', left(needle, within, null), () => setOnly(null)),
+      ...wordsAlone(needle).map(word => way(`“${word}”`, left(word, within, only), () => setFind(word))),
+      needle !== '' && [dated, within.repo !== '', only !== null].filter(Boolean).length > 1
+        && way('Without filters', left(needle, EVERYTHING, null), () => { setOnly(null); setNarrow(EVERYTHING); }),
+    ]} />;
 
   // Opening the box puts the caret in it; `/` also returns to one left open.
   const startFinding = useCallback(() => { setFind(now => now ?? ''); search.current?.focus(); }, []);
@@ -261,8 +274,8 @@ function Work({ github }: { github: boolean }) {
         </>}
         <div className="mw-strip__end">
           {find === null ? <Button variant="ghost" size="icon-sm" type="button" aria-label={finds} title={`${finds} (/)`} onClick={startFinding}><Search aria-hidden="true" /></Button>
-            : <label className="mw-find"><Search size={14} aria-hidden="true" />
-              <input ref={search} autoFocus type="search" placeholder={onJira ? 'Find by words, key or link' : 'Find in my work'} aria-label={finds} value={find} onBlur={() => { if (find === '') setFind(null); }}
+            : <label className="mw-find" onBlur={event => { if (find === '' && !event.currentTarget.contains(event.relatedTarget)) setFind(null); }}><Search size={14} aria-hidden="true" />
+              <input ref={search} autoFocus type="search" placeholder={onJira ? 'Find by words, key or link' : 'Find in my work'} aria-label={finds} value={find}
                 onChange={event => { setFind(event.target.value); setFound(NOT_FOUND); }} onKeyDown={event => {
                   if (event.key === 'Enter' && !event.nativeEvent.isComposing) void openKey();
                   else if (event.key === 'Escape') { event.preventDefault(); setFind(null); }
