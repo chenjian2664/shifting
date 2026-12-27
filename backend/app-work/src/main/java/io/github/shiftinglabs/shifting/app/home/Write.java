@@ -106,10 +106,9 @@ record Write(String sentence, Optional<WorkRef> thing, String words)
         return ImmutableList.copyOf(line.split(", "));
     }
 
-    /** A colleague goes by name and anybody else by the whole address, as beside the pull request. */
+    /** People go by the names they have beside the pull request. */
     private static WorkRef people(String from, List<String> to, List<String> cc, Optional<String> address)
     {
-        String domain = from.substring(from.lastIndexOf('@'));
-        return thing(WorkRef.LINK, Email.people(to, cc, person -> person.endsWith(domain) ? person.substring(0, person.length() - domain.length()) : person), "", address);
+        return thing(WorkRef.LINK, Email.people(to, cc, Email.namesFor(from)), "", address);
     }
 }

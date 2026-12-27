@@ -13,7 +13,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { dayLayout, eventHours, githubLink, googleLink } from './contracts';
+import { dayLayout, eventHours, githubLink, googleLink, senderSite } from './contracts';
 
 describe('Google display boundaries', () => {
   it('rejects executable and non-Google calendar links', () => {
@@ -41,4 +41,16 @@ it('keeps events aligned with clock labels across daylight-saving transitions an
     ]));
   `], { env: { ...process.env, TZ: 'America/New_York' }, encoding: 'utf8' });
   expect(JSON.parse(result)).toEqual([{ start: 9, end: 10.5 }, { start: 9, end: 10.5 }, { start: 0, end: 24 }, { start: 1.75, end: 1.75 }]);
+});
+
+it('names a sender\'s site unless the address is on a personal mail service', () => {
+  expect(senderSite('alerts@Mail.Example.com')).toBe('mail.example.com');
+  expect(senderSite('notices@library.example.sg')).toBe('library.example.sg');
+  for (const email of ['riley@gmail.com', 'riley@hotmail.co.uk', 'riley@yahoo.com.sg', 'riley@outlook.com', 'riley@qq.com', 'riley@icloud.com']) {
+    expect(senderSite(email)).toBeNull();
+  }
+  expect(senderSite('team@live.example.com')).toBe('live.example.com');
+  for (const email of ['', 'no-at-sign', '@example.com', 'riley@localhost', 'riley@exa mple.com', 'riley@example.com/x']) {
+    expect(senderSite(email)).toBeNull();
+  }
 });

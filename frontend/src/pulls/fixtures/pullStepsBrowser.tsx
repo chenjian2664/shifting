@@ -339,6 +339,9 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(JSON.stringify(all) === JSON.stringify(wanted), `What the rows show: ${all.join('\n---\n')}`);
       }, { state: 'merged' });
     }],
+    ['nobody at a public mail service is named like a colleague', () => each({ ...none, steps: [step({ ...MAIL, from: 'demo-dan@gmail.com', to: ['demo-cleo@gmail.com', 'ben@demo.example'] })] }, async ({ rows }) => {
+      assert(rows()[0].startsWith('Email demo-cleo@gmail.com and ben@demo.example | '), `Who gets it: ${rows()[0]}`);
+    })],
     ['an agent’s idea waits for Add or Leave out', () => each({ ...none, steps: [step(TICKET, { state: 'IDEA', agent: 'codex' }), step(MAIL, { state: 'IDEA' })] }, async ({ host, calls, rows }) => {
       button('Add', host).click();
       await until(() => rows().includes('Create a ticket in DEMO | “Name the limit in the API docs”'), 'The first is planned');

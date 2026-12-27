@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { senderSite } from '@shifting/google/contracts';
 import { laneLabel } from '../settings/model';
 import { parseClosing, type CloseRule } from '../workitems/contracts';
 import { count, list, object, oneOf, optionalCount, optionalText, text } from './wireParse';
@@ -227,10 +228,13 @@ const PULL_REQUEST = '{pull request}';
 
 export const withAddress = (words: string, address: string): string => address === '' ? words : words.replaceAll(PULL_REQUEST, address);
 
-/** Twin of StepAction.Email.people: everybody who gets it, and who only gets a copy. A colleague goes by name, anybody else by the whole address. */
+/**
+ * Twin of StepAction.Email.people and namesFor: everybody who gets it, and who only gets a copy. A colleague goes by name, anybody else by the whole address, and
+ * where anybody can have an address nobody is a colleague.
+ */
 function mailNames({ from, to, cc }: { from: string; to: string[]; cc: string[] }): string {
-  const domain = from.slice(from.lastIndexOf('@'));
-  const names = (people: string[]) => new Intl.ListFormat('en-GB').format(people.map(person => person.endsWith(domain) ? person.slice(0, -domain.length) : person));
+  const domain = senderSite(from) === null ? null : from.slice(from.lastIndexOf('@'));
+  const names = (people: string[]) => new Intl.ListFormat('en-GB').format(people.map(person => domain !== null && person.endsWith(domain) ? person.slice(0, -domain.length) : person));
   return `${names(to)}${cc.length === 0 ? '' : ` (copy to ${names(cc)})`}`;
 }
 

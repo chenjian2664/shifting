@@ -13,8 +13,8 @@
  */
 import { User } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { senderSite } from '../contracts';
 import { useGoogleHost } from './host';
-import { senderSite } from './mailFormat';
 
 /** A person without a photo: Google's connector returns names and emails only, and a letter is never drawn in a circle. */
 export default function PersonMark({ size = 32, label }: { size?: 20 | 24 | 32 | 36; label?: string }) {

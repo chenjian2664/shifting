@@ -86,4 +86,17 @@ class TestStepAction
         assertThat(email.to()).containsExactly("cleo@demo.example", "ben@demo.example");
         assertThat(email.cc()).containsExactly("dan@demo.example");
     }
+
+    @Test
+    void aStrangerAtAPublicMailServiceIsNoColleague()
+    {
+        for (String from : ImmutableList.of("demo-dan@gmail.com", "demo-dan@Outlook.com", "demo-dan@hotmail.co.uk", "demo-dan@yahoo.com.sg")) {
+            String stranger = "demo-cleo" + from.substring(from.indexOf('@'));
+            assertThat(Email.people(ImmutableList.of(stranger, "ana@demo.example"), ImmutableList.of(), Email.namesFor(from))).isEqualTo(stranger + " and ana@demo.example");
+        }
+        assertThat(Email.people(ImmutableList.of("cleo@demo.example"), ImmutableList.of("demo-eve@gmail.com"), Email.namesFor("dan@demo.example")))
+                .isEqualTo("cleo (copy to demo-eve@gmail.com)");
+        // A company's own site can be called live.
+        assertThat(Email.namesFor("dan@live.demo.example").apply("cleo@live.demo.example")).isEqualTo("cleo");
+    }
 }

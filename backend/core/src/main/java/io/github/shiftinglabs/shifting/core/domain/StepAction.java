@@ -115,6 +115,17 @@ public sealed interface StepAction
             body = checkText(visible(body), "body", BODY);
         }
 
+        /**
+         * What a sender calls people: a colleague by name, and anybody else by the whole address. Where anybody can have an address, the same domain makes no
+         * colleague.
+         */
+        public static UnaryOperator<String> namesFor(String from)
+        {
+            String domain = from.substring(from.lastIndexOf('@'));
+            return PublicMail.has(domain.substring(1)) ? UnaryOperator.identity()
+                    : person -> person.endsWith(domain) ? person.substring(0, person.length() - domain.length()) : person;
+        }
+
         /** Everybody who gets it, each as {@code name} calls them, and who only gets a copy. "And 1 more" would hide who that is. */
         public static String people(List<String> to, List<String> cc, UnaryOperator<String> name)
         {
