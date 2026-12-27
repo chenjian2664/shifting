@@ -85,6 +85,26 @@ export function changeInput(input: HTMLTextAreaElement | HTMLInputElement, value
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+/** Has the browser put `text` into a box, or take out what is chosen there. ⌘Z works on nothing but typing here, so that is what it does, and the box hears what else it was. */
+export function browserDoes(box: HTMLTextAreaElement | HTMLInputElement, inputType: string, text?: string): void {
+  const hush = (event: Event) => event.stopImmediatePropagation();
+  window.addEventListener('input', hush, true);
+  try { document.execCommand(text === undefined ? 'delete' : 'insertText', false, text); }
+  finally { window.removeEventListener('input', hush, true); }
+  box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType, data: text ?? null }));
+}
+
+/** Pastes `text` into a box as a person does. What the box does not put in itself, the browser does, once the page has drawn what came of the event. */
+export async function putIn(box: HTMLTextAreaElement | HTMLInputElement, text: string): Promise<void> {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  box.focus();
+  const left = box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  await settle();
+  if (left && !box.readOnly) browserDoes(box, 'insertFromPaste', text);
+  await settle();
+}
+
 export function element<T extends Element = HTMLElement>(selector: string, root: ParentNode = document, message = `Missing ${selector}`): T {
   const found = root.querySelector<T>(selector);
   assert(found !== null, message);

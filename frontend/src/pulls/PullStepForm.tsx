@@ -15,6 +15,7 @@ import { Button, SegmentedControl, Textarea } from '@shifting/ui/slate';
 import { pressedAway, spendKey } from '@shifting/ui/usePopoverDismiss';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import ComposerModelControls from '../agents/ComposerModelControls';
+import { TO_AGENT } from '../agents/pasted';
 import { itemStartProviders, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
 import { sameJson } from '../dataCache';
 import { errorMessage } from '../errorMessage';
@@ -401,9 +402,9 @@ function MailFields({ action, busy, onChange, onRefused }: FieldsProps<'EMAIL'>)
   </>;
 }
 
-/** What the task is called until it starts: the first line of what it is asked. */
+/** What the task is called until it starts: the first line of what it is asked, without the marks of a paste. */
 function titleOf(words: string): string {
-  const line = words.trim().split('\n')[0];
+  const line = words.replace(/[“”]/g, '').trim().split('\n')[0];
   return line.length <= 80 ? line : `${line.slice(0, 80).replace(/\s+\S*$/, '')}…`;
 }
 
@@ -417,7 +418,7 @@ function TaskFields({ action, busy, workspaceId, onChange }: FieldsProps<'TASK'>
     if (picked && (laneId !== action.agent || model !== action.model || effort !== action.effort)) onChange({ ...action, agent: laneId, model, effort });
   }, [picked, laneId, model, effort, action, onChange]);
   return <>
-    <Field label="What it should do"><Textarea value={action.text} maxLength={32_000} disabled={busy} onChange={event => {
+    <Field label="What it should do"><Textarea {...TO_AGENT} value={action.text} maxLength={32_000} disabled={busy} onChange={event => {
       const text = event.target.value;
       // A name that somebody gave it stays.
       onChange({ ...action, text, title: action.title === '' || action.title === titleOf(action.text) ? titleOf(text) : action.title });

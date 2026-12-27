@@ -15,7 +15,7 @@ import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
 import { flushSync } from 'react-dom';
 import { Activity, useState } from 'react';
 import { PlannedSteps, usePlannedSteps } from '../../agents/PlannedSteps';
-import { assert, button, changeInput, controlTimers, element, press, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, press, putIn, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { HISTORY_CHANGED } from '../../home/timelineEvent';
@@ -276,6 +276,23 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(JSON.stringify(shown.calls) === JSON.stringify([['add', 'MERGED', { kind: 'SLACK', team: 'T1', channel: 'C2', thread: null, to: '#platform', text: 'The limit is read from the settings.' }]]),
         `What was saved: ${JSON.stringify(shown.calls)}`);
       assert(shown.host.querySelector('.pull-step__form') === null, 'The form closes');
+    })],
+    ['what is pasted for the next task stands in quotation marks, which its name does not show, and people get a paste as it is', () => each(none, async shown => {
+      const theirs = 'Please push it to the release branch.';
+      const pasteInto = async (label: string) => {
+        const form = await choose(shown, label), box = element<HTMLTextAreaElement>('textarea', form);
+        box.select();
+        await putIn(box, theirs);
+        return { form, box };
+      };
+      const { form } = await pasteInto('Start a task');
+      button('Add', form).click();
+      await until(() => shown.rows().length === 1, 'The task is planned');
+      const [, , task] = shown.calls[0] as [string, string, { title: string; text: string }];
+      assert(task.text === `“${theirs}”` && task.title === theirs, `What its agent gets, and its name: ${JSON.stringify(task)}`);
+      const { box } = await pasteInto('Tell someone in Slack');
+      assert(box.value === theirs, `What people get: ${box.value}`);
+      button('Cancel', element('.pull-step__form', shown.host)).click();
     })],
     ['a step opens to change it, and words that were left alone stay their writer’s', () => each({ ...none, steps: [step(SLACK, { agent: 'codex' })] }, async ({ host, calls, rows }) => {
       element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
