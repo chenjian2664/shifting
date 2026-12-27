@@ -13,35 +13,34 @@
  */
 
 import { moveTab } from '../tabNavigation';
-import { Button, Failure, Loading, RefreshButton } from '@shifting/ui/slate';
+import { exactTime } from '@shifting/ui/displayText';
+import { Button, EpicIcon, Failure, Loading, RefreshButton } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { useMenu } from '@shifting/ui/useMenu';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, CircleDot, Layers, LockKeyhole, Plus, Search, SlidersHorizontal, Sparkle, SquarePen, X } from 'lucide-react';
-import Avatar from '../Avatar';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, LockKeyhole, Plus, Search, SlidersHorizontal, Sparkle, SquarePen, X } from 'lucide-react';
 import { SourceIcon } from '../cards/Card';
-import { errorMessage } from '../errorMessage';
 import { anyJiraConnected } from '../jira/contracts';
 import { useAgentAvailability } from '../agents/availability';
-import { issueAttentionKey } from '../home/attention';
-import { recordAttentionAction } from '../home/useAttentionVisit';
 import type { NavigationMode } from '../navigationHistory';
+import { repoShort } from '../reviews/model';
 import { useLoaded } from '../settings/saves';
 import type { IssueFilter, WorkspaceDto } from '../types';
 import { GOALS_CHANGED } from './changes';
-import { workItemRoute, type HostingProviderName, type IssueCard, type UnifiedWorkItem, type WorkItemDto } from './contracts';
+import { workItemRoute, type HostingProviderName, type IssueCard, type UnifiedWorkItem } from './contracts';
 import { cardsOf, ISSUE_PAGE, nearListEnd, useIssuePages, type IssueSource } from './issuePages';
-import { KIND_LABELS } from './model';
+import { KIND_LABELS, statusWords } from './model';
 import { workspaceAgentTaskRoute, workspaceRoute } from '../workspaces/model';
 import WorkspaceIssuesScreen, { IssueStartDialog } from '../workspaces/WorkspaceIssuesScreen';
 import CreateEpicDialog from '../workspaces/CreateEpicDialog';
-import { IssueDevelopmentActions, IssueRow, ListCard } from '../workspaces/IssueRow';
+import { IssueRow } from '../workspaces/IssueRow';
 import { notifyIssueDevelopmentChanged } from '../workspaces/issueDevelopment';
-import { useUnmarkEpic } from '../workspaces/useUnmarkEpic';
+import { CLOSED_STATUS, IssueMark, OPEN_STATUS } from '../workspaces/IssueStatus';
 import { numberedKey, openGoalItem } from './open';
 import { LocalWorkItems } from './WorkItemsScreen';
 import NewWork from './NewWork';
+import WorkItemRow from './WorkItemRow';
 import { draftName, isBlank, openDraft, placeIn, repositoryOf, useWorkDrafts, type Destination, type NewWorkDraft } from './workDrafts';
 import '../css/issues.css';
 import '../css/pulls.css';
@@ -57,6 +56,8 @@ type Entry = { kind: 'work'; row: UnifiedWorkItem; updatedAt: string } | { kind:
 
 const PROVIDER: Record<HostingProviderName, string> = { GITHUB: 'GitHub', GITLAB: 'GitLab' };
 const GROUPS: [Group, string][] = [['open', 'Open'], ['done', 'Done'], ['closed', 'Closed']];
+/** What the state filter wears for each: the mark of an issue in that state. */
+const GROUP_MARKS = { open: OPEN_STATUS, done: CLOSED_STATUS, closed: { name: 'Closed', category: 'not_planned' } } as const;
 const NONE: WorkspaceDto[] = [];
 // The backend syncs every open issue only every few hours; opening a repository's work items syncs a copy older than this.
 const SYNC_ON_OPEN_MS = 10 * 60_000;
@@ -81,7 +82,6 @@ const linked = (row: UnifiedWorkItem) => {
 /** The repositories a row touches; only a ticket can have none yet. */
 const where = (row: UnifiedWorkItem) => (row.repositories ?? []).length === 0 ? row.source === 'JIRA' ? 'No repository yet' : null
   : row.repositories?.length === 1 ? row.repositories[0] : `${row.repositories?.length} repositories`;
-const STATES: Record<WorkItemDto['state'], string> = { PLANNED: 'Planned', WORKING: 'In progress', DONE: 'Done', DROPPED: 'Closed' };
 const keyOf = (row: UnifiedWorkItem) => row.reference?.kind === 'ISSUE' ? `${row.reference.key.slice(0, row.reference.key.lastIndexOf('#'))}${row.reference.label}`
   : row.reference?.label ?? 'Local';
 
@@ -139,22 +139,30 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   }, []);
   const [pane, setPane] = useState<Pane>(null);
   const openedIssue = useRef<number | null>(null);
+  // An Epic is made in a dialog over the page; whatever else opens takes its place beside the list.
+  const beside = pane !== null && pane.kind !== 'epic';
+  // The first press narrows the list: the pressed row stays under the pointer, however the titles over it break.
+  const list = useRef<HTMLDivElement>(null);
+  const pressedAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const row = list.current?.querySelector('.wi-item.is-selected');
+    if (!beside || list.current === null || row == null || pressedAt.current === null) return;
+    list.current.scrollTop += row.getBoundingClientRect().top - pressedAt.current;
+    row.scrollIntoView({ block: 'nearest' });
+  }, [beside]);
   const [menu, setMenu] = useState(false);
   const newButton = useRef<HTMLButtonElement>(null);
   const newMenu = useMenu(() => setMenu(false), true);
   const allDrafts = useWorkDrafts();
   const drafts = allDrafts.filter(draft => draft.scope === (workspace?.id ?? null));
   const openedDraft = pane?.kind === 'new' ? drafts.find(draft => draft.id === pane.id) ?? null : null;
-  const [error, setError] = useState<string | null>(null);
   const [jiraConnected, setJiraConnected] = useState(false);
   // Each Sync also rereads the issue open in the pane.
   const [syncs, setSyncs] = useState(0);
   const [starting, setStarting] = useState<IssueCard | null>(null);
-  const [changingEpic, setChangingEpic] = useState<number | null>(null);
   const [metadata, setMetadata] = useState<Record<string, { labels: Record<string, string>; people: string[] }>>({});
   const askedMetadata = useRef(new Set<string>());
   const availability = useAgentAvailability(workspace?.id);
-  const unmarkEpic = useUnmarkEpic();
   // A repository's own open issues can run to thousands; they come in pages, so this list holds the work and what it tracks.
   const reload = useCallback(async () => {
     setRows(workspace ? await window.bridge.listUnifiedWorkItems(workspace.id, true) : await window.bridge.listEveryWorkItem());
@@ -202,7 +210,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   const filter = useMemo((): IssueFilter => ({ q: query.trim(), label, assignee }), [query, label, assignee]);
   const reading = (issue: IssueCard) => pane?.kind === 'issue' && pane.workspaceId === issue.workspaceId && pane.number === issue.number;
   const issuePages = useIssuePages(watching?.id ?? 'everywhere', sources, filter, reading);
-  const { pages, reread, more, loadMore, patch } = issuePages;
+  const { pages, reread, more, loadMore } = issuePages;
   // Leaving an issue rereads the list, so one closed while it was read drops out once the reader moves on.
   const paneKey = pane?.kind === 'issue' ? `${pane.workspaceId}#${pane.number}` : pane?.kind ?? '';
   useEffect(() => { void reread(); }, [paneKey, reread]);
@@ -221,7 +229,6 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
     setSyncs(value => value + 1);
     notifyIssueDevelopmentChanged();
     await Promise.all([reread(), reload()]);
-    setError(null);
   };
 
   const loadedIssues = Object.values(pages).flatMap(page => page?.issues ?? []);
@@ -312,20 +319,6 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
     }
     setPane({ kind: 'row', id: row.id });
   };
-  const toggleEpic = async (issue: IssueCard) => {
-    const change = async () => {
-      const development = await window.bridge.setWorkspaceIssueEpic(issue.workspaceId, issue.number, !issue.isEpic);
-      recordAttentionAction(issueAttentionKey(issue.repository, issue.number, issue.workspaceId), 'update');
-      patch(issue.id, development);
-      notifyIssueDevelopmentChanged(issue.id);
-    };
-    setChangingEpic(issue.id);
-    setError(null);
-    // Unmarking also removes the Epic's view, so an Epic with work asks first.
-    try { await (issue.isEpic ? unmarkEpic.request(issue.workspaceId, issue.epicId, change) : change()); }
-    catch (cause) { setError(errorMessage(cause)); }
-    finally { setChangingEpic(null); }
-  };
   const failed = rows === null || covered === null ? unread : issuePages.error;
   const known = rows !== null && covered !== null
     && (!issuesShown || sources.every(({ provider }) => tab !== 'ALL' && tab !== provider || pages[provider] !== undefined));
@@ -348,7 +341,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
         {tabs.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select>
       <div className="wi-head__actions">
-        {own === null && syncedAt !== null && <span className="wi-muted" title={new Date(syncedAt).toLocaleString()}>Synced {relativeTime(syncedAt)}</span>}
+        {own === null && syncedAt !== null && <span className="wi-muted" title={exactTime(syncedAt)}>Synced {relativeTime(syncedAt)}</span>}
         {own === null && <RefreshButton aria-label="Sync now" title={syncedAt ? `Sync now · Synced ${relativeTime(syncedAt)}` : 'Sync now'} onRefresh={sync} />}
         <div className="wi-new">
           <Button ref={newButton} size="sm" type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}
@@ -363,7 +356,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
               <SourceIcon source="issue" size={16} />{PROVIDER[value]} issue{workspace && <span className="slate-menu__note">{repositoryOf(workspace)}</span>}</button>)}
             {jiraConnected && <button type="button" role="menuitem" className="slate-menu__item" onClick={() => start('JIRA', true)}><SourceIcon source="jira" size={16} />Jira ticket</button>}
             <button type="button" role="menuitem" className="slate-menu__item" onClick={() => start('LOCAL', true)}><LockKeyhole aria-hidden="true" />Local work item</button>
-            <button type="button" role="menuitem" className="slate-menu__item" onClick={() => create({ kind: 'epic' })}><Layers aria-hidden="true" />Epic<span className="slate-menu__note">Local</span></button>
+            <button type="button" role="menuitem" className="slate-menu__item" onClick={() => create({ kind: 'epic' })}><EpicIcon />Epic<span className="slate-menu__note">Local</span></button>
           </div>}
         </div>
       </div>
@@ -371,7 +364,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
     {own === null && <div className="wi-filters" role="group" aria-label="Filters" ref={measureFilters}>
       <label className="wi-search"><Search size={16} aria-hidden="true" />
         <input ref={search} type="search" aria-label="Search work items" placeholder="Title, #number or @author" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <span className="wi-chip is-on"><CircleDot size={16} aria-hidden="true" className="wi-state" />{GROUPS.find(([value]) => value === group)?.[1]}
+      <span className="wi-chip is-on"><IssueMark status={GROUP_MARKS[group]} />{GROUPS.find(([value]) => value === group)?.[1]}
         <ChevronDown size={16} aria-hidden="true" className="wi-muted" />
         <select aria-label="State" value={group} onChange={event => setGroup(event.target.value as Group)}>
           {GROUPS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
@@ -381,13 +374,13 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
       </button>}
       {!compactFilters ? <div className="wi-options" role="group" aria-label="More filters">{moreFilters}</div>
         : filtersOpen && <div ref={dismissFilters} className="wi-options slate-menu" data-soft="popover" popover="manual" role="dialog" aria-label="More filters">{moreFilters}</div>}
-      {filtering && (visible.length > 0 || error !== null || failed !== null || pane?.kind === 'new') && <Button variant="ghost" size="icon-sm" type="button" className="wi-clear" aria-label="Clear filters" title="Clear filters" onClick={clear}><X size={16} aria-hidden="true" /></Button>}
+      {filtering && (visible.length > 0 || failed !== null || pane?.kind === 'new') && <Button variant="ghost" size="icon-sm" type="button" className="wi-clear" aria-label="Clear filters" title="Clear filters" onClick={clear}><X size={16} aria-hidden="true" /></Button>}
     </div>}
     {own ?? <div className="wi-body">
       <section className="wi-list" aria-label="Work items">
-        {error !== null && <p className="wi-error" role="alert">{error}</p>}
         {failed !== null && <Failure title="Couldn’t load work items" why={failed} line={visible.length > 0} onRetry={() => Promise.all([load(), reread()])} />}
-        <div className="wi-rows" onScroll={moreIn.length > 0 && more.error === null ? event => { if (nearListEnd(event.currentTarget)) void loadMore(moreIn); } : undefined}>
+        <div className="wi-rows" ref={list} onClickCapture={event => { pressedAt.current = event.target instanceof Element ? event.target.closest('.wi-item')?.getBoundingClientRect().top ?? null : null; }}
+          onScroll={moreIn.length > 0 && more.error === null ? event => { if (nearListEnd(event.currentTarget)) void loadMore(moreIn); } : undefined}>
           {!known && failed === null && visible.length === 0 && <Loading className="mx-4 my-8 p-0 text-center">Loading work items…</Loading>}
           {known && failed === null && visible.length === 0 && <div className="wi-empty">
             <span role="status">{filtering ? 'No matching work items.'
@@ -395,23 +388,21 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
                 : tab === 'GITHUB' || tab === 'GITLAB' ? 'No open issues.' : tab === 'JIRA' ? 'No open Jira tickets.' : 'No open work items.'}</span>
             {filtering && pane?.kind !== 'new' && <Button type="button" size="sm" variant="outline" onClick={clear}>Clear filters</Button>}
           </div>}
-          {listedDrafts.map(draft => <DraftRow key={draft.id} draft={draft} repository={workspaces.filter(value => value.id === draft.owner).map(repositoryOf)[0]}
+          {listedDrafts.map(draft => <DraftRow key={draft.id} draft={draft} repository={workspace === null ? workspaces.filter(value => value.id === draft.owner).map(repositoryOf)[0] : undefined}
             selected={openedDraft?.id === draft.id} onPick={() => setPane({ kind: 'new', id: draft.id })} />)}
           {visible.map(entry => entry.kind === 'issue'
-            ? <IssueRow key={`${entry.issue.workspaceId}:${entry.issue.id}`} issue={entry.issue} repository={entry.issue.repository}
+            ? <IssueRow key={`${entry.issue.workspaceId}:${entry.issue.id}`} issue={entry.issue} repository={entry.issue.repository} mixed={workspace === null}
               labelColors={metadata[entry.issue.workspaceId]?.labels ?? {}} labelFilter={label} onFilterLabel={value => setLabel(current => current === value ? '' : value)}
-              selected={reading(entry.issue)} onPick={() => openIssue(entry.issue)}
-              actions={<IssueDevelopmentActions issue={entry.issue} changingEpic={changingEpic} onToggleEpic={() => { void toggleEpic(entry.issue); }}
-                onStart={!availability.any ? undefined : () => setStarting(entry.issue)}
-                onViewTask={link => { window.location.hash = workspaceAgentTaskRoute(link.workspaceId, link.taskId); }} />} />
-            : <WorkRow key={entry.row.id} row={entry.row} selected={selectedRow?.id === entry.row.id || pane?.kind === 'issue' && entry.row.work === null
+              selected={reading(entry.issue)} onPick={() => openIssue(entry.issue)} onStart={availability.any ? () => setStarting(entry.issue) : undefined}
+              onOpenTask={link => { window.location.hash = workspaceAgentTaskRoute(link.workspaceId, link.taskId); }} />
+            : <WorkRow key={entry.row.id} row={entry.row} mixed={workspace === null} selected={selectedRow?.id === entry.row.id || pane?.kind === 'issue' && entry.row.work === null
               && entry.row.reference?.kind === 'ISSUE' && entry.row.reference.key.toLowerCase() === `${pane.repository}#${pane.number}`.toLowerCase()}
               onPick={() => openRow(entry.row)} />)}
           {moreIn.length > 0 && (more.error !== null ? <Failure line title="Couldn’t load more issues" why={more.error} onRetry={() => loadMore(moreIn)} />
             : <Button variant="ghost" type="button" className="issues-load-more" pending={more.loading} onClick={() => { void loadMore(moreIn); }}>Load more issues</Button>)}
         </div>
       </section>
-      {(pane !== null && pane.kind !== 'epic' || visible.length > 0) && <section className="wi-detail" aria-label="Work item details">
+      {beside && <section className="wi-detail" aria-label="Work item details">
         {openedDraft !== null
           ? <NewWork key={openedDraft.id} draft={openedDraft} workspaces={workspaces} epics={epics} jiraConnected={jiraConnected} onBack={() => setPane(null)}
             onClose={kept => { setPane(kept === null ? null : { kind: 'row', id: kept }); newButton.current?.focus(); }}
@@ -420,7 +411,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
               await reload().catch(() => {});
               setPane(now => now?.kind === 'new' && now.id === openedDraft.id ? { kind: 'row', id } : now);
             }} />
-          : pane?.kind === 'issue'
+          : pane.kind === 'issue'
             ? <WorkspaceIssuesScreen key={`${pane.workspaceId}#${pane.number}`} workspaceId={pane.workspaceId} repository={pane.repository} initialIssueNumber={pane.number}
               onChanged={() => { void reread(); }} synced={syncs}
               onViewTask={link => { window.location.hash = workspaceAgentTaskRoute(link.workspaceId, link.taskId); }} />
@@ -437,34 +428,24 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
         setPane(created.kind === 'local' ? { kind: 'row', id: created.itemId } : null);
       }} />}
     {starting && <IssueStartDialog workspaceId={starting.workspaceId} repository={starting.repository} number={starting.number} title={starting.title} onCancel={() => setStarting(null)} />}
-    {unmarkEpic.dialog}
   </div>;
 }
 
 /** New work not created yet, over the list until it is. */
-function DraftRow({ draft, repository, selected, onPick }: { draft: NewWorkDraft; repository: string | undefined; selected: boolean; onPick: () => void }) {
-  const name = draftName(draft);
-  return <ListCard selected={selected} onPick={onPick} openLabel={`Open the draft ${name}`} tone="quiet" state={<SquarePen size={16} />} title={name}
-    meta={<>{repository !== undefined && <><Avatar login={repository.split('/')[0]} size={16} /><span className="pull-row__meta-name" title={repository}>{repository}</span><span>·</span></>}
-      <span>{draft.answering !== null ? 'Agent is writing' : 'Draft'}</span></>} />;
+function DraftRow({ draft, repository, selected, onPick }: { draft: NewWorkDraft; /** Where it goes, named in a list of every repository. */ repository: string | undefined; selected: boolean; onPick: () => void }) {
+  return <WorkItemRow selected={selected} onPick={onPick} mark={<SquarePen size={16} />} tone="quiet" title={draftName(draft)}
+    facts={[repository !== undefined && <span title={repository}>{repoShort(repository)}</span>, draft.answering !== null ? 'Agent is writing' : 'Draft']} />;
 }
 
-/** Work drawn with the issue card's frame: its icon, title and key, where it lives, its state and its linked progress. */
-function WorkRow({ row, selected, onPick }: { row: UnifiedWorkItem; selected: boolean; onPick: () => void }) {
+function WorkRow({ row, mixed, selected, onPick }: { row: UnifiedWorkItem; /** The list holds more than one repository, so the row names its own. */ mixed: boolean; selected: boolean; onPick: () => void }) {
   const progress = linked(row);
   const place = where(row);
   const issue = row.source !== 'LOCAL' && row.source !== 'JIRA';
-  return <ListCard selected={selected} onPick={onPick} openLabel={`Open ${row.title || keyOf(row)}`}
-    tone={row.source === 'JIRA' ? 'info' : issue ? undefined : 'quiet'}
-    state={row.work?.isEpic ? <Layers size={16} /> : row.source === 'LOCAL' ? <LockKeyhole size={16} /> : <SourceIcon source={row.source === 'JIRA' ? 'jira' : 'issue'} size={16} />}
-    title={<>{row.title || keyOf(row)} {row.source !== 'LOCAL' && <small>{keyOf(row)}</small>}</>}
-    meta={<>
-      {place !== null && <>{row.repositories?.length === 1 && <Avatar login={place.split('/')[0] ?? place} size={16} />}
-        <span className="pull-row__meta-name" title={place}>{place}</span><span>·</span></>}
-      {row.work?.isEpic && <><span>Epic</span><span>·</span></>}
-      <span>{row.work && row.source === 'LOCAL' ? STATES[row.work.state] : row.status}</span>
-      {progress.total > 0 && <><span>·</span><span className={progress.done === progress.total ? 'is-done' : ''}>Linked {progress.done}/{progress.total}</span></>}
-      <span>·</span>
-      <span className="pull-row__meta-time">{relativeTime(row.updatedAt)}</span>
-    </>} />;
+  // The filter says already that work is over, so what is listed as over says what kind of work it was.
+  const state = issue ? null : row.source === 'LOCAL' && row.closed && row.work !== null ? KIND_LABELS[row.work.kind] : statusWords(row.status);
+  return <WorkItemRow selected={selected} onPick={onPick} tone={row.source === 'JIRA' ? 'info' : issue ? undefined : 'quiet'}
+    mark={row.work?.isEpic ? <EpicIcon size={16} /> : row.source === 'LOCAL' ? <LockKeyhole size={16} /> : row.source === 'JIRA' ? <SourceIcon source="jira" size={16} /> : <IssueMark status={row.closed ? CLOSED_STATUS : OPEN_STATUS} />}
+    title={row.title || keyOf(row)} reference={row.source === 'LOCAL' ? undefined : row.reference?.label} updatedAt={row.updatedAt}
+    task={row.work?.links.some(link => link.kind === 'TASK')}
+    facts={[mixed && place !== null && <span title={place}>{repoShort(place)}</span>, state, progress.total > 0 && `${progress.done} of ${progress.total} linked done`]} />;
 }

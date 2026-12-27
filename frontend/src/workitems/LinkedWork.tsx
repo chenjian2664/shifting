@@ -12,24 +12,24 @@
  * limitations under the License.
  */
 
+import { refText } from '@shifting/ui/displayText';
 import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import { useAsyncAction } from '../useAsyncAction';
 import { zoomReference } from '../githubReference';
-import { Pill, SourceIcon } from '../cards/Card';
-import type { AttentionTone } from '../home/attention';
+import { pullEnd, SourceIcon } from '../cards/Card';
 import type { CloseRule, GoalItemDto, WorkItemDto } from './contracts';
 import { GOAL_SOURCES } from './model';
 import { GOALS_CHANGED } from './changes';
 import { openGoalItem } from './open';
 import { useSearch } from '../useSearch';
 
-const TONE: Record<GoalItemDto['state'], AttentionTone> = { WORKING: 'blue', MERGED: 'purple', IDLE: 'neutral', ENDED: 'neutral', UNKNOWN: 'neutral' };
 type Linkable = 'PULL_REQUEST' | 'TASK';
 const linkable = (link: GoalItemDto): link is GoalItemDto & { kind: Linkable } => link.kind === 'PULL_REQUEST' || link.kind === 'TASK';
 /** A pull request's key names its repository; a task's names only itself. */
-const where = (link: GoalItemDto) => link.kind === 'PULL_REQUEST' ? link.key.slice(0, link.key.lastIndexOf('#')) : 'Agent task';
+const where = (link: GoalItemDto) => link.kind === 'PULL_REQUEST' ? refText(link.key) : 'Agent task';
+const LinkMark = ({ link }: { link: GoalItemDto }) => <SourceIcon source={GOAL_SOURCES[link.kind]} size={16} tinted ended={link.kind === 'PULL_REQUEST' ? pullEnd(link.status) : null} />;
 // ponytail: one search per pause in typing; the backend reads only local stores, so no paging yet.
 const candidates = (query: string) => window.bridge.workItemLinkCandidates(query);
 
@@ -59,12 +59,12 @@ export function LinkedWork({ work, onChanged }: { work: WorkItemDto; onChanged: 
     </header>
     {(links.length > 0 || picking) && <div className="wi-card">
       {links.map(link => <div className="wi-row" key={`${link.kind}:${link.key}`}>
-        <SourceIcon source={GOAL_SOURCES[link.kind]} size={16} tinted ended={link.state === 'MERGED' ? 'merged' : null} />
+        <LinkMark link={link} />
         <span className="wi-row__text">
           <button type="button" className="wi-link" onClick={() => open(link)}>{link.title}</button>
-          <small><span className="wi-mono">{link.kind === 'PULL_REQUEST' ? link.key : where(link)}</span></small>
+          <small>{link.kind === 'PULL_REQUEST' ? refText(link.key) : where(link)}</small>
         </span>
-        <Pill tone={TONE[link.state]}>{link.status}</Pill>
+        <span className="wi-muted">{link.status}</span>
         <WaitButton variant="ghost" size="icon-sm" aria-label={`Unlink ${link.title}`} title="Unlink" busy={busy} onClick={() => change(link.kind, link.key, true)}>
           <X size={16} aria-hidden="true" /></WaitButton>
       </div>)}
@@ -72,8 +72,8 @@ export function LinkedWork({ work, onChanged }: { work: WorkItemDto; onChanged: 
         <input type="search" className="wi-input" autoFocus aria-label="Search pull requests and tasks to link" placeholder="Search pull requests and tasks in every repository"
           value={query} onChange={event => setQuery(event.target.value)} />
         {choices.slice(0, 12).map(item => <div className="wi-row" key={`${item.kind}:${item.key}`}>
-          <SourceIcon source={GOAL_SOURCES[item.kind]} size={16} tinted />
-          <span className="wi-row__text">{item.title}<small><span className="wi-mono">{item.kind === 'PULL_REQUEST' ? item.key : where(item)}</span> · {item.status}</small></span>
+          <LinkMark link={item} />
+          <span className="wi-row__text">{item.title}<small>{item.kind === 'PULL_REQUEST' ? refText(item.key) : where(item)} · {item.status}</small></span>
           <WaitButton variant="outline" size="sm" aria-label={`Link ${item.title}`} busy={busy} onClick={() => change(item.kind, item.key, false)}>Link</WaitButton>
         </div>)}
         {search.error !== null ? <Failure line title="Couldn’t search" why={search.error} onRetry={search.again} />

@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import type { WorkItemDto, UnifiedWorkItem, WorkItemContextLink, WorkSource } from './contracts';
 import { GOALS_CHANGED } from './changes';
+import { statusWords } from './model';
 import { openContextLink } from './open';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import { useLoaded } from '../settings/saves';
@@ -63,7 +64,7 @@ export default function WorkItemContextLinks({ work, catalog, onChanged }: {
           ? <button type="button" className="work-items__link" onClick={() => open(link)}>{link.title}</button>
           : <span>{link?.title ?? saved.title}</span>}
           {link?.reference && <span className="card-key">{link.reference.label}</span>}
-          <small>{link ? `${sourceName(link.source)} · ${link.status}` : links.error === null && <Loading className="inline p-0">Loading…</Loading>}</small>
+          <small>{link ? `${sourceName(link.source)} · ${statusWords(link.status)}` : links.error === null && <Loading className="inline p-0">Loading…</Loading>}</small>
         </span>
         <WaitButton variant="ghost" size="sm" className="work-items__quiet" aria-label={`Unlink ${link?.title ?? saved.title}`} title="Unlink context" busy={busy}
           onClick={() => change(saved.targetId, true)}><X size={14} aria-hidden="true" /></WaitButton>
@@ -77,7 +78,7 @@ export default function WorkItemContextLinks({ work, catalog, onChanged }: {
         : available.value === null && <Loading className="px-4 pt-0 pb-2 text-xs">Loading available work…</Loading>}
       {choices.slice(0, 20).map(item => <div className="work-items__dev-row" key={item.id}>
         <Link2 size={16} aria-hidden="true" />
-        <span>{item.title}{item.reference && <span className="card-key">{item.reference.label}</span>}<small>{sourceName(item.source)} · {item.status}</small></span>
+        <span>{item.title}{item.reference && <span className="card-key">{item.reference.label}</span>}<small>{sourceName(item.source)} · {statusWords(item.status)}</small></span>
         <WaitButton variant="outline" size="sm" aria-label={`Link ${item.title}`} busy={busy} disabled={links.value === null} onClick={() => change(item.id, false)}>Link</WaitButton>
       </div>)}
       {available.value !== null && choices.length === 0 && <p className="work-items__context-note">{search ? 'No matching work items.' : 'No other work items to link.'}</p>}

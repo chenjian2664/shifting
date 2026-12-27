@@ -12,116 +12,36 @@
  * limitations under the License.
  */
 
-import { Button, LabelChip, nearestLabelColor } from '@shifting/ui/slate';
-import { relativeTime } from '@shifting/ui/relativeTime';
-import { Flag, ListTodo, Play } from 'lucide-react';
-import { IssueMark, storedStatus } from './IssueStatus';
-import type { ReactNode } from 'react';
-import Avatar from '../Avatar';
-import { CommentIcon } from '../pulls/PullsScreen';
+import { Button, EpicIcon } from '@shifting/ui/slate';
+import { CodeXml } from 'lucide-react';
+import { repoShort } from '../reviews/model';
 import type { IssueDevelopmentTaskDto, RepositoryIssueSnapshotDto } from '../types';
+import WorkItemRow from '../workitems/WorkItemRow';
 import { issueDevelopmentAction } from './issueDevelopment';
+import { IssueMark, storedStatus } from './IssueStatus';
 
 export type Issue = RepositoryIssueSnapshotDto['issues'][number];
 
-export function IssueDevelopmentActions({ issue, onStart, onViewTask, onToggleEpic, changingEpic = null }: {
-  issue: Issue;
-  onStart?: (number: number) => void;
-  onViewTask?: (link: IssueDevelopmentTaskDto) => void;
-  onToggleEpic?: () => void;
-  /** The issue of the list that is being marked or unmarked, by its id. */
-  changingEpic?: number | null;
-}) {
-  const action = issueDevelopmentAction(issue);
-  return <span className="issues-development-actions">
-    {action === 'view' && onViewTask !== undefined && <Button variant="ghost" size="icon-sm" className="pulls-toolbar-button" type="button" title="View task" aria-label="View task"
-      onClick={() => { if (issue.developmentTask != null) onViewTask(issue.developmentTask); }}><ListTodo size={16} aria-hidden="true" /></Button>}
-    {action === 'start' && onStart !== undefined && <Button variant="ghost" size="icon-sm" className="pulls-toolbar-button" type="button" disabled={changingEpic !== null}
-      title="Use agent to develop" aria-label="Start development" onClick={() => onStart(issue.number)}><Play size={16} aria-hidden="true" /></Button>}
-    {onToggleEpic !== undefined && <Button variant="ghost" size="icon-sm" className="pulls-toolbar-button" type="button"
-      pending={changingEpic === issue.id} disabled={changingEpic !== null && changingEpic !== issue.id} onClick={onToggleEpic} aria-pressed={issue.isEpic === true}
-      title={issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic'} aria-label={issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic'}>
-      <Flag size={16} aria-hidden="true" />
-    </Button>}
-  </span>;
-}
-
-export function EpicBadge() {
-  return <span className="issues-epic-badge"><Flag size={12} aria-hidden="true" />Epic</span>;
-}
-
-/** The list card issues and work items share: a state icon, the title and key, labels, assignees, then a meta line and actions. */
-export function ListCard({ selected, onPick, state, tone, title, labels, assignees = [], openLabel, meta, actions }: {
-  selected: boolean;
-  onPick: () => void;
-  state: ReactNode;
-  /** Quiet for local work, info for a ticket; an open issue's green otherwise. */
-  tone?: 'quiet' | 'info';
-  title: ReactNode;
-  labels?: ReactNode;
-  assignees?: string[];
-  openLabel: string;
-  meta: ReactNode;
-  actions?: ReactNode;
-}) {
-  return (
-    // The gaps around the row's buttons open the item too; keyboard users reach it through the title button.
-    <div className={`pull-row issues-row${selected ? ' is-selected' : ''}`}
-      onClick={event => { if (!(event.target instanceof Element && event.target.closest('button'))) onPick(); }}>
-      <button type="button" className="issues-row__select" aria-pressed={selected} onClick={onPick}>
-      <span className="pull-row__title">
-        <span className={`pull-row__state issues-row__state${tone ? ` is-${tone}` : ''}`} aria-hidden="true">{state}</span>
-        <span>{title}</span>
-      </span>
-      </button>
-      {labels}
-      {assignees.length > 0 && (
-        <span className="pull-row__stats issues-row__stats">
-          <span className="issues-row__assignees">Assigned to {assignees.join(', ')}</span>
-        </span>
-      )}
-      <div className="issues-row__footer">
-        <button type="button" className="issues-row__select" aria-label={openLabel} onClick={onPick}>
-          <span className="pull-row__meta">{meta}</span>
-        </button>
-        {actions}
-      </div>
-    </div>
-  );
-}
-
-export function IssueRow({ issue, repository, labelColors, labelFilter, onFilterLabel, selected, onPick, actions }: {
+/** An issue in the list of work items, with the way to start its task, or to the one it has. */
+export function IssueRow({ issue, repository, mixed, labelColors, labelFilter, onFilterLabel, selected, onPick, onStart, onOpenTask }: {
   issue: Issue;
   repository: string;
+  /** The list holds more than one repository, so the row names its own. */
+  mixed: boolean;
   labelColors: Record<string, string>;
   labelFilter: string;
   onFilterLabel: (label: string) => void;
   selected: boolean;
   onPick: () => void;
-  actions: ReactNode;
+  /** Left out where no agent can start one. */
+  onStart?: () => void;
+  onOpenTask: (link: IssueDevelopmentTaskDto) => void;
 }) {
-  const owner = repository.split('/')[0] ?? repository;
-  return <ListCard selected={selected} onPick={onPick} state={<IssueMark status={storedStatus(issue.status)} />} openLabel={`Open issue #${issue.number}`}
-    title={<>{issue.title} <small>#{issue.number}</small> {issue.isEpic && <EpicBadge />}</>}
-    labels={issue.labels.length > 0 && (
-      <span className="pull-row__labels">
-        {issue.labels.map(label => <button type="button" key={label}
-          aria-label={`Filter by label ${label}`} aria-pressed={labelFilter === label} onClick={() => onFilterLabel(label)}>
-          <LabelChip size="sm" color={nearestLabelColor(labelColors[label])}>{label}</LabelChip>
-        </button>)}
-      </span>
-    )}
-    assignees={issue.assignees}
-    meta={<>
-      <Avatar login={owner} size={16} />
-      <span className="pull-row__meta-name" title={repository}>{repository}</span>
-      <span>·</span>
-      <Avatar login={issue.author} avatarUrl={issue.authorAvatarUrl} size={16} />
-      <span className="pull-row__meta-name" title={issue.author}>{issue.author}</span>
-      <span>·</span>
-      <span className="pull-row__meta-time">{relativeTime(issue.updatedAt)}</span>
-      <span>·</span>
-      <span className="pull-row__comments"><CommentIcon />{issue.commentCount}</span>
-    </>}
-    actions={actions} />;
+  const task = issue.developmentTask ?? null;
+  const action = issueDevelopmentAction(issue);
+  const act = action === 'view' && task !== null ? { name: 'Open task', run: () => onOpenTask(task) } : action === 'start' && onStart !== undefined ? { name: 'Start task', run: onStart } : null;
+  return <WorkItemRow selected={selected} onPick={onPick} mark={issue.isEpic ? <EpicIcon size={16} /> : <IssueMark status={storedStatus(issue.status)} />} tone={issue.isEpic ? 'quiet' : undefined}
+    title={issue.title} reference={`#${issue.number}`} facts={[mixed && <span title={repository}>{repoShort(repository)}</span>, issue.author]} updatedAt={issue.updatedAt} comments={issue.commentCount}
+    labels={issue.labels.map(name => ({ name, color: labelColors[name], on: labelFilter === name, onPick: () => onFilterLabel(name) }))} assignees={issue.assignees} task={task !== null}
+    actions={act === null ? undefined : <Button variant="ghost" size="icon-xs" type="button" title={act.name} aria-label={act.name} onClick={act.run}><CodeXml className="size-3.5" aria-hidden="true" /></Button>} />;
 }

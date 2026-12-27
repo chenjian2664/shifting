@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button, Failure, Spinner } from '@shifting/ui/slate';
+import { Button, EpicIcon, Failure, Spinner } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, CircleDot, FolderGit2, Layers, LockKeyhole, Pencil, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, CircleDot, FolderGit2, LockKeyhole, Pencil, TriangleAlert } from 'lucide-react';
 import { AttachButton } from '../agents/AddWork';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import { FileChips, useMessageFiles } from '../assistant/MessageFiles';
@@ -181,7 +181,7 @@ function Place({ draft, workspaces, epics, jiraConnected, change }: {
       : <span className="wi-muted new-work__repository">{workspaces.filter(value => value.id === owner).map(repositoryOf)}</span>}
     {destination === 'LOCAL' && <>
       <Pick name="Kind" value={draft.kind} disabled={disabled} options={Object.entries(KIND_LABELS)} onChange={value => change({ kind: value as WorkItemDto['kind'] })} />
-      <Pick name="Epic" value={draft.epic} icon={<Layers size={16} aria-hidden="true" />} disabled={disabled} onChange={value => change({ epic: value })}
+      <Pick name="Epic" value={draft.epic} icon={<EpicIcon size={16} />} disabled={disabled} onChange={value => change({ epic: value })}
         options={[['', 'No epic'], ...epics.filter(row => (row.workspaceId ?? row.work?.workspaceId) === owner)
           .map(row => [row.work?.isEpic ? `LOCAL:${row.id}` : row.id, row.title] as [string, string])]} />
     </>}

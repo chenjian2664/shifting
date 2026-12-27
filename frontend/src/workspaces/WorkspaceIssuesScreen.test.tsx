@@ -16,7 +16,7 @@ import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { RepositoryMetadataDto, WorkspaceIssueDetailDto, WorkspaceIssueTimelineEventDto } from '../types';
-import { IssueDevelopmentActions } from './IssueRow';
+import { IssueRow } from './IssueRow';
 import IssueDetails, { issueAssigneeOptions } from './IssueDetails';
 import { IssueMark, storedStatus } from './IssueStatus';
 import { detailIsBehind, IssueOverview, issueParticipants, loadWorkspaceIssueDetail } from './WorkspaceIssuesScreen';
@@ -62,28 +62,43 @@ const metadata: RepositoryMetadataDto = {
   labelsTopicsSyncedAt: null,
 };
 
+type Listed = typeof issue & { isEpic?: boolean; developmentTask?: { taskId: string; workspaceId: string; ended?: boolean } };
+const row = (value: Listed, more: { mixed?: boolean; canStart?: boolean } = {}) => renderToStaticMarkup(<IssueRow issue={value} repository="owner/repo" mixed={more.mixed ?? false} labelColors={{}} labelFilter=""
+  onFilterLabel={() => {}} selected={false} onPick={() => {}} onStart={more.canStart === false ? undefined : () => {}} onOpenTask={() => {}} />);
+
 describe('WorkspaceIssuesScreen', () => {
-  it('keeps View task available for an Epic with previous development and prevents another launch', () => {
-    const actions = (value: typeof issue & { isEpic?: boolean; developmentTask?: { taskId: string; workspaceId: string; ended?: boolean } }) => renderToStaticMarkup(
-      <IssueDevelopmentActions issue={value} onStart={() => {}} onViewTask={() => {}} onToggleEpic={() => {}} />);
-    expect(actions(issue)).toContain('Start development');
-    expect(actions({ ...issue, isEpic: true })).not.toContain('Start development');
-    const linked = actions({ ...issue, isEpic: true, developmentTask: { taskId: 'completed-task', workspaceId: 'fork-workspace' } });
-    expect(linked).toContain('View task');
-    expect(linked).toContain('Unmark as Epic');
-    expect(linked).not.toContain('Start development');
-    expect(actions({ ...issue, isEpic: true, developmentTask: { taskId: 'completed-task', workspaceId: 'fork-workspace', ended: true } })).toBe(linked);
+  it('keeps Open task available for an Epic with previous development and prevents another launch', () => {
+    expect(row(issue)).toContain('Start task');
+    expect(row(issue, { canStart: false })).not.toContain('Start task');
+    expect(row({ ...issue, isEpic: true })).not.toContain('Start task');
+    // With nothing to press, the people it is for keep their place under the pointer.
+    expect(row(issue)).toContain('wi-item__actions');
+    expect(row({ ...issue, isEpic: true })).not.toContain('wi-item__actions');
+    const linked = row({ ...issue, isEpic: true, developmentTask: { taskId: 'completed-task', workspaceId: 'fork-workspace' } });
+    expect(linked).toContain('Open task');
+    expect(linked).not.toContain('Start task');
+    expect(row({ ...issue, isEpic: true, developmentTask: { taskId: 'completed-task', workspaceId: 'fork-workspace', ended: true } })).toBe(linked);
   });
 
   it('starts another task once the last one is over', () => {
-    const actions = (ended?: boolean) => renderToStaticMarkup(<IssueDevelopmentActions issue={{ ...issue, developmentTask: { taskId: 'task', workspaceId: 'workspace', ended } }}
-      onStart={() => {}} onViewTask={() => {}} />);
-    expect(actions(true)).toContain('Start development');
-    expect(actions(true)).not.toContain('View task');
+    const after = (ended?: boolean) => row({ ...issue, developmentTask: { taskId: 'task', workspaceId: 'workspace', ended } });
+    expect(after(true)).toContain('Start task');
+    expect(after(true)).not.toContain('Open task');
     for (const working of [false, undefined]) {
-      expect(actions(working)).toContain('View task');
-      expect(actions(working)).not.toContain('Start development');
+      expect(after(working)).toContain('Open task');
+      expect(after(working)).not.toContain('Start task');
     }
+  });
+
+  it('names an issue’s repository only among others, and says nothing of what it has none of', () => {
+    const words = (html: string) => html.replace(/<time.*?<\/time>/g, '').replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+    expect(words(row(issue))).toBe('|Example issue| #7|alice|1|correctness|');
+    expect(words(row(issue, { mixed: true }))).toBe('|Example issue| #7|repo|alice|1|correctness|');
+    expect(words(row({ ...issue, commentCount: 0, labels: [] }))).toBe('|Example issue| #7|alice|');
+    expect(words(row({ ...issue, labels: ['one', 'two', 'three'] }))).toContain('|one|two|three|+2|');
+    expect(row({ ...issue, labels: ['one', 'two', 'three'] })).toContain('title="two, three"');
+    expect(row(issue)).toContain('Assigned to bob');
+    expect(row(issue)).not.toContain('Has a task');
   });
 
   it('refreshes a missing local detail snapshot before displaying its type', async () => {
@@ -139,7 +154,7 @@ describe('WorkspaceIssuesScreen', () => {
         children: [{ repository: 'owner/repo', number: 9, title: 'A part of it', url: 'https://github.com/owner/repo/issues/9', status: progress }],
         pullRequests: [{ repository: 'owner/repo', number: 12, title: 'The fix', url: 'https://github.com/owner/repo/pull/12', state: 'draft' }] }} />);
 
-    expect([...html.matchAll(/<section class="pull-details__section" aria-label="([^"]+)"/g)].map(match => match[1]))
+    expect([...html.matchAll(/<section class="pull-details__section[^"]*" aria-label="([^"]+)"/g)].map(match => match[1]))
       .toEqual(['Assignees', 'Participants', 'Task', 'Labels', 'Linked work items', 'Linked pull requests', 'Properties']);
     expect(html).toContain('A part of it<small>repo #9 · In progress</small>');
     expect(html).toContain('The fix<small>repo #12 · closes this issue</small>');
@@ -162,13 +177,11 @@ describe('WorkspaceIssuesScreen', () => {
     expect(mark(null)).toBe(mark('Backlog'));
   });
 
-  it('uses the pull-request heading treatment for issue-form sections', () => {
+  it('draws the sections of an issue form as second headings', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/css/pulls.css'), 'utf8');
-    const headingRule = css.match(/:root \.slate-prose \.markdown-body :is\(h1, h2\),[^{]*\{[^}]*\}/)?.[0] ?? '';
+    const look = (selector: string) => css.slice(css.indexOf(`\n${selector} {`)).match(/\{([^}]*)\}/)?.[1];
 
-    expect(headingRule).toContain(':root .issue-overview .pr-description .markdown-body h3');
-    expect(headingRule).toContain('border-bottom: 1px solid var(--border)');
-    expect(headingRule).toContain('font-size: var(--font-size-h4)');
+    expect(look('.issue-overview .pr-description .markdown-body h3')).toBe(look(':is(.markdown-body, .agt-md) h2'));
   });
 
   it('deduplicates participants and keeps the best avatar', () => {

@@ -89,7 +89,7 @@ export async function run() {
       try {
         await until(() => failures().length === 2, 'The details and the linked work each say that they could not be read');
         assert(failures().join() === `Couldn’t load the issue’s details${REFUSED}Try again,Couldn’t load linked work${REFUSED}Try again`, `What and why: ${failures().join()}`);
-        assert(part('Linked pull requests').textContent?.includes('Not loaded yet') === true && part('Properties').textContent?.includes('MilestoneNot loaded yet') === true
+        assert(part('Linked pull requests').textContent?.includes('Not loaded yet') === true && !part('Properties').textContent?.includes('Milestone')
           && element<HTMLSelectElement>('[aria-label="Issue type"]').selectedOptions[0].text === 'Not loaded yet', `Nothing that is not known is called None: ${element('.pull-details').textContent}`);
 
         press(button('Add assignees')); await settle();
@@ -104,7 +104,7 @@ export async function run() {
         offline.clear();
         press(button('Try again', element('.issues-detail > .slate-state')));
         await until(() => failures().length === 1, 'The details are read');
-        assert(part('Linked pull requests').textContent?.includes('None') === true && part('Properties').textContent?.includes('MilestoneNone') === true, 'and now None means none');
+        assert(part('Linked pull requests').textContent?.includes('None') === true && !part('Properties').textContent?.includes('Not loaded yet'), 'and now None means none');
         press(button('Try again')); await until(() => failures().length === 0, 'The linked work is read');
         assert(part('Linked work items').textContent?.includes('None') === true, 'and there is none');
 
@@ -117,7 +117,7 @@ export async function run() {
         offline.add('detail');
         (await headerChoice('Refresh')).click();
         await until(() => document.querySelector('.sh-toast:not([data-leaving]) .sh-toast__text')?.textContent === `Couldn’t refresh. ${REFUSED}`, 'Refresh says that it failed');
-        assert(failures().length === 0 && part('Properties').textContent?.includes('MilestoneNone') === true, 'and leaves the page as it was');
+        assert(failures().length === 0 && !part('Properties').textContent?.includes('Not loaded yet'), 'and leaves the page as it was');
       }
       finally { view.dispose(); }
     }],
@@ -167,7 +167,7 @@ export async function run() {
       const view = page(new Set(), { refreshWorkspaceIssueDetail: async (workspace: string, number: number) => { await ask('details'); return reads.fetchWorkspaceIssueDetail(workspace, number); } } as Partial<Bridge>);
       const place = () => element('[aria-label="Add a comment"]').getBoundingClientRect().top;
       try {
-        await until(() => document.querySelector('.pull-details')?.textContent?.includes('MilestoneNone') === true, 'It was read once');
+        await until(() => document.querySelector('.pull-details')?.textContent?.includes('Linked pull requestsNone') === true, 'It was read once');
         const before = place();
         (await headerChoice('Refresh')).click(); await until(() => asked.length === 1, 'It is read again');
         assert(place() === before, `The comment box stays where it was meanwhile: ${before} px, then ${place()} px`);

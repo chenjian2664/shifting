@@ -197,7 +197,7 @@ async function commentsUsePostResponse(): Promise<void> {
     reconciliation.resolve({ ...detail(7, [{ ...created, remoteId: 98, body: 'Earlier discussion' }, created]), currentType: 'Bug', availableTypes: ['Bug'] });
     await settle();
     assert(comments().join('|') === 'Earlier discussion|A confirmed comment' && !(await headerChoice('Refresh', host)).disabled
-      && [...host.querySelectorAll('.issue-chip')].some(chip => chip.textContent === 'Bug'),
+      && [...host.querySelectorAll('.work-fact__link')].some(fact => fact.textContent === 'TypeBug'),
     'The background reload restores complete history and metadata without duplicating the confirmed comment');
 
     post = Promise.withResolvers<WorkspaceIssueTimelineEventDto>();
@@ -412,9 +412,9 @@ async function changesStatus(): Promise<void> {
     flushSync(() => root.render(<WorkspaceIssuesScreen workspaceId="workspace-1" repository="upstream/app" initialIssueNumber={7} />));
     await until(() => shown() === 'Todo' && host.querySelector('.pull-details') !== null, 'An issue opens on its own step, with its details beside it');
     button('Hide details', host).click(); await settle();
-    assert(/bob\|bug\|.*#12$/.test([...host.querySelectorAll('.issue-chip')].map(chip => chip.textContent).join('|')), 'Put away, the details leave one line under the title');
+    assert(/bob\|bug\|.*#12$/.test([...host.querySelectorAll('.work-fact__link')].map(fact => fact.textContent).join('|')), `Put away, the details leave one line under the title: ${host.querySelector('.work-head__facts')?.textContent}`);
     button('Show details', host).click(); await settle();
-    assert(host.querySelector('.issue-chip') === null && host.querySelector('.pull-details') !== null, 'They come back with the same button');
+    assert(host.querySelector('.work-head__facts > .work-fact__link') === null && host.querySelector('.pull-details') !== null, 'They come back with the same button');
     await pick('In review');
     assert(writes.join() === '7: In review' && shown() === 'In review' && host.querySelector('.pr-composer__close') !== null, `A step moves the open issue: ${writes.join()}`);
     await pick('Duplicate');

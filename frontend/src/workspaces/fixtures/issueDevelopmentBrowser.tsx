@@ -120,7 +120,7 @@ async function issueToTask(): Promise<void> {
     showIssue(); await settle();
     setCached('home:issues', [{ title: 'stale suggestion' }]);
     (await headerChoice('Mark as Epic', host)).click(); await settle();
-    assert(f.epicWrites === 1 && host.querySelector('.issues-epic-badge') !== null, 'Mark must persist and display Epic');
+    assert(f.epicWrites === 1 && [...host.querySelectorAll('.work-head__facts > .work-fact')].some(fact => fact.textContent === 'Epic'), 'Mark must persist and display Epic');
     assert(!host.textContent?.includes('Start task') && f.created.length === 0, 'Epic must remove launch without creating a task');
     assert((getCached<unknown[]>('home:issues') ?? []).length === 0, 'Epic invalidation must clear Home seeds');
     (await headerChoice('Unmark as Epic', host)).click(); await settle();
@@ -160,7 +160,7 @@ async function issueToTask(): Promise<void> {
       onOpenTask={() => { throw new Error('Creation must use returned workspace'); }} onOpenReview={() => {}}
       onOpenCreatedTask={task => { window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id); }} />));
     await settle();
-    button(host, 'Open issue: upstream/app#7').focus();
+    button(host, 'Open issue: upstream/app #7').focus();
     await until(() => document.querySelector('.ref-card') !== null, 'Focusing the source shows its card');
     assert(f.created.length === 0 && document.querySelector('.ref-card')?.textContent?.includes('Preserve the existing upload API.') === true, 'Opening composer must preview context without starting');
     const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]');
@@ -262,7 +262,7 @@ async function refreshAndCancel(): Promise<void> {
     changeInput(input, 'Keep my additional instructions'); await settle();
     f.issue = { ...f.issue, title: 'Updated issue title', body: 'Updated issue description', updatedAt: '2026-09-03T00:00:00Z' };
     button(host, 'Refresh issue').click(); await settle();
-    button(host, 'Open issue: upstream/app#7').focus();
+    button(host, 'Open issue: upstream/app #7').focus();
     await until(() => document.querySelector('.ref-card') !== null, 'Focusing the source shows its card');
     assert(input.value === 'Keep my additional instructions' && document.querySelector('.ref-card')?.textContent?.includes('Updated issue description') === true,
       'Source refresh must update the attachment without losing user instructions');
@@ -293,13 +293,13 @@ async function retainedSource(): Promise<void> {
     <AgentTaskBody state={{ ...initialAgentTaskState(), task, connection: 'open' }} models={[]} {...TASK_BODY_NOOPS} />));
   try {
     show(task);
-    button(host, 'Open issue: upstream/app#7').click();
+    button(host, 'Open issue: upstream/app #7').click();
     const target = opened.at(-1);
     assert(target?.kind === 'issue' && target.workspaceId === task.workspaceId && target.repo === 'upstream/app' && target.number === 7,
       'The source opens the original issue over the task');
-    button(host, 'Open issue: upstream/app#7').focus();
-    await until(() => document.querySelector('[aria-label="View issue in browser: upstream/app#7"]') !== null, 'Pointing at the source shows its card');
-    button(document.body, 'View issue in browser: upstream/app#7').click();
+    button(host, 'Open issue: upstream/app #7').focus();
+    await until(() => document.querySelector('[aria-label="View issue in browser: upstream/app #7"]') !== null, 'Pointing at the source shows its card');
+    button(document.body, 'View issue in browser: upstream/app #7').click();
     assert(f.opened[0] === f.issue.htmlUrl, 'Completed task must open retained source URL without a cache lookup');
     host.style.width = '420px';
     assert(task.issueSource, 'The task has a retained issue');
@@ -363,7 +363,7 @@ export async function mountIssueConversation(running = false): Promise<{ x: numb
   assert(sourceBox.height <= 44 && below >= sourceBox.bottom && below - sourceBox.bottom <= 12, `Source must remain compact immediately above input (${sourceBox.height}px tall, ${below - sourceBox.bottom}px above it)`);
   assert(sourceBox.right <= innerWidth && sourceBox.left >= 0 && composerBox.bottom <= innerHeight, 'Dock must fit the viewport');
   const request = conversationHost.querySelector<HTMLElement>('.agt-instruction');
-  assert(request !== null && request.querySelector('.agt-instruction__row')?.textContent === 'Start developmentupstream/app#7'
+  assert(request !== null && request.querySelector('.agt-instruction__row')?.textContent === 'Start developmentupstream/app #7'
     && request.textContent?.includes('flow.png') === true,
   'Compact first request must retain the source and image attachments, including on old backend responses');
   assert(!conversationHost.innerText.includes('INTERNAL GENERATED') && request.querySelector('.agt-instruction__prompt > pre')?.textContent?.includes('INTERNAL GENERATED') === true,
@@ -402,7 +402,7 @@ export async function mountIssueConversation(running = false): Promise<{ x: numb
     assert(checks.length === 2 && checks.every(check => check.disabled) && checks[0].checked && !checks[1].checked,
       'Commentary checkboxes must render checked state and remain read-only');
   }
-  const buttonBox = button(conversationHost, 'Open issue: upstream/app#7').getBoundingClientRect();
+  const buttonBox = button(conversationHost, 'Open issue: upstream/app #7').getBoundingClientRect();
   return { x: buttonBox.left + buttonBox.width / 2, y: buttonBox.top + buttonBox.height / 2 };
 }
 
@@ -420,7 +420,7 @@ export async function verifyIssuePreview(): Promise<void> {
 
 export async function verifyIssueKeyboard(): Promise<void> {
   assert(conversationHost !== null, 'Conversation is mounted');
-  const source = button(conversationHost, 'Open issue: upstream/app#7');
+  const source = button(conversationHost, 'Open issue: upstream/app #7');
   source.focus(); await settle();
   await verifyIssuePreview();
   source.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
@@ -524,7 +524,7 @@ async function lastTaskOver(): Promise<void> {
   const offered = () => [...document.querySelectorAll('.atn-menu .slate-menu__label')].map(choice => choice.textContent);
   try {
     show('ended'); await settle(); await settle(); await settle();
-    assert(last().innerText === 'Why is it blank?\nCodex · ended 3 Aug', `The details say how the last task ended: ${last().innerText}`);
+    assert(last().innerText === 'Why is it blank?\nCodex · ended Aug 3', `The details say how the last task ended: ${last().innerText}`);
     assert(button(host, 'Start task') !== null && button(host, 'Start a task') !== null && !host.textContent?.includes('Open task'), 'Start is back in the header and beside the task');
     await headerChoice('Copy link', host);
     assert(!offered().includes('Open the last task'), `The menu does not repeat what the details show: ${offered().join()}`);
@@ -664,7 +664,7 @@ async function localDevelopmentThroughWorkspace(): Promise<void> {
   window.addEventListener(ZOOM_REFERENCE, onZoom);
   try {
     show('home'); await settle();
-    button(host, 'Start development').click(); await settle();
+    button(host, 'Start task').click(); await settle();
     assert(window.location.hash === '' && host.querySelector('.start-item__updates') === null, 'A local start waits for confirmation without remote actions');
     choose(dialogSelect(host, 'Finish local work'), 'ACCEPTED_RESULT'); await settle();
     button(host, 'Start task').click();
@@ -675,7 +675,7 @@ async function localDevelopmentThroughWorkspace(): Promise<void> {
     assert(f.created.length === 1 && f.created[0].itemSettings?.completionRule === 'ACCEPTED_RESULT' && f.created[0].itemSettings.updates === null
       && f.created[0].workItemId === item.id && f.created[0].message.includes(item.title)
       && f.created[0].message.includes('Deliver only this work item'),
-      `Start development binds the work without a composer step: ${JSON.stringify(f.created)} ${failures.join(' | ')}`);
+      `Start task binds the work without a composer step: ${JSON.stringify(f.created)} ${failures.join(' | ')}`);
     const card = host.querySelector<HTMLElement>('.agt-work-request');
     assert(card !== null && card.innerText.includes(item.title) && card.innerText.includes(epic.title) && !card.innerText.includes('Deliver only this work item'),
       'Startup shows the work title and parent Epic while keeping the generated instructions folded');
@@ -690,7 +690,7 @@ async function localDevelopmentThroughWorkspace(): Promise<void> {
     const openedEpic = opened.at(-1);
     assert(openedEpic?.kind === 'issue' && openedEpic.number === 7 && openedEpic.repo === 'upstream/app', 'The parent link opens its Epic');
     finishCreation(); await settle(); await settle();
-    assert(window.location.hash === workspaceAgentTaskRoute(f.workspaceId, f.created[0].taskId), `Start development lands on the task's conversation: ${window.location.hash}`);
+    assert(window.location.hash === workspaceAgentTaskRoute(f.workspaceId, f.created[0].taskId), `Start task lands on the task's conversation: ${window.location.hash}`);
 
     // A start that asks for review, as a Goal's prepared request does, waits in the composer.
     startEpicWork({ workspaceId: f.workspaceId, itemId: item.id, draft: 'A prepared request' });
@@ -765,7 +765,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['Ask about this opens the composer with the email named and its Google server picked', askedFromGoogle],
     ['Work without a source opens the composer with its title and names the work', workAttempt],
     ['A decided start sends itself once, with its source, and is left to the user when blocked', decidedStart],
-    ['Local Start development opens its task directly with work-item and parent context', localDevelopmentThroughWorkspace],
+    ['Local Start task opens its task directly with work-item and parent context', localDevelopmentThroughWorkspace],
     ['Issue Epic actions, composer, replay and linked workspace navigation', issueToTask],
     ['Issue details start directly with the confirmed task settings', startIssueFromDetail],
     ['Source refresh preserves instructions and blocks Epics without launching', refreshAndCancel],

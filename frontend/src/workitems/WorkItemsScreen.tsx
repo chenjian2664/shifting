@@ -12,20 +12,25 @@
  * limitations under the License.
  */
 
-import { Button, Failure, Loading, RefreshButton, WaitButton } from '@shifting/ui/slate';
+import { exactTime } from '@shifting/ui/displayText';
+import { Button, EpicIcon, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { useUsedName } from '../lastUsed';
 import { useAsyncAction } from '../useAsyncAction';
 import { useAgentAvailability } from '../agents/availability';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ChevronRight, CircleCheck, CircleDot, CircleDotDashed, CircleX, ExternalLink, Flag, Link2, ListTodo, LockKeyhole, Pencil, Play, Plus,
+import { ChevronRight, CircleCheck, CircleDot, CircleDotDashed, CircleSlash, CircleX, CodeXml, ExternalLink, Link2, LockKeyhole, Pencil, Play, Plus,
   RotateCcw, Upload, X } from 'lucide-react';
 import { LocalBadge, Pill, SourceIcon } from '../cards/Card';
 import type { WorkspaceDto } from '../types';
 import { type CompletionRule, type WorkItemDto, type WorkItemKind, type WorkItemPriority, type GoalItemDto, type Publication, type UnifiedWorkItem } from './contracts';
-import { GOAL_SOURCES, KIND_LABELS, isOpen, progressWidths, summarize, tasksOf, waitingOn } from './model';
+import { GOAL_SOURCES, KIND_LABELS, WORK_STATES, isOpen, summarize, tasksOf, waitingOn } from './model';
 import { GOALS_CHANGED } from './changes';
 import { zoomReference } from '../githubReference';
-import type { AttentionTone } from '../home/attention';
+import RepoCrumb from '../RepoCrumb';
+import { repoShort } from '../reviews/model';
+import StatusMenu, { type StatusChoice } from '../StatusMenu';
+import { ChoiceFact, EpicFact, ParentFact } from '../WorkFacts';
+import WorkHeader, { useHeading, type WorkChoice } from '../WorkHeader';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import { useLoaded } from '../settings/saves';
@@ -50,43 +55,44 @@ type LocalItem = UnifiedWorkItem & { work: WorkItemDto };
 /** An Epic as a work item names it: its key, and its key and title together. */
 type EpicName = { id: string; label: string; title: string };
 
-const RULE: Record<CompletionRule, string> = { MERGED_DELIVERY: 'Merged delivery', ACCEPTED_RESULT: 'Accepted result' };
+const RULE: Record<CompletionRule, string> = { MERGED_DELIVERY: 'merged', ACCEPTED_RESULT: 'accepted' };
 const PRIORITY: Record<WorkItemPriority, string> = { HIGH: 'High', NORMAL: 'Normal', LOW: 'Low' };
-/** How each state reads here, and the state pill it borrows from pull requests. */
-const STATE: Record<WorkItemDto['state'], { label: string; pill: string }> = {
-  WORKING: { label: 'Working', pill: ' is-queued' },
-  PLANNED: { label: 'Planned', pill: '' },
-  DONE: { label: 'Finished', pill: ' is-merged' },
-  DROPPED: { label: 'Closed', pill: ' is-draft' },
+const STATE_MARKS = { PLANNED: CircleDot, WORKING: CircleDotDashed, DONE: CircleCheck, DROPPED: CircleSlash };
+const stateChoice = (state: WorkItemDto['state']): StatusChoice => {
+  const Mark = STATE_MARKS[state];
+  return { id: state, label: WORK_STATES[state], icon: <Mark size={16} aria-hidden="true" />, tone: state === 'DONE' ? 'merged' : 'draft' };
 };
+const OPEN_AGAIN: StatusChoice = { id: 'REOPEN', label: 'Open again', icon: <CircleDot size={16} aria-hidden="true" />, tone: 'draft' };
+/** What the status button offers: open work is done or closed, and what is over opens again. */
+const stateChoices = (state: WorkItemDto['state']): StatusChoice[] => [stateChoice(state),
+  ...state === 'DONE' ? [OPEN_AGAIN] : state === 'DROPPED' ? [stateChoice('DONE'), OPEN_AGAIN] : [stateChoice('DONE'), stateChoice('DROPPED')]];
 const LINK_KIND: Record<GoalItemDto['kind'], string> = { ISSUE: 'Issue', JIRA: 'Jira ticket', TASK: 'Agent task', PULL_REQUEST: 'Pull request' };
-const LINK_TONE: Record<GoalItemDto['state'], AttentionTone> = { WORKING: 'blue', MERGED: 'purple', IDLE: 'neutral', ENDED: 'neutral', UNKNOWN: 'neutral' };
+const ONLY_HERE = 'Only on this Mac. An agent can still deliver a pull request for it.';
 const CLOSED_BY_USER = 'Closed by the user';
 const FINISHED_BY_USER = 'Marked finished by user';
 const REOPENED_BY_USER = 'Reopened by the user';
 /** What each history action says and the icon it shows; any other action is named as recorded. */
-const EVENTS: Record<string, [string, typeof Plus, string]> = {
-  CREATED: ['Created this work item', Plus, ''],
-  EDIT: ['Edited the local context', Pencil, ''],
-  DROP: ['Closed this locally', CircleX, ' is-danger'],
-  REOPEN: ['Reopened this', RotateCcw, ' is-success'],
-  BEGIN: ['Started work', Play, ' is-warning'],
-  ACCEPT: ['Marked this done', CircleCheck, ' is-purple'],
-  FINISH: ['Marked this finished', CircleCheck, ' is-purple'],
-  DELIVERED: ['Done on merge', CircleCheck, ' is-purple'],
-  PUBLISHED: ['Pushed this to remote', Upload, ' is-link'],
-  LINKED: ['Linked', Link2, ''],
-  CONTEXT_UPDATED: ['Updated context links', Link2, ''],
+const EVENTS: Record<string, [string, typeof Plus]> = {
+  CREATED: ['Created this work item', Plus],
+  EDIT: ['Edited title and context', Pencil],
+  DROP: ['Closed this', CircleX],
+  REOPEN: ['Opened this again', RotateCcw],
+  BEGIN: ['Started work', Play],
+  ACCEPT: ['Marked this done', CircleCheck],
+  FINISH: ['Marked this done', CircleCheck],
+  DELIVERED: ['Done on merge', CircleCheck],
+  PUBLISHED: ['Pushed this to remote', Upload],
+  LINKED: ['Linked', Link2],
+  UNLINKED: ['Unlinked', Link2],
+  CONTEXT_UPDATED: ['Updated context links', Link2],
 };
+/** Actions that keep the work's whole text as it was then: their line opens to it. */
+const KEEPS_TEXT = ['CREATED', 'EDIT', 'ACCEPT'];
+/** Actions whose detail is the reason someone gave, which says nothing without what was done. */
+const GIVES_REASON = ['DROP', 'REOPEN'];
 const remoteOf = (work: WorkItemDto) => work.links.find(link => link.kind === 'ISSUE' || link.kind === 'JIRA');
 /** The attempt under way; another starts only once it ends. */
 const taskOf = (work: WorkItemDto) => tasksOf(work).findLast(link => link.state !== 'ENDED');
-const settledWord = (work: WorkItemDto) => `${work.state === 'DONE' ? 'finished' : work.state === 'DROPPED' ? 'closed' : 'updated'} ${relativeTime(work.updatedAt)}`;
-
-function StateIcon({ state, size = 16 }: { state: WorkItemDto['state']; size?: number }) {
-  const Icon = state === 'DONE' ? CircleCheck : state === 'DROPPED' ? CircleX : state === 'WORKING' ? CircleDotDashed : CircleDot;
-  return <Icon size={size} aria-hidden="true" />;
-}
 
 /** One local work item's detail: its context, linked work, close rule, history and actions. */
 export function LocalWorkItems({ workspace, zoomedItemId, headerAction }: { workspace: WorkspaceDto; zoomedItemId: string; headerAction?: ReactNode }) {
@@ -252,8 +258,28 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
   const decide = (command: { action: 'FINISH' | 'DROP' | 'REOPEN' | 'PRIORITIZE' | 'EDIT'; detail: string; priority?: WorkItemPriority; completionRule?: CompletionRule }) => run(async () => {
     await goals.decideWork(work, { operationId: crypto.randomUUID(), expectedRevision: work.revision, ...command }); await onChanged();
   });
+  // Only a change of the status shows on its button; any other keeps it from opening until it is through.
+  const [settling, setSettling] = useState(false);
+  const settle = (state: string) => {
+    setSettling(true);
+    void decide(state === 'DONE' ? { action: 'FINISH', detail: FINISHED_BY_USER } : state === 'DROPPED' ? { action: 'DROP', detail: CLOSED_BY_USER } : { action: 'REOPEN', detail: REOPENED_BY_USER })
+      .finally(() => setSettling(false));
+  };
+  const [heading, setHeading] = useHeading();
   const openLink = (link: GoalItemDto) => openGoalItem(link, workspace.id, taskId => zoomReference({ kind: 'task', workspaceId: workspace.id, taskId }));
   if (editing) return <WorkItemForm workspaceId={workspace.id} item={work} onClose={() => setEditing(false)} onSaved={async () => { await onChanged(); setEditing(false); }} headerAction={headerAction} />;
+  const beside = headerAction === undefined;
+  const showsWork = work.isEpic && workShown && !publishing;
+  const own = (icon: ReactNode) => <span className="work-head__own" role="img" aria-label={ONLY_HERE} title={ONLY_HERE}>{icon}</span>;
+  const lock = own(<LockKeyhole size={16} aria-hidden="true" />);
+  // Beside its name an Epic has the sign it has in every list; the lock stays before the repository.
+  const mark = work.isEpic ? own(<EpicIcon size={16} />) : lock;
+  const menu: WorkChoice[] = [
+    ...open ? [{ id: 'edit', label: 'Edit title and context', icon: <Pencil aria-hidden="true" />, hint: '', run: () => setEditing(true) }] : [],
+    ...canPublish ? [{ id: 'push', label: `Push to ${provider} or Jira…`, icon: <Upload aria-hidden="true" />, hint: '', run: () => { setWorkShown(false); onPublishing(true); } }] : [],
+    ...open || work.isEpic ? [{ id: 'epic', label: work.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <EpicIcon />, hint: !work.isEpic && work.epicId ? 'Take it out of its Epic first' : '', disabled: busy || !work.isEpic && !!work.epicId,
+      run: () => { void run(() => work.isEpic ? unmark.request(workspace.id, localEpicId(work.id), changeEpic) : changeEpic()); } }] : [],
+  ].map(choice => ({ ...choice, section: 'Work item' as const }));
   return <>
     {starting && (item.reference?.kind === 'ISSUE'
       ? <IssueStartDialog workspaceId={workspace.id} repository={repository} number={Number(item.reference.key.split('#').at(-1))} title={work.title} onCancel={() => setStarting(false)} />
@@ -262,60 +288,34 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
         startEpicWork({ workspaceId: workspace.id, itemId: work.id, launch, send,
           draft: `Develop this work item: ${work.title}\n\nDeliver only this work item.` });
       }} />)}
-    <DetailHeader label={remote ? `Work item · on ${item.source === 'JIRA' ? 'Jira' : provider} ${remote.label}` : 'Work item'}
-      tabs={work.isEpic ? <EpicTabs source={<><LocalBadge /> Context</>} progress={workProgress(all, localEpicId(work.id))} work={workShown && !publishing}
-        onWork={shown => { setWorkShown(shown); if (shown) onPublishing(false); }} /> : undefined}>
-      {remote && <Button variant="ghost" size="icon-sm" className="pull-detail__icon-action" type="button" title={`Open ${remote.label}`} aria-label={`Open ${remote.label}`} onClick={() => openLink(remote)}>
-        <ExternalLink size={16} aria-hidden="true" /></Button>}
-      <RefreshButton className="pull-detail__icon-action" title="Refresh" aria-label="Refresh" disabled={busy} onRefresh={onChanged} />
-      {(open || work.isEpic) && <WaitButton variant="outline" size="sm" className="work-items__toggle" aria-label={work.isEpic ? 'Unmark as Epic' : 'Mark as Epic'} aria-pressed={work.isEpic}
-        title={!work.isEpic && work.epicId ? 'Remove this item from its Epic before marking it as an Epic.' : work.isEpic ? 'Unmark as Epic' : 'Mark as Epic'}
-        busy={busy} disabled={!work.isEpic && !!work.epicId} onClick={() => run(() => work.isEpic ? unmark.request(workspace.id, localEpicId(work.id), changeEpic) : changeEpic())}>
-        <Flag size={14} aria-hidden="true" />{work.isEpic ? 'Epic' : 'Mark as Epic'}</WaitButton>}
-      {canPublish && <Button variant="outline" size="sm" className="work-items__toggle" type="button" aria-expanded={publishing} onClick={() => { setWorkShown(false); onPublishing(!publishing); }}>
-        <Upload size={14} aria-hidden="true" />Push to remote…</Button>}
-      {canStart && <Button size="sm" className="pull-detail__review-action" type="button" onClick={onStart}><Play size={14} aria-hidden="true" />Start development</Button>}
-      {task && <Button variant="outline" size="sm" type="button" onClick={onViewTask}><ListTodo size={14} aria-hidden="true" />View task</Button>}
-      {work.state !== 'DONE' && <WaitButton variant="outline" size="sm" busy={busy} onClick={() => decide({ action: 'FINISH', detail: FINISHED_BY_USER })}>
-        <CircleCheck size={14} aria-hidden="true" />Mark finished</WaitButton>}
-      {headerAction}
-    </DetailHeader>
+    <WorkHeader beside={beside} compact={showsWork} heading={showsWork ? null : heading} mark={mark} menu={menu} onRefresh={() => onChanged().then(() => null, errorMessage)} refreshing={false} actions={headerAction}
+      title={<h1 className="work-head__title"><span title={item.title}>{item.title}</span></h1>}
+      lead={beside ? <span className="work-head__lead">{lock}<RepoCrumb repo={repository} size={16} className="work-fact work-fact--repo" workspaceId={workspace.id} /></span> : <span className="work-head__where">
+        {mark}<span className="work-head__at"><RepoCrumb repo={repository} label={repoShort(repository)} size={16} className="work-head__repo" workspaceId={workspace.id} /></span>
+        <span className="work-head__here" title={item.title}>{item.title}</span>
+      </span>}
+      facts={<>
+        <StatusMenu current={stateChoice(work.state)} choices={busy && !settling ? null : stateChoices(work.state)} busy={settling} onPick={choice => settle(choice.id)} />
+        {work.isEpic && <EpicFact />}
+        {epic !== null && <ParentFact title={epic.title} progress={progress === null || progress.total === 0 ? null : `${progress.finished}/${progress.total}`} onOpen={onOpenEpic} />}
+        {work.kind !== 'DEVELOP' && <span className="work-fact">Kind <b>{KIND_LABELS[work.kind]}</b></span>}
+        <ChoiceFact name="Priority"><SavedSelect aria-label="Priority" value={work.priority} disabled={busy} onSave={priority => decide({ action: 'PRIORITIZE', detail: '', priority: priority as WorkItemPriority })}>
+          {Object.entries(PRIORITY).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SavedSelect></ChoiceFact>
+        <ChoiceFact name="Done when"><SavedSelect aria-label="Done when" value={work.completionRule} disabled={busy || !open} onSave={rule => decide({ action: 'EDIT', detail: '', completionRule: rule as CompletionRule })}>
+          {Object.entries(RULE).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SavedSelect></ChoiceFact>
+        {remote && <button type="button" className="work-fact__link" title={`Open ${remote.label}`} onClick={() => openLink(remote)}><small>On {remote.kind === 'JIRA' ? 'Jira' : provider}</small>{remote.label}<ExternalLink size={12} className="work-fact__mark" aria-hidden="true" /></button>}
+      </>}
+      act={(canStart || task !== undefined) && <Button variant="outline" size="sm" type="button" onClick={canStart ? onStart : onViewTask}><CodeXml aria-hidden="true" />{canStart ? 'Start task' : 'Open task'}</Button>}
+      views={work.isEpic && <div className="pull-detail__views"><EpicTabs source="Overview" progress={workProgress(all, localEpicId(work.id))} work={showsWork}
+        onWork={shown => { setWorkShown(shown); if (shown) onPublishing(false); }} /></div>} />
     {error && <div className="pull-detail__error" role="alert">{error}</div>}
-    {work.isEpic && workShown && !publishing
+    {showsWork
       ? <div className="pull-detail__body">
         <EpicWork epic={work} workspaceId={workspace.id} repository={repository} work={{ value: all, error: null, read: onChanged }} onShowSource={() => setWorkShown(false)} />
       </div>
       : <div className="pull-detail__body">
       <div className="pr-overview work-items__overview">
-        <section className="pr-overview__summary">
-          <div className="pr-overview__title">
-            <h1>{item.title}</h1>
-            {open && <button type="button" title="Edit title and context" aria-label="Edit title and context" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden="true" /></button>}
-          </div>
-          <div className="pr-overview__branches">
-            <span className={`pr-state${STATE[work.state].pill}`}><StateIcon state={work.state} size={16} /> {STATE[work.state].label}</span>
-            <LocalBadge />
-            <span>created {relativeTime(work.createdAt)}</span>
-            <span>· {settledWord(work)}</span>
-          </div>
-        </section>
-        <div className="pr-overview__rule" />
-        <div className="pr-meta">
-          <span><small>Visibility</small>{remote
-            ? <>Local + <SourceIcon source={GOAL_SOURCES[remote.kind]} size={14} />{remote.kind === 'JIRA' ? 'Jira' : provider} {remote.label}</>
-            : <><LockKeyhole size={14} aria-hidden="true" />Local only</>}</span>
-          <span><small>Kind</small>{KIND_LABELS[work.kind]}</span>
-          <label className={`pr-meta__chip issue-type-chip${work.priority === 'HIGH' ? ' is-high' : ''}`}><small>Priority</small>
-            <SavedSelect aria-label="Priority" value={work.priority} disabled={busy} onSave={priority => decide({ action: 'PRIORITIZE', detail: '', priority: priority as WorkItemPriority })}>
-              {Object.entries(PRIORITY).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </SavedSelect>
-          </label>
-          <label className="pr-meta__chip issue-type-chip"><small>Done when</small>
-            <SavedSelect aria-label="Done when" value={work.completionRule} disabled={busy || !open} onSave={rule => decide({ action: 'EDIT', detail: '', completionRule: rule as CompletionRule })}>
-              {Object.entries(RULE).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </SavedSelect>
-          </label>
-        </div>
+        {!beside && <div className="work-heading" ref={setHeading} />}
         {publishing && canPublish && <PublishWorkItem workspace={workspace} item={work} onChanged={onChanged} onClose={() => onPublishing(false)} />}
         <div className="work-items__cards">
           <article className="pr-card pr-description">
@@ -330,71 +330,55 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
               <MarkdownBody body={work.acceptanceCriteria} repository={repository} />
             </>}
             <WorkItemContextLinks work={work} catalog={catalog} onChanged={onChanged} />
-            <footer className="work-items__card-foot"><LockKeyhole size={12} aria-hidden="true" />{remote
-              ? `Pushed to ${remote.kind === 'JIRA' ? 'Jira as' : `${provider} as issue`} ${remote.label}. Local history and task conversations stay local.`
-              : 'Private local work. Development can deliver a pull request without creating an issue or ticket.'}</footer>
           </article>
           <LinkedWork work={work} onChanged={onChanged} />
           {remote && (remote.kind === 'ISSUE' || remote.kind === 'JIRA')
             && <CloseRuleCard work={work} source={{ kind: remote.kind, label: remote.label }} onChanged={onChanged} />}
-          {/* Linked pull requests and tasks list themselves above; this card keeps the start, the source, the Epic and what it waits on. */}
-          {(development.length === 0 || remote || epic !== null && progress !== null || blockers.length > 0) && <article className="pr-card">
+          {/* Linked pull requests and tasks list themselves above; this card keeps the start, the source and what it waits on. */}
+          {(development.length === 0 || remote || blockers.length > 0) && <article className="pr-card">
             <header className="pr-card__header">
               <strong>Development</strong>
               {development.length === 0 && <span>· not started</span>}
             </header>
             {development.length === 0 && <div className="work-items__dev-row is-empty">
               <span>No task yet. An agent reads this context and can deliver a pull request without creating an issue or ticket.</span>
-              {canStart && <Button variant="outline" size="sm" type="button" onClick={onStart}>Start development</Button>}
+              {canStart && <Button variant="outline" size="sm" type="button" onClick={onStart}><CodeXml aria-hidden="true" />Start task</Button>}
             </div>}
             {work.links.filter(link => link.kind === 'ISSUE' || link.kind === 'JIRA').map(link => <div className="work-items__dev-row" key={`${link.kind}:${link.key}`}>
               <SourceIcon source={GOAL_SOURCES[link.kind]} size={16} tinted ended={link.state === 'MERGED' ? 'merged' : null} />
               <span><button type="button" className="work-items__link" onClick={() => openLink(link)}>{link.title}</button><span className="card-key">{link.label}</span>
                 <small>{link.kind === 'ISSUE' ? `${provider} issue` : LINK_KIND[link.kind]}</small></span>
-              <Pill tone={LINK_TONE[link.state]} className="is-square">{link.status}</Pill>
+              <Pill tone={link.state === 'MERGED' ? 'purple' : 'neutral'} className="is-square">{link.status}</Pill>
             </div>)}
-            {epic !== null && progress !== null && <div className="work-items__dev-row">
-              <Flag size={16} aria-hidden="true" />
-              <span><small>Epic</small><button type="button" className="work-items__link" onClick={onOpenEpic}>{epic.title}</button></span>
-              <span className="work-items__progress">
-                <span className="epic-progress" aria-hidden="true"><span className="is-done" style={{ width: progressWidths(progress).finished }} /></span>
-                {progress.finished} of {progress.total} done
-              </span>
-            </div>}
             {blockers.length > 0 && <div className="work-items__dev-row">
               <Link2 size={16} aria-hidden="true" />
               <span><small>Waiting on</small>{blockers.join(', ')}</span>
             </div>}
           </article>}
-          <details className="work-items__history" open>
+          <details className="work-items__history">
             <summary><ChevronRight size={14} aria-hidden="true" />History<span>{work.history.length}</span></summary>
-            <div className="pr-timeline">
-              {work.history.toReversed().map(event => {
-                const [words, Icon, tone] = EVENTS[event.action] ?? [`${event.action.charAt(0)}${event.action.slice(1).toLowerCase().replaceAll('_', ' ')}`, CircleDot, ''];
-                const canned = event.detail === CLOSED_BY_USER || event.detail === FINISHED_BY_USER || event.detail === REOPENED_BY_USER;
-                // Creation wraps the original Markdown in labels; keep them outside its headings, lists and code fences.
-                const detail = event.action === 'CREATED'
-                  ? event.detail.replace(/^(Work item accepted: [\s\S]*?)\nSuccess: ([\s\S]*)\n(Completion: [^\n]+)$/, '$1\n\nSuccess:\n\n$2\n\n$3') : event.detail;
-                return <div className="pr-event work-items__event" key={event.operationId}>
-                  <span className={`issues-event-marker${tone}`}><Icon size={14} aria-hidden="true" /></span>
-                  <div>
-                    {words} <time>· {relativeTime(event.at)}</time>
-                    {detail && !canned && <MarkdownBody className="work-items__event-detail" body={detail} repository={repository} />}
-                  </div>
-                </div>;
-              })}
-            </div>
+            {work.history.toReversed().map(event => <HistoryEvent key={event.operationId} event={event} repository={repository} />)}
           </details>
-          <div className="work-items__actions is-last">
-            {open
-              ? <WaitButton key="close" variant="outline" size="sm" busy={busy} onClick={() => decide({ action: 'DROP', detail: CLOSED_BY_USER })}><CircleX size={14} aria-hidden="true" />Close locally</WaitButton>
-              : <WaitButton key="reopen" variant="outline" size="sm" busy={busy} onClick={() => decide({ action: 'REOPEN', detail: REOPENED_BY_USER })}><RotateCcw size={14} aria-hidden="true" />Reopen local work</WaitButton>}
-          </div>
         </div>
       </div>
     </div>}
     {unmark.dialog}
   </>;
+}
+
+/** One line of the history. One that keeps the work's text as it was then opens to it. */
+function HistoryEvent({ event, repository }: { event: WorkItemDto['history'][number]; repository: string }) {
+  const [words, Icon] = EVENTS[event.action] ?? [`${event.action.charAt(0)}${event.action.slice(1).toLowerCase().replaceAll('_', ' ')}`, CircleDot];
+  const detail = [CLOSED_BY_USER, FINISHED_BY_USER, REOPENED_BY_USER].includes(event.detail) ? ''
+    // Creation wraps the original Markdown in labels; keep them outside its headings, lists and code fences.
+    : event.action === 'CREATED' ? event.detail.replace(/^(Work item accepted: [\s\S]*?)\nSuccess: ([\s\S]*)\n(Completion: [^\n]+)$/, '$1\n\nSuccess:\n\n$2\n\n$3') : event.detail;
+  const at = <time dateTime={event.at} title={exactTime(event.at)}> · {relativeTime(event.at, { suffix: false })}</time>;
+  const icon = <Icon size={14} aria-hidden="true" />;
+  if (detail !== '' && KEEPS_TEXT.includes(event.action)) {
+    return <details className="work-items__event is-text"><summary>{icon}<span>{words}{at}</span><ChevronRight size={12} aria-hidden="true" /></summary><MarkdownBody body={detail} repository={repository} /></details>;
+  }
+  return <div className="work-items__event">{icon}<div>{(detail === '' || GIVES_REASON.includes(event.action)) && words}{detail !== '' && GIVES_REASON.includes(event.action) && ': '}
+    {detail !== '' && <MarkdownBody className="work-items__event-detail" body={detail} repository={repository} />}{at}</div></div>;
 }
 
 function PublishWorkItem({ workspace, item, onChanged, onClose }: { workspace: WorkspaceDto; item: WorkItemDto; onChanged: () => Promise<void>; onClose: () => void }) {

@@ -122,11 +122,5 @@ export function useIssuePages(scope: string, sources: IssueSource[], filter: Iss
     setMore({ loading: false, error });
   }, []);
 
-  /** Changes one loaded card in place, such as after marking it an Epic. */
-  const patch = useCallback((id: number, change: Partial<IssueCard>) => {
-    setPages(shown => Object.fromEntries(Object.entries(shown).map(([provider, page]) => [provider,
-      { ...page, issues: page.issues.map(issue => issue.id === id ? { ...issue, ...change } : issue) }])) as IssuePages);
-  }, []);
-
-  return { pages, error, reread, more, loadMore, patch };
+  return { pages, error, reread, more, loadMore };
 }
