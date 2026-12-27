@@ -14,8 +14,7 @@
 
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog';
-import type { IdeUnsavedChanges } from '../ide/contracts';
-import UnsavedChanges from '../ide/UnsavedChanges';
+import { useUnsavedCode } from '../ide/UnsavedChanges';
 import type { AttentionItem } from '../home/attention';
 import { useAttentionVisit } from '../home/useAttentionVisit';
 import type { DiffAgentComment } from '../pulls/PullChanges';
@@ -175,18 +174,8 @@ export default function AgentTaskScreen({
   const [turnChoice, setTurnChoice] = useState<Record<string, boolean>>({});
   const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
   // Unsaved Tears of time drafts in the side panel are dropped when the panel closes or the task screen is left.
-  const codeUnsaved = useRef<IdeUnsavedChanges>({ files: [], drafts: 0 });
-  const trackCodeUnsaved = useCallback((changes: IdeUnsavedChanges) => { codeUnsaved.current = changes; }, []);
-  const withCodeDrafts = (act: () => void): void => {
-    if (codeUnsaved.current.files.length === 0 && codeUnsaved.current.drafts === 0) { act(); return; }
-    setAsk({
-      title: 'Discard unsaved changes?',
-      body: <UnsavedChanges {...codeUnsaved.current} />,
-      label: 'Discard',
-      act,
-    });
-  };
-  useLeavePage(withCodeDrafts);
+  const code = useUnsavedCode();
+  useLeavePage(code.ask);
   const [ciFailure, setCiFailure] = useState<{ title: string; why: string } | null>(null);
   const [openAgent, setOpenAgent] = useState<string | null>(null);
   // Null until the person picks a view; until then the panel opens on the task's pull request, or on Changes without one.
@@ -1389,7 +1378,7 @@ export default function AgentTaskScreen({
       providerStatusFresh={authenticationTurnId !== null && providerStatusTurnId === authenticationTurnId}
       providerChecking={providerChecking}
       composerRef={composerRef}
-      onLeave={withCodeDrafts}
+      onLeave={code.ask}
       onSend={() => { void send(); }}
       onCancel={() => { void cancel(); }}
       onComplete={complete}
@@ -1467,9 +1456,9 @@ export default function AgentTaskScreen({
       repository={repository}
       onTogglePanel={() => {
         if (!panelOpen) setPanelChoice(true);
-        else withCodeDrafts(() => setPanelChoice(false));
+        else code.ask(() => setPanelChoice(false));
       }}
-      onCodeUnsavedChange={trackCodeUnsaved}
+      onCodeUnsavedChange={code.track}
       onOpenAgent={(threadId) => { openUtility('agents'); setOpenAgent(threadId); }}
       onCloseAgent={() => setOpenAgent(null)}
       onSelectPanelTab={(tab) => { setPanelTab(tab); setOpenAgent(null); }}
@@ -1522,6 +1511,7 @@ export default function AgentTaskScreen({
         {ask.body}
       </ConfirmDialog>
     )}
+    {code.question}
     {!covered && removed.map(message => <RemovedFromQueue key={message.id} onUndo={() => { void undoRemove(message); }} onDismiss={() => withdraw(message.id)} />)}
   </>);
 }

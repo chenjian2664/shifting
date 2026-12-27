@@ -21,9 +21,7 @@ import { startTransition, useCallback, useContext, useEffect, useId, useMemo, us
 import { findConversationReview, followAgentReview } from '../agents/agentConversations';
 import type { ReviewCardFocus } from '../agents/InstructionCard';
 import TaskPaneDivider, { useTaskPane } from '../agents/TaskPaneDivider';
-import { ConfirmDialog } from '../ConfirmDialog';
-import type { IdeUnsavedChanges } from '../ide/contracts';
-import UnsavedChanges from '../ide/UnsavedChanges';
+import { useUnsavedCode } from '../ide/UnsavedChanges';
 import '../css/pulls.css';
 import '../css/review-tasks.css';
 import { isFindShortcut } from '../FindBar';
@@ -466,12 +464,7 @@ function PullsContent({
   const [codeTabKey, setCodeTabKey] = useState<string | null>(null);
   const [summaryTabKey, setSummaryTabKey] = useState<string | null>(null);
   // Unsaved Tears of time drafts live only in that tab; leaving the PR or closing the pane asks first.
-  const codeUnsaved = useRef<IdeUnsavedChanges>({ files: [], drafts: 0 });
-  const [discardDrafts, setDiscardDrafts] = useState<{ changes: IdeUnsavedChanges; act: () => void } | null>(null);
-  const withCodeDrafts = useCallback((act: () => void) => {
-    if (codeUnsaved.current.files.length === 0 && codeUnsaved.current.drafts === 0) act();
-    else setDiscardDrafts({ changes: codeUnsaved.current, act });
-  }, []);
+  const { track: trackCode, ask: withCodeDrafts, question: codeQuestion } = useUnsavedCode();
   const leavePull = useCallback((act: () => void) => withCodeDrafts(() => {
     const pr = selectedPullRequest.current?.pr;
     if (pr !== undefined) void completeAttentionVisit(pullRequestAttentionKey(pr));
@@ -1337,7 +1330,7 @@ function PullsContent({
                   onReviewChange={updateReview}
                   active={detailTab === 'code'}
                   ownReviewStream={reviewWorkspace === undefined}
-                  onUnsavedChange={changes => { codeUnsaved.current = changes; }}
+                  onUnsavedChange={trackCode}
                   onAgentDraft={reviewWorkspace === undefined ? undefined : taskId => {
                     if (taskId !== review?.task.id) return false;
                     // The zoomed card covers the review conversation that now holds the draft.
@@ -1432,16 +1425,7 @@ function PullsContent({
       {syncError && prs.length > 0 && <Toast text={`Couldn’t refresh the list. ${inShort(syncError)}`} actionLabel="Try again" onUndo={() => { void refreshList(); }} onDismiss={() => setSyncError(null)} />}
 
       {reviewable && reviewSheet === selectedPr.id && <ReviewDialog {...reviewProps} pr={selectedPr} detail={detail} onClose={() => setReviewSheet(null)} />}
-      {discardDrafts !== null && (
-        <ConfirmDialog
-          title="Discard unsaved changes?"
-          confirmLabel="Discard"
-          onConfirm={() => { setDiscardDrafts(null); discardDrafts.act(); }}
-          onCancel={() => setDiscardDrafts(null)}
-        >
-          <UnsavedChanges {...discardDrafts.changes} />
-        </ConfirmDialog>
-      )}
+      {codeQuestion}
     </div>
     </PendingReviewComments>
   );

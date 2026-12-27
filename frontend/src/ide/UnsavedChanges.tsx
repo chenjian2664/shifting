@@ -11,7 +11,26 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { useCallback, useRef, useState } from 'react';
+import { ConfirmDialog } from '../ConfirmDialog';
 import type { IdeUnsavedChanges } from './contracts';
+
+/** The code in a screen's editor that is not saved: `track` hears of it, and `ask` runs what drops it once `question` is answered with yes. */
+export function useUnsavedCode() {
+  const unsaved = useRef<IdeUnsavedChanges>({ files: [], drafts: 0 });
+  const [asked, setAsked] = useState<{ changes: IdeUnsavedChanges; act: () => void } | null>(null);
+  const track = useCallback((changes: IdeUnsavedChanges) => { unsaved.current = changes; }, []);
+  const ask = useCallback((act: () => void) => {
+    const changes = unsaved.current;
+    if (changes.files.length === 0 && changes.drafts === 0) act();
+    else setAsked({ changes, act });
+  }, []);
+  const question = asked !== null && <ConfirmDialog title="Discard unsaved changes?" confirmLabel="Discard"
+    onConfirm={() => { setAsked(null); asked.act(); }} onCancel={() => setAsked(null)}>
+    <UnsavedChanges {...asked.changes} />
+  </ConfirmDialog>;
+  return { track, ask, question };
+}
 
 export default function UnsavedChanges({ files, drafts }: IdeUnsavedChanges) {
   return <>

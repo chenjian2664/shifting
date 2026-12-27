@@ -25,9 +25,7 @@ import TaskHeader from './TaskHeader';
 import { LostMark } from './TaskTopBar';
 import RelatedPrView from './RelatedPrView';
 import { useRelatedPullRequests } from './RelatedPullRequests';
-import { ConfirmDialog } from '../ConfirmDialog';
-import type { IdeUnsavedChanges } from '../ide/contracts';
-import UnsavedChanges from '../ide/UnsavedChanges';
+import { useUnsavedCode } from '../ide/UnsavedChanges';
 import type { ReviewCardFocus } from './InstructionCard';
 import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import { mergeReviewFindings } from '../pulls/agent-review/model';
@@ -109,18 +107,13 @@ function LocalReviewWorkspace({ review, onReviewChange, onBack, headerAction }: 
   const [findingFocus, setFindingFocus] = useState<string | null>(null);
   const [reviewFocus, setReviewFocus] = useState<ReviewCardFocus | null>(null);
   const [navigation, setNavigation] = useState<ReviewNavigationTarget | null>(null);
-  const unsaved = useRef<IdeUnsavedChanges>({ files: [], drafts: 0 });
-  const [discard, setDiscard] = useState<{ changes: IdeUnsavedChanges; act: () => void } | null>(null);
+  const code = useUnsavedCode();
   if (tab === 'code' && !codeVisited) setCodeVisited(true);
   if (tab === 'changes' && !changesVisited) setChangesVisited(true);
-  const leave = (act: () => void): void => {
-    if (unsaved.current.files.length === 0 && unsaved.current.drafts === 0) act();
-    else setDiscard({ changes: unsaved.current, act });
-  };
   const navigateToChanges = (target: ReviewNavigationTarget): void => { setNavigation(target); setTab('changes'); };
   return <div className="pulls-page pulls-page--review-workspace">
     <section className="agr-workspace-conversation" aria-label="Review agent conversation">
-      <TaskHeader topbar onBack={() => leave(onBack)} actions={headerAction} status={<LostMark lost={lost} />}
+      <TaskHeader topbar onBack={() => code.ask(onBack)} actions={headerAction} status={<LostMark lost={lost} />}
         title={`${review.repo} · ${review.replay === undefined ? 'Local review'
           : `Replay of #${review.replay.number} · ${review.replay.memory ? 'with' : 'without'} memory`}`} />
       <AgentReviewTab workspaceId={review.workspaceId} viewer={null} review={review} onReviewChange={onReviewChange}
@@ -145,15 +138,12 @@ function LocalReviewWorkspace({ review, onReviewChange, onBack, headerAction }: 
       </div>}
       {codeVisited && <div className="pull-detail__code" hidden={tab !== 'code'}>
         <CodeTestsTab workspaceId={review.workspaceId} review={review} onReviewChange={onReviewChange}
-          active={tab === 'code'} ownReviewStream={false} onUnsavedChange={changes => { unsaved.current = changes; }} />
+          active={tab === 'code'} ownReviewStream={false} onUnsavedChange={code.track} />
       </div>}
       {tab === 'overview' && taskPr?.pullRequest != null ? <RelatedPrView key={`${taskPr.repo}#${taskPr.pullRequest.number}`} repo={taskPr.repo} number={taskPr.pullRequest.number}
           work={{ tasks: [], start: [], task: null, related, onPick: item => { if (item.pullRequest !== null) zoomReference({ kind: 'pull', repo: item.repo, number: item.pullRequest.number }); } }} />
         : (tab === 'overview' || tab === 'files') && <div className="agt-panel__empty">No pull request is linked to this local review.</div>}
     </section>
-    {discard !== null && <ConfirmDialog title="Discard unsaved changes?" confirmLabel="Discard"
-      onConfirm={() => { setDiscard(null); discard.act(); }} onCancel={() => setDiscard(null)}>
-      <UnsavedChanges {...discard.changes} />
-    </ConfirmDialog>}
+    {code.question}
   </div>;
 }
