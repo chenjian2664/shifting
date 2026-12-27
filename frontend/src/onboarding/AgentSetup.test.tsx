@@ -21,13 +21,15 @@ const provider = (id: string, label: string, readiness: ModelProviderDto['readin
 
 afterEach(() => { delete (globalThis as { window?: unknown }).window; });
 
-it('leaves out why Codex can’t start while it’s still to download, and keeps other agents’ reasons', () => {
+it('leaves out what a row’s own button is for, Download or Sign in, and keeps other reasons', () => {
   (globalThis as { window?: unknown }).window = { bridge: {} };
   const html = renderToStaticMarkup(<AgentSetup checking={false} unchecked={null} busy={false} onCheck={async () => {}} onChange={() => {}} onBusy={() => {}} models={{
     agents: [], apiKeys: [], keyProviders: [], providers: [
       provider('codex', 'Codex', 'CLI_MISSING', 'Codex CLI is not available: Unable to start process: /Parts/Codex.bundle/Contents/Resources/codex/bin/codex'),
       provider('claude', 'Claude Code', 'AUTHENTICATION_REQUIRED', 'Claude sign-in required'),
+      provider('deepseek-key-1', 'DeepSeek · Work', 'AUTHENTICATION_REQUIRED', 'DeepSeek rejected this API key.'),
     ] }} />);
   expect(html).not.toContain('Unable to start process');
-  expect(html).toContain('Claude sign-in required');
+  expect(html).not.toContain('Claude sign-in required');
+  expect(html).toContain('DeepSeek rejected this API key.');
 });

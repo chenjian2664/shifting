@@ -423,6 +423,8 @@ export const run = () => runScenarios([
       view.disconnect(); view.reload(true); await title(host, 'Connect GitHub or GitLab');
       assert(host.querySelector('.setup-sidebar ol') === null && host.querySelector('.setup-footer') === null, 'Signed out of GitHub, only that is asked');
       window.dispatchEvent(new Event(OPEN_SETUP)); await until(() => host.querySelector('.setup-sidebar ol') !== null, 'The setup opens again');
+      await until(() => has(host, 'Continue') !== undefined && host.querySelector('.setup-low button') !== null, 'It did not load');
+      assert(checked(host) === '', `A page that was passed has no check mark later either: ${checked(host)}`);
       await click(host, 'Close setup');
       assert(host.querySelector('.setup-sidebar ol') === null, 'Explicitly opened setup closes');
     });
@@ -440,6 +442,8 @@ export const run = () => runScenarios([
       await twice(host, 'Back', 'Back', NAMES.connections);
       assert(jira() !== undefined && view.state().setup.step === 'CONNECTIONS', 'Back from it leads to the list, and no further');
       jira()?.click(); await until(() => jira() === undefined, 'It did not open again');
+      const page = document.activeElement;
+      assert(page?.classList.contains('setup-inner') === true && getComputedStyle(page).outlineStyle === 'none', 'The page has the keyboard, and no frame around it');
       const enter = () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       const clock = Date.now, now = clock(); Date.now = () => now;
       try {

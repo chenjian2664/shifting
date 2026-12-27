@@ -190,7 +190,7 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   };
   const signedIn = useCallback(() => { setSignIns(count => count + 1); onConnected(); }, [onConnected]);
 
-  const done: Record<SetupPage, boolean> = { GITHUB: connected, REPOSITORIES: followed, AGENT: ready.any, AUTOMATION: answered || starters?.every(decided) === true,
+  const done: Record<SetupPage, boolean> = { GITHUB: connected, REPOSITORIES: followed, AGENT: ready.any, AUTOMATION: initial.assistantEnabled || starters?.some(rule => works(rule) || decided(rule)) === true,
     CONNECTIONS: linked, CHAT: chatOn };
   const { title, description } = SETUP_STEPS.find(({ id }) => id === step) ?? SETUP_STEPS[0];
   return <SetupShell steps={steps.map(({ label }) => label)} at={index} done={steps.map(({ id }) => done[id])}

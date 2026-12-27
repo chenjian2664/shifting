@@ -58,7 +58,7 @@
 .setup-keys kbd { padding: var(--space-0-5) var(--space-1-5); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); }
 .setup-chat { max-width: 520px; padding-top: var(--space-5); }
 /* A settings page on its own. Its links to the others lead nowhere before the app shows, so what holds one is left out. */
-.setup-inner { outline: none; }
+.setup-inner:focus-visible { outline: none; }
 .setup-body:has(> .setup-inner:not([hidden])) { padding-top: 0; }
 .setup-inner > .setw-page { max-width: none; }
 .setup-inner :has(> a[href^='#']) { display: none; }
