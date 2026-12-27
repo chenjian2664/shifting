@@ -18,13 +18,16 @@ import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.app.agent.TaskTurnWords;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
+import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -33,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.domain.MergeResult;
 import io.github.shiftinglabs.shifting.core.domain.PrMergeQueueRemoval;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
@@ -41,6 +45,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
+import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.merge.AutoMerge;
 import io.github.shiftinglabs.shifting.core.merge.AutoMergeStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestReplacementStore;
@@ -66,13 +71,15 @@ import java.util.function.Supplier;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static java.util.Comparator.comparing;
+import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
 
 /**
  * Auto-merge: once a task's pull request can merge at one head, waits for the delay set in Settings, then uses the
  * provider's default merge strategy or joins the base branch's merge queue. The provider's merge state decides required checks, approvals, conflicts and
- * whether the branch is behind; the task's own CI fix and review fix must also have nothing left. The merge names the
- * head it checked, so nothing newer can be merged, and a merge that was started is never sent again.
+ * whether the branch is behind; the task's own CI fix and review fix must also have nothing left. With a commit that Shifting
+ * sent without the user's look at it, it waits for an approval of that one or of the head, unless they said to merge. The merge names the head it
+ * checked, so nothing newer can be merged, and a merge that was started is never sent again.
  */
 @Service
 public class AutoMergeService
@@ -98,12 +105,14 @@ public class AutoMergeService
     private final AutoMergeStore store;
     private final PullRequestReplacementStore replacements;
     private final AppSettingsService settings;
+    private final HeldAnswers held;
+    private final TaskTurnWords words;
     private final Clock clock;
     private final BackgroundWorker worker = new BackgroundWorker("auto-merge", log);
 
     public AutoMergeService(AgentTaskStore tasks, AgentTurnStore turns, QueuedInputStore queue, AgentServingGate gate, TaskPullRequestOwnership ownership,
             PullRequestService pullRequests, CiAutofixStore ciRuns, ReviewFixService reviewFixes, AutoMergeStore store,
-            PullRequestReplacementStore replacements, AppSettingsService settings, Clock clock)
+            PullRequestReplacementStore replacements, AppSettingsService settings, HeldAnswers held, TaskTurnWords words, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -116,6 +125,8 @@ public class AutoMergeService
         this.store = requireNonNull(store, "store is null");
         this.replacements = requireNonNull(replacements, "replacements is null");
         this.settings = requireNonNull(settings, "settings is null");
+        this.held = requireNonNull(held, "held is null");
+        this.words = requireNonNull(words, "words is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -308,7 +319,19 @@ public class AutoMergeService
         if (!reviewFixes.settled(task, pr)) {
             return Optional.of("Waiting for open review threads");
         }
+        // An approval of an older commit may still count for the host, and a later commit does not make this one read.
+        Optional<Instant> unread = approvedHead(detail, raw.headSha()) ? Optional.empty() : held.unread(task.id(), pr).stream()
+                .filter(sent -> !approvedHead(detail, sent.head().orElseThrow())).map(ReviewFixReply::requestedAt).max(naturalOrder());
+        if (unread.filter(since -> !saidToMerge(task.id(), since)).isPresent()) {
+            return Optional.of("Waiting for an approval of commits that nobody has read yet");
+        }
         return Optional.empty();
+    }
+
+    /** Whether the user's last words on it since then ask to merge it. */
+    private boolean saidToMerge(TaskId task, Instant since)
+    {
+        return words.said(task, since).stream().flatMap(said -> UserWords.asksToMerge(said).stream()).reduce((_, later) -> later).orElse(false);
     }
 
     /** A rule grants the same checked merge, immediately, for an owned PR and one explicitly approved head. */

@@ -299,7 +299,7 @@ class AssistantPullRequests
                 .orElseThrow(() -> new AssistantWork.Refused("Nothing is prepared for it", opens));
         boolean seen = cards.stream().anyMatch(card -> card.startsWith(AppNoticeService.ANSWERS_NOTICE + task.id() + ":"))
                 || UserWords.names(words, "send") || UserWords.names(words, "post");
-        boolean merges = UserWords.names(words, "merge");
+        boolean merges = UserWords.asksToMerge(words).orElse(false);
         ReviewAnswers.Sent sent;
         try {
             sent = answers.sendOnWords(task, seen, merges);

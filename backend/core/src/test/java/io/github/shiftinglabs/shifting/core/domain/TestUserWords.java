@@ -94,6 +94,22 @@ class TestUserWords
     }
 
     @Test
+    void askingForAMergeIsNotNamingAnotherOne()
+    {
+        for (String words : ImmutableList.of("fix the comments and merge it", "Merge", "solve the merge conflict, then merge it", "merge #12 into main",
+                "merge once it is green", "squash and merge", "riley approved it, so merge it")) {
+            assertThat(UserWords.asksToMerge(words)).as(words).contains(true);
+        }
+        for (String words : ImmutableList.of("solve the merge conflicts", "merge main into it", "merge the latest main", "merge in upstream",
+                "drop the merge commit", "merged", "looks good")) {
+            assertThat(UserWords.asksToMerge(words)).as(words).isEmpty();
+        }
+        for (String words : ImmutableList.of("don't merge yet", "merge it once riley approves", "wait for riley's approval, then merge it", "I'll merge it myself")) {
+            assertThat(UserWords.asksToMerge(words)).as(words).contains(false);
+        }
+    }
+
+    @Test
     void whatTheUserOnlyQuotesIsNoSentenceOfTheirs()
     {
         String words = "when this is merged, tell ana in #uploads";

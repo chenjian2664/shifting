@@ -248,7 +248,14 @@ public class TaskTurnWords
     /** What the user typed in the task so far, message by message, without what they quote there or may have pasted. */
     public List<String> said(TaskId taskId)
     {
-        return messages(taskId, _ -> true).filter(message -> message.typed().isPresent()).map(message -> UserWords.own(message.words())).collect(toImmutableList());
+        return said(taskId, Instant.MIN);
+    }
+
+    /** The same of what they typed since then. */
+    public List<String> said(TaskId taskId, Instant since)
+    {
+        return messages(taskId, event -> !event.occurredAt().isBefore(since)).filter(message -> message.typed().isPresent())
+                .map(message -> UserWords.own(message.words())).collect(toImmutableList());
     }
 
     /** All that the task's messages hold, message by message, whoever wrote it. */

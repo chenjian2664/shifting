@@ -106,6 +106,13 @@ public final class UserWords
     // Where words have no spaces between them, a name in our letters ends all the same: "把DEMO-7关掉" names DEMO-7, and so does "DEMO-7을".
     private static final String SPACED_LETTER = "[\\p{L}&&[^" + UNSPACED + "]]";
 
+    // What else than the pull request is merged: a conflict and a commit are only called so, and a base branch goes into it.
+    private static final Pattern OTHER_MERGE = Pattern.compile("\\bmerge (?=conflicts?\\b|commits?\\b|(?:the |in )*(?:latest|newest|base|main|master|develop|origin|upstream)\\b)");
+
+    // The user merges it themself, or wants it merged once somebody approved it, so not before.
+    private static final Pattern MERGED_LATER = Pattern.compile("\\b(?:i'll|i will|let me) (?:\\w+ )?merge\\b"
+            + "|\\b(?:once|when|whenever|after|until|till|if|wait(?:s|ing)? for|as soon as)\\b[^.;!?]*\\b(?:approv|lgtm\\b)");
+
     private UserWords() {}
 
     /** Why the words are not the user's to act on, or empty when they are. */
@@ -147,6 +154,16 @@ public final class UserWords
         String named = normal(action);
         String said = PLAIN.matcher(named).matches() ? PLACE.matcher(normal(words)).replaceAll(" ") : normal(words);
         return Pattern.compile("(?<![\\w-])" + Pattern.quote(named) + "(?![\\w-])").matcher(said).find() && !negated(said, named);
+    }
+
+    /**
+     * Whether the words ask to merge a pull request without waiting for an approval. Empty where they say nothing of merging it, as when they ask
+     * to solve a merge conflict or to merge its base branch into it.
+     */
+    public static Optional<Boolean> asksToMerge(String words)
+    {
+        String said = OTHER_MERGE.matcher(normal(words)).replaceAll(" ");
+        return mentions(said, "merge") ? Optional.of(names(said, "merge") && !MERGED_LATER.matcher(said).find()) : Optional.empty();
     }
 
     /** Whether the words name a private thing as a whole word, so that a task may have it, and don't say to leave it out. */

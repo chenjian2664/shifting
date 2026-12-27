@@ -55,6 +55,7 @@ import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixture
 import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.thread;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -339,13 +340,13 @@ class TestHeldAnswers
         prepare();
         Instant asked = row(11).requestedAt();
         answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD), Optional.of(ON));
+        assertThat(answers.unread(task.id(), pr)).isEmpty();
+        // Its commit may be on the pull request a moment before its replies are.
         answers.approve(task.id(), HEAD, false, ImmutableList.of());
-        // Nothing went out yet.
-        assertThat(answers.unread(task.id(), HEAD)).isEmpty();
+        assertThat(answers.unread(task.id(), pr)).extracting(ReviewFixReply::commentId).containsExactly(11L);
 
         answers.post(task.id(), pr, ImmutableMap.of(), true);
-        assertThat(answers.unread(task.id(), HEAD)).contains(asked);
-        assertThat(answers.unread(task.id(), LATER)).isEmpty();
+        assertThat(answers.unread(task.id(), pr)).extracting(sent -> sent.head().orElseThrow(), ReviewFixReply::requestedAt).containsExactly(tuple(HEAD, asked));
 
         show(thread(20, comment(21L, "bob", false, "Test it.")));
         prepare();
@@ -354,7 +355,7 @@ class TestHeldAnswers
         answers.approve(task.id(), LATER, false, ImmutableList.of());
         answers.post(task.id(), pr, ImmutableMap.of(21L, "done"), false);
         assertThat(row(21).postedAt()).isPresent();
-        assertThat(answers.unread(task.id(), LATER)).isEmpty();
+        assertThat(answers.unread(task.id(), pr)).extracting(ReviewFixReply::commentId).containsExactly(11L);
     }
 
     @Test

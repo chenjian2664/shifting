@@ -725,7 +725,7 @@ class TestReviewAnswers
         answers.checkAll();
         verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
         assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, false, true, Optional.empty()));
-        assertThat(held.unread(task.id(), HEAD)).isPresent();
+        assertThat(held.unread(task.id(), pr)).isNotEmpty();
 
         // Without tests that passed it asks, and so it does once the rule was changed or turned off meanwhile.
         remote = ON;
@@ -764,7 +764,7 @@ class TestReviewAnswers
         verify(pullRequests).replyToReviewComment(REPO, 12, 10, "done");
         verify(pullRequests).replyToReviewComment(REPO, 12, 20, "fixed");
         assertThat(answers.outcome(task.id(), 21)).contains(new ReviewAnswers.Outcome(true, false, true, Optional.empty()));
-        assertThat(held.unread(task.id(), HEAD)).isPresent();
+        assertThat(held.unread(task.id(), pr)).isNotEmpty();
 
         // One reply that says more keeps them all, and the user's click then sends them.
         anew();
@@ -775,7 +775,7 @@ class TestReviewAnswers
         assertThat(answers.asking().get(task.id().toString()).answers()).isEqualTo(2);
         assertThat(answers.send(task, click(HEAD)).replies()).isEqualTo(2);
         assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(true, false, false, Optional.empty()));
-        assertThat(held.unread(task.id(), HEAD)).isEmpty();
+        assertThat(held.unread(task.id(), pr)).isEmpty();
 
         // The rule was turned off or changed while the agent worked.
         anew();
@@ -871,7 +871,7 @@ class TestReviewAnswers
             // It was sent as the agent made it, which counts for the rule that prepared it.
             assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(true, false, !merges, Optional.empty()));
             // A merge then waits for somebody who read the change, unless they said to merge it.
-            assertThat(held.unread(task.id(), HEAD).isPresent()).isEqualTo(!merges);
+            assertThat(held.unread(task.id(), pr).isEmpty()).isEqualTo(merges);
         }
         verify(pullRequests, times(2)).replyToReviewComment(REPO, 12, 10, "done");
         assertThatThrownBy(() -> answers.sendOnWords(task, false, false)).isInstanceOf(AgentConflictException.class).hasMessage("Nothing waits to be sent any more");
@@ -961,7 +961,7 @@ class TestReviewAnswers
         ready(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false));
         assertThat(answers.sendOnWords(task, true, false)).isEqualTo(new ReviewAnswers.Sent(2, 2, 0, false));
         verify(pullRequests).replyToReviewComment(REPO, 12, 20, "on purpose");
-        assertThat(held.unread(task.id(), HEAD)).isEmpty();
+        assertThat(held.unread(task.id(), pr)).isEmpty();
     }
 
     @Test
@@ -998,7 +998,7 @@ class TestReviewAnswers
         verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
         verify(pullRequests).replyToReviewComment(REPO, 12, 10, "done");
         verify(pullRequests).replyToReviewComment(REPO, 12, 20, "done");
-        assertThat(held.unread(task.id(), HEAD)).isPresent();
+        assertThat(held.unread(task.id(), pr)).isNotEmpty();
 
         // One that says more waits on its card, which posts it with a click.
         anew();

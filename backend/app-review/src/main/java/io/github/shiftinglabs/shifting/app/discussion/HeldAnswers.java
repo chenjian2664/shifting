@@ -172,16 +172,13 @@ public class HeldAnswers
                 .anyMatch(reply -> isHeld(reply) && reply.head().filter(commit::equals).isPresent() && reply.failure().filter(NOT_SENT::equals).isEmpty());
     }
 
-    /**
-     * Whether the commit went out without the user's look at it, and if so, when its work was asked for. Nobody has read that change before
-     * a reviewer approves it.
-     */
-    public Optional<Instant> unread(TaskId taskId, String commit)
+    /** What went out to the pull request without the user's look at it, or is about to. Nobody has read its commit before a reviewer approves that. */
+    public List<ReviewFixReply> unread(TaskId taskId, PullRequest pr)
     {
         return store.listByTask(taskId.toString()).stream()
-                .filter(reply -> isHeld(reply) && reply.postAt().isPresent() && (reply.postedAt().isPresent() || reply.postStartedAt().isPresent())
-                        && reply.head().filter(commit::equals).isPresent())
-                .map(ReviewFixReply::requestedAt).min(Comparator.naturalOrder());
+                .filter(reply -> isHeld(reply) && reply.repo().equalsIgnoreCase(pr.repo()) && reply.number() == pr.number() && reply.head().isPresent()
+                        && reply.postAt().isPresent() && (reply.failure().isEmpty() || reply.postStartedAt().isPresent()))
+                .collect(toImmutableList());
     }
 
     /** What an agent is at or waits for the user with, in every task. */
@@ -445,7 +442,7 @@ public class HeldAnswers
      * Posts the answers with the replies the user approved, once the change they describe is on the pull request, and resolves the threads
      * the change settled. A comment written since keeps its thread open. What was mended is sent with that change, so nothing is posted for it.
      *
-     * @param unread whether the user did not look at it first, which {@link #unread(TaskId, String)} then tells
+     * @param unread whether the user did not look at it first, which {@link #unread(TaskId, PullRequest)} then tells
      */
     public synchronized Sent post(TaskId taskId, PullRequest pr, Map<Long, String> approved, boolean unread)
     {

@@ -35,7 +35,9 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.agent.TaskTurnWords;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
+import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -44,6 +46,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppTheme;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.domain.MergeResult;
 import io.github.shiftinglabs.shifting.core.domain.PrMergeQueueRemoval;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
@@ -106,9 +109,11 @@ class TestAutoMergeService
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final PullRequestReplacementStore replacements = mock(PullRequestReplacementStore.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
+    private final HeldAnswers held = mock(HeldAnswers.class);
+    private final TaskTurnWords words = mock(TaskTurnWords.class);
     private final AutoMergeService service = new AutoMergeService(tasks, turns, mock(QueuedInputStore.class),
             mock(AgentServingGate.class, withSettings().mockMaker(MockMakers.INLINE)), ownership, pullRequests, ciRuns, reviewFixes, new MemoryStore(),
-            replacements, settings, clock);
+            replacements, settings, held, words, clock);
     private final AgentTask task = task();
 
     @Test
@@ -332,6 +337,61 @@ class TestAutoMergeService
 
         service.advance(task);
         verify(pullRequests, times(1)).mergePullRequest(eq(taskRoute), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void aPushNobodyReadWaitsForItsOwnApprovalUnlessTheUserSaidToMerge()
+    {
+        when(settings.preferences()).thenReturn(new AppPreferences(7, 14, AppTheme.SYSTEM, 30, 0, 2));
+        Instant asked = CREATED.plus(Duration.ofHours(1));
+        String older = "b".repeat(40);
+        wentOutUnread(HEAD, asked);
+        StoredPrDetail read = pullRequests.findStoredDetail(taskRoute).orElseThrow();
+        approvedAt(read, older);
+        when(words.said(task.id(), asked)).thenReturn(ImmutableList.of("fix the comments and merge it", "wait, don't merge it yet"));
+
+        service.advance(task);
+
+        assertThat(summary()).isEqualTo(new AutoMergeService.AutoMergeSummary("WAITING", Optional.empty(),
+                Optional.of("Waiting for an approval of commits that nobody has read yet")));
+        verify(pullRequests, never()).mergePullRequest(eq(taskRoute), anyLong(), anyString(), anyString());
+
+        when(words.said(task.id(), asked)).thenReturn(ImmutableList.of("fix the comments and merge it", "solve the merge conflict first"));
+        service.advance(task);
+        verify(pullRequests, times(1)).mergePullRequest(taskRoute, 12L, "default", HEAD);
+
+        // So does a reviewer who approved that very commit.
+        rows.clear();
+        when(words.said(task.id(), asked)).thenReturn(ImmutableList.of());
+        approvedAt(read, HEAD);
+        service.advance(task);
+        verify(pullRequests, times(2)).mergePullRequest(taskRoute, 12L, "default", HEAD);
+
+        // Another commit on top of it, such as a fix of its checks, does not make it read.
+        rows.clear();
+        String below = "d".repeat(40);
+        wentOutUnread(below, asked);
+        approvedAt(read, older);
+        service.advance(task);
+        assertThat(summary().state()).isEqualTo("WAITING");
+        verify(pullRequests, times(2)).mergePullRequest(taskRoute, 12L, "default", HEAD);
+        approvedAt(read, below);
+        service.advance(task);
+        verify(pullRequests, times(3)).mergePullRequest(taskRoute, 12L, "default", HEAD);
+    }
+
+    private void wentOutUnread(String head, Instant asked)
+    {
+        ReviewFixReply sent = ReviewFixReply.requested(task.id().toString(), "owner/repo", 12, 10L, 11L, "review-fix:held:prepare:1", asked)
+                .answeredAt(head, "done", true).heldUntil(asked).posted(asked);
+        when(held.unread(eq(task.id()), any())).thenReturn(ImmutableList.of(sent));
+    }
+
+    private void approvedAt(StoredPrDetail detail, String head)
+    {
+        PrReviewState approval = new PrReviewState(1L, "reviewer", null, false, "APPROVED", CREATED, "", "", head);
+        when(pullRequests.findStoredDetail(taskRoute)).thenReturn(Optional.of(new StoredPrDetail(detail.raw(), ImmutableList.of(approval), ImmutableList.of(),
+                ImmutableList.of(), ImmutableList.of(), true)));
     }
 
     @Test
