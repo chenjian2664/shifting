@@ -15,6 +15,7 @@ import { useRef, type ComponentProps, type ReactNode, type Ref } from 'react';
 import { ChevronRight, CircleCheck } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button } from '@shifting/ui/slate';
+import type { ReviewDraftItemDto } from './agent-review/contracts';
 
 export function threadLocation(path: string | null, line: number | null, side: string | null, startLine: number | null) {
   const prefix = side === 'RIGHT' ? 'R' : 'L';
@@ -35,6 +36,20 @@ export function ReviewThreadCodeTitle({ path, line, startLine }: { path: string 
 /** Resolves a thread, or takes that back. */
 export function ResolveButton({ resolved, ...props }: Omit<ComponentProps<typeof Button>, 'children'> & { resolved: boolean }) {
   return <Button variant="outline" size="sm" type="button" className="font-normal" {...props}><CircleCheck aria-hidden="true" />{resolved ? 'Unresolve' : 'Resolve'}</Button>;
+}
+
+/** How a comment of the user's own review stands until the review is sent, in its card's head. */
+export function PendingBadge({ delivery }: { delivery?: NonNullable<ReviewDraftItemDto['publication']>['state'] }) {
+  return <span className="pull-diff-pending__badge">{delivery === undefined ? 'Pending' : delivery === 'UNCERTAIN' ? 'Delivery unconfirmed' : 'Sending…'}</span>;
+}
+
+/** What can be done with it until then, at its card's foot. */
+export function PendingFoot({ removing, disabled = false, error, onEdit, onRemove }: { removing: boolean; disabled?: boolean; /** Why it was not removed. */ error?: string | null; onEdit: () => void; onRemove: () => void }) {
+  return <footer className="lrc__foot pull-diff-pending__actions">
+    <button type="button" className="lrc__action" disabled={disabled || removing} onClick={onEdit}>Edit</button>
+    <Button variant="ghost" size="sm" type="button" className="font-normal text-destructive hover:text-destructive" pending={removing} disabled={disabled && !removing} onClick={onRemove}>Remove</Button>
+    {error && <span role="alert">{error}</span>}
+  </footer>;
 }
 
 /** Whether a thread or a finding stands open: as it `opens` by itself, but it never folds over a box that somebody writes in. */

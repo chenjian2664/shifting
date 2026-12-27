@@ -257,7 +257,8 @@ export function FixWithAgent({ fix, comment, workspaceId, disabledReason }: {
   }
   return <>
     {error !== null && <span className="pr-thread-reply__error" role="alert">{error}</span>}
-    <Button variant="ghost" type="button" className="px-2 font-normal text-foreground" pending={state === 'sending'} disabled={state === 'choosing' || state === 'sent' || disabledReason !== null}
+    {/* What became of it stays in sight. */}
+    <Button variant="ghost" type="button" className={`px-2 font-normal text-foreground${state === 'idle' && error === null ? ' pr-comment-tool is-fix' : ''}`} pending={state === 'sending'} disabled={state === 'choosing' || state === 'sent' || disabledReason !== null}
       title={disabledReason ?? (state === 'sent' ? 'Sent to this task’s agent' : 'The development task’s agent checks the comment and fixes it in a new turn.')}
       onClick={() => { void send(); }}>
       <CodeXml aria-hidden="true" />{state === 'sent' ? 'Sent to agent' : 'Fix'}
@@ -286,10 +287,12 @@ function StartFixDialog({ workspaceId, author, onConfirm, onCancel }: {
  * The header chip of a thread behind its comment, then Ask and, where the host can fix it, Fix, which sit right before
  * the comment's menu. Only other people's comments offer them; a thread already behind the user's own comment keeps its chip.
  */
-export function PrivateThreadControls({ threads, threadKey, own, comment }: {
+export function PrivateThreadControls({ threads, threadKey, own, bot = false, comment }: {
   threads: PrivateThreads;
   threadKey: string;
   own: boolean;
+  /** Nobody asks a bot what it meant; its comment can still be fixed. */
+  bot?: boolean;
   comment: FixableComment;
 }) {
   threads = { ...threads, ...threads.statusFor?.(threadKey) };
@@ -314,7 +317,7 @@ export function PrivateThreadControls({ threads, threadKey, own, comment }: {
         <ArrowUp size={14} aria-hidden="true" />
       </button>
     )}
-    {!own && available.any && <button type="button" className="pr-ask-agent" disabled={threads.disabledReason !== null}
+    {!own && !bot && available.any && <button type="button" className="pr-ask-agent pr-comment-tool" disabled={threads.disabledReason !== null}
       title={threads.disabledReason ?? 'Ask the agent about this comment. Private.'} onClick={() => threads.setForward(threadKey)}>
       <MessageCircleQuestion size={16} aria-hidden="true" />Ask
     </button>}

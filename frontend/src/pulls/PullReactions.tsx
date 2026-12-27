@@ -235,7 +235,7 @@ export function ReactionPicker({ action, compact = false }: { action: ReactionAc
   };
 
   return (
-    <div className={`pr-reaction-picker${compact ? ' is-compact' : ''}${open ? ' is-open' : ''}`}
+    <div className={`pr-reaction-picker pr-comment-tool${compact ? ' is-compact' : ''}${open ? ' is-open' : ''}`}
       data-reaction-target={action.target} data-reaction-comment-id={action.commentId ?? undefined}>
       <button type="button" className="pr-reaction-picker__trigger" aria-label="Add reaction" title="Add reaction"
         aria-expanded={open} aria-haspopup="menu" aria-controls={opened ? menuId : undefined} aria-disabled={action.saving || undefined}

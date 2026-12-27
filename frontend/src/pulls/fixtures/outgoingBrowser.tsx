@@ -493,7 +493,7 @@ export const run = () => runScenarios([
     is(words, 'Words that go back into an open box must bring it along'); assert(words.value === 'Why twelve?' && words.selectionStart === 11, `Behind them: ${words.selectionStart}`);
     review = { ...review, items: [WAITS] };
     await show('Overview'); flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle(); await look();
-    await keys(need('.submit-review')); await keys(need('.pr-review-sheet__edit')); await keys(textButton('Cancel', need('.pr-review-sheet')));
+    await keys(need('.submit-review')); await keys(need('.pr-review-sheet__pending .lrc__action')); await keys(textButton('Cancel', need('.pr-review-sheet')));
     is(need('.pr-review-sheet .lrc-message'), 'In the review sheet it must stay on the comment whose edit is over');
     const remove = textButton('Remove', need('.pr-review-sheet')), drawn = getComputedStyle(remove).color;
     remove.style.color = 'var(--destructive)';
@@ -672,7 +672,7 @@ export const run = () => runScenarios([
     const sheet = need('.pr-review-sheet'), comments = () => sheet.querySelectorAll('.lrc-message').length;
     let fewest = comments();
     new MutationObserver(() => { fewest = Math.min(fewest, comments()); }).observe(sheet, { childList: true, subtree: true });
-    textButton('Post review', sheet).click(); await waits(50);
+    textButton('Submit review', sheet).click(); await waits(50);
     assert(shown('.pr-review-sheet') === undefined && fewest === 1, `It must not be emptied before it is gone, which shows while it slides away: ${fewest} left`);
   }],
   ['A review half written is there again after its page was left, and one let go or sent is not', async () => {
@@ -709,14 +709,14 @@ export const run = () => runScenarios([
     await draw(true); await until(() => shown('.submit-review') !== undefined, 'The page must show');
     need<HTMLButtonElement>('.submit-review').click(); await settle();
     await type(field(), 'Two things first:');
-    need<HTMLButtonElement>('.pr-review-sheet__edit').click(); await settle();
+    need<HTMLButtonElement>('.pr-review-sheet__pending .lrc__action').click(); await settle();
     await type(need('textarea[aria-label="Edit pending review comment"]'), 'Not needed');
     await draw(false); await draw(true);
     textButton('Save', need('.pr-review-sheet')).click(); await waits(20);
     assert(review.items[0].body === 'Not needed' && shown('.pr-review-sheet .dialog-error') === undefined, `It must still be saved: ${review.items[0].body} | ${says(shown('.pr-review-sheet .dialog-error'))}`);
     // Left for good, it is there again with the review.
     const change = () => shown<HTMLTextAreaElement>('textarea[aria-label="Edit pending review comment"]');
-    need<HTMLButtonElement>('.pr-review-sheet__edit').click(); await settle();
+    need<HTMLButtonElement>('.pr-review-sheet__pending .lrc__action').click(); await settle();
     await type(change() ?? field(), 'Not needed at all');
     flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
     await draw(true); await until(() => shown('.submit-review') !== undefined, 'The page must show');
@@ -725,7 +725,7 @@ export const run = () => runScenarios([
     textButton('Save', need('.pr-review-sheet')).click(); await waits(20);
     assert(String(review.items[0].body) === 'Not needed at all' && change() === undefined, `And be saved then: ${review.items[0].body}`);
     // One that is written on while it is saved outlives that save.
-    const edit = (index: number) => [...need('.pr-review-sheet').querySelectorAll<HTMLButtonElement>('.pr-review-sheet__edit')][index].click();
+    const edit = (index: number) => [...need('.pr-review-sheet').querySelectorAll<HTMLButtonElement>('.pr-review-sheet__pending .lrc__action')][index].click();
     const again = async () => {
       flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
       await draw(true); await until(() => shown('.submit-review') !== undefined, 'The page must show');
@@ -759,10 +759,10 @@ export const run = () => runScenarios([
     await until(() => shown('.pull-diff-pending') !== undefined, 'The comment must wait at its line');
     textButton('Edit', need('.pull-diff-pending')).click(); await settle();
     await type(need('textarea[aria-label="Edit pending review comment"]'), 'Not needed any more');
-    const post = async () => { need<HTMLButtonElement>('.submit-review').click(); await settle(); textButton('Post review', need('.pr-review-sheet')).click(); await waits(20); };
+    const post = async () => { need<HTMLButtonElement>('.submit-review').click(); await settle(); textButton('Submit review', need('.pr-review-sheet')).click(); await waits(20); };
     await post();
     assert(wrote().length === 0 && says(need('.pr-review-sheet .dialog-error')).includes('One.ts, line 20'), `It must not go out in its old words: ${wrote().join() || says(need('.pr-review-sheet .dialog-error'))}`);
-    textButton('Close', need('.pr-review-sheet')).click(); await waits(20);
+    need<HTMLButtonElement>('[aria-label="Close review dialog"]').click(); await waits(20);
     assert(need<HTMLTextAreaElement>('textarea[aria-label="Edit pending review comment"]').value === 'Not needed any more', 'And the change must still be there');
     textButton('Cancel', need('.pull-diff-pending')).click(); await settle();
     await post();
@@ -773,9 +773,9 @@ export const run = () => runScenarios([
     await show('Changes'); await until(() => shown('.pull-diff-pending') !== undefined, 'The comment must wait at its line');
     textButton('Edit', need('.pull-diff-pending')).click(); await settle();
     need<HTMLButtonElement>('.submit-review').click(); await settle();
-    need<HTMLButtonElement>('.pr-review-sheet__edit').click(); await settle();
+    need<HTMLButtonElement>('.pr-review-sheet__pending .lrc__action').click(); await settle();
     await type(need('.pr-review-sheet textarea[aria-label="Edit pending review comment"]'), 'Not needed any more'); textButton('Save', need('.pr-review-sheet')).click(); await waits(20);
-    textButton('Post review', need('.pr-review-sheet')).click(); await waits(20);
+    textButton('Submit review', need('.pr-review-sheet')).click(); await waits(20);
     assert(wrote().join() === 'review COMMENT ', `Nothing holds it back: ${wrote().join() || says(need('.pr-review-sheet .dialog-error'))}`);
   }],
   ['So it does for one that is changed on a card, and for a finding in better words', async () => {
@@ -793,7 +793,7 @@ export const run = () => runScenarios([
         <PendingReviewCards items={review.items} repository="owner/repo" onChange={nothing} />
         <ReviewFindingCard review={{ ...reviewFixture(), draft: reviewDraftFixture(review) }} finding={finding} viewerLogin="jordan" viewerAvatarUrl={null} actions={actions} />
         {sheet()}</>));
-      const post = async () => { need<HTMLButtonElement>('.submit-review').click(); await waits(20); textButton('Post review', need('.pr-review-sheet')).click(); await waits(20); };
+      const post = async () => { need<HTMLButtonElement>('.submit-review').click(); await waits(20); textButton('Submit review', need('.pr-review-sheet')).click(); await waits(20); };
       draw(); await settle();
       await begin();
       const change = () => need<HTMLTextAreaElement>(':is(.pending-review-cards, .fc) textarea');
@@ -820,12 +820,12 @@ export const run = () => runScenarios([
         await post();
         assert(wrote().length === 0, 'It must not go out in its old words');
         const index = line === 20 ? 0 : 1, before = review.items[index].body;
-        need('.pr-review-sheet').querySelectorAll<HTMLButtonElement>('.pr-review-sheet__edit')[index].click(); await settle();
+        need('.pr-review-sheet').querySelectorAll<HTMLButtonElement>('.pr-review-sheet__pending .lrc__action')[index].click(); await settle();
         const field = need<HTMLTextAreaElement>('textarea[aria-label="Edit pending review comment"]');
         assert(field.value === 'In better words', `Edit must begin with the words that hold the review: ${field.value}`);
         await type(field, 'In other words'); textButton(how, need('.pr-review-sheet')).click(); await waits(20);
         assert(review.items[index].body === (how === 'Save' ? 'In other words' : before), `${how}: ${review.items[index].body}`);
-        textButton('Post review', need('.pr-review-sheet')).click(); await waits(20);
+        textButton('Submit review', need('.pr-review-sheet')).click(); await waits(20);
         assert(wrote().join() === 'review COMMENT ', `After ${how} nothing holds it back: ${wrote().join() || says(need('.pr-review-sheet .dialog-error'))}`);
         page.dispose();
       }
@@ -956,7 +956,7 @@ export const run = () => runScenarios([
     await type(need('textarea[aria-label="Review comment"]'), 'Not yet:');
     const saving = Promise.withResolvers<never>();
     Object.assign(window.bridge, { saveReviewDraft: () => saving.promise });
-    textButton('Close', need('.pr-review-sheet')).click(); await settle();
+    need<HTMLButtonElement>('[aria-label="Close review dialog"]').click(); await settle();
     flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
     saving.reject(new Error('Shifting did not answer.')); await waits(20);
     assert(said.join() === `Couldn’t save your review of #${number}. Shifting did not answer.`, `Nor that its words are kept: ${said.join() || 'nothing said'}`);
@@ -1131,7 +1131,7 @@ export const run = () => runScenarios([
     need<HTMLButtonElement>('.submit-review').click(); await settle();
     const verdict = need<HTMLTextAreaElement>('textarea[aria-label="Review comment"]');
     await type(verdict, 'One thing:'); await paste(verdict);
-    textButton('Post review', need('.pr-review-sheet')).click(); await waits(50);
+    textButton('Submit review', need('.pr-review-sheet')).click(); await waits(50);
     assert(took(sent('review COMMENT One thing:')), `With a review: ${wrote().join(' | ')}`);
   }],
   ['An issue’s comment does the same', async () => {

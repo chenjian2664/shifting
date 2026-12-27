@@ -1171,7 +1171,7 @@ function MarkdownBlocks({ markdown, definitions, repository, resolveWebLink, sug
         }
         if (block.kind === 'paragraph') return <p key={key}>{inline(block.text, key, definitions, repository, false, resolveWebLink)}</p>;
         if (block.kind === 'task') return (
-          <p key={key}><label><input type="checkbox" checked={block.checked}
+          <p key={key} className="md-task"><label><input type="checkbox" checked={block.checked}
             disabled={!tasksInteractive || tasksDisabled} readOnly={!tasksInteractive}
             data-markdown-task={tasksInteractive ? '' : undefined}
             onChange={tasksInteractive ? () => {} : undefined} /> {inline(block.text, key, definitions, repository, false, resolveWebLink)}</label></p>

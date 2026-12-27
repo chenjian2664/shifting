@@ -202,6 +202,13 @@ describe('private thread surfaces', () => {
     expect(own).not.toContain('>Ask<');
   });
 
+  it('asks no bot what it meant, but can have its comment fixed', () => {
+    const bot = renderToStaticMarkup(<PrivateThreadControls threads={threads({ fix: async () => 'sent' })} threadKey={KEY} own={false} bot comment={COMMENT} />);
+    expect(bot).toContain('Local · 2 replies');
+    expect(bot).not.toContain('>Ask<');
+    expect(bot).toContain('</svg>Fix</');
+  });
+
   it('offers Fix only where a development task supplies it, and only on other people’s comments', () => {
     const fix = async () => 'sent' as const;
     expect(controls(threads())).not.toContain('>Fix<');

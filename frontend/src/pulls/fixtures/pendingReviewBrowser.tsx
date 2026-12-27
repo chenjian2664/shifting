@@ -227,7 +227,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     textButton('Edit', rows[0]).click(); await settle();
     const retainedEdit = fixtureElement<HTMLTextAreaElement>('[aria-label="Edit pending review comment"]', rows[0]);
     changeInput(retainedEdit, 'Unfinished edit'); await settle();
-    textButton('Discard', rows[1]).click(); await settle();
+    textButton('Remove', rows[1]).click(); await settle();
     assert(fixtureElement<HTMLTextAreaElement>('[aria-label="Edit pending review comment"]', host).value === 'Unfinished edit',
       'Removing another comment must preserve an unsaved edit across saved-draft reloads');
     textButton('Cancel', rows[0]).click(); await settle();
@@ -285,16 +285,16 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     host.querySelector<HTMLButtonElement>('[aria-label^="Submit review"]')?.click(); await settle();
     const submit = host.querySelector<HTMLButtonElement>('.pr-review-sheet__footer .is-primary');
     assert(submit !== null && !submit.disabled, 'WorkBench Summary must open the shared review dialog with the staged comment');
-    const card = fixtureElement<Element>('.pr-review-sheet__pending .pr-thread-comment', host, 'The pending comment must appear in the review sheet');
-    const edit = fixtureElement<HTMLButtonElement>('.pr-review-sheet__edit', card, 'Pending comments must offer Edit beside Remove');
-    edit.click(); await settle();
+    const card = fixtureElement<Element>('.pr-review-sheet__pending .lrc', host, 'The pending comment must appear in the review sheet');
+    const edit = () => fixtureElement<HTMLButtonElement>('.lrc__foot .lrc__action', card, 'Pending comments must offer Edit beside Remove');
+    edit().click(); await settle();
     let editor = card.querySelector<HTMLTextAreaElement>('[aria-label="Edit pending review comment"]');
     assert(editor !== null && editor.value === 'Keep this pending review' && submit.disabled,
       'Editing must start with the saved body and block submission of the old text');
     changeInput(editor, 'Discard this edit'); await settle();
     [...card.querySelectorAll<HTMLButtonElement>('.pull-diff-review button')].find(button => button.textContent === 'Cancel')?.click(); await settle();
     assert(card.textContent?.includes('Keep this pending review') && !submit.disabled, 'Cancel must keep the original comment');
-    edit.click(); await settle();
+    edit().click(); await settle();
     editor = card.querySelector<HTMLTextAreaElement>('[aria-label="Edit pending review comment"]');
     assert(editor !== null, 'The comment editor must reopen');
     changeInput(editor, ' \n '); await settle();
@@ -405,7 +405,7 @@ export async function runDraftCommentEdit(): Promise<string> {
   };
   try {
     flushSync(render); await settle();
-    button('.pr-review-sheet__edit').click(); await settle();
+    button('.pr-review-sheet__pending .lrc__action').click(); await settle();
     const input = host.querySelector<HTMLTextAreaElement>('[aria-label="Edit pending review comment"]');
     assert(input !== null && input.value === draft.items[0].body, 'Saved draft comments must open in the same editor');
     button('.pr-review-sheet__pending .pr-better-words').click(); await settle();
@@ -512,7 +512,7 @@ export async function runConfirmedPublication(): Promise<string> {
         review={currentReview} onReviewChange={value => { currentReview = value; render(); }} onReviewSubmitted={() => {}} onClose={() => {}} />);
       flushSync(render); await settle();
       if (summary) {
-        assert(fixtureElement<HTMLTextAreaElement>('textarea', host).value === '' && textButton('Post review', host).disabled
+        assert(fixtureElement<HTMLTextAreaElement>('textarea', host).value === '' && textButton('Submit review', host).disabled
           && host.textContent?.includes('GitHub confirmed delivery'), 'An automatically confirmed review must clear its text and verdict and explain the result');
       }
       else {
@@ -581,7 +581,7 @@ export async function runDeliveryChecks(): Promise<string> {
       Object.assign(window, { bridge });
       flushSync(() => root.render(<ReviewDialog key={action} pr={remotePullRequest(stored, 'bob')} detail={stored}
         onClose={() => {}} onReviewSubmitted={() => {}} />));
-      const post = () => textButton('Post review', host);
+      const post = () => textButton('Submit review', host);
       await until(() => !post().disabled, 'The draft must load before submission');
       post().click();
       await until(() => checks.length > 0, 'An uncertain submission must check GitHub automatically');
@@ -686,7 +686,7 @@ export async function runDelayedDraftClose(): Promise<string> {
   Object.assign(window, { bridge });
   const render = (key: string) => flushSync(() => root.render(<ReviewDialog key={key}
     pr={remotePullRequest(stored, 'bob')} detail={stored} onReviewSubmitted={() => {}} onClose={() => { closes++; }} />));
-  const close = async () => { textButton('Close', host).click(); await settle(); };
+  const close = async () => { fixtureElement<HTMLButtonElement>('[aria-label="Close review dialog"]', host).click(); await settle(); };
   try {
     render('loading'); await settle();
     const editor = fixtureElement<HTMLTextAreaElement>('textarea[aria-label="Review comment"]', host);
