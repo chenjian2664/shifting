@@ -8,9 +8,9 @@ on:
         description: App Store version, such as 1.0.0
         required: true
       chats:
-        description: With Chats, for TestFlight's internal testers only; never send this build to App Review
+        description: With Chats; off sends the app without them, should App Review refuse them
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read

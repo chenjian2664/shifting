@@ -5,8 +5,9 @@ step with the app.
 
 The screenshots in `screenshots/` are 1206 × 2622 (6.3-inch iPhone 17 Pro), the
 size App Store Connect's iPhone slot asks for, taken from the sample data with
-the status bar set to 9:41 and saved without an alpha channel. Upload them in
-file order.
+the status bar set to 9:41 and saved without an alpha channel. The app's own
+clock says 9:41, too: `SIMCTL_CHILD_TZ=GMT-0150 xcrun simctl launch` moves it by
+that many hours and minutes. Upload them in file order.
 
 ## App information
 
@@ -30,8 +31,8 @@ declaration, and a security assessment in App Compliance before it can be added.
 
 ## Promotional text
 
-Answer your agents' questions, talk to the Assistant, and review pull requests
-from your iPhone while Shifting works on your Macs.
+Chat with the people you code with, answer your agents' questions, and review
+pull requests from your iPhone while Shifting works on your Macs.
 
 ## Description
 
@@ -50,9 +51,23 @@ Pair this iPhone with Shifting on your Macs, then:
 • Ask your Mac for a private review of all commits or a chosen range
 • Reach a Mac on the same Wi-Fi directly, so taps show results right away
 
+Chat with the people you code with:
+
+• Write to a friend or a group, with a topic for each pull request
+• See a pull request, its checks, and a review comment right in the chat
+• Send pictures and files, reply in threads, react, pin, and search
+• Keep notes, pictures, and files in a memo that only your own devices can open
+• Block or report anyone; pictures and offensive words from people who aren't
+  your friends stay covered until you show them
+
+Chats are off until you turn them on in Shifting on your Mac. They are by invite
+for now.
+
 Private by design: requests go directly to your Mac on the same Wi-Fi, or
 through your own private iCloud database. Pull requests load straight from
-GitHub or GitLab with your own token. Shifting collects nothing.
+GitHub or GitLab with your own token. Shifting collects nothing unless you turn
+on its online service. Then what your own devices tell each other passes through
+it locked, and it keeps your chats for 3 months.
 
 Requires Shifting for Mac, free at shifting-labs.github.io/shifting, and the
 same iCloud account on your iPhone and Macs. To look around first, open
@@ -60,12 +75,22 @@ Settings and tap Explore with sample data.
 
 ## Keywords
 
-pull request,code review,coding agent,developer,git,merge,remote,tasks,companion,review
+pull request,code review,coding agent,developer,git,merge,remote,tasks,chat,companion
 
-## What's new (1.0.0)
+## What's new
 
-The first release: pair your Macs, talk to the Assistant, run tasks, answer
-questions, and review pull requests from your iPhone.
+Chats: write to the people you code with, alone or in a group.
+
+• A pull request, its checks, and a review comment show right in the chat, and a
+  group has a topic for each pull request
+• Send pictures and files, reply in threads, react, pin, and search
+• Memo: notes, pictures, and files that only your own devices can open
+• Block or report anyone; pictures and offensive words from people who aren't
+  your friends stay covered until you show them
+
+Turn Chats on in Shifting 0.7 or later on your Mac. They are by invite for now.
+
+Also new: safer notifications, and fixes throughout.
 
 ## App Review information
 
@@ -74,9 +99,10 @@ Sign-in required: No.
 Notes:
 
 Shifting for iPhone is a companion to Shifting for Mac, a free, open-source
-desktop app (https://github.com/shifting-labs/shifting). It has no accounts of
-its own. To see every screen without a Mac, open Settings and tap "Explore with
-sample data". Actions in the sample show "Sample data · nothing was sent".
+desktop app (https://github.com/shifting-labs/shifting). It has no sign-up and no
+accounts of its own. To see every screen without a Mac, open Settings and tap
+"Explore with sample data". Actions in the sample show "Sample data · nothing was
+sent". The button at the bottom left opens Assistant, Chats, Work, and Settings.
 
 • Assistant: Home's Up front card has Decide, Today, and Finished. Swipe a
   card sideways to set it aside, or swipe beside the cards to change tabs.
@@ -86,15 +112,44 @@ sample data". Actions in the sample show "Sample data · nothing was sent".
 • Settings: Studio Mac is on the Wi-Fi link and Travel Mac on iCloud. Tap a Mac
   to see how the phone reaches it.
 
+Chats are messages between people who work on the same code. Everything named
+here is in the sample data:
+
+• Turning it on: only in Shifting for Mac. There the person makes an account on
+  our website, with GitHub and an invite code, and this iPhone follows its Mac.
+  The account is deleted there, too, with all its chats. Nothing is sold.
+• Who can write: only people with an account on the same server. A stranger's
+  first message waits under Requests until the person accepts it. Settings ›
+  Chat › Who can message you narrows that to people who share a repository, or
+  to friends.
+• Filter: Settings › Chat › Cover pictures and offensive messages is on from the
+  start. Pictures, slurs, and sexual words from people who aren't friends stay
+  covered until the person taps Show, and such words stay out of notifications.
+• Report: touch and hold a message and tap Report message, or tap ⋯ in a chat
+  and Report. An admin gets the message with up to 5 before it, and can delete
+  it and suspend whoever wrote it.
+• Block: tap ⋯ in a chat and Block. Settings › Chat › Blocked lists everyone
+  blocked, each with Unblock.
+• Rules and contact: Settings › Chat › Rules, with Email the admins.
+• Pictures and files: the + in the message box. The app gets only the photos
+  that the person picks, and asks for the camera only after a tap on Camera.
+• Memo, the first row in Chats: the person's own devices seal what's in it, so
+  our server can't open it.
+
+To try Chats with an account of your own, on a Mac with Shifting, register at
+[our website's address] with this invite code: [a new one]. Both are filled in
+when submitting, never here.
+
 With a real Mac, the phone pairs using a six-digit code shown on the Mac, then
 both use the user's own private iCloud database (CloudKit). Pull requests load
 from GitHub or GitLab with a personal access token the user adds in Settings;
 it stays in the Keychain. Notifications carry only the Mac and the kind, such as
 "Travel Mac · Approval"; on an unlocked phone a notification service extension
-adds what happened, read from the Mac's signed status in the user's iCloud.
-The microphone and speech recognition are used only
-for on-device dictation while the user holds the message to talk; dictated text
-sends after a 3-second countdown the user can cancel or edit.
+adds what happened, read from the Mac's signed status in the user's iCloud. One
+for a chat says who wrote and in which group, and shows the message only if the
+person turned on Show message text. The microphone and speech recognition are
+used only for on-device dictation while the user holds the message to talk;
+dictated text sends after a 3-second countdown the user can cancel or edit.
 
 Local Network: right after pairing, the app explains the same-Wi-Fi link
 ("Faster on the same Wi-Fi"), and iOS asks for Local Network access only if the
@@ -105,14 +160,42 @@ data never asks.
 
 ## App Privacy
 
-Data collection: **Data Not Collected**. Nothing reaches the developer: work
-stays on the user's devices and in their own iCloud, and goes directly to the
-GitHub or GitLab account they sign in to.
+Without the online service, nothing reaches the developer: work stays on the
+user's devices and in their own iCloud, and goes directly to the GitHub or GitLab
+account they sign in to. App Store Connect asks about the app as a whole, so the
+answers are what the service keeps of the people who turn it on. Each is **used
+for App Functionality**, **linked to the user**, and **not used for tracking**:
+
+| Data type | What it is |
+| --- | --- |
+| Contacts | Whom someone has as a friend in Chats |
+| Emails or Text Messages | Chat messages |
+| Photos or Videos | The ones sent in chats |
+| Customer Support | A reported message, with up to 5 before it |
+| Other User Content | Other files sent in chats, reactions, and names of groups |
+| User ID | The account's number and GitHub username |
+| Device ID | The iPhone's number at the server and its address for notifications |
+| Other Usage Data | When the app connects, how much it sends, and which messages were read |
+
+What a person's own devices tell each other, and the memo, are sealed before they
+leave the device. The server can't open them, so they aren't collected. The words
+someone searches chats for are used for that search only and aren't kept.
+
+`PrivacyInfo.xcprivacy` lists the same types. Before submitting, check that the
+privacy policy page leads to what the service keeps.
 
 ## Age rating
 
-Answer **None** or **No** to every question; the expected rating is 4+.
-The app has no unrestricted web browsing; links open in Safari.
+| Question | Answer |
+| --- | --- |
+| Messaging and Chat | Yes |
+| User-Generated Content | Yes |
+| Parental Controls, Age Assurance | No |
+| Unrestricted Web Access | No; links open in Safari |
+| Social Media, Shared Location, Advertising | No |
+| Everything else | None or No |
+
+The expected rating is 4+, 12 in Brazil, and All in Korea.
 
 ## Export compliance
 
@@ -120,10 +203,11 @@ The app's Info.plist sets `ITSAppUsesNonExemptEncryption` to `NO`. Answer App
 Store Connect's encryption questions from what the app uses, all of it to
 protect the user's own data and sign-ins:
 
-• From iOS: HTTPS to GitHub, GitLab, and iCloud; TLS 1.3 for the same-Wi-Fi
+• From iOS: HTTPS to GitHub, GitLab, iCloud, and the online service; TLS 1.3 for the same-Wi-Fi
   link to a paired Mac; P-256 signatures that prove which device sent a
   request; AES-GCM to seal the pairing details; and P-256 key agreement with
-  AES-GCM to seal a sign-in passed from the Mac.
+  AES-GCM to seal a sign-in passed from the Mac, what the user's own devices
+  tell each other through a server, and the memo.
 • From the bundled open-source swift-crypto library (BoringSSL), not iOS:
   SPAKE2, a standard exchange that turns the six-digit pairing code into a
   shared key.

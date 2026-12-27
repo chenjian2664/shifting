@@ -163,7 +163,7 @@ Production iCloud environment; Debug builds stay on Development.
 
 1. In App Store Connect, create the app with bundle ID `io.github.shifting-labs.shifting.iphone`
    and fill it from [`AppStore/listing.md`](AppStore/listing.md): store text,
-   review notes, App Privacy (**Data Not Collected**), and the screenshots.
+   review notes, App Privacy, the age rating, and the screenshots.
 2. Sign manually, like the Mac releases. In the Apple Developer account,
    create an **Apple Distribution** certificate and an **App Store Connect**
    profile for `io.github.shifting-labs.shifting.iphone`. Store the
@@ -184,7 +184,9 @@ Production iCloud environment; Debug builds stay on Development.
      expired-copy cleanup.
 4. Run **iPhone release → Run workflow** with a version such as `1.0.0`. It
    archives the Release build with that certificate and profile and uploads
-   it; the build number is the run number. Test it in TestFlight, then submit it for review.
+   it; the build number is the run number. Turn **chats** off only to send the
+   app without Chats; then its App Privacy and age rating change, too. Test it in
+   TestFlight, then submit it for review.
 
 ## Mac connection helper
 

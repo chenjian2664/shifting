@@ -21,7 +21,7 @@ import UserNotifications
 @MainActor
 @Observable
 final class Chats {
-  /// A build for the App Store has no Chats until a closed iPhone hears about messages on every server.
+  /// A build can leave Chats out, should the App Store refuse them.
   static let isInThisBuild = Bundle.main.object(forInfoDictionaryKey: "ShiftingChats") as? String == "YES"
   let isIncluded: Bool
   private(set) var state = ChatState()
