@@ -76,9 +76,9 @@ struct NewWorkSheet: View {
       }
     }
     .modifier(ReadPolling(addresses: addresses(goes), interval: draft?.state == .drafting || draft == nil || creating ? .seconds(2) : .seconds(60)))
-    .task(id: project) {
+    .task(id: key) {
       do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-      asked = project
+      asked = key
     }
     // A refused Create says so in a toast; after a while the button is free again.
     .task(id: creating) {
@@ -164,7 +164,12 @@ struct NewWorkSheet: View {
     }
     Button(creating ? String(localized: "Creating…") : create(goes)) { make(owner: chosen, goes: goes) }
       .buttonStyle(SlateButtonStyle(wide: true))
-      .disabled(creating || chosen == nil || goes == "JIRA" && (site == nil || type == nil || project.isEmpty))
+      .disabled(creating || chosen == nil || goes == "JIRA" && (site == nil || type == nil || key.isEmpty))
+  }
+
+  /// The project as Jira writes its key. The field itself keeps what was typed: rewriting it while the keyboard comes in drops the next letter.
+  private var key: String {
+    String(project.uppercased().filter { $0.isLetter || $0.isNumber || $0 == "_" }.prefix(32))
   }
 
   /// The ticket's site, project and work type: the Mac's Jira sign-ins, the project's key, then the types that project takes.
@@ -203,13 +208,7 @@ struct NewWorkSheet: View {
       .textInputAutocapitalization(.characters).autocorrectionDisabled()
       .slateText(.muted).padding(.horizontal, 12).frame(minHeight: 44)
       .overlay { RoundedRectangle(cornerRadius: Slate.controlRadius).strokeBorder(Slate.input, lineWidth: 1) }
-      .onChange(of: project) { _, value in
-        let key = String(value.uppercased().filter { $0.isLetter || $0.isNumber || $0 == "_" }.prefix(32))
-        if key != value {
-          project = key
-        }
-        type = nil
-      }
+      .onChange(of: key) { type = nil }
       .accessibilityLabel(String(localized: "Jira project"))
     Menu {
       ForEach(types, id: \.self) { value in
@@ -256,7 +255,7 @@ struct NewWorkSheet: View {
   private func create(_ goes: String) -> String {
     switch goes {
     case "ISSUE": String(localized: "Create issue")
-    case "JIRA": project.isEmpty ? String(localized: "Create ticket") : String(localized: "Create \(project) ticket")
+    case "JIRA": key.isEmpty ? String(localized: "Create ticket") : String(localized: "Create \(key) ticket")
     default: String(localized: "Create work item")
     }
   }
@@ -291,7 +290,7 @@ struct NewWorkSheet: View {
     Task {
       let sent = await CardSender(store: store, sync: sync, overlays: overlays).send(.createWork(conversationID: conversation, workspaceID: owner,
                                                                                                  connectionID: jira?.connectionID, cloudID: jira?.cloudID,
-                                                                                                 project: jira == nil ? nil : project, issueTypeID: jira == nil ? nil : type),
+                                                                                                 project: jira == nil ? nil : key, issueTypeID: jira == nil ? nil : type),
                                                                                      to: macID)
       if !sent {
         creating = false
