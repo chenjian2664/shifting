@@ -20,8 +20,8 @@ import type { GoogleSubject } from '@shifting/google/renderer';
 import { GmailScreen, GoogleSettings, type AskAboutGoogle } from '../google';
 import CalendarPage from '../../calendar/CalendarPage';
 import type { Bridge, CalendarMeetingDto, CalendarSourcesDto } from '../../types';
-import { assert, changeInput, closeMenu, element, press, settle, runScenarios, until } from '../../fixtures/harness';
-import '../../css/base.css';
+import { assert, changeInput, choose, closeMenu, element, press, settle, runScenarios, until } from '../../fixtures/harness';
+import '../../index.css';
 import '../../css/settings-window.css';
 
 let root: Root | null = null;
@@ -78,6 +78,9 @@ function button(label: string, scope: ParentNode = document): HTMLButtonElement 
   return value;
 }
 
+/** The rows of the accounts in Settings, which begin with a person's mark. */
+const accountRows = () => [...document.querySelectorAll<HTMLElement>('.setw-row')].filter(row => row.querySelector('.gw-person') !== null && !row.textContent?.includes('No Google account yet'));
+
 const text = () => document.body.textContent ?? '';
 
 // Gmail: two accounts, a page with real-length names and subjects, an HTML mail with attachments and a long thread.
@@ -92,9 +95,11 @@ const ROWS: GoogleMailSummary[] = [
   row('m2', 't2', SAM, 'Design review moved to Thursday', 0, { unread: true, starred: true }),
   row('m3', 't3', person('Alexandra Montgomery-Fitzgerald, Platform Infrastructure', 'alexandra@example.com'),
     'Re: Quarterly planning: one shared on-call rotation across the three platform teams, with a proposal for handoffs, paging rules and the escalation ladder', -1),
-  row('m4', 't3', SAM, 'Re: Quarterly planning', -3), row('m5', 't3', RILEY, 'Re: Quarterly planning', -4), row('m6', 't3', SAM, 'Quarterly planning', -5),
+  row('m4', 't3', SAM, 'Re: Quarterly planning', -3), row('m5', 't3', RILEY, 'Re: Quarterly planning', -4, { starred: true }), row('m6', 't3', SAM, 'Quarterly planning', -5),
   row('m7', 't7', person('', 'builds@ci.example.net'), '[owner/repo] Run failed: build on main (a1b2c3d)', -2),
 ];
+/** The list has one row for each conversation. */
+const TALKS = new Set(ROWS.map(each => each.threadId)).size;
 const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const HTML_MAIL: GoogleMessage = {
   id: 'm1', threadId: 't1', from: RILEY, to: [person('Jamie Lee', 'jamie@example.com'), SAM], cc: [], replyTo: [], subject: ROWS[0].subject, date: ROWS[0].date,
@@ -282,7 +287,7 @@ export async function run() {
     async 'installs the connector step by step and keeps a failed reason folded'() {
       await mount({ connector: { state: 'MISSING', step: 0, failure: null }, accounts: [], signIn: null });
       assert(text().includes('Needed for Gmail and Calendar here, and for agents'), 'A missing connector says what it is for');
-      assert(button('Add account').disabled, 'No account can be added before the connector');
+      assert(![...document.querySelectorAll('button')].some(item => item.textContent?.trim() === 'Add account'), 'No account can be added before the connector');
       button('Install').click(); await settle(); await settle();
       await changed(current => { current.connector = { state: 'INSTALLING', step: 2, failure: null }; });
       assert(text().includes('Installing packages · 2 of 3'), 'Installing shows its step');
@@ -300,18 +305,29 @@ export async function run() {
     },
     async 'adds an account through the browser and cancels the wait'() {
       await mount(ready());
-      assert(text().includes('No account. Add one to see Gmail and Calendar here.'), 'No account says what to do first');
+      assert(text().includes('No Google account yet') && text().includes('Add one to see its mail and calendar here.'), 'No account says what to do first');
       let go = () => {};
       beforeAct = new Promise(resolve => { go = resolve; });
       const add = button('Add account');
       add.click(); await settle();
       add.click(); await settle();
-      assert(calls.join() === 'add' && add.ariaBusy === 'true' && !add.disabled && button('Repair').disabled, `Add account waits in its place, and asks once: ${calls.join()}`);
+      assert(calls.join() === 'add' && add.ariaBusy === 'true' && !add.disabled && button('More for the connector').disabled, `Add account waits in its place, and asks once: ${calls.join()}`);
       go(); await settle(); await settle();
       assert(calls.includes('add') && text().includes('Waiting for Google in your browser'), 'Add account waits on the browser');
-      assert(button('Add account').disabled, 'A second sign-in cannot start');
+      assert(button('Add an account').ariaDisabled === 'true', 'A second sign-in cannot start');
       button('Cancel').click(); await settle(); await settle();
       assert(calls.includes('cancel') && !text().includes('Waiting for Google'), 'Cancel ends the wait');
+    },
+    async 'keeps the keyboard on the line that adds another account while it waits'() {
+      await mount(ready([account(ONE, 'jamie@example.com')]));
+      let go = () => {};
+      beforeAct = new Promise(resolve => { go = resolve; });
+      const add = button('Add an account');
+      add.focus(); add.click(); await settle(); add.click();
+      await until(() => add.querySelector('.slate-spinner') !== null, 'A spinner takes the place of its plus');
+      assert(calls.join() === 'add' && add.ariaBusy === 'true' && document.activeElement === add && add.textContent === 'Add an account', `It keeps its words and the focus, and asks once: ${calls.join()}`);
+      go(); await until(() => text().includes('Waiting for Google in your browser'), 'The answer brings the wait for the browser');
+      assert(document.activeElement === add && add.ariaDisabled === 'true', 'and leaves the keyboard where it was');
     },
     async "shows Google's refusal plainly with no retry"() {
       const refusal = "Access blocked: jamie@work.example.com's administrator has not allowed this app. Error 400: admin_policy_enforced";
@@ -324,28 +340,28 @@ export async function run() {
     },
     async 'marks an expired sign-in and reconnects only that account'() {
       await mount(ready([account(ONE, 'jamie@example.com'), account(TWO, 'jamie.lee@example.org', 'EXPIRED', 'invalid_grant')]));
-      const rows = [...document.querySelectorAll<HTMLElement>('.gw-account')];
-      assert(rows.length === 2 && rows[1].textContent?.includes('Expired'), 'The expired account is marked');
-      assert(!rows[0].textContent?.includes('Expired'), 'Only that account is marked');
+      const rows = accountRows();
+      assert(rows.length === 2 && rows[1].textContent?.includes('Signed out'), 'The expired account is marked');
+      assert(!rows[0].textContent?.includes('Signed out'), 'Only that account is marked');
       assert(document.querySelectorAll('img').length === 0, 'No letter or stand-in picture is drawn for a person');
       assert(text().includes('Agents can use Gmail, Calendar, Docs, Drive, Sheets, Slides and Chat through these accounts')
         && [...document.querySelectorAll('a')].some(link => link.textContent === 'MCP servers' && link.getAttribute('href')?.endsWith('/mcp')), 'Settings says what agents can use');
-      button('Reconnect', rows[1]).click(); await settle(); await settle();
-      assert(calls.includes(`reconnect ${TWO}`), 'Reconnect names its account');
-      const waiting = document.querySelectorAll<HTMLElement>('.gw-account')[1];
+      button('Sign in', rows[1]).click(); await settle(); await settle();
+      assert(calls.includes(`reconnect ${TWO}`), 'Sign in names its account');
+      const waiting = accountRows()[1];
       assert(waiting.textContent?.includes('Waiting for Google in your browser'), 'The account row waits on the browser');
     },
     async 'loads Gmail quietly and opens an HTML mail with nothing that runs or loads'() {
       await mountGmail(null);
       assert(document.querySelectorAll('.gw-row-skel').length === 7, 'First load shows the rows it will fill');
       await mountGmail();
-      assert(document.querySelectorAll('.gw-row').length === ROWS.length && text().includes('No message open'), 'The page lists mail with nothing open');
+      assert(document.querySelectorAll('.gw-row').length === TALKS && text().includes('No message open'), 'The page lists each conversation once, with nothing open');
       assert(document.documentElement.scrollWidth <= document.documentElement.clientWidth, 'Long names and subjects never scroll sideways');
       assert(document.querySelector('.gw-row .is-unread')?.textContent === 'Sam Ortiz', 'Unread mail is marked');
       await until(() => document.querySelector('.gw-row .gw-person img') !== null, "A company sender shows its site's logo");
       const logos = [...document.querySelectorAll('.gw-row')].map(item => item.querySelector('.gw-person img')?.getAttribute('src') ?? null);
       assert(logos.filter(Boolean).length === 1 && logos.at(-1) === LOGO, 'Only the sender whose site has a logo shows one');
-      assert(document.querySelectorAll('.gw-row .gw-person').length === ROWS.length && !/^[A-Z]$/.test(element('.gw-row .gw-person').textContent ?? ''),
+      assert(document.querySelectorAll('.gw-row .gw-person').length === TALKS && !/^[A-Z]$/.test(element('.gw-row .gw-person').textContent ?? ''),
         'Everyone else keeps the person mark, never a letter');
       rowButton('Release sync').click(); await settle(); await settle();
       const frame = await frameDoc();
@@ -521,6 +537,7 @@ export async function run() {
       assert(sent.at(-1)?.body.startsWith('The first answer') === true && notSent() === '' && marks().join() === 'Your reply is not sent yet' && writing()?.value === 'The second answer', 'From the list it goes again as well');
       button('Discard').click(); await settle();
 
+      await mountGmail({ mail: ROWS.map(each => ({ ...each, threadId: each.id })), nextPageToken: null });
       sendFailure = 'Google: Daily user sending limit exceeded.';
       for (let index = 0; index < ROWS.length; index++) {
         document.querySelectorAll<HTMLButtonElement>('.gw-hit')[index].click(); await settle(); await settle();
@@ -531,7 +548,7 @@ export async function run() {
       }
       button('Compose').click(); await settle();
       const [lines, list] = [element('.gw-refused'), element('.gw-list')];
-      assert(lines.childElementCount === ROWS.length && lines.offsetHeight <= list.clientHeight / 2 && lines.scrollHeight > lines.clientHeight,
+      assert(lines.childElementCount === ROWS.length && lines.offsetHeight <= Math.ceil(list.clientHeight / 2) && lines.scrollHeight > lines.clientHeight,
         `Many that were not sent leave the list in view, and scroll by themselves: ${lines.childElementCount} in ${lines.offsetHeight} of ${list.clientHeight}`);
       sendFailure = null;
       while (notSent() !== '') { button('Try again').click(); await settle(); await settle(); }
@@ -607,10 +624,10 @@ export async function run() {
       const alerts = (within: HTMLElement) => [...within.querySelectorAll('[role="alert"]')].map(item => item.textContent).join();
       const again = async (within: HTMLElement) => { button('Try again', within).click(); await settle(); await settle(); };
       await mount(ready([account(ONE, 'jamie@example.com')]), /getGoogleStatus/);
-      assert(text().includes('Couldn’t load your Google accountsGoogle did not answer.') && document.querySelector('.gw-account') === null, 'Settings says why it can’t show the accounts');
+      assert(text().includes('Couldn’t load your Google accountsGoogle did not answer.') && accountRows().length === 0, 'Settings says why it can’t show the accounts');
       refusing = null;
       await again(document.body);
-      assert(document.querySelectorAll('.gw-account').length === 1, 'and shows them once they are read');
+      assert(accountRows().length === 1, 'and shows them once they are read');
 
       await mountGmail(undefined, {}, /getGoogleStatus/);
       assert(text().includes('Couldn’t load Gmail') && text().includes('Google did not answer.'), 'Without its accounts Gmail says why there is nothing');
@@ -621,18 +638,18 @@ export async function run() {
       assert(alerts(list()) === 'Couldn’t load your mailGoogle did not answer.Try again' && document.querySelector('.gw-row') === null, `A list never read says so in place of its rows: ${list().textContent}`);
       refusing = null;
       await again(list());
-      assert(document.querySelectorAll('.gw-row').length === ROWS.length && alerts(list()) === '', 'Try again fills it');
+      assert(document.querySelectorAll('.gw-row').length === TALKS && alerts(list()) === '', 'Try again fills it');
 
       refusing = /searchGoogleMail/;
       button('Next page').click(); await settle(); await settle();
-      assert(list().lastElementChild?.textContent === 'Couldn’t load the next pageGoogle did not answer.Try again' && document.querySelectorAll('.gw-row').length === ROWS.length,
+      assert(list().lastElementChild?.textContent === 'Couldn’t load the next pageGoogle did not answer.Try again' && document.querySelectorAll('.gw-row').length === TALKS,
         `A next page that fails says so where it was asked for: ${list().lastElementChild?.textContent}`);
       refusing = null;
       await again(list());
       assert(searches.at(-1)?.endsWith('has:attachment next') === true && alerts(list()) === '', 'and is asked for again there');
       refusing = /searchGoogleMail/;
       button('Refresh').click(); await settle(); await settle();
-      assert(list().firstElementChild?.textContent?.startsWith('Couldn’t refresh your mail') === true && document.querySelectorAll('.gw-row').length > 0, 'A refresh that fails says so over the rows it leaves there');
+      assert(alerts(list()).startsWith('Couldn’t refresh your mail') && element('[role="alert"]', list()).getBoundingClientRect().bottom <= element('.gw-row').getBoundingClientRect().top + 1, 'A refresh that fails says so over the rows it leaves there');
 
       refusing = /openGoogleMail/;
       await openRow('build on main');
@@ -641,8 +658,9 @@ export async function run() {
       await again(reader());
       assert(reader().textContent?.includes('I folded everyone’s comments') === true, 'Try again opens it');
 
-      const subjects = () => [...document.querySelectorAll('.gw-hit')].map(item => item.getAttribute('aria-label')).join('\n');
-      const before = document.querySelectorAll('.gw-row').length, asBefore = subjects();
+      /** The conversations, each with how many mails it has. */
+      const subjects = () => [...document.querySelectorAll('.gw-row')].map(item => item.textContent).join('\n');
+      const asBefore = subjects();
       let refuse = () => {};
       beforeArchive = new Promise((_resolve, reject) => { refuse = () => reject(new Error('Google did not answer.')); });
       button('Archive').click(); await settle();
@@ -656,13 +674,18 @@ export async function run() {
       await openRow('Design review');
       refusing = null;
       await again(list());
-      assert(alerts(list()) === '' && document.querySelectorAll('.gw-row').length < before && reader().textContent?.includes('I folded everyone’s comments') === true, 'Try again makes the change and leaves the email read by now open');
+      assert(alerts(list()) === '' && subjects() !== asBefore && reader().textContent?.includes('I folded everyone’s comments') === true, 'Try again makes the change and leaves the email read by now open');
       await openRow('Quarterly planning: one shared');
       refusing = /starGoogleMail/;
       button('Star', reader()).click(); await settle(); await settle();
       assert(button('Star', reader()).ariaPressed === 'false' && alerts(list()).startsWith('Couldn’t star the email'), 'A star Gmail refuses is taken back beside the email as well');
 
       refusing = null;
+      // An earlier email's star is the conversation's, and a press takes off every one it has.
+      const [planning] = [...document.querySelectorAll<HTMLElement>('.gw-row')].filter(each => each.textContent?.includes('on-call rotation'));
+      assert(button('Unstar', planning).ariaPressed === 'true', 'The row shows the star of an earlier email');
+      button('Unstar', planning).click(); await settle();
+      assert(calls.slice(-2).join() === 'star m5 false,star m5-next false' && button('Star', planning).ariaPressed === 'false', `It takes off both stars: ${calls.join()}`);
       button('Star', reader()).click();
       button('Unread').click(); await settle(); await settle();
       changeInput(element<HTMLInputElement>('[aria-label="Search mail"]'), 'from:nobody'); await settle();
@@ -676,8 +699,11 @@ export async function run() {
       assert(document.querySelectorAll('.cal-week__day').length === 7 && document.querySelector('.cal-week__day .cal-week__name')?.textContent === 'Mon', 'The week runs Monday to Sunday');
       const week = eventButton('Release week');
       assert(week.style.gridColumn === '1 / 6', `An all-day event spans its days: ${week.style.gridColumn}`);
-      const overlap = ['Release go/no-go', 'Release sync', 'Customer call'].map(title => eventButton(title).style.width);
-      assert(overlap.every(width => width.includes('33.3')), `Three overlapping events sit side by side: ${overlap.join(', ')}`);
+      const overlap = ['Customer call', 'Release go/no-go', 'Release sync'].map(eventButton).sort((one, other) => one.getBoundingClientRect().left - other.getBoundingClientRect().left);
+      overlap[0].scrollIntoView({ block: 'center' });
+      const [day, ...edges] = [overlap[0].closest('.cal-day__plane') ?? overlap[0], ...overlap].map(each => each.getBoundingClientRect());
+      assert(edges.every((box, index) => box.left - (edges[index - 1] ?? day).left >= (index === 0 ? 0 : day.width / 5) && box.right <= day.right + 1), `Three overlapping events each begin in a part of the day of their own: ${edges.map(box => Math.round(box.left - day.left)).join(', ')} of ${Math.round(day.width)}`);
+      assert(overlap.every(each => { const name = element('.cal-ev__title', each).getBoundingClientRect(); return each.contains(document.elementFromPoint(name.left + 4, name.top + 6)); }), 'and none covers where the name of another begins');
       assert(eventButton('Design review').classList.contains('is-invite'), 'An invite waiting for my reply is drawn apart');
       assert(document.documentElement.scrollWidth <= document.documentElement.clientWidth, 'A long title never scrolls sideways');
       const holidays = () => [...document.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')].find(item => item.textContent === 'Holidays');
@@ -762,7 +788,9 @@ export async function run() {
       changeInput(starts, '9:3'); await settle();
       assert(shown() === '9:3' && !button('Review').disabled, 'A half-typed time waits without changing the event');
       changeInput(starts, '9:30'); await settle();
-      assert(shown() === '09:30', `A whole time is taken as HH:MM: ${shown()}`);
+      assert(shown() === '9:30', 'A whole one stays as it is typed, since more may follow');
+      starts.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); await settle();
+      assert(shown() === '09:30', `and is written as the clock does once the field is left: ${shown()}`);
       ends.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await settle();
       [...document.querySelectorAll<HTMLElement>('#gw-event-end-list [role="option"]')].find(each => each.textContent === '10:15')?.click(); await settle();
       assert(ends.value === '10:15' && document.querySelector('#gw-event-end-list') === null, 'The end is chosen from the quarter hours');
@@ -801,11 +829,16 @@ export async function run() {
     },
     async 'confirms before removing an account and removes only that one'() {
       await mount(ready([account(ONE, 'jamie@example.com'), account(TWO, 'jamie.lee@example.org')]));
-      button('Remove', document.querySelectorAll<HTMLElement>('.gw-account')[1]).click(); await settle();
+      await choose('Remove…', 'More for jamie.lee@example.org');
       assert(text().includes('Remove jamie.lee@example.org?') && text().includes('This clears its sign-in on this Mac.'), 'Remove asks first');
       assert(calls.length === 0, 'Opening the question removes nothing');
       button('Yes, remove account').click(); await settle(); await settle();
-      assert(calls.includes(`remove ${TWO}`) && document.querySelectorAll('.gw-account').length === 1, 'Only that account goes');
+      assert(calls.includes(`remove ${TWO}`) && accountRows().length === 1, 'Only that account goes');
+      // Without the connector an account can still go, but not sign in again.
+      await changed(current => { current.connector = { state: 'MISSING', step: 0, failure: null }; });
+      button('More for jamie@example.com').click(); await settle();
+      assert([...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')].map(each => `${each.textContent}${each.disabled || each.ariaDisabled === 'true' ? ' (off)' : ''}`).join() === 'Sign in again (off),Remove…',
+        `What is left: ${[...document.querySelectorAll('[role^="menuitem"]')].map(each => each.outerHTML).join()}`);
     },
   };
   const results = await runScenarios(Object.entries(scenarios));

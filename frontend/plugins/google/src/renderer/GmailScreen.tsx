@@ -25,7 +25,7 @@ import { useGoogleHost } from './host';
 import MailComposer, { MailReply, wasRefused } from './MailComposer';
 import MailHtml, { cleanMail } from './MailHtml';
 import {
-  display, draftFor, draftNoun, FILTERS, fileSize, fullTime, gmailLink, listTime, searchQuery, sentBody, written, type DraftKind, type MailFilter,
+  display, draftFor, draftNoun, FILTERS, fileSize, fullTime, gmailLink, listTime, searchQuery, sentBody, talksOf, topic, writers, written, type DraftKind, type MailFilter,
 } from './mailFormat';
 import PersonMark, { SenderMark } from './PersonMark';
 import { useGoogle } from './useGoogle';
@@ -288,19 +288,18 @@ export default function GmailScreen() {
       <Button size="sm" type="button" onClick={() => compose('new')}><PenLine aria-hidden="true" />Compose</Button>
     </header>
 
-    <div className="gw-toolbar">
-      <form className="gw-search" role="search" onSubmit={search}>
-        <Search aria-hidden="true" />
-        <input aria-label="Search mail" placeholder="Search mail" value={typed} className={query ? 'is-query' : ''} onChange={event => setTyped(event.target.value)} />
-        {typed && <button type="button" className="gw-clear" aria-label="Clear search" onClick={clear}><X aria-hidden="true" /></button>}
-      </form>
-      <div data-tabs="choice" role="group" aria-label="Show">
-        {FILTERS.map(item => <button type="button" key={item.label} aria-pressed={filter === item.label} onClick={() => setFilter(item.label)}>{item.label}</button>)}
-      </div>
-    </div>
-
     <div className="gw-panes">
       <section className="gw-list" aria-label="Messages" aria-busy={loading !== null}>
+        <div className="gw-toolbar">
+          <form className="gw-search" role="search" onSubmit={search}>
+            <Search aria-hidden="true" />
+            <input aria-label="Search mail" placeholder="Search mail" value={typed} className={query ? 'is-query' : ''} onChange={event => setTyped(event.target.value)} />
+            {typed && <button type="button" className="gw-clear" aria-label="Clear search" onClick={clear}><X aria-hidden="true" /></button>}
+          </form>
+          <div data-tabs="choice" role="group" aria-label="Show">
+            {FILTERS.map(item => <button type="button" key={item.label} aria-pressed={filter === item.label} onClick={() => setFilter(item.label)}>{item.label}</button>)}
+          </div>
+        </div>
         <div className="gw-refused">{notSent}{page !== null && !failure?.next && refused}</div>
         {page === null && (refused || <div aria-hidden="true">
           {[40, 55, 35, 50, 45, 30, 50].map((width, index) => <div className="gw-row gw-row-skel" key={index}>
@@ -314,7 +313,8 @@ export default function GmailScreen() {
           {query && <><p className="gw-cap gw-mono gw-wrap">{query}</p><Button variant="outline" size="sm" type="button" onClick={clear}>Clear search</Button></>}
         </div>}
         {rows.length > 0 && <ul className="gw-rows">
-          {rows.map(row => <MailRow key={row.id} row={row} on={row.id === selected} left={unsent(row.id)} onOpen={() => pickRow(row)} onStar={() => { void star(row); }} />)}
+          {talksOf(rows).map(talk => <MailRow key={talk[0].threadId || talk[0].id} talk={talk} me={account?.email ?? ''} on={talk.some(each => each.id === selected)}
+            left={talk.map(each => unsent(each.id)).find(each => each !== null) ?? null} onOpen={() => pickRow(talk[0])} onStar={() => { const lit = talk.filter(each => each.starred); for (const each of lit.length > 0 ? lit : [talk[0]]) void star(each); }} />)}
         </ul>}
         {failure?.next ? refused : page?.nextPageToken && <div className="gw-next"><Button variant="outline" size="sm" type="button" pending={loading === 'next'} disabled={loading === 'list'}
           onClick={() => { void load(true, page.nextPageToken ?? ''); }}>Next page</Button></div>}
@@ -352,8 +352,8 @@ export default function GmailScreen() {
                 <Sparkle aria-hidden="true" className="gw-ai" />Ask about this</Button>}
             </div>
             <div className="gw-read">
-              <h2 className="gw-subject">{message.subject || '(no subject)'}</h2>
-              {thread.length > 0 && <Thread rows={thread} onOpen={pickRow} />}
+              <h2 className="gw-subject">{(thread.length > 0 ? topic(message.subject) : message.subject) || '(no subject)'}</h2>
+              {thread.length > 0 && <Thread rows={thread} left={id => unsent(id) !== null} onOpen={pickRow} />}
               <div className="gw-sender">
                 <SenderMark email={message.from.email} size={36} />
                 <div className="gw-grow gw-min">
@@ -368,9 +368,9 @@ export default function GmailScreen() {
                 <MailHtml body={clean.body} images={images.has(message.id)} quoted={quoted} />
                 {clean.quotes && <QuoteToggle open={quoted} onToggle={() => setQuoted(value => !value)} />}
               </> : <>
-                <div className="gw-text">{message.text}</div>
+                <div className="gw-text"><host.MailText text={message.text} onOpenPage={host.openExternal} /></div>
                 {message.quoted && <QuoteToggle open={quoted} onToggle={() => setQuoted(value => !value)} />}
-                {message.quoted && quoted && <div className="gw-quote gw-text">{message.quoted}</div>}
+                {message.quoted && quoted && <div className="gw-quote gw-text"><host.MailText text={message.quoted} onOpenPage={host.openExternal} /></div>}
               </>}
               {message.attachments.length > 0 && account && <Attachments files={message.attachments} profile={account.profile} messageId={message.id} />}
               {threadSent.map((item, index) => <div className="gw-thread-row is-sent" key={index}>
@@ -387,37 +387,47 @@ export default function GmailScreen() {
   </main>;
 }
 
-/** `left` is what the user wrote about this email and did not send yet. */
-function MailRow({ row, on, left, onOpen, onStar }: { row: GoogleMailSummary; on: boolean; left: Writing | null; onOpen: () => void; onStar: () => void }) {
+/**
+ * A conversation, or an email alone. Its newest message speaks for it, and it is unread or starred as long as one of them is. `left` is what the user
+ * wrote about it and did not send yet.
+ */
+function MailRow({ talk, me, on, left, onOpen, onStar }: { talk: GoogleMailSummary[]; me: string; on: boolean; left: Writing | null; onOpen: () => void; onStar: () => void }) {
+  const [{ from, subject, date, snippet }] = talk;
   const failure = left?.send.state === 'failed' ? left.send.reason : undefined;
   const waits = left === null ? null : `Your ${draftNoun[left.draft.kind]} ${failure === undefined ? 'is not sent yet' : `${wasRefused(failure) ? 'was not sent' : 'is still here'}. ${failure}`}`;
+  const unread = talk.some(each => each.unread), starred = talk.some(each => each.starred);
+  const many = talk.length > 1;
+  const about = (many ? topic(subject) : subject) || '(no subject)';
   return <li className={`gw-row${on ? ' is-on' : ''}`}>
-    <button type="button" className="gw-hit" aria-label={`${display(row.from)}, ${row.subject || '(no subject)'}${row.unread ? ', unread' : ''}${waits === null ? '' : `. ${waits}`}`}
+    <button type="button" className="gw-hit" aria-label={`${display(from)}, ${about}${many ? `, ${talk.length} messages` : ''}${unread ? ', unread' : ''}${waits === null ? '' : `. ${waits}`}`}
       title={waits ?? undefined} aria-current={on ? 'true' : undefined} onClick={onOpen} />
-    <SenderMark email={row.from.email} size={32} />
-    <span className="gw-line">{row.unread && <span className="gw-udot" title="Unread" />}
-      <span className={`gw-cut gw-grow${row.unread ? ' is-unread' : ''}`}>{display(row.from)}</span>
-      <span className="gw-cap" title={fullTime(row.date)}>{listTime(row.date)}</span></span>
-    <span className="gw-line"><span className={`gw-cut gw-grow${row.unread ? ' is-unread' : ''}`}>{row.subject || '(no subject)'}</span>
+    {unread && <span className="gw-udot" />}
+    <SenderMark email={from.email} size={32} />
+    <span className="gw-line"><span className="gw-line gw-grow"><span className={`gw-cut${unread ? ' is-unread' : ''}`}>{writers(talk, me)}</span>{many && <span className="gw-cap">{talk.length}</span>}</span>
+      <span className="gw-cap" title={fullTime(date)}>{listTime(date)}</span></span>
+    <span className="gw-line"><span className={`gw-cut gw-grow${unread ? ' is-unread' : ''}`}>{about}</span>
       {left !== null && <PenLine className={`gw-icon-14 ${failure === undefined ? 'gw-muted' : 'gw-bad'}`} aria-hidden="true" />}
-      {row.attachments && <Paperclip className="gw-icon-14 gw-muted" role="img" aria-label="Has attachments" />}
-      <button type="button" className="gw-star gw-on-top" aria-label={row.starred ? 'Unstar' : 'Star'} aria-pressed={row.starred} onClick={onStar}>
-        <Star aria-hidden="true" className={row.starred ? 'is-starred' : ''} />
+      {talk.some(each => each.attachments) && <Paperclip className="gw-icon-14 gw-muted" role="img" aria-label="Has attachments" />}
+      <button type="button" className="gw-star gw-on-top" aria-label={starred ? 'Unstar' : 'Star'} aria-pressed={starred} onClick={onStar}>
+        <Star aria-hidden="true" className={starred ? 'is-starred' : ''} />
       </button></span>
-    <span className="gw-cut gw-snippet">{row.snippet}</span>
+    <span className="gw-cut gw-snippet">{snippet}</span>
   </li>;
 }
 
-function Thread({ rows, onOpen }: { rows: GoogleMailSummary[]; onOpen: (row: GoogleMailSummary) => void }) {
+/** The other emails of a conversation over the one that is open; `left` tells whether one has words that wait to be sent. */
+function Thread({ rows, left, onOpen }: { rows: GoogleMailSummary[]; left: (id: string) => boolean; onOpen: (row: GoogleMailSummary) => void }) {
   const [all, setAll] = useState(false);
-  const shown = all || rows.length <= 2 ? rows : [rows[0], rows[rows.length - 1]];
+  // What waits for the user, unread or half answered, is never folded away.
+  const waits = (item: GoogleMailSummary) => item.unread || left(item.id);
+  const shown = all ? rows : rows.filter((item, index) => index === 0 || index === rows.length - 1 || waits(item));
   const row = (item: GoogleMailSummary) => <button type="button" className="gw-thread-row" key={item.id} onClick={() => onOpen(item)}>
-    <SenderMark email={item.from.email} size={24} /><span className="gw-cut">{display(item.from)}</span><span className="gw-cut gw-muted">{item.snippet}</span>
-    <span className="gw-cap">{listTime(item.date)}</span></button>;
+    <SenderMark email={item.from.email} size={24} /><span className={`gw-cut${item.unread ? ' is-unread' : ''}`}>{display(item.from)}</span><span className="gw-cut gw-muted">{item.snippet}</span>
+    <span className="gw-cap">{left(item.id) && <PenLine role="img" aria-label="Not sent yet" />}{listTime(item.date)}</span></button>;
   return <div className="gw-thread">
     {row(shown[0])}
-    {!all && rows.length > 2 && <button type="button" className="gw-fold gw-thread-fold" aria-expanded={false} onClick={() => setAll(true)}>
-      <span className="gw-num">{rows.length - 2}</span><span className="gw-muted">earlier messages</span></button>}
+    {shown.length < rows.length && <button type="button" className="gw-fold gw-thread-fold" aria-expanded={false} onClick={() => setAll(true)}>
+      <span className="gw-num">{rows.length - shown.length}</span><span className="gw-muted">earlier messages</span></button>}
     {shown.slice(1).map(row)}
   </div>;
 }
@@ -427,7 +437,7 @@ function Recipients({ message, me }: { message: GoogleMessage; me: string }) {
   const name = (email: string, label: string) => email.toLowerCase() === me.toLowerCase() ? 'me' : label;
   const short = [...message.to, ...message.cc].map(address => name(address.email, address.email)).join(', ');
   return <>
-    <button type="button" className="gw-recipients gw-muted gw-sm" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+    <button type="button" className="gw-recipients gw-sm" aria-expanded={open} onClick={() => setOpen(value => !value)}>
       <span className="gw-cut">to {short || 'undisclosed recipients'}</span><ChevronDown aria-hidden="true" />
     </button>
     {open && <dl className="gw-details gw-sm">

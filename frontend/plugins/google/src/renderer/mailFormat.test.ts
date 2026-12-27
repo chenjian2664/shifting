@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { expect, it } from 'vitest';
-import type { GoogleMessage } from '../contracts';
-import { draftFor, fileSize, listTime, searchQuery, sentBody, written } from './mailFormat';
+import type { GoogleMailSummary, GoogleMessage } from '../contracts';
+import { draftFor, fileSize, listTime, searchQuery, sentBody, talksOf, topic, writers, written } from './mailFormat';
 
 const message: GoogleMessage = {
   id: 'm1', threadId: 't1', from: { name: 'Riley Park', email: 'riley@example.com' },
@@ -25,6 +25,29 @@ const message: GoogleMessage = {
 it('adds the user\'s Gmail search to the picked filter', () => {
   expect(searchQuery('Inbox', '  from:riley newer_than:7d ')).toBe('in:inbox from:riley newer_than:7d');
   expect(searchQuery('Starred', '')).toBe('is:starred');
+});
+
+it('joins mail to conversations, each where its newest one is', () => {
+  const mail = (id: string, threadId: string, name: string, email = `${name.toLowerCase()}@example.com`): GoogleMailSummary =>
+    ({ id, threadId, from: { name, email }, subject: 'Re: Limits', snippet: '', date: null, unread: false, starred: false, attachments: false });
+  const me = 'jamie@example.com';
+  expect(talksOf([mail('m1', 't1', 'Riley Park')]).map(talk => talk.map(each => each.id))).toEqual([['m1']]);
+  expect(writers([mail('m1', 't1', 'Riley Park')], me)).toBe('Riley Park');
+
+  // Nine in one conversation, with one of another between them, and one that names no conversation.
+  const nine = [mail('m9', 't1', 'Riley Park', 'riley@example.com'), mail('x', 't2', 'Sam'), mail('m8', 't1', '', 'builds@example.com'), mail('m7', 't1', 'Jamie Lee', me), mail('own', '', 'Sam'),
+    ...['m6', 'm5', 'm4', 'm3', 'm2'].map(id => mail(id, 't1', 'Riley Park', 'Riley@example.com')), mail('m1', 't1', 'Ortiz, Sam', 'sam@example.com')];
+  const talks = talksOf(nine);
+  expect(talks.map(talk => talk.map(each => each.id).join(' '))).toEqual(['m9 m8 m7 m6 m5 m4 m3 m2 m1', 'x', 'own']);
+  expect(writers(talks[0], me)).toBe('Ortiz, Riley, me, builds@example.com');
+  // One person wrote them all.
+  expect(writers(talks[0].slice(3, 6), me)).toBe('Riley Park');
+  // Without its newest one, such as after it was archived, the others stand where the next newest is.
+  expect(talksOf(nine.slice(1)).map(talk => talk[0].id)).toEqual(['x', 'm8', 'own']);
+});
+
+it('names a conversation without what each answer put before it', () => {
+  expect(['Re: Limits', 'RE: Fwd: Re:Limits', 'Limits', 'Rearrange: limits', 'Re:'].map(topic)).toEqual(['Limits', 'Limits', 'Limits', 'Rearrange: limits', '']);
 });
 
 it('says today\'s time, Yesterday, then the date', () => {

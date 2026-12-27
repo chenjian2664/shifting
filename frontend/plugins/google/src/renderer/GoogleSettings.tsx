@@ -11,8 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { AccountRow, AddAction, MoreMenu, SettingsCard, SettingsRow } from '@shifting/ui/settings';
 import { Button, Failure, Loading, Spinner, WaitButton } from '@shifting/ui/slate';
-import { Ban, Check, ChevronRight, Plug, Plus, RefreshCw, TriangleAlert, X, XCircle } from 'lucide-react';
+import { Ban, ChevronRight, Plug, Plus, RefreshCw, Trash2, Wrench, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { CONNECTOR_STEPS, type GoogleAccount, type GoogleSignIn } from '../contracts';
 import { useGoogleHost } from './host';
@@ -29,7 +30,7 @@ export default function GoogleSettings() {
   const [removing, setRemoving] = useState<GoogleAccount | null>(null);
   const [allLines, setAllLines] = useState(false);
   if (status === null) {
-    return <div className="setw-page gw-settings">
+    return <div className="setw-page">
       <h1>Google Workspace</h1>
       {loadError
         ? <Failure title="Couldn’t load your Google accounts" why={loadError} onRetry={reload} />
@@ -40,93 +41,64 @@ export default function GoogleSettings() {
   const ready = connector.state === 'READY';
   const signingIn = signIn !== null && (signIn.state === 'CHECKING' || signIn.state === 'WAITING');
   const failureLines = connector.failure?.split('\n') ?? [];
-  const cancel = <WaitButton variant="outline" size="sm" onClick={() => act(bridge.cancelGoogleSignIn)}>Cancel</WaitButton>;
-  return <div className="setw-page gw-settings">
+  const cancel = <WaitButton variant="outline" className="setw-btn" onClick={() => act(bridge.cancelGoogleSignIn)}>Cancel</WaitButton>;
+  const waiting = <span className="setw-link-note"><Spinner />Waiting for Google in your browser</span>;
+  const install = () => act(bridge.installGoogleConnector);
+  return <div className="setw-page">
     <h1>Google Workspace</h1>
     {error && <div className="setw-error" role="alert">{error}</div>}
 
     <h2 className="setw-section">Connector</h2>
-    <section className="setw-card">
-      <div className="setw-row">
-        <span className={`gw-tile${connector.state === 'FAILED' ? ' is-bad' : ''}`}>
-          {connector.state === 'INSTALLING' ? <Spinner size={16} />
-            : connector.state === 'FAILED' ? <XCircle aria-hidden="true" /> : <Plug aria-hidden="true" />}
-        </span>
-        <div className="setw-row-main">
-          <div className="setw-row-title">Google Workspace connector</div>
-          {connector.state === 'MISSING' && <div className="setw-row-sub">Needed for Gmail and Calendar here, and for agents</div>}
-          {connector.state === 'FAILED' && <div className="setw-row-sub">Install failed</div>}
-          {connector.state === 'INSTALLING' && <div className="gw-progress">
-            <span className="gw-bar" role="progressbar" aria-label="Installing" aria-valuemin={0} aria-valuemax={CONNECTOR_STEPS.length} aria-valuenow={connector.step}>
-              <span style={{ width: `${Math.round(connector.step / CONNECTOR_STEPS.length * 100)}%` }} />
-            </span>
-            <span className="gw-cap">{CONNECTOR_STEPS[connector.step - 1] ?? CONNECTOR_STEPS[0]} · {Math.max(connector.step, 1)} of {CONNECTOR_STEPS.length}</span>
-          </div>}
-        </div>
-        {ready && <>
-          <span className="gw-installed" title="Installed in ~/.gemini/extensions/google-workspace"><Check aria-hidden="true" />Installed</span>
-          <WaitButton variant="ghost" size="sm" className="gw-quiet" busy={busy}
-            title="Reinstall the connector's packages in place. Accounts stay signed in." onClick={() => act(bridge.installGoogleConnector)}>Repair</WaitButton>
-        </>}
-        {connector.state === 'MISSING' && <WaitButton size="sm" busy={busy} onClick={() => act(bridge.installGoogleConnector)}>Install</WaitButton>}
-        {connector.state === 'FAILED' && <WaitButton variant="outline" size="sm" busy={busy} onClick={() => act(bridge.installGoogleConnector)}>
-          <RefreshCw aria-hidden="true" />Retry
-        </WaitButton>}
-      </div>
+    <SettingsCard>
+      <SettingsRow title="Google Workspace connector"
+        icon={<span className={`setw-tile${connector.state === 'FAILED' ? ' is-bad' : ''}`}>
+          {connector.state === 'INSTALLING' ? <Spinner size={16} /> : connector.state === 'FAILED' ? <XCircle size={16} aria-hidden="true" /> : <Plug size={16} aria-hidden="true" />}
+        </span>}
+        subtitle={connector.state === 'INSTALLING' ? <span className="gw-progress">
+          <span className="gw-bar" role="progressbar" aria-label="Installing" aria-valuemin={0} aria-valuemax={CONNECTOR_STEPS.length} aria-valuenow={connector.step}>
+            <span style={{ width: `${Math.round(connector.step / CONNECTOR_STEPS.length * 100)}%` }} />
+          </span>
+          {CONNECTOR_STEPS[connector.step - 1] ?? CONNECTOR_STEPS[0]} · {Math.max(connector.step, 1)} of {CONNECTOR_STEPS.length}
+        </span> : ready ? 'Installed' : connector.state === 'MISSING' ? 'Needed for Gmail and Calendar here, and for agents' : 'Install failed'}>
+        {ready && <MoreMenu label="More for the connector" busy={busy} items={[{ label: 'Repair', icon: <Wrench aria-hidden="true" />, run: install }]} />}
+        {connector.state === 'MISSING' && <WaitButton busy={busy} onClick={install}>Install</WaitButton>}
+        {connector.state === 'FAILED' && <WaitButton variant="outline" className="setw-btn" busy={busy} onClick={install}><RefreshCw aria-hidden="true" />Retry</WaitButton>}
+      </SettingsRow>
       {connector.state === 'FAILED' && connector.failure && <div className="gw-failure">
         <pre className={allLines ? '' : 'is-folded'}>{connector.failure}</pre>
         {failureLines.length > FOLDED_LINES && <button type="button" className="gw-fold" aria-expanded={allLines} onClick={() => setAllLines(value => !value)}>
           <ChevronRight aria-hidden="true" /><span>{allLines ? 'Show less' : `Show all ${failureLines.length} lines`}</span>
         </button>}
       </div>}
-    </section>
+    </SettingsCard>
 
-    <h2 className="setw-section">Accounts</h2>
-    <section className="setw-card">
-      {!ready && <div className="setw-row gw-row-tall">
-        <span className="gw-muted gw-grow">Install the connector to add an account.</span>
-        <Button variant="outline" size="sm" type="button" disabled><Plus aria-hidden="true" />Add account</Button>
-      </div>}
-      {ready && accounts.length === 0 && !signIn && <div className="setw-row gw-row-tall">
-        <span className="gw-muted gw-grow">No account. Add one to see Gmail and Calendar here.</span>
-        <WaitButton size="sm" busy={busy} onClick={() => act(bridge.addGoogleAccount)}><Plus aria-hidden="true" />Add account</WaitButton>
-      </div>}
-      {accounts.map(account => {
-        const waiting = signingIn && signIn?.profile === account.profile;
-        return <div className="setw-row gw-account" key={account.profile}>
-          <PersonMark />
-          <div className="setw-row-main">
-            <div className="gw-cut">{account.name || account.email}</div>
-            <div className="setw-row-sub gw-cut">{account.email}</div>
-            {account.state === 'BLOCKED' && account.problem && <Refusal words={account.problem} />}
-          </div>
-          {waiting ? <><span className="gw-cap"><Spinner />Waiting for Google in your browser</span>{cancel}</> : <>
-            {account.state === 'EXPIRED' && <span className="gw-tag is-warn" title="Google ended this sign-in. Reconnect to read mail and calendars again.">
-              <TriangleAlert aria-hidden="true" />Expired</span>}
-            {account.state === 'BLOCKED' && <span className="gw-tag is-warn" title="Google refused this account's data by policy."><Ban aria-hidden="true" />Blocked</span>}
-            <WaitButton variant={account.state === 'EXPIRED' ? 'outline' : 'ghost'} size="sm" className={account.state === 'EXPIRED' ? '' : 'gw-quiet'}
-              busy={busy} disabled={!ready} onClick={() => act(() => bridge.reconnectGoogleAccount(account.profile))}>Reconnect</WaitButton>
-            <Button variant="ghost" size="sm" type="button" className="gw-quiet" disabled={busy} onClick={() => { setError(null); setRemoving(account); }}>Remove</Button>
-          </>}
-        </div>;
-      })}
-      {signingIn && signIn?.profile === null && <div className="setw-row">
-        <span className="gw-tile"><Spinner size={16} /></span>
-        <div className="setw-row-main">
-          <div>{signIn.state === 'WAITING' ? 'Waiting for Google in your browser' : 'Opening Google sign-in'}</div>
-          <div className="setw-row-sub">Pick the account there; this row turns into it.</div>
-        </div>
-        {cancel}
-      </div>}
-      {signIn && !signingIn && <SignInResult signIn={signIn} accounts={accounts} onDismiss={() => { void act(bridge.dismissGoogleSignIn); }} />}
-      {ready && (accounts.length > 0 || signIn !== null) && <div className="setw-row gw-add-row">
-        <WaitButton variant="ghost" size="sm" busy={busy} onClick={() => act(bridge.addGoogleAccount)}><Plus aria-hidden="true" />Add account</WaitButton>
-      </div>}
-    </section>
+    {(ready || accounts.length > 0) && <>
+      <h2 className="setw-section">Accounts</h2>
+      <SettingsCard footer={ready && (accounts.length > 0 || signIn !== null) ? <AddAction pictures label="Add an account" busy={busy} onClick={() => act(bridge.addGoogleAccount)} /> : undefined}>
+        {accounts.length === 0 && signIn === null && <AccountRow picture={<PersonMark />} name="No Google account yet" whose="Add one to see its mail and calendar here.">
+          <WaitButton busy={busy} onClick={() => act(bridge.addGoogleAccount)}><Plus aria-hidden="true" />Add account</WaitButton>
+        </AccountRow>}
+        {accounts.map(account => {
+          const { profile, name, email, state, problem } = account, again = () => act(() => bridge.reconnectGoogleAccount(profile));
+          if (signingIn && signIn?.profile === profile) return <AccountRow key={profile} picture={<PersonMark />} name={name || email} whose={waiting}>{cancel}</AccountRow>;
+          return <AccountRow key={profile} picture={<PersonMark />} name={name || email} wrong={state === 'EXPIRED' ? 'Signed out' : state === 'BLOCKED' ? 'Blocked by Google' : null}
+            whose={<>{email}{state === 'BLOCKED' && problem && <Refusal words={problem} />}</>}>
+            {state === 'EXPIRED' && <WaitButton variant="outline" className="setw-btn" busy={busy} disabled={!ready} onClick={again}>Sign in</WaitButton>}
+            <MoreMenu label={`More for ${email}`} busy={busy} items={[
+              { label: 'Sign in again', icon: <RefreshCw aria-hidden="true" />, disabled: ready ? undefined : 'Install the connector first.', run: again },
+              { label: 'Remove…', icon: <Trash2 aria-hidden="true" />, destructive: true, run: () => { setError(null); setRemoving(account); } },
+            ]} />
+          </AccountRow>;
+        })}
+        {signingIn && signIn?.profile === null && <SettingsRow icon={<span className="setw-tile"><Spinner size={16} /></span>}
+          title={signIn.state === 'WAITING' ? 'Waiting for Google in your browser' : 'Opening Google sign-in'} subtitle="Pick the account there; this row turns into it.">{cancel}</SettingsRow>}
+        {signIn && !signingIn && <SignInResult signIn={signIn} accounts={accounts} onDismiss={() => { void act(bridge.dismissGoogleSignIn); }} />}
+      </SettingsCard>
+    </>}
 
-    {ready && accounts.length > 0 && <p className="setw-footnote gw-agents">
+    {ready && accounts.length > 0 && <p className="setw-footnote">
       Agents can use Gmail, Calendar, Docs, Drive, Sheets, Slides and Chat through these accounts when you pick Google Workspace for a task.{' '}
-      <a className="gw-link" href={mcpSettingsUrl}>MCP servers</a>
+      <a href={mcpSettingsUrl}>MCP servers</a>
     </p>}
 
     {removing && <ConfirmDialog title={`Remove ${removing.email}?`} confirmLabel="Yes, remove account" destructive pending={busy} error={error}
@@ -146,12 +118,9 @@ function Refusal({ words }: { words: string }) {
 function SignInResult({ signIn, accounts, onDismiss }: { signIn: GoogleSignIn; accounts: GoogleAccount[]; onDismiss: () => void }) {
   const email = accounts.find(account => account.profile === signIn.profile)?.email;
   const refused = signIn.state === 'REFUSED';
-  return <div className="setw-row gw-result" role="status">
-    <span className={`gw-tile ${refused ? 'is-warn' : 'is-bad'}`}>{refused ? <Ban aria-hidden="true" /> : <XCircle aria-hidden="true" />}</span>
-    <div className="setw-row-main gw-stack">
-      <div>{refused ? `Google refused the sign-in${email ? ` for ${email}` : ''}` : "The sign-in didn't finish"}</div>
-      {signIn.message && (refused ? <Refusal words={signIn.message} /> : <div className="setw-row-sub gw-wrap">{signIn.message}</div>)}
-    </div>
+  return <SettingsRow icon={<span className={`setw-tile ${refused ? 'is-warning' : 'is-bad'}`}>{refused ? <Ban size={16} aria-hidden="true" /> : <XCircle size={16} aria-hidden="true" />}</span>}
+    title={<span role="status">{refused ? `Google refused the sign-in${email ? ` for ${email}` : ''}` : "The sign-in didn't finish"}</span>}
+    subtitle={signIn.message && (refused ? <Refusal words={signIn.message} /> : signIn.message)}>
     <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}><X aria-hidden="true" /></Button>
-  </div>;
+  </SettingsRow>;
 }

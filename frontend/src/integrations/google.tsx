@@ -17,6 +17,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import type { About } from '../ContextChip';
 import { settingsRoute } from '../settings/routes';
 import StarButton from '../starred/StarButton';
+import MailText from './MailText';
 import Toast from '../Toast';
 
 // ponytail: the common meeting hosts; a meeting on another one opens here, where it gets no camera or microphone.
@@ -43,6 +44,7 @@ export const googleHost = (askAbout?: AskAboutGoogle, askBlocked?: string): Goog
   DayField,
   TimeField,
   Toast,
+  MailText,
   settingsUrl: settingsRoute('google'),
   mcpSettingsUrl: settingsRoute('mcp'),
   // Mail and Calendar links open here; a video call can't, since pages here get no camera or microphone.

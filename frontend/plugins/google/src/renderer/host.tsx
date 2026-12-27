@@ -35,6 +35,8 @@ export type GoogleHost = {
   StarButton?: ComponentType<{ account: string }>;
   /** The app's short line at the foot of the window, with a way back or on. */
   Toast: ComponentType<{ text: string; onUndo?: () => void; onDismiss: () => void }>;
+  /** A plain email's words with the links in them: a pull request or issue opens over the mail, any other page through `onOpenPage`. */
+  MailText: ComponentType<{ text: string; onOpenPage: (url: string) => void }>;
   /** The app's confirm dialog, so a destructive step looks like every other one in Shifting. */
   ConfirmDialog: ComponentType<{
     title: string; children: ReactNode; confirmLabel: string; destructive?: boolean; pending?: boolean; error?: string | null; onConfirm: () => void; onCancel: () => void;

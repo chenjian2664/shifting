@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { clock, shortDate } from '@shifting/ui/displayText';
-import type { GoogleMailAddress, GoogleMessage } from '../contracts';
+import { clock, exactTime, shortDate } from '@shifting/ui/displayText';
+import type { GoogleMailAddress, GoogleMailSummary, GoogleMessage } from '../contracts';
 
 export const FILTERS = [
   { label: 'Inbox', query: 'in:inbox' },
@@ -40,7 +40,7 @@ export function listTime(value: string | null, now = new Date()): string {
 }
 
 export function fullTime(value: string | null): string {
-  return value === null ? '' : new Date(value).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return value === null ? '' : exactTime(value);
 }
 
 export function fileSize(bytes: number): string {
@@ -48,6 +48,24 @@ export function fileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/** A list's mail as conversations, each where its newest message is, with its messages from the newest on. */
+export function talksOf(mail: GoogleMailSummary[]): GoogleMailSummary[][] {
+  const talks = new Map<string, GoogleMailSummary[]>();
+  for (const row of mail) talks.set(row.threadId || row.id, [...talks.get(row.threadId || row.id) ?? [], row]);
+  return [...talks.values()];
+}
+
+/** Who wrote in a conversation: one by the whole name, several by their first names in the order they came in. */
+export function writers(talk: GoogleMailSummary[], me: string): string {
+  if (talk.length === 1) return display(talk[0].from);
+  const people = new Map(talk.toReversed().map(({ from }) => [from.email.toLowerCase(), from.email.toLowerCase() === me.toLowerCase() ? 'me' : display(from)]));
+  const names = [...people.values()];
+  return names.length === 1 ? names[0] : names.map(name => name.split(/[\s,]/)[0]).join(', ');
+}
+
+/** What a conversation is about, without what each answer put before it. */
+export const topic = (subject: string): string => subject.replace(/^(?:(?:re|fwd?|aw|wg):\s*)+/i, '');
 
 export const display = (address: GoogleMailAddress) => address.name || address.email;
 export const named = (address: GoogleMailAddress) => address.name ? `${address.name} <${address.email}>` : address.email;

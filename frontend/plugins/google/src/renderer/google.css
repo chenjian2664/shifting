@@ -16,7 +16,6 @@
 .gw-tile { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-md); background: var(--muted); color: var(--foreground); }
 .gw-tile svg { width: 16px; height: 16px; }
 .gw-tile.is-bad { background: color-mix(in oklab, var(--destructive) 10%, transparent); color: var(--destructive); }
-.gw-tile.is-warn { background: var(--warning-subtle); color: var(--warning-text); }
 .gw-tile.is-good { background: color-mix(in oklab, var(--success-text) 10%, transparent); color: var(--success-text); }
 .gw-tile.is-info { background: color-mix(in oklab, var(--info-text) 10%, transparent); color: var(--info-text); }
 .gw-person { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--muted); color: var(--muted-foreground); }
@@ -33,19 +32,10 @@
 .gw-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gw-wrap { overflow-wrap: anywhere; }
 .gw-grow { flex: 1; min-width: 0; }
-.gw-stack { display: flex; flex-direction: column; gap: var(--space-2); }
 .gw-quiet { color: var(--muted-foreground); font-weight: 400; }
 @keyframes gw-pulse { 50% { opacity: 0.5; } }
 
 /* Settings */
-.gw-settings .setw-section { margin-top: 0; }
-.gw-settings .setw-row-title { font-weight: 500; }
-.gw-row-tall { min-height: 56px; }
-.gw-installed { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
-.gw-installed svg { width: 14px; height: 14px; color: var(--success-text); }
-.gw-tag { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); font-size: var(--font-size-sm); line-height: 16px; }
-.gw-tag svg { width: 14px; height: 14px; }
-.gw-tag.is-warn { color: var(--warning-text); }
 .gw-progress { display: flex; align-items: center; gap: var(--space-2-5); margin-top: var(--space-1-5); }
 .gw-bar { display: block; flex: 1; height: 6px; overflow: hidden; border-radius: var(--radius-full); background: var(--muted); }
 .gw-bar > span { display: block; height: 100%; background: var(--foreground); transition: width 0.3s; }
@@ -56,9 +46,7 @@
 .gw-fold:hover { background: var(--hover); }
 .gw-fold svg { width: 16px; height: 16px; transition: transform 0.15s; }
 .gw-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
-.gw-quote { margin: var(--space-2) 0 0; padding: var(--space-1-5) var(--space-3); border-radius: var(--radius-md); background: var(--muted); font-size: var(--font-size-sm); line-height: 18px; overflow-wrap: anywhere; }
-.gw-result { align-items: flex-start; }
-.gw-add-row { padding: var(--space-1-5) var(--space-2); }
+.gw-quote { margin: var(--space-2) 0 0; padding: var(--space-1-5) var(--space-3); border-radius: var(--radius-md); background: var(--muted); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
 
 /* Pages: Gmail's header, toolbar and menus. */
 .gw-page { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; background: var(--background); color: var(--foreground);
@@ -68,8 +56,7 @@
 .gw-page :is(.gw-thread-row, .gw-thread-fold):focus-visible { outline-offset: -2px; }
 .gw-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 56px; padding: var(--space-2-5) var(--space-5); }
 .gw-head h1 { font-size: var(--font-size-xl); line-height: 28px; font-weight: 600; }
-.gw-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-6) var(--space-3); }
-.gw-search { display: flex; flex: 1 1 260px; align-items: center; gap: var(--space-2); max-width: 560px; height: var(--control-height); min-width: 0; padding: 0 var(--space-2-5); border: 1px solid var(--input);
+.gw-search { display: flex; flex: none; align-items: center; gap: var(--space-2); height: var(--control-height); min-width: 0; padding: 0 var(--space-2-5); border: 1px solid var(--input);
   border-radius: var(--control-radius); background: var(--control); }
 .gw-search:focus-within { border-color: var(--ring); box-shadow: 0 0 0 var(--field-focus-halo) color-mix(in oklab, var(--ring) 50%, transparent); }
 .gw-search input:focus-visible { outline: none; }
@@ -105,13 +92,15 @@
 
 /* Gmail */
 .gw-panes { display: flex; flex: 1; min-height: 0; border-top: 1px solid var(--border); }
-.gw-list { display: flex; flex: 0 1 clamp(300px, 42%, 380px); flex-direction: column; min-width: 300px; overflow-y: auto; border-right: 1px solid var(--border); }
-/* What Gmail refused, in view wherever the list is scrolled to, which keeps half its height. */
-.gw-refused { position: sticky; top: 0; z-index: 2; flex: none; max-height: 50%; overflow-y: auto; background: var(--background); }
+.gw-list { display: flex; flex: 0 1 clamp(300px, 42%, 380px); flex-direction: column; min-width: 300px; overflow-y: auto; scrollbar-gutter: stable; border-right: 1px solid var(--border); }
+/* What the list shows, and what Gmail refused, stay in view wherever it is scrolled to; the rows keep half its height. */
+.gw-toolbar { position: sticky; top: 0; z-index: 3; display: flex; flex: none; flex-direction: column; gap: var(--space-2); padding: var(--space-2) 0 var(--space-2) var(--space-2); background: var(--background); }
+.gw-toolbar > [data-tabs] { align-self: flex-start; }
+.gw-refused { position: sticky; top: 88px; z-index: 2; flex: none; max-height: 50%; overflow-y: auto; background: var(--background); }
 .gw-refused:not(:empty) { border-bottom: 1px solid var(--border); }
 .gw-refused > :not(:first-child) { border-top: 1px solid var(--border); }
-.gw-rows { display: flex; flex-direction: column; }
-.gw-row { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--space-0-5) var(--space-3); padding: var(--space-2-5) var(--space-3) var(--space-2-5) var(--space-4); border-bottom: 1px solid var(--border); }
+.gw-rows { display: flex; flex-direction: column; gap: 2px; padding: 0 0 var(--space-2) var(--space-2); }
+.gw-row { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--space-0-5) var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-md); }
 .gw-row:hover { background: var(--hover); }
 .gw-row.is-on { background: var(--selection-fill); }
 .gw-row > .gw-person { grid-row: span 3; margin-top: var(--space-0-5); }
@@ -120,12 +109,15 @@
 .gw-hit:focus-visible { outline-offset: -2px; }
 .gw-on-top { pointer-events: auto; z-index: 1; }
 .gw-line { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
-.gw-udot { width: 8px; height: 8px; flex: none; border-radius: var(--radius-full); background: var(--info-text); }
+/* In the row's margin, so a name keeps the edge of its subject. */
+.gw-row > .gw-udot { position: absolute; top: 15px; left: 5px; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--info-text); }
 .is-unread { font-weight: 500; }
 .gw-snippet { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .gw-star { display: grid; flex: none; place-items: center; width: var(--control-height-sm); height: var(--control-height-sm); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1-5)) calc(-1 * var(--space-1)) 0; padding: 0; border: 0; border-radius: var(--control-radius); background: none;
   color: var(--action-foreground); cursor: pointer; }
 .gw-star:hover { background: var(--hover); color: var(--foreground); }
+/* A star that is not set shows with the pointer or the keyboard on its row. */
+.gw-row:not(:hover, :has(:focus-visible)) .gw-star[aria-pressed='false'] { opacity: 0; }
 .gw-star svg, .gw-actions .is-starred { width: 14px; height: 14px; }
 .is-starred { color: var(--label-amber); fill: var(--label-amber); }
 .gw-row-skel { pointer-events: none; }
@@ -138,7 +130,9 @@
 .gw-actions { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border); background: var(--background); }
 .gw-actions .is-starred { width: 16px; height: 16px; }
-.gw-read { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4) var(--space-6) var(--space-6); }
+/* Lines end where they can still be read: 760px of words, or 960px for a mail with a layout of its own. */
+.gw-read { display: flex; box-sizing: border-box; width: 100%; max-width: 808px; flex-direction: column; gap: var(--space-4); padding: var(--space-4) var(--space-6) var(--space-6); }
+.gw-read:has(.gw-html) { max-width: 1008px; }
 .gw-subject { font-size: var(--font-size-xl); line-height: 24px; font-weight: var(--font-weight-semibold); text-wrap: pretty; overflow-wrap: anywhere; }
 .gw-thread { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .gw-thread-row { display: grid; grid-template-columns: 24px minmax(0, 140px) minmax(0, 1fr) auto; align-items: center; gap: var(--space-2-5); width: 100%; padding: var(--space-2) var(--space-3);
@@ -149,7 +143,9 @@
 .gw-thread-row .gw-cap svg { width: 14px; height: 14px; }
 .gw-thread-fold { width: 100%; padding-left: var(--space-3); border-bottom: 1px solid var(--border); border-radius: 0; font-size: var(--ui-font-size); }
 .gw-sender { display: flex; align-items: flex-start; gap: var(--space-3); }
-.gw-recipients { display: inline-flex; align-items: center; gap: var(--space-0-5); max-width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+/* Who wrote is whole before the address has any room. */
+.gw-sender .gw-line > .gw-cut:first-child { max-width: 70%; flex: none; }
+.gw-recipients { display: inline-flex; align-items: center; gap: var(--space-0-5); max-width: 100%; padding: 0; border: 0; background: none; color: var(--muted-foreground); cursor: pointer; }
 .gw-recipients:hover { color: var(--foreground); }
 .gw-recipients svg { flex: none; width: 14px; height: 14px; }
 .gw-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-0-5) var(--space-3); margin-top: var(--space-1-5); }
@@ -159,6 +155,8 @@
 .gw-images svg { width: 14px; height: 14px; }
 .gw-html { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-lg); background: #fff; }
 .gw-text { line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gw-text .gw-link { font: inherit; }
+.gw-item > svg { display: inline-block; margin: -2px var(--space-1) 0 0; vertical-align: middle; }
 .gw-quote { padding-left: var(--space-3); border-left: 2px solid var(--border); color: var(--muted-foreground); }
 .gw-dots { display: inline-flex; align-self: flex-start; align-items: center; padding: 0 var(--space-1-5); border-radius: var(--control-radius); color: var(--muted-foreground); }
 button.gw-dots { height: var(--control-height-sm); border: 1px solid var(--input); background: transparent; cursor: pointer; }
@@ -192,7 +190,7 @@ button.gw-dots:hover { background: var(--hover); color: var(--foreground); }
 .gw-chip button svg { width: 14px; height: 14px; }
 .gw-cc { align-self: flex-start; min-height: var(--control-height-sm); padding-inline: var(--space-1); }
 .gw-under { position: sticky; bottom: 0; box-sizing: border-box; width: 100%; flex: none; background: var(--background); padding: var(--space-3) var(--space-6) var(--space-4); border-top: 1px solid var(--border); }
-.gw-under > .agt-compose { max-width: none; }
+.gw-under > .agt-compose { margin-left: 0; }
 .gw-under__people { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2-5) 13px 0; cursor: default; }
 .gw-message { min-height: 188px; padding: var(--space-1-5) var(--space-2); margin-inline: calc(-1 * var(--space-2)); border: 0; border-radius: var(--control-radius); background: transparent; color: var(--foreground); box-shadow: none; font: inherit;
   line-height: 22px; resize: none; field-sizing: content; }
@@ -209,7 +207,7 @@ button.gw-dots:hover { background: var(--hover); color: var(--foreground); }
 .gw-pop-head { display: flex; align-items: center; gap: var(--space-0-5); padding: var(--space-2) var(--space-2) 0 var(--space-4); }
 .gw-pop-head .gw-sw { margin-right: var(--space-1-5); }
 .gw-pop-body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-1) var(--space-4) var(--space-4); }
-.gw-pop-body h3 { font-size: var(--font-size-xl); line-height: 26px; font-weight: 500; overflow-wrap: anywhere; }
+.gw-pop-body h3 { font-size: var(--font-size-title); line-height: 24px; font-weight: 400; overflow-wrap: anywhere; }
 .gw-prow { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: var(--space-3); }
 .gw-prow > svg { width: 16px; height: 16px; margin-top: var(--space-0-5); color: var(--muted-foreground); }
 .gw-block { display: block; }
@@ -217,7 +215,7 @@ button.gw-dots:hover { background: var(--hover); color: var(--foreground); }
 .gw-tally { display: inline-flex; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .gw-tally > span { display: inline-flex; align-items: center; gap: var(--space-0-5); }
 .gw-tally svg { width: 12px; height: 12px; }
-.gw-people-list { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.gw-people-list { display: flex; flex-direction: column; gap: var(--space-1-5); margin: 0; padding: 0; list-style: none; }
 .gw-people-list .gw-line { gap: var(--space-2-5); }
 .gw-badged { position: relative; flex: none; }
 .gw-reply { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 14px; height: 14px; border: 2px solid var(--popover); border-radius: var(--radius-full);
@@ -238,7 +236,7 @@ button.gw-dots:hover { background: var(--hover); color: var(--foreground); }
 .gw-picked { border-color: var(--foreground); background: var(--selection-fill); }
 .gw-ask { padding: 0 var(--space-2); color: var(--foreground); }
 .gw-scrim { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: var(--space-6); }
-.gw-dialog { position: static; width: 520px; max-width: 100%; max-height: 100%; margin: 0; padding: 0; overflow-y: auto; border: 1px solid var(--border);
+.gw-dialog { position: static; width: 480px; max-width: 100%; max-height: 100%; margin: 0; padding: 0; overflow-y: auto; border: 1px solid var(--border);
   border-radius: var(--radius-xl); background: var(--background); color: inherit; box-shadow: var(--shadow-lg); }
 .gw-dialog > form { display: flex; flex-direction: column; }
 .gw-dialog:focus-visible { outline: none; }
@@ -251,9 +249,9 @@ button.gw-dots:hover { background: var(--hover); color: var(--foreground); }
 .gw-label { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; font-size: var(--font-size-sm); line-height: 16px; }
 .gw-label > span, .gw-label > label { font-size: var(--ui-font-size); line-height: 20px; font-weight: var(--font-weight-medium); }
 .gw-input { height: var(--control-height); min-width: 0; padding: 0 var(--space-2-5); border: 1px solid var(--input); border-radius: var(--control-radius);
-  background: light-dark(transparent, color-mix(in oklab, var(--input) 30%, transparent)); color: var(--foreground); box-shadow: var(--shadow-xs); font: inherit; font-size: var(--ui-font-size); }
+  background: light-dark(transparent, color-mix(in oklab, var(--input) 30%, transparent)); color: var(--foreground); box-shadow: var(--shadow-xs); font: inherit; font-size: var(--ui-font-size); line-height: 20px; }
 .gw-when { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
-.gw-time { width: 104px; }
+.gw-time { width: 96px; }
 .gw-check { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-height); padding: 0 var(--space-1); }
 .gw-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 .gw-dialog .gw-field { flex-direction: column; align-items: stretch; gap: var(--space-1-5); padding: 0; border: 0; }
@@ -261,7 +259,6 @@ button.gw-dots:hover { background: var(--hover); color: var(--foreground); }
 .gw-dialog .gw-people:focus-within { border-color: var(--ring); box-shadow: 0 0 0 var(--field-focus-halo) color-mix(in oklab, var(--ring) 50%, transparent); }
 .gw-dialog .gw-flabel { width: auto; color: var(--foreground); }
 .gw-strong { font-weight: 500; }
-.gw-agents { margin-top: calc(-1 * var(--space-5)); }
 .gw-blocked { opacity: 0.5; cursor: default; }
 
 /* Slate's utilities are compiled important; these few places differ from its defaults as the design draws them. */
