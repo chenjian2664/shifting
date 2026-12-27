@@ -53,17 +53,26 @@ People register and sign in on the server's own pages, `/register` and
 `/sign-in`. It draws them with `cloud.css` and the mark `cloud.svg`, so that
 file has what all pages share and theirs, and nothing else; `site.css` has what
 the overview and the docs share, and `home.css` the overview's own layout. The
-service's color is the bright line in Shifting's logo. A server without a
-website draws its pages in Shifting's colors, with Shifting's logo.
+service's color is the bright line in Shifting's logo. These pages stand under a
+sky, light or dark as the visitor's system is: every color with two sides is a
+`light-dark()` at the top of `cloud.css`. A server without a website draws its
+pages in Shifting's colors, with Shifting's logo.
 
-The overview explains by drawings that move, one claim each. They are plain HTML
-in the app's own look and words, and show only what the app can do: when one of
-its screens changes, so does its drawing. `play.js` plays them. `data-steps` on
-a drawing says how many seconds each step stays, and `data-in` and `data-out` on
-a part from which step on it is there and until which. The chapters under a
-drawing show its parts one by one, and someone who asked for less motion gets
-stills. A drawn window goes by its own width, so check it narrow and wide, with
-the pointer, by keyboard alone, and under reduced motion.
+The overview is the end of one working day and always starts light. It opens on
+a bright afternoon, whose sun goes down as the first drawing plays, and ends at
+night over the same hills. Color comes from that sky alone: the page around it
+stays white, and yellow is for the sun and for what someone presses in a drawing.
+
+It explains by drawings that move, one claim each, and the first shows a Mac and
+an iPhone in the same chat. They are plain HTML in the app's own look and words,
+and show only what the app can do: when one of its screens changes, so does its
+drawing. `play.js` plays them. `data-steps` on a drawing says how many seconds
+each step stays, and `data-in` and `data-out` on a part from which step on it is
+there and until which. The chapters under a drawing show its parts one by one,
+and someone who asked for less motion gets stills, the first of them the step in
+`data-still`. The places at a window's side are one `<template>`. A drawn window
+goes by its own width, so check it narrow and wide, with the pointer, by
+keyboard alone, and under reduced motion.
 
 ## Publish with GitHub Pages
 

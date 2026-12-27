@@ -38,8 +38,9 @@ final class SignInPages
     /** Without its comments and indents, so all of a page fits what a server may send at once. */
     private static final String STYLE = resource("cloud.css").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("\\s+", " ");
     /** Shifting's own colors, for the pages of a server without a website: the stylesheet has the service's. */
-    private static final String SHIFTING_COLORS = " :root { --paper: oklch(0.155 0.03 277); --raised: oklch(0.2 0.04 277); --muted: oklch(0.72 0.02 277); "
-            + "--accent: oklch(0.56 0.21 277); --on-accent: var(--ink); --accent-text: oklch(0.78 0.12 277); --glow: oklch(0.6 0.21 277 / 28%); }";
+    private static final String SHIFTING_COLORS = " :root { color-scheme: dark; --sky: var(--paper); --paper: oklch(0.155 0.03 277); --raised: oklch(0.2 0.04 277); "
+            + "--muted: oklch(0.72 0.02 277); --accent: oklch(0.56 0.21 277); --on-accent: var(--ink); --press: var(--accent); --on-press: var(--ink); "
+            + "--accent-text: oklch(0.78 0.12 277); --glow: oklch(0.6 0.21 277 / 28%); }";
     private static final String SERVICE_MARK = resource("cloud.svg").replaceAll("\\s+", " ").replace("> <", "><").strip();
     private static final String SHIFTING_MARK = """
             <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 100 100" aria-hidden="true">\
@@ -85,7 +86,7 @@ final class SignInPages
     private final String style;
     private final String mark;
     private final String menu;
-    /** The color a browser gives its own frame, which is the page's. */
+    /** The color a browser gives its own frame, which is that of the page's top. */
     private final String frame;
 
     SignInPages(RemoteServerProperties properties, Map<String, SignInProvider> providers, Map<String, SignInProvider> registersWith)
@@ -98,7 +99,7 @@ final class SignInPages
         // The fonts are the website's, at this server's own address.
         style = website ? STYLE.replace("url(\"", "url(\"/") : STYLE.substring(STYLE.indexOf(":root {")) + SHIFTING_COLORS;
         mark = website ? SERVICE_MARK : SHIFTING_MARK;
-        frame = website ? "#0a0f19" : "#090b19";
+        frame = website ? frame("#89c5f7", " media=\"(prefers-color-scheme: light)\"") + frame("#2a295a", " media=\"(prefers-color-scheme: dark)\"") : frame("#090b19", "");
         menu = website ? """
                 <a class="brand" href="/">%s%s</a>
                 <nav class="nav" aria-label="Main navigation"><a href="/">Overview</a><a href="/docs.html">Docs</a><a href="/privacy.html">Privacy</a></nav>
@@ -439,8 +440,7 @@ final class SignInPages
                 <head>
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
-                <meta name="theme-color" content="%s">
-                <title>%s</title>
+                %s<title>%s</title>
                 <link rel="icon" href="data:image/svg+xml;base64,%s">
                 <style>%s</style>
                 </head>
@@ -453,6 +453,11 @@ final class SignInPages
                 </html>
                 """.formatted(frame, escaped(title), Base64.getEncoder().encodeToString(mark.getBytes(UTF_8)), style, menu, enter, main,
                 script.map(code -> "<script>" + code + "</script>\n").orElse("")), script);
+    }
+
+    private static String frame(String color, String when)
+    {
+        return "<meta name=\"theme-color\" content=\"%s\"%s>\n".formatted(color, when);
     }
 
     /** An icon drawn in lines, by its shape. */

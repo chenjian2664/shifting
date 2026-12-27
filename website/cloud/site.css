@@ -55,8 +55,8 @@
   border-radius: 6px;
 }
 .contents a:hover {
-  background: var(--raised);
-  color: var(--accent-text);
+  background: color-mix(in oklab, var(--ink) 7%, transparent);
+  color: var(--ink);
 }
 .article h1 {
   font-size: clamp(36px, 5vw, 48px);

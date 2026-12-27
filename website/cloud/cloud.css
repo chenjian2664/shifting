@@ -1,6 +1,6 @@
 /* Licensed under the Apache License, Version 2.0. See the repository LICENSE. */
 /*
- * What all of the service's pages share, with its own color, and the ones people register and sign in on, which the server draws itself with
+ * What all of the service's pages share, with its own color and its sky, and the ones people register and sign in on, which the server draws itself with
  * this file alone. Nothing here loads from outside this folder.
  */
 @font-face {
@@ -16,17 +16,25 @@
   font-display: swap;
 }
 :root {
-  color-scheme: dark;
-  --paper: oklch(0.17 0.022 262);
-  --raised: oklch(0.22 0.026 262);
-  --line: oklch(1 0 0 / 12%);
-  --ink: oklch(0.975 0.003 250);
-  --muted: oklch(0.745 0.016 258);
+  /* By day and by night, as someone's Mac or iPhone has it. */
+  color-scheme: light dark;
+  --sky: light-dark(oklch(0.8 0.095 245), oklch(0.31 0.085 281));
+  --paper: light-dark(#fff, oklch(0.175 0.04 268));
+  --raised: light-dark(#fff, oklch(0.225 0.045 268));
+  --line: light-dark(oklch(0.2 0.03 262 / 13%), oklch(1 0 0 / 14%));
+  --edge: light-dark(oklch(0.2 0.03 262 / 28%), oklch(1 0 0 / 24%));
+  --ink: light-dark(oklch(0.19 0.032 262), oklch(0.98 0.003 250));
+  --muted: light-dark(oklch(0.42 0.03 260), oklch(0.79 0.022 262));
+  --good: light-dark(oklch(0.46 0.13 152), oklch(0.8 0.15 155));
+  --bad: light-dark(oklch(0.5 0.19 25), oklch(0.76 0.15 22));
+  --warn: light-dark(oklch(0.47 0.1 75), oklch(0.84 0.13 85));
+  --press: var(--ink);
+  --on-press: var(--paper);
   /* The service's own color is the bright line in Shifting's logo. It's light, so words on it are dark. */
   --accent: #facc15;
-  --on-accent: oklch(0.2 0.025 262);
-  --accent-text: oklch(0.87 0.155 92);
-  --glow: rgb(250 204 21 / 20%);
+  --on-accent: oklch(0.19 0.032 262);
+  --accent-text: light-dark(var(--ink), var(--accent));
+  --glow: rgb(250 204 21 / 32%);
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 * {
@@ -37,7 +45,8 @@ html {
 }
 body {
   margin: 0;
-  background: var(--paper);
+  background: linear-gradient(var(--sky), var(--paper)) 0 0 / 100% 540px
+    no-repeat var(--paper);
   color: var(--ink);
   font:
     1rem/1.5rem "Geist",
@@ -108,8 +117,8 @@ p {
   height: 40px;
   padding: 0 20px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: oklch(1 0 0 / 4%);
+  border-radius: 99px;
+  background: color-mix(in oklab, var(--raised) 60%, transparent);
   color: var(--ink);
   font: inherit;
   font-size: 0.875rem;
@@ -119,8 +128,8 @@ p {
 }
 .btn.primary {
   border-color: transparent;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--press);
+  color: var(--on-press);
 }
 .btn svg {
   flex: none;
@@ -221,19 +230,19 @@ button.btn {
   width: 100%;
   height: 48px;
   padding: 0 16px;
-  border: 1px solid oklch(1 0 0 / 22%);
-  border-radius: 8px;
-  background: oklch(0 0 0 / 22%);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--paper);
   color: var(--ink);
   font: 500 1.0625rem/1.5rem var(--mono);
   letter-spacing: 0.04em;
 }
 .in::placeholder {
-  color: oklch(1 0 0 / 42%);
-  opacity: 1;
+  color: var(--muted);
+  opacity: 0.7;
 }
 .in[aria-invalid] {
-  border-color: oklch(0.7 0.19 22);
+  border-color: var(--bad);
 }
 .said {
   color: var(--muted);
@@ -241,7 +250,7 @@ button.btn {
   line-height: 1.125rem;
 }
 .said.bad {
-  color: oklch(0.76 0.15 22);
+  color: var(--bad);
 }
 .or {
   height: 1px;
@@ -262,7 +271,7 @@ button.btn {
 .fine a {
   color: var(--ink);
   text-decoration: underline;
-  text-decoration-color: oklch(1 0 0 / 35%);
+  text-decoration-color: var(--edge);
   text-underline-offset: 3px;
 }
 /* The way in: three steps, the one at hand in full color. */
@@ -297,7 +306,7 @@ button.btn {
   place-items: center;
   width: 36px;
   height: 36px;
-  border: 1px solid oklch(1 0 0 / 22%);
+  border: 1px solid var(--edge);
   border-radius: 50%;
   color: var(--muted);
   font: 500 0.875rem/1 var(--mono);
@@ -315,17 +324,14 @@ button.btn {
 .way-in .done i,
 .big {
   border-color: transparent;
-  background: oklch(0.72 0.16 155 / 18%);
-  color: oklch(0.8 0.15 155);
+  background: color-mix(in oklab, var(--good) 16%, transparent);
+  color: var(--good);
 }
 .way-in h2 {
   padding-top: 5px;
   font-size: 1.125rem;
   line-height: 1.625rem;
   font-weight: 600;
-}
-.way-in li:not(.now) h2 {
-  color: oklch(0.86 0.01 262);
 }
 .way-in p {
   margin-top: 2px;
@@ -370,7 +376,7 @@ button.btn {
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: oklch(0.25 0.028 262);
+  background: color-mix(in oklab, var(--raised) 60%, var(--sky));
   text-align: center;
 }
 .mini::before {
@@ -390,7 +396,6 @@ button.btn {
   display: grid;
   gap: 6px;
   justify-items: center;
-  color: oklch(0.86 0.01 262);
   font-size: 0.6875rem;
   line-height: 0.875rem;
 }
@@ -470,16 +475,16 @@ button.btn {
   border-radius: 50%;
 }
 .big.plain {
-  background: oklch(1 0 0 / 8%);
+  background: color-mix(in oklab, var(--muted) 16%, transparent);
   color: var(--muted);
 }
 .big.warn {
-  background: oklch(0.8 0.14 85 / 16%);
-  color: oklch(0.84 0.13 85);
+  background: color-mix(in oklab, var(--warn) 16%, transparent);
+  color: var(--warn);
 }
 .big.bad {
-  background: oklch(0.7 0.19 22 / 18%);
-  color: oklch(0.76 0.15 22);
+  background: color-mix(in oklab, var(--bad) 14%, transparent);
+  color: var(--bad);
 }
 .big svg {
   width: 28px;
