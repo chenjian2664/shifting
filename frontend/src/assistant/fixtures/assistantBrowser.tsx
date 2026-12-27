@@ -544,8 +544,8 @@ async function offersWhatEnterDoes(): Promise<void> {
  */
 async function followsTasksFromPills(): Promise<void> {
   const later = new Date(Date.now() + 3_600_000).toISOString();
-  const tasks: RunningTask[] = [{ ...RUNNING, kind: 'TASK' }, { ...RUNNING, id: 'task-1', title: 'Metadata cache' },
-    { ...RUNNING, id: 'task-2', title: 'Retry commit on conflict', status: 'COMPLETED', expiresAt: later },
+  const tasks: RunningTask[] = [{ ...RUNNING, kind: 'TASK' }, { ...RUNNING, id: 'task-1', title: 'Metadata cache', pullRequestTitle: 'Metadata cache' },
+    { ...RUNNING, id: 'task-2', title: 'Retry commit on conflict', pullRequestTitle: 'Retry commit on conflict', status: 'COMPLETED', expiresAt: later },
     { ...RUNNING, id: 'task-3', title: 'Drop the old cache key', status: 'COMPLETED', expiresAt: later }];
   const words: unknown[][] = [];
   const hide = showPage();
@@ -562,14 +562,14 @@ async function followsTasksFromPills(): Promise<void> {
   try {
     // The fixture window is under 1800 px, so the tasks fold into one count.
     draw();
-    await until(() => pills()[0]?.textContent === '3' && pills()[0].ariaLabel === '3 tasks', `The tasks fold into one count: ${pills().map(pill => pill.textContent).join(' | ')}`);
+    await until(() => pills()[0]?.textContent === '1' && pills()[0].ariaLabel === 'Tasks: 1 waits on you, 1 at work, 1 to read', `The tasks fold into one count: ${pills().map(pill => pill.textContent).join(' | ')}`);
     assert(pills().length === 1 && pills()[0].classList.contains('is-waiting'), 'The count turns amber while one waits on the user');
     pills()[0].click();
     await settle();
     const rows = [...dock.host.querySelectorAll<HTMLButtonElement>('.task-pop .slate-menu__item')];
-    assert(JSON.stringify(rows.map(row => row.querySelector('.slate-menu__label')?.textContent)) === '["Expose snapshot id in metadata","Metadata cache","Retry commit on conflict"]',
-      `It lists work, what waits on the user, and an unread report, in Running's order; a read one is not listed: ${JSON.stringify(rows.map(row => row.textContent))}`);
-    rows[0].click();
+    assert(JSON.stringify(rows.map(row => row.querySelector('.slate-menu__label')?.textContent)) === '["Metadata cache","Retry commit on conflict","Expose snapshot id in metadata"]',
+      `It lists what waits on the user first, then an unread report, then work; a read one is not listed: ${JSON.stringify(rows.map(row => row.textContent))}`);
+    rows[2].click();
     await until(() => popover()?.querySelector('.task-pop__steps li') != null, 'The working task opens to its newest steps');
     const notes = element<HTMLButtonElement>('.task-pop .agt-notes__fold', dock.host, 'A task the Assistant started shows its notes');
     assert(notes.getAttribute('aria-expanded') === 'false' && popover()?.querySelector('.agt-notes__text') === null, 'Folded, since its words are the request');
@@ -593,15 +593,15 @@ async function followsTasksFromPills(): Promise<void> {
       ? { matches: true, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList : media.call(window, query);
     draw();
     await until(() => pills().length === 3, `Each task has its pill: ${pills().map(pill => pill.textContent).join(' | ')}`);
-    assert(JSON.stringify(pills().map(pill => pill.className)) === '["task-pill is-working","task-pill is-waiting","task-pill is-done"]'
-      && pills()[2].querySelector('.task-pill__dot') !== null && pills()[0].querySelector('.task-pill__dot') === null,
-    `Working, waiting in amber, and done with a dot for the unread report: ${JSON.stringify(pills().map(pill => pill.className))}`);
-    pills()[2].click();
+    assert(JSON.stringify(pills().map(pill => pill.className)) === '["task-pill is-waiting","task-pill is-done","task-pill is-working"]'
+      && pills()[1].querySelector('.task-pill__dot') !== null && pills()[2].querySelector('.task-pill__dot') === null,
+    `Waiting in amber, done with a dot for the unread report, and working: ${JSON.stringify(pills().map(pill => pill.className))}`);
+    pills()[1].click();
     await until(() => popover()?.getAttribute('aria-label') === 'Retry commit on conflict', 'A pill opens its own task');
     assert(popover()?.querySelector('.small-card') != null, 'An ended task shows its report as a small card');
-    pills()[1].click();
-    await until(() => popover()?.querySelector('[data-card^="approval:"]') != null, 'A task waiting on the user shows what it asks');
     pills()[0].click();
+    await until(() => popover()?.querySelector('[data-card^="approval:"]') != null, 'A task waiting on the user shows what it asks');
+    pills()[2].click();
     await until(() => popover()?.getAttribute('aria-label') === 'Expose snapshot id in metadata', 'The working task opens again');
     const opened: unknown[] = [];
     const listener = (event: Event) => { opened.push((event as CustomEvent).detail); };
@@ -612,7 +612,7 @@ async function followsTasksFromPills(): Promise<void> {
     assert(JSON.stringify(opened) === '[{"kind":"task","taskId":"run-1","workspaceId":"ws1"}]' && popover() === null,
       `Open the task shows it over the page and puts the popover away: ${JSON.stringify(opened)}`);
     // A review's own task is not one the task layer opens, so a review opens its conversation.
-    pills()[2].click();
+    pills()[1].click();
     await until(() => popover()?.getAttribute('aria-label') === 'Retry commit on conflict', 'The ended review opens again');
     opened.length = 0;
     window.addEventListener('shifting:zoom-reference', listener);
@@ -746,7 +746,7 @@ async function offersSetUpWithChatOff(): Promise<void> {
     await settle();
     const link = element<HTMLAnchorElement>('.ask-bar a', view.host, 'The bar links to set-up');
     assert(link.textContent === 'Set up the Assistant' && link.getAttribute('href') === settingsRoute('assistant') && view.host.querySelector('.ask-bar textarea') === null,
-      `It goes to Settings › Features: ${link.textContent} ${link.getAttribute('href')}`);
+      `It goes to Settings › Assistant: ${link.textContent} ${link.getAttribute('href')}`);
   }
   finally { view.dispose(); }
 }
@@ -1000,7 +1000,7 @@ async function showsAListAsRowsCardsOrATimeline(): Promise<void> {
     assert(work.querySelector('[title="Epic: Iceberg write path"]') !== null && work.querySelector('.pill') === null, 'A work item shows its Epic');
     assert(epic.querySelector('[title="3 of 6 done"]')?.textContent === '3/6', 'An Epic shows done of total');
     assert(gone.classList.contains('is-gone') && gone.textContent === '#1Gone' && gone.getAttribute('role') === null, `A ref that is gone draws as gone: ${gone.textContent}`);
-    const bold = () => [...list.querySelectorAll('*')].filter(node => !node.classList.contains('assistant-card__state') && Number(getComputedStyle(node).fontWeight) > 400).map(node => node.className);
+    const bold = () => [...list.querySelectorAll('*')].filter(node => Number(getComputedStyle(node).fontWeight) > 400).map(node => node.className);
     assert(bold().length === 0, `Nothing in a list is bold: ${bold().join(', ')}`);
 
     switches[1].click();
@@ -1074,11 +1074,11 @@ async function followsAnOpenOnceWhenItArrives(): Promise<void> {
     await settle();
     enter(type(view.host, 'and now?'));
     await settle();
-    assert(window.location.hash === '#/home' && Number(view.calls.closed) === 1, 'Read again later, the same open only offers Open');
-    const actions = [...view.host.querySelectorAll<HTMLElement>('.assistant-receipt')].map(receipt => receipt.textContent);
-    assert(actions.filter(text => text?.startsWith('Opened') === true && text.endsWith('Open')).length === 2, `Each open keeps its Open: ${JSON.stringify(actions)}`);
+    assert(window.location.hash === '#/home' && Number(view.calls.closed) === 1, 'Read again later, the same open only offers its link');
+    const links = [...view.host.querySelectorAll<HTMLElement>('.assistant-receipt__to')].map(link => link.textContent);
+    assert(links.includes('“Add Iceberg metadata cache”') && links.includes('Opened Settings · Models'), `Each open keeps its link: ${JSON.stringify(links)}`);
     [...view.host.querySelectorAll<HTMLElement>('.assistant-receipt')].find(receipt => receipt.textContent?.startsWith('Opened Settings') === true)
-      ?.querySelector<HTMLButtonElement>('.assistant-button')?.click();
+      ?.querySelector<HTMLButtonElement>('.assistant-receipt__to')?.click();
     // The answer goes away as the bar draws again.
     await settle();
     assert(window.location.hash === settingsRoute('models') && Number(view.calls.closed) === 2 && Number(view.calls.left) === 2,
@@ -2023,13 +2023,15 @@ async function asksAgainFromFinished(): Promise<void> {
   const view = upFrontFixture({ question: false });
   const asked: unknown[] = [];
   let shown = false;
-  const left = { ...TAKEN_BACK, at: new Date().toISOString() };
+  // A phone and the backend write the whole name.
+  const left = { ...TAKEN_BACK, key: 'owner/repository#58', at: new Date().toISOString() };
   window.bridge = { ...window.bridge, homeDecisions: async () => shown ? [] : [left], askAnyway: async (card: string) => { asked.push(card); return { shown }; } } as unknown as Bridge;
   try {
     window.dispatchEvent(new Event('shifting:home-decisions'));
     await openFinished(view.host);
     const row = () => view.host.querySelector<HTMLButtonElement>('[aria-label="Decided in the last 24 hours"] .upfront-list__row');
     await until(() => row()?.textContent?.includes('No longer needed: you requested reviews from sam and riley') === true, `Finished says why the card left: ${row()?.textContent}`);
+    assert(row()?.querySelector('.upfront-list__key')?.textContent === 'repository #58', `In a list the owner is left out: ${row()?.querySelector('.upfront-list__key')?.textContent}`);
     row()?.click();
     await settle();
     assert(view.host.querySelector('.upfront-detail')?.textContent?.includes('checked by Shifting') === true, 'Opened, it says who took it back');
@@ -2565,7 +2567,7 @@ async function staysOnWhatTheAssistantHandled(): Promise<void> {
     await settle();
     element<HTMLButtonElement>('.upfront__tab.is-decide', view.host, 'The window has a Decide tab').click();
     await until(() => view.host.querySelectorAll('.handled__item').length > 0, 'The list is open by itself');
-    assert(view.host.querySelector('[aria-label="All caught up"]') !== null && view.line().textContent?.includes('Hide') === true, 'It is under the card that says so');
+    assert(view.host.querySelector('[aria-label="Nothing left to decide"]') !== null && view.line().textContent?.includes('Hide') === true, 'It is under the card that says so');
     assert(timers.tick() === 0 && view.host.querySelector('.upfront__tab.is-decide[aria-selected="true"]') !== null, 'Decide does not hand over to Today while there is something to read');
     element<HTMLButtonElement>('.rv-line__fold', view.line(), 'It can be hidden').click();
     await settle();
@@ -3454,11 +3456,16 @@ async function movesAThreadToItsLatestReply(): Promise<void> {
   const thread = () => rail().querySelector<HTMLElement>('[data-activity-thread="300"]');
   try {
     await until(() => thread() !== null && rail().querySelector('.slate-tl-more') !== null, 'The latest reply shows, past a fold');
+    const pill = () => element<HTMLButtonElement>('.slate-tl-more button', rail(), 'The fold has its pill');
+    pill().click();
+    await settle();
     const line = element<HTMLButtonElement>('.moved-thread', rail(), 'The review keeps a line for its thread');
     assert(line.closest('li')?.textContent?.includes('sam requested changes') === true && line.textContent?.endsWith('alex replied 2d ago') === true,
       `It says where, and who replied: ${line.closest('li')?.textContent}`);
     line.click();
     await until(() => document.activeElement === thread(), 'The line leads to the thread');
+    pill().click();
+    await settle();
     buttonIn(thread(), 'Reply')?.click();
     await until(() => thread()?.querySelector('.thread-desk .comment-box') != null, 'Reply opens a comment box in the thread');
     assert(buttonIn(thread(), 'Resolve') === undefined && thread()?.querySelectorAll('textarea').length === 1, 'In place of the thread’s buttons, and one box only');
@@ -3470,13 +3477,12 @@ async function movesAThreadToItsLatestReply(): Promise<void> {
     assert(thread()?.querySelector('.thread-desk .comment-box') != null, 'A reply being written stays on screen');
     buttonIn(thread(), 'Close')?.click();
     await until(() => view.host.querySelector('.thread-desk') === null, 'The desk closes');
-    const pill = () => element<HTMLButtonElement>('.slate-tl-more button', rail(), 'The fold has its pill');
     const folded = pill().textContent ?? '';
-    assert(/^\d+ more events$/.test(folded) && thread() === null && pill().getAttribute('aria-expanded') === 'false', `A pill counts the events left out: ${folded}`);
+    assert(/^\d+ earlier events$/.test(folded) && thread() === null && pill().getAttribute('aria-expanded') === 'false', `A pill counts the events left out: ${folded}`);
     pill().focus();
     pill().click();
     await settle();
-    assert(pill().textContent === `Hide ${folded.replace('more ', '')}` && document.activeElement === pill() && thread() !== null, `Open, it offers to fold them again: ${pill().textContent}`);
+    assert(pill().textContent === `Hide ${folded.replace('earlier ', '')}` && document.activeElement === pill() && thread() !== null, `Open, it offers to fold them again: ${pill().textContent}`);
     pill().click();
     await settle();
     assert(pill().textContent === folded && document.activeElement === pill() && thread() === null, `It does, and keeps the focus: ${pill().textContent}`);
@@ -3609,7 +3615,7 @@ async function keepsAPrivateTalkPrivate(): Promise<void> {
     // The review is the event the card's activity ends in, and its first two comments sit in it, as GitHub shows a review's comments.
     await until(() => view.cards().length === 2, 'The first two comments show, a finding card each');
     const event = element<HTMLElement>('.is-request .decision-activity .slate-tl-current', view.host, 'The card’s activity ends in the review');
-    assert(event.textContent?.includes('Reviewer reviewed it, 5 comments only you can see') === true && event.querySelectorAll('.private-comments .fc').length === 2,
+    assert(event.textContent?.includes('Reviewer finished a review only you can see') === true && event.querySelectorAll('.private-comments .fc').length === 2,
       `The review holds its comments: ${event.textContent?.slice(0, 80)}`);
     const more = element<HTMLButtonElement>('.private-comments > .slate-tl-pill', event, 'The rest fold behind one pill');
     assert(more.textContent === '3 more comments', `It counts the rest: ${more.textContent}`);
@@ -4573,8 +4579,8 @@ async function keepsTheCardFrameInPlace(): Promise<void> {
     const next = element<HTMLButtonElement>('button.upfront-next', view.host, 'The next decision has a preview');
     const preview = next.getBoundingClientRect();
     const bounds = frame().getBoundingClientRect();
-    assert(preview.height === 32 && preview.bottom <= bounds.top && preview.left === bounds.left && preview.width === bounds.width,
-      `The next one's row sits entirely above the current decision, aligned to the frame: ${preview.height}`);
+    assert(preview.height === 32 && preview.bottom <= bounds.top && preview.right === bounds.right && element('svg', next).getBoundingClientRect().left === bounds.left,
+      `The next one's row sits entirely above the current decision, its icon where the frame starts: ${[preview.height, preview.bottom, bounds.top, preview.left, bounds.left, preview.width, bounds.width].join()}`);
     assert(next.contains(document.elementFromPoint(preview.left + 60, preview.bottom - 2)), 'The entire preview is clickable');
 
     const order = [shown()];
@@ -4595,11 +4601,14 @@ async function keepsTheCardFrameInPlace(): Promise<void> {
       .filter(node => node.childElementCount === 0 && node.getClientRects().length > 0).map(node => node.getBoundingClientRect().bottom)));
     const line = () => [...view.host.querySelectorAll('.mw-home__line > a')].map(each => each.textContent).join();
     assert(line() === '1running,3in review,My work', `One line counts the user's own work: ${line()}`);
+    /** Where the frame starts without a next one over it. */
+    let raised = 0;
     for (const tab of ['today', 'updates', 'week', 'decide']) {
       element<HTMLButtonElement>(`.upfront__tab.is-${tab}`, view.host, `The window has the ${tab} tab`).click();
       await settle();
       const current = frame().getBoundingClientRect();
-      assert(tab === 'decide' ? box() === first : current.top === preview.top && current.left === bounds.left && current.width === bounds.width,
+      if (tab !== 'decide') raised = current.top;
+      assert(tab === 'decide' ? box() === first : current.top >= preview.top && current.top < preview.bottom && current.left === bounds.left && current.width === bounds.width,
         `The frame uses the preview space on ${tab}: ${box()}, was ${first}`);
       assert(frame().scrollWidth <= frame().clientWidth, `Nothing scrolls sideways on ${tab}: ${frame().scrollWidth}/${frame().clientWidth}`);
       if (tab !== 'decide') {
@@ -4612,7 +4621,8 @@ async function keepsTheCardFrameInPlace(): Promise<void> {
         assert(pastFrame() === '', `Nothing on ${tab} runs past the frame: ${pastFrame()}`);
         const body = element<HTMLElement>(tab === 'today' ? '.home-today__pick' : `.home-${tab}__body`, view.host, `${tab} has its middle`);
         assert(body.scrollHeight <= body.clientHeight + 1, `${tab} shows all it holds: ${body.scrollHeight}/${body.clientHeight}`);
-        assert(spare() <= 24, `${tab} ends where its content does: ${spare()}px left under it`);
+        // The card's edge, and the last row's own.
+        assert(spare() <= 28, `${tab} ends where its content does: ${spare()}px left under it`);
       }
     }
     // Beside the open panel the window is narrow: the tabs wrap, and still nothing runs past the frame.
@@ -4634,7 +4644,7 @@ async function keepsTheCardFrameInPlace(): Promise<void> {
     assert(box() === first, `Wide again, the frame is back where it was: ${box()}, was ${first}`);
 
     view.queue([QUEUE_REVIEW]);
-    const alone = JSON.stringify([preview.top, bounds.left, bounds.width].map(Math.round));
+    const alone = JSON.stringify([raised, bounds.left, bounds.width].map(Math.round));
     await handedOver(view.host, () => upNext(view.host) === null, 'The next card takes the place of the one that went');
     assert(box() === alone && upNext(view.host) === null && view.host.querySelector('[aria-label="Next card"]') === null,
       `With one card the preview goes away and the frame takes its place: ${box()}, expected ${alone}`);
@@ -4891,7 +4901,7 @@ async function sendsThePickedAnswerAfterItsUndo(): Promise<void> {
     // A short window, with the composer out of the way: the buttons stick to its bottom.
     const composer = element<HTMLElement>('.assistant-home', aside.host, 'Home has its composer');
     composer.style.display = 'none';
-    await until(() => composer.parentElement?.style.getPropertyValue('--home-composer') === '0px', 'The column gives its room back');
+    await until(() => getComputedStyle(composer).getPropertyValue('--home-composer') === '0px', 'The column gives its room back');
     aside.host.style.height = `${Math.round(foot.getBoundingClientRect().bottom - aside.host.getBoundingClientRect().top - 30)}px`;
     aside.host.style.boxSizing = 'border-box';
     await settle();
@@ -5375,7 +5385,20 @@ async function sendsWordsWithAStep(): Promise<void> {
     assert(card().getAttribute('aria-label') === QUEUE_CHANGES.item.title, 'The user’s own change comes first');
     assert(card().querySelector('.decision-card__yours') !== null && field().placeholder === 'Anything #4023’s task should know? (optional)',
       `The user’s own pull request has its you-mark, and Fix it takes words for its task: ${field().placeholder}`);
-    changeInput(field(), 'Keep the old tag order');
+    // Near the window's end the button to the card's buttons lies over the card. It leaves the field alone once someone writes there, and the page keeps both in sight.
+    view.host.className = 'home-main is-window';
+    Object.assign(view.host.style, { boxSizing: 'border-box', height: `${innerHeight}px`, overflowY: 'auto' });
+    view.host.style.paddingTop = `${parseFloat(getComputedStyle(view.host).paddingTop) + innerHeight - 70 - field().getBoundingClientRect().bottom}px`;
+    await until(() => card().querySelector('.decision-jump button')?.checkVisibility() === true, 'The buttons are out of sight');
+    field().focus();
+    assert(card().querySelector('.decision-jump button')?.checkVisibility() === false, 'Nothing lies over what is written');
+    document.execCommand('insertText', false, 'Keep the old tag order');
+    const composer = element<HTMLElement>('.assistant-home', view.host, 'Home has its composer').getBoundingClientRect();
+    const buttons = () => element('.assistant-actions', card(), 'The card has its buttons').getBoundingClientRect().bottom;
+    await until(() => buttons() <= composer.top, `Its buttons came up with it: ${buttons()} of ${composer.top}`);
+    assert(field().value === 'Keep the old tag order', `The words are in: ${field().value}`);
+    view.host.removeAttribute('class');
+    view.host.removeAttribute('style');
     await run('Fix it');
     await until(() => fixed.length === 1, 'The fix starts');
     assert(JSON.stringify(fixed[0]) === JSON.stringify([QUEUE_CHANGES.item.ref, 'Keep the old tag order']), `The fix's task gets the words: ${JSON.stringify(fixed[0])}`);
@@ -5406,8 +5429,8 @@ function updateRows(now: number): AttentionItem[] {
 }
 
 /**
- * Updates takes Needs attention's place: what asks something of the user first, with what it asks, the newest in full with its words and
- * file, a line for each other one, Older updates for more, Approved by me folded under them, and each one's menu. Mark as read clears one,
+ * Updates takes Needs attention's place: what asks something of the user first, each with its title before who did or said what, Show older
+ * for more, Approved by me folded under them, and each one's menu. Mark as read clears one,
  * Mark all read all of them, and Snooze puts one off, once its hold ends. Until then a row keeps its place, dimmed with Undo, and longer while a
  * hand is at work in the list, so no press lands on an update that came up under it.
  */
@@ -5435,28 +5458,32 @@ async function listsUpdates(): Promise<void> {
     await settle();
     const card = element<HTMLElement>('.home-updates', view.host, 'Updates shows');
     assert(card.querySelector('.home-updates__since')?.textContent === 'Since your last visit', 'It says what it lists');
-    const lead = element<HTMLElement>('.home-updates__lead', card, 'The first update shows in full');
-    assert(lead.querySelector('.home-updates__ask')?.textContent === 'Review requested'
-      && lead.querySelector('.home-updates__title')?.textContent === 'maya left a review comment on “Add safety checks before old files are removed”'
-      && lead.querySelector('.home-updates__quote')?.textContent?.startsWith('“The check now runs') === true
-      && lead.querySelector('.home-updates__file')?.textContent === 'CleanupJob.java:52',
-      `What asks something of the user comes first, with what it asks, who did what, their words and the file: ${lead.textContent}`);
-    const texts = () => [...view.host.querySelectorAll('.home-updates__text')].map(each => each.textContent);
-    assert(texts().length === 4 && texts()[0] === 'sam approved “Read the end of the table log in parallel”',
-      `Four more follow, a line each, “this” as the title: ${JSON.stringify(texts())}`);
-    // A row opens in place, to what was said and Open, under its item's key; it folds again the same way.
-    const row = element<HTMLElement>('.home-updates__row', card, 'An update has its row');
-    element<HTMLButtonElement>('.home-updates__text', row, 'The row opens').click();
+    const listed = () => [...card.querySelectorAll<HTMLElement>('.home-updates__row:not([data-leaving])')];
+    const titleOf = (each: HTMLElement) => each.querySelector('.home-updates__title')?.textContent;
+    const [lead] = listed();
+    assert(titleOf(lead) === 'Add safety checks before old files are removed' && lead.querySelector('.item-key')?.textContent === 'repository #42'
+      && lead.querySelector('.home-updates__who')?.textContent?.startsWith('maya The check now runs before') === true && lead.querySelector('[aria-label="New since your last visit"]') !== null,
+      `What asks something of the user comes first: its title and key, then who said what: ${lead.textContent}`);
+    /** The others, which follow it. */
+    const rows = () => listed().slice(1);
+    const texts = () => rows().map(titleOf);
+    assert(texts().length === 4 && texts()[0] === 'Read the end of the table log in parallel' && rows()[0].querySelector('.home-updates__who')?.textContent === 'sam approved these changes',
+      `Four more follow, every one begins with its title: ${JSON.stringify(texts())}`);
+    // A row opens in place, to what was said and Open; it folds again the same way.
+    const [row] = rows();
+    element<HTMLButtonElement>('.home-updates__row-text', row, 'The row opens').click();
     await settle();
     assert(row.querySelector('.home-updates__opened') !== null && buttonIn(row, 'Open') !== undefined
-      && row.querySelector('.home-updates__where .item-key')?.textContent?.endsWith('#') === false && card.querySelector('.home-head [class*="upfront-button"]')?.textContent === 'Mark all read',
+      && row.querySelector('.item-key')?.textContent?.endsWith('#') === false && card.querySelector('.home-head [class*="upfront-button"]')?.textContent === 'Mark all read',
       `It opens in place, and Mark all read sits in the card's head: ${row.textContent}`);
-    element<HTMLButtonElement>('.home-updates__text', row, 'The row folds').click();
+    element<HTMLButtonElement>('.home-updates__row-text', row, 'The row folds').click();
     await settle();
     assert(row.querySelector('.home-updates__opened') === null, 'It folds again');
-    buttonIn(card, 'Older updates')?.click();
+    // The hand that presses it is in the list, which holds still for everything but this.
+    buttonIn(card, 'Show older')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    buttonIn(card, 'Show older')?.click();
     await settle();
-    assert(texts().length === 6 && buttonIn(card, 'Older updates') === undefined, `Older updates shows the rest: ${texts().length}`);
+    assert(texts().length === 6 && buttonIn(card, 'Show older') === undefined, `Show older shows the rest: ${texts().length}`);
     const middle = element<HTMLElement>('.home-updates__body', card, 'Updates has its middle');
     assert(middle.scrollWidth <= middle.clientWidth, 'Nothing in it runs sideways');
     // Opened, Approved by me shows every row: the card grows with them, with no scroll of its own.
@@ -5470,13 +5497,12 @@ async function listsUpdates(): Promise<void> {
       `Approved by me shows its rows, and the card grows with them: ${list.clientHeight}/${list.scrollHeight} ${middle.scrollHeight}/${middle.clientHeight} ${Math.round(before)}→${Math.round(frame.height)}`);
     element<HTMLButtonElement>('.home-updates__approved', card, 'Approved by me folds under the updates').click();
     await settle();
-    element<HTMLButtonElement>('.home-updates__row [aria-label="More for this update"]', card, 'Each update has its menu').click();
+    element<HTMLButtonElement>('[aria-label="More for this update"]', rows()[0], 'Each update has its menu').click();
     await settle();
     const offered = [...document.querySelectorAll('.atn-menu .slate-menu__label')].map(each => each.textContent);
     assert(JSON.stringify(offered) === '["Pin to the sidebar","Snooze for an hour","Snooze until tomorrow","Snooze until next Monday"]',
       `It pins and snoozes, as Needs attention's rows did; a pull request offers no Start: ${JSON.stringify(offered)}`);
-    const rows = () => [...card.querySelectorAll<HTMLElement>('.home-updates__row:not([data-leaving])')];
-    const marked = () => rows().filter(each => each.matches('.is-marked')).map(each => each.querySelector('.home-updates__text')?.textContent);
+    const marked = () => rows().filter(each => each.matches('.is-marked')).map(titleOf);
     const undoIn = (at: number) => rows()[at].querySelector<HTMLButtonElement>('[aria-label="Undo"]');
     const markIn = (at: number) => element<HTMLButtonElement>('[aria-label="Mark as read"]', rows()[at], 'Each update can be marked read');
     const note = () => `${barNote(view.host)} ${view.host.querySelector('.upfront__note .hold-sign__item')?.textContent ?? ''}`.trim();
@@ -5520,7 +5546,7 @@ async function listsUpdates(): Promise<void> {
     buttonIn(card, 'Mark all read')?.click();
     await settle();
     const head = () => card.querySelector('.home-head .card-acting')?.textContent;
-    assert(head() === 'Marking 5 as read5sUndo' && note() === 'Marking 5 as read' && marked().length === 4 && card.querySelector('.home-updates__lead.is-marked') !== null && undoIn(0) === null,
+    assert(head() === 'Marking 5 as read5sUndo' && note() === 'Marking 5 as read' && marked().length === 4 && listed()[0].matches('.is-marked') && undoIn(0) === null,
       `Mark all read dims them all, with one Undo in the head: ${head()} ${marked().length}`);
     await takeBack(barUndo(view.host));
     assert(view.host.querySelector('.upfront__tab.is-updates')?.getAttribute('aria-selected') === 'true' && marked().length === 0 && texts().length === 4 && buttonIn(card, 'Mark all read') !== undefined,
@@ -5529,7 +5555,7 @@ async function listsUpdates(): Promise<void> {
     await settle();
     now += HOLD_MS;
     assert(timers.tick() > 0, 'The hold runs after its Undo window');
-    await until(() => card.querySelector('.home-updates__lead:not([data-leaving])') === null && card.textContent?.includes('No updates right now.') === true, 'Once it runs, they are gone');
+    await until(() => listed().length === 0 && card.textContent?.includes('No updates right now.') === true, 'Once it runs, they are gone');
   }
   finally {
     view.dispose();
@@ -5598,7 +5624,7 @@ async function fillsItsCardsFromStoredFacts(): Promise<void> {
       if (kind === 'Review request') {
         const opened = () => card.querySelector('.opened-size')?.closest('.slate-tl-item')?.textContent ?? '';
         await until(() => opened().includes('2 commits, 14 files changed') && opened().includes('Why this change is needed.'), `The first event holds the size and the description: ${opened()}`);
-        assert(line(card).includes('+612 −88') && !line(card).includes('files') && line(card).includes('Checks pass') && !commentsFold(card),
+        assert(line(card).includes('+612−88') && !line(card).includes('files') && line(card).includes('Checks pass') && !commentsFold(card),
           `Its facts line says its lines and how the checks went, with no Comments fold: ${line(card)}`);
       }
       if (kind === 'Ready to merge') await until(() => card.textContent?.includes('No conflicts') === true, 'The stored merge facts arrive');
@@ -5627,7 +5653,7 @@ async function fillsItsCardsFromStoredFacts(): Promise<void> {
     const head = () => element<HTMLElement>('.home-today', view.host, 'Today shows its head pick');
     const folds = () => [...head().querySelectorAll('.home-fold__row')].map(row => row.textContent).join(' | ');
     await until(() => folds().includes('Description5 words') && folds().includes('Activityriley commented'), `Today's pick folds its long parts, and says the newest event: ${folds()}`);
-    assert(line(head()).includes('+612 −88') && line(head()).includes('Checks pass') && !commentsFold(head()), `Its facts line reads as Decide's: ${line(head())}`);
+    assert(line(head()).includes('+612−88') && line(head()).includes('Checks pass') && !commentsFold(head()), `Its facts line reads as Decide's: ${line(head())}`);
   }
   finally { view.dispose(); window.bridge = base; }
 }
@@ -5998,6 +6024,8 @@ async function picksWhoAnswersInTheLine(): Promise<void> {
   const box = () => element<HTMLElement>('.assistant-home', view.host, 'Home has its composer').getBoundingClientRect();
   const list = () => view.host.querySelector<HTMLElement>('.home-ask__who');
   const button = () => whoButton(view.host) as HTMLButtonElement;
+  // As far down as the composer stands in the app, where its lists open upward.
+  view.host.style.paddingTop = '200px';
   try {
     await settle();
     await settle();

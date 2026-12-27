@@ -13,6 +13,7 @@
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Bell, BellRing, Check, ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleDot, CodeXml, MessageCircleQuestion, Undo2 } from 'lucide-react';
+import { exactTime } from '@shifting/ui/displayText';
 import { Button, Spinner, WaitButton } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import BotFace from '../BotFace';
@@ -84,7 +85,7 @@ function Row({ icon, title, place, why, at, now, bell, open, onOpen, children }:
         <span className="handled__icon">{icon}</span>
         <span className="handled__title"><span>{title}</span> <small>{place}</small></span>
         <span className="handled__bell">{bell}</span>
-        <time dateTime={at} title={new Date(at).toLocaleString()}>{relativeTime(at, { now, suffix: false })}</time>
+        <time dateTime={at} title={exactTime(at)}>{relativeTime(at, { now, suffix: false })}</time>
         <Chevron size={14} aria-hidden="true" />
         <span className="handled__why">{why}</span>
       </div>
@@ -265,7 +266,7 @@ function AnsweringRow({ row, now, onStopped }: { row: AssistantAnsweringDto; now
         <span className="handled__icon">{stopped ? <CircleDashed size={16} role="img" aria-label="Stopped" /> : <Spinner size={16} label="In progress" />}</span>
         <span className="handled__title"><button type="button" className="handled__open" title={row.title} onClick={() => openTarget(row.target)}>{row.title}</button> <small>{where(row.key)}</small></span>
         <span className="handled__bell"><Button variant="ghost" size="sm" type="button" pending={busy} onClick={change}>{stopped ? 'Start again' : 'Stop'}</Button></span>
-        <time dateTime={row.at} title={new Date(row.at).toLocaleString()}>{relativeTime(row.at, { now, suffix: false })}</time>
+        <time dateTime={row.at} title={exactTime(row.at)}>{relativeTime(row.at, { now, suffix: false })}</time>
         <span className="handled__why">{answeringWhy(row)}</span>
       </div>
       {error !== null && <div className="handled__more"><p className="handled__error" role="alert">{error}</p></div>}

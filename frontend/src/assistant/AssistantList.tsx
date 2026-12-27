@@ -11,15 +11,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { clock, clockWidth, refText } from '@shifting/ui/displayText';
+import { Button, EpicIcon, Spinner } from '@shifting/ui/slate';
 import { useState, type ReactNode } from 'react';
 import {
-  Ban, Check, CheckCheck, CircleCheck, CircleDashed, CircleOff, CircleX, FileDiff, Flag, GitCommitVertical, GitMerge, GitPullRequestClosed, LayoutGrid, List,
+  Ban, Check, CheckCheck, CircleCheck, CircleDashed, CircleOff, CircleX, FileDiff, GitCommitVertical, GitMerge, GitPullRequestClosed, LayoutGrid, List,
   ListTodo, MessageSquare, ThumbsUp, TriangleAlert,
 } from 'lucide-react';
 import { Card, CardAge, Clickable, IconButton, Pill, SourceIcon } from '../cards/Card';
 import type { AttentionSource } from '../home/attention';
-import { clockTime } from '../home/today';
 import { commentExcerpt } from '../pulls/PrivateThread';
 import { errorMessage } from '../errorMessage';
 import type { AgendaTargetDto, AssistantItemDto, AssistantListStyle, AssistantRowDto } from '../types';
@@ -105,9 +105,9 @@ function Line({ id, row, timed, onOpen }: { id: string; row: AssistantRowDto | u
   if (row === undefined) return <Gone id={id} timed={timed} />;
   return (
     <Clickable className="card-row assistant-row" label={label(row)} title={rowTitle(row)} onOpen={() => onOpen(row.target)}>
-      {timed && <span className="assistant-row__time">{row.at === null ? '' : clockTime(row.at)}</span>}
+      {timed && <span className="assistant-row__time" style={{ width: clockWidth() }}>{row.at === null ? '' : clock(row.at)}</span>}
       <RowIcon row={row} size={16} />
-      {row.key !== null && <span className="card-key">{row.key}</span>}
+      {row.key !== null && <span className="card-key">{refText(row.key)}</span>}
       <span className="assistant-row__title">{row.title}</span>
       <Facts row={row} card={false} />
       {!timed && row.at !== null && <CardAge at={row.at} />}
@@ -169,7 +169,7 @@ function ItemCard({ id, row, onOpen, onComplete, onPull }: { id: string; row: As
     <Card compact className="assistant-item-card" label={label(row)} title={rowTitle(row)} onOpen={() => onOpen(row.target)}>
       <div className="assistant-item-card__strip">
         <RowIcon row={row} size={14} />
-        {row.key !== null && <span className="card-key">{row.key}</span>}
+        {row.key !== null && <span className="card-key">{refText(row.key)}</span>}
         {row.agent !== null && <span className="assistant-item-card__lane">{row.agent}</span>}
         <span className="assistant-spacer" />
         {actions !== null && at !== null && <CardAge at={at} />}
@@ -231,7 +231,7 @@ function CardButton({ text, label, title, icon, danger = false, pending, disable
 function Gone({ id, timed }: { id: string; timed: boolean }) {
   return (
     <div className="assistant-row is-gone" title={`Shifting no longer holds ${refLabel(id)}`}>
-      {timed && <span className="assistant-row__time" />}
+      {timed && <span className="assistant-row__time" style={{ width: clockWidth() }} />}
       <span className="assistant-row__icon"><CircleOff size={16} aria-hidden="true" /></span>
       <span className="assistant-row__title">{refLabel(id)}</span>
       <span>Gone</span>
@@ -243,7 +243,7 @@ function Gone({ id, timed }: { id: string; timed: boolean }) {
 function RowIcon({ row, size }: { row: AssistantRowDto; size: number }) {
   const source = SOURCES[row.kind];
   const icon = source !== undefined ? <SourceIcon source={source} size={size} />
-    : row.kind === 'EPIC' ? <Flag size={size} aria-hidden="true" /> : <ListTodo size={size} aria-hidden="true" />;
+    : row.kind === 'EPIC' ? <EpicIcon size={size} /> : <ListTodo size={size} aria-hidden="true" />;
   return <span className="assistant-row__icon">{icon}</span>;
 }
 
@@ -268,7 +268,7 @@ function Facts({ row, card }: { row: AssistantRowDto; card: boolean }) {
       {!card && row.agent !== null && <span className="assistant-fact" title={`Agent: ${row.agent}`}>{row.agent}</span>}
       {!card && phase !== undefined && <span className="assistant-fact" title={phase.title}>{phase.icon}</span>}
       {!card && row.kind === 'JIRA' && row.state !== null && <span className="assistant-fact" title={`Status: ${row.state}`}>{row.state}</span>}
-      {row.epic !== null && <span className="assistant-fact assistant-fact--epic" title={`Epic: ${row.epic}`}><Flag size={14} aria-hidden="true" /><span>{row.epic}</span></span>}
+      {row.epic !== null && <span className="assistant-fact assistant-fact--epic" title={`Epic: ${row.epic}`}><EpicIcon size={14} /><span>{row.epic}</span></span>}
       {row.kind === 'EPIC' && row.done !== null && row.total !== null && (
         <span className="assistant-fact" title={`${row.done} of ${row.total} done`}><Check size={14} aria-hidden="true" />{row.done}/{row.total}</span>
       )}

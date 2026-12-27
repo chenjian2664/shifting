@@ -15,7 +15,6 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { CircleCheck, Globe, History, MessageCircleQuestion, Search, SquarePen, TriangleAlert } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import BotFace from '../BotFace';
 import { AttachButton } from '../agents/AddWork';
 import RoleModel from '../agents/RoleModel';
 import Composer, { StopButton } from '../Composer';
@@ -114,7 +113,6 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
   return (
     <div className="assistant-page" onKeyDown={newOnShortcut}>
       <header className="assistant-page__head">
-        <BotFace who="assistant" />
         {title !== null && <h1 className="assistant-page__title" title={title}>{title}</h1>}
         <span className="assistant-spacer" />
         <a className="assistant-page__link" href={CONVERSATIONS_ROUTE}><History size={14} aria-hidden="true" />All conversations</a>
@@ -155,24 +153,22 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
             ) : <p className="assistant-page__off">Turn on the Assistant in <a href={settingsRoute('assistant')}>Settings</a> to reply here.</p>}
           </div>
         </section>
-        <aside className="assistant-page__side" aria-label="Started here">
+        {started.length > 0 && <aside className="assistant-page__side" aria-label="Started here">
           <h2 className="assistant-page__side-title">Started here</h2>
-          {started.length === 0
-            ? chat !== null && <p className="assistant-page__side-empty">No tasks started in this conversation.</p>
-            : started.map(({ item, target }) => {
-              const task = tasks.find(each => each.targetId === target.id);
-              const state = taskState(task);
-              return (
-                <button key={item.id} type="button" className="assistant-page__task" title={state.label} onClick={() => openTarget(target)}>
-                  <span className={`assistant-page__task-icon is-${state.kind}`} aria-hidden="true">{state.icon}</span>
-                  <span className="assistant-page__task-text">
-                    <span className="assistant-page__task-title">{task?.title ?? quotedTitle(item.text)}</span>
-                    <span className="assistant-page__task-meta">{task === undefined ? state.label : `${state.label} · ${task.repository}`}</span>
-                  </span>
-                </button>
-              );
-            })}
-        </aside>
+          {started.map(({ item, target }) => {
+            const task = tasks.find(each => each.targetId === target.id);
+            const state = taskState(task);
+            return (
+              <button key={item.id} type="button" className="assistant-page__task" title={state.label} onClick={() => openTarget(target)}>
+                <span className={`assistant-page__task-icon is-${state.kind}`} aria-hidden="true">{state.icon}</span>
+                <span className="assistant-page__task-text">
+                  <span className="assistant-page__task-title">{task?.title ?? quotedTitle(item.text)}</span>
+                  <span className="assistant-page__task-meta">{task === undefined ? state.label : `${state.label} · ${task.repository}`}</span>
+                </span>
+              </button>
+            );
+          })}
+        </aside>}
       </div>
     </div>
   );
@@ -224,7 +220,6 @@ function ConversationList() {
   return (
     <div className="assistant-page" onKeyDown={newOnShortcut}>
       <header className="assistant-page__head">
-        <BotFace who="assistant" />
         <h1 className="assistant-page__title">Conversations</h1>
         <span className="assistant-spacer" />
         <label className="assistant-page__search">

@@ -11,13 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { shortDate } from '@shifting/ui/displayText';
 import { Button } from '@shifting/ui/slate';
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { StoryButton, storyOf } from '../artifacts/StoryButton';
 import { IconButton } from '../cards/Card';
-import { areaFolder, areaNames, shortDay, subjectNumber } from '../home/today';
+import { areaFolder, areaNames, subjectNumber } from '../home/today';
 import { openTarget } from '../home/TodayList';
 import type { LatelyAreaDto, MedalEarnedDto, MedalKind, MedalsDto } from '../types';
 import { LevelRings } from './Lately';
@@ -53,13 +54,13 @@ export function MedalCards({ medals, levels, opened, onOpen }: {
           const on = opened === medal.kind;
           return (
             <button key={medal.kind} type="button" role="listitem" className={`medal-card${on ? ' is-open' : ''}`} aria-pressed={on}
-              title={`${MEDALS[medal.kind].name}${medal.earned.length > 1 ? ` ×${medal.earned.length}` : ''}: ${medal.earned.map(each => `${areaFolder(each.area)} ${shortDay(each.at)}`).join(', ')}. ${MEDALS[medal.kind].about}`}
+              title={`${MEDALS[medal.kind].name}${medal.earned.length > 1 ? ` ×${medal.earned.length}` : ''}: ${medal.earned.map(each => `${areaFolder(each.area)} ${shortDate(each.at)}`).join(', ')}. ${MEDALS[medal.kind].about}`}
               style={{ background: tint(medal.kind, on ? 22 : 12), borderColor: `color-mix(in oklab, ${medalHue(medal.kind)} 40%, var(--border))`, '--hue': medalHue(medal.kind) } as CSSProperties}
               onClick={() => onOpen(on ? null : medal.kind)}>
               {Date.parse(latest.at) > seen && <span className="medal-card__new">New</span>}
               <Medal kind={medal.kind} size={60} />
               <span className="medal-card__name"><span>{MEDALS[medal.kind].name}</span><Count kind={medal.kind} count={medal.earned.length} /></span>
-              <span className="medal-card__latest">{shortDay(latest.at)}</span>
+              <span className="medal-card__latest">{shortDate(latest.at)}</span>
             </button>
           );
         })}
@@ -75,13 +76,13 @@ export function MedalCards({ medals, levels, opened, onOpen }: {
             <IconButton label="Close" onClick={() => onOpen(null)}><X size={14} aria-hidden="true" /></IconButton>
           </div>
           {[...open.earned].reverse().map(each => {
-            const tip = `${MEDALS[open.kind].name} · ${areaFolder(each.area)} · ${shortDay(each.at)}${earnedBy(each) === '' ? '' : ` · ${earnedBy(each)}`}`;
+            const tip = `${MEDALS[open.kind].name} · ${areaFolder(each.area)} · ${shortDate(each.at)}${earnedBy(each) === '' ? '' : ` · ${earnedBy(each)}`}`;
             const row = <>
               <LevelRings level={levels.get(each.area) ?? 'new'} />
               <span className="medal-open__path">{areaFolder(each.area)}</span>
               {each.title !== null && <span className="medal-open__title">{each.title}</span>}
               <span className="medal-open__key">{subjectNumber(each.subject)}</span>
-              <span className="medal-open__date">{shortDay(each.at)}</span>
+              <span className="medal-open__date">{shortDate(each.at)}</span>
             </>;
             const target = each.target;
             const line = target === null
@@ -111,11 +112,11 @@ export function MilestoneList({ medals }: { medals: MedalsDto }) {
         const level = LEVEL_MEDALS[row.kind];
         const name = MEDALS[row.kind].name;
         return (
-          <div key={`${row.kind}:${row.area}:${row.at}`} role="listitem" className="recap-milestone milestone-list__row" title={`${name} · ${named(row.area)} · ${shortDay(row.at)}`}>
+          <div key={`${row.kind}:${row.area}:${row.at}`} role="listitem" className="recap-milestone milestone-list__row" title={`${name} · ${named(row.area)} · ${shortDate(row.at)}`}>
             <span className="recap-milestone__mark">{level === undefined ? <span className="recap-diamond" /> : <LevelRings level={level} />}</span>
             <span className="recap-milestone__name">{name}</span>
             <span className="recap-milestone__area">{named(row.area)}</span>
-            <span className="recap-milestone__date">{shortDay(row.at)}</span>
+            <span className="recap-milestone__date">{shortDate(row.at)}</span>
           </div>
         );
       })}

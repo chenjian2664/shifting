@@ -784,9 +784,9 @@ async function followsTheAnswer(): Promise<void> {
   };
   try {
     await asks();
-    assert(count().classList.contains('is-waiting') && count().title === 'Cap the retry delay: Waiting on you', `A task asks: ${count().title}`);
+    assert(count().classList.contains('is-waiting') && count().title === '1 waits on you', `A task asks: ${count().title}`);
     await answer('Keep it');
-    assert(!count().classList.contains('is-waiting') && count().title === 'Cap the retry delay: Your answer goes in 5s', `Answered, it asks for nothing: ${count().title}`);
+    assert(!count().classList.contains('is-waiting') && count().title === '1 at work', `Answered, it asks for nothing: ${count().title}`);
     assert(document.activeElement === view.card(), `The keyboard stays in the card without its box: ${document.activeElement?.className}`);
     await takeBack(button('Undo'));
     assert(count().classList.contains('is-waiting') && view.sent.length === 0, 'Undo brings the question back');
@@ -797,7 +797,7 @@ async function followsTheAnswer(): Promise<void> {
     await settle();
     count().click();
     await settle();
-    assert(element(ROW, view.host).className === 'slate-menu__item is-working' && element(`${ROW} > .slate-menu__note`, view.host).textContent === 'Your answer goes in 5s', 'The list says the same');
+    assert(element(ROW, view.host).className === 'slate-menu__item is-working' && element(`${ROW} > .slate-menu__note`, view.host).textContent === 'Your answer goes in 5s', 'The list says that it goes');
     press(element('.task-pop', view.host), 'Escape');
     await settle();
     view.page().focus();
@@ -817,10 +817,9 @@ async function followsTheAnswer(): Promise<void> {
     element<HTMLButtonElement>('.task-pop .assistant-button.is-primary', view.host).click();
     await settle();
     timers.tick();
-    await until(() => count().title === 'Cap the retry delay: Sent: Keep it', `Sent, it says so until the task goes on: ${count().title}`);
-    assert(!count().classList.contains('is-waiting'), 'And asks for nothing');
+    await until(() => !count().classList.contains('is-waiting') && count().title === '1 to read', `Sent, it asks for nothing until the task goes on: ${count().title}`);
     await view.says([]);
-    assert(count().title === 'Cap the retry delay: Working', `Which it does, also while its question went and the tasks are still read: ${count().title}`);
+    assert(count().title === '1 at work', `Which it does, also while its question went and the tasks are still read: ${count().title}`);
   }
   finally { Date.now = clock; timers.restore(); view.dispose(); }
 }
@@ -840,7 +839,7 @@ async function followsAnAnswerFromElsewhere(): Promise<void> {
     await view.now([{ ...TASK, status: 'WAITING' }], [{ ...QUESTION, id }]);
     hold(id, { pending: 'Sending: Keep it', done: 'Sent: Keep it', icon: Send }, { verdict: 'Keep the old name?', itemKey: 'repo#1', by: 'Dev agent' }, async () => { throw new Error('The task is being moved'); });
     await settle();
-    assert(title() === 'Cap the retry delay: Your answer goes in 5s', `The pill says that it was answered: ${title()}`);
+    assert(title() === '1 at work', `The pill says that it was answered: ${title()}`);
     await until(() => document.querySelector('.hold-toast') !== null, 'With no card in sight, a toast has its Undo');
     let toasted = false;
     const watch = new MutationObserver(() => { toasted ||= document.querySelector('.hold-toast[role="alert"]') !== null; });

@@ -22,7 +22,7 @@ import { createListeners } from '../listeners';
  * ponytail: held in memory, so Done today forgets acted cards on restart; persist receipts if that day view matters across launches.
  */
 
-export type ReceiptLink = { label: string; open: () => void; external?: boolean };
+export type ReceiptLink = { label: string; open: () => void };
 
 export type Receipt = {
   noticeId: string;

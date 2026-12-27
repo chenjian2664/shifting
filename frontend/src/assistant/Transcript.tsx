@@ -11,20 +11,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, WaitButton } from '@shifting/ui/slate';
+import { Button, EpicIcon, WaitButton } from '@shifting/ui/slate';
 import { Fragment, createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { AlarmClock, ArrowDown, ArrowUpRight, Ban, CalendarCheck, CalendarClock, CalendarPlus, CheckCheck, CircleCheck, CircleDot, Clock, Crosshair, EyeOff, Flag, GitBranch, GitCompareArrows, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListEnd, ListPlus, Mail, MessageSquare, MessageSquarePlus, MessageSquareReply, Pencil, Play, RefreshCw, RotateCw, ScrollText, Send, ShieldCheck, SquareLibrary, SquarePlus, Tag, TriangleAlert, Undo2, UserPlus, Wrench, type LucideIcon } from 'lucide-react';
+import { AlarmClock, ArrowDown, ArrowUpRight, Ban, CalendarCheck, CalendarClock, CalendarPlus, CheckCheck, CircleCheck, CircleDot, Clock, Crosshair, EyeOff, GitBranch, GitCompareArrows, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListEnd, ListPlus, Mail, MessageSquare, MessageSquarePlus, MessageSquareReply, Pencil, Play, RefreshCw, RotateCw, ScrollText, Send, ShieldCheck, SquareLibrary, SquarePlus, Tag, TriangleAlert, UserPlus, Wrench, type LucideIcon } from 'lucide-react';
+import { clock } from '@shifting/ui/displayText';
 import BotFace from '../BotFace';
 import { errorMessage } from '../errorMessage';
 import { renderMarkdown } from '../agents/markdown';
 import PickedText from '../agents/PickedText';
-import { clockTime } from '../home/today';
 import { requestPullComment } from '../pulls/PullOverview';
 import { APPROVAL_NOTICE, type AppNotice } from '../notices/contracts';
 import type { SettingsSection } from '../settings/routes';
 import type { AddedFile, AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantRowDto, AssistantViewDto } from '../types';
 import AssistantList from './AssistantList';
-import { ApprovalCard, NoticeCard, StopButton } from './Cards';
+import { ApprovalCard, NoticeCard, ReceiptLine, ReceiptPlace, StopButton } from './Cards';
 import DraftCard, { TaskDraftCard } from './DraftCard';
 import { FileChips, sentFiles } from './MessageFiles';
 import PreferenceOfferCard from './PreferenceOfferCard';
@@ -35,7 +35,7 @@ import CommentOfferCard from './CommentOfferCard';
 import StandardsOfferCard from './StandardsOfferCard';
 import { DurableReportCard, ResultCard, type CardHost } from './ResultCards';
 import { inDecision, laneOf, type ResultDigest } from './results';
-import { answeredOffers, createdDrafts, endedTurns, inAnswerOrder, linkRefs, refFromHref, reportActivity } from './model';
+import { answeredOffers, createdDrafts, endedTurns, inAnswerOrder, linkRefs, receiptWords, refFromHref, reportActivity } from './model';
 import Replying from './Replying';
 import { onItsWay } from './useAssistant';
 import { approvePull, closePull, mergePull, type PullAction } from './pullActions';
@@ -195,8 +195,8 @@ function Entry({ item, fresh, waiting, rows, drafts, offersAnswered, model, retr
 }) {
   if (item.kind === 'USER') {
     return <>
-      <div className="assistant-time">{clockTime(item.at)}</div>
-      <div className={`agt-user${waiting ? ' is-waiting' : ''}`} data-question><div className="agt-user__bubble" title={`Sent at ${clockTime(item.at)}`}>
+      <div className="assistant-time">{clock(item.at)}</div>
+      <div className={`agt-user${waiting ? ' is-waiting' : ''}`} data-question><div className="agt-user__bubble" title={`Sent at ${clock(item.at)}`}>
         <FileChips files={sentFiles(item.files)} /><PickedText text={item.text} /></div>
         {onItsWay(item) && !waiting && <span className={`assistant-sending${item.target != null ? ' is-lower' : ''}`} role="status"><Clock size={12} aria-hidden="true" />Sending</span>}</div>
       {item.target != null && <div className="assistant-waiting-note is-pointed" title="What the message was about"><Crosshair size={12} aria-hidden="true" />{item.target.label}</div>}
@@ -268,7 +268,7 @@ const REMINDER_KEY = 'reminder:';
 const UNDONE_KEY = 'reminder-undo:';
 
 const ACTED: Record<AssistantReceiptDto['operation'], LucideIcon> = {
-  START_TASK: Play, ANSWER_APPROVAL: ShieldCheck, ANSWER_QUESTION: MessageSquareReply, REPLY_TO_TASK: Send, OPEN: ArrowUpRight, MARK_EPIC: Flag,
+  START_TASK: Play, ANSWER_APPROVAL: ShieldCheck, ANSWER_QUESTION: MessageSquareReply, REPLY_TO_TASK: Send, OPEN: ArrowUpRight, MARK_EPIC: EpicIcon,
   ADD_TO_EPIC: ListPlus, CREATE_WORK_ITEM: SquarePlus, CREATE_EPIC: CircleDot, ACKNOWLEDGE: CheckCheck, SNOOZE: AlarmClock,
   MAKE_AGENDA: CalendarCheck, SAVE_RULE: ScrollText, SAVE_PREFERENCE: SquareLibrary, CLOSE_PULL_REQUEST: GitPullRequestClosed, MARK_READY: GitPullRequestArrow, RERUN_CHECKS: RefreshCw,
   REQUEST_REVIEW: UserPlus, SET_LABELS: Tag, COMMENT: MessageSquare, APPROVE: CircleCheck, EDIT_PULL_REQUEST: Pencil, MERGE: GitMerge,
@@ -278,8 +278,8 @@ const ACTED: Record<AssistantReceiptDto['operation'], LucideIcon> = {
 };
 
 /**
- * What an action did, or why it did not, on one line, with the user's own words in its tooltip; then Stop for the turn it started in a
- * task until that turn ends, Settings to the switch that is off, and Open to where it acted, or to where to settle what refused it. A
+ * What an action did, or why it did not, on one line, with the user's own words in its tooltip, and a link to where it acted, or to where to
+ * settle what refused it; then Stop for the turn it started in a task until that turn ends, and Settings to the switch that is off. A
  * refusal points down at the card's buttons when they are the way to do it.
  */
 function Receipt({ item, ended, onOpen, onSettings, onUndo }: {
@@ -295,20 +295,19 @@ function Receipt({ item, ended, onOpen, onSettings, onUndo }: {
   if (receipt === null) return null;
   const { target, page, turnId, outcome, fix, words, detail } = receipt;
   // A reply to a task at work waits behind its turn, which its detail says.
-  const Icon = outcome === 'FAILED' ? TriangleAlert : outcome === 'REFUSED' ? Ban
+  const icon = outcome === 'FAILED' ? TriangleAlert : outcome === 'REFUSED' ? Ban
     : receipt.operation === 'REPLY_TO_TASK' && detail !== null ? ListEnd : ACTED[receipt.operation];
-  // Exactly what was taken as the user's: what a task was sent, or what the assistant acted on.
-  const tip = [item.text, words === null ? null : `“${words}”`, detail].filter(each => each !== null).join(' · ');
-  return (
-    <div className={`assistant-receipt${outcome === 'DONE' ? '' : ' is-refused'}`} title={tip}>
-      <Icon className="assistant-receipt__icon" size={14} aria-hidden="true" />
-      <div className="assistant-receipt__text">
-        <span className="assistant-receipt__lead">{item.text}</span>{detail !== null && ` · ${detail}`}{fix === 'BUTTONS' && <ArrowDown className="assistant-receipt__down" size={12} aria-hidden="true" />}
-      </div>
-      {turnId !== null && !ended && <StopButton turnId={turnId} />}
-      {fix === 'SETTINGS' && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => onSettings('assistant')}>Settings</Button>}
-      {(outcome === 'DONE' || fix === 'OPEN') && (target !== null || page !== null) && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => onOpen(receipt)}>Open</Button>}
-      {onUndo !== undefined && <WaitButton variant="outline" size="sm" className="assistant-button" onClick={onUndo}><Undo2 size={12} aria-hidden="true" />Undo</WaitButton>}
-    </div>
-  );
+  const { before, place, after, more } = receiptWords(item.text, detail);
+  const link = (name: string) => target !== null || page !== null ? <ReceiptPlace onOpen={() => onOpen(receipt)}>{name}</ReceiptPlace> : name;
+  // The tooltip has exactly what was taken as the user's: what a task was sent, or what the assistant acted on.
+  return <ReceiptLine icon={icon} tone={outcome === 'DONE' ? undefined : 'refused'} title={words === null ? undefined : `“${words}”`}
+    words={<>
+      <span className="assistant-receipt__lead">{before}{place !== '' && link(place)}{after}</span>
+      {more !== null && <span className="assistant-receipt__more">{place === '' ? link(more) : more}</span>}
+      {fix === 'BUTTONS' && <ArrowDown className="assistant-receipt__down" size={12} aria-hidden="true" />}
+    </>}>
+    {turnId !== null && !ended && <StopButton turnId={turnId} quiet />}
+    {fix === 'SETTINGS' && <Button variant="ghost" size="sm" type="button" className="assistant-button" onClick={() => onSettings('assistant')}>Settings</Button>}
+    {onUndo !== undefined && <WaitButton variant="ghost" size="sm" className="assistant-button" onClick={onUndo}>Undo</WaitButton>}
+  </ReceiptLine>;
 }

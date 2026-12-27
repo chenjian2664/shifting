@@ -16,6 +16,7 @@ import { useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKey
 import { flushSync } from 'react-dom';
 import { ArrowLeft, AtSign, Bot, Check, Copy, FileText, GitPullRequest, Globe, History, ListChecks, Lock, MessageSquare, Play, Plug, Power,
   Quote, Search, Settings, SquarePen, TriangleAlert, X } from 'lucide-react';
+import { clock, weekdayDate } from '@shifting/ui/displayText';
 import { Failure, Loading, Spinner, WaitButton } from '@shifting/ui/slate';
 import BotFace from './BotFace';
 import { renderMarkdown } from './agents/markdown';
@@ -448,7 +449,7 @@ function Blocked({ kind, onSettings }: { kind: 'off' | 'provider'; onSettings: (
   return <div className="ask-blank">
     <span className="ask-blank__tile">{kind === 'off' ? <Power size={20} aria-hidden="true" /> : <Plug size={20} aria-hidden="true" />}</span>
     <h2>{kind === 'off' ? 'The Assistant is off' : 'No AI provider set up'}</h2>
-    <p className="ask-muted">{kind === 'off' ? 'Ask answers with the Assistant. Turn it on in Settings → Features.'
+    <p className="ask-muted">{kind === 'off' ? 'Ask answers with the Assistant. Turn it on in Settings → Assistant.'
       : 'Ask needs a model that is signed in. Choose one in Settings → Models → Browser.'}</p>
     <button type="button" className="sh-button" onClick={onSettings}><Settings size={14} aria-hidden="true" />Open Settings</button>
   </div>;
@@ -512,7 +513,7 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
         <div className="ask-text">{renderMarkdown(linkRefs(item.text, item.targets))}</div>
         <div className="ask-acts">
           {pull !== undefined && <button type="button" className="sh-button" onClick={() => onLeave(() => openTarget(pull))}>
-            <GitPullRequest size={14} aria-hidden="true" />Open {pull.repo}#{pull.number}</button>}
+            <GitPullRequest size={14} aria-hidden="true" />Open {pull.repo} #{pull.number}</button>}
           {original && issueId && ticket?.key
             ? <button type="button" className="sh-button" onClick={() => onLeave(() => zoomReference({
               kind: 'jira', connectionId: ticket.connectionId, cloudId: ticket.cloudId, issueId, start: true,
@@ -590,7 +591,7 @@ function dayOf(iso: string): string {
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   if (day.toDateString() === today.toDateString()) return 'Today';
   if (day.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return day.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  return weekdayDate(day);
 }
 
 /** Earlier conversations, the ones about pages first to hand; the Assistant keeps the same ones. */
@@ -620,7 +621,7 @@ function Earlier({ conversations, read, unread, current, onRetry, onChoose }: {
           onClick={() => onChoose(each.id)}>
           {each.page ? <Globe size={16} aria-hidden="true" /> : <MessageSquare size={16} aria-hidden="true" />}
           <span className="ask-two"><span className="ask-cut">{each.title}</span>{each.page && <span className="ask-sub ask-cut">{host(each.page.url, true)}</span>}</span>
-          <span className="ask-time">{new Date(each.updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+          <span className="ask-time">{clock(each.updatedAt)}</span>
         </button>)}
       </div>)}
       {shown.length === 0 && (read ? <p className="ask-sub ask-none">{search.trim() !== '' ? 'No matching conversations.' : all ? 'No conversations yet.' : 'No conversations about pages yet.'}</p>

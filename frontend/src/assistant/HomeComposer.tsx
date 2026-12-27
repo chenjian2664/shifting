@@ -55,11 +55,11 @@ function AskBox({ target, caret }: {
   const dismissShare = usePopoverDismiss(() => setSharing(false));
   const [dictating, setDictating] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  // A card's buttons on Home stop just above this box, however tall its words make it.
+  // A card's buttons on Home stop just above this box, however tall its words make it, and the page scrolls what is written clear of it.
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = root.current;
-    const column = box?.parentElement;
+    const column = box?.closest<HTMLElement>('.home-main') ?? box?.parentElement;
     if (box == null || column == null) return;
     const sized = new ResizeObserver(() => column.style.setProperty('--home-composer', `${box.offsetHeight}px`));
     sized.observe(box);

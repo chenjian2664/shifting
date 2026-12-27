@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Spinner } from '@shifting/ui/slate';
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, CircleStop, TriangleAlert, X } from 'lucide-react';
 import AssistantNotes from '../agents/AssistantNotes';
@@ -31,7 +31,7 @@ import { useMenu } from '@shifting/ui/useMenu';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useNow } from '../useNow';
 import { ApprovalCard, DISMISS_WORDS, NoticeCard, ReplyBox, StopButton, SubjectIcon, sendToTask, useLive } from './Cards';
-import { taskPills, type PillState, type TaskPill } from './model';
+import { pillName, pillWords, taskPills, type PillState, type TaskPill } from './model';
 import { ResultCard, type CardHost } from './ResultCards';
 import { inDecision, laneOf, takesWords } from './results';
 import { SmallCard, UnlessBeside, useActions } from './SmallCard';
@@ -80,7 +80,8 @@ const subscribeWide = (changed: () => void) => {
 
 /**
  * The tasks at work, waiting on the user, or ended with a report not read yet, beside the bar: in a wide window up to three pills, then +N;
- * otherwise one count that lists them. A pill opens its task's report or question, newest steps and a reply box under it.
+ * otherwise one count that lists them. The count says how many wait on the user, in amber, or else how many are at work. A pill opens its
+ * task's report or question, newest steps and a reply box under it.
  */
 export default function TaskPills({ notices, onActive }: {
   notices: AppNotice[];
@@ -134,33 +135,47 @@ export default function TaskPills({ notices, onActive }: {
   useLayoutEffect(() => onActive(showing), [onActive, showing]);
   const menu = useMenu(() => setOpened(null), true);
 
+  const states = rest.map(pill => look(pill).state);
+  const waiting = states.filter(state => state === 'waiting').length, working = states.filter(state => state === 'working').length, reports = rest.length - waiting - working;
+  const told = pillWords(waiting, working, reports);
+  // Where the line in the list stands. One just answered keeps its place over it until its task goes on.
+  const asking = rest.filter(pill => pill.state === 'waiting').length;
   const show = (each: RunningTask) => { taken.current = true; setOpened(each); };
   return (
     <div ref={root} className="task-pills" role="group" aria-label="Tasks">
       {shown.map(pill => {
         const { state, word, unread } = look(pill);
         return <button key={pill.task.id} type="button" className={`task-pill is-${state}`} aria-expanded={pill === open}
-          title={`${word} · ${pill.task.title} · ${pill.task.repository}`} onClick={() => pill === open ? setOpened(null) : show(pill.task)}>
+          title={`${word} · ${pillName(pill.task)} · ${pill.task.repository}`} onClick={() => pill === open ? setOpened(null) : show(pill.task)}>
           <StateIcon state={state} />
-          <span className="task-pill__title">{pill.task.title}</span>
+          <span className="task-pill__title">{pillName(pill.task)}</span>
           {unread && <span className="task-pill__dot" aria-label="Report not read yet" />}
         </button>;
       })}
       {rest.length > 0 && (
-        <button type="button" className={`task-pill is-count${rest.some(pill => look(pill).state === 'waiting') ? ' is-waiting' : ''}`} aria-expanded={opened === 'more'}
-          aria-label={`${rest.length} ${shown.length > 0 ? 'more ' : ''}${rest.length === 1 ? 'task' : 'tasks'}`} title={rest.map(pill => `${pill.task.title}: ${look(pill).word}`).join('\n')} onClick={() => setOpened(opened === 'more' ? null : 'more')}>
-          {wide ? `+${rest.length}` : rest.length}
+        <button type="button" className={`task-pill is-count${waiting > 0 ? ' is-waiting' : ''}`} aria-expanded={opened === 'more'}
+          aria-label={`${shown.length > 0 ? 'More tasks: ' : 'Tasks: '}${told}`} title={told} onClick={() => setOpened(opened === 'more' ? null : 'more')}>
+          {wide ? `+${waiting || rest.length}` : waiting > 0 ? waiting : <>
+            {working > 0 ? <Spinner size={12} /> : <Check size={12} aria-hidden="true" />}
+            {working || reports}
+            {working > 0 && reports > 0 && <span className="task-pill__dot" />}
+          </>}
         </button>
       )}
       {opened === 'more' && (
         <section ref={menu} className="task-pop is-list slate-menu" data-soft="menu" aria-label="More tasks">
-          {rest.map(pill => {
-            const { state, word } = look(pill);
-            return <button key={pill.task.id} type="button" className={`slate-menu__item is-${state}`} title={`${pill.task.title} · ${pill.task.repository}`} onClick={() => show(pill.task)}>
-              <StateIcon state={state} size={16} />
-              <span className="slate-menu__label">{pill.task.title}</span>
-              <span className="slate-menu__note">{word}</span>
-            </button>;
+          {rest.map((pill, index) => {
+            const { state, word } = look(pill), type = KINDS[pill.task.kind];
+            return <Fragment key={pill.task.id}>
+              {index > 0 && index === asking && <hr className="slate-menu__line" />}
+              <button type="button" className={`slate-menu__item is-${state}`} title={`${pillName(pill.task)} · ${pill.task.repository}`} onClick={() => show(pill.task)}>
+                <StateIcon state={state} size={16} />
+                <span className="slate-menu__label">{pillName(pill.task)}</span>
+                {/* The spinner says it at work. */}
+                <span className={word === STATE_WORDS.working ? 'sr-only' : 'slate-menu__note'}>{word}</span>
+                <span className="task-pop__kind" title={TASK_TYPES[type].label}><TaskTypeIcon type={type} size={14} /></span>
+              </button>
+            </Fragment>;
           })}
         </section>
       )}
@@ -186,7 +201,7 @@ function NotSent({ taskId }: { taskId: string }) {
 
 /** One task under its pill: what it reported or asks, its newest steps, Stop, and one box for its next turn. */
 function TaskPopover({ pill, taken, onClose }: { pill: TaskPill; taken: RefObject<boolean>; onClose: () => void }) {
-  const { task, state, notice } = pill;
+  const { task, state, notice } = pill, name = pillName(task);
   const { steps, turnId, brief } = useLive(task.id);
   const [stepsOpen, setStepsOpen] = useState(state === 'working');
   const read = useMemo(() => notice === null ? NO_NOTICES : [notice], [notice]);
@@ -230,10 +245,10 @@ function TaskPopover({ pill, taken, onClose }: { pill: TaskPill; taken: RefObjec
   const about = [notice === null ? null : laneLabel(notice.laneId), state === 'working' ? clockLength(now - Date.parse(task.startedAt))
     : notice === null ? STATE_WORDS[state] : state === 'waiting' ? null : `${STATE_WORDS[state].toLowerCase()} ${ago(notice.occurredAt)}`].filter(part => part !== null);
   return (
-    <section ref={card} className="task-pop slate-menu" data-soft="popover" aria-label={task.title} tabIndex={-1}>
+    <section ref={card} className="task-pop slate-menu" data-soft="popover" aria-label={name} tabIndex={-1}>
       <header className="task-pop__head">
         <span className="task-pop__type" role="img" aria-label={`${TASK_TYPES[type].label} task`} title={`${TASK_TYPES[type].label} task`}><TaskTypeIcon type={type} size={16} /></span>
-        <span className="task-pop__title" title={task.title}>{task.title}</span>
+        <span className="task-pop__title" title={name}>{name}</span>
         <IconButton label="Open the task" title="Open the task" onClick={openTask}><ArrowUpRight size={16} aria-hidden="true" /></IconButton>
         <IconButton label="Close" title="Close (Esc)" onClick={onClose}><X size={16} aria-hidden="true" /></IconButton>
         <span className="task-pop__meta" title={task.repository}><TaskPlace task={task} />{about.map(part => ` · ${part}`)}</span>
