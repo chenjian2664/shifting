@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 
-import { Flag, ListTodo } from 'lucide-react';
+import { EpicIcon } from '@shifting/ui/slate';
+import { ListTodo } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { zoomReference, type ZoomedReference } from '../githubReference';
 import { jiraRoute } from '../jira/contracts';
@@ -90,7 +91,7 @@ export function WorkItemPrompt({ source, attachments, children }: {
     <a className="agt-work-request__title" href={workItemRoute(workspaceId, id)} onClick={event => {
       event.preventDefault(); zoomReference({ kind: 'work', workspaceId, itemId: id });
     }}>{title}</a>
-    {epic !== null && <div className="agt-work-request__epic"><Flag size={14} aria-hidden="true" /><span>Epic</span>
+    {epic !== null && <div className="agt-work-request__epic"><EpicIcon size={14} /><span>Epic</span>
       {parent === null ? <span>{epic.title}</span> : <a href={parent.href} onClick={event => {
         event.preventDefault(); zoomReference(parent.target);
       }}>{[epic.reference?.label, epic.title].filter(Boolean).join(' · ')}</a>}

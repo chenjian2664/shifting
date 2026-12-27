@@ -8,10 +8,10 @@
 .rule-ask__question > svg { flex: none; margin-top: 3px; color: var(--muted-foreground); }
 .rule-ask > :is(.home-levels, .rule-ask__cases) { margin-left: 26px; }
 .rule-ask__did { display: inline-flex; min-height: 24px; align-self: flex-start; align-items: center; gap: var(--space-1-5); margin: 0 0 0 calc(26px - var(--space-1-5)); padding: 0 var(--space-1-5);
-  border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; font-size: var(--ui-font-size); line-height: 20px; text-align: left; cursor: pointer; }
 .rule-ask__did:hover { background: var(--hover); }
 .rule-ask__did > svg { flex: none; color: var(--muted-foreground); }
-.rule-ask__cases { padding: var(--space-1) 0; border-radius: var(--radius-md); background: var(--fill); font-size: 13px; line-height: 20px; list-style: none; }
+.rule-ask__cases { padding: var(--space-1) 0; border-radius: var(--radius-md); background: var(--fill); font-size: var(--ui-font-size); line-height: 20px; list-style: none; }
 .rule-ask__cases { margin-top: 0; margin-bottom: 0; }
 .rule-ask__cases > li { display: flex; min-width: 0; min-height: 28px; align-items: center; gap: var(--space-2-5); padding: 0 var(--space-2); }
 .rule-ask__cases > li > svg { flex: none; color: var(--muted-foreground); }

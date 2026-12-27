@@ -27,6 +27,7 @@ import {
   projectTranscript,
   rememberedMemory,
   settleFinalTurn,
+  subagentStands,
   turnElapsedMs,
   turnLabel,
   withApprovalAuthority,
@@ -309,6 +310,16 @@ describe('projecting the transcript', () => {
     expect(ended[0].blocks[0]).toMatchObject({ kind: 'plan', historical: true });
   });
 
+  it('gives each subagent the row that names it first, and what was heard of it last', () => {
+    const stands = subagentStands([
+      { kind: 'agents', id: 'both-start', phase: 'started', threadIds: ['one', 'two'] },
+      { kind: 'agents', id: 'one-ends', phase: 'finished', threadIds: ['one', 'earlier'] },
+      { kind: 'agents', id: 'one-again', phase: 'started', threadIds: ['one'] },
+      { kind: 'agents', id: 'one-fails', phase: 'failed', threadIds: ['one'] },
+    ]);
+    expect(Object.fromEntries(stands)).toEqual({ one: { row: 'both-start', phase: 'failed' }, two: { row: 'both-start', phase: 'started' }, earlier: { row: 'one-ends', phase: 'finished' } });
+  });
+
   it('runs the live clock only until the turn ends', () => {
     const running = projectTranscript([
       event('lifecycle', { phase: 'TURN_STARTED', message: 'started' }, { at: '2026-08-20T10:00:00Z' }),
@@ -323,7 +334,8 @@ describe('projecting the transcript', () => {
     ])[0];
     // A later clock reading changes nothing once the turn has ended.
     expect(turnElapsedMs(ended, Date.parse('2026-08-20T11:00:00Z'))).toBe(291_000);
-    expect(turnLabel(ended, Date.parse('2026-08-20T11:00:00Z'), false)).toBe('Turn 1 · Worked for 4m 51s');
+    expect(turnLabel(ended, Date.parse('2026-08-20T11:00:00Z'), false)).toBe('Turn 1 · Worked for 4m');
+    expect(turnLabel({ ...ended, startedAt: '2026-08-20T10:04:00Z' }, 0, false)).toBe('Turn 1 · Worked for 51s');
 
     const interrupted = projectTranscript([
       event('lifecycle', { phase: 'TURN_STARTED', message: 'started' }, { at: '2026-08-20T10:00:00Z' }),

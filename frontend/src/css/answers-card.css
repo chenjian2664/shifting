@@ -2,7 +2,7 @@
  * Answers to reviewers that wait for a click (assistant/ReviewAnswers.tsx): what the click sends on one line, then a comment a row, which opens to
  * its change, the reply's field and a way to ask for another change. All of it lines up with the question over it.
  */
-.answers__facts { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding-left: 28px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.answers__facts { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding-left: 28px; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .request-body > .answers__facts:first-child, .answers__decision:first-child > .answers__facts:first-child { margin-top: calc(-1 * var(--space-2)); }
 .answers__facts > span:not(.slate-diffstat) { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1-5); overflow-wrap: anywhere; }
 .answers__facts svg { flex: none; }
@@ -12,7 +12,6 @@
 :is(.answers__facts, .answer-row__note) .is-good { color: var(--success-text); }
 :is(.answers__facts, .answer-row__note) .is-needs { color: var(--warning-text); }
 :is(.answers__facts, .answer-row__note) .is-bad { color: var(--destructive); }
-:is(.answers__facts, .answer-row__place) > .slate-diffstat { gap: var(--space-1-5); font-weight: var(--font-weight-regular); }
 
 .answers__decision { display: flex; min-width: 0; flex-direction: column; gap: var(--space-3); }
 .answers__question { display: flex; align-items: flex-start; gap: var(--space-3); margin: 0; line-height: 22px; overflow-wrap: anywhere; }
@@ -48,13 +47,13 @@ button.answer-row__head:focus-visible { outline-offset: -2px; }
 .answer-row__code > .slate-coderef { background: var(--card); }
 .answer-row__code > .comment-excerpt { width: 100%; min-height: 0; max-height: 320px; background: var(--card); }
 .answer-row__code > .comment-excerpt .pull-diff-code > tbody > tr.is-hunk > td { padding: 2px var(--space-3); }
-.answer-row__note { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.answer-row__note { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; }
 .answer-row__note > svg { flex: none; }
 .answer-row__note > code { min-width: 0; font-family: var(--font-mono); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 
 /* The reply's field says what it is on the line the words start. */
 .answer-row__reply-field { position: relative; min-width: 0; }
-.answer-row__reply-field > span { position: absolute; z-index: 1; top: 10px; left: var(--space-3-5); color: var(--muted-foreground); font-size: 13px; line-height: 20px; pointer-events: none; }
+.answer-row__reply-field > span { position: absolute; z-index: 1; top: 10px; left: var(--space-3-5); color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; pointer-events: none; }
 .answer-row__reply-field > .answer-field > textarea { padding-left: calc(var(--space-3-5) + 72px); }
 .answer-row__ask { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); }
 .answer-row__ask > .answer-field { flex: 1; }

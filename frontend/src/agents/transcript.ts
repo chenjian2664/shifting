@@ -35,7 +35,7 @@ export type CommandMember = CommandDetails & {
   actions: CommandAction[];
 };
 
-type FileMember = {
+export type FileMember = {
   kind: 'file';
   id: string;
   path: string;
@@ -116,6 +116,16 @@ type NoteBlock = { kind: 'note'; id: string; text: string };
 type AgentsBlock = { kind: 'agents'; id: string; phase: 'started' | 'finished' | 'failed' | 'stopped'; threadIds: string[] };
 
 export type TurnBlock = TextBlock | PlanBlock | ActivityBlock | ApprovalBlock | ErrorBlock | NoteBlock | AgentsBlock;
+
+/** Each subagent a log names: the first row that does, which keeps it, and the last that was heard of it. */
+export function subagentStands(blocks: TurnBlock[]): ReadonlyMap<string, { row: string; phase: AgentsBlock['phase'] }> {
+  const stands = new Map<string, { row: string; phase: AgentsBlock['phase'] }>();
+  for (const block of blocks) {
+    if (block.kind !== 'agents') continue;
+    for (const threadId of block.threadIds) stands.set(threadId, { row: stands.get(threadId)?.row ?? block.id, phase: block.phase });
+  }
+  return stands;
+}
 
 /** One subagent in the task's agent tree, derived from its lifecycle events. */
 export type AgentNode = {
@@ -304,8 +314,11 @@ function diffCounts(diff: string | null): { added: number; removed: number } {
   return { added, removed };
 }
 
-function agentName(source: AgentEventEnvelope['source']): string {
-  return source.logicalAgentPath ?? (source.parentProviderThreadId === null ? 'root agent' : 'subagent');
+/** The task's own agent, as an approval names who asks. */
+export const ROOT_AGENT = 'root agent';
+
+export function agentName(source: Pick<AgentEventEnvelope['source'], 'logicalAgentPath' | 'parentProviderThreadId'>): string {
+  return source.logicalAgentPath ?? (source.parentProviderThreadId === null ? ROOT_AGENT : 'subagent');
 }
 
 function memberRunning(member: ActivityMember): boolean {
@@ -771,7 +784,8 @@ const ENDED = { stopped: 'Stopped', failed: 'Failed', interrupted: 'Interrupted'
 /** "Working for 38s", "Worked for 4m 51s", "Stopped after 12s"; null for running work with no start yet. */
 export function turnStatus(turn: TranscriptTurn, now: number, waitingOnUser: boolean): string | null {
   const elapsed = turnElapsedMs(turn, now);
-  const duration = elapsed === null ? null : formatDuration(elapsed);
+  // Once it ended, the seconds after a minute tell nobody anything.
+  const duration = elapsed === null ? null : turn.endedAt === null ? formatDuration(elapsed) : formatDuration(elapsed).replace(/(?<=m) \d\ds$/, '');
   if (turn.endedAt === null) {
     if (waitingOnUser) return 'Waiting on you';
     return duration === null ? null : `Working for ${duration}`;
