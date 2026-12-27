@@ -16,6 +16,7 @@ import { errorMessage } from '../errorMessage';
 import { matchesFilter, pendingPullKey, pullKey } from '../recent/focus';
 import type { Bookmark, ComposerItemDto, ComposerItemKind, InAppBrowserTab, RecentItemType, RecentRowDto, RecentWebPage } from '../types';
 import { host, typedWebAddress } from '../webAddress';
+import type { PlaceMatch } from './places';
 
 export type PageMatch =
   | { kind: 'page'; tab: InAppBrowserTab }
@@ -164,21 +165,24 @@ function namesPage(text: string, tab: InAppBrowserTab): boolean {
   return tab.name?.toLowerCase() === named || host(tab.url, true).toLowerCase().split('.').slice(0, -1).includes(named);
 }
 
-export type Found = PageMatch | GoMatch | WorkMatch;
+export type Found = PageMatch | GoMatch | WorkMatch | PlaceMatch;
 
 /** One line of ⌘K: a heading starts its section. */
 export type FoundRow = { heading: string | null; item: Found };
 
 /**
- * ⌘K's rows. The first is what Return opens: the work the text numbers, or the open page it names, or else the best match in work.
+ * ⌘K's rows. The first is what Return opens: the work the text numbers, or the open page it names, or the place whose name it begins, or
+ * else the best match in work.
  */
-export function foundRows(text: string, work: RecentRowDto[], pages: PageMatch[]): FoundRow[] {
-  const named = work.length > 0 && isNumbered(text, work[0]) ? undefined : pages.find(match => match.kind === 'page' && namesPage(text, match.tab));
+export function foundRows(text: string, work: RecentRowDto[], pages: PageMatch[], places: PlaceMatch[]): FoundRow[] {
+  const numbered = work.length > 0 && isNumbered(text, work[0]);
+  const named = numbered ? undefined : pages.find(match => match.kind === 'page' && namesPage(text, match.tab));
   const go = goTo(text);
   const section = (heading: string, items: Found[]): FoundRow[] => items.map((item, index) => ({ heading: index === 0 ? heading : null, item }));
+  const goPlaces = section('Go to', places), found = section('Work', work.map(row => ({ kind: 'work', row })));
   return [
     ...(named ? [{ heading: null, item: named }] : []),
-    ...section('Work', work.map(row => ({ kind: 'work', row }))),
+    ...(numbered ? [...found, ...goPlaces] : [...goPlaces, ...found]),
     ...section('Web pages', pages.filter(match => match !== named)),
     ...(go ? [{ heading: null, item: go }] : []),
   ];
@@ -187,5 +191,5 @@ export function foundRows(text: string, work: RecentRowDto[], pages: PageMatch[]
 /** What tells one row from another while results come in. */
 export function foundKey(item: Found): string {
   return item.kind === 'work' ? workKey(item.row) : item.kind === 'page' ? `page ${item.tab.id}` : item.kind === 'mark' ? `mark ${item.bookmark.id}`
-    : item.kind === 'visit' ? `visit ${item.page.url}` : 'go';
+    : item.kind === 'visit' ? `visit ${item.page.url}` : item.kind === 'place' ? `place ${'page' in item.to ? item.to.page : item.to.hash}` : 'go';
 }

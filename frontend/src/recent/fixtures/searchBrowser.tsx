@@ -16,7 +16,8 @@ import '../../index.css';
 import { flushSync } from 'react-dom';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import type { ComposerItemDto, ComposerItemKind, InAppBrowserTab, RecentRowDto, RecentWebPage, RecentWordHitDto } from '../../types';
+import type { ComposerItemDto, ComposerItemKind, InAppBrowserTab, RecentRowDto, RecentWebPage, RecentWordHitDto, WorkspaceDto } from '../../types';
+import { railPlaces } from '../../RailPlaces';
 import RecentPalette from '../RecentPalette';
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -47,6 +48,9 @@ const STORED: Record<ComposerItemKind, ComposerItemDto[]> = {
   JIRA: [], WORK: [], TASK: [],
 };
 
+const PLACES = railPlaces({ githubConnected: true, jiraConnected: false, googleConnected: false });
+const WORKSPACE = { id: 'ws1', name: 'owner/repo', monitoredOwner: 'owner', monitoredRepo: 'repo', hostingServer: { provider: 'GITHUB' } } as WorkspaceDto;
+
 const hit = (id: string, sentence: string): RecentWordHitDto => ({ id, kind: 'COMMENT', kindLabel: 'comment', type: 'PULL_REQUEST', itemKey: 'pr:1', title: 'Retry failed uploads', repo: 'owner/repo',
   number: 4182, workspaceId: 'ws1', writtenAt: ago(3), sentence, body: sentence, highlights: [], neverPosted: false, htmlUrl: null });
 const WORDS = [hit('w1', 'Please retry once'), hit('w2', 'The limit is too low')];
@@ -63,6 +67,7 @@ function open(hold = false) {
     fetchRecentChanges: async () => [],
     getRecentWebPages: async () => VISITS,
     listBookmarks: async () => ({ items: [], lastFolder: null }),
+    listWorkspaces: async () => [WORKSPACE],
     searchRecent: async text => {
       if (text === '') return RECENT;
       asked.push(text);
@@ -75,7 +80,7 @@ function open(hold = false) {
   } satisfies Partial<Window['bridge']>;
   Object.defineProperty(window, 'bridge', { value: bridge, configurable: true });
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { actions.push(`copy ${text}`); } } });
-  flushSync(() => root.render(<RecentPalette tabs={TABS} onClose={() => actions.push('close')} onOpenRow={row => actions.push(`work ${row.itemKey}`)}
+  flushSync(() => root.render(<RecentPalette tabs={TABS} places={PLACES} onOpenPlace={({ to }) => actions.push(`place ${'page' in to ? to.page : to.hash}`)} onClose={() => actions.push('close')} onOpenRow={row => actions.push(`work ${row.itemKey}`)}
     onOpenPage={page => actions.push(page.kind === 'page' ? `page ${page.tab.id}` : page.kind === 'visit' ? `visit ${page.page.url} in ${page.page.spaceId}` : page.kind === 'go' ? `go ${page.url}` : 'mark')}
     onOpenWordHit={word => actions.push(`word ${word.id}`)} />));
   const input = element<HTMLInputElement>('.rc-palette__input');

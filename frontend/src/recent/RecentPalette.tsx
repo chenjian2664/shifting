@@ -11,15 +11,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { History, MessageSquare, Search, SquareTerminal } from 'lucide-react';
+import { CodeXml, History, MessageSquare, Search } from 'lucide-react';
 import { PageIcon } from '../BrowserTiles';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../css/recent.css';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Failure, Spinner, useWaiting } from '@shifting/ui/slate';
-import { findPages, foundKey, foundRows, isStored, useAnswer, useWork, type Found, type FoundRow, type GoMatch, type PageMatch } from '../search/everything';
+import { findPages, foundKey, foundRows, useAnswer, useWork, type Found, type FoundRow, type GoMatch, type PageMatch } from '../search/everything';
+import type { RailPlace } from '../RailPlaces';
+import { findPlaces, type PlaceMatch } from '../search/places';
 import { moveTab } from '../tabNavigation';
-import type { Bookmark, InAppBrowserTab, RecentChangeDto, RecentRowDto, RecentWebPage, RecentWordHitDto } from '../types';
+import type { Bookmark, InAppBrowserTab, RecentChangeDto, RecentRowDto, RecentWebPage, RecentWordHitDto, WorkspaceDto } from '../types';
 import { copied } from '../said';
 import { keptWords } from '../useFolds';
 import { useModalDialog } from '../useModalDialog';
@@ -67,9 +69,12 @@ export function scrollToWrittenText(textId: string | null) {
   window.setTimeout(attempt, 150);
 }
 
-/** ⌘K: searches work, web pages and Google in one list, or what you wrote. */
-export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, onOpenWordHit }: {
+/** ⌘K: searches places, work, web pages and Google in one list, or what you wrote. */
+export default function RecentPalette({ tabs, places, onOpenPlace, onClose, onOpenRow, onOpenPage, onOpenWordHit }: {
   tabs: InAppBrowserTab[];
+  /** The column's places, which a name typed here opens too. */
+  places: RailPlace[];
+  onOpenPlace: (place: PlaceMatch) => void;
   onClose: () => void;
   onOpenRow: (row: RecentRowDto) => void;
   onOpenPage: (page: PageMatch | GoMatch) => void;
@@ -81,6 +86,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
   const [scope, setScope] = useState<Scope>('ALL');
   const [history, setHistory] = useState<RecentWebPage[]>([]);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [changes, setChanges] = useState<Record<string, RecentChangeDto>>({});
   const [searches] = useState(() => keptWords(SEARCHES_KEY));
   const [searchCounts, setSearchCounts] = useState<Record<string, number>>({});
@@ -105,6 +111,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
       .catch(() => setChanges({}));
     window.bridge.getRecentWebPages().then(setHistory).catch(() => {});
     window.bridge.listBookmarks().then(list => setBookmarks(list.items)).catch(() => {});
+    window.bridge.listWorkspaces().then(setWorkspaces).catch(() => {});
   }, []);
 
   const mark = (key: string | null) => { entered.current = false; setActiveKey(key); };
@@ -126,12 +133,13 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
     // A private page leaves no trace outside itself.
     const open = tabs.filter(tab => tab.url && !tab.private);
     if (searching) {
-      return foundRows(text, work.rows, findPages(text, { tabs: open, history, bookmarks }, { open: PAGE_LIMIT, marks: PAGE_LIMIT, visits: PAGE_LIMIT }).slice(0, PAGE_LIMIT));
+      return foundRows(text, work.rows, findPages(text, { tabs: open, history, bookmarks }, { open: PAGE_LIMIT, marks: PAGE_LIMIT, visits: PAGE_LIMIT }).slice(0, PAGE_LIMIT),
+        findPlaces(text, places, workspaces));
     }
     return [...groupForPalette(work.rows, row => row.touchedAt, today).map(({ group, item }) => ({ group: group as string, item: { kind: 'work', row: item } as Found })),
       ...open.map(tab => ({ group: 'Open pages', item: { kind: 'page', tab } as Found }))]
       .map(({ group, item }, index, all) => ({ heading: all[index - 1]?.group === group ? null : group, item }));
-  }, [work.rows, tabs, history, bookmarks, searching, text, today]);
+  }, [work.rows, tabs, history, bookmarks, searching, text, today, places, workspaces]);
 
   // Before you type, the answer to the last search is still held; it must not be openable.
   const wordEntries = useMemo(
@@ -169,7 +177,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
     copy(hit.body);
   };
 
-  const openFound = (item: Found) => item.kind === 'work' ? onOpenRow(item.row) : onOpenPage(item);
+  const openFound = (item: Found) => item.kind === 'place' ? onOpenPlace(item) : item.kind === 'work' ? onOpenRow(item.row) : onOpenPage(item);
   const openMarked = () => {
     const item = itemRows[active]?.item, hit = wordEntries[active]?.item;
     if (mode === 'items' && item !== undefined) openFound(item);
@@ -207,7 +215,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
 
     if (mode === 'items') {
       const item = itemRows[active]?.item;
-      if (!item) return;
+      if (!item || item.kind === 'place') return;
       // The copy paths never navigate: the usual errand is getting the text
       // back without losing your place.
       event.preventDefault();
@@ -233,8 +241,8 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
           <input
             className="rc-palette__input"
             value={query}
-            placeholder={mode === 'items' ? 'Search work and web pages…' : 'Search what you wrote…'}
-            aria-label={mode === 'items' ? 'Search work and web pages' : 'Search your own words'}
+            placeholder={mode === 'items' ? 'Search work, places and web pages…' : 'Search what you wrote…'}
+            aria-label={mode === 'items' ? 'Search work, places and web pages' : 'Search your own words'}
             onChange={event => setQuery(event.target.value)}
             onKeyDown={handleKey}
           />
@@ -265,7 +273,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
             return (
               <Fragment key={keys[index]}>
                 {heading && <div className="rc-group">{heading}</div>}
-                {item.kind === 'work' ? <ItemRow row={item.row} change={changes[item.row.itemKey]} {...shared} />
+                {item.kind === 'place' ? <PlaceRow place={item} {...shared} /> : item.kind === 'work' ? <ItemRow row={item.row} change={changes[item.row.itemKey]} {...shared} />
                   : item.kind === 'go' ? <GoRow go={item} text={text} {...shared} />
                   : <PageRow page={item} {...shared} />}
               </Fragment>
@@ -282,7 +290,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
               <div className="rc-group">Recent searches</div>
               {searches.map(text => (
                 <button key={text} type="button" className="rc-item is-search" onClick={() => setQuery(text)}>
-                  <History className="rc-glyph is-quiet" size={14} aria-hidden="true" />
+                  <History className="rc-glyph" size={14} aria-hidden="true" />
                   <span className="rc-item__title">{text}</span>
                   <span className="rc-item__end">{matchCount(searchCounts[text])}</span>
                 </button>
@@ -340,15 +348,15 @@ export function ItemRow({ row, change, active, onHover, onOpen, used }: RowProps
   return (
     <button type="button" className={`rc-item${active ? ' is-active' : ''}`}
       onFocus={onHover} onMouseMove={onHover} onClick={onOpen}>
-      <WorkIcon row={row} quiet={used === undefined && isStored(row)} />
+      <WorkIcon row={row} />
       <span className="rc-item__body">
         <span className="rc-item__title">{row.title}</span>
         <span className="rc-item__meta">
           {withSeparators([
             source && <span key="source" className="rc-item__source">{source}</span>,
-            row.number !== null && <code key="number">#{row.number}</code>,
+            row.number !== null && <span key="number">#{row.number}</span>,
             state && <span key="state" className={`agt-pr-icon is-${state.state}`}>{state.label}</span>,
-            activity && <span key="activity" className={flagged ? 'rc-changed' : undefined}>{activity}</span>,
+            activity && activity !== state?.label && <span key="activity" className={flagged ? 'rc-changed' : undefined}>{activity}</span>,
           ])}
         </span>
       </span>
@@ -384,10 +392,20 @@ export function PageRow({ page, active, onHover, onOpen, used }: RowProps & { pa
   );
 }
 
+function PlaceRow({ place, active, onHover, onOpen }: RowProps & { place: PlaceMatch }) {
+  return (
+    <button type="button" className={`rc-item is-search${active ? ' is-active' : ''}`} onFocus={onHover} onMouseMove={onHover} onClick={onOpen}>
+      <span className="rc-item__place">{place.icon}</span>
+      <span className="rc-item__title">{place.label}</span>
+      <span className="rc-item__end">{place.note}</span>
+    </button>
+  );
+}
+
 function GoRow({ go, text, active, onHover, onOpen }: RowProps & { go: GoMatch; text: string }) {
   return (
     <button type="button" className={`rc-item is-search${active ? ' is-active' : ''}`} onFocus={onHover} onMouseMove={onHover} onClick={onOpen}>
-      <Search className="rc-glyph is-quiet" size={14} aria-hidden="true" />
+      <Search className="rc-glyph" size={14} aria-hidden="true" />
       <span className="rc-item__title">{go.search ? `Search Google for “${text}”` : `Go to ${host(go.url, true)}`}</span>
       <span className="rc-item__end" />
     </button>
@@ -395,12 +413,12 @@ function GoRow({ go, text, active, onHover, onOpen }: RowProps & { go: GoMatch; 
 }
 
 function WordRow({ hit, active, onHover, onOpen }: RowProps & { hit: RecentWordHitDto }) {
-  const Icon = hit.kind === 'TASK_PROMPT' ? SquareTerminal : MessageSquare;
+  const Icon = hit.kind === 'TASK_PROMPT' ? CodeXml : MessageSquare;
   const where = hit.title ?? hit.repo;
   return (
     <button type="button" className={`rc-item${active ? ' is-active' : ''}`}
       onFocus={onHover} onMouseMove={onHover} onClick={onOpen}>
-      <Icon className="rc-glyph is-quiet" size={16} aria-hidden="true" />
+      <Icon className="rc-glyph" size={16} aria-hidden="true" />
       <span className="rc-item__body">
         <span className="rc-word__sentence">
           {highlightParts(hit.sentence, hit.highlights).map((part, index) => (
@@ -412,7 +430,7 @@ function WordRow({ hit, active, onHover, onOpen }: RowProps & { hit: RecentWordH
             hit.neverPosted
               ? <span key="kind" className="rc-badge is-amber">Never posted</span>
               : <span key="kind" className="rc-item__source">{hit.kindLabel.charAt(0).toUpperCase() + hit.kindLabel.slice(1)}</span>,
-            hit.number !== null && <code key="number">#{hit.number}</code>,
+            hit.number !== null && <span key="number">#{hit.number}</span>,
             where && <span key="where">{where}</span>,
           ])}
         </span>

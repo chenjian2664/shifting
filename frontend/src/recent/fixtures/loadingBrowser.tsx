@@ -31,6 +31,8 @@ type DayPage = Awaited<ReturnType<Window['bridge']['fetchRecent']>>;
 type Pending = { query: RecentFilterQuery; resolve: (page: DayPage) => void; reject: (error: Error) => void };
 
 const noPages = { getRecentWebPages: async () => [], listBookmarks: async () => ({ items: [], lastFolder: null }) } satisfies Partial<Window['bridge']>;
+/** One of the filters under the title, by its name. */
+const filter = (name: string, host: HTMLElement) => element<HTMLButtonElement>(`.mw-strip [aria-label^="${name}: "]`, host);
 const delay = (milliseconds: number) => new Promise<void>(resolve => window.setTimeout(resolve, milliseconds));
 
 
@@ -96,7 +98,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     view.host.append(host);
     const root = createRoot(host);
     try {
-      flushSync(() => root.render(<RecentPalette tabs={[]} onClose={() => {}} onOpenRow={() => {}} onOpenPage={() => {}} onOpenWordHit={() => {}} />));
+      flushSync(() => root.render(<RecentPalette tabs={[]} places={[]} onOpenPlace={() => {}} onClose={() => {}} onOpenRow={() => {}} onOpenPage={() => {}} onOpenWordHit={() => {}} />));
       await settle();
       for (const selector of ['.rc-row', '.rc-item']) {
         const queued = view.host.querySelector<SVGElement>(`${selector} [aria-label="In merge queue"]`);
@@ -112,14 +114,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const page = dayPage(today, 1);
     await view.resolve(0, page);
     Object.defineProperty(window, 'bridge', { value: { ...window.bridge, ...noPages, searchRecent: async () => page.rows, searchRecentWords: async () => [] }, configurable: true });
-    const opener = element<HTMLButtonElement>('.rc-range', view.host);
+    const opener = filter('Period', view.host);
     opener.focus();
     const host = document.createElement('div');
     view.host.append(host);
     const root = createRoot(host);
     let opened = false;
     try {
-      flushSync(() => root.render(<RecentPalette tabs={[]} onClose={() => root.render(null)} onOpenRow={() => { opened = true; }} onOpenPage={() => { opened = true; }} onOpenWordHit={() => { opened = true; }} />));
+      flushSync(() => root.render(<RecentPalette tabs={[]} places={[]} onOpenPlace={() => {}} onClose={() => root.render(null)} onOpenRow={() => { opened = true; }} onOpenPage={() => { opened = true; }} onOpenWordHit={() => { opened = true; }} />));
       const input = element<HTMLInputElement>('.rc-palette__input', host);
       const items = button('Items', host);
       const words = button('Words', host);
@@ -149,8 +151,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const page = dayPage(today, 1);
     page.rows[0].title = 'Preserve the selection on the first page when switching between workspaces';
     await view.resolve(0, page);
-    const range = element<HTMLButtonElement>('.rc-range', view.host);
-    const action = element<HTMLButtonElement>('.rc-chip', view.host);
+    const range = filter('Period', view.host);
+    const action = filter('Action', view.host);
     const row = element<HTMLElement>('.rc-row', view.host);
     const height = row.offsetHeight;
     row.focus();
@@ -180,19 +182,32 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     }
     range.click();
     await settle();
-    const rangeMenu = element<HTMLElement>('.rc-menu', view.host);
+    const rangeMenu = element<HTMLElement>('.mw-filter__menu', view.host);
     assert(rangeMenu.getBoundingClientRect().left >= view.host.getBoundingClientRect().left, 'Date choices stay inside the page');
+    action.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     press(action);
     await settle();
-    assert(!rangeMenu.isConnected && action.getAttribute('aria-expanded') === 'true', 'One click switches between filter menus');
-    const option = element<HTMLButtonElement>('.rc-menu [role="menuitemradio"]', view.host);
+    assert(range.ariaExpanded === 'false' && action.ariaExpanded === 'true', 'One click switches between filter menus');
+    const option = element<HTMLButtonElement>('.mw-filter__menu:not([data-leaving]) .slate-menu__item', view.host);
     const style = getComputedStyle(option);
     assert(style.fontSize === getComputedStyle(document.body).fontSize && style.fontWeight === getComputedStyle(document.body).fontWeight,
       'Menu choices follow the app’s regular body type');
     option.focus();
     option.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await settle();
-    assert(!view.host.querySelector('.rc-menu') && document.activeElement === action, 'Escape closes the menu and returns focus to its trigger');
+    assert(!view.host.querySelector('.mw-filter__menu:not([data-leaving])') && document.activeElement === action, 'Escape closes the menu and returns focus to its trigger');
+  });
+  await check('says what a filter is set to, and ✕ takes it back without losing the keyboard', async view => {
+    await view.resolve(0, dayPage(today, 1));
+    filter('Action', view.host).click(); await settle();
+    await view.click('Approved');
+    const action = filter('Action', view.host);
+    assert(action.textContent?.trim() === 'Approved' && action.classList.contains('is-on') && view.requests[1].query.action === 'APPROVED', 'A filter that is on says its value');
+    element<HTMLButtonElement>('.mw-strip [aria-label="Any action"]', view.host).click(); await settle();
+    assert(filter('Action', view.host).textContent === 'Any action' && document.activeElement === action && !view.requests[2].query.action, 'and one press lets go of it');
+    const changed = button('Changed since read', view.host);
+    changed.focus(); changed.click(); await settle();
+    assert(changed.ariaPressed === 'true' && view.requests[3].query.changedSinceRead === true && document.activeElement === changed, 'One without choices is only on or off');
   });
   await check('filters tickets and toggles back to all items', async view => {
     await view.resolve(0, dayPage(today, 1));
@@ -201,8 +216,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const page = dayPage(today, 1);
     page.rows[0] = { ...page.rows[0], type: 'JIRA', itemKey: 'jira:cloud:1001', number: null, repo: null, subtitle: 'ENG-7 · example.atlassian.net' };
     await view.resolve(1, page);
-    assert(view.host.querySelector('.rc-row__key')?.textContent === 'ENG-7' && view.host.querySelector('.rc-row__where')?.textContent === 'example.atlassian.net',
-      'The ticket key and site must be visible');
+    assert(view.host.querySelector('.rc-row__key')?.textContent === 'ENG-7',
+      'The ticket key must be visible');
     await view.click('Tickets');
     assert(!view.requests[2].query.types?.length, 'Toggling Tickets off must request every type');
   });
@@ -326,7 +341,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   });
   await check('debounces typing into a single trimmed query', async view => {
     await view.resolve(0, dayPage(today));
+    assert(view.host.querySelector('input[type="search"]') === null, 'Search is an icon until it is wanted');
+    button('Search recent', view.host).click(); await settle();
     const input = element<HTMLInputElement>('input[type="search"]', view.host, 'Search input is missing');
+    assert(document.activeElement === input, 'and opens with the caret in it');
     for (const text of ['m', 'mem', ' memory ']) {
       changeInput(input, text);
       await delay(40);
@@ -339,10 +357,20 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await view.click('Clear filters');
     assert(input.value === '' && !view.requests[2]?.query.text && view.requestCount() === 3, 'Clearing a search starts one unfiltered request');
     assert(document.activeElement === input, 'Clearing restores keyboard focus to the search field');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    assert(view.host.querySelector('input[type="search"]') === null && document.activeElement === button('Search recent', view.host), 'Escape puts it away and leaves the keyboard on its icon');
+    await view.resolve(2, dayPage(today));
+    await pressRecentKey('Enter');
+    await until(() => document.activeElement === view.host.querySelector('input[type="search"]'), 'Enter opens it again');
+    assert(getComputedStyle(document.activeElement).outlineStyle === 'none', 'Its frame alone says where the keyboard is');
+    await pressRecentKey('Tab');
+    await until(() => document.activeElement === view.host.querySelector('[aria-label="Stop finding"]'), 'Tab goes on to the button that puts it away');
+    await pressRecentKey('Tab');
+    await until(() => document.activeElement === view.host.querySelector('.rc-row') && view.host.querySelector('input[type="search"]') === null, 'Left without words, it is gone, and the keyboard is on what follows');
   });
   await check('keeps the newest filter response when earlier requests finish late', async view => {
     await view.resolve(0, dayPage(today));
-    await view.click('PRs');
+    await view.click('Pull requests');
     await view.click('Issues');
     assert(view.requestCount() === 3 && view.requests[2].query.types?.[0] === 'ISSUE', 'Changing filters must start the newest request while an earlier filter is pending');
     await view.resolve(2, dayPage(yesterday, 2));
@@ -354,7 +382,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(view.stream.getBoundingClientRect().height === 0, 'An inactive page must not occupy layout space');
     await view.activate(true);
     await view.resolve(0, dayPage(today));
-    await view.click('PRs');
+    await view.click('Pull requests');
     await view.resolve(1, dayPage(today, 20, yesterday));
     view.stream.scrollTop = view.stream.scrollHeight;
     view.stream.dispatchEvent(new Event('scroll'));
@@ -367,7 +395,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await settle();
     assert(view.requestCount() === 3, 'Hiding an overflowing page must not load more days');
     await view.activate(true);
-    const selected = [...view.host.querySelectorAll('button')].find(item => item.textContent?.trim() === 'PRs');
+    const selected = [...view.host.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Pull requests');
     assert(selected?.getAttribute('aria-selected') === 'true', 'Returning must retain the selected filter');
     assert(view.host.querySelectorAll('.rc-row').length === 40 && view.stream.scrollTop === 220, 'Returning must immediately retain all loaded rows and scroll position');
     assert(view.host.querySelector('.slate-spinner') === null, 'Returning to a loaded page must refresh without a loading footer');

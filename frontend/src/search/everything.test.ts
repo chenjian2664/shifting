@@ -14,6 +14,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InAppBrowserTab, RecentRowDto } from '../types';
 import { findPages, findWork, foundKey, foundRows, goTo, mergeWork } from './everything';
+import type { PlaceMatch } from './places';
 
 const row = (number: number, changes: Partial<RecentRowDto> = {}): RecentRowDto => ({
   id: `row-${number}`, type: 'PULL_REQUEST', itemKey: `pr:${number}`, number, title: `Change ${number}`, repo: 'owner/repo', workspaceId: 'ws1', mine: false,
@@ -25,8 +26,8 @@ const tab = (id: string, url: string, title: string, changes: Partial<InAppBrows
   audible: false, muted: false, spaceId: 'default', type: 'plain', history: false, zoom: 1, ...changes,
 });
 const LIMITS = { open: 5, marks: 5, visits: 5 };
-const order = (text: string, work: RecentRowDto[], tabs: InAppBrowserTab[]) =>
-  foundRows(text, work, findPages(text, { tabs, history: [], bookmarks: [] }, LIMITS)).map(({ heading, item }) => `${heading === null ? '' : `${heading}: `}${foundKey(item)}`);
+const order = (text: string, work: RecentRowDto[], tabs: InAppBrowserTab[], places: PlaceMatch[] = []) =>
+  foundRows(text, work, findPages(text, { tabs, history: [], bookmarks: [] }, LIMITS), places).map(({ heading, item }) => `${heading === null ? '' : `${heading}: `}${foundKey(item)}`);
 
 describe('mergeWork', () => {
   it('puts what you touched first, then everything else newest first, each item once and five in all', () => {
@@ -90,6 +91,13 @@ describe('foundRows', () => {
 
   it('leads with a typed number over a page of that name', () => {
     expect(order('4182', [row(4182)], [tab('build', 'https://4182.example.com/', 'Build')])[0]).toBe('Work: PULL_REQUEST owner/repo#4182');
+  });
+
+  it('puts the places it names over work, but under a page of exactly that name and a typed number', () => {
+    const place: PlaceMatch = { kind: 'place', label: 'Slack', icon: null, note: 'Settings', to: { hash: '#/settings/integrations/slack' } }, goes = 'Go to: place #/settings/integrations/slack';
+    expect(order('sla', [row(1)], [], [place])).toEqual([goes, 'Work: PULL_REQUEST owner/repo#1', 'go']);
+    expect(order('slack', [row(1)], [slack], [place]).slice(0, 2)).toEqual(['page slack', goes]);
+    expect(order('4182', [row(4182)], [], [place]).slice(0, 2)).toEqual(['Work: PULL_REQUEST owner/repo#4182', goes]);
   });
 
   it('ends with the search or address the text is, and leaves out text that is neither', () => {

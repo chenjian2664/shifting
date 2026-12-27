@@ -114,6 +114,7 @@ import WorkspaceBar from './workspaces/WorkspaceBar';
 import WorkspaceItemLayer from './workspaces/WorkspaceItemLayer';
 import { KeptPage, LayerCovered, PageView, ZoomAsPage } from './Zoom';
 import { ZoomLayers } from './ZoomLayers';
+import { pressWorkList, readWorkListFold, saveWorkListFold, workListAside } from './workListFold';
 import { OPEN_AS_PAGE, openFromWorkList, ROUTE_AGAIN, taskPageRoute, type PageTarget } from './workListOpening';
 import { readPageOpening } from './pageOpening';
 import { AGENDA_CHANGED } from './home/useTodayAgenda';
@@ -213,19 +214,10 @@ function AppContent() {
   const [initialAgentReviewId, setInitialAgentReviewId] = useState<string | null>(null);
   const [browser, setBrowser] = useState<InAppBrowserState>({ tabs: [], activeTabId: null, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null });
   const [browserError, setBrowserError] = useState<string | null>(null);
-  const [workListFolded, setWorkListFolded] = useState(() => {
-    try { return localStorage.getItem('shifting.work-list-hidden') === 'true'; }
-    catch { return false; }
-  });
+  const [workListFold, setWorkListFold] = useState(readWorkListFold);
   const [workListWidth, setWorkListWidth] = useState(readWorkListWidth);
   // Settings shows its own nav whether or not the work list is hidden; hiding it there lasts until settings closes.
   const [settingsNavHidden, setSettingsNavHidden] = useState(false);
-  // With chats alone there's no work to list.
-  const workListHidden = chatsOnly || workListFolded;
-  const toggleWorkList = useCallback(() => setWorkListFolded(value => {
-    try { localStorage.setItem('shifting.work-list-hidden', String(!value)); } catch { /* preference is optional */ }
-    return !value;
-  }), []);
   // The column of places never widens; its foot pops its names out over the page instead, until the pointer leaves.
   const [railPeek, setRailPeek] = useState(false);
   const [notices, setNotices] = useState<AppNotice[]>([]);
@@ -251,7 +243,12 @@ function AppContent() {
   // A page shows over the app, or beside it when chosen and both sides fit right of the rail and the work list.
   const [beside, setBeside] = useState(readBeside);
   const [wantedBesideWidth, setWantedBesideWidth] = useState(readBesideWidth);
-  const room = useWindowWidth() - (page === 'settings' ? 0 : RAIL_WIDTH) - ((page === 'settings' ? settingsNavHidden : workListHidden) ? 0 : workListWidth);
+  const windowWidth = useWindowWidth();
+  /** Whether the column beside the page is away, with a web page beside the app or without. With chats alone there's no work to list. */
+  const listAway = (pageBeside: boolean) => page === 'settings' ? settingsNavHidden
+    : chatsOnly || workListFold.folded || workListAside(workListFold, windowWidth, pageBeside);
+  /** The room for the app and a page beside it, for which the work list may have to step aside first. */
+  const room = windowWidth - (page === 'settings' ? 0 : RAIL_WIDTH) - (listAway(true) ? 0 : workListWidth);
   const besideShown = browserOpen && beside && besideFits(room);
   const pageBesideWidth = besideWidth(wantedBesideWidth, room);
   /** A page over the app covers it; one beside it leaves the app live. */
@@ -875,7 +872,8 @@ function AppContent() {
 
   // Settings takes the whole left side: its nav in place of the work list, and no column of places beside it.
   const inSettings = settingsPage !== null;
-  const listHidden = inSettings ? settingsNavHidden : workListHidden;
+  const listHidden = listAway(besideShown);
+  const listAside = workListAside(workListFold, windowWidth, besideShown);
   const toggleList = useCallback(() => {
     if (chatsOnly && !inSettings || shell.current === null) return;
     slideWorkList(shell.current, () => flushSync(() => {
@@ -883,9 +881,18 @@ function AppContent() {
       // even when the browser's preferred width was clamped to fit.
       if (besideShown && !listHidden) setWantedBesideWidth(pageBesideWidth);
       if (inSettings) setSettingsNavHidden(value => !value);
-      else toggleWorkList();
+      else {
+        const next = pressWorkList(workListFold, listAside);
+        setWorkListFold(next);
+        saveWorkListFold(next);
+      }
     }));
-  }, [besideShown, chatsOnly, listHidden, pageBesideWidth, inSettings, toggleWorkList]);
+  }, [besideShown, chatsOnly, listAside, listHidden, pageBesideWidth, inSettings, workListFold]);
+  const putBeside = (on: boolean) => {
+    const put = () => { setBeside(on); saveBeside(on); };
+    if (shell.current !== null && listAway(on && besideFits(room)) !== listHidden) slideWorkList(shell.current, () => flushSync(put), true);
+    else put();
+  };
 
   const goToSettings = useCallback((section: SettingsSection, workspaceId?: string | null) => {
     window.location.hash = settingsRoute(
@@ -1444,6 +1451,13 @@ function AppContent() {
       {paletteOpen && (
         <RecentPalette
           tabs={browser.tabs}
+          places={railPlaces(placeFlags)}
+          onOpenPlace={({ to }) => {
+            setPaletteOpen(false);
+            if ('page' in to) { openPlace(to.page); return; }
+            if (appCovered) backToApp();
+            openPage(to.hash);
+          }}
           onClose={() => setPaletteOpen(false)}
           onOpenRow={row => { if (appCovered) backToApp(); orSay(openRecentRow(row)); }}
           onOpenPage={openFoundPage}
@@ -1468,7 +1482,7 @@ function AppContent() {
       <LeaveGroup groups={browserGroups} shown={tabGroup?.space.id ?? null} onBack={openGroup} onError={setBrowserError} />
       {browserTab && <AskTicket value={askTicket(browserTab, jiraConnections)}>
         <InAppBrowser tab={browserTab} overPage={pageShown} group={tabGroup} tabs={browser.tabs} spaces={browserSpaces} railPeek={railPeek && !inSettings} beside={besideShown}
-          besideFits={besideFits(room)} onBeside={on => { setBeside(on); saveBeside(on); }}
+          besideFits={besideFits(room)} onBeside={putBeside}
           error={browserError} onError={setBrowserError} onBack={backToApp}
           backTo={visibleLayer === undefined ? placeLabel(page, placeFlags) : PAGE_NAMES[visibleLayer.kind]} searching={paletteOpen || usedShown} groups={browserGroups} onOpenGroup={openGroup}
           onOpenWork={row => { if (appCovered) backToApp(); orSay(openRecentRow(row)); }}
