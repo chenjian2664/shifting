@@ -11,11 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { CircleCheck, CircleDot, CodeXml, Eye, ListChecks, Plus, X, type LucideIcon } from 'lucide-react';
+import { CircleCheck, CircleDot, CodeXml, Eye, Plus, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Button, WorkStatus, WORK_INPUT_ICONS, type WorkStatusValue } from '@shifting/ui/slate';
-import { plural } from '@shifting/ui/displayText';
+import { exactTime, plural } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { taskInputs, ticketInput, type WorkInput } from '../agents/lineage';
@@ -29,7 +29,7 @@ import { recordAttentionAction } from '../home/useAttentionVisit';
 import type { AgentTaskDto, PullRequestDetailDto, PullRequestDto, PullTicketDto, RelatedPullRequestDto } from '../types';
 import { usePolled } from '../usePolled';
 import { summarize } from '../workitems/model';
-import { DetailNone, DetailSection, DetailTool } from './DetailSection';
+import { DetailSection, DetailTool } from './DetailSection';
 import { loadPreview } from './MarkdownBody';
 import { PullChecks } from './MergeBox';
 import type { PullDetailUpdater } from './pullDetail';
@@ -47,6 +47,8 @@ import '../css/pull-details.css';
 export type PullTask = {
   kind: 'development' | 'review';
   title: string;
+  /** The agent a development task runs with. */
+  agent?: string;
   status: WorkStatusValue | null;
   /** When it last did something, or what it found. */
   says: string | null;
@@ -144,20 +146,20 @@ export default function PullDetails({ pr, detail, work, contributorsWorkspaceId,
   return <aside className="pull-details" aria-label="Details">
     {people.reviewers}
     <PullChecks key={`${detail.repo}#${detail.number}`} pr={pr} detail={detail} onRefresh={onRefresh} />
-    <Tasks work={work} />
+    <Tasks work={work} page={detail.title} />
+    {people.labels}
     {workspaceId !== undefined && <PullSteps key={`steps:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
     <LinkedIssues key={`issues:${detail.repo}#${detail.number}`} detail={detail} url={detail.htmlUrl ?? pr.htmlUrl} task={work.task} tickets={tickets ?? NO_TICKETS} workspaceId={workspaceId} canEdit={detail.viewerCanWrite || authored}
       onOpenInput={work.onOpenInput} onDetailUpdate={onDetailUpdate} />
     {workspaceId !== undefined && <PullMessages key={`messages:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
-    {people.labels}
     <LinkedPulls detail={detail} work={work} />
     <DetailSection title="Properties">
       <dl className="pull-details__props">
         <dt>Assignees</dt><dd>{people.assignees}</dd>
-        <dt>Milestone</dt><dd>{detail.milestone ?? <span className="pull-details__none">None</span>}</dd>
+        {detail.milestone !== null && <><dt>Milestone</dt><dd>{detail.milestone}</dd></>}
         {epic !== null && <><dt>Epic</dt><dd><button type="button" className="pull-details__value" title={`Open Epic: ${epic.label}`} onClick={() => openEpic(epic)}>
           <span className="pull-details__name">{epic.epic.title}</span>{progress !== null && progress.total > 0 && <small>{progress.finished}/{progress.total}</small>}</button></dd></>}
-        {detail.updatedAt !== null && <><dt>Updated</dt><dd><time dateTime={detail.updatedAt} title={detail.updatedAt}>{relativeTime(detail.updatedAt)}</time></dd></>}
+        {detail.updatedAt !== null && <><dt>Updated</dt><dd><time dateTime={detail.updatedAt} title={exactTime(detail.updatedAt)}>{relativeTime(detail.updatedAt)}</time></dd></>}
       </dl>
     </DetailSection>
     {people.error}
@@ -182,23 +184,25 @@ export function TaskButtons({ tasks, start }: Pick<PullWork, 'tasks' | 'start'>)
   })}</span>;
 }
 
-/** The work's tasks, each opening its conversation, or what can be started. */
-export function Tasks({ work }: { work: Pick<PullWork, 'tasks' | 'start' | 'notes'> }) {
+/** A task's name on the page of what it works on. One that has the page's own title goes by its agent. */
+export const taskName = ({ title, agent }: Pick<PullTask, 'title' | 'agent'>, page: string | null): string => title === page ? agent ?? title : title;
+
+/** The work's tasks, each opening its conversation, or what can be started. `page` is the title of the page they are listed on. */
+export function Tasks({ work, page }: { work: Pick<PullWork, 'tasks' | 'start' | 'notes'>; page: string | null }) {
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const { tasks, start, notes } = work;
-  return <DetailSection title="Task" tools={tasks.length > 0 && start.length > 0 && <DetailTool label="Start a task" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null}
+  return <DetailSection title="Task" none={tasks.length === 0 && start.length === 0 && 'None'} tools={tasks.length > 0 && start.length > 0 && <DetailTool label="Start a task" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null}
     onClick={event => setMenu(menu === null ? event.currentTarget.getBoundingClientRect() : null)} />}>
     {tasks.map(task => {
-      const Icon = task.end === undefined ? TASK_ICONS[task.kind] : ListChecks;
+      const Icon = TASK_ICONS[task.kind];
       return <button key={task.kind} type="button" className={`pull-details__row${task.end === undefined ? '' : ' is-tall'}`} aria-current={task.open || undefined} title={task.title} onClick={task.onOpen}>
         {task.status === null ? <Icon className="pull-details__state" aria-hidden="true" /> : <WorkStatus status={task.status} />}
-        <span className="pull-details__name">{task.title}{task.end}</span>
+        <span className="pull-details__name">{taskName(task, page)}{task.end}</span>
         {task.end === undefined && task.says !== null && <small>{task.says}</small>}
       </button>;
     })}
     {tasks.length === 0 && start.map(choice => <button key={choice.id} type="button" className="pull-details__row" disabled={choice.disabled} aria-busy={choice.pending || undefined} title={choice.hint} onClick={() => choice.run()}>
       <span className="pull-details__state">{choice.icon}</span><span className="pull-details__name">{choice.label}</span></button>)}
-    {tasks.length === 0 && start.length === 0 && <DetailNone />}
     {notes}
     {menu !== null && <ChoiceMenu anchor={menu} label="Start a task" options={start} hint={option => option.hint}
       onPick={option => { setMenu(null); option.run(menu); }} onClose={() => setMenu(null)} />}
@@ -269,7 +273,7 @@ export function LinkedIssues({ detail, url, task, tickets = NO_TICKETS, workspac
   const issues = useLinkedIssues(detail, url, task, tickets, workspaceId);
   const [adding, setAdding] = useState(false);
   const repository = detail.repo.slice(detail.repo.lastIndexOf('/') + 1);
-  return <DetailSection title={title} tools={canEdit && <DetailTool label="Link an issue" icon={Plus} aria-expanded={adding} onClick={() => setAdding(value => !value)} />}>
+  return <DetailSection title={title} none={issues.length === 0 && !children && 'None'} tools={canEdit && <DetailTool label="Link an issue" icon={Plus} aria-expanded={adding} onClick={() => setAdding(value => !value)} />}>
     {issues.map(issue => {
       const Icon = issue.closed ? CircleCheck : WORK_INPUT_ICONS[issue.kind] ?? CircleDot;
       // Two Jira sites can have the same key.
@@ -282,7 +286,6 @@ export function LinkedIssues({ detail, url, task, tickets = NO_TICKETS, workspac
       </button>;
     })}
     {children}
-    {issues.length === 0 && !children && !adding && <DetailNone />}
     {adding && <LinkIssueInput detail={detail} onDetailUpdate={onDetailUpdate} onClose={() => setAdding(false)} />}
   </DetailSection>;
 }
@@ -325,7 +328,7 @@ function LinkedPulls({ detail, work }: { detail: PullRequestDetailDto; work: Pul
   const [adding, setAdding] = useState(false);
   const { items, link, unlink } = work.related;
   const pulls = items.filter(item => item.pullRequest !== null && !sameRelated(item, detail));
-  return <DetailSection title="Linked pull requests" tools={link !== undefined && <DetailTool label="Link a pull request" icon={Plus} aria-expanded={adding} onClick={() => setAdding(value => !value)} />}>
+  return <DetailSection title="Linked pull requests" none={pulls.length === 0 && 'None'} tools={link !== undefined && <DetailTool label="Link a pull request" icon={Plus} aria-expanded={adding} onClick={() => setAdding(value => !value)} />}>
     {pulls.map(item => item.pullRequest !== null && <div key={`${item.relation}:${item.repo}#${item.pullRequest.number}`} className="pull-details__linked">
       <button type="button" className="pull-details__row is-tall" title={item.pullRequest.title ?? undefined} onClick={() => work.onPick(item)}>
         <PullRequestStateIcon pullRequest={{ state: item.pullRequest.state.toLowerCase(), draft: item.pullRequest.draft }} size={16} className="pull-details__state" />
@@ -335,7 +338,6 @@ function LinkedPulls({ detail, work }: { detail: PullRequestDetailDto; work: Pul
       {item.relation === 'LINKED' && unlink !== undefined && <button type="button" className="pull-details__again" title="Unlink from this task (Shifting only)"
         aria-label={`Unlink #${item.pullRequest.number}`} onClick={() => unlink(item)}><X aria-hidden="true" /></button>}
     </div>)}
-    {pulls.length === 0 && !adding && <DetailNone />}
     {adding && link !== undefined && <LinkPrInput items={items} onLink={link} onClose={() => setAdding(false)} />}
   </DetailSection>;
 }

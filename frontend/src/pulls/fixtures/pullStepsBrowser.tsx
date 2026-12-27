@@ -230,7 +230,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           waiting: [],
         }, async ({ rows, section, calls, host }) => {
           assert(JSON.stringify(rows()) === JSON.stringify(['Set DEMO-7 to Done | yesterday', 'Told ana in #uploads | yesterday', 'Not sent to cleo | Google sign-in ended',
-            'Started “Limit by plan” | yesterday', 'Maybe sent to ana in #uploads | No answer from Slack', 'Tell ana in #uploads? | Merged 3 days ago', 'Left out: Email cleo | Closed yesterday',
+            'Started “Limit by plan” | yesterday', 'Maybe sent to ana in #uploads | No answer from Slack', 'Tell ana in #uploads? | Merged 3d ago', 'Left out: Email cleo | Closed yesterday',
             'Created DEMO-12 | yesterday']), `The rows: ${rows().join('\n')}`);
           assert(section()?.querySelector('.work-count')?.textContent === '4/7', `Four of seven are done: ${section()?.querySelector('.work-count')?.textContent}`);
           const open = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.pull-step .pull-details__row')].find(row => row.textContent?.startsWith(name))?.click();

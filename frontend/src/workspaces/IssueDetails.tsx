@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { Failure, LabelChip, nearestLabelColor, WaitButton, WORK_INPUT_ICONS } from '@shifting/ui/slate';
+import { exactTime } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { SavedSelect } from '@shifting/ui/settings';
 import { CircleDot, Plus, X } from 'lucide-react';
@@ -20,7 +21,7 @@ import { epicLink, findWorkItem } from '../agents/WorkItemPrompt';
 import Avatar from '../Avatar';
 import { errorMessage } from '../errorMessage';
 import { openGitHubReference, parseGitHubReference, zoomReference } from '../githubReference';
-import { DetailNone, DetailSection, DetailTool } from '../pulls/DetailSection';
+import { DetailSection, DetailTool } from '../pulls/DetailSection';
 import { closesLine, NumberForm, Tasks, type PullWork } from '../pulls/PullDetails';
 import { MetadataPicker, toggleSelection } from '../pulls/PullMetadata';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
@@ -31,7 +32,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import UserAvatar from '../UserAvatar';
 import { GOALS_CHANGED } from '../workitems/changes';
 import type { UnifiedWorkItem, WorkItemContextLink } from '../workitems/contracts';
-import { summarize } from '../workitems/model';
+import { statusWords, summarize } from '../workitems/model';
 import { openContextLink } from '../workitems/open';
 import { epicWork } from './epics';
 import type { Issue } from './IssueRow';
@@ -127,18 +128,17 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
   const unread = (className?: string) => error !== undefined && open !== null
     && <Failure line className={className} title={open === 'labels' ? 'Couldn’t load the labels' : 'Couldn’t load the people'} why={error} onRetry={() => load(open)} />;
   return {
-    assignees: <div className="pull-details__picker">
-      <DetailSection title="Assignees" tools={!readOnly && <DetailTool label="Add assignees" icon={Plus} {...opener('assignees')} />}>
-        {issue.assignees.length === 0 && <DetailNone />}
+    assignees: <div className={`pull-details__picker${issue.assignees.length === 0 ? ' is-empty' : ''}`}>
+      <DetailSection title="Assignees" none={issue.assignees.length === 0 && 'None'} tools={!readOnly && <DetailTool label="Add assignees" icon={Plus} {...opener('assignees')} />}>
         {issue.assignees.map(login => <div key={login} className="pull-details__row"><Avatar login={login} size={20} /><span className="pull-details__name">{login}</span></div>)}
       </DetailSection>
       {open === 'assignees' && <MetadataPicker {...picker} ariaLabel="assignees" placeholder="Search users..." loadingText="Loading repository users…" emptyText={unread('p-0') || 'No users found'}
         options={people} footer={said || people.length > 0 && unread()}
         onToggle={option => { void save(toggleSelection(issue.assignees, option.key), issue.labels); }} />}
     </div>,
-    labels: <div className="pull-details__picker">
-      <DetailSection title="Labels" tools={!readOnly && <DetailTool label="Add labels" icon={Plus} {...opener('labels')} />}>
-        {issue.labels.length === 0 ? <DetailNone /> : <div className="pull-details__labels">{issue.labels.map(label => <LabelChip key={label} size="sm" color={nearestLabelColor(colors[label])}>{label}</LabelChip>)}</div>}
+    labels: <div className={`pull-details__picker${issue.labels.length === 0 ? ' is-empty' : ''}`}>
+      <DetailSection title="Labels" none={issue.labels.length === 0 && 'None'} tools={!readOnly && <DetailTool label="Add labels" icon={Plus} {...opener('labels')} />}>
+        {issue.labels.length > 0 && <div className="pull-details__labels">{issue.labels.map(label => <LabelChip key={label} size="sm" color={nearestLabelColor(colors[label])}>{label}</LabelChip>)}</div>}
       </DetailSection>
       {open === 'labels' && <MetadataPicker {...picker} ariaLabel="labels" placeholder="Search labels..." loadingText="Loading repository labels…" emptyText={unread('p-0') || 'No labels found'} footer={said}
         options={(labels ?? []).filter(label => label.name.toLowerCase().includes(search)).map(label => ({ key: label.name, label: label.name, color: colorOf(label.color), selected: chosen.has(label.name.toLowerCase()) }))}
@@ -168,23 +168,23 @@ export default function IssueDetails({ issue, repository, workspaceId, readOnly,
   const tied = useIssueWork(workspaceId, repository, issue);
   return <aside className="pull-details" aria-label="Details">
     {people.assignees}
-    <DetailSection title="Participants" count={participants.length > 0 ? String(participants.length) : undefined}>
-      {participants.length === 0 ? <DetailNone /> : <div className="pull-details__faces">{participants.map(person => <UserAvatar key={person.login} login={person.login} avatarUrl={person.avatarUrl} size={24} />)}</div>}
+    <DetailSection title="Participants" count={participants.length > 0 ? String(participants.length) : undefined} none={participants.length === 0 && 'None'}>
+      {participants.length > 0 && <div className="pull-details__faces">{participants.map(person => <UserAvatar key={person.login} login={person.login} avatarUrl={person.avatarUrl} size={24} />)}</div>}
     </DetailSection>
-    <Tasks work={work} />
+    <Tasks work={work} page={issue.title} />
     {people.labels}
     <LinkedWorkItems tied={tied} issue={issue} workspaceId={workspaceId} repository={repository} standing={standing} />
     <LinkedPullRequests issue={issue} repository={repository} workspaceId={workspaceId} standing={standing} own={tied.own} onLinked={onLinked} />
     <DetailSection title="Properties">
       <dl className="pull-details__props">
         {!readOnly && <><dt>Type</dt><dd><IssueTypeSelect issueType={issueType} onChange={onTypeChange} /></dd></>}
-        <dt>Milestone</dt><dd>{standing?.milestone ?? <span className="pull-details__none">{standing === null ? UNKNOWN : 'None'}</span>}</dd>
+        {standing?.milestone != null && <><dt>Milestone</dt><dd>{standing.milestone}</dd></>}
         {tied.epic !== null && <><dt>Epic</dt><dd><button type="button" className="pull-details__value" title={`Open Epic: ${tied.epic.title}`} onClick={() => {
           const link = tied.epic === null ? null : epicLink(workspaceId, tied.epic);
           if (link !== null) zoomReference(link.target);
         }}><span className="pull-details__name">{tied.epic.title}</span>{tied.progress !== null && tied.progress.total > 0 && <small>{tied.progress.finished}/{tied.progress.total}</small>}</button></dd></>}
-        {issue.createdAt !== '' && <><dt>Created</dt><dd><time dateTime={issue.createdAt} title={issue.createdAt}>{relativeTime(issue.createdAt)}</time></dd></>}
-        <dt>Updated</dt><dd><time dateTime={issue.updatedAt} title={issue.updatedAt}>{relativeTime(issue.updatedAt)}</time></dd>
+        {issue.createdAt !== '' && <><dt>Created</dt><dd><time dateTime={issue.createdAt} title={exactTime(issue.createdAt)}>{relativeTime(issue.createdAt)}</time></dd></>}
+        <dt>Updated</dt><dd><time dateTime={issue.updatedAt} title={exactTime(issue.updatedAt)}>{relativeTime(issue.updatedAt)}</time></dd>
       </dl>
     </DetailSection>
   </aside>;
@@ -223,8 +223,10 @@ function LinkedWorkItems({ tied, issue, workspaceId, repository, standing }: {
     if (trackedWork.work !== null) await window.bridge.unlinkWorkItemContext(workspaceId, trackedWork.work.id, trackedWork.work.revision, targetId);
   });
   const canLink = tied.own !== null || issue.epicId !== '';
-  return <div className="pull-details__picker">
-    <DetailSection title="Linked work items" tools={canLink && <DetailTool label="Link a work item" icon={Plus} aria-expanded={adding} aria-haspopup="listbox" onClick={() => setAdding(value => !value)} />}>
+  const unread = !tied.known && tied.error !== null;
+  const none = !unread && children.length === 0 && tied.links.length === 0 && (standing === null || !tied.known ? UNKNOWN : 'None');
+  return <div className={`pull-details__picker${none ? ' is-empty' : ''}`}>
+    <DetailSection title="Linked work items" none={none} tools={canLink && <DetailTool label="Link a work item" icon={Plus} aria-expanded={adding} aria-haspopup="listbox" onClick={() => setAdding(value => !value)} />}>
       {children.map(child => <button key={child.url} type="button" className="pull-details__row is-tall" title={child.title} onClick={() => openLinkedIssue(child, workspaceId, repository)}>
         <IssueMark status={child.status} className="pull-details__state" />
         <span className="pull-details__name">{child.title}<small>{repositoryName(child.repository)} #{child.number} · {child.status.name}</small></span>
@@ -232,13 +234,12 @@ function LinkedWorkItems({ tied, issue, workspaceId, repository, standing }: {
       {tied.links.map(entry => <div key={entry.link.id} className="pull-details__linked">
         <button type="button" className="pull-details__row is-tall" title={entry.link.title} onClick={() => openContextLink(entry.link, workspaceId, tied.items)}>
           <SourceMark source={entry.link.source} />
-          <span className="pull-details__name">{entry.link.title}<small>{entry.link.reference?.label ?? 'Local work item'} · {entry.link.status}</small></span>
+          <span className="pull-details__name">{entry.link.title}<small>{entry.link.reference?.label ?? 'Only here'} · {statusWords(entry.link.status)}</small></span>
         </button>
         <WaitButton variant="ghost" size="icon-xs" className="pull-details__again disabled:opacity-0" title="Unlink (Shifting only)" aria-label={`Unlink ${entry.link.title}`} busy={busy}
           onClick={() => unlink(entry)}><X className="size-3.5" aria-hidden="true" /></WaitButton>
       </div>)}
-      {!tied.known && tied.error !== null ? <Failure line className="px-0" title="Couldn’t load linked work" why={tied.error} onRetry={tied.read} />
-        : children.length === 0 && tied.links.length === 0 && <DetailNone>{standing === null || !tied.known ? UNKNOWN : 'None'}</DetailNone>}
+      {unread && <Failure line className="px-0" title="Couldn’t load linked work" why={tied.error} onRetry={tied.read} />}
       {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
     </DetailSection>
     {adding && <WorkItemPicker tied={tied} workspaceId={workspaceId} busy={busy} onClose={() => setAdding(false)} onPick={item => { void link(item); }} />}
@@ -262,7 +263,7 @@ function WorkItemPicker({ tied, workspaceId, busy, onClose, onPick }: { tied: Re
   const choices = from.items.filter(item => !linked.has(item.id) && `${item.title} ${item.reference?.label ?? ''}`.toLowerCase().includes(search));
   return <MetadataPicker ariaLabel="work items" placeholder="Search work items..." query={query} setQuery={setQuery} loading={!from.known && from.error === null} updating={busy}
     loadingText="Loading work items…" emptyText={!from.known ? <Failure line className="p-0" title="Couldn’t load the work items" why={from.error} onRetry={from.read} /> : 'No other work item matches'} onClose={onClose}
-    options={choices.slice(0, 50).map(item => ({ key: item.id, label: item.title, hint: [item.reference?.label, item.status].filter(Boolean).join(' · '), icon: <SourceMark source={item.source} />, selected: false }))}
+    options={choices.slice(0, 50).map(item => ({ key: item.id, label: item.title, hint: [item.reference?.label, statusWords(item.status)].filter(Boolean).join(' · '), icon: <SourceMark source={item.source} />, selected: false }))}
     onToggle={option => { const item = choices.find(candidate => candidate.id === option.key); if (item) onPick(item); }} />;
 }
 
@@ -296,7 +297,8 @@ export function LinkedPullRequests({ issue, repository, workspaceId, standing, o
     setAdding(false);
     onLinked();
   };
-  return <DetailSection title={title} tools={<DetailTool label="Link a pull request" icon={Plus} aria-expanded={adding} onClick={() => setAdding(value => !value)} />}>
+  const none = closing.length + named.length === 0 && !children && (standing === null ? UNKNOWN : 'None');
+  return <DetailSection title={title} none={none} tools={<DetailTool label="Link a pull request" icon={Plus} aria-expanded={adding} onClick={() => setAdding(value => !value)} />}>
     {children}
     {closing.map(pull => <button key={pull.url} type="button" className="pull-details__row is-tall" title={pull.title} onClick={() => open(pull.repository, pull.number)}>
       <PullRequestStateIcon pullRequest={{ state: pull.state === 'draft' ? 'open' : pull.state, draft: pull.state === 'draft' }} size={16} className="pull-details__state" />
@@ -310,7 +312,6 @@ export function LinkedPullRequests({ issue, repository, workspaceId, standing, o
         <span className="pull-details__name">{item.title}<small>{repositoryName(repo)} #{number} · {item.status}</small></span>
       </button>;
     })}
-    {closing.length + named.length === 0 && !children && !adding && <DetailNone>{standing === null ? UNKNOWN : 'None'}</DetailNone>}
     {adding && <NumberForm label="Pull request number" placeholder="Pull request number, such as 123" title={`Adds “Closes #${issue.number}” to its description`} onLink={link} onClose={() => setAdding(false)} />}
   </DetailSection>;
 }
@@ -327,7 +328,7 @@ function IssueTypeSelect({ issueType, onChange }: { issueType: WorkspaceIssueTyp
 }
 
 /** What the details say in one line, under the title, while they are put away. A pull request opens; the rest bring the details back. */
-export function IssueChips({ issue, metadata, issueType, standing, workspaceId, repository, onDetails }: {
+export function IssueFacts({ issue, metadata, issueType, standing, workspaceId, repository, onDetails }: {
   issue: Issue;
   metadata: RepositoryMetadataDto | null;
   issueType: WorkspaceIssueTypeDto | null;
@@ -339,14 +340,14 @@ export function IssueChips({ issue, metadata, issueType, standing, workspaceId, 
   const { assignees, labels } = issue;
   const color = metadata?.labels.find(label => label.name === labels[0])?.color;
   const some = (names: string[]) => names.length > 2 ? `${names[0]} +${names.length - 1}` : names.join(', ');
-  return <div className="issue-chips">
-    <button type="button" className="issue-chip" title="Assignees" onClick={onDetails}>{assignees.length > 0 && <Avatar login={assignees[0]} size={18} />}{some(assignees) || <small>Assignees</small>}</button>
-    <button type="button" className="issue-chip" title="Labels" onClick={onDetails}>{labels.length > 0 && <i className="pr-meta__label-dot" style={{ background: colorOf(color) }} />}{some(labels) || <small>Labels</small>}</button>
-    {issueType !== null && issueType.available.length > 0 && <button type="button" className="issue-chip" title="Type" onClick={onDetails}>{issueType.current ?? <small>Type</small>}</button>}
-    {(standing?.pullRequests ?? []).slice(0, 2).map(pull => <button key={pull.url} type="button" className="issue-chip" title={pull.title}
+  return <>
+    {assignees.length > 0 && <button type="button" className="work-fact__link" title="Assignees" onClick={onDetails}><Avatar login={assignees[0]} size={16} />{some(assignees)}</button>}
+    {labels.length > 0 && <button type="button" className="work-fact__link" title="Labels" onClick={onDetails}><i className="issue-facts__dot" style={{ background: colorOf(color) }} />{some(labels)}</button>}
+    {issueType?.current != null && <button type="button" className="work-fact__link" title="Type" onClick={onDetails}><small>Type</small>{issueType.current}</button>}
+    {(standing?.pullRequests ?? []).slice(0, 2).map(pull => <button key={pull.url} type="button" className="work-fact__link" title={pull.title}
       onClick={() => zoomReference({ kind: 'pull', repo: pull.repository, number: pull.number, ...pull.repository.toLowerCase() === repository.toLowerCase() ? { workspaceId } : {} })}>
       <PullRequestStateIcon pullRequest={{ state: pull.state === 'draft' ? 'open' : pull.state, draft: pull.state === 'draft' }} size={14} />#{pull.number}</button>)}
-  </div>;
+  </>;
 }
 
 export function issueAssigneeOptions(assignees: string[], repoUsers: RepoUserDto[]) {

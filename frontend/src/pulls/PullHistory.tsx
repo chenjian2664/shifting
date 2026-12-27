@@ -27,7 +27,7 @@ import { linkIssueNumbers } from './MarkdownBody';
 import { displayActor } from './model';
 import { displayState } from './PullRequestHeader';
 import { providerName, useHostingPresentation } from './PullRequestWorkspace';
-import { pullEnd, pullStanding, pullStory, type StoryRow } from './pullStory';
+import { pullEnd, pullEnding, pullStory, type StoryRow } from './pullStory';
 import '../css/pull-history.css';
 
 /** How many things the line names before it counts the rest. */
@@ -57,7 +57,7 @@ function useHistoryRows(work: string, standing: string): TimelineEntry[] {
 const listed = (items: ReactNode[]): ReactNode => items.map((item, index) => <Fragment key={index}>{index === 0 ? '' : index === items.length - 1 ? ' and ' : ', '}{item}</Fragment>);
 
 /**
- * What a pull request came from, who worked on it, how it stands and what came next, in one line that opens to Shifting's own part of its history.
+ * What a pull request came from, who worked on it, how it ended and what came next, in one line that opens to Shifting's own part of its history.
  * Only the user sees it.
  */
 export default function PullHistory({ workspaceId, pr, detail, viewerLogin }: { workspaceId: string; pr: PullRequestDto; detail: PullRequestDetailDto; viewerLogin?: string }) {
@@ -74,10 +74,13 @@ export default function PullHistory({ workspaceId, pr, detail, viewerLogin }: { 
   const { from, agents, tasks, reviewed, next } = story;
   const page = { repo, workspaceId, server };
   const names = (refs: WorkRefDto[]) => refs.map(ref => workRefNode(ref, page).label).join('\n');
+  // A message or a ticket can be all there is of an open one, which nobody worked on or reviewed here.
+  const alone = from.length === 0 && agents.length === 0 && !reviewed && next.length === 0;
   const steps = [
     agents.length > 0 ? <><BotFace who="dev" size={16} /><span>{listed(agents)}{tasks > 1 && ` · ${tasks} tasks`}</span></>
       : reviewed && <><BotFace who="reviewer" size={16} /><span>Reviewer</span></>,
-    <><LineageIcon node={{ kind: 'pr', state: ended ?? (state === 'Draft' ? 'draft' : 'open') }} /><span>{pullStanding(ended, detail.createdAt, end?.at ?? null, Date.now())}</span></>,
+    ended !== null ? <><LineageIcon node={{ kind: 'pr', state: ended }} /><span>{pullEnding(ended, detail.createdAt, end?.at ?? null)}</span></>
+      : alone && <><LineageIcon node={{ kind: 'pr', state: state === 'Draft' ? 'draft' : 'open' }} /><span>open</span></>,
     next.length > 0 && <><LineageChip node={workRefNode(next[0], page)} />{next.length > 1 && <span title={names(next.slice(1))}>+{next.length - 1}</span>}</>,
   ].filter(step => step !== false);
   return (

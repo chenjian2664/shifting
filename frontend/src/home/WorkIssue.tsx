@@ -15,7 +15,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Failure, Loading, useWaiting } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { errorMessage } from '../errorMessage';
-import { DetailNone, DetailSection } from '../pulls/DetailSection';
+import { DetailSection } from '../pulls/DetailSection';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { displayActor } from '../pulls/model';
 import { groupTimelineActivities } from '../pulls/PullOverview';
@@ -143,7 +143,7 @@ function IssueParts({ repo, number, workspaceId, version, viewer, start, links, 
     <div className="mw-facts">
       {read !== null && <IssueStatus status={status} standing={standing} workspaceId={workspaceId} number={number} busy={changing} onChange={(next, duplicateOf) => { void setStatus(next, duplicateOf); }} />}
       {!closed && start}
-      {read !== null && <span>{read.issue.createdAt === '' ? `Updated ${relativeTime(read.issue.updatedAt, { style: 'long' })}` : `Opened ${relativeTime(read.issue.createdAt, { style: 'long' })}`}</span>}
+      {read !== null && <span>{read.issue.createdAt === '' ? `Updated ${relativeTime(read.issue.updatedAt)}` : `Opened ${relativeTime(read.issue.createdAt)}`}</span>}
     </div>
     {refused !== null && <p className="mw-error" role="alert">Could not update the issue. {refused}</p>}
     {error !== null ? <Failure line title={read === null ? 'Couldn’t load the issue' : 'Couldn’t load all of it'} why={error} onRetry={() => reload(false)} /> : read === null && reading && <DetailsGhost />}
@@ -177,8 +177,8 @@ function Parts({ repo, number, workspaceId, viewer, links, listed, onSent, issue
   const item = `issue:${repo}#${number}`;
   return <>
     <div className="pull-details is-inline">
-      <DetailSection title="About">
-        {issue.body.trim() === '' ? <DetailNone>No description</DetailNone> : <AboutText><MarkdownBody posted body={issue.body} repository={repo} /></AboutText>}
+      <DetailSection title="About" none={issue.body.trim() === '' && 'No description'}>
+        {issue.body.trim() !== '' && <AboutText><MarkdownBody posted body={issue.body} repository={repo} /></AboutText>}
       </DetailSection>
       {workspaceId !== null && !readOnly && <Comment {...{ repo, number, workspaceId, viewer, issue, activities }} onPosted={event => {
         // Words that only gave a command leave no comment.

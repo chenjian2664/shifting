@@ -12,10 +12,11 @@
  * limitations under the License.
  */
 import { JiraIcon } from '@shifting/jira/renderer';
+import { exactTime } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { RowLink, Spinner, TimelineQuote, WaitButton } from '@shifting/ui/slate';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
-import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
+import { CircleDot, CircleQuestionMark, CircleSlash, Clock, CodeXml, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import BotFace from '../BotFace';
 import { openWebLink, zoomReference } from '../githubReference';
@@ -70,7 +71,7 @@ function openResult({ action, result, workspaceId }: PullStep): Promise<unknown>
 
 export const STEP_ICONS: Record<StepKind, ReactNode> = {
   SLACK: <SlackMark aria-hidden="true" />, TICKET_COMMENT: <JiraIcon size={16} aria-hidden="true" />, NEW_TICKET: <Ticket aria-hidden="true" />, EMAIL: <Mail aria-hidden="true" />,
-  TASK: <ListChecks aria-hidden="true" />,
+  TASK: <CodeXml aria-hidden="true" />,
 };
 
 type LineProps = {
@@ -126,7 +127,7 @@ const CAME: Record<StepMoment, string> = { MERGED: 'Merged', OPENED: 'Opened', N
 
 /** Why a step did not go by itself: what went wrong, or how long ago its moment was. */
 export const whyItAsks = ({ detail, moment, since, updatedAt }: Pick<PullStep, 'detail' | 'moment' | 'since' | 'updatedAt'>): string =>
-  detail ?? `${CAME[moment]} ${relativeTime(since ?? updatedAt, { style: 'long' })}`;
+  detail ?? `${CAME[moment]} ${relativeTime(since ?? updatedAt)}`;
 
 const done = <Verdict passed label="Done" />;
 const warning = { icon: <TriangleAlert aria-hidden="true" />, tone: 'warning' as const };
@@ -259,7 +260,7 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
     case 'STARTED': return <StepLine {...shared} icon={working} name={name.will} says="Doing it now" />;
     case 'ASKS': return <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${name.will}?`} says={whyItAsks(step)} act={{ label: DOES[action.kind], run: send }} />;
     case 'DONE': return <StepLine {...shared} icon={done} name={name.done} says={[detail, eventTime(step.updatedAt)].filter(Boolean).join(' · ')} wraps={detail !== null}
-      title={new Date(step.updatedAt).toLocaleString()} onOpen={result === null ? undefined : open(() => openResult(step))} />;
+      title={exactTime(step.updatedAt)} onOpen={result === null ? undefined : open(() => openResult(step))} />;
     case 'FAILED': {
       const signIn = signInOf(action, detail);
       const again = { label: 'Try again', run: send };

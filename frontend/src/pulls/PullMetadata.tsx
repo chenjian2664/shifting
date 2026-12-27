@@ -20,7 +20,7 @@ import { pullRequestAttentionKey } from '../home/attention';
 import { recordAttentionAction } from '../home/useAttentionVisit';
 import { errorMessage } from '../errorMessage';
 import type { PullRequestDetailDto, RepoLabelDto, RepoUserDto } from '../types';
-import { DetailNone, DetailSection, DetailTool, Verdict } from './DetailSection';
+import { DetailSection, DetailTool, Verdict } from './DetailSection';
 import { displayActor } from './model';
 import type { PullDetailUpdater } from './pullDetail';
 import { usePullRequestBridge } from './PullRequestWorkspace';
@@ -195,10 +195,9 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
     setQuery={setQuery} updating={updating} error={error} onClose={close} onSave={changes => { void savePeople(kind, changes); }} />;
   const { reviewers, assignees, labels } = visibleDetail;
   return {
-    reviewers: <div className="pull-details__picker">
+    reviewers: <div className={`pull-details__picker${reviewers.length === 0 ? ' is-empty' : ''}`}>
       <DetailSection title="Reviewers" count={reviewers.length === 0 ? undefined : `${reviewers.filter(reviewer => reviewer.state.toUpperCase() === 'APPROVED').length}/${reviewers.length}`}
-        tools={<DetailTool label="Add reviewers" icon={Plus} {...opener('reviewers')} />}>
-        {reviewers.length === 0 && <DetailNone>None yet</DetailNone>}
+        none={reviewers.length === 0 && 'None yet'} tools={<DetailTool label="Add reviewers" icon={Plus} {...opener('reviewers')} />}>
         {reviewers.map(reviewer => <div key={reviewer.login} className="pull-details__row">
           <ReviewerState state={reviewer.state.toUpperCase()} />
           <Avatar login={reviewer.login} avatarUrl={reviewer.avatarUrl} size={20} allowGitHubFallback={!reviewer.login.includes('/')} />
@@ -210,16 +209,16 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
       </DetailSection>
       {people('reviewers')}
     </div>,
-    labels: <div className="pull-details__picker">
-      <DetailSection title="Labels" tools={<DetailTool label="Add labels" icon={Plus} {...opener('labels')} />}>
-        {labels.length === 0 ? <DetailNone /> : <div className="pull-details__labels">{labels.map(label => <LabelBadge key={label.name} {...label} />)}</div>}
+    labels: <div className={`pull-details__picker${labels.length === 0 ? ' is-empty' : ''}`}>
+      <DetailSection title="Labels" none={labels.length === 0 && 'None'} tools={<DetailTool label="Add labels" icon={Plus} {...opener('labels')} />}>
+        {labels.length > 0 && <div className="pull-details__labels">{labels.map(label => <LabelBadge key={label.name} {...label} />)}</div>}
       </DetailSection>
       {open === 'labels' && <LabelPicker labels={repoLabels} current={labels} loading={loading} failure={failure} query={query} setQuery={setQuery} updating={updating} error={error}
         onClose={close} onSave={(added, removed) => { void saveLabels(added, removed); }} />}
     </div>,
     assignees: <div className="pull-details__picker">
       <button type="button" className="pull-details__value" aria-label={assignees.length === 0 ? 'Add assignees' : `Assignees: ${assignees.join(', ')}`} {...opener('assignees')}>
-        {assignees.length === 0 ? 'None' : assignees.map(login => <Avatar key={login} login={login} size={20} />)}
+        {assignees.length === 0 ? <span className="pull-details__none">None</span> : assignees.map(login => <Avatar key={login} login={login} size={20} />)}
         {assignees.length === 1 && <span className="pull-details__name">{assignees[0]}</span>}
       </button>
       {people('assignees')}

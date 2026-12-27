@@ -19,7 +19,7 @@ import { relativeTime } from '@shifting/ui/relativeTime';
 import { CHECKS_FIX_PROMPT } from '../agents/taskFix';
 import { errorMessage } from '../errorMessage';
 import { useConflictFix, useTaskFix, type ConflictFixTarget } from '../pulls/ConflictFix';
-import { DetailNone, DetailSection, DetailTool } from '../pulls/DetailSection';
+import { DetailSection, DetailTool } from '../pulls/DetailSection';
 import { ConflictFileList, hasMergeConflicts, PullChecks, useConflictFiles } from '../pulls/MergeBox';
 import { useMerges } from '../pulls/merges';
 import { remotePullRequest } from '../pulls/model';
@@ -154,7 +154,7 @@ function Known({ pr: { row }, title }: { pr: WorkPr; title: string }) {
     <div className="mw-title"><h2>{title}</h2><DetailTool label="Edit title" icon={Pencil} inert /></div>
     <div className="mw-facts is-known">
       <StatusMenu current={STATUSES[state]} choices={state === 'Merged' ? [] : SETTABLE} busy onPick={() => {}} />
-      <span>{state === 'Merged' ? `Merged ${relativeTime(row.mergedAt ?? row.updatedAt, { style: 'long' })}` : `Opened ${relativeTime(row.createdAt, { style: 'long' })}`}</span>
+      <span>{state === 'Merged' ? `Merged ${relativeTime(row.mergedAt ?? row.updatedAt)}` : `Opened ${relativeTime(row.createdAt)}`}</span>
       <DiffStat additions={row.additions} deletions={row.deletions} bar={false} />
     </div>
   </>;
@@ -192,7 +192,7 @@ function Head({ pr, title, pull, detail, state, canChange, update, refresh }: Lo
     <div className="mw-facts">
       {!whole && <button type="button" className="mw-link" onClick={() => openTarget(pullTarget(pr))}>{repoName(pr.repo)} #{pr.number}</button>}
       <StatusMenu current={STATUSES[state]} choices={whole && canChange && state !== 'Merged' ? SETTABLE : []} busy={status.busy} onPick={status.set} />
-      <span>{state === 'Merged' ? `Merged ${relativeTime(detail.mergedAt ?? detail.updatedAt, { style: 'long' })}` : `Opened ${relativeTime(detail.createdAt, { style: 'long' })}`}</span>
+      <span>{state === 'Merged' ? `Merged ${relativeTime(detail.mergedAt ?? detail.updatedAt)}` : `Opened ${relativeTime(detail.createdAt)}`}</span>
       <DiffStat additions={detail.additions} deletions={detail.deletions} bar={false} />
       {detail.changedFiles > 0 && <span>{plural(detail.changedFiles, 'file')}</span>}
     </div>
@@ -279,9 +279,9 @@ export function AboutText({ children }: { children: ReactNode }) {
 
 function About({ pull, detail, onDetailUpdate }: { pull: PullRequestDto; detail: PullRequestDetailDto; onDetailUpdate: PullDetailUpdater }) {
   const { body, text, editor, edit, error } = usePullDescription(pull, detail, onDetailUpdate);
-  return <DetailSection title="About" tools={edit !== undefined && !editor && <DetailTool label="Edit description" icon={Pencil} onClick={edit} />}>
-    {editor || (body.trim() === '' ? <DetailNone>No description</DetailNone>
-      : <AboutText>{text}</AboutText>)}
+  const none = body.trim() === '';
+  return <DetailSection title="About" none={!editor && none && 'No description'} tools={edit !== undefined && !editor && <DetailTool label="Edit description" icon={Pencil} onClick={edit} />}>
+    {editor || !none && <AboutText>{text}</AboutText>}
     {error}
   </DetailSection>;
 }

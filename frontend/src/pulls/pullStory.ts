@@ -155,15 +155,13 @@ export function pullEnd({ mergedAt, recentActivity }: Pick<PullRequestDetailDto,
   return { at: (merged ? mergedAt : null) ?? event?.timestamp ?? null, by: event?.actor || null };
 }
 
-const HOUR = 3_600_000;
+const DAY = 86_400_000;
 
-/** How it stands, in the words of its line, such as "open for 2 days" and "merged the same day". Days are the calendar's, as in its history. */
-export function pullStanding(ended: 'merged' | 'closed' | null, createdAt: string | null, endedAt: string | null, now: number): string {
+/** How it ended, in the words of its line, such as "merged the same day" and "closed after 2 days". Days are the calendar's, as in its history. */
+export function pullEnding(ended: 'merged' | 'closed', createdAt: string | null, endedAt: string | null): string {
   const from = Date.parse(createdAt ?? '');
-  const to = ended === null ? now : Date.parse(endedAt ?? '');
-  if (!(to >= from)) return ended ?? 'open';
-  const days = (Date.parse(localDay(to)) - Date.parse(localDay(from))) / (24 * HOUR);
-  if (ended !== null) return `${ended} ${days === 0 ? 'the same day' : `after ${plural(days, 'day')}`}`;
-  const hours = Math.floor((to - from) / HOUR);
-  return days > 0 ? `open for ${plural(days, 'day')}` : hours > 0 ? `open for ${plural(hours, 'hour')}` : 'just opened';
+  const to = Date.parse(endedAt ?? '');
+  if (!(to >= from)) return ended;
+  const days = (Date.parse(localDay(to)) - Date.parse(localDay(from))) / DAY;
+  return `${ended} ${days === 0 ? 'the same day' : `after ${plural(days, 'day')}`}`;
 }

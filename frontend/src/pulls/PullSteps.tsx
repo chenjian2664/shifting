@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Failure, Loading } from '@shifting/ui/slate';
-import { CircleCheck, ListChecks, Plus } from 'lucide-react';
+import { CircleCheck, CodeXml, Plus } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { zoomReference } from '../githubReference';
 import { ChoiceMenu } from '../home/AttentionList';
@@ -20,7 +20,7 @@ import { HISTORY_CHANGED, pullWork } from '../home/timelineEvent';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { usePolled } from '../usePolled';
-import { DetailNone, DetailSection, DetailTool } from './DetailSection';
+import { DetailSection, DetailTool } from './DetailSection';
 import { keepsWords, newStep, StepForm, stepPull, TicketRuleForm, type StepKind } from './PullStepForm';
 import { changing, hasTicketStep, setTicketRule, STEP_ICONS, StepLine, StepRow, ticketDone, TicketRow, useFocusBack, useOpenRows } from './StepRow';
 import { sendChoices, type SendChoice } from './sendChoices';
@@ -56,8 +56,8 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   const title = merged ? 'After the merge' : 'When it merges';
   if (value === null) {
     // One that closed may have nothing to show here.
-    return pull.stands === 'CLOSED' ? null : <DetailSection title={title} onlyYou>
-      {error === null ? <Loading className="pull-details__none p-0">Loading the steps…</Loading> : <Failure line className="px-0" title="Couldn’t load the steps" why={error} onRetry={reload} />}
+    return pull.stands === 'CLOSED' ? null : <DetailSection title={title} onlyYou none={error === null && <Loading className="inline p-0">Loading the steps…</Loading>}>
+      {error !== null && <Failure line className="px-0" title="Couldn’t load the steps" why={error} onRetry={reload} />}
     </DetailSection>;
   }
   // What went out before the merge had nothing to do with it; the history and the messages have it.
@@ -72,16 +72,15 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   const real = steps.filter(step => step.state !== 'IDEA' && step.state !== 'LEFT_OUT');
   const all = tickets.length + real.length;
   const finished = tickets.filter(ticketDone).length + real.filter(step => step.state === 'DONE').length;
-  return <DetailSection title={title} onlyYou count={merged && all > 0 ? `${finished}/${all}` : undefined}
+  return <DetailSection title={title} onlyYou count={merged && all > 0 ? `${finished}/${all}` : undefined} none={count === 0 && 'None'}
     tools={<DetailTool ref={plus} label="Add a step" icon={Plus} pending={looking} aria-haspopup="menu" aria-expanded={menu !== null} onClick={({ currentTarget: tool }) => {
       if (menu !== null) setMenu(null);
       else void look(async () => { const choices = await choicesFor(value.tickets); if (tool.checkVisibility()) setMenu({ anchor: tool.getBoundingClientRect(), choices }); });
     }} />}>
     {tickets.map(ticket => <TicketRow key={ticket.key} {...row(ticket.key)} workspaceId={workspaceId} pull={pull} ticket={ticket} />)}
     {steps.map(step => <StepRow key={step.id} {...row(step.id)} pull={pull} tickets={value.tickets} step={step} />)}
-    {waiting.map(task => <StepLine key={task.taskId} icon={<ListChecks aria-hidden="true" />} name={task.title} says="Goes on when it merges"
+    {waiting.map(task => <StepLine key={task.taskId} icon={<CodeXml aria-hidden="true" />} name={task.title} says="Goes on when it merges"
       onOpen={() => zoomReference({ kind: 'task', workspaceId: task.workspaceId, taskId: task.taskId })} />)}
-    {count === 0 && open === null && <DetailNone />}
     {open !== null && 'step' in open && <StepForm key={open.step.kind} workspaceId={workspaceId} pull={pull} tickets={value.tickets} step={null} action={open.step} onClose={() => setOpen(null)}
       onSave={async (moment, action) => { await window.bridge.addPullStep(workspaceId, number, { moment, action }); await changed(); }} />}
     {ruled !== undefined && <TicketRuleForm key={ruled.key} ticket={ruled} onClose={() => setOpen(null)}

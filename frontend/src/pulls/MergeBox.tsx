@@ -29,12 +29,13 @@ import type { LocalMergeDto, MergeResultDto, PullRequestDetailDto, PullRequestDt
 import { LayerCovered } from '../Zoom';
 import type { MergeVerdictDto } from './agent-review/contracts';
 import MergeVerdict from './agent-review/MergeVerdict';
-import { DetailNone, DetailSection, DetailTool, Verdict } from './DetailSection';
+import { DetailSection, DetailTool, Verdict } from './DetailSection';
 import { likelyWritable } from './keptDetails';
 import { sendMerge, useMerges } from './merges';
 import { displayActor } from './model';
 import type { PullDetailUpdater } from './pullDetail';
 import { useProviderName, usePullRequestBridge } from './PullRequestWorkspace';
+import CheckLog from './CheckLog';
 import MergeQueueRemoval from './MergeQueueRemoval';
 import { ConflictFixRow, type ConflictFixTarget } from './ConflictFix';
 import '../css/merge-box.css';
@@ -116,9 +117,23 @@ export function mergeAction(detail: PullRequestDetailDto, mergeQueue: boolean | 
   return detail.mergeableState?.toLowerCase() === 'blocked' ? { kind: 'blocked', reason: 'GitHub blocks merging for now' } : { kind: 'merge' };
 }
 
+/** The reviewers whose last word on it is `state`, by name. */
+function reviewersWho(detail: PullRequestDetailDto, state: 'APPROVED' | 'CHANGES_REQUESTED'): string {
+  return detail.reviewers.filter(reviewer => reviewer.state.toUpperCase() === state).map(reviewer => displayActor(reviewer.login)).join(', ');
+}
+
+/** Why it cannot merge now, null while nothing holds it up. Open comments alone wait for an answer; whatever else holds it up is bad news. */
+export function mergeHold(detail: PullRequestDetailDto, action: Action | null): { why: string; failed: boolean } | null {
+  if (action?.kind === 'blocked') return { why: action.reason, failed: true };
+  if (action?.kind !== 'comments') return null;
+  const open = plural(action.count, 'unresolved comment'), refused = reviewersWho(detail, 'CHANGES_REQUESTED');
+  return refused === '' ? { why: open, failed: false } : { why: `${refused} asked for changes, ${open}`, failed: true };
+}
+
 /** The merge button's place while the pull request is read: what the list says it will be, and off. */
-export function MergePlace({ pr }: { pr: PullRequestDto }): React.JSX.Element | null {
+export function MergePlace({ pr, quiet = false }: { pr: PullRequestDto; quiet?: boolean }): React.JSX.Element | null {
   if (pr.state?.toLowerCase() !== 'open' || !likelyWritable(pr.repo) && !(pr.draft && pr.origin === 'AUTHORED')) return null;
+  if (quiet) return <span className="merge-button is-quiet"><Button variant="ghost" size="icon-sm" type="button" disabled aria-label="Merge"><GitMerge aria-hidden="true" /></Button></span>;
   return <span className="merge-button">{pr.draft ? <>
     <Button variant="outline" size="sm" type="button" disabled>Ready for review</Button>
     <Button variant="outline" size="icon-sm" type="button" disabled aria-label="What merging waits on"><ChevronDown aria-hidden="true" /></Button>
@@ -265,7 +280,7 @@ export function useMerge(current: PullRequestDetailDto, { detail = current, over
     await readAgain();
   });
 
-  return { action, mergeQueue, live, conflicts, queued, autoMerge, checkLocal, busy, running, elsewhere, sent, local, localUnavailable, confirming, setConfirming, error, setError, scheduling,
+  return { action, hold: mergeHold(detail, action), mergeQueue, live, conflicts, queued, autoMerge, checkLocal, busy, running, elsewhere, sent, local, localUnavailable, confirming, setConfirming, error, setError, scheduling,
     readAgain, act, merge, cancelLocal, remove, retryMode: () => setModeAttempt(value => value + 1) };
 }
 
@@ -273,9 +288,11 @@ export function useMerge(current: PullRequestDetailDto, { detail = current, over
  * The header's button for merging: what it waits on, the conflict files and the merge action, which follows the state, are behind it. It
  * stays mounted while closed, so a merge Shifting waits for is still followed. Null once there is nothing to merge.
  */
-export default function MergeButton({ pr, detail: current, onRefresh, onDetailUpdate, conflictFix, mergeVerdict }: {
+export default function MergeButton({ pr, detail: current, quiet = false, onRefresh, onDetailUpdate, conflictFix, mergeVerdict }: {
   pr: PullRequestDto;
   detail: PullRequestDetailDto;
+  /** The user's review comes before the merge, so its button is an icon that still tells how it stands. */
+  quiet?: boolean;
   onRefresh: () => Promise<unknown>;
   onDetailUpdate: PullDetailUpdater;
   /** Where a request to fix the conflicts goes; without it none is offered. */
@@ -297,7 +314,7 @@ export default function MergeButton({ pr, detail: current, onRefresh, onDetailUp
     inSight.current = !covered;
     return () => { inSight.current = false; };
   }, [covered]);
-  const { action, mergeQueue, live, conflicts, queued, autoMerge, checkLocal, busy, running, elsewhere, sent, local, localUnavailable, confirming, setConfirming, error, setError, scheduling, readAgain, act,
+  const { action, hold, mergeQueue, live, conflicts, queued, autoMerge, checkLocal, busy, running, elsewhere, sent, local, localUnavailable, confirming, setConfirming, error, setError, scheduling, readAgain, act,
     merge, cancelLocal, remove, retryMode } = useMerge(current, { detail, over: merged !== null, onRefresh, inSight });
   if (seen !== current) {
     setSeen(current);
@@ -337,20 +354,23 @@ export default function MergeButton({ pr, detail: current, onRefresh, onDetailUp
   const canMark = detail.viewerCanWrite || pr.origin === 'AUTHORED';
   if (action.kind === 'draft' && !canMark) return null;
   const { pending, failing, cancelled, checksReported, checksUnread } = mergeStatus(detail);
-  const reviewers = (wanted: string) => detail.reviewers.filter(reviewer => reviewer.state.toUpperCase() === wanted).map(reviewer => displayActor(reviewer.login)).join(', ');
-  const [approved, refused] = [reviewers('APPROVED'), reviewers('CHANGES_REQUESTED')];
+  const [approved, refused] = [reviewersWho(detail, 'APPROVED'), reviewersWho(detail, 'CHANGES_REQUESTED')];
   const base = detail.baseRef ?? 'the base branch';
-  const stuck = action.kind === 'blocked';
-  // Put away while it is on its way, the box leaves it to its button to say how that goes.
-  const failed = error !== null && !open;
-  const toggle = { type: 'button' as const, size: 'sm' as const, variant: 'outline' as const, 'aria-haspopup': 'dialog' as const, 'aria-expanded': open, onClick: () => setOpen(value => !value) };
-  return <span ref={root} className={`merge-button${merged === null ? '' : ' is-merged'}${merged?.leaving === true ? ' is-leaving' : ''}`}>
-    {action.kind === 'draft' ? <>
-      <Button variant="outline" size="sm" type="button" pending={busy} title="Mark this draft ready for review on GitHub" onClick={() => { void markReady(); }}>Ready for review</Button>
-      <Button {...toggle} size="icon-sm" aria-label="What merging waits on" title="What merging waits on"><ChevronDown aria-hidden="true" /></Button>
-    </> : <Button {...toggle} done={merged !== null} className={stuck || failed ? 'is-stuck' : undefined} title={stuck ? action.reason : failed ? error : undefined}>
-      {stuck || failed ? <CircleAlert aria-hidden="true" /> : slow ? <Spinner size={16} /> : action.kind === 'queued' || action.kind === 'local' ? <ListOrdered aria-hidden="true" /> : action.kind === 'auto' ? <Clock3 aria-hidden="true" /> : <GitMerge aria-hidden="true" />}
-      {action.kind === 'queued' || action.kind === 'local' ? 'Queued' : action.kind === 'auto' ? 'Auto-merge on' : 'Merge'}<ChevronDown aria-hidden="true" />
+  // Put away while it is on its way, the box leaves it to its button to say how that goes. What went wrong there comes before comments that wait.
+  const news = error !== null && !open && !hold?.failed ? { why: error, failed: true } : hold;
+  const toggle = { type: 'button' as const, 'aria-haspopup': 'dialog' as const, 'aria-expanded': open, onClick: () => setOpen(value => !value) };
+  const [word, Icon] = action.kind === 'queued' || action.kind === 'local' ? ['Queued', ListOrdered] as const : action.kind === 'auto' ? ['Auto-merge on', Clock3] as const : ['Merge', GitMerge] as const;
+  const sign = slow ? <Spinner size={16} /> : <Icon aria-hidden="true" />;
+  const stands = news !== null ? `Merge: ${news.why}` : action.kind === 'draft' ? 'Merge: still a draft' : word;
+  const makeReady = <Button variant="outline" size="sm" type="button" pending={busy} title="Mark this draft ready for review on GitHub" onClick={() => { void markReady(); }}>Ready for review</Button>;
+  return <span ref={root} className={`merge-button${quiet ? ' is-quiet' : ''}${merged === null ? '' : ' is-merged'}${merged?.leaving === true ? ' is-leaving' : ''}`}>
+    {quiet ? <Button {...toggle} variant="ghost" size="icon-sm" done={merged !== null} aria-label={stands} title={stands}>
+      {sign}{news !== null && <i className={`task-buttons__mark is-${news.failed ? 'failed' : 'needs-you'}`} aria-hidden="true" />}
+    </Button> : action.kind === 'draft' ? <>
+      {makeReady}
+      <Button {...toggle} variant="outline" size="icon-sm" aria-label="What merging waits on" title="What merging waits on"><ChevronDown aria-hidden="true" /></Button>
+    </> : <Button {...toggle} variant="outline" size="sm" done={merged !== null} className={news === null ? undefined : news.failed ? 'is-stuck' : 'is-waiting'} title={news?.why}>
+      {news === null ? sign : <CircleAlert aria-hidden="true" />}{word}<ChevronDown aria-hidden="true" />
     </Button>}
   <section ref={open ? dismiss : undefined} className="merge-box slate-menu" data-soft="popover" role="dialog" aria-label="Merge" hidden={!open}>
     <div className="merge-box__row is-static">
@@ -373,7 +393,7 @@ export default function MergeButton({ pr, detail: current, onRefresh, onDetailUp
           : <><CircleDashed className="merge-box__mark" aria-hidden="true" /><span>Not known yet if it conflicts with {base}</span></>}
       </div>}
     {lastRemoval !== undefined && <div className="merge-box__removed">
-      <ListOrdered className="merge-box__mark is-pending" aria-hidden="true" />
+      <ListOrdered className="merge-box__mark" aria-hidden="true" />
       <div>
         <span>Removed from queue</span>
         <span className="merge-box__quiet">{removalReason(lastRemoval)}{lastRemoval.timestamp === null ? '' : ` · ${clock(lastRemoval.timestamp)}`}</span>
@@ -404,14 +424,14 @@ export default function MergeButton({ pr, detail: current, onRefresh, onDetailUp
         <Button variant="outline" size="sm" type="button" className="sh-btn" pending={busy} disabled={action.entry.state === 'SENDING'}
           title="Cancel the merge in Shifting" onClick={() => { void cancelLocal(action.entry); }}>Cancel</Button>
       </>}
-      {action.kind === 'draft' && <span className="merge-box__grow merge-box__quiet">Drafts can't merge</span>}
+      {action.kind === 'draft' && <><span className="merge-box__grow merge-box__quiet">Drafts can't merge</span>{quiet && makeReady}</>}
       {action.kind === 'blocked' && <>
         <Button variant="outline" size="sm" type="button" className="sh-btn" disabled title={action.reason}>{mergeQueueLabel(mergeQueue)}</Button>
         <span className="merge-box__grow merge-box__note">{action.reason}</span>
       </>}
       {action.kind === 'comments' && <>
         <Button variant="outline" size="sm" type="button" className="sh-btn" disabled title="Resolve the review comments first">{mergeQueueLabel(mergeQueue)}</Button>
-        <span className="merge-box__grow merge-box__note">{action.count} unresolved comment{action.count === 1 ? '' : 's'}</span>
+        <span className="merge-box__grow merge-box__note">{plural(action.count, 'unresolved comment')}</span>
       </>}
       {action.kind === 'loading' && <Loading className="p-0">Checking merge settings…</Loading>}
       {action.kind === 'unavailable' && <Failure line className="flex-1 p-0" title="Couldn’t load merge settings" onRetry={retryMode} />}
@@ -471,7 +491,7 @@ export function PullChecks({ pr, detail, onRefresh, brief = false, tools, childr
   const failedJobs = checks.flatMap(check => check.category === 'failing' ? checkJobId(check) ?? [] : []).join();
   useEffect(() => { setRerun(null); }, [failedJobs]);
   useEffect(() => { setError(null); }, [detail.number, detail.headSha]);
-  if (checks.length === 0) return <DetailSection title="Checks"><DetailNone>{detail.unavailableSections.includes('checks') ? 'Not loaded yet' : 'None reported'}</DetailNone></DetailSection>;
+  if (checks.length === 0) return <DetailSection title="Checks" none={detail.unavailableSections.includes('checks') ? 'Not loaded yet' : 'None reported'} />;
   const { passed, failed, cancelled, pending, skipped } = checkTotals(checks);
   const canRerun = detail.state?.toLowerCase() === 'open' && detail.viewerCanWrite && failedJobs !== '';
   const runAgain = async () => {
@@ -500,7 +520,7 @@ export function PullChecks({ pr, detail, onRefresh, brief = false, tools, childr
     </div>}
     <div ref={list} className="pull-details__checks">{shown.map(check => <CheckRow key={`${pr.repo}#${pr.number}:${checkKey(check)}`} pr={pr} check={check} replaced={!checks.includes(check)} onLogOpen={logOpened} />)}</div>
     {brief && !all && rest.length > 0 && rest.every(isQuiet) ? <button type="button" className="pull-details__row" aria-expanded={false} onClick={() => setAll(true)}>
-      {quiet.passed > 0 ? <Verdict passed label="Passed" /> : <CircleSlash className="merge-check__icon is-skipped" aria-hidden="true" />}
+      {quiet.passed > 0 ? <Verdict passed label="Passed" /> : <CircleSlash className="merge-check__icon" aria-hidden="true" />}
       <span className="pull-details__name">{[quiet.passed > 0 && `${quiet.passed} passed`, quiet.skipped > 0 && `${quiet.skipped} skipped`].filter(Boolean).join(', ')}</span></button>
       : (all ? brief || checks.length > CHECKS_SHOWN : rest.length > 0) && <button type="button" className="pull-details__more" aria-expanded={all} onClick={() => setAll(value => !value)}>{all ? 'Show fewer' : `${rest.length} more`}</button>}
     {children}
@@ -582,12 +602,6 @@ function ConflictFiles({ repo, number, base, fix }: { repo: string; number: numb
   </div>;
 }
 
-const CI_LOG_KEYWORDS = /(\b(?:errors?|exceptions?|failed|failures?|fatal|panic|traceback|assertion|assert|mismatch|\w*(?:Exception|Error))\b|\b(?:Caused by|Suppressed|timed out|segmentation fault|cannot find symbol)\b:?)/gi;
-
-function CiLogText({ text }: { text: string }) {
-  return text.split(CI_LOG_KEYWORDS).map((part, index) => index % 2 === 0 ? part : <mark key={index}>{part}</mark>);
-}
-
 const WORDS: Record<string, string> = { failing: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled', neutral: 'Neutral' };
 
 function CheckRow({ pr, check, replaced, onLogOpen }: {
@@ -614,9 +628,10 @@ function CheckRow({ pr, check, replaced, onLogOpen }: {
   const end = check.category === 'pending' ? null : `${check.category} ${check.completedAt}`;
   const [began] = useState(end);
   const word = check.category === 'pending' ? running ? 'Running' : 'Queued' : WORDS[check.category];
-  const time = check.completedAt && check.startedAt ? duration(check.startedAt, check.completedAt)
-    // GitHub stamps started_at when a run is created, so only in_progress has really started.
-    : running && check.startedAt ? `started ${relativeTime(check.startedAt)}` : null;
+  // GitHub stamps started_at when a run is created, so only in_progress has really started.
+  const since = running ? check.startedAt : null;
+  const took = check.completedAt && check.startedAt ? duration(check.startedAt, check.completedAt) : null;
+  const time = took ?? (since && `started ${relativeTime(since)}`);
   const name = check.name ?? 'Check';
   const logLabel = error ? 'Retry log' : expanded && !loading ? 'Hide log' : 'Show log';
   const slow = useWaiting(loading);
@@ -664,7 +679,8 @@ function CheckRow({ pr, check, replaced, onLogOpen }: {
       <CheckIcon category={check.category} running={running} />
       <HostMark gitlab={provider === 'GitLab'} size={18} />
       <span className="merge-check__name">{name}</span>
-      {time !== null && <span className="merge-check__time">{time}</span>}
+      {/* The ring says that it runs, so the row adds only how long. Its title has the whole sentence. */}
+      {time && <span className="merge-check__time">{took ?? relativeTime(since, { suffix: false })}</span>}
       <span className="merge-check__actions">
         <button type="button" aria-expanded={expanded} aria-controls={logId} disabled={jobId === null} aria-disabled={loading || undefined} aria-busy={loading || undefined}
           title={jobId === null ? 'Inline logs are available for jobs' : logLabel} aria-label={logLabel} onClick={toggleLog}>
@@ -675,14 +691,8 @@ function CheckRow({ pr, check, replaced, onLogOpen }: {
         </button>
       </span>
     </div>
-    {expanded && <div className="merge-check__log" id={logId}>
-      {loading && <Loading className="p-0">Loading log…</Loading>}
-      {error && <div role="alert">{error}</div>}
-      {log !== null && <>
-        <p>{error ? 'Failure annotations. Open in browser for job details.' : 'Diagnostic excerpt. Open in browser for the complete log.'}</p>
-        <pre tabIndex={0} aria-label={`${name} log`}><CiLogText text={log || 'This job returned an empty log.'} /></pre>
-      </>}
-    </div>}
+    {expanded && <CheckLog id={logId} name={name} how={word ?? 'Passed'} failed={check.category === 'failing'} time={time} loading={loading} error={error} log={log}
+      onBrowser={browserUrl === null ? undefined : () => { void openBrowser(); }} onClose={() => setExpanded(false)} />}
   </div>;
 }
 
@@ -690,7 +700,7 @@ function CheckIcon({ category, running }: { category: string; running: boolean }
   if (category === 'failing') return <Verdict passed={false} label="Failed" />;
   if (category === 'pending') return <PendingRing className="merge-check__icon" running={running} />;
   if (category === 'successful') return <Verdict passed label="Passed" />;
-  return <CircleSlash className="merge-check__icon is-skipped" aria-hidden="true" />;
+  return <CircleSlash className="merge-check__icon" aria-hidden="true" />;
 }
 
 function isRunning(check: CheckRun): boolean {
@@ -699,7 +709,7 @@ function isRunning(check: CheckRun): boolean {
 
 /** The ring turns while a check runs and stays still while it is queued, so the row needs no "Running" word. */
 function PendingRing({ className, running }: { className: string; running: boolean }): ReactNode {
-  const ring = <CircleDashed className={`${className} is-pending`} aria-hidden="true" />;
+  const ring = <CircleDashed className={className} aria-hidden="true" />;
   return running ? <span className="merge-box__turn">{ring}</span> : ring;
 }
 

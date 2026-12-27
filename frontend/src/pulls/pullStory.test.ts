@@ -16,7 +16,7 @@ import { ISSUE, OLDER_TICKET, PAGE, TICKET, workRef } from '../fixtures/workRefs
 import type { TimelineEntry } from '../types';
 import { entry, NEXT_TASK, REPAIR_TASK, STORY, STORY_PULL, STORY_TASK } from './fixtures/pullStory';
 import { timelineActivity } from './fixtures/pullRequest';
-import { pullEnd, pullStanding, pullStory, type PullStory } from './pullStory';
+import { pullEnd, pullEnding, pullStory, type PullStory } from './pullStory';
 
 const told = (rows: TimelineEntry[]): PullStory => {
   const story = pullStory(rows);
@@ -132,7 +132,7 @@ describe('pullStory', () => {
   });
 });
 
-describe('how a pull request stands', () => {
+describe('how a pull request ended', () => {
   it('takes who ended it, and when, from the page’s own events', () => {
     expect(pullEnd(STORY_PULL, true)).toEqual({ at: '2026-12-23T12:00:00Z', by: 'ben' });
     const closed = [timelineActivity({ actor: 'cleo', eventType: 'closed', timestamp: '2026-12-22T09:00:00Z' }), timelineActivity({ actor: 'ana', eventType: 'reopened' }),
@@ -143,11 +143,7 @@ describe('how a pull request stands', () => {
 
   it('says it in words, by the days of the calendar', () => {
     // Without a zone these are the local days that the words are about.
-    const now = Date.parse('2026-12-24T14:00:00');
-    const open = (createdAt: string | null) => pullStanding(null, createdAt, null, now);
-    expect([open('2026-12-22T13:00:00'), open('2026-12-23T23:00:00'), open('2026-12-24T09:00:00'), open('2026-12-24T13:30:00'), open(null)])
-      .toEqual(['open for 2 days', 'open for 1 day', 'open for 5 hours', 'just opened', 'open']);
-    const ended = (state: 'merged' | 'closed', at: string | null) => pullStanding(state, '2026-12-21T09:00:00', at, now);
+    const ended = (state: 'merged' | 'closed', at: string | null) => pullEnding(state, '2026-12-21T09:00:00', at);
     expect([ended('merged', '2026-12-23T08:00:00'), ended('closed', '2026-12-24T10:00:00'), ended('merged', '2026-12-21T23:59:00'), ended('merged', '2026-12-22T00:01:00'), ended('closed', null)])
       .toEqual(['merged after 2 days', 'closed after 3 days', 'merged the same day', 'merged after 1 day', 'closed']);
   });

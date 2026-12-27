@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Failure, Loading, Prose } from '@shifting/ui/slate';
+import { Button, EpicIcon, Failure, Loading, Prose } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
-import { CodeXml, ExternalLink, Flag, Link, ListChecks, Maximize2, Pin, PinOff } from 'lucide-react';
+import { CodeXml, ExternalLink, Link, Maximize2, Pin, PinOff } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageInTab, useKeyboardIn, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { StartItemDialog } from '../agents/StartItemDialog';
@@ -41,7 +41,7 @@ import { zoomReference } from '../githubReference';
 import { errorMessage } from '../errorMessage';
 import RepoCrumb from '../RepoCrumb';
 import { useRecentTouch } from '../recent/useRecentTouch';
-import { relativeTime } from '@shifting/ui/relativeTime';
+import { repoShort } from '../reviews/model';
 import { issueCard } from '../starred/StarButton';
 import type {
   Bridge,
@@ -55,15 +55,15 @@ import type {
   WorkspaceIssueTimelineEventDto,
   WorkspaceIssueTypeDto,
 } from '../types';
-import UserAvatar from '../UserAvatar';
 import { openInPlace } from '../workListOpening';
+import { EpicFact, ParentFact } from '../WorkFacts';
 import WorkHeader, { DetailsButton, useHeading, useScrolled, type WorkChoice } from '../WorkHeader';
 import { EpicTabs, workProgress } from './EpicTabs';
 import { EpicWork } from './EpicView';
 import { epicIdentity, startEpicWork, useWorkItems } from './epics';
 import { notifyIssueDevelopmentChanged } from './issueDevelopment';
-import IssueDetails, { IssueChips, openLinkedIssue, type IssuePerson } from './IssueDetails';
-import { EpicBadge, type Issue } from './IssueRow';
+import IssueDetails, { IssueFacts, openLinkedIssue, type IssuePerson } from './IssueDetails';
+import type { Issue } from './IssueRow';
 import { CLOSED_STATUS, IssueMark, IssueStatus, statusCloses, storedStatus } from './IssueStatus';
 import { useUnmarkEpic } from './useUnmarkEpic';
 import { copied } from '../said';
@@ -462,35 +462,30 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       { id: 'pin', label: pinned ? 'Unpin' : 'Pin to the work list', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '',
         run: () => setPinned({ key: pinKey, title: issue.title, reference: `${repository} #${issue.number}`, target: { kind: 'issue', repo: repository, number: issue.number, workspaceId } }, !pinned) },
       // Start took its button, and the details that list it are put away.
-      ...link !== null && canStart && !details.shown && !inTab ? [{ id: 'task', label: 'Open the last task', icon: <ListChecks aria-hidden="true" />, hint: '', run: showTask }] : [],
-      ...readOnly ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', disabled: changingEpic !== null, run: () => { void toggleEpic(issue); } }],
+      ...link !== null && canStart && !details.shown && !inTab ? [{ id: 'task', label: 'Open the last task', icon: <CodeXml aria-hidden="true" />, hint: '', run: showTask }] : [],
+      ...readOnly ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <EpicIcon />, hint: '', disabled: changingEpic !== null, run: () => { void toggleEpic(issue); } }],
     ].map(choice => ({ ...choice, section: 'Issue' as const }));
     const mark = <IssueMark status={status} />;
     const parent = standing?.parent ?? null;
+    const parentIsEpic = parent?.repository.toLowerCase() === repository.toLowerCase() && snapshot?.issues.some(each => each.number === parent.number && each.isEpic) === true;
     return <WorkHeader key={issue.number} beside={beside} compact={scrolled || workShown} heading={workShown ? null : heading} mark={mark}
       star={issueCard(repository, issue, workspaceId)} menu={menu} onRefresh={refreshSelected} refreshing={detailLoading}
       title={<h1 className="work-head__title"><span title={issue.title}>{linkIssueNumbers(issue.title, repository, true)}</span><span className="work-head__number">{` #${issue.number}`}</span></h1>}
-      lead={beside ? <span className="work-head__lead">
-        <UserAvatar login={issue.author} avatarUrl={issue.authorAvatarUrl} size={20} />
-        <RepoCrumb repo={repository} size={16} radius={4} className="work-fact work-fact--repo" workspaceId={workspaceId} />
-        {issue.createdAt !== '' && <time dateTime={issue.createdAt} title={issue.createdAt}>{relativeTime(issue.createdAt)}</time>}
-      </span> : <span className="work-head__where">
-        {mark}<span className="work-head__at"><RepoCrumb repo={repository} label={repository.slice(repository.lastIndexOf('/') + 1)} size={16} className="work-head__repo" workspaceId={workspaceId} />
+      lead={beside ? <span className="work-head__lead"><RepoCrumb repo={repository} size={16} className="work-fact work-fact--repo" workspaceId={workspaceId} /></span> : <span className="work-head__where">
+        {mark}<span className="work-head__at"><RepoCrumb repo={repository} label={repoShort(repository)} size={16} className="work-head__repo" workspaceId={workspaceId} />
           <span className="work-head__number">#{issue.number}</span></span>
         <span className="work-head__here" title={issue.title}>{issue.title}</span>
       </span>}
       facts={<>
         <IssueStatus key={issue.number} status={status} standing={standing} workspaceId={workspaceId} number={issue.number} busy={changingStatus}
           onChange={(next, duplicateOf) => { void changeStatus(issue, () => window.bridge.updateWorkspaceIssueStatus(workspaceId, issue.number, next, duplicateOf)); }} />
-        {issue.isEpic && <EpicBadge />}
-        {parent !== null && <span className="work-fact">Parent <button type="button" className="work-sum issue-parent" title={parent.title} onClick={() => openLinkedIssue(parent, workspaceId, repository)}>
-          <IssueMark status={parent.status} size={14} /><span>{parent.title}</span></button></span>}
-        {!details.shown && <IssueChips issue={issue} metadata={metadata} issueType={issueType} standing={standing} workspaceId={workspaceId} repository={repository} onDetails={details.onToggle} />}
+        {issue.isEpic && <EpicFact />}
+        {parent !== null && <ParentFact mark={parentIsEpic ? undefined : <IssueMark status={parent.status} size={14} />} title={parent.title} onOpen={() => openLinkedIssue(parent, workspaceId, repository)} />}
+        {!details.shown && <IssueFacts issue={issue} metadata={metadata} issueType={issueType} standing={standing} workspaceId={workspaceId} repository={repository} onDetails={details.onToggle} />}
       </>}
       // Beside its task the conversation is already open.
       act={inTab ? null : canStart ? <Button variant="outline" size="sm" type="button" onClick={() => setStartingIssue(issue)}><CodeXml aria-hidden="true" />Start task</Button>
-        : link !== null && <Button variant="outline" size="sm" type="button" onClick={showTask}>
-          {taskRow?.status === 'running' ? <i className="task-buttons__mark is-running issue-task-mark" aria-hidden="true" /> : <CodeXml aria-hidden="true" />}{taskRow?.status === 'running' ? 'Working' : 'Open task'}</Button>}
+        : link !== null && <Button variant="outline" size="sm" type="button" onClick={showTask}><CodeXml aria-hidden="true" />Open task</Button>}
       details={workShown ? undefined : details}
       views={epic !== null && <div className="pull-detail__views"><EpicTabs source="Overview" progress={workProgress(work.value, epicIdentity(epic))} work={workShown}
         onWork={shown => setWorkFor(shown ? issue.number : null)} /></div>}
@@ -533,7 +528,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
             participants={participants} metadata={metadata} issueType={issueType}
             work={{ tasks: taskRow === null || link === null ? [] : [{ ...taskRow, end: link.ended && task !== null ? <TaskEnd task={task} /> : undefined, open: false,
               onOpen: () => { bringIssue(repository, selected.number); openTask(link); } }],
-              start: canStart ? [{ id: 'development', label: 'Start development', icon: <CodeXml aria-hidden="true" />, hint: '', run: () => setStartingIssue(selected) }] : [] }}
+              start: canStart ? [{ id: 'development', label: 'Start task', icon: <CodeXml aria-hidden="true" />, hint: '', run: () => setStartingIssue(selected) }] : [] }}
             onMetadataChange={(assignees, labels) => updateIssueMetadata(selected.number, assignees, labels)} onTypeChange={type => updateIssueType(selected.number, type)}
             onLinked={() => { void loadDetail(selected.number, true); }} />}>
             <div className="pull-detail__body">

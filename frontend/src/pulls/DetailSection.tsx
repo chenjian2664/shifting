@@ -16,12 +16,17 @@ import { Check, Lock, X, type LucideIcon } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { providerName, useHostingPresentation } from './PullRequestWorkspace';
 
-/** One part of the details beside a pull request: what it is called, how much it holds, and what can be added to it. */
-export function DetailSection({ title, count, tools, onlyYou = false, children }: {
-  title: string; count?: string; tools?: ReactNode; /** None of it is on the pull request's own site. */ onlyYou?: boolean; children: ReactNode;
+/**
+ * One part of the details beside a pull request: what it is called, how much it holds, and what can be added to it. One that holds nothing is
+ * that line alone, with `none` in it, also while its first entry is added under it, so nothing moves under the hand. Such parts stand together as
+ * rows do, and a picker around one takes `is-empty` too.
+ */
+export function DetailSection({ title, count, tools, onlyYou = false, none, children }: {
+  title: string; count?: string; tools?: ReactNode; /** None of it is on the pull request's own site. */ onlyYou?: boolean;
+  /** Says that it holds nothing, such as "None". */ none?: ReactNode; children?: ReactNode;
 }) {
-  return <section className="pull-details__section" aria-label={title}>
-    <header><h3>{title}</h3>{onlyYou && <OnlyYou />}{count !== undefined && <span className="work-count">{count}</span>}{tools && <span className="pull-details__tools">{tools}</span>}</header>
+  return <section className={`pull-details__section${none ? ' is-empty' : ''}`} aria-label={title}>
+    <header><h3>{title}</h3>{onlyYou && <OnlyYou />}{count !== undefined && <span className="work-count">{count}</span>}{none && <span className="pull-details__none">{none}</span>}{tools && <span className="pull-details__tools">{tools}</span>}</header>
     {children}
   </section>;
 }
@@ -33,11 +38,6 @@ function OnlyYou() {
 
 export function DetailTool({ label, icon: Icon, ...button }: { label: string; icon: LucideIcon } & Omit<ComponentProps<typeof Button>, 'children'>) {
   return <Button variant="ghost" size="icon-sm" type="button" aria-label={label} title={label} {...button}><Icon aria-hidden="true" /></Button>;
-}
-
-/** Said where a part holds nothing. */
-export function DetailNone({ children = 'None' }: { children?: ReactNode }) {
-  return <p className="pull-details__none">{children}</p>;
 }
 
 export function Verdict({ passed, label }: { passed: boolean; label: string }) {

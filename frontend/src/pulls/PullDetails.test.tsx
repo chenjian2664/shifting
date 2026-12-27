@@ -16,7 +16,7 @@ import { expect, it } from 'vitest';
 import { previewTask } from '../agents/fixtures/previewBridge';
 import type { AgentTaskDto, PullTicketDto } from '../types';
 import { prDetail } from './fixtures/pullRequest';
-import { LinkedIssues } from './PullDetails';
+import { LinkedIssues, taskName } from './PullDetails';
 
 const ticket = (issueId: string, count: number, extra: Partial<PullTicketDto> = {}): PullTicketDto => ({
   key: `DEMO-${issueId}`, title: `Uploads fail over ${issueId} MB`, status: 'In progress', count, connectionId: 'account', cloudId: 'cloud', issueId, ...extra });
@@ -26,6 +26,13 @@ const rows = (task: AgentTaskDto | null, tickets: PullTicketDto[]) => {
     canEdit={false} onDetailUpdate={() => {}} />);
   return [...html.matchAll(/<button.*?<\/button>/gs)].map(([row]) => row.replace(/<small[^>]*>/, ' / ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' '));
 };
+
+it('names a task by its agent where the page has the same title already', () => {
+  const task = { title: 'Raise the upload limit', agent: 'Codex' };
+  expect(taskName(task, 'Raise the upload limit')).toBe('Codex');
+  expect(taskName(task, 'Raise the limit')).toBe('Raise the upload limit');
+  expect(taskName({ ...task, agent: undefined }, 'Raise the upload limit')).toBe('Raise the upload limit');
+});
 
 it('shows each ticket behind a pull request once, with where it stands and how many comments are new', () => {
   const task: AgentTaskDto = { ...previewTask('workspace', 'task'), issueSource: null, jiraSource: { connectionId: 'account', cloudId: 'cloud', issueId: '7', key: 'DEMO-7',

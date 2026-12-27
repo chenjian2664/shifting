@@ -17,7 +17,7 @@
 .rel-group:not(:last-child)::before { content: ''; position: absolute; top: 24px; bottom: calc(-1 * var(--space-3)); left: 12px; width: 1px; background: var(--border); }
 .rel-group__node { display: grid; width: 24px; height: 24px; place-items: center; border-radius: var(--radius-full); background: var(--muted); color: var(--muted-foreground); }
 .rel-group__node > svg { width: 14px; height: 14px; }
-.rel-group__head { padding: var(--space-0-5) 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.rel-group__head { padding: var(--space-0-5) 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .rel-row { display: flex; width: calc(100% + var(--space-4)); min-height: 28px; box-sizing: border-box; align-items: center; gap: var(--space-2); margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rel-row:hover:not(:disabled, .is-current) { background: var(--hover); }
 .rel-row.is-current { background: var(--selection-fill); }
@@ -26,7 +26,7 @@
 .rel-row__num { flex: 0 1 auto; min-width: 40px; max-width: 50%; overflow: hidden; color: var(--muted-foreground); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .rel-row__title { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
 .rel-row__title.is-task { color: var(--muted-foreground); }
-.rel-row__live { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--info-text); font-size: var(--font-size-sm); white-space: nowrap; }
+.rel-row__live { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--info-text); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 .rel-row__live > i { width: 6px; height: 6px; border-radius: var(--radius-sm); background: currentColor; }
 .rel-row .pr-counts { flex: none; }
 .rel-list .sh-quiet { height: 28px; margin: 0 calc(-1 * var(--space-2)); font: var(--menu-font); }
@@ -44,7 +44,7 @@
 .pulls-search.rel-link-search { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; }
 .pulls-search.rel-link-search > input { height: 28px; }
 .rel-link-form__row > .sh-btn { height: 28px; }
-.rel-link-form__error { color: var(--destructive); font-size: var(--font-size-sm); }
+.rel-link-form__error { color: var(--destructive); font-size: var(--font-size-sm); line-height: 16px; }
 /* Matches from the pull request list, drawn as related rows; picking one links it. */
 .rel-link-results { display: flex; flex-direction: column; }
 .rel-link-results > .rel-row:disabled { cursor: default; opacity: 0.6; }

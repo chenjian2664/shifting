@@ -20,6 +20,10 @@
 .next-task { display: flex; transition: opacity var(--fade-in); }
 .merge-button.is-merged + .next-task { position: absolute; visibility: hidden; opacity: 0; }
 :root .merge-button > [data-slot="button"].is-stuck > svg:first-child { color: var(--destructive); }
+:root .merge-button > [data-slot="button"].is-waiting > svg:first-child { color: var(--warning-text); }
+/* As quiet as the header's other icons until the merge is the user's to press. */
+:root .merge-button.is-quiet > [data-slot="button"] { position: relative; }
+:root .merge-button.is-quiet > [data-slot="button"]:not(:hover, [aria-expanded="true"]) { color: var(--muted-foreground); }
 :root .merge-button > [data-slot="button"] + [data-slot="button"] { margin-left: -1px; border-radius: 0 var(--control-radius) var(--control-radius) 0; }
 :root .merge-button > [data-slot="button"]:has(+ [data-slot="button"]) { border-radius: var(--control-radius) 0 0 var(--control-radius); }
 .slate-menu.merge-box { position: absolute; z-index: 20; top: calc(100% + var(--space-1-5)); right: 0; display: flex; width: 344px; max-height: calc(100vh - 80px); flex-direction: column; padding: var(--space-2) 0 0; overflow: hidden auto; white-space: normal; }
@@ -30,12 +34,11 @@
 .merge-box__row:focus-visible { outline-offset: -2px; }
 .merge-box__label { flex: 1 1 auto; min-width: 0; }
 .merge-box__grow { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.merge-box__quiet { color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.merge-box__note { color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.merge-box__quiet { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.merge-box__note { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .merge-box__mark { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
 .merge-box__mark.is-passed { color: var(--success-text); }
 .merge-box__mark.is-failed { color: var(--destructive); }
-.merge-box__mark.is-pending { color: var(--warning-text); }
 /* A box around the ring turns, as in Slate's spinner, which says why. */
 .merge-box__turn { display: inline-flex; flex: none; }
 @media (prefers-reduced-motion: no-preference) { .merge-box__turn { animation: sh-spin 3s linear infinite; } }
@@ -44,15 +47,13 @@
 .merge-box__chevron { flex: none; width: 14px; height: 14px; color: var(--muted-foreground); transition: transform 0.15s; }
 .merge-box__row[aria-expanded="true"] .merge-box__chevron { transform: rotate(180deg); }
 
-.merge-check__row { display: flex; min-width: 0; height: 30px; align-items: center; gap: var(--space-2); padding: 0 var(--space-1-5) 0 var(--space-3); font-size: var(--font-size-sm); }
-.merge-check__icon { flex: none; width: 16px; height: 16px; }
+.merge-check__row { display: flex; min-width: 0; height: 30px; align-items: center; gap: var(--space-2); padding: 0 var(--space-1-5) 0 var(--space-3); font-size: var(--font-size-sm); line-height: 16px; }
+.merge-check__icon { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
 /* How one ended takes the place of its ring. */
 .merge-check.has-ended > .merge-check__row > :first-child { animation: appear var(--fade-in); }
-.merge-check__icon.is-pending { color: var(--warning-text); }
-.merge-check__icon.is-skipped { color: var(--muted-foreground); }
 .merge-check__name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .merge-check.is-skipped .merge-check__name, .merge-check.is-neutral .merge-check__name, .merge-check.is-cancelled .merge-check__name { color: var(--muted-foreground); }
-.merge-check__time { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.merge-check__time { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Show log and Open in browser appear on hover or focus, and stay while the log is open. */
 .merge-check__actions { display: flex; flex: none; align-items: center; opacity: 0; }
 .merge-check__row:hover .merge-check__actions, .merge-check__actions:focus-within, .merge-check.is-open .merge-check__actions { opacity: 1; }
@@ -61,15 +62,30 @@
 .merge-check__actions > button:disabled { opacity: 0.4; cursor: default; }
 .merge-check__actions svg { width: 14px; height: 14px; }
 .merge-check.is-open .merge-check__actions > button:first-child { background-image: linear-gradient(var(--hover) 0 0); }
-.merge-check__log { margin: 0 var(--space-2) var(--space-1-5) var(--space-3); min-width: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.merge-check__log > p { margin: 0 0 var(--space-1); }
-.merge-check__log > pre { max-height: 300px; margin: 0; padding: var(--space-2) var(--space-2-5); overflow-x: hidden; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); font: var(--code-font-size)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.merge-check__log mark { border-radius: 2px; background: var(--destructive-subtle); color: var(--destructive); }
+/* A check's log hangs left of its row, up to 880px wide and clear of the rail: down from the row, up from it where the window ends, else at its foot.
+   Without room beside the row it hangs under it. */
+.merge-check { anchor-name: --check-row; anchor-scope: --check-row; }
+.slate-menu.check-log { position: fixed; position-anchor: --check-row; inset: anchor(top) calc(anchor(left) + var(--space-6)) auto max(56px, calc(anchor(left) - 904px)); width: auto; min-width: min(360px, 100vw - 2 * var(--space-3)); max-height: min(60vh, 560px); margin: 0;
+  flex-direction: column; padding: 0; overflow: hidden; position-try-fallbacks: --check-log-up, --check-log-foot, --check-log-under; }
+.slate-menu.check-log:popover-open { display: flex; }
+@position-try --check-log-up { inset: auto calc(anchor(left) + var(--space-6)) anchor(bottom) max(56px, calc(anchor(left) - 904px)); }
+@position-try --check-log-foot { inset: auto calc(anchor(left) + var(--space-6)) var(--space-3) max(56px, calc(anchor(left) - 904px)); }
+@position-try --check-log-under { inset: anchor(bottom) var(--space-3) auto; }
+.check-log__head { display: flex; height: 40px; flex: none; align-items: center; gap: var(--space-2); padding: 0 var(--space-1-5) 0 var(--space-4); border-bottom: 1px solid var(--border); }
+.check-log__head small { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.check-log__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check-log__failed { color: var(--destructive-text); }
+.check-log__tools { display: flex; flex: none; align-items: center; gap: var(--space-0-5); margin-left: auto; color: var(--muted-foreground); }
+.check-log__tools > small { margin-right: var(--space-1-5); }
+.check-log__error { margin: 0; padding: var(--space-3) var(--space-4); color: var(--destructive-text); }
+.check-log > pre { position: relative; min-height: 0; margin: 0; padding: var(--space-3) var(--space-4); overflow: auto; font: var(--code-font-size)/20px var(--font-mono); white-space: pre; }
+.check-log > pre:focus-visible { outline-offset: -2px; }
+.check-log mark { border-radius: 2px; background: var(--destructive-subtle); color: var(--destructive-text); }
 
 .merge-box__conflicts { display: flex; flex-direction: column; }
 .merge-box__files { display: flex; flex-direction: column; padding: var(--space-0-5) 0 var(--space-1-5); }
 .merge-box__file { display: flex; min-width: 0; height: 28px; align-items: baseline; gap: var(--space-2); padding: var(--space-1-5) var(--space-3) 0 var(--space-9); box-sizing: border-box; font: var(--code-font-size) var(--font-mono); }
-.merge-box__file-name { flex: 0 1 auto; min-width: 40px; overflow: hidden; color: var(--brand-text); white-space: nowrap; text-overflow: ellipsis; }
+.merge-box__file-name { flex: 0 1 auto; min-width: 40px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* The folder shrinks from its start, so the part nearest the file stays visible. */
 .merge-box__file-dir { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--muted-foreground); white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
 /* Asking the developer agent to fix the conflicts: one line and a button, unfolding to the agent choice when no task exists yet. */
@@ -80,9 +96,9 @@
 .merge-box__fix-row > .sh-btn { flex: none; height: 28px; padding: 0 var(--space-3); font-size: var(--ui-font-size); }
 .merge-box__link { padding: 0; color: var(--brand-text); }
 .merge-box__launch { display: flex; flex-wrap: wrap; min-width: 0; align-items: flex-end; gap: var(--space-2); padding-left: var(--space-6); }
-.merge-box__choice { display: flex; flex: 1 1 140px; flex-direction: column; gap: var(--space-1); min-width: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.merge-box__choice > select { width: 100%; min-width: 0; height: 28px; padding: 0 var(--space-1-5); border: 1px solid var(--input); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font: inherit; font-size: var(--ui-font-size); }
-.merge-box__launch > p { flex: 1 1 100%; margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.merge-box__choice { display: flex; flex: 1 1 140px; flex-direction: column; gap: var(--space-1); min-width: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.merge-box__choice > select { width: 100%; min-width: 0; height: 28px; padding: 0 var(--space-1-5); border: 1px solid var(--input); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font: inherit; font-size: var(--ui-font-size); line-height: 20px; }
+.merge-box__launch > p { flex: 1 1 100%; margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .merge-box__launch-actions { display: flex; flex: 1 1 100%; justify-content: flex-end; gap: var(--space-2); }
 .merge-box__launch-actions > .sh-btn { height: 28px; padding: 0 var(--space-3); font-size: var(--ui-font-size); }
 
@@ -95,6 +111,6 @@
 /* Said in the place of the action, so the box keeps its size. */
 .merge-button.is-merged .merge-box__action > :not(.merge-box__merged) { visibility: hidden; }
 .merge-box__merged { position: absolute; inset: 0; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); animation: appear var(--fade-in); }
-.merge-box__error { flex: 1 1 100%; color: var(--destructive); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.merge-box__error { flex: 1 1 100%; color: var(--destructive); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
 :root .merge-box__go { flex: 1; height: 32px; }
 .merge-box > [class*="verdict"] { margin: var(--space-2) var(--space-3) 0; }
