@@ -51,7 +51,7 @@ export async function run(): Promise<ScenarioResult[]> {
   const app = openWorkListApp({ hasPat: () => start.promise, onAppNavigation: listener => { press = listener; return () => {}; } });
   const passed: ScenarioResult[] = [];
   const names: Record<string, string> = { two: 'contributor/two', three: 'contributor/three', four: 'contributor/four', five: 'contributor/five', six: 'contributor/six', seven: 'contributor/seven',
-    eight: 'contributor/eight', nine: 'contributor/nine', ten: 'contributor/ten', [app.workspace.id]: app.workspace.name };
+    eight: 'contributor/eight', nine: 'contributor/nine', ten: 'contributor/ten', eleven: 'contributor/eleven', twelve: 'contributor/twelve', [app.workspace.id]: app.workspace.name };
   /** The reads that wait, by workspace; the others are answered at once. */
   const waiting = new Map<string, PromiseWithResolvers<WorkspaceDto>>();
   const spaceOf = (id: string) => workspaceFixture({ id, name: names[id], monitoredRepo: names[id].split('/')[1] });
@@ -170,6 +170,13 @@ export async function run(): Promise<ScenarioResult[]> {
     go(route('nine')); await settle(); button('Recent', element('.browser-rail__places')).click(); await settle();
     assert(window.location.hash === '#/recent', `Its own icon calls the workspace off: ${window.location.hash}`);
     answer(); await wait(60); went('Recent');
+    const places = element('.browser-rail__places'), recent = button('Recent', places);
+    for (const [id, off] of [['eleven', () => recent.click()], ['twelve', () => press([...places.querySelectorAll('button')].indexOf(recent) + 1)]] as const) {
+      app.openPin(7); await until(() => onScreen() === pull(7), 'A pull request over it');
+      answer = hold(id); go(route(id)); await settle(); off(); await settle();
+      assert(window.location.hash === '#/recent', `So do its icon and its key from under a page: ${window.location.hash}`);
+      answer(); await wait(60); assert(onScreen() === 'Recent', `and the place shows: ${onScreen()}`);
+    }
     app.openPin(7); await until(() => onScreen() === pull(7), 'A pull request over it');
     answer = hold('ten'); from();
     const newTask = () => window.dispatchEvent(new CustomEvent(OPEN_NEW_TASK, { detail: 'ten' }));
@@ -204,6 +211,17 @@ export async function run(): Promise<ScenarioResult[]> {
     await until(() => onScreen() === 'a ticket', 'With Jira connected the ticket opens');
     went(pull(8), 'a ticket');
     assert(connectionReads === before, 'and nobody is asked which Jira that is');
+    connections = []; window.dispatchEvent(new Event(JIRA_CHANGED)); await until(() => connectionReads > before, 'Jira is gone again'); await settle();
+    go('#/recent'); await until(() => onScreen() === 'Recent', 'A place once more'); app.openPin(7); await until(() => onScreen() === pull(7), 'and a pull request over it');
+    await until(() => document.querySelectorAll('[data-id="focus:jira:site:1"]').length === 1, 'The list is there once more');
+    const slow = Promise.withResolvers<JiraConnection[]>(), { listJiraConnections } = app.stubs;
+    Object.assign(app.stubs, { listJiraConnections: () => slow.promise });
+    row('Ticket without an address').click(); await settle();
+    assert(onScreen() === pull(7) && marked() === 'Ticket without an address', `A ticket whose Jira is asked for first leaves the page: ${onScreen()}, ${marked()}`);
+    button('Recent', element('.browser-rail__places')).click(); await until(() => onScreen() === 'Recent', 'While Jira is asked, the place under the page is picked');
+    slow.resolve([CONNECTED]); await wait(60);
+    assert(onScreen() === 'Recent', `A ticket that comes after that does not open: ${onScreen()}`);
+    Object.assign(app.stubs, { listJiraConnections });
     passed.push({ name: 'a ticket' });
     return passed;
   }

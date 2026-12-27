@@ -34,6 +34,7 @@ import { workspaceRoute } from './workspaces/model';
 import { useRunningTasks } from './agents/RunningTasks';
 import { NavRow, type NavRowProps } from './NavRow';
 import { WorkList } from './WorkList';
+import { openRoute } from './workListOpening';
 import Avatar from './Avatar';
 import { SelectPill } from './settings/primitives';
 import { useUserProfile } from './settings/ProfilePage';
@@ -251,7 +252,7 @@ function WorkspaceSwitcher({ workspace }: { workspace: WorkspaceDto }) {
   const [open, setOpen] = useState(false);
   const { value: all, error: unread, read } = useLoaded(() => window.bridge.listWorkspaces(), open);
   const menu = useMenu(() => setOpen(false), true);
-  const go = (hash: string) => { setOpen(false); window.location.hash = hash; };
+  const go = (hash: string) => { setOpen(false); openRoute(hash); };
   return (
     <div className="app-sidebar__picker app-sidebar__switcher">
       <button type="button" className="app-sidebar__ws-head" aria-haspopup="listbox" aria-expanded={open}

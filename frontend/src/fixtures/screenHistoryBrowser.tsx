@@ -15,6 +15,7 @@ import { flushSync } from 'react-dom';
 import { prDetail } from '../pulls/fixtures/pullRequest';
 import { EMPTY_TIMELINE_PAYLOAD } from '../pulls/model';
 import { zoomReference } from '../githubReference';
+import { LEAVE_PAGE } from '../Zoom';
 import { openWorkListApp } from './workListApp';
 import { assert, button, changeInput, element, settle, until } from './harness';
 import '../index.css';
@@ -139,6 +140,74 @@ export async function run(): Promise<{ name: string }[]> {
     button('Show over the app').click(); await settle();
     press('Escape'); await shows('recent · page 8', 'Closing the web page leaves the app where it is');
     passed.push({ name: 'beside the app' });
+    return passed;
+  }
+  finally { app.dispose(); }
+}
+
+/** A pull request opened over a workspace's Overview gives it back, though the address was the Overview's all along. */
+export async function runWorkspace(): Promise<{ name: string }[]> {
+  const app = openWorkListApp();
+  const { workspace, stubs, openPin, repo } = app;
+  const passed: { name: string }[] = [];
+  let pressPlace: (target: number) => void = () => {};
+  Object.assign(stubs, { onAppNavigation: (listener: typeof pressPlace) => { pressPlace = listener; return () => {}; } });
+  const home = `#/workspaces/${workspace.id}`;
+  const page = () => cards().find(card => card.classList.contains('is-page'));
+  const pull = async (why: string) => until(() => { const shown = page(); return shown !== undefined && numberOf(shown) === '7'; }, why);
+  const overview = async (why: string) => {
+    await until(() => cards().length === 0 && document.querySelector('.ws-bar [aria-current="page"]')?.textContent === 'Overview', why);
+    assert(window.location.hash === home, `${why}: ${window.location.hash}`);
+    assert(element<HTMLElement>('.app-content').inert === false, `${why}, and takes clicks`);
+  };
+  const places = () => element('.browser-rail__places');
+  const ways: [string, () => Promise<void>][] = [
+    ['name in the header', async () => { await until(() => page()?.querySelector('button.work-head__repo') != null, 'The header names the repository'); element<HTMLElement>('button.work-head__repo', page()).click(); }],
+    ['workspace switcher', async () => {
+      element<HTMLElement>('.app-sidebar__ws-head').click(); await settle();
+      element<HTMLElement>('.app-sidebar__switcher [role="option"][aria-selected="true"]').click();
+    }],
+    ['Workspaces in the column', async () => { button('Workspaces', places()).click(); }],
+    ['shortcut of Workspaces', async () => { pressPlace([...places().querySelectorAll('button')].findIndex(place => place.title.startsWith('Workspaces')) + 1); }],
+  ];
+  try {
+    await until(() => document.querySelector('.rc-page h1') !== null && document.querySelector('section[aria-label="Pinned"]') !== null, 'The app opens on Recent');
+    window.location.hash = home; await overview('The workspace opens');
+    for (const [name, press] of ways) {
+      openPin(7); await pull(`${name}: the pull request opens`);
+      assert(window.location.hash === home, `${name}: it stands over the Overview`);
+      await press(); await overview(`${name}: the Overview is back`);
+      windowButton('Back').click(); await pull(`${name}: Back returns to the pull request`);
+      windowButton('Forward').click(); await overview(`${name}: Forward leaves it again`);
+      passed.push({ name });
+    }
+    zoomReference({ kind: 'pull', repo, number: 7, workspaceId: workspace.id }); await until(() => cards().length === 1, 'It opens as a card too');
+    button('Workspaces', places()).click(); await overview('The card closes as well');
+    button('Workspaces', places()).click();
+    await until(() => window.location.hash === '#/workspaces', 'With nothing over the workspace, Workspaces lists them all');
+    passed.push({ name: 'all workspaces' });
+
+    // Stands for a card with unsaved work, which holds the leaving back until it is answered.
+    const held: (() => void)[] = [];
+    const hold = (event: Event) => { event.preventDefault(); held.push((event as CustomEvent<() => void>).detail); };
+    window.location.hash = home; await overview('The workspace again');
+    window.addEventListener(LEAVE_PAGE, hold);
+    try {
+      for (const [name, press] of ways) {
+        openPin(7); await pull(`${name}: the pull request opens again`);
+        await press(); await settle();
+        assert(held.length === 1 && page() !== undefined, `${name}: unsaved work is asked about, and nothing closes meanwhile: asked ${held.length} times`);
+        held.pop()?.(); await overview(`${name}: once that is answered the Overview is back`);
+      }
+    }
+    finally { window.removeEventListener(LEAVE_PAGE, hold); }
+    passed.push({ name: 'unsaved work' });
+
+    openPin(7); await pull('A pull request before a double click');
+    const place = button('Workspaces', places());
+    place.click(); await settle(); place.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
+    await overview('The second click of a double one does not go on to all workspaces');
+    passed.push({ name: 'a double click' });
     return passed;
   }
   finally { app.dispose(); }

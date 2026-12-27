@@ -29,6 +29,7 @@ import { SlackMark } from '../slack/SlackMark';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { usePolled } from '../usePolled';
+import { openRoute } from '../workListOpening';
 import { DetailNone, DetailSection, DetailTool } from './DetailSection';
 import type { PullMessage } from './messages';
 import { newStep, StepForm, stepPull } from './PullStepForm';
@@ -52,7 +53,7 @@ function says({ who, at, how, answers }: PullMessage, since: string | undefined)
 async function open({ conversation, address, place }: PullMessage): Promise<void> {
   looked.set(conversation, new Date().toISOString());
   if (place !== null) await openInSlack(place, address);
-  else if (address?.startsWith('#') === true) window.location.hash = address;
+  else if (address?.startsWith('#') === true) openRoute(address);
   else if (address !== null) await openWebLink(address);
 }
 
@@ -88,7 +89,7 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
   }} />}>
     {value.map(message => <StepLine key={message.key} icon={ICONS[message.kind]} name={message.title} title={message.title} says={says(message, looked.get(message.conversation))} wraps={message.kind === 'mail' && message.how === 'SENT'} onOpen={() => { void run(() => open(message)); }} />)}
     {topics.map(topic => <StepLine key={topic.id} icon={<MessageSquare aria-hidden="true" />} name={placeOf(chat, topic)}
-      says={calls(topic) > 0 ? plural(calls(topic), 'new message') : 'Chats'} onOpen={() => { window.location.hash = routeOf(topic); }} />)}
+      says={calls(topic) > 0 ? plural(calls(topic), 'new message') : 'Chats'} onOpen={() => openRoute(routeOf(topic))} />)}
     {count === 0 && writing === null && <DetailNone />}
     {writing !== null && <StepForm key={writing} workspaceId={workspaceId} pull={stepPull(pr, detail)} tickets={[]} step={null} first="NOW" action={newStep(writing, [])} onClose={() => setWriting(null)}
       onSave={async (moment, action) => { await window.bridge.addPullStep(workspaceId, number, { moment, action }); await changed(); }} />}

@@ -16,6 +16,7 @@ import React, { useEffect, useState } from 'react';
 import RepoAvatar from './RepoAvatar';
 import { findRepositoryWorkspace } from './githubReference';
 import { useHostingPresentation } from './pulls/PullRequestWorkspace';
+import { openRoute } from './workListOpening';
 import { workspaceRoute } from './workspaces/model';
 
 /**
@@ -47,7 +48,7 @@ export default function RepoCrumb({ repo, label = repo, size, radius, className,
   const body = <><RepoAvatar owner={owner} repo={name} size={size} radius={radius} /><span>{label}</span></>;
   if (home === undefined) return <span className={className} title={repo}>{body}</span>;
   return (
-    <button type="button" className={className} title={`Open the ${repo} workspace`} onClick={() => { window.location.hash = workspaceRoute(home); }}>
+    <button type="button" className={className} title={`Open the ${repo} workspace`} onClick={() => openRoute(workspaceRoute(home))}>
       {body}
     </button>
   );

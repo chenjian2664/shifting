@@ -188,7 +188,9 @@ remove it from the list until something new happens on it. A task's menu
 archives or deletes it instead. Start a task with **⇧⌘N**. In a
 workspace, the work list's header switches to another workspace, and the
 workspace's tabs, **Overview**, **Tasks**, **Pull requests**, **Work items**,
-**Commits**, **Memory** and **Artifacts**, sit over its page. The window's top
+**Commits**, **Memory** and **Artifacts**, sit over its page. From a pull request
+opened there, the repository's name at its top opens the **Overview** again, and
+**Workspaces** in the column returns to the page you came from. The window's top
 left keeps the window buttons, the work list button, and **Back** and
 **Forward** in the same place whether the work list shows or not. That button,
 or **⌃⌘S**, hides the work list and brings it back as it was, with its filter,

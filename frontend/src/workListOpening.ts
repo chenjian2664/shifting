@@ -20,6 +20,15 @@ export type PageTarget = ZoomedReference;
 /** App's one listener shows the target as the page, whatever is on screen; ZOOM_REFERENCE's goes by Settings. */
 export const OPEN_AS_PAGE = 'shifting:open-as-page';
 
+/** The route on screen was opened again: App closes what covers it. */
+export const ROUTE_AGAIN = 'shifting:route-again';
+
+/** Opens a route from a page that may stand over it. Setting the address it already has fires no hashchange, and would do nothing. */
+export function openRoute(hash: string): void {
+  if (window.location.hash === hash) window.dispatchEvent(new Event(ROUTE_AGAIN));
+  else window.location.hash = hash;
+}
+
 /** The page a task, review or cherry-pick has in its workspace; null for anything else. */
 export function taskPageRoute(target: ZoomedReference): string | null {
   switch (target.kind) {

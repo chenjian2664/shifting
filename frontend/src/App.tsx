@@ -15,6 +15,7 @@ import { Activity, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 import { flushSync } from 'react-dom';
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { watchHands, watchSoft } from '@shifting/ui/soft';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import AppSidebar, { WindowBar, type AppPage } from './AppSidebar';
 import AssistantPage from './assistant/AssistantPage';
 import AskBar, { focusAskBar } from './assistant/AskBar';
@@ -110,7 +111,7 @@ import WorkspaceBar from './workspaces/WorkspaceBar';
 import WorkspaceItemLayer from './workspaces/WorkspaceItemLayer';
 import { KeptPage, LayerCovered, LEAVE_PAGE, PageView, ZoomAsPage } from './Zoom';
 import { ZoomLayers } from './ZoomLayers';
-import { OPEN_AS_PAGE, openFromWorkList, taskPageRoute, type PageTarget } from './workListOpening';
+import { OPEN_AS_PAGE, openFromWorkList, ROUTE_AGAIN, taskPageRoute, type PageTarget } from './workListOpening';
 import { readPageOpening } from './pageOpening';
 import { AGENDA_CHANGED } from './home/useTodayAgenda';
 import type { AppNotice, NoticeSnapshot } from './notices/contracts';
@@ -418,10 +419,25 @@ function AppContent() {
     }
     // Asked for twice, it is on its way.
     if (hashAhead()) return;
+    askFor(null);
     setLayers([]);
     setPageLayer(null);
     setTaskSwitcher(null);
-  }, []);
+  }, [askFor]);
+
+  /** Closes what covers the route; a card with unsaved work asks first. */
+  const uncoverRoute = useCallback(() => {
+    const leave = () => {
+      openPage(window.location.hash);
+      // Pressed twice, a place would go on from the page it has just brought back.
+      pressedAway();
+    };
+    if (window.dispatchEvent(new CustomEvent(LEAVE_PAGE, { cancelable: true, detail: leave }))) leave();
+  }, [openPage]);
+  useEffect(() => {
+    window.addEventListener(ROUTE_AGAIN, uncoverRoute);
+    return () => window.removeEventListener(ROUTE_AGAIN, uncoverRoute);
+  }, [uncoverRoute]);
 
   useEffect(() => {
     const hash = window.location.hash || takeFirstChat() || '#/home';
@@ -1100,6 +1116,11 @@ function AppContent() {
       }
       return;
     }
+    // As in the column, the place under a page comes back as it was left.
+    if (target === page && (layers.length > 0 || pageLayer !== null) && !hashAhead()) {
+      uncoverRoute();
+      return;
+    }
     setLayers([]);
     setPageLayer(null);
     setTaskSwitcher(null);
@@ -1107,14 +1128,18 @@ function AppContent() {
       navigateTo(settingsRoute('shortcuts'), 'push');
     }
     else navigatePage(target);
-  }), [backToApp, browserAction, browserTab?.private, browserTab?.spaceId, initialAgentTaskId, layers, navigatePage, navigateTo, openTaskComposer, pageLayer, placeFlags, status, taskSwitcher, toggleList, workspace]);
+  }), [backToApp, browserAction, browserTab?.private, browserTab?.spaceId, initialAgentTaskId, layers, navigatePage, navigateTo, openTaskComposer, page, pageLayer, placeFlags, status, taskSwitcher, toggleList, uncoverRoute, workspace]);
 
   const inWorkspace = page === 'workspaces' && workspace !== null;
   // A run of reviews goes through the pull requests' own page.
   const currentPlace: AppPage | null = appCovered ? null : page === 'reviews' ? 'pulls' : page;
   const openPlace = (next: AppPage) => {
     if (appCovered) backToApp();
-    // The place under a page may be the one picked, which navigates nowhere.
+    // The place under a page may be the one picked, which comes back as it was left, unless the address has gone on already.
+    if (next === page && visibleLayer !== undefined && !hashAhead()) {
+      uncoverRoute();
+      return;
+    }
     setPageLayer(null);
     navigatePage(next);
   };

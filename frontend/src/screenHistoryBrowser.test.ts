@@ -24,6 +24,11 @@ it('goes back and forward through pages, cards, places and web pages in one hist
   expect(results.map(result => result.name)).toEqual(['pages and places', 'cards', 'web pages', 'search over a web page', 'beside the app']);
 }, deadline(30_000));
 
+it('returns to a workspace from the pull request over it', async () => {
+  const results = await runBrowserFixture<{ name: string }[]>({ ...fixture, body: `const results = await window.webContents.executeJavaScript('ScreenHistoryTests.runWorkspace()');` });
+  expect(results.map(result => result.name)).toEqual(['name in the header', 'workspace switcher', 'Workspaces in the column', 'shortcut of Workspaces', 'all workspaces', 'unsaved work', 'a double click']);
+}, deadline(30_000));
+
 it('brings the last three pages back as they were left', async () => {
   const results = await runBrowserFixture<{ name: string }[]>({ ...fixture, body: `const results = await window.webContents.executeJavaScript('ScreenHistoryTests.runPlaces()');` });
   expect(results.map(result => result.name)).toEqual(['scroll and tab', 'unsent text', 'three stay ready']);
