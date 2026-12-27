@@ -507,8 +507,9 @@ it('protects real page drafts, searches native page content and creates empty pa
             for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode: 'K', modifiers: ['meta'] });
           };
           await tabs.navigate(bandsId, 'https://fixture.test/own-search');
-          await shown('https://fixture.test/own-search');
-          const page = webContents.getAllWebContents().find(entry => entry.getURL() === 'https://fixture.test/own-search');
+          const page = await shown('https://fixture.test/own-search');
+          // A native view in this transparent window can be treated as hidden and defer keyboard input.
+          page.setBackgroundThrottling(false);
           await until(() => { pressSearch(); return page.getTitle() === 'Searching'; }, 'the site to use its shortcut');
           await tabs.navigate(bandsId, 'https://fixture.test/draft');
           await shown('https://fixture.test/draft');

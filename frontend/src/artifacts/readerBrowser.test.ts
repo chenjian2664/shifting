@@ -58,6 +58,8 @@ it('wraps long content and reads isolated pages continuously with a section inde
         window.setOpacity(0); window.setIgnoreMouseEvents(true); window.showInactive();
         await reader.show(target, { x: 0, y: 0, width: 900, height: 760 });
         const contents = reader.view.webContents;
+        // This child view has its own throttling. Keep layout running behind the transparent test window.
+        contents.setBackgroundThrottling(false);
         const book = script => contents.executeJavaScript(script);
         const frame = id => contents.mainFrame.frames.find(frame => frame.url.endsWith('/pages/' + id + '/'));
         const page = (id, script) => frame(id).executeJavaScript(script);

@@ -1458,6 +1458,9 @@ export async function runSelectionStability(): Promise<string> {
       await until(() => open() === older.title, 'A scrolled-to pull request must open');
     }
     assert(open() === older.title, `${link ? 'A linked' : 'A scrolled-to'} pull request must open, not ${open()}`);
+    // The title can render from the list row. Loading its details replaces that header and its menu.
+    await until(() => host.querySelector('.pull-request-overview') !== null && open() === older.title,
+      'The selected pull request finishes loading before Refresh');
     const siblingRow = [...host.querySelectorAll('.pull-card')].find(element => element.textContent?.includes(sibling.title));
     const removed: Node[] = [];
     const observer = new MutationObserver(records => records.forEach(record => removed.push(...record.removedNodes)));
@@ -2142,26 +2145,24 @@ export async function runAskBarRoom(): Promise<string> {
   const root = createRoot(content);
   const bar = () => fixtureElement<HTMLElement>('.work-head__row', content, 'The details pane is open');
   // How the two bars meet: the room the pane's bar leaves, the Assistant bar's width, and the gap between the pane's last button and it.
-  const meeting = () => {
-    const ask = fixtureElement('.ask-bar', shell).getBoundingClientRect();
+  const checkBar = async (pane: string) => {
+    const ask = fixtureElement('.ask-bar', shell);
+    // The width springs to its resting value after a resize. Two frames can land in the middle of that transition.
+    await until(() => getComputedStyle(bar()).paddingRight === '56px' && ask.getBoundingClientRect().width === 32
+      && ask.getAnimations().length === 0, `The Assistant bar rests as its mark in the ${pane} pane`);
     const end = Math.max(...[...bar().querySelectorAll('button')].filter(button => button.checkVisibility()).map(button => button.getBoundingClientRect().right));
-    return `${getComputedStyle(bar()).paddingRight} ${ask.width} ${Math.round(ask.left - end)}`;
-  };
-  // It closes to its mark with a spring, which passes that width before it rests there.
-  const rests = async (message: string) => {
-    await until(() => meeting().startsWith('56px 32 '), message).catch(() => assert(false, `${message}: ${meeting()}`));
-    await arrived(fixtureElement('.ask-bar', shell));
+    const gap = Math.round(ask.getBoundingClientRect().left - end);
+    assert(Number.isFinite(gap) && gap >= 12, `The ${pane} pane's buttons must leave room before the mark, got ${gap}px`);
   };
   try {
     // A 1040px page leaves the list 400px and the pane 640px; a 1400px page leaves the pane 1000px.
     content.style.width = '1040px';
     flushSync(() => root.render(<PullsScreen />));
     await until(() => content.querySelector('.work-head__number') !== null, 'The pull request opens in the details pane');
-    await rests('A 640px pane has the bar rest as its mark');
-    assert(Number(meeting().split(' ')[2]) >= 12, `The pane's buttons end before the mark: ${meeting()}`);
+    await checkBar('640px');
     content.style.width = '1400px';
     await settle();
-    assert(meeting().startsWith('56px 32 ') && Number(meeting().split(' ')[2]) >= 12, `A wide pane keeps the mark too, so the title has the room: ${meeting()}`);
+    await checkBar('wide');
     // With room the details stand beside the cards; without it they wait, and lie over them once asked for. Each choice is kept.
     const details = () => content.querySelector<HTMLElement>('.pull-details');
     const cards = () => fixtureElement('.pull-columns__page', content).getBoundingClientRect();
@@ -2194,8 +2195,7 @@ export async function runAskBarRoom(): Promise<string> {
       await until(() => content.querySelector('.work-head__number') !== null, 'The pull request opens in the details pane');
       const submit = () => [...content.querySelectorAll<HTMLButtonElement>('.work-head__tools button')].find(button => button.ariaLabel?.startsWith('Submit review'));
       await until(() => content.querySelector('.pull-details [data-status="running"]') !== null && submit() !== undefined, 'The details show the run, and the header ends in Submit review');
-      await rests('A busy pane has the bar rest as its mark');
-      assert(Number(meeting().split(' ')[2]) >= 12, `The crowded pane's buttons end before the mark: ${meeting()}`);
+      await checkBar('crowded');
       submit()?.click();
       await until(() => content.querySelector('[aria-label="Close review dialog"]') !== null, 'Submit review opens the review sheet');
       const close = fixtureElement<HTMLElement>('[aria-label="Close review dialog"]', content);

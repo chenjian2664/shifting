@@ -15,6 +15,7 @@
 import type { RemoteAccount, RemoteGitHubUser, RemoteInvitation, RemoteInviteCodes, RemotePeople, RemoteServerJoin, RemoteServerStatus } from '@shifting/remote/contracts';
 import { createRoot, type Root } from 'react-dom/client';
 import { assert, button, changeInput, closeMenu, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { controlClock } from '../../fixtures/reactFixture';
 import type { Bridge } from '../../types';
 import TurnOnChat from '../../chat/TurnOnChat';
 import Said from '../../said';
@@ -290,6 +291,7 @@ export async function run() {
       const account: RemoteAccount = { email: 'sam@example.com', admin: false, mostDevices: 10, github: GITHUB[2], waiting: [], devices: [] };
       const check = () => ({ email: account.email, admin: false, expiresAt: Date.now() + 300_000 });
       const join = (made: RemoteServerJoin): RemoteServerStatus => ({ ...server, ...made, email: '', joining: 'code', state: 'connecting' });
+      const clock = controlClock(Date.now());
       const connect = async (mine: RemoteAccount, more: Partial<RemoteServerStatus> = {}, service: string | null = server.host, early = false) => {
         await mount(null, { check, join }, 'Studio Mac', service);
         clicked(`shifting://join?server=${server.host}&invite=${SIGNED_IN}`);
@@ -301,22 +303,27 @@ export async function run() {
         const letIn = connected(mine, { hasChat: true, ...more });
         if (early) {
           status = { ...letIn, account: undefined };
-          const before = reads;
-          await until(() => reads > before + 1, 'It looks before the server says whose account it is');
+          clock.tick(1000);
+          await until(() => text().includes(`On · ${mine.email}`), 'The connection appears before the account details arrive');
+          assert(!calls.some(call => call.startsWith('chat')), 'Chat waits for the account details');
         }
         status = letIn;
-        await until(() => !text().includes('Connecting…') && (!early || text().includes('sam-example')), 'Connected');
+        clock.tick(1000);
+        await until(() => text().includes('Your devices'), 'The account details arrive');
         await settle(); await settle();
         return calls.filter(call => call.startsWith('chat')).join();
       };
-      assert(await connect(account, {}, server.host, true) === 'chat on', 'Chat is on however late the server says whose account it is');
-      assert(await connect(account) === 'chat on', 'Chat is on by itself');
-      assert(text().includes('Shifting Cloud On · sam-example · sam@example.com Sign out'), `And it says whose account it is: ${text()}`);
-      assert(await connect(account, { chat: true }) === '', 'It was on already');
-      assert(await connect(account, { hasChat: false }) === '', 'A server without chat has none to turn on');
-      assert(await connect({ ...account, github: undefined, connectsGitHub: true }) === '', 'Without their name from GitHub, Chats asks for it first');
-      assert(await connect({ ...account, mostDevices: undefined }, {}, null) === '', 'On a server of your own you turn it on yourself');
-      assert(await connect(account, {}, null) === '', 'Even where that one takes sign-ins');
+      try {
+        assert(await connect(account, {}, server.host, true) === 'chat on', 'Chat is on however late the server says whose account it is');
+        assert(await connect(account) === 'chat on', 'Chat is on by itself');
+        assert(text().includes('Shifting Cloud On · sam-example · sam@example.com Sign out'), `And it says whose account it is: ${text()}`);
+        assert(await connect(account, { chat: true }) === '', 'It was on already');
+        assert(await connect(account, { hasChat: false }) === '', 'A server without chat has none to turn on');
+        assert(await connect({ ...account, github: undefined, connectsGitHub: true }) === '', 'Without their name from GitHub, Chats asks for it first');
+        assert(await connect({ ...account, mostDevices: undefined }, {}, null) === '', 'On a server of your own you turn it on yourself');
+        assert(await connect(account, {}, null) === '', 'Even where that one takes sign-ins');
+      }
+      finally { root?.unmount(); clock.restore(); }
       // A Mac that was in before keeps chat as its person left it, each time the page opens.
       await mount(connected(account, { hasChat: true, chat: false }), {}, 'Studio Mac', server.host);
       await settle(); await settle();
