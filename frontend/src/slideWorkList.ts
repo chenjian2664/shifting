@@ -101,23 +101,24 @@ function motionsOf({ element, from, to, inside }: Part, along: readonly [number,
  * Hides the work list or brings it back. The page is laid out for its new room once, by `change`, and not on the way: the list slides over it, and
  * everything on it goes along from where it stood, whichever side it keeps to. A page that makes room keeps the layout it has until the list is
  * there, unless its lines break elsewhere. Called again half way, it turns round from there. At once with Reduce Motion, and where a view of
- * macOS's own would have to move.
+ * macOS's own would have to move. With `alone` that view and the page are where they go at once, clear of the list, which slides by itself: a web
+ * page comes beside the app or goes back over it.
  */
-export function slideWorkList(shell: HTMLElement, change: () => void): void {
+export function slideWorkList(shell: HTMLElement, change: () => void, alone = false): void {
   setOff();
   const list = shell.querySelector<HTMLElement>('.app-sidebar');
   const still = list === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const listed = list?.checkVisibility() === true ? list.getBoundingClientRect() : null;
   const views = [...shell.querySelectorAll(NATIVE_VIEWS)].map(view => [view, view.getBoundingClientRect()] as const);
-  const parts = still ? [] : pagesIn(shell).flatMap(partsOf);
+  const parts = still || alone ? [] : pagesIn(shell).flatMap(partsOf);
   running.forEach(each => each.cancel());
   running = [];
   delete shell.dataset.sliding;
   change();
-  if (still || views.some(([view, from]) => { const to = view.getBoundingClientRect(); return to.left !== from.left || to.width !== from.width; })) return;
+  if (still || !alone && views.some(([view, from]) => { const to = view.getBoundingClientRect(); return to.left !== from.left || to.width !== from.width; })) return;
 
   const to = list.getBoundingClientRect(), from = listed ?? new DOMRect(to.left - to.width, 0, to.width);
-  const keepsLayout = parts.map(land).every(Boolean) && to.left > from.left;
+  const keepsLayout = !alone && parts.map(land).every(Boolean) && to.left > from.left;
   if (keepsLayout) shell.dataset.sliding = 'over';
   // A page laid out anew may put its parts elsewhere once it knows its width. That is before the next frame, and this hears of it last.
   const settled = new ResizeObserver(() => setOff());

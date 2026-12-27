@@ -201,8 +201,12 @@ export async function run(): Promise<{ name: string }[]> {
     checkCard(false, window.innerWidth);
     webPages.open();
     await until(() => document.querySelector('.inapp-browser') !== null, 'The web page opens');
-    button('Show beside the app').click(); await settle();
-    const edge = element('.inapp-browser-overlay.is-beside').getBoundingClientRect().left;
+    button('Show beside the app').click(); await workListArrived();
+    const docked = () => element('.inapp-browser-overlay.is-beside').getBoundingClientRect().left;
+    checkCard(true, docked());
+    // Asked for, the list comes back, and stays from then on.
+    toggle.click(); await workListArrived();
+    const edge = docked();
     checkCard(false, edge);
     toggle.click(); await workListArrived();
     checkCard(true, edge);

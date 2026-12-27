@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { refText } from '@shifting/ui/displayText';
 import { Failure, WorkNav, type WorkInput, type WorkItemData, type WorkStatusValue, type WorkTask } from '@shifting/ui/slate';
 import { useDeleteTask } from './agents/DeleteTasksDialog';
 import { markOpened, pinItems, pinOf, pullPin, refreshRunningTasks, renameTask, taskMenuItems, taskTarget, useAllRunningTasks, useOpenedTasks,
@@ -42,7 +43,7 @@ const DENSITY_KEY = 'shifting.sidebar-row-style';
 /** What the user picks in a row's menu can take this long to change the list. */
 const PICKED_MS = 4_000;
 const SECTIONS = [{ id: 'pinned', title: 'Pinned' }, { id: 'working', title: 'Working' }, { id: 'focus', title: 'Focus' }];
-const TASK_KIND = { TASK: 'code', REVIEW: 'review', CI_FIX: 'fix', CHERRY_PICK: 'task' } as const satisfies Record<RunningTask['kind'], WorkTask['kind']>;
+const TASK_KIND = { TASK: 'code', REVIEW: 'review', CI_FIX: 'fix', CHERRY_PICK: 'cherry' } as const satisfies Record<RunningTask['kind'], WorkTask['kind']>;
 /** A task's part in the pull request it works on: its chip's name, and where the work it started came from. */
 const ROLE = { TASK: 'Dev', REVIEW: 'Review', CI_FIX: 'CI fix', CHERRY_PICK: 'Backport' } as const satisfies Record<RunningTask['kind'], string>;
 const ROW_KIND = { PULL_REQUEST: 'pr', ISSUE: 'issue', JIRA: 'jira', TASK: 'task', COMMIT: 'commit' } as const satisfies Record<RecentItemType, WorkItemData['kind']>;
@@ -200,7 +201,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     const id = `task:${task.id}`;
     // A review named after the pull request it sits on needs no name beyond its role.
     const name = task.kind === 'REVIEW' ? task.title.replace(/^Review:? /, '') : task.title;
-    const title = task.kind === 'REVIEW' && name === task.pullRequestTitle ? ROLE.REVIEW : `${ROLE[task.kind]} · ${name}`;
+    const title = task.kind === 'REVIEW' && name === task.pullRequestTitle ? ROLE.REVIEW : `${ROLE[task.kind]} · ${refText(name)}`;
     rows.set(id, { label: title, open: () => openTask(task), menu: taskMenu(node, removable, pinOf(task)) });
     return { id, kind: TASK_KIND[task.kind], title, ...mark(task), selected: onScreen(screenOf(task)) };
   };
@@ -211,7 +212,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const taskItem = (node: TaskNode, section: string, removable = true): WorkItemData => {
     const { task } = node;
     const id = `task:${task.id}`;
-    const title = task.kind === 'REVIEW' ? task.title.replace(/^Review:? /, '') : task.title;
+    const title = task.kind === 'REVIEW' ? refText(task.title.replace(/^Review:? /, '')) : task.title;
     rows.set(id, { label: title, open: () => openTask(task), menu: taskMenu(node, removable, pinOf(task)) });
     return { id, kind: 'task', taskKind: TASK_KIND[task.kind], title, repo: repoOf(task.repository), ...mark(task), input: inputOf(task),
       note: task.kind === 'TASK' && task.pullRequestNumber === null ? 'no PR yet' : undefined, selected: onScreen(screenOf(task)),
