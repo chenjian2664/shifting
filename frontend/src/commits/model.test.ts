@@ -24,6 +24,7 @@ import {
   cherryPickStatus,
   cherryPickWaitsFor,
   commitRows,
+  commitTitle,
   driftBadge,
   chosenRoute,
   filterTasks,
@@ -32,6 +33,7 @@ import {
   limitDayGroups,
   matchesCommitQuery,
   orderTasks,
+  otherPullTitle,
   remoteBranchCorrection,
   selectedSpan,
   pastedRangePair,
@@ -39,6 +41,7 @@ import {
   toggledGroup,
   squashMessage,
   taskState,
+  viewerFile,
 } from './model';
 
 it('retries an identical cherry-pick start and issues a new key for an edited plan', () => {
@@ -146,6 +149,31 @@ describe('pastedRangePair', () => {
   });
 });
 
+describe('commitTitle', () => {
+  const squash = { ...commit('aaaa111'), title: 'Read limits once (#42)', pullRequestNumber: 42, pullRequestTitle: 'Read limits once' };
+
+  it('leaves out the number of its own pull request at the end, and nothing else', () => {
+    expect(commitTitle(squash)).toBe('Read limits once');
+    expect(commitTitle({ ...squash, pullRequestNumber: 4 })).toBe('Read limits once (#42)');
+    expect(commitTitle({ ...squash, pullRequestNumber: null })).toBe('Read limits once (#42)');
+    expect(commitTitle({ ...squash, title: 'Revert (#42) for now' })).toBe('Revert (#42) for now');
+  });
+
+  it('gives the title of the pull request only where that says something else', () => {
+    expect(otherPullTitle(squash)).toBeNull();
+    expect(otherPullTitle({ ...squash, pullRequestTitle: 'Speed up the scheduler' })).toBe('Speed up the scheduler');
+    expect(otherPullTitle({ ...squash, pullRequestTitle: null })).toBeNull();
+  });
+});
+
+describe('viewerFile', () => {
+  it('says in a word what git says in a letter', () => {
+    const file = { path: 'src/App.java', additions: 1, deletions: 2 };
+    expect(['M', 'A', 'D', 'R', 'T'].map(status => viewerFile({ ...file, status }).status)).toEqual(['modified', 'added', 'deleted', 'renamed', 'T']);
+    expect(viewerFile({ ...file, status: 'A' })).toEqual({ filename: 'src/App.java', status: 'added', additions: 1, deletions: 2, patch: null });
+  });
+});
+
 describe('groupByDay', () => {
   it('groups consecutive commits by committed date when author dates differ', () => {
     const commits = [
@@ -155,7 +183,11 @@ describe('groupByDay', () => {
     ];
     const groups = groupByDay(commits);
     expect(groups).toHaveLength(2);
-    expect(groups[0].label).toMatch(/^Commits on /);
+    // The year stands only where it is not this one, or is another one.
+    const day = (at: string, year?: 'numeric') => new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year });
+    const year = new Date().getFullYear();
+    expect(groupByDay([commit('now', `${year}-03-04T10:00:00Z`), commit('then', `${year - 1}-03-04T10:00:00Z`), commit('never', '')]).map(group => group.label))
+      .toEqual([day(`${year}-03-04T10:00:00Z`), day(`${year - 1}-03-04T10:00:00Z`, 'numeric'), 'Undated']);
     expect(groups[0].commits.map(entry => entry.commit.sha)).toEqual(['a1', 'a2']);
     expect(groups[1].commits.map(entry => entry.index)).toEqual([2]);
   });

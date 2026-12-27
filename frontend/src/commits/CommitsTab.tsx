@@ -14,8 +14,8 @@
 import { Button, Failure, Loading, RefreshMark, Spinner } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
 import { useRestart } from '../agents/useBackgroundRead';
-import { ArrowRight, ArrowUpRight, Check, ChevronDown, GitBranch, GitFork, ListChecks, Search, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, Check, ChevronDown, ListChecks, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import '../css/commits.css';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import type {
@@ -32,6 +32,7 @@ import type {
 } from '../types';
 import { useMenu } from '@shifting/ui/useMenu';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { repoShort } from '../reviews/model';
 import Toast from '../Toast';
 import { workspaceCherryPickRoute, workspaceRoute } from '../workspaces/model';
 import { useRelationships } from '../workspaces/RelatedWorkspaces';
@@ -39,6 +40,7 @@ import ChangesView from './ChangesView';
 import FlowView from './FlowView';
 import HistoryView from './HistoryView';
 import PullRequestsView from './PullRequestsView';
+import { RepoLine, RepoLineChoices } from './RepoLine';
 import SelectRangeDialog from './SelectRangeDialog';
 import TasksView from './TasksView';
 import { backportRoute, chosenRoute, lineRepos, remoteBranchCorrection, selectedSpan, shortSha, toggledGroup, type BackportHop, type LineRepo } from './model';
@@ -96,13 +98,6 @@ export function firstCommitSource(repos: LineRepo[], hasUpstream: boolean): stri
   return (here > 0 ? repos[here - 1].remote : null) ?? commitSources(repos, hasUpstream)[0] ?? null;
 }
 
-function lineRepoTitle(repo: LineRepo, repos: LineRepo[]): string {
-  if (repo.place === 'here') return `${repo.slug} · this workspace`;
-  if (repo.place === 'upstream') return `Pick commits from ${repo.slug}`;
-  const parent = repos.find(item => item.workspaceId === repo.parentWorkspaceId)?.name ?? 'this workspace';
-  return `${repo.name} takes changes from ${parent} · open its Commits`;
-}
-
 type CommitsTabProps = {
   workspace: WorkspaceDto;
   /** `upstream` opens the nearest repository to pick commits from. */
@@ -158,6 +153,42 @@ function MissingBranches({ names, error, again }: RemoteBranches) {
   return names.length === 0 && <div className="slate-menu__about">No fetched branches. Sync to refresh.</div>;
 }
 
+/** The branches of one repository, to find one and pick it. `children` stand above them. */
+function BranchMenu({ menu, of, branches, current, standard, placeholder = 'Find a branch…', children, foot, onPick }: {
+  menu: Ref<HTMLDivElement>;
+  of: 'Source' | 'Target';
+  branches: RemoteBranches;
+  current: string;
+  /** The one that says "default". */
+  standard?: string | null;
+  placeholder?: string;
+  children: ReactNode;
+  foot?: ReactNode;
+  onPick: (branch: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const found = (branches.names ?? NO_BRANCHES).filter(name => name.toLowerCase().includes(query.trim().toLowerCase()));
+  return <div ref={menu} className="cmt-menu slate-menu" data-soft="menu">
+    {children}
+    <div className="cmt-menu-search">
+      <input type="text" autoFocus value={query} placeholder={placeholder} aria-label={`Find a ${of.toLowerCase()} branch`} onChange={event => setQuery(event.target.value)} />
+    </div>
+    <div className="cmt-menu-list" role="listbox" aria-label={`${of} branches`}>
+      {found.slice(0, 30).map(name => <button type="button" key={name} title={name} role="option" aria-selected={name === current} className="slate-menu__item" onClick={() => onPick(name)}>
+        <span className="slate-menu__check">{name === current && <Check aria-hidden="true" />}</span>
+        <span className="slate-menu__label cmt-mono">{name}</span>
+        {name === standard && <span className="slate-menu__note">default</span>}
+      </button>)}
+      <MissingBranches {...branches} />
+    </div>
+    {foot}
+  </div>;
+}
+
+function MenuHead({ what, repo }: { what: string; repo: string | null }) {
+  return <div className="cmt-menu-head"><div>{what}</div><div className="cmt-mono">{repo}</div></div>;
+}
+
 export function CommitsBrowser({ workspace, settings, repos, lineUnread, initialRepo, initialSourceSelection, onSourceSelectionChange, onOpenPullRequest, onOpenSettings }:
   CommitsTabProps & {
     settings: Pick<WorkspaceSettingsDto, 'commitsTarget'>;
@@ -180,11 +211,9 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
   /** The remote being browsed, or null while viewing this workspace's cherry-pick target. */
   const [source, setSource] = useState<string | null>(initialSource);
   const [branch, setBranch] = useState(target.branch);
-  const [targetBranchQuery, setTargetBranchQuery] = useState('');
   const [upBranch, setUpBranch] = useState(repos.find(repo => repo.remote !== null && repo.remote === initialSource)?.defaultBranch
     ?? workspace.upstreamDefaultBranch ?? workspace.defaultBranch);
   const [menu, setMenu] = useState<'branch' | 'into' | null>(null);
-  const [upBranchQuery, setUpBranchQuery] = useState('');
   /** The user chose this source's branch themselves; stop steering to its default. */
   const [upBranchPicked, setUpBranchPicked] = useState(false);
   const [commits, setCommits] = useState<GitCommitDto[]>([]);
@@ -220,7 +249,7 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
   const activeRemote = source !== null && sources.includes(source) ? source : null;
   // They load as soon as a remote becomes active, not only when its menu opens, and again after every sync, which may have fetched more.
   const intoBranches = useRemoteBranches(workspace.id, target.remote, logRun), fromBranches = useRemoteBranches(workspace.id, activeRemote, logRun);
-  const targetBranches = intoBranches.names ?? NO_BRANCHES, upBranches = fromBranches.names ?? NO_BRANCHES;
+  const upBranches = fromBranches.names ?? NO_BRANCHES;
   const browsed = repos.find(repo => repo.remote !== null && repo.remote === activeRemote) ?? null;
   const isRemote = activeRemote !== null;
   const isUpstream = activeRemote === 'upstream';
@@ -271,7 +300,7 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
     onSourceSelectionChange({ source });
   }, [onSourceSelectionChange, source]);
 
-  const branches = useMenu(() => setMenu(null), true);
+  const branchMenu = useMenu(() => setMenu(null), true);
 
   useEffect(() => {
     if (isRemote || targetUpstream) return;
@@ -469,6 +498,12 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
     setSource(remote);
   };
 
+  const openLineRepo = (repo: LineRepo) => {
+    if (repo.place !== 'downstream') { browse(repo.remote); return; }
+    setMenu(null);
+    window.location.hash = workspaceRoute(repo.workspaceId, 'commits');
+  };
+
   // With nothing upstream to read from, the next step is linking a related repository.
   const startCherryPick = () => {
     if (firstSource === null) {
@@ -482,13 +517,8 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
     (remote === 'upstream' ? 'another branch' : repos.find(repo => repo.remote === remote)?.name ?? remote);
 
   const historyVisible = screen === 'commits' && (commitsView === 'history' || isRemote) && !showPulls;
-  const filteredUpBranches = upBranches.filter(name =>
-    name.toLowerCase().includes(upBranchQuery.trim().toLowerCase()));
-  const filteredTargetBranches = targetBranches.filter(name =>
-    name.toLowerCase().includes(targetBranchQuery.trim().toLowerCase()));
   const targetDefaultBranch = targetUpstream ? workspace.upstreamDefaultBranch : workspace.defaultBranch;
   const targetRepoName = (targetUpstream ? workspace.upstreamRepo : workspace.selectedRepo) ?? workspace.name;
-  const targetPillLabel = `${targetRepoName} · ${branch}`;
   const pullRequestRepo = isRemote ? sourceSlug : targetSlug;
   const openPullRequest = (number: number) => onOpenPullRequest(number, pullRequestRepo ?? undefined);
   const selectedCount = commits.filter(commit => checked.has(commit.sha)).length;
@@ -544,7 +574,7 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
           <Search size={14} aria-hidden="true" />
           <input
             value={searchQuery}
-            placeholder={showPulls ? 'Search merged pull requests, #number or a link' : 'Search title, SHA, PR title or #number'}
+            placeholder={showPulls ? 'Search merged' : 'Search commits'}
             aria-label={showPulls ? 'Search merged pull requests by title, number, or link' : 'Search commits by pull request title, number, or SHA'}
             onChange={event => setSearchQuery(event.target.value)}
           />
@@ -554,15 +584,19 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
       {lineUnread}
       {!isRemote && !showPulls && (lineUnread === undefined || firstSource !== null) && (
         <div className="cmt-strip">
-          <GitBranch className="cmt-strip-icon" size={14} aria-hidden="true" />
-          <span className="cmt-strip-note">
-            {firstSource === null ? 'No upstream repository to pick commits from' : 'Ranges are picked on the source repo'}
-          </span>
-          <div className="cmt-strip-gap" />
-          <Button variant="outline" size="sm" type="button" onClick={startCherryPick}>
-            {firstSource === null ? 'Link one in Related workspaces' : `Pick commits from ${sourceName(firstSource)}`}
-            <ArrowRight size={14} aria-hidden="true" />
-          </Button>
+          {firstSource === null ? <>
+            <span className="cmt-strip-note">No upstream repository to pick commits from</span>
+            <div className="cmt-strip-gap" />
+            <Button variant="ghost" size="sm" type="button" className="cmt-strip-pick text-muted-foreground" onClick={startCherryPick}>
+              Link one in Related workspaces
+              <ArrowRight size={14} aria-hidden="true" />
+            </Button>
+          </> : (
+            <Button variant="ghost" size="sm" type="button" className="cmt-strip-pick text-muted-foreground" title={`Pick commits from ${sourceName(firstSource)}`} onClick={startCherryPick}>
+              <span>Pick commits from {repoShort(sourceName(firstSource))}</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </Button>
+          )}
           {backportButton}
         </div>
       )}
@@ -642,166 +676,6 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
   return (
     <div className="cmt-root">
       <div className="cmt-tab-bar">
-        <div className="cmt-line">
-          <ol className="cmt-line-repos" aria-label="Repo line">
-            {repos.map((repo, index) => {
-              const active = repo.place === 'here' ? !isRemote || isUpstream : repo.remote !== null && repo.remote === activeRemote;
-              return (
-                <li key={repo.workspaceId} className={!repo.joined && index > 0 ? 'is-apart' : undefined}>
-                  {repo.joined && <ArrowRight className="cmt-line-arrow" size={14} aria-hidden="true" />}
-                  <button
-                    type="button"
-                    className={`cmt-line-repo${active ? ' is-active' : ''}`}
-                    aria-pressed={active}
-                    title={lineRepoTitle(repo, repos)}
-                    onClick={() => {
-                      if (repo.place === 'downstream') window.location.hash = workspaceRoute(repo.workspaceId, 'commits');
-                      else browse(repo.place === 'here' ? null : repo.remote);
-                    }}
-                  >
-                    {repo.place === 'here' ? <GitBranch size={14} aria-hidden="true" />
-                      : repo.place === 'upstream' ? <GitFork size={14} aria-hidden="true" />
-                        : <ArrowUpRight size={14} aria-hidden="true" />}
-                    {repo.name}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          <button
-            type="button"
-            className="cmt-pill"
-            aria-haspopup="menu"
-            aria-expanded={menu === 'branch'}
-            title={isRemote ? `Read history from ${sourceSlug ?? activeRemote} · ${upBranch}` : `Cherry-pick target: ${targetSlug ?? workspace.name} · ${targetLabel}`}
-            onClick={() => setMenu(open => (open === 'branch' ? null : 'branch'))}
-          >
-            <GitBranch size={14} aria-hidden="true" />
-            <span className="cmt-pill__label cmt-mono">{isRemote ? upBranch : targetPillLabel}</span>
-            <ChevronDown className="cmt-pill__caret" size={14} aria-hidden="true" />
-          </button>
-          {isRemote && (
-            <button
-              type="button"
-              className="cmt-pill"
-              aria-haspopup="menu"
-              aria-expanded={menu === 'into'}
-              title={`Cherry-pick target: ${targetSlug ?? workspace.name} · ${targetLabel}`}
-              onClick={() => setMenu(open => (open === 'into' ? null : 'into'))}
-            >
-              <span className="cmt-pill__caption">into</span>
-              <span className="cmt-pill__label cmt-mono">{targetPillLabel}</span>
-              <ChevronDown className="cmt-pill__caret" size={14} aria-hidden="true" />
-            </button>
-          )}
-
-          {(menu === 'into' || (menu === 'branch' && !isRemote)) && (
-            <div ref={branches} className="cmt-menu slate-menu" data-soft="menu">
-              <div className="cmt-menu-head">
-                <div>Cherry-pick destination</div>
-                <div className="cmt-mono">{targetSlug ?? workspace.name}</div>
-              </div>
-              <div className="cmt-menu-search">
-                <input
-                  type="text"
-                  autoFocus
-                  value={targetBranchQuery}
-                  placeholder="Find a target branch…"
-                  aria-label="Find a target branch"
-                  onChange={event => setTargetBranchQuery(event.target.value)}
-                />
-              </div>
-              <div className="cmt-menu-list" role="listbox" aria-label="Target branches">
-                {filteredTargetBranches.slice(0, 30).map(name => (
-                  <button
-                    type="button"
-                    key={name}
-                    title={name}
-                    role="option"
-                    aria-selected={name === branch}
-                    className="slate-menu__item"
-                    onClick={() => {
-                      setBranch(name);
-                      setMenu(null);
-                      setTargetBranchQuery('');
-                      setCheckedWs(new Set());
-                      setCheckedUp(new Set());
-                    }}
-                  >
-                    <span className="slate-menu__check">
-                      {name === branch && <Check aria-hidden="true" />}
-                    </span>
-                    <span className="slate-menu__label cmt-mono">{name}</span>
-                    {name === targetDefaultBranch && <span className="slate-menu__note">default</span>}
-                  </button>
-                ))}
-                <MissingBranches {...intoBranches} />
-              </div>
-              <button type="button" className="slate-menu__item cmt-menu-foot" onClick={onOpenSettings}>
-                Default target lives in Workspace settings
-              </button>
-            </div>
-          )}
-
-          {menu === 'branch' && isRemote && (
-            <div ref={branches} className="cmt-menu slate-menu" data-soft="menu">
-              <div className="cmt-menu-head">
-                <div>History and cherry-pick source</div>
-                <div className="cmt-mono">{sourceSlug ?? activeRemote}</div>
-              </div>
-              <div className="cmt-menu-search">
-                <input
-                  type="text"
-                  autoFocus
-                  value={upBranchQuery}
-                  placeholder="Find a branch…"
-                  aria-label="Find a source branch"
-                  onChange={event => setUpBranchQuery(event.target.value)}
-                />
-              </div>
-              <div className="cmt-menu-list" role="listbox" aria-label="Source branches">
-                {filteredUpBranches.slice(0, 30).map(name => (
-                  <button
-                    type="button"
-                    key={name}
-                    title={name}
-                    role="option"
-                    aria-selected={name === upBranch}
-                    className="slate-menu__item"
-                    onClick={() => {
-                      setUpBranch(name);
-                      setUpBranchPicked(true);
-                      setMenu(null);
-                      setUpBranchQuery('');
-                      setCheckedUp(new Set());
-                    }}
-                  >
-                    <span className="slate-menu__check">
-                      {name === upBranch && <Check aria-hidden="true" />}
-                    </span>
-                    <span className="slate-menu__label cmt-mono">{name}</span>
-                  </button>
-                ))}
-                <MissingBranches {...fromBranches} />
-              </div>
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          className="cmt-refresh"
-          title={syncing
-            ? 'Syncing commit history'
-            : `Sync commit history · ${commitSyncLabel(refreshStatus)}`}
-          aria-label={syncing ? 'Syncing commit history' : 'Sync commit history'}
-          aria-disabled={syncing || undefined}
-          onClick={() => { void sync(); }}
-        >
-          <RefreshMark reading={syncing} failed={syncError} rests />
-        </button>
-        <span className="cmt-sync-text">{syncing ? 'syncing…' : commitSyncLabel(refreshStatus)}</span>
-
         <div className="cmt-tabs" data-tabs="page" role="group" aria-label="Commit views">
           <button
             type="button"
@@ -838,6 +712,68 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
             Cherry pick
           </button>
         </div>
+
+        <div className="cmt-line">
+          {screen !== 'commits' ? <RepoLine repos={repos} remote={activeRemote} onOpen={openLineRepo} /> : <>
+            <button
+              type="button"
+              className="cmt-pill"
+              aria-haspopup="menu"
+              aria-expanded={menu === 'branch'}
+              title={isRemote ? `Read history from ${sourceSlug ?? activeRemote} · ${upBranch}` : `Cherry-pick target: ${targetSlug ?? workspace.name} · ${targetLabel}`}
+              onClick={() => setMenu(open => (open === 'branch' ? null : 'branch'))}
+            >
+              <span className="cmt-pill__label cmt-mono"><b>{isRemote ? repoShort(sourceSlug ?? activeRemote) : targetRepoName}</b> {isRemote ? upBranch : branch}</span>
+              <ChevronDown className="cmt-pill__caret" size={14} aria-hidden="true" />
+            </button>
+            {isRemote && (
+              <button
+                type="button"
+                className="cmt-pill"
+                aria-haspopup="menu"
+                aria-expanded={menu === 'into'}
+                title={`Cherry-pick target: ${targetSlug ?? workspace.name} · ${targetLabel}`}
+                onClick={() => setMenu(open => (open === 'into' ? null : 'into'))}
+              >
+                <span className="cmt-pill__caption">into</span>
+                <span className="cmt-pill__label cmt-mono"><b>{targetRepoName}</b> {branch}</span>
+                <ChevronDown className="cmt-pill__caret" size={14} aria-hidden="true" />
+              </button>
+            )}
+          </>}
+
+          {menu === 'branch' && isRemote ? (
+            <BranchMenu menu={branchMenu} of="Source" branches={fromBranches} current={upBranch}
+              onPick={name => { setUpBranch(name); setUpBranchPicked(true); setMenu(null); setCheckedUp(new Set()); }}>
+              <RepoLineChoices repos={repos} remote={activeRemote} onOpen={openLineRepo} />
+              {repos.length === 1 && <MenuHead what="History and cherry-pick source" repo={sourceSlug ?? activeRemote} />}
+            </BranchMenu>
+          ) : menu !== null && (
+            <BranchMenu menu={branchMenu} of="Target" branches={intoBranches} current={branch} standard={targetDefaultBranch}
+              placeholder={menu === 'into' ? 'Find a target branch…' : undefined}
+              onPick={name => { setBranch(name); setMenu(null); setCheckedWs(new Set()); setCheckedUp(new Set()); }}
+              foot={<button type="button" className="slate-menu__item cmt-menu-foot" onClick={onOpenSettings}>
+                {menu === 'into' ? 'Default target lives in Workspace settings' : 'Choose the default in Workspace settings'}
+              </button>}>
+              {menu === 'branch' && <RepoLineChoices repos={repos} remote={activeRemote} onOpen={openLineRepo} />}
+              {(menu === 'into' || repos.length === 1) && <MenuHead what="Cherry-pick destination" repo={targetSlug ?? workspace.name} />}
+            </BranchMenu>
+          )}
+        </div>
+
+        <span className="cmt-sync-text">{syncing ? 'syncing…' : commitSyncLabel(refreshStatus)}</span>
+        <button
+          type="button"
+          className="cmt-refresh"
+          title={syncing
+            ? 'Syncing commit history'
+            : `Sync commit history · ${commitSyncLabel(refreshStatus)}`}
+          aria-label={syncing ? 'Syncing commit history' : 'Sync commit history'}
+          aria-disabled={syncing || undefined}
+          onClick={() => { void sync(); }}
+        >
+          <RefreshMark reading={syncing} failed={syncError} rests />
+        </button>
       </div>
       {rangeOpen && isRemote && (
         <SelectRangeDialog
@@ -858,7 +794,7 @@ export function CommitsBrowser({ workspace, settings, repos, lineUnread, initial
         const toggle = (id: string) => setBackport(current => current === null ? current : { ...current, chosen: toggledGroup(current.chosen, [id]) });
         return (
           <ConfirmDialog
-            title={`Backport ${backport.source.slug}#${backport.number}`}
+            title={`Backport ${backport.source.slug} #${backport.number}`}
             confirmLabel="Start backport"
             pending={backportBusy}
             error={backportError}

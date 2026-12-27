@@ -16,7 +16,7 @@ import { ArrowRight, Flag, GitCommitHorizontal, Hash, RotateCcw, X } from 'lucid
 import { useState } from 'react';
 import type { GitCommitDto } from '../types';
 import { useModalDialog } from '../useModalDialog';
-import CommitCard from './CommitCard';
+import { CommitRow } from './CommitRow';
 import { matchesCommitQuery, pastedRangePair, shortSha } from './model';
 
 type Slot = 'from' | 'to';
@@ -147,11 +147,10 @@ export default function SelectRangeDialog({
 
           <div className="cmt-rd-results">
             {results.map(commit => (
-              <CommitCard
+              <CommitRow
                 key={commit.sha}
                 commit={commit}
                 selected={commit.sha === from || commit.sha === to}
-                dense
                 pullRequestRepo={pullRequestRepo}
                 onSelect={() => pick(commit.sha)}
                 onOpenPullRequest={onOpenPullRequest}

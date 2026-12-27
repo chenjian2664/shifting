@@ -25,7 +25,7 @@ import { LostMark } from '../agents/TaskTopBar';
 import { useRestart } from '../agents/useBackgroundRead';
 import { executionTitle } from '../agents/taskList';
 import { agentTaskReducer, historyBefore, initialAgentTaskState, startAgentConversationSession, unloadedTurnIds, type AgentTaskAction, type AgentTaskState } from '../agents/model';
-import { addToDraft } from '../agents/pageBlocks';
+import { addToDraft, notHeld } from '../agents/pageBlocks';
 import { usePreparedAgentInput } from '../agents/preparedInput';
 import { projectTranscript, withApprovalAuthority, type ApprovalReads, type TranscriptTurn } from '../agents/transcript';
 import { mergePull } from '../assistant/pullActions';
@@ -209,7 +209,7 @@ function CherryPickTask({ listed, onChange, lost, onBack, headerAction, onOpenPu
             activityChoice={activityChoice} turnChoice={turnChoice}
             onToggleTurn={(id, open) => setTurnChoice(choices => ({ ...choices, [id]: open }))}
             onToggleActivity={(id, open) => setActivityChoice(choices => ({ ...choices, [id]: open }))}
-            onDecide={decide}
+            onDecide={decide} onUseAgain={finished ? undefined : text => setDraft(current => addToDraft(current, notHeld(current, text)))}
             turnFooter={turnId => (cardsByTurn.get(turnId) ?? []).map(card => <MilestoneCard key={card.key} card={card} />)}
             transcriptFooter={<>
               {(lastTurnId === null ? cards.timed : []).map(card => <MilestoneCard key={card.key} card={card} />)}

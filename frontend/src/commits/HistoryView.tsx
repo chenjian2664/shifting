@@ -15,11 +15,11 @@ import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useRestart } from '../agents/useBackgroundRead';
 import { useAsyncAction } from '../useAsyncAction';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent as ReactUIEvent } from 'react';
-import { Check, ChevronDown, ChevronRight, Ellipsis, GitCommitHorizontal } from 'lucide-react';
-import type { DiffFileDto, GitCommitDto, GitDiffFileDto } from '../types';
+import { plural } from '@shifting/ui/displayText';
+import { Check, ChevronDown, ChevronRight } from 'lucide-react';
+import type { GitCommitDto, GitDiffFileDto } from '../types';
 import { DiffViewer } from '../pulls/PullChanges';
-import { linkIssueNumbers } from '../pulls/MarkdownBody';
-import CommitCard, { CommitByline } from './CommitCard';
+import { CommitHead, CommitRow } from './CommitRow';
 import { useResizablePane } from '../useResizablePane';
 import {
   groupByDay,
@@ -29,6 +29,7 @@ import {
   shortSha,
   toggledGroup,
   squashMessage,
+  viewerFile,
 } from './model';
 import { errorMessage } from '../errorMessage';
 
@@ -49,7 +50,7 @@ export function nextCommitRenderLimit(
 
 export default function HistoryView({
   listHeader,
-  pullRequestRepo,
+  pullRequestRepo = null,
   workspaceId,
   branch,
   readOnlyTarget = false,
@@ -111,8 +112,6 @@ export default function HistoryView({
   const multi = !isUpstream && !readOnlyTarget && spanCommits.length > 1;
   const viewedIndex = Math.max(0, commits.findIndex(commit => commit.sha === viewedSha));
   const viewed = commits[viewedIndex] ?? null;
-  /** Only a single commit has a message body to show; a range preview has none. */
-  const viewedBody = multi ? '' : (viewed?.body ?? '').trim();
   const dayGroups = useMemo(() => groupByDay(commits), [commits]);
   const query = filter.trim();
   const matchingGroups = useMemo(() => {
@@ -141,7 +140,6 @@ export default function HistoryView({
   );
   const requiredCommitLimit = Math.max(visibleCommitLimit, requiredMatchingCommitCount);
   const [collapsedDays, setCollapsedDays] = useState<ReadonlySet<string>>(new Set());
-  const [bodyOpen, setBodyOpen] = useState(true);
   const visibleGroups = useMemo(
     () => limitDayGroups(matchingGroups, requiredCommitLimit),
     [matchingGroups, requiredCommitLimit],
@@ -150,13 +148,7 @@ export default function HistoryView({
     () => visibleGroups.reduce((total, group) => total + group.commits.length, 0),
     [visibleGroups],
   );
-  const viewerFiles = useMemo<DiffFileDto[]>(() => diffFiles.map(file => ({
-    filename: file.path,
-    status: file.status,
-    additions: file.additions,
-    deletions: file.deletions,
-    patch: file.patch ?? null,
-  })), [diffFiles]);
+  const viewerFiles = useMemo(() => diffFiles.map(viewerFile), [diffFiles]);
 
   useEffect(() => {
     setVisibleCommitLimit(COMMIT_RENDER_BATCH);
@@ -241,9 +233,6 @@ export default function HistoryView({
 
   const toggleDayCollapsed = (label: string) => setCollapsedDays(open => toggledGroup(open, [label]));
 
-  // Each commit opens with its message shown; collapsing is per commit, not sticky.
-  useEffect(() => { setBodyOpen(true); }, [viewed?.sha]);
-
   const toggle = (sha: string) => {
     onChangeChecked(toggledGroup(checked, [sha]));
     resetDrafts();
@@ -300,7 +289,7 @@ export default function HistoryView({
             </div>
           </div>
         )}
-        <div ref={commitList} className="cmt-commit-list" onScroll={scrollCommits}>
+        <div ref={commitList} className={`cmt-commit-list${checked.size > 0 ? ' is-choosing' : ''}`} onScroll={scrollCommits}>
           {failure !== null ? <Failure title={`Couldn’t read the history of ${logRef}`} why={failure} onRetry={onReadAgain} />
             : loading && <Loading className="p-6">Loading commits…</Loading>}
           {!loading && failure === null && commits.length === 0 && <div className="cmt-loading">No commits on this ref.</div>}
@@ -313,43 +302,38 @@ export default function HistoryView({
             const daySelected = dayShaList.length > 0 && dayShaList.every(sha => checked.has(sha));
             const daySomeSelected = !daySelected && dayShaList.some(sha => checked.has(sha));
             return (
-            <div className="cmt-day-card" key={group.commits[0].commit.sha}>
+            <div className="cmt-day" key={group.commits[0].commit.sha}>
               <div className="cmt-day-head">
-                <div className="cmt-day-actions">
-                  <button
-                    type="button"
-                    className="cmt-day-action"
-                    title={dayCollapsed ? 'Show the commits on this day' : 'Hide the commits on this day'}
-                    aria-expanded={!dayCollapsed}
-                    onClick={() => toggleDayCollapsed(group.label)}
-                  >
-                    {dayCollapsed
-                      ? <ChevronRight size={14} aria-hidden="true" />
-                      : <ChevronDown size={14} aria-hidden="true" />}
-                  </button>
-                  <input
-                    type="checkbox"
-                    className="cmt-day-check"
-                    title={daySelected ? 'Clear the selection on this day' : 'Select all commits on this day'}
-                    aria-label={daySelected ? 'Clear the selection on this day' : 'Select all commits on this day'}
-                    checked={daySelected}
-                    // A part-picked day reads as a native mixed box, like any select-all.
-                    ref={box => { if (box) box.indeterminate = daySomeSelected; }}
-                    onChange={() => toggleDay(group.label)}
-                  />
-                </div>
-                <GitCommitHorizontal className="cmt-day-icon" size={16} aria-hidden="true" />
+                <button
+                  type="button"
+                  className="cmt-day-action"
+                  title={dayCollapsed ? 'Show the commits on this day' : 'Hide the commits on this day'}
+                  aria-expanded={!dayCollapsed}
+                  onClick={() => toggleDayCollapsed(group.label)}
+                >
+                  {dayCollapsed
+                    ? <ChevronRight size={14} aria-hidden="true" />
+                    : <ChevronDown size={14} aria-hidden="true" />}
+                </button>
                 <span>{group.label}</span>
-                <span className="cmt-day-count">
-                  {group.totalCommits} {group.totalCommits === 1 ? 'commit' : 'commits'}
-                </span>
+                <span className="cmt-day-count" title={plural(group.totalCommits, 'commit')}>{group.totalCommits}</span>
+                <input
+                  type="checkbox"
+                  className="cmt-day-check"
+                  title={daySelected ? 'Clear the selection on this day' : 'Select all commits on this day'}
+                  aria-label={daySelected ? 'Clear the selection on this day' : 'Select all commits on this day'}
+                  checked={daySelected}
+                  // A part-picked day reads as a native mixed box, like any select-all.
+                  ref={box => { if (box) box.indeterminate = daySomeSelected; }}
+                  onChange={() => toggleDay(group.label)}
+                />
               </div>
               {!dayCollapsed && group.commits.map(({ commit, index }) => {
                 const inRange = span !== null && index >= span.lo && index <= span.hi;
                 const isViewed = viewed?.sha === commit.sha;
                 return (
                   <div key={commit.sha}>
-                    <CommitCard
+                    <CommitRow
                       commit={commit}
                       selected={inRange}
                       viewed={isViewed && !multi}
@@ -444,42 +428,12 @@ export default function HistoryView({
 
       <div className="cmt-history-right">
         {error && <div className="cmt-error" role="alert">{error}</div>}
-        <div className="cmt-view-head">
-          <div className="cmt-view-head-main">
-            <div className="cmt-view-title">
-              <span>{multi ? `Range changes — ${spanCommits.length} commits` : linkIssueNumbers(viewed?.title ?? '', pullRequestRepo, true)}</span>
-              {viewedBody !== '' && (
-                <button
-                  type="button"
-                  className="cmt-view-body-toggle"
-                  title={bodyOpen ? 'Hide the commit message body' : 'Show the commit message body'}
-                  aria-expanded={bodyOpen}
-                  onClick={() => setBodyOpen(open => !open)}
-                >
-                  <Ellipsis size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-            {viewedBody !== '' && bodyOpen && (
-              // Authored line lengths carry meaning, so the body is never re-wrapped.
-              <pre className="cmt-view-body">{linkIssueNumbers(viewedBody, pullRequestRepo)}</pre>
-            )}
-            <div className="cmt-view-meta">
-              {multi && span
-                ? <span>{shortSha(commits[span.hi].sha)}…{shortSha(commits[span.lo].sha)} · squash preview</span>
-                : viewed
-                  ? (
-                    <>
-                      <span>{shortSha(viewed.sha)} ·</span>
-                      <span className="cmt-view-author">
-                        <CommitByline commit={viewed} />
-                      </span>
-                    </>
-                  )
-                  : null}
-            </div>
+        {multi && span !== null ? (
+          <div className="cmt-head">
+            <h2 className="cmt-head__title">Range changes — {spanCommits.length} commits</h2>
+            <div className="cmt-head__by"><span className="cmt-mono">{shortSha(commits[span.hi].sha)}…{shortSha(commits[span.lo].sha)}</span> · squash preview</div>
           </div>
-        </div>
+        ) : viewed !== null && <CommitHead key={viewed.sha} commit={viewed} pullRequestRepo={pullRequestRepo} onOpenPullRequest={onOpenPullRequest} />}
         {diffFailure?.range === diffRange ? <Failure title="Couldn’t load the changes" why={diffFailure.why} onRetry={readDiffAgain} /> : <DiffViewer
           files={viewerFiles}
           loading={diffLoading}

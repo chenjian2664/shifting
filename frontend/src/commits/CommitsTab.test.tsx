@@ -27,6 +27,7 @@ import CommitsTab, {
 } from './CommitsTab';
 import { lineRepos } from './model';
 import { typedPullRequestNumber } from './PullRequestsView';
+import { RepoLine, RepoLineChoices } from './RepoLine';
 
 function renderCommits(props: Partial<Parameters<typeof CommitsBrowser>[0]> = {}): string {
   return renderToStaticMarkup(<CommitsBrowser workspace={workspace()} settings={directSettings} repos={lineRepos(workspace(), noRelations, [])}
@@ -46,8 +47,7 @@ describe('workspace commits tab', () => {
   it('shows this workspace alone and points to Related workspaces when nothing is upstream', () => {
     const html = renderCommits();
 
-    expect(html).toContain('aria-label="Repo line"');
-    expect(html).toMatch(/class="cmt-line-repo is-active" aria-pressed="true" title="example\/project · this workspace"/);
+    expect(html).toContain('<b>project</b> main</span>');
     expect(html).toContain('No upstream repository to pick commits from');
     expect(html).toContain('Link one in Related workspaces');
     expect(html).not.toContain('cmt-pill__caption');
@@ -57,16 +57,36 @@ describe('workspace commits tab', () => {
   it('browses an upstream repository of the line while keeping a separate destination', () => {
     const html = renderCommits({ repos: line(), initialSourceSelection: { source: 'backport-1' } });
 
-    expect(html).toMatch(/class="cmt-line-repo is-active" aria-pressed="true" title="Pick commits from upstream\/oss">/);
     expect(html).toContain('title="Read history from upstream/oss · master"');
-    expect(html).toContain('cmt-pill__label cmt-mono">master</span>');
-    expect(html).toContain('<span class="cmt-pill__caption">into</span><span class="cmt-pill__label cmt-mono">project · main</span>');
-    expect(html).toContain('title="Product takes changes from example/project · open its Commits"');
+    expect(html).toContain('cmt-pill__label cmt-mono"><b>oss</b> master</span>');
+    expect(html).toContain('<span class="cmt-pill__caption">into</span><span class="cmt-pill__label cmt-mono"><b>project</b> main</span>');
     expect(html).toContain('No commits selected');
     expect(html).toContain('Select range');
-    expect(html).not.toContain('Ranges are picked on the source repo');
     expect(html).toContain('aria-label="List"');
     expect(html).toContain('>Pull requests</button>');
+  });
+
+  it('names the repositories of the line in the menu and beside the cherry-picks, and where each leads', () => {
+    const repos = line();
+    const menu = renderToStaticMarkup(<RepoLineChoices repos={repos} remote="backport-1" onOpen={() => {}} />);
+    const whole = renderToStaticMarkup(<RepoLine repos={repos} remote="backport-1" onOpen={() => {}} />);
+
+    for (const html of [menu, whole]) {
+      expect(html).toMatch(/aria-(current|pressed)="true" title="Pick commits from upstream\/oss">/);
+      expect(html.match(/aria-(current|pressed)="true"/g)).toHaveLength(1);
+      expect(html).toContain('title="Product takes changes from example/project · open its Commits"');
+      expect(html).toContain('title="example/project · this workspace"');
+    }
+    expect(menu.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|')).toBe('|oss|upstream|internal|upstream|project|Product|downstream|');
+    // One repository alone is no choice.
+    expect(renderToStaticMarkup(<RepoLineChoices repos={repos.slice(2, 3)} remote={null} onOpen={() => {}} />)).toBe('');
+  });
+
+  it('puts the views first, so the keyboard reaches them first too', () => {
+    const html = renderCommits({ repos: line() });
+
+    expect(html.indexOf('aria-label="Commit views"')).toBeLessThan(html.indexOf('class="cmt-line"'));
+    expect(html.indexOf('class="cmt-line"')).toBeLessThan(html.indexOf('aria-label="Sync commit history"'));
   });
 
   it('reads a typed pull request number or a link to the browsed repository', () => {
@@ -90,7 +110,7 @@ describe('workspace commits tab', () => {
   it('opens the repository just upstream when asked to pick commits', () => {
     const html = renderCommits({ repos: line(), initialRepo: 'upstream' });
 
-    expect(html).toMatch(/class="cmt-line-repo is-active" aria-pressed="true" title="Pick commits from acme\/internal">/);
+    expect(html).toContain('title="Read history from acme/internal · main"');
   });
 
   it('reads from the line, then another branch of this repository', () => {
@@ -101,8 +121,7 @@ describe('workspace commits tab', () => {
     expect(firstCommitSource(lineRepos(workspace(), noRelations, []), true)).toBe('upstream');
     expect(firstCommitSource(lineRepos(workspace(), noRelations, []), false)).toBeNull();
     // A remembered source the line no longer names shows this workspace instead.
-    expect(renderCommits({ repos, initialSourceSelection: { source: 'removed' } }))
-      .toMatch(/class="cmt-line-repo is-active" aria-pressed="true" title="example\/project · this workspace"/);
+    expect(renderCommits({ repos, initialSourceSelection: { source: 'removed' } })).toContain('title="Cherry-pick target: example/project · main"');
   });
 
   it.each([false, true])('uses the branch control for the fork destination (override=%s)', overridden => {
@@ -123,9 +142,8 @@ describe('workspace commits tab', () => {
 
     expect(html).toContain(`title="Cherry-pick target: upstream/project · upstream/${targetBranch}"`);
     // The pill names the destination repo, so the branch needs no remote prefix.
-    expect(html).toContain(`cmt-pill__label cmt-mono">project · ${targetBranch}</span>`);
-    expect(html).toContain('Ranges are picked on the source repo');
-    expect(html).toContain('Pick commits from another branch');
+    expect(html).toContain(`cmt-pill__label cmt-mono"><b>project</b> ${targetBranch}</span>`);
+    expect(html).toContain('title="Pick commits from another branch"');
     expect(html).not.toContain('Check out');
   });
 
@@ -134,14 +152,15 @@ describe('workspace commits tab', () => {
 
     expect(html).toContain('lucide-refresh-cw');
     expect(html).toContain('lucide-search');
-    expect(html).toContain('lucide-git-branch');
-    expect(html).toContain('lucide-git-fork');
     expect(html).toContain('lucide-arrow-right');
-    expect(html).toContain('lucide-arrow-up-right');
     expect(html).toContain('lucide-chevron-down');
+    const whole = renderToStaticMarkup(<RepoLine repos={line()} remote={null} onOpen={() => {}} />);
+    expect(whole).toContain('lucide-git-branch');
+    expect(whole).toContain('lucide-git-fork');
+    expect(whole).toContain('lucide-arrow-up-right');
     expect(html).toContain('aria-label="Sync commit history"');
     expect(html).toContain('aria-label="Search commits by pull request title, number, or SHA"');
-    expect(html).toContain('placeholder="Search title, SHA, PR title or #number"');
+    expect(html).toContain('placeholder="Search commits"');
     // The sync state reads beside the button instead of only in its tooltip.
     expect(html).toContain('not synced yet</span>');
     // Every affordance in the bar and the strip is a Lucide icon, never a glyph.
@@ -161,7 +180,11 @@ describe('workspace commits tab', () => {
       ...selection,
     });
 
-    expect(html).toMatch(/class="cmt-line-repo is-active" aria-pressed="true" title="example\/project · this workspace"/);
+    // Its own upstream remote is another branch of the same repository, so the line stays on this one.
+    const upstream = 'initialSourceSelection' in selection && selection.initialSourceSelection?.source === 'upstream';
+    expect(html.includes('class="cmt-pill__caption">into')).toBe(upstream);
+    expect(renderToStaticMarkup(<RepoLine repos={lineRepos(linked, noRelations, [])} remote={upstream ? 'upstream' : null} onOpen={() => {}} />))
+      .toMatch(/class="cmt-line-repo is-active" aria-pressed="true" title="example\/project · this workspace"/);
   });
 
   it('uses the direct repository target branch without an upstream prefix', () => {
@@ -170,7 +193,7 @@ describe('workspace commits tab', () => {
     });
 
     expect(html).toContain('title="Cherry-pick target: example/project · release/1"');
-    expect(html).toContain('cmt-pill__label cmt-mono">project · release/1</span>');
+    expect(html).toContain('cmt-pill__label cmt-mono"><b>project</b> release/1</span>');
     expect(html).not.toContain('upstream/');
   });
 
@@ -183,12 +206,11 @@ describe('workspace commits tab', () => {
       initialRepo: 'upstream',
     });
 
-    expect(html).toContain('cmt-pill__label cmt-mono">master</span>');
-    expect(html).toContain('cmt-pill__label cmt-mono">example/project · release/479</span>');
+    expect(html).toContain('cmt-pill__label cmt-mono"><b>upstream</b> master</span>');
+    expect(html).toContain('cmt-pill__label cmt-mono"><b>example/project</b> release/479</span>');
     // Selection lives on the source side only, and starts empty.
     expect(html).toContain('No commits selected');
     expect(html).toContain('Select range');
-    expect(html).not.toContain('Ranges are picked on the source repo');
   });
 
   it('reads and refreshes the target separately from the selected source', () => {

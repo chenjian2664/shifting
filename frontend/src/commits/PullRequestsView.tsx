@@ -82,7 +82,7 @@ export default function PullRequestsView({ workspaceId, slug, query, selected, l
           {error !== null && <Failure line title="Couldn’t load the merged pull requests" why={error} onRetry={again} />}
           {rows === null && error === null && <Loading className="p-6">Loading merged pull requests…</Loading>}
           {rows !== null && (rows.length > 0 || offerTyped) && (
-            <ul className="cmt-day-card cmt-merged-list" aria-label={`Merged pull requests in ${slug ?? 'this repository'}`}>
+            <ul className="cmt-merged-list" aria-label={`Merged pull requests in ${slug ?? 'this repository'}`}>
               {offerTyped && (
                 <li>
                   <button type="button" className={`cmt-merged-row${selected === typed ? ' is-selected' : ''}`}
@@ -124,7 +124,7 @@ export default function PullRequestsView({ workspaceId, slug, query, selected, l
           : (
             <div className="cmt-merged-detail">
               <div className="cmt-merged-detail-title">{chosen?.title ?? `Pull request #${selected}`}</div>
-              <div className="cmt-merged-meta">{slug}#{selected}{chosen ? ` · ${merged(chosen)}` : ''}</div>
+              <div className="cmt-merged-meta">{slug} #{selected}{chosen ? ` · ${merged(chosen)}` : ''}</div>
               <p className="cmt-merged-note">Shifting proves which commits this pull request landed, then previews exactly those.</p>
               <Button variant="outline" size="sm" type="button" onClick={() => onOpenPullRequest(selected)}>
                 <ExternalLink size={14} aria-hidden="true" />

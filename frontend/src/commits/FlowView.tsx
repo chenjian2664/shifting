@@ -285,7 +285,7 @@ export default function FlowView({
                   {provider.label || laneLabel(provider.id)}
                   {providerAvailable(provider.readiness)
                     ? ''
-                    : ` — ${providerStatusLabel(provider.readiness, false).label}`}
+                    : ` — ${providerStatusLabel(provider.readiness, false)}`}
                 </option>
               ))}
             </select>

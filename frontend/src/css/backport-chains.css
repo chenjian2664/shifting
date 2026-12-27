@@ -11,14 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-.backport-intro { background: var(--fill); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--card-pad-y) var(--space-4); font-size: var(--font-size-sm); line-height: 1.5; }
+.backport-intro { background: var(--fill); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--card-pad-y) var(--space-4); font-size: var(--font-size-sm); line-height: 16px; }
 .backport-intro p { margin: var(--space-1) 0 0; color: var(--foreground); }
 
 .backport-chain { border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); }
 .backport-chain__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 28px; padding: var(--space-2) var(--space-2) var(--space-1-5) var(--space-3); }
 .backport-chain__title { font-size: var(--ui-font-size); font-weight: 600; }
 .backport-chain__actions { display: flex; gap: var(--space-1-5); margin-left: auto; }
-.sh-button.backport-chain__action { height: 30px; padding: 0 var(--space-2-5) 0 var(--space-2); gap: var(--space-1); border-radius: var(--radius-md); box-shadow: none; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); }
+.sh-button.backport-chain__action { height: 30px; padding: 0 var(--space-2-5) 0 var(--space-2); gap: var(--space-1); border-radius: var(--radius-md); box-shadow: none; font-size: var(--ui-font-size); line-height: 20px; font-weight: var(--font-weight-medium); }
 .sh-button.backport-chain__action svg { width: 12px; height: 12px; }
 .backport-chain .pill svg { width: 12px; height: 12px; }
 .backport-chain > .cmt-error { margin: 0 var(--space-3) var(--space-3); }
@@ -31,11 +31,11 @@
 .backport-node > .pill { position: relative; box-shadow: 0 0 0 3px var(--background); }
 .backport-node__body { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; padding-top: 1px; }
 .backport-node__line { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
-.backport-chain .backport-node__repo { min-width: 0; margin-right: auto; overflow: hidden; color: inherit; font-size: var(--font-size-sm); font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
-.backport-chain .backport-node__pr { flex: none; color: var(--brand-text); font-size: var(--font-size-sm); font-weight: 500; }
+.backport-chain .backport-node__repo { min-width: 0; margin-right: auto; overflow: hidden; color: inherit; font-size: var(--font-size-sm); line-height: 16px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.backport-chain .backport-node__pr { flex: none; color: var(--brand-text); font-size: var(--font-size-sm); line-height: 16px; font-weight: 500; }
 .backport-node__branch { flex: none; padding: var(--space-0-5) var(--space-1); border-radius: var(--radius-sm); background: var(--fill); color: var(--foreground); font: var(--code-font-size) var(--font-mono); }
-.backport-node__note { color: var(--muted-foreground); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.backport-node__note { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
 .backport-node__note.is-blocked { color: var(--destructive); }
 .backport-node__note.is-stopped { color: var(--warning-text); }
 
-.agt-backport-hint { padding: var(--card-pad-y) var(--space-3-5) 0; font-size: var(--font-size-sm); color: var(--foreground); }
+.agt-backport-hint { padding: var(--card-pad-y) var(--space-3-5) 0; font-size: var(--font-size-sm); line-height: 16px; color: var(--foreground); }

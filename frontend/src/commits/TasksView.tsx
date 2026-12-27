@@ -147,8 +147,8 @@ export default function TasksView({ workspaceId, onOpenTask, onNewCherryPick }: 
         </button>
       )}
       <div className="cmt-tasks-footnote">
-        To start a new cherry-pick, open <strong>History</strong>, choose a repository upstream in
-        the repo line, and select commits or a merged pull request. Choose <strong>Backport</strong> to
+        To start a new cherry-pick, open <strong>History</strong>, choose an upstream repository from
+        the button with the repository and branch, and select commits or a merged pull request. Choose <strong>Backport</strong> to
         carry a pull request down the line.
       </div>
     </div>

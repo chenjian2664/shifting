@@ -18,12 +18,14 @@ import type {
   CherryPickExecutionRequest,
   CherryPickStage,
   CiAutofixRunDto,
+  DiffFileDto,
   GitCommitDto,
+  GitDiffFileDto,
   WorkspaceDto,
   WorkspaceRelationshipsDto,
 } from '../types';
 import type { CardTone } from '@shifting/ui/cards';
-import { plural, shortSha } from '@shifting/ui/displayText';
+import { plural, shortSha, weekdayDate } from '@shifting/ui/displayText';
 
 /** Retains each submitted plan's key until the user leaves the confirmation view. */
 export function cherryPickStartRequest() {
@@ -34,6 +36,25 @@ export function cherryPickStartRequest() {
     keys.set(plan, idempotencyKey);
     return { ...request, idempotencyKey };
   };
+}
+
+/** What a commit did. Hosts end a squash's title with the number of its pull request, which stands beside it anyway. */
+export function commitTitle({ title, pullRequestNumber }: GitCommitDto): string {
+  const number = ` (#${pullRequestNumber})`;
+  return pullRequestNumber != null && title.endsWith(number) ? title.slice(0, -number.length) : title;
+}
+
+/** The title of a commit's pull request, where it says something else than the commit. */
+export function otherPullTitle(commit: GitCommitDto): string | null {
+  const title = commit.pullRequestTitle?.trim() ?? '';
+  return title === '' || title === commitTitle(commit).trim() ? null : title;
+}
+
+const FILE_STATUS: Record<string, string> = { M: 'modified', A: 'added', D: 'deleted', R: 'renamed' };
+
+/** A file of a local diff for the diff viewer. Git says in a letter what happened to it, which people read as a word. */
+export function viewerFile({ path, status, additions, deletions, patch }: GitDiffFileDto): DiffFileDto {
+  return { filename: path, status: FILE_STATUS[status] ?? status, additions, deletions, patch: patch ?? null };
 }
 
 /** One repository in the Commits tab's repo line. */
@@ -50,6 +71,11 @@ export type LineRepo = {
   /** Continues from the repository before it; a downstream branch or an extra Fork source does not. */
   joined: boolean;
 };
+
+/** Whether the browsed remote, null for this workspace's own branches, shows this repository. Its `upstream` remote is another branch of the same one. */
+export function showsLineRepo(repo: LineRepo, remote: string | null): boolean {
+  return repo.place === 'here' ? remote === null || remote === 'upstream' : repo.remote !== null && repo.remote === remote;
+}
 
 /** The line through this workspace, then any other Fork source it reads from. */
 export function lineRepos(workspace: WorkspaceDto, relationships: WorkspaceRelationshipsDto, workspaces: WorkspaceDto[]): LineRepo[] {
@@ -169,22 +195,17 @@ type DayGroup = { label: string; commits: Array<{ commit: GitCommitDto; index: n
 
 type LimitedDayGroup = DayGroup & { totalCommits: number };
 
-const DAY_FORMAT = new Intl.DateTimeFormat('en-US', {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-});
+/** "Sun, Dec 27", with the year only where it is not this one. */
+function dayLabel(at: string): string {
+  const day = new Date(at);
+  return Number.isNaN(day.getTime()) ? 'Undated' : weekdayDate(day, day.getFullYear() !== new Date().getFullYear());
+}
 
 export function groupByDay(commits: GitCommitDto[]): DayGroup[] {
   const groups: DayGroup[] = [];
-  let currentKey = '';
   commits.forEach((commit, index) => {
-    const date = new Date(commit.committedAt);
-    const key = Number.isNaN(date.getTime()) ? 'Undated' : DAY_FORMAT.format(date);
-    if (key !== currentKey) {
-      currentKey = key;
-      groups.push({ label: `Commits on ${key}`, commits: [] });
-    }
+    const label = dayLabel(commit.committedAt);
+    if (groups.at(-1)?.label !== label) groups.push({ label, commits: [] });
     groups[groups.length - 1].commits.push({ commit, index });
   });
   return groups;

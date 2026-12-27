@@ -52,7 +52,7 @@ export async function run(): Promise<string> {
     title.focus();
     assert(document.activeElement === title, 'A commit title must be reachable independently of the selection checkbox');
     title.click(); await settle();
-    assert(element('.cmt-view-title', host).textContent === 'older commit', 'The diff title must follow the selected commit');
+    assert(element('.cmt-head__title', host).textContent === 'older commit', 'The diff title must follow the selected commit');
     assert(host.querySelector('.slate-loading') !== null && !host.textContent?.includes('newer-only.txt'),
       'The next read must hide the previous commit’s files');
     nextDiff.reject(new Error('Cannot read selected commit')); await settle();

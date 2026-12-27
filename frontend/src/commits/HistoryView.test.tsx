@@ -14,6 +14,7 @@
 import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { exactTime } from '@shifting/ui/displayText';
 import Avatar from '../Avatar';
 import { deadline, runBrowserFixture } from '../fixtures/browserFixture';
 import { DiffViewer } from '../pulls/PullChanges';
@@ -52,7 +53,7 @@ describe('workspace commit history', () => {
 
     expect(html).toContain('width:400px');
     expect(html).toContain('flex-basis:400px');
-    expect(html).toContain('51 commits');
+    expect(html).toContain('title="51 commits">51</span>');
     expect(html).toContain('Showing 50 of 51 commits · scroll to load more');
     expect(html).toContain('Commit 49');
     expect(html).not.toContain('Commit 50');
@@ -85,33 +86,30 @@ describe('workspace commit history', () => {
     expect(html).not.toContain('Add to review');
   });
 
-  it('offers the message body only on a commit that has one', () => {
+  it('shows the message of a commit that has one, a long one with its first lines', () => {
     const render = (body: string) => history({ commits: [commit({ body, author: 'percy-r', committer: 'percy-r',
       authoredAt: '2026-09-20T10:00:00Z', committedAt: '2026-09-20T10:00:00Z' })] });
 
-    const withBody = render('Why this change\n\nBecause the old one was wrong.');
-    expect(withBody).toContain('class="cmt-view-body-toggle"');
-    expect(withBody).toContain('lucide-ellipsis');
-    // A body shows straight away; the chip is there to put it away again.
-    expect(withBody).toContain('aria-expanded="true"');
-    expect(withBody).toContain('Hide the commit message body');
-    expect(withBody).toContain('class="cmt-view-body"');
-    expect(withBody).toContain('Because the old one was wrong.');
+    const short = render('Why this change\n\nBecause the old one was wrong.');
+    expect(short).toContain('<p class="cmt-head__body">Why this change\n\nBecause the old one was wrong.</p>');
+    expect(short).not.toContain('cmt-head__more');
 
-    // Whitespace-only counts as no body, so the icon never appears for nothing.
-    expect(render('')).not.toContain('cmt-view-body-toggle');
-    expect(render('   \n  ')).not.toContain('cmt-view-body-toggle');
+    // All of it is on the page, so Find reaches what the fold hides from the eye.
+    const long = render('One\nTwo\nThree\nFour');
+    expect(long).toContain('<p class="cmt-head__body is-short">One\nTwo\nThree\nFour</p>');
+    expect(long).toContain('class="cmt-head__more" aria-expanded="false">More</button>');
+
+    // Whitespace-only counts as no body.
+    expect(render('')).not.toContain('cmt-head__body');
+    expect(render('   \n  ')).not.toContain('cmt-head__body');
   });
 
   it('offers select-all and fold on each day header', () => {
     const html = history({ commits: [commit({ author: 'percy-r', committer: 'percy-r',
       authoredAt: '2026-09-20T10:00:00Z', committedAt: '2026-09-20T10:00:00Z' })] });
 
-    expect(html).toContain('class="cmt-day-actions"');
     expect(html).toContain('Select all commits on this day');
     expect(html).toContain('Hide the commits on this day');
-    // The header already reads "Commits on …", so the tooltips must not repeat it.
-    expect(html).not.toContain('on Commits on');
     // Nothing is checked yet, so the day offers to fill rather than clear.
     // The day carries the same box as its rows, not an icon of one.
     expect(html).toContain('class="cmt-day-check"');
@@ -123,31 +121,38 @@ describe('workspace commit history', () => {
     expect(html).toContain('cmt-commit-row');
   });
 
-  it('shows pull-request context as a bottom-row link from the commit card', () => {
+  it('says a commit in two lines, with the number of its pull request as the way there', () => {
     const authorAvatarUrl = `http://127.0.0.1:48765/api/avatars/${'a'.repeat(64)}`;
     const committerAvatarUrl = `http://127.0.0.1:48765/api/avatars/${'b'.repeat(64)}`;
     const html = history({ commits: [commit({ title: 'Improve commit browsing (#42)', author: 'percy-r', authorAvatarUrl,
       committer: 'ezra-b', committerAvatarUrl, authoredAt: '2026-08-10T00:00:00Z', pullRequestNumber: 42, pullRequestTitle: 'Improve commit browsing' })],
     checked: new Set(['0123456789abcdef']) });
 
-    expect(html).toContain('#42');
-    expect(html).toContain('Improve commit browsing');
-    // The number is the only jump; the title just previews on hover.
-    expect(html).toContain('title="Open pull request #42"');
-    expect(html).toContain('lucide-git-pull-request');
-    expect(html).toContain('class="cmt-commit-pr"');
-    expect(html.indexOf('class="cmt-commit-pr"'))
-      .toBeGreaterThan(html.indexOf('</div>', html.indexOf('class="cmt-commit-meta"')));
+    // The number stands beside the title, not at its end too, and is the only jump.
+    expect(html).toContain('>Improve commit browsing</button>');
+    expect(html).toContain('aria-label="Open pull request #42">#42</button>');
+    expect(html).not.toContain('cmt-commit-other');
     expect(html).toContain(`src="${authorAvatarUrl}"`);
-    expect(html).toContain(`src="${committerAvatarUrl}"`);
-    expect(html).toContain('<strong>percy-r</strong> authored and <strong>ezra-b</strong> committed');
-    expect(html).toContain('class="cmt-view-author"');
+    expect(html).toContain('title="percy-r wrote it, ezra-b committed it">percy-r · committed by ezra-b</span>');
+    expect(html).toContain('class="cmt-head__title">Improve commit browsing</h2>');
     expect(html).toContain('aria-label="Copy full commit SHA 0123456789abcdef"');
     expect(html).toContain('<button type="button" class="cmt-commit-sha"');
-    expect(html).not.toContain('cmt-commit-copy');
-    expect(html).not.toContain('cmt-view-summary');
-    expect(html).toContain('cmt-commit-row is-selected is-viewed');
+    expect(html).toContain('cmt-commit-row has-box is-selected is-viewed');
     expect(html).toContain('0123456');
+  });
+
+  it('shows the title of a pull request that says something else, and no host as the one who committed', () => {
+    const html = history({ commits: [commit({ title: 'Read limits once (#42)', committer: 'GitHub', pullRequestNumber: 42, pullRequestTitle: 'Speed up the scheduler' })] });
+
+    expect(html).toContain('class="cmt-commit-other" title="Speed up the scheduler">Speed up the scheduler</span>');
+    expect(html).toContain('>example-author</span>');
+    expect(html).not.toContain('committed by');
+  });
+
+  it('shows every box once a commit is picked', () => {
+    const commits = [commit({ authorAvatarUrl: null })];
+    expect(history({ commits })).toContain('class="cmt-commit-list"');
+    expect(history({ commits, checked: new Set(['0123456789abcdef']) })).toContain('class="cmt-commit-list is-choosing"');
   });
 
   it('keeps yesterday’s committed day after midnight and shows the exact local time on hover', () => {
@@ -157,17 +162,12 @@ describe('workspace commit history', () => {
       committerAvatarUrl: null, authoredAt: '2026-08-13T10:00:00Z', committedAt: committedAt.toISOString() })] });
     now.mockRestore();
 
-    expect(html).toContain('Commits on Sep 10, 2026');
-    expect(html).toContain('lucide-git-commit-horizontal');
-    expect(html).not.toContain('⑂');
-    expect(html).not.toContain('Commits on Aug 13, 2026');
-    expect(html).toContain(
-      '<strong>example-author</strong> authored and <strong>example-committer</strong> committed <time',
-    );
-    expect(html).toContain('>1 hour ago</time>');
-    expect(html).toContain(`title="${committedAt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'long' })}"`);
-    expect(html).not.toContain('Commits on Sep 11, 2026');
-    expect(html).not.toContain('committed 28 days ago');
+    expect(html).toContain('<span>Thu, Sep 10</span>');
+    expect(html).not.toContain('Aug 13');
+    expect(html).toContain('>1h</time>');
+    expect(html).toContain(`title="${exactTime(committedAt)}"`);
+    expect(html).not.toContain('Sep 11');
+    expect(html).not.toContain('>28d</time>');
   });
 
   it('keeps the initial fallback in the avatar slot', () => {
@@ -190,8 +190,7 @@ describe('workspace commit history', () => {
     const login = render('example-author');
     expect(login).toContain('avatar--fallback');
     expect(login).not.toContain('github.com');
-    expect(login).toContain('<strong>example-author</strong> committed <time');
-    expect(login).not.toContain('authored and');
+    expect(login).toContain('<span class="cmt-commit-who">example-author</span>');
   });
 });
 

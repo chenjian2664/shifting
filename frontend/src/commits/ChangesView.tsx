@@ -15,8 +15,8 @@ import { Button, Failure } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
 import { useMemo, useState } from 'react';
 import { DiffViewer } from '../pulls/PullChanges';
-import type { DiffFileDto } from '../types';
 import { useLoaded } from '../settings/saves';
+import { viewerFile } from './model';
 
 /** GitHub-Desktop-style working-tree view; workspace repo only. */
 export default function ChangesView({ workspaceId, onCommitted }: {
@@ -40,13 +40,7 @@ export default function ChangesView({ workspaceId, onCommitted }: {
   };
 
   const files = useMemo(() => status?.files ?? [], [status]);
-  const viewerFiles = useMemo<DiffFileDto[]>(() => files.map(file => ({
-    filename: file.path,
-    status: file.status,
-    additions: file.additions,
-    deletions: file.deletions,
-    patch: file.patch ?? null,
-  })), [files]);
+  const viewerFiles = useMemo(() => files.map(viewerFile), [files]);
   const commitLabel = `Commit to ${status?.branch ?? '…'}`;
 
   return (

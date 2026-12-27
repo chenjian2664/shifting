@@ -70,15 +70,15 @@ describe('select range dialog', () => {
     expect(html).not.toContain('commits in this range');
   });
 
-  it('renders each result with the shared commit card, denser and unbolded', () => {
+  it('shows each result as the history does, without a box', () => {
     const html = render();
 
-    expect(html).toContain('cmt-commit-row is-dense');
+    expect(html).toContain('class="cmt-commit-row"');
     expect(html).toMatch(/<button type="button" class="cmt-commit-title"[^>]*aria-pressed="false"/);
     expect(html).toContain('Fix flaky S3 commit protocol test');
     expect(html).toContain('cmt-commit-sha');
-    expect(html).toContain('cmt-chip is-pr');
-    // Picking is by row, so the card's multi-select checkbox is not rendered.
+    expect(html).toContain('aria-label="Open pull request #20000"');
+    // Picking is by row, so a box would be a second way to say the same.
     expect(html).not.toContain('type="checkbox"');
   });
 

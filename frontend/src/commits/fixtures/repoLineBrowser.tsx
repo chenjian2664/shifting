@@ -54,7 +54,7 @@ const pull = (number: number, title: string): PullRequestDto => ({
 const agents = { agents: [{ type: 'DEVELOPMENT', configId: 'codex', model: 'one', effort: null }],
   providers: [{ id: 'codex', label: 'Codex', readiness: 'READY', models: [{ id: 'one', name: 'One' }], capabilities: { permissionPolicies: ['AUTO'] } }] } as unknown as ModelSettingsDto;
 
-function mount(own: Partial<Bridge> = {}) {
+function mount(own: Partial<Bridge> = {}, workspace = here, repos = line) {
   const calls = { logs: [] as string[], merged: [] as string[], previews: [] as CherryPickPullRequestPreviewRequest[], backports: [] as unknown[][] };
   Object.defineProperty(window, 'bridge', { configurable: true, value: {
     gitOverview: async () => ({ currentBranch: 'main', branches: ['main'], remotes: [
@@ -88,19 +88,23 @@ function mount(own: Partial<Bridge> = {}) {
     ...own,
   } });
   const { host, root, dispose } = createFixtureRoot();
-  flushSync(() => root.render(<AgentAvailabilityProvider><CommitsBrowser workspace={here} settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false } }}
-    repos={line} onSourceSelectionChange={() => {}} onOpenPullRequest={() => {}} onOpenSettings={() => {}} /></AgentAvailabilityProvider>));
-  const chip = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.cmt-line-repo')].find(item => item.textContent === name);
-  return { host, calls, chip, dispose };
+  flushSync(() => root.render(<AgentAvailabilityProvider><CommitsBrowser workspace={workspace} settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false } }}
+    repos={repos} onSourceSelectionChange={() => {}} onOpenPullRequest={() => {}} onOpenSettings={() => {}} /></AgentAvailabilityProvider>));
+  /** A repository of the line: beside the cherry-picks it shows, elsewhere the menu of branches has it. */
+  const lineRepo = (name: string) => {
+    if (host.querySelector('.cmt-line-repos, .cmt-menu-repos') === null) flushSync(() => host.querySelector<HTMLButtonElement>('.cmt-pill')?.click());
+    return [...host.querySelectorAll<HTMLButtonElement>('.cmt-line-repo, .cmt-menu-repos > button')].find(item => (item.querySelector('.slate-menu__label') ?? item).textContent === name);
+  };
+  return { host, calls, lineRepo, dispose };
 }
 
 async function cherryPickAPullRequestFromTheLine() {
   const view = mount();
   try {
     await until(() => view.calls.logs.includes('here:WORKSPACE::main'), 'This workspace history loads first');
-    assert(view.chip('acme/product')?.getAttribute('aria-pressed') === 'true', 'This workspace starts selected');
+    assert(view.lineRepo('product')?.getAttribute('aria-current') === 'true', 'This workspace starts selected');
     assert(view.host.querySelector('[aria-label="List"]') !== null, 'A workspace something takes changes from offers its pull requests');
-    view.chip('oss')?.click();
+    view.lineRepo('oss')?.click();
     await until(() => view.calls.logs.includes('here:REMOTE:backport-1:master'), 'oss history is read through its line remote on its default branch');
     textButton('Pull requests', view.host).click();
     await until(() => view.calls.merged.includes('oss:') && view.host.textContent?.includes('Retry S3 reads') === true, 'Merged pull requests of oss are listed');
@@ -129,7 +133,7 @@ async function saysWhyADryRunDidNotStart() {
     startCherryPickExecution: () => start.promise,
   });
   try {
-    view.chip('oss')?.click();
+    view.lineRepo('oss')?.click();
     await settle();
     textButton('Pull requests', view.host).click();
     await until(() => view.host.querySelector('.cmt-merged-row') !== null, 'Merged pull requests are listed');
@@ -156,7 +160,7 @@ async function saysWhyADryRunDidNotStart() {
 async function pickAnOlderPullRequestByNumber() {
   const view = mount();
   try {
-    view.chip('oss')?.click();
+    view.lineRepo('oss')?.click();
     await settle();
     textButton('Pull requests', view.host).click();
     await settle();
@@ -173,7 +177,7 @@ async function backportAlongTheLine() {
   const view = mount();
   const routeText = () => [...view.host.querySelectorAll('.cmt-backport-route li')].map(item => item.textContent).join(' | ');
   try {
-    view.chip('oss')?.click();
+    view.lineRepo('oss')?.click();
     await settle();
     textButton('Pull requests', view.host).click();
     await until(() => view.host.querySelector('.cmt-merged-row') !== null, 'Merged pull requests are listed');
@@ -182,7 +186,7 @@ async function backportAlongTheLine() {
     textButton('Backport', view.host).click();
     await settle();
     const dialog = element<HTMLDialogElement>('dialog', view.host, 'Backport asks before starting');
-    assert(dialog.textContent?.includes('Backport upstream/oss#28411') === true, 'The dialog names the pull request');
+    assert(dialog.textContent?.includes('Backport upstream/oss #28411') === true, 'The dialog names the pull request');
     assert(routeText() === 'internalfrom oss | acme/productfrom internal | downstreamfrom acme/product', `The line below oss is the route: ${routeText()}`);
     assert(view.calls.backports.length === 0, 'Opening the dialog starts nothing');
     const boxes = [...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
@@ -195,7 +199,7 @@ async function backportAlongTheLine() {
       `Only the kept hops are sent: ${JSON.stringify(view.calls.backports[0])}`);
     await until(() => view.host.textContent?.includes('Cherry-pick tasks') === true, 'The chain shows with cherry-picks once started');
 
-    view.chip('acme/product')?.click();
+    view.lineRepo('product')?.click();
     await settle();
     textButton('Pull requests', view.host).click();
     await until(() => view.calls.merged.includes('here:') && view.host.querySelector('.cmt-merged-row') !== null,
@@ -216,7 +220,7 @@ async function findABranchWithTheKeys() {
   const view = mount();
   const key = async (name: string) => { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); await settle(); };
   try {
-    view.chip('internal')?.click();
+    view.lineRepo('internal')?.click();
     await until(() => view.calls.logs.includes('here:REMOTE:backport-2:main'), 'internal is read on its default branch');
     const pill = element<HTMLButtonElement>('.cmt-pill', view.host);
     press(pill, 'keys');
@@ -237,11 +241,10 @@ async function saysWhyTheBranchesAreMissing() {
   const answer = Promise.withResolvers<string[]>(), view = mount({ gitRemoteBranches: () => answer.promise });
   const menu = () => view.host.querySelector('.cmt-menu')?.textContent ?? '';
   try {
-    await until(() => view.chip('oss') !== undefined, 'The repo line shows');
     const pill = () => element<HTMLButtonElement>('.cmt-pill', view.host);
     pill().click(); await settle();
-    assert(menu().includes('Cherry-pick destination') && !menu().includes('No fetched'), `No branch is called missing before they were read: ${menu()}`);
-    view.chip('oss')?.click();
+    assert(menu().includes('Loading branches…') && !menu().includes('No fetched'), `No branch is called missing before they were read: ${menu()}`);
+    view.lineRepo('oss')?.click();
     await until(() => view.calls.logs.includes('here:REMOTE:backport-1:master'), 'oss is read');
     if (view.host.querySelector('.cmt-menu') === null) pill().click();
     await settle();
@@ -270,12 +273,25 @@ async function saysWhyTheRepoLineIsMissing() {
   } finally { page.dispose(); view.dispose(); }
 }
 
+async function returnsFromTheForksUpstream() {
+  const view = mount({}, { ...here, upstreamRepositoryId: 7, upstreamOwner: 'upstream', upstreamRepo: 'product', upstreamDefaultBranch: 'main' }, line.filter(item => item.place === 'here'));
+  try {
+    await until(() => view.calls.logs.includes('here:WORKSPACE::main'), 'The fork’s own history loads first');
+    assert(view.lineRepo('product') === undefined, 'A repository on its own is not a choice');
+    textButton('Pick commits from another branch', view.host).click();
+    await until(() => view.calls.logs.includes('here:UPSTREAM::main'), 'Its upstream is read');
+    view.calls.logs.length = 0;
+    view.lineRepo('product')?.click();
+    await until(() => view.calls.logs.includes('here:WORKSPACE::main'), 'The button that says where one is leads back');
+  } finally { view.dispose(); }
+}
+
 async function downstreamOpensItsOwnCommits() {
   const view = mount();
   try {
     await settle();
-    assert(view.chip('downstream')?.title === 'downstream takes changes from acme/product · open its Commits', 'Downstream repositories say where they take changes from');
-    view.chip('downstream')?.click();
+    assert(view.lineRepo('downstream')?.title === 'downstream takes changes from acme/product · open its Commits', 'Downstream repositories say where they take changes from');
+    view.lineRepo('downstream')?.click();
     await settle();
     assert(window.location.hash === '#/workspaces/downstream/commits', `Downstream opens its own Commits: ${window.location.hash}`);
   } finally { view.dispose(); window.location.hash = ''; }
@@ -290,8 +306,8 @@ async function readsABranchAgainThatCouldNotBeRead() {
   Object.assign(window.bridge, { gitLog: failing, listMergedPullRequests: failing, listCherryPickExecutions: failing,
     refreshCommitHistory: async () => { await fetched.promise; return { workspaceId: 'here', state: 'IDLE' }; } });
   try {
-    await until(() => view.chip('oss') !== undefined, 'The repo line shows');
-    view.chip('oss')?.click();
+    await until(() => view.lineRepo('oss') !== undefined, 'The repo line shows');
+    view.lineRepo('oss')?.click();
     await until(() => view.host.textContent?.includes('Syncing commit history') === true || view.host.querySelector('[aria-label="Syncing commit history"]') !== null,
       'A branch that was never fetched is fetched first');
     assert(alert() === undefined && !view.host.textContent?.includes('No commits on this ref'), 'Meanwhile it neither fails nor claims to be empty');
@@ -318,7 +334,7 @@ async function readsABranchAgainThatCouldNotBeRead() {
 
 async function aSyncThatFailedLeavesWhatShows() {
   const polls = controlTimers(5_000), view = mount(), { gitLog } = window.bridge;
-  const alert = () => view.host.querySelector('[role="alert"]')?.textContent, day = () => view.host.querySelector('.cmt-day-card')?.getBoundingClientRect().top;
+  const alert = () => view.host.querySelector('[role="alert"]')?.textContent, day = () => view.host.querySelector('.cmt-day')?.getBoundingClientRect().top;
   window.bridge.gitDiff = async () => [{ path: 'src/App.java', status: 'MODIFIED', additions: 1, deletions: 0, patch: '@@ -1 +1,2 @@\n class App {}\n+// new' }] as unknown as GitDiffFileDto[];
   const changes = () => view.host.querySelector('.cmt-history-right')?.textContent?.includes('App.java') === true;
   const answers = (refresh: Partial<CommitRefreshStatusDto>) => {
@@ -368,5 +384,6 @@ export function run() {
     ['says why the branches of a repository are missing', saysWhyTheBranchesAreMissing],
     ['says why the repo line is missing', saysWhyTheRepoLineIsMissing],
     ['opens a downstream repository in its own Commits', downstreamOpensItsOwnCommits],
+    ['returns from the upstream of a fork that has no line', returnsFromTheForksUpstream],
   ]);
 }
