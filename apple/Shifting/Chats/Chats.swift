@@ -585,6 +585,10 @@ final class Chats {
   /// Adds files to what waits for these words, and says which can't go and why. They show at once, since one may still have to come from
   /// iCloud.
   func add(_ picked: [ChatComingFile], to key: String) async -> [ChatFileTrouble] {
+    guard !isSample else {
+      say(String(localized: "Sample data · nothing was sent"))
+      return []
+    }
     let fits = picked.prefix(ChatLimits.files - (waiting[key]?.count ?? 0))
     var troubles = fits.count < picked.count ? [ChatFileTrouble.tooMany] : []
     let added = fits.map { (file: ChatWaitingFile(name: $0.name), read: $0.read) }
@@ -638,14 +642,24 @@ final class Chats {
 
   /// Asks for a page of a chat's pictures or files, or of what you sent; `state` has it once it comes.
   func list(_ files: ChatFileList.Key, page: Int = 0) {
-    // Those of the memo are listed from its notes.
-    if takesFiles, !memo.has(files.place) {
+    if isSample {
+      // Nothing comes or goes there.
+      if state.files[files] == nil {
+        state.apply(.listedFiles(ChatSample.files(files, in: state)))
+      }
+    } else if takesFiles, !memo.has(files.place) {
+      // Those of the memo are listed from its notes.
       _ = server.send(chat: ChatAction.listFiles(files, page: page).line)
     }
   }
 
   /// A whole file, on this iPhone from now on. `across` says how far it is.
   func open(_ file: ChatFile) async throws -> URL {
+    guard !isSample else {
+      let place = URL.temporaryDirectory.appending(path: file.name)
+      try Data((file.words?.start ?? "").utf8).write(to: place)
+      return place
+    }
     let task = loading[file.id] ?? Task {
       defer {
         loading[file.id] = nil

@@ -34,6 +34,26 @@ enum ChatSample {
   private static let withKenji = id(9001), general = id(9002), about482 = id(9003), about491 = id(9004), release = id(9005),
                      withMira = id(9006), withPriya = id(9007), memo = id(9008), group = id(9010), beforeTheCut = id(9104)
 
+  private static let checklist = file(9601, "checklist-1.8.md", """
+  # Release 1.8
+
+  - [x] Cut the release
+  - [x] Write the docs for retries
+  - [ ] Tell the mirrors about the cap
+
+  """)
+  private static let nightly = file(9602, "nightly.log", """
+  retries       4 of 4 passed
+  mirrors       9 of 9 answered
+  longest wait  30.0 s
+
+  503           200, 400, 800 ms
+  429           as the mirror says
+  429, 3 h      30 s
+  reset         starts over
+
+  """)
+
   /// The memo as it stands for most, before its first note, or on an iPhone that has no key for the older ones yet.
   enum Memo {
     case filled, empty, locked
@@ -52,7 +72,8 @@ enum ChatSample {
                                 ChatRequest(id: id(9202), person: ChatPerson(github: leo, shared: 0),
                                             note: "Saw your talk on retry budgets. I have a question about the jitter part.", askedAt: ago(24 * 60, now)),
                               ], outgoing: [], blocked: [ChatPerson(github: ads, shared: 0), ChatPerson(github: spam, shared: 0)],
-                              admins: [mira.id, dana.id], contact: "admins@example.com", memo: .init(conversation: memo, github: dana), chatDays: 90)
+                              admins: [mira.id, dana.id], contact: "admins@example.com", room: ChatRoom(used: checklist.size, most: 300_000_000),
+                              memo: .init(conversation: memo, github: dana), chatDays: 90)
     state.memoDevices = [.init(name: "Dana’s iPhone", kind: .phone, thisDevice: true, hasKeys: true), .init(name: "Studio Mac", kind: .mac, thisDevice: false, hasKeys: true)]
     state.groups[group] = ChatGroup(id: group, name: "harbor/mirror", general: general, people: [
       .init(github: mira, admin: true), .init(github: dana, admin: true), .init(github: kenji, admin: false), .init(github: sam, admin: false), .init(github: ana, admin: false),
@@ -75,12 +96,11 @@ enum ChatSample {
     direct(withMira, mira, unread: 0, read: 1, in: &state, [message(9311, dana, "The mirror docs are live, thanks for the review.", ago(26 * 60, now))])
     direct(withPriya, priya, status: .request, unread: 1, read: 0, in: &state, [message(9321, priya, "Hi, is harbor/mirror#455 still open for someone new? I’d like to take it.", ago(20, now))])
 
-    let checklist = "# Release 1.8\n\n- [x] Cut the release\n- [x] Write the docs for retries\n- [ ] Tell the mirrors about the cap\n"
     var kept = [
       message(9501, dana, "The Mac mini’s fan is loud when it builds. Clean it.", ago(6 * day, now)),
       message(9502, dana, "The cap is 30 s, and it comes from the mirror’s config:\n```\nwait = min(MAX_WAIT, BASE * 2 ** n)\n```", ago(day + 90, now)),
       message(9503, dana, "Read before the release: harbor/mirror#491", ago(150, now)),
-      message(9504, dana, "", ago(40, now), files: [ChatFile(id: id(9601), name: "checklist-1.8.md", size: 1840, words: .init(start: checklist, lines: 12))]),
+      message(9504, dana, "", ago(40, now), files: [checklist]),
       message(9505, dana, "What to say on Thursday: start with the mirror that answered “come back tomorrow”.", ago(2, now)),
     ]
     if stands == .empty {
@@ -113,7 +133,8 @@ enum ChatSample {
     pin([(9401, sam), (9399, mira), (9398, dana)], in: general, of: &state, now)
     topic(about482, "harbor/mirror#482 Retry with a capped backoff", unread: 2, last: 3, in: &state, [
       message(9410, ana, "The backoff never resets after a success. Is that on purpose?", ago(12 * day, now)),
-      message(9411, kenji, "Merged, so the retry fix is in 1.8.", ago(200, now)), message(9412, ana, "The nightly run is green with it.", ago(190, now)),
+      message(9411, kenji, "Merged, so the retry fix is in 1.8. Thanks for the quick fix!", ago(200, now)),
+      message(9412, ana, "The nightly run is green with it.", ago(190, now), files: [nightly]),
     ])
     topic(about491, "harbor/mirror#491 Document mirror timeouts and retries", unread: 0, last: 0, in: &state, [])
     topic(release, "Release 1.8", unread: 0, last: 1, in: &state, [message(9431, sam, "Notes are in the draft release.", ago(300, now))])
@@ -150,6 +171,17 @@ enum ChatSample {
       }
     }
     return ChatSearched(query: query, within: within, page: 0, hits: hits.sorted { $0.message.sentAt > $1.message.sentAt }, more: false)
+  }
+
+  /// As the server lists them.
+  static func files(_ key: ChatFileList.Key, in state: ChatState) -> ChatFileList {
+    let files = state.conversations.values.filter { key.which == .mine || state.placeOfFiles($0.id) == key.place }.flatMap { conversation in
+      conversation.messages.flatMap { message in
+        (message.files ?? []).filter { key.which == .mine ? message.from == dana : ($0.picture != nil) == (key.which == .pictures) }
+          .map { ChatSharedFile(file: $0, conversation: conversation.id, message: message.id, number: message.number, from: message.from, sentAt: message.sentAt) }
+      }
+    }
+    return ChatFileList(which: key.which, place: key.place, page: 0, files: files.sorted { $0.sentAt > $1.sentAt }, count: files.count)
   }
 
   static let people = ["kenji-mori": HostingProfile(id: 2, login: "kenji-mori", name: "Kenji Mori", bio: "Maintains harbor/mirror. Likes boring, correct code.")]
@@ -208,6 +240,11 @@ enum ChatSample {
 
   private static func ago(_ minutes: Int, _ now: Date) -> Int64 {
     Int64(now.timeIntervalSince1970 * 1000) - Int64(minutes) * 60000
+  }
+
+  /// With all its words, since there's no server to ask for the rest.
+  private static func file(_ number: Int, _ name: String, _ words: String) -> ChatFile {
+    ChatFile(id: id(number), name: name, size: words.utf8.count, words: .init(start: words, lines: words.count { $0 == "\n" }))
   }
 
   private static func message(_ number: Int, _ from: GitHubUser, _ text: String, _ at: Int64, files: [ChatFile]? = nil, replyTo: Int? = nil, thread: Bool = false,

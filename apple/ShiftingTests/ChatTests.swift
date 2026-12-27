@@ -889,6 +889,29 @@ struct ChatsTests {
     #expect(!chats.isOn && chats.opening == nil && !chats.isSample)
   }
 
+  @Test func theSampleShowsFilesAndKeepsNoneOfYours() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let servers = Servers()
+    let chats = try Chats(server: CompanionServer(socket: { _, _ in servers.make() }), defaults: #require(UserDefaults(suiteName: "chats-\(UUID())")), folder: folder)
+    chats.show(sample: ChatSample.state())
+    let group = try #require(chats.state.groups.keys.first)
+    [ChatFileList.Which.pictures, .others].forEach { chats.list(.init(which: $0, place: group)) }
+    chats.list(.init(which: .mine))
+    #expect(chats.state.files(.pictures, in: group)?.count == 0)
+    #expect(chats.state.files(.others, in: group)?.files.map(\.file.name) == ["nightly.log"])
+    let mine = try #require(chats.state.files[.init(which: .mine)])
+    #expect(mine.files.map(\.file.name) == ["checklist-1.8.md"] && mine.files.map(\.file.size).reduce(0, +) == chats.state.people?.room?.used)
+    let log = try #require(chats.state.files(.others, in: group)?.files.first?.file)
+    let read = try await String(contentsOf: chats.open(log), encoding: .utf8)
+    #expect(read.utf8.count == log.size && read == log.words?.start && log.words?.lines == 8, "It opens whole, without a server")
+
+    let friend = try #require(chats.state.people?.friends.first?.github)
+    #expect(chats.room(in: nil, with: friend) != nil, "Its box offers pictures and files")
+    let troubles = await chats.add([ChatComingFile(name: "mine.txt") { ChatPicked(name: "mine.txt", bytes: Data("mine".utf8)) }], to: "\(friend.id)")
+    #expect(troubles.isEmpty && chats.waiting.values.allSatisfy(\.isEmpty))
+    #expect(!FileManager.default.fileExists(atPath: folder.path()))
+  }
+
   private func welcome(_ server: ScriptedServer, features: [String] = ["chat"]) throws {
     try server.deliver(.challenge(nonce: Data(repeating: 7, count: 32)))
     try server.deliver(.welcome(protocolVersion: 1, features: features, run: UUID(), keys: [], peers: [], admin: false))
