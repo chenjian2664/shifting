@@ -265,7 +265,7 @@ function TaskPopover({ pill, taken, onClose }: { pill: TaskPill; taken: RefObjec
       )}
       {brief !== null && <AssistantNotes notes={brief} />}
       {state === 'working' && task.kind === 'TASK' && turnId !== null && <div className="task-pop__stop"><StopButton turnId={turnId} /></div>}
-      {replies && <ReplyBox taskId={task.id} onSend={async (text, key) => { await sendToTask(task.id, text, key); }} onCancel={onClose} />}
+      {replies && <ReplyBox taskId={task.id} onSend={async (text, key, files) => { await sendToTask(task.id, text, key, undefined, files); }} onCancel={onClose} />}
     </section>
   );
 }

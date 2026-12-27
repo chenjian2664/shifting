@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.hosting.IssueMetadata;
+import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
 import io.github.shiftinglabs.shifting.core.hosting.WriteAuthorization;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
@@ -44,8 +45,11 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URI;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,6 +66,7 @@ import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSup
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.requirePat;
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.send;
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.strictJson;
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.toReadableException;
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.translating;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
@@ -69,6 +74,8 @@ import static java.util.Objects.requireNonNull;
 @Component
 public class GitHubPullRequestWriteClient
 {
+    private static final String PICTURES = "https://uploads.github.com/user-attachments/assets";
+    private static final String NO_PICTURE = "GitHub did not take the picture.";
     private static final String ISSUE_TYPES_API_VERSION = "2026-03-10";
     // A call is confirmed only by what GitHub answered: only an Optional field may be missing or null, and a mistyped scalar fails.
     private static final ObjectMapper STRICT_JSON = strictJson()
@@ -94,6 +101,32 @@ public class GitHubPullRequestWriteClient
             return GitHubDiscussionReader.toCommentedTimelineEvent(posted);
         });
     }
+
+    /**
+     * Stores a picture the way GitHub's own command line does ({@code gh issue comment --attach}, from 2.102). GitHub does not document it, and
+     * answers "not found" where the account may not write.
+     */
+    public String addPicture(String pat, String repositoryId, PostedPicture picture)
+    {
+        URI address = UriComponentsBuilder.fromUriString(PICTURES)
+                .queryParam("name", picture.name())
+                .queryParam("content_type", picture.mediaType())
+                .queryParam("repository_id", repositoryId)
+                .encode().build().toUri();
+        try {
+            StoredPicture stored = requireBody(gitHubRestClient.post().uri(address).header("Authorization", authorization(pat)).accept(MediaType.APPLICATION_JSON)
+                    .contentType(MediaType.parseMediaType(picture.mediaType())).body(picture.bytes()).retrieve().body(StoredPicture.class), NO_PICTURE);
+            return stored.url().filter(url -> url.matches("https://[^\\s()<>]+")).orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_GATEWAY, NO_PICTURE));
+        }
+        catch (RestClientResponseException e) {
+            if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "GitHub lets apps add pictures only where you can write.");
+            }
+            throw toReadableException(e);
+        }
+    }
+
+    private record StoredPicture(Optional<String> url) {}
 
     public boolean togglePullRequestReaction(String pat, PullRequestRef pr, String content, Boolean viewerHasReacted)
     {

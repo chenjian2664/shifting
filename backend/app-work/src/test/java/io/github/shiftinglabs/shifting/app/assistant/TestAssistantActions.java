@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventSource;
+import io.github.shiftinglabs.shifting.agent.core.AgentResourceService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
@@ -45,6 +46,7 @@ import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.ResolveApprovalCommand;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
+import io.github.shiftinglabs.shifting.agent.core.StoredAgentAttachment;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
@@ -55,6 +57,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentAttachment;
 import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -71,6 +74,8 @@ import io.github.shiftinglabs.shifting.app.agent.TaskFile;
 import io.github.shiftinglabs.shifting.app.agent.TaskFiles;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
+import io.github.shiftinglabs.shifting.app.context.QuestionFiles;
 import io.github.shiftinglabs.shifting.app.discussion.MemoryTalkShareStore;
 import io.github.shiftinglabs.shifting.app.discussion.TalkOffer;
 import io.github.shiftinglabs.shifting.app.discussion.TalkShares;
@@ -213,6 +218,7 @@ class TestAssistantActions
     private final RepositoryIssueStore issues = mock(RepositoryIssueStore.class);
     private final JiraService jira = mock(JiraService.class);
     private final ModelSettingsService models = mock(ModelSettingsService.class);
+    private final AgentResourceService resources = mock(AgentResourceService.class);
     private final AppSettingsService settings = mock(AppSettingsService.class);
     private final IssueDevelopmentService issueDevelopment = mock(IssueDevelopmentService.class);
     private final EpicService epics = mock(EpicService.class);
@@ -283,7 +289,8 @@ class TestAssistantActions
         work = new AssistantWork(issueDevelopment, jira, epics, workItemService, workItems, workspaces, rows, attentionMarks, decisions);
         ItemTaskStarter starts = new ItemTaskStarter(starter, models, settings, workspaces, workItems, issues, jira, workItemService, issueDevelopment);
         commands = new AssistantCommands(approvals, tasks, turns, starts, pullRequestTasks, pullRequests, workspaces, reviews, pulls, clock, guard, reviewer, reviewMessages,
-                hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log, new TalkShares(copies, mock(LaneAgents.class), models, clock)), homeStarts, files, links);
+                hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log, new TalkShares(copies, mock(LaneAgents.class), models, clock)), homeStarts, files,
+                new QuestionFiles(resources, models), links);
         actions = new AssistantActions(store, permissions, approvals, approvalService, tasks, turns, starts, pullRequestTasks, notices, work, pulls, findings, mapper, clock,
                 guard, files, commands, held);
     }
@@ -948,7 +955,7 @@ class TestAssistantActions
     void sendsAReplyTypedOnAReportStraightToItsTaskOnceAndRefusesAnEndedTask()
     {
         doReturn(Optional.empty()).when(turns).findTurnByIdempotencyKey(any(), any());
-        AssistantItem sent = commands.reply("c1", task.id(), "also update the README", "k1");
+        AssistantItem sent = commands.reply("c1", task.id(), "also update the README", "k1", ImmutableList.of());
 
         assertThat(sent.text()).isEqualTo("Sent your words to Retry Warehouse commit on conflict");
         assertThat(sent.key()).contains("k1");
@@ -965,29 +972,43 @@ class TestAssistantActions
 
         // Sent again under its key, it is the same input.
         doReturn(Optional.of(turn(task.id()))).when(turns).findTurnByIdempotencyKey(task.id(), "assistant-reply:k1");
-        commands.reply("c1", task.id(), "also update the README", "k1");
+        commands.reply("c1", task.id(), "also update the README", "k1", ImmutableList.of());
         verify(turns, times(1)).start(any());
 
         when(tasks.find(task.id())).thenReturn(Optional.of(task.fail("Boom", NOW, NOW.plusSeconds(60))));
-        assertThatThrownBy(() -> commands.reply("c1", task.id(), "one more thing", "k2")).isInstanceOf(AgentConflictException.class).hasMessage("That task has ended");
+        assertThatThrownBy(() -> commands.reply("c1", task.id(), "one more thing", "k2", ImmutableList.of()))
+                .isInstanceOf(AgentConflictException.class).hasMessage("That task has ended");
+    }
+
+    @Test
+    void sendsAPictureWithTheUsersWordsToATask()
+    {
+        doReturn(Optional.empty()).when(turns).findTurnByIdempotencyKey(any(), any());
+        when(resources.storeAttachment(any())).thenReturn(new StoredAgentAttachment("picture-1", "shot.png", "image/png", 9, 2, 2, Path.of("/tmp/picture-1")));
+        commands.send(task.id(), "Like this", "card-9", ImmutableList.of(new QuestionFile(new TaskFile("shot.png", new byte[] {1}), "shot.png", Optional.of("image/png"))));
+
+        ArgumentCaptor<StartAgentTurnCommand> turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
+        verify(turns).start(turn.capture());
+        assertThat(turn.getValue().message()).isEqualTo(typed("Like this"));
+        assertThat(turn.getValue().attachments()).extracting(AgentAttachment::mediaType).containsExactly("image/png");
     }
 
     @Test
     void sendsAResultCardsWordsStraightToItsTaskOnceWithoutAReceipt()
     {
         doReturn(Optional.empty()).when(turns).findTurnByIdempotencyKey(any(), any());
-        assertThat(commands.send(task.id(), "Try again.", "card-1")).isFalse();
+        assertThat(commands.send(task.id(), "Try again.", "card-1", ImmutableList.of())).isFalse();
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns).start(started.capture());
         assertThat(started.getValue().message()).isEqualTo(typed("Try again."));
         assertThat(started.getValue().idempotencyKey()).isEqualTo("assistant-reply:card-1");
 
         doReturn(Optional.of(turn(task.id()))).when(turns).findTurnByIdempotencyKey(task.id(), "assistant-reply:card-1");
-        commands.send(task.id(), "Try again.", "card-1");
+        commands.send(task.id(), "Try again.", "card-1", ImmutableList.of());
         verify(turns, times(1)).start(any());
 
         when(tasks.find(task.id())).thenReturn(Optional.of(task.fail("Boom", NOW, NOW.plusSeconds(60))));
-        assertThatThrownBy(() -> commands.send(task.id(), "Try again.", "card-2")).isInstanceOf(AgentConflictException.class).hasMessage("That task has ended");
+        assertThatThrownBy(() -> commands.send(task.id(), "Try again.", "card-2", ImmutableList.of())).isInstanceOf(AgentConflictException.class).hasMessage("That task has ended");
     }
 
     @Test
@@ -1031,7 +1052,17 @@ class TestAssistantActions
 
         assertThatThrownBy(() -> commands.sendToAgent(CONVERSATION, typed("@reviewer is this it?"), Optional.of("pr:owner/repository#31402"), "k2", ImmutableList.of(),
                 earlier.files()))
-                .hasMessageContaining("it can't take files");
+                .hasMessageContaining("start a new review", "it can't take files");
+        AgentReview review = mock(AgentReview.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(review.id()).thenReturn("review-1");
+        AgentReviewProjection open = mock(AgentReviewProjection.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(open.review()).thenReturn(review);
+        when(open.activeTurn()).thenReturn(Optional.empty());
+        when(reviewer.find("ws1", "owner/repository", 31402)).thenReturn(Optional.of(open));
+        when(reviewer.task("review-1")).thenReturn(working);
+        commands.sendToAgent(CONVERSATION, typed("@reviewer is this it?"), Optional.of("pr:owner/repository#31402"), "k3", ImmutableList.of(), earlier.files());
+        verify(reviewMessages).sendMessage(eq("review-1"), anyLong(),
+                eq(typed("is this it?").followedBy("\n\nFile “crash.log”, saved as .shifting-pages/crash-3.log (1 KB). Read the parts you need.")), any(), any());
     }
 
     private static AssistantFiles.Added added(String name, String title, String text)

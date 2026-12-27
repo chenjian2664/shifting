@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { useHostingPresentation } from './PullRequestWorkspace';
+import { wordsPicture } from './wordsPictures';
 import { shortSha } from '@shifting/ui/displayText';
 import { coloredCode } from './highlight';
 import { ArrowUpRight, CircleDot, GitPullRequest, Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
@@ -651,7 +652,7 @@ export function inline(
     const image = part.match(IMAGE);
     if (image) {
       const src = resolveWebLink === undefined ? linkDestination(image[2]) : resolveWebLink(linkDestination(image[2]));
-      return src ? <Picture key={key} src={src} alt={image[1]} /> : <span key={key}>{image[1]} ({linkDestination(image[2])})</span>;
+      return src || wordsPicture(linkDestination(image[2]), false) !== undefined ? <Picture key={key} src={src ?? ''} raw={linkDestination(image[2])} alt={image[1]} /> : <span key={key}>{image[1]} ({linkDestination(image[2])})</span>;
     }
     if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) return <strong key={key}>{inline(part.slice(2, -2), `${key}-strong`, definitions, repository, agent, resolveWebLink)}</strong>;
     if ((part.startsWith('_') && part.endsWith('_')) || (part.startsWith('*') && part.endsWith('*'))) return <em key={key}>{inline(part.slice(1, -1), `${key}-em`, definitions, repository, agent, resolveWebLink)}</em>;
@@ -1075,13 +1076,16 @@ const GITHUB_PICTURE = /^(?:https:\/\/(?:[\w-]+\.)*(?:github\.com|githubusercont
  * stands in the address, and an agent could be talked into writing there what it knows, so those are drawn in posted words only, and are links
  * in all others. One at a plain `http` address always is: this Mac would ask its own network, or itself.
  */
-function Picture({ src, alt, to }: { src: string; alt: string; to?: string }) {
+function Picture({ src, raw = src, alt, to }: { src: string; /** As the words name it. */ raw?: string; alt: string; to?: string }) {
   const { server } = useHostingPresentation();
   const posted = useContext(Posted), isPosted = typeof posted === 'string' ? posted.split(/[\s()<>"']+/).includes(src) : posted;
+  const own = wordsPicture(raw, posted === true);
   // As the browser reads it, which passes over spaces and line breaks.
   const address = URL.parse(src)?.href ?? '';
   const isDrawn = GITHUB_PICTURE.test(address) || server && address.startsWith(`${server.webBaseUrl}/`) || isPosted && address.startsWith('https:');
-  if (!useContext(FromChat) && isDrawn) return <img className={to === undefined ? 'md-image' : undefined} src={src} alt={to === undefined ? alt : linkWords(alt, to)} />;
+  const inChat = useContext(FromChat);
+  if (!inChat && own !== undefined && to === undefined) return <img className="md-image" src={own} alt={alt} />;
+  if (!inChat && isDrawn) return <img className={to === undefined ? 'md-image' : undefined} src={src} alt={to === undefined ? alt : linkWords(alt, to)} />;
   const words = linkWords(alt || src, to ?? src);
   if (to !== undefined || address === '') return <>{words}</>;
   return <a href={src} onClick={event => { event.preventDefault(); void openMarkdownLink(src); }}>{words}</a>;
@@ -1108,7 +1112,9 @@ export default function MarkdownBody({ body, className = '', repository, resolve
   const { server, repository: workspaceRepository } = useHostingPresentation();
   const hostingLink = useMemo<WebLinkResolver | undefined>(() => server?.provider !== 'GITLAB' ? undefined : href => {
     try {
-      const url = new URL(href, `${server.webBaseUrl}/${repository ?? workspaceRepository ?? ''}/`);
+      const home = `${server.webBaseUrl}/${repository ?? workspaceRepository ?? ''}/`;
+      // What was added to a comment counts from the project, though it looks like a path of the server.
+      const url = new URL(href.startsWith('/uploads/') ? href.slice(1) : href, home);
       return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
     }
     catch { return null; }

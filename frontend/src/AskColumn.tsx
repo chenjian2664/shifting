@@ -34,7 +34,10 @@ import { copied } from './said';
 import { settingsRoute } from './settings/routes';
 import { host } from './webAddress';
 import { signInAddress, withoutSecrets } from './webPageRules';
+import { AttachButton } from './agents/AddWork';
 import RoleModel from './agents/RoleModel';
+import { dropFiles, useMessageFiles } from './assistant/MessageFiles';
+import { keepUnsentFiles, useUnsentFiles } from './assistant/unsent';
 import Composer, { StopButton } from './Composer';
 import { ContextChip } from './ContextChip';
 import { DragEdge, keptWidth } from './DragEdge';
@@ -64,6 +67,8 @@ const pageConversations = new Map<string, string>();
 let unsent: { draft: string; extras: string[]; thisPage: boolean; omitTicket: boolean } | null = null;
 /** Changes what is being written in the Ask that is open; null while none is. */
 let openBox: ((change: (now: string) => string) => void) | null = null;
+/** What its files wait under, whichever conversation they go to. */
+const ASK = 'ask';
 
 /** A page that hangs doesn't hold its question longer than this, which then goes without it. Main gives a page 10 s to load. */
 const READ_MS = 15_000;
@@ -143,6 +148,8 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const model = useBrowserModel();
   const input = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const files = useUnsentFiles(ASK);
+  const attached = useMessageFiles({ files, change: update => keepUnsentFiles(ASK, update), inputRef: input });
 
   // Each page's selection as last read: text taken off or already sent stays off until the selection changes.
   const seen = useRef(new Map<string, string>());
@@ -222,10 +229,12 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
     const typed = question === draft.trim();
     if (typed) setDraft('');
     setQuote(null);
+    keepUnsentFiles(ASK, () => []);
     reading.current.add(same);
-    const taken = await send(question, [], null, { shown, read });
+    const taken = await send(question, [], null, { shown, read }, undefined, undefined, files);
     reading.current.delete(same);
-    if (taken) return;
+    if (taken) { dropFiles(files); return; }
+    keepUnsentFiles(ASK, now => [...files, ...now]);
     setQuote(now => now ?? quote);
     if (!typed) return;
     // Ask can be closed by now: the words then wait for it to open again.
@@ -360,12 +369,13 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
               {error !== null && <p className="ask-error" role="alert">{error}</p>}
               <Composer variant="thin" inputRef={input} aria-label="Your question" value={draft} disabled={!assistantOn}
                 placeholder={items.length > 0 ? 'Ask a follow-up' : front === null ? 'Ask, or type @ to add open pages' : 'Ask about this page'}
-                onChange={event => change(event.target.value)} onKeyDown={keyDown} onSubmit={() => void submit(draft)} submitEnabled={draft.trim() !== '' && !sending}
+                onChange={event => change(event.target.value)} onPaste={attached.paste} onKeyDown={keyDown} onSubmit={() => void submit(draft)} submitEnabled={draft.trim() !== '' && !sending}
                 showSubmit={!running || draft.trim() !== ''} submitLabel="Send" submitTitle={running ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
                 trailingActions={running && <StopButton variant="thin" label="Stop this reply" stopping={stopping} onStop={stop} />}
-                add={<button type="button" className="agt-compose__chip is-icon" aria-label="Add pages" aria-expanded={picker !== null} title="Add other open pages (@)"
-                  onClick={() => { setHighlight(-1); setPicker(picker === null ? { byAt: false } : null); }}><AtSign size={16} aria-hidden="true" /></button>}
+                add={<AttachButton title="Add files or photos (⌘U)" enabled={assistantOn && !sending} onAttach={attached.attach} />}
+                notice={attached.error !== null && <p className="assistant-error" role="alert">{attached.error}</p>}
                 header={<>
+                  {attached.chips}
                   {(front !== null || added.length > 0) && <div className="ctx-chips">
                     {front !== null && thisPage && <ContextChip icon={<PageIcon tab={front} />} name="This page" detail={host(front.url, true)} title={front.url}
                       removeLabel="Remove this page" onRemove={() => setThisPage(false)} />}
@@ -381,7 +391,10 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                     {!thisPage && <button type="button" className="ask-link" onClick={() => setThisPage(true)}>Add page text</button>}</div>}
                 </>}
                 end={<RoleModel type="BROWSER" />}>
-                {draft.trim() !== '' && <WaitButton variant="ghost" size="sm" className="agt-compose__chip font-normal" title="Starts a task on your words instead of asking" busy={starting} onClick={() => {
+                <button type="button" className="agt-compose__chip is-icon" aria-label="Add pages" aria-expanded={picker !== null} title="Add other open pages (@)"
+                  onClick={() => { setHighlight(-1); setPicker(picker === null ? { byAt: false } : null); }}><AtSign size={16} aria-hidden="true" /></button>
+                {draft.trim() !== '' && <WaitButton variant="ghost" size="sm" className="agt-compose__chip font-normal" busy={starting} disabled={files.length > 0}
+                  title={files.length > 0 ? 'Send the files to the Assistant instead, which can start a task with them' : 'Starts a task on your words instead of asking'} onClick={() => {
                   const asked = ticket && !omitTicket ? noteBlock('The ticket I asked about', ticket.key) : null;
                   const pages: AskedPage[] = [
                     // On its own, since the page it was marked on need not be the one in front now.

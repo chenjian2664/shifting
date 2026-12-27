@@ -13,6 +13,9 @@
  */
 package io.github.shiftinglabs.shifting.persistence.sqlite.entity;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.core.domain.AssistantFile;
 import io.github.shiftinglabs.shifting.core.review.ReviewMessage;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -25,13 +28,18 @@ import jakarta.persistence.Version;
 import lombok.Getter;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+
+import static io.github.shiftinglabs.shifting.persistence.sqlite.entity.JsonGuard.REVIEW;
 
 @Entity
 @Table(name = "agent_review_message", indexes = @Index(name = "idx_agent_review_message_review", columnList = "review_id"))
 public class AgentReviewMessageEntity
         extends AssignedIdEntity<String>
 {
+    private static final TypeReference<List<AssistantFile>> FILES = new TypeReference<>() {};
+
     @Id
     @Getter(onMethod_ = @Override)
     private String id;
@@ -64,6 +72,9 @@ public class AgentReviewMessageEntity
     @Column(name = "developer_task_id")
     private String developerTaskId;
 
+    @Column(name = "files_json", columnDefinition = "TEXT")
+    private String filesJson;
+
     @Version
     @Getter
     private long version;
@@ -93,6 +104,7 @@ public class AgentReviewMessageEntity
         turnId = message.turnId().orElse(null);
         queuedInputId = message.queuedInputId().orElse(null);
         developerTaskId = message.developerTaskId().orElse(null);
+        filesJson = message.files().isEmpty() ? null : REVIEW.write(message.files(), "message files");
         createdAt = message.createdAt();
     }
 
@@ -100,6 +112,7 @@ public class AgentReviewMessageEntity
     {
         return new ReviewMessage(
                 id, reviewId, Optional.ofNullable(findingId), author, body, targetRevision, runId, Optional.ofNullable(turnId),
-                Optional.ofNullable(queuedInputId), version, createdAt, Optional.ofNullable(developerTaskId));
+                Optional.ofNullable(queuedInputId), version, createdAt, Optional.ofNullable(developerTaskId),
+                Optional.ofNullable(filesJson).map(json -> REVIEW.read(json, FILES, "message files")).orElse(ImmutableList.of()));
     }
 }

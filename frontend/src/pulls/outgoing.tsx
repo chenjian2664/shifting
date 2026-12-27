@@ -22,6 +22,7 @@ import type { InlineReviewCommentDto, PullCommentTarget, PullRequestDetailDto, P
 import { movedSelection } from './lineWords';
 import { EMPTY_TIMELINE_PAYLOAD } from './model';
 import { type DraftStorage, type Subject, wordsOf } from './ReviewDrafts';
+import { asPosted } from './wordsPictures';
 
 /** Where words go: into the conversation, a thread, onto lines of a file, in the place of a comment's own, or out with a review's verdict. */
 export type Destination =
@@ -72,7 +73,7 @@ const same = (left: string | null, right: string) => (left ?? '').replaceAll('\r
  */
 const became = ({ to, body, viewer, known, state }: Outgoing, { remoteId, actor, body: shown, lines }: Shown) => !known.has(remoteId)
   && (viewer === null || actor?.toLowerCase() === viewer.login.toLowerCase())
-  && (state === 'sent' || same(shown, body) && (to.kind !== 'line' || lines === linesOf(to.comment.path, to.comment.side, to.comment.line)));
+  && (state === 'sent' || same(shown, asPosted(body)) && (to.kind !== 'line' || lines === linesOf(to.comment.path, to.comment.side, to.comment.line)));
 
 /**
  * Sends words to a pull request's or an issue's page. How it went, they say themselves where they stand, or the window does when they show
@@ -85,7 +86,7 @@ export function send(subject: Subject, { there, ...words }: Pick<Outgoing, 'to' 
   const page = wordsOf(subject);
   const id = ++last;
   const change = (next: (list: readonly Outgoing[]) => readonly Outgoing[]) => page.write(KEY, next(on(page)));
-  const set = (fields: Pick<Outgoing, 'state' | 'error'>) => change(list => list.map(each => each.id === id ? { ...each, ...fields } : each));
+  const set = (fields: Pick<Outgoing, 'state' | 'error'> & Partial<Pick<Outgoing, 'body'>>) => change(list => list.map(each => each.id === id ? { ...each, ...fields } : each));
   const deliver = (again: boolean) => {
     // One after the other, so they arrive in the order they were written, and the last answer holds all of them.
     const turn = (turns.get(page) ?? Promise.resolve()).then(async () => {
@@ -95,7 +96,8 @@ export function send(subject: Subject, { there, ...words }: Pick<Outgoing, 'to' 
         if (!arrived) await post();
         // GitLab carries out a command such as "/label ~bug" and makes no comment of it. Where a host does make one, its answer on the page has it by now.
         if (words.body.startsWith('/')) change(list => list.filter(each => each.id !== id));
-        else set({ state: 'sent', error: null });
+        // Its pictures stand at the host by now, and their names are free for the next words.
+        else set({ state: 'sent', error: null, body: asPosted(words.body) });
         return true;
       }
       catch (failure) {

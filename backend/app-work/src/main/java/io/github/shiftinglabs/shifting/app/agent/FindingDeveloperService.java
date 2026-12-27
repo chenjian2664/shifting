@@ -14,12 +14,15 @@
 package io.github.shiftinglabs.shifting.app.agent;
 
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 import io.github.shiftinglabs.shifting.app.review.ReviewFindingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import org.springframework.stereotype.Service;
+
+import java.util.List;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
@@ -49,7 +52,7 @@ public class FindingDeveloperService
      *
      * @throws IllegalArgumentException on someone else's pull request, or without one
      */
-    public void ask(String reviewId, String findingId, int targetRevision, String message, String idempotencyKey)
+    public void ask(String reviewId, String findingId, int targetRevision, String message, String idempotencyKey, List<QuestionFile> files)
     {
         AgentReview review = reviews.requireReview(reviewId);
         checkArgument(review.number().isPresent(), "This review has no pull request");
@@ -58,6 +61,6 @@ public class FindingDeveloperService
                 .filter(row -> row.mine(hosting.viewerLogin(review.workspaceId()))).isPresent(),
                 "The dev agent works on your own pull requests; on someone else's, ask the reviewer");
         AgentTask task = tasks.assign(review.workspaceId(), review.repo(), number);
-        findings.askDeveloper(reviewId, findingId, targetRevision, message, idempotencyKey, task);
+        findings.askDeveloper(reviewId, findingId, targetRevision, message, idempotencyKey, files, task);
     }
 }

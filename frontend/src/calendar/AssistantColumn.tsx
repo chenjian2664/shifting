@@ -15,11 +15,13 @@
 import { useId, useRef, useState, type RefObject } from 'react';
 import { Failure, Spinner } from '@shifting/ui/slate';
 import { ChevronLeft, MessageSquare, Sparkle, SquarePen } from 'lucide-react';
+import { AttachButton } from '../agents/AddWork';
 import RoleModel from '../agents/RoleModel';
 import Composer from '../Composer';
 import { AboutChip, type About } from '../ContextChip';
 import { conversationWhen, takesSuggestion } from '../assistant/model';
 import { openReceipt } from '../assistant/openReceipt';
+import type { useMessageFiles } from '../assistant/MessageFiles';
 import { Opening } from '../assistant/Replying';
 import Transcript from '../assistant/Transcript';
 import { useReading } from '../assistant/useReading';
@@ -115,8 +117,9 @@ export function AssistantColumn({ conversation, chat, unread, history, onHistory
 }
 
 /** The composer pinned under the Calendar's right column: a new conversation from the day or a summary, or the next words in the one shown. */
-export function CalendarComposer({ draft, about, onLeaveOut, placeholder, suggestion, reach, busy, error, inputRef, onDraft, onSend }: {
+export function CalendarComposer({ draft, files, about, onLeaveOut, placeholder, suggestion, reach, busy, error, inputRef, onDraft, onSend }: {
   draft: string;
+  files: ReturnType<typeof useMessageFiles>;
   /** What the message is about, such as an event's Ask about this, as a chip above the words. */
   about: About | null;
   onLeaveOut: () => void;
@@ -135,16 +138,18 @@ export function CalendarComposer({ draft, about, onLeaveOut, placeholder, sugges
   return (
     <div className="cal-ask">
       <Composer variant="fat" inputRef={inputRef} aria-label="Ask the Assistant" placeholder={placeholder} value={draft} maxLength={16 * 1024} busy={busy}
-        onChange={event => onDraft(event.target.value)} onKeyDown={event => {
+        onChange={event => onDraft(event.target.value)} onPaste={files.paste} onKeyDown={event => {
           if (suggestion === null || event.defaultPrevented || !takesSuggestion(event, draft)) return;
           event.preventDefault();
           onDraft(suggestion);
         }} onSubmit={() => { if (text !== '') onSend(text); }} submitEnabled={text !== '' && !busy}
         submitLabel="Send to the Assistant" submitTitle="Send (Enter)"
-        header={<AboutChip about={about} onRemove={onLeaveOut} />}
-        notice={error !== null && <p className="assistant-error" role="alert">{error}</p>}
+        header={<><AboutChip about={about} onRemove={onLeaveOut} />{files.chips}</>}
+        notice={(files.error ?? error) !== null && <p className="assistant-error" role="alert">{files.error ?? error}</p>}
         under={reach && <span className="cal-small cal-muted cal-ask__reach"><Sparkle size={12} className="cal-ai" aria-hidden="true" />Assistant · {REACH}</span>}
-        end={<RoleModel type="DEVELOPMENT" />} />
+        end={<RoleModel type="DEVELOPMENT" />}>
+        <AttachButton title="Add files or photos (⌘U)" enabled={!busy} onAttach={files.attach} />
+      </Composer>
     </div>
   );
 }

@@ -13,6 +13,11 @@
  */
 package io.github.shiftinglabs.shifting.app.discussion;
 
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
+
+import java.util.List;
+
 import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
@@ -21,8 +26,9 @@ import static java.util.Objects.requireNonNull;
  *
  * @param occurrence which appearance of the quote in that answer the reader highlighted, 1-based;
  *         refused below 1, so a body omitting the field cannot silently mean the first
+ * @param files what the user added to the question
  */
-public record OpenDiscussionCommand(String workspaceId, String taskId, String turnId, String quote, int occurrence, String question)
+public record OpenDiscussionCommand(String workspaceId, String taskId, String turnId, String quote, int occurrence, String question, List<QuestionFile> files)
 {
     public OpenDiscussionCommand
     {
@@ -31,7 +37,14 @@ public record OpenDiscussionCommand(String workspaceId, String taskId, String tu
         requireNonNull(turnId, "turnId is null");
         requireNonNull(quote, "quote is null");
         requireNonNull(question, "question is null");
+        files = ImmutableList.copyOf(files);
         checkArgument(occurrence >= 1, "Invalid quote occurrence");
         checkArgument(!question.isBlank() && question.length() <= 16_000, "Question must contain 1-16000 characters");
+    }
+
+    /** A question without files. */
+    public OpenDiscussionCommand(String workspaceId, String taskId, String turnId, String quote, int occurrence, String question)
+    {
+        this(workspaceId, taskId, turnId, quote, occurrence, question, ImmutableList.of());
     }
 }

@@ -25,7 +25,7 @@ import type { AssistantAskDto, AssistantItemDto, AssistantLogLineDto, AssistantS
 import { openInPlace } from '../workListOpening';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import { workspaceAgentTaskRoute, workspaceRoute } from '../workspaces/model';
-import { assert, button, changeInput, element, otherKey, runScenarios, settle, until } from './harness';
+import { assert, button, changeInput, element, otherKey, pastePicture, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
 import '../index.css';
 
@@ -1100,6 +1100,47 @@ async function listsEarlierConversations() {
   finally { down.dispose(); }
 }
 
+async function takesAPastedPicture() {
+  window.localStorage.setItem('shifting.browser.askIntroduced', '1');
+  const browser = mount();
+  const files: unknown[] = [];
+  const dropped: string[] = [];
+  const send = window.bridge.sendAssistantMessage;
+  let refused = true;
+  Object.assign(window.bridge, {
+    pasteAgentDraftAttachments: async () => [{ id: 'shot', name: 'pasted-image.png', mediaType: 'image/png', bytes: new Uint8Array([1]) }],
+    discardAgentDraftAttachments: async (ids: string[]) => { dropped.push(...ids); },
+    sendAssistantMessage: async (...args: Parameters<typeof send>) => {
+      files.push(args[9]);
+      if (refused) throw new Error('The Assistant is busy');
+      return send(...args);
+    },
+  } satisfies Partial<Bridge>);
+  const chip = () => document.querySelector('[aria-label="Leave out pasted-image.png"]');
+  try {
+    button('Ask about this page').click();
+    await until(() => column() !== null, 'Ask opens');
+    pastePicture(question());
+    await until(() => chip() !== null, 'The picture stands over the question');
+    button('Close Ask').click();
+    await until(() => column() === null, 'Ask closes');
+    button('Ask about this page').click();
+    await until(() => column() !== null && chip() !== null, 'It waits there when Ask opens again');
+    changeInput(question(), 'What is wrong here?');
+    await settle();
+    assert(button('Start a task').disabled, 'A task from here would lose the picture, so it is not offered');
+    press(question(), 'Enter');
+    await until(() => files.length === 1, 'The question goes with it');
+    await settle();
+    assert(chip() !== null && question().value === 'What is wrong here?' && dropped.length === 0, 'Refused, both stay');
+    refused = false;
+    press(question(), 'Enter');
+    await until(() => chip() === null && question().value === '', 'Sent, both leave the box');
+    assert(JSON.stringify(files[1]) === JSON.stringify([{ id: 'shot', title: 'pasted-image.png' }]) && dropped.join() === 'shot', `It went once and is let go of: ${JSON.stringify(files)} ${dropped.join()}`);
+  }
+  finally { browser.dispose(); }
+}
+
 export const run = () => runScenarios([
   ['Ask opens beside the live page, quotes the selection, resizes, and ⇧⌘A toggles it', opensBesideTheLivePage],
   ['A question reads its pages when sent, adds pages with @, shows what it reads, and its answer acts', asksAboutPages],
@@ -1118,6 +1159,7 @@ export const run = () => runScenarios([
   ['Too narrow for both, Ask takes the page area until Back to page', takesThePageAreaWhenNarrow],
   ['A half-written question outlives closing Ask or the browser, and ends once sent or handed to a task', keepsAHalfWrittenQuestion],
   ['Ask quotes what is selected now, never what was taken off, sent or left on another page', quotesWhatIsSelectedNow],
+  ['A pasted picture goes with the question, and stays until it went', takesAPastedPicture],
   ['Enter sends after adding a page and after a name, and never takes a page off', sendsWithEnter],
   ['With the Assistant off or no model, Ask says why', saysWhenItCannotAnswer],
   ['History lists conversations about pages, or all, and each page keeps its own', listsEarlierConversations],

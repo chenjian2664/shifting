@@ -303,6 +303,39 @@ it('posts the user\'s words once through the page, counts them as the user\'s, a
   expect(calls.filter(call => call.method === 'chat.postMessage')).toHaveLength(1);
 });
 
+it('keeps pictures with Slack first and shows them with the words as one message, or sends nothing', async () => {
+  const group = reader(), page = slackPage();
+  const stored: [string, unknown][] = [];
+  let takes = true;
+  Object.assign(page, { session: { fetch: async (url: string, init: RequestInit) => { stored.push([url, init.body]); return new Response('', { status: takes ? 200 : 500 }); } } });
+  group.watch(page as unknown as WebContents, 'g');
+  const pictures = [{ name: 'a.png', bytes: new Uint8Array([1, 2]) }, { name: 'b.png', bytes: new Uint8Array([3]) }];
+  answers['files.getUploadURLExternal'] = ({ filename }) => ({ ok: true, upload_url: `https://files.slack.com/upload/${filename}`, file_id: `F-${filename}` });
+  answers['files.completeUploadExternal'] = () => ({ ok: true, files: [] });
+  expect(await group.post('T1', 'C1', '1797079000.000001', 'See', undefined, pictures))
+    .toEqual({ permalink: 'https://acme.slack.com/archives/C1/p1797079000000001?thread_ts=1797079000.000001&cid=C1', ts: null });
+  expect(stored).toEqual([['https://files.slack.com/upload/a.png', new Uint8Array([1, 2])], ['https://files.slack.com/upload/b.png', new Uint8Array([3])]]);
+  const shown = () => calls.filter(call => ['files.completeUploadExternal', 'chat.postMessage'].includes(call.method));
+  expect(shown()).toEqual([{ method: 'files.completeUploadExternal', params: { files: JSON.stringify([{ id: 'F-a.png', title: 'a.png' }, { id: 'F-b.png', title: 'b.png' }]),
+    channel_id: 'C1', initial_comment: 'See', thread_ts: '1797079000.000001' } }]);
+  expect(await group.post('T1', 'C1', null, ' ', undefined, [pictures[0]])).toEqual({ permalink: 'https://acme.slack.com/archives/C1', ts: null });
+  expect(shown().at(-1)?.params).toEqual({ files: JSON.stringify([{ id: 'F-a.png', title: 'a.png' }]), channel_id: 'C1' });
+  calls.length = 0;
+  takes = false;
+  await expect(group.post('T1', 'C1', null, 'See', undefined, pictures)).rejects.toThrow('Slack did not take the picture, so nothing was sent.');
+  takes = true;
+  for (const upload_url of ['https://evil.example.com/upload', 'http://files.slack.com/upload', undefined]) {
+    stored.length = 0;
+    answers['files.getUploadURLExternal'] = () => ({ ok: true, upload_url, file_id: 'F1' });
+    await expect(group.post('T1', 'C1', null, 'See', undefined, pictures)).rejects.toThrow('nothing was sent');
+    expect(stored).toEqual([]);
+  }
+  expect(shown()).toEqual([]);
+  answers['files.getUploadURLExternal'] = () => ({ ok: true, upload_url: 'https://files.slack.com/upload/a', file_id: 'F1' });
+  answers['files.completeUploadExternal'] = () => { throw new Error('Failed to fetch'); };
+  await expect(group.post('T1', 'C1', null, 'See', undefined, pictures)).rejects.toThrow('Check Slack before you send it again.');
+});
+
 it('opens a conversation at its address and types the words into Slack\'s own box once it shows', async () => {
   expect([conversationAddress('T1', 'C1', null), conversationAddress('T1', 'C1', '1797079000.000001')])
     .toEqual(['https://app.slack.com/client/T1/C1', 'https://app.slack.com/client/T1/C1/thread/C1-1797079000.000001']);

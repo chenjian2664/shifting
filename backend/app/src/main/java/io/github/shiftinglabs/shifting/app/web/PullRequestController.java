@@ -31,17 +31,22 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestDetailRefresh;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
 import io.github.shiftinglabs.shifting.core.domain.RepoUser;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryLabel;
+import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -244,6 +249,8 @@ public class PullRequestController
 
     public record CommentRequest(String body) {}
 
+    public record PictureAddress(String url) {}
+
     public record DescriptionRequest(String body) {}
 
     public record TitleRequest(String title) {}
@@ -322,6 +329,20 @@ public class PullRequestController
             PullRequestRoute route)
     {
         return pullRequests.commentOnPullRequest(pullRequests.prepareRead(route, repo, number), request.body());
+    }
+
+    /** A picture for words that will show it: the number may be an issue's, as both live in the repository. */
+    @PostMapping(value = "/prs/pictures", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public PictureAddress addPicture(
+            @RequestParam("repo") String repo,
+            @RequestParam("number") int number,
+            @RequestPart("file") MultipartFile file,
+            PullRequestRoute route)
+            throws IOException
+    {
+        PostedPicture picture = new PostedPicture(
+                Optional.ofNullable(file.getOriginalFilename()).orElse(""), Optional.ofNullable(file.getContentType()).orElse(""), file.getBytes());
+        return new PictureAddress(pullRequests.addPicture(pullRequests.prepareRead(route, repo, number), picture));
     }
 
     @PatchMapping("/prs/comments")

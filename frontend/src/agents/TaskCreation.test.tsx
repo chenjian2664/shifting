@@ -54,7 +54,7 @@ const props = {
 };
 
 const starting = (overrides: Partial<TaskStart> = {}): Partial<typeof props> => ({
-  busy: true, start: { phase: null, trouble: null, early: NO_EARLY_INPUT, onEarlyChange: () => {}, stopping: false, onStop: () => {}, onRetry: () => {}, onEdit: () => {}, ...overrides },
+  busy: true, start: { phase: null, trouble: null, early: NO_EARLY_INPUT, pictures: true, onEarlyChange: () => {}, stopping: false, onStop: () => {}, onRetry: () => {}, onEdit: () => {}, ...overrides },
 });
 
 describe('asking Artifacts from Home', () => {
@@ -168,7 +168,7 @@ describe.each(['Home', 'Tasks'])('first-message feedback on %s', (surface) => {
     const field = /<textarea[^>]*aria-label="Message the agent"[^>]*>/;
     expect(render(starting()).match(field)?.[0]).not.toContain('disabled');
     expect(render(starting())).toMatch(/aria-label="Run next"[^>]*disabled/);
-    const markup = render(starting({ early: { messages: ['Then run the tests'], draft: 'And open a PR' } }));
+    const markup = render(starting({ early: { messages: [{ words: 'Then run the tests', files: [] }], draft: 'And open a PR', files: [] } }));
     expect(markup).toContain('title="Then run the tests"');
     expect(markup).toContain('aria-label="Remove from queue"');
     expect(markup).toContain('>And open a PR</textarea>');

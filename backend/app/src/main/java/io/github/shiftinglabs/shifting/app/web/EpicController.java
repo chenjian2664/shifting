@@ -13,9 +13,11 @@
  */
 package io.github.shiftinglabs.shifting.app.web;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicService;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicView;
 import io.github.shiftinglabs.shifting.app.workitem.WorkDrafts;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,7 +25,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Optional;
@@ -75,7 +79,15 @@ public class EpicController
     @PostMapping("/draft")
     public WorkDrafts.Reply draft(@PathVariable String workspaceId, @RequestBody DraftRequest request)
     {
-        return drafts.answer(workspaceId, request.messages());
+        return drafts.answer(workspaceId, request.messages(), ImmutableList.of());
+    }
+
+    /** As {@link #draft}, with the files of the conversation's messages; {@code added} says what each is, in the same order. */
+    @PostMapping(value = "/draft", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public WorkDrafts.Reply draftWithFiles(@PathVariable String workspaceId, @RequestPart("request") DraftRequest request,
+            @RequestPart("added") List<WorkCandidateController.AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return drafts.answer(workspaceId, request.messages(), WorkCandidateController.AddedFile.read(added, files));
     }
 
     public record DraftRequest(List<WorkDrafts.Message> messages)

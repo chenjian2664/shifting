@@ -12,10 +12,11 @@
  * limitations under the License.
  */
 import { Button, Spinner } from '@shifting/ui/slate';
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { SuggestionBase } from '../MarkdownBody';
 import MarkdownEditor from '../MarkdownEditor';
 import BetterWordsButton from '../BetterWordsButton';
+import type { QuestionFiles } from '../../assistant/questionFiles';
 import { errorMessage } from '../../errorMessage';
 
 /** The same editor writes private questions and outgoing comments, so its destination stays visible. */
@@ -23,6 +24,8 @@ export default function ReviewComposer({
   repository,
   workspaceId,
   value,
+  textareaRef: givenRef,
+  files,
   placeholder,
   ariaLabel,
   primaryLabel,
@@ -43,6 +46,9 @@ export default function ReviewComposer({
   repository: string;
   workspaceId?: string;
   value: string;
+  textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  /** What goes to the agent with a private question. */
+  files?: QuestionFiles;
   placeholder: string;
   ariaLabel: string;
   primaryLabel: string;
@@ -67,7 +73,8 @@ export default function ReviewComposer({
   onSubmit: () => void | Promise<void>;
   onCancel: () => void;
 }) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const ownRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = givenRef ?? ownRef;
   const [preview, setPreview] = useState(false);
   const [rewriteError, setRewriteError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -101,7 +108,8 @@ export default function ReviewComposer({
       textareaRef={textareaRef}
       preview={preview}
       onPreviewChange={setPreview}
-      error={rewriteError}
+      error={files?.error ?? rewriteError}
+      files={files}
       onChange={onChange}
       ariaLabel={ariaLabel}
       placeholder={placeholder}

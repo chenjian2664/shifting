@@ -13,11 +13,20 @@
  */
 package io.github.shiftinglabs.shifting.app.discussion;
 
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
+
+import java.util.List;
+
 import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
-/** Asking a follow-up in an existing discussion. */
-public record AskDiscussionCommand(String workspaceId, String taskId, String discussionId, String question)
+/**
+ * Asking a follow-up in an existing discussion.
+ *
+ * @param files what the user added to the question
+ */
+public record AskDiscussionCommand(String workspaceId, String taskId, String discussionId, String question, List<QuestionFile> files)
 {
     public AskDiscussionCommand
     {
@@ -26,5 +35,12 @@ public record AskDiscussionCommand(String workspaceId, String taskId, String dis
         requireNonNull(discussionId, "discussionId is null");
         requireNonNull(question, "question is null");
         checkArgument(!question.isBlank() && question.length() <= 16_000, "Question must contain 1-16000 characters");
+        files = ImmutableList.copyOf(files);
+    }
+
+    /** A question without files. */
+    public AskDiscussionCommand(String workspaceId, String taskId, String discussionId, String question)
+    {
+        this(workspaceId, taskId, discussionId, question, ImmutableList.of());
     }
 }

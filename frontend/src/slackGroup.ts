@@ -447,9 +447,11 @@ export class SlackGroupReader {
    *
    * @param until when nobody waits for it any more; it does not go out after that, for whoever asked has said that nobody knows about it
    */
-  async post(team: string, channel: string, threadTs: string | null, text: string, until?: number): Promise<{ permalink: string; ts: string }> {
+  async post(team: string, channel: string, threadTs: string | null, text: string, until?: number, pictures: { name: string; bytes: Uint8Array }[] = []):
+    Promise<{ permalink: string; ts: string | null }> {
     const page = await this.pageFor(team);
     if (!page) throw new SlackError('Open a Slack page first.', 'UNREACHABLE');
+    if (pictures.length > 0) return this.postPictures(page, team, channel, threadTs, text, pictures);
     const params = { channel, text, ...(threadTs === null ? {} : { thread_ts: threadTs }) };
     const answer = await page.contents.executeJavaScript(pageCall(team, 'chat.postMessage', params, until)).catch(() => null) as Answer | null;
     if (!answer?.ok || typeof answer.ts !== 'string') {
@@ -464,9 +466,39 @@ export class SlackGroupReader {
       await this.backend.events(team, workspace.userId, [{ change: 'MESSAGE', channel: posted, ts: answer.ts, bot: false, user: workspace.userId, text,
         ...(threadTs === null ? {} : { threadTs }) }]).catch(() => {});
     }
-    const base = workspace?.url.startsWith('https://') ? workspace.url.replace(/\/?$/, '/') : `https://app.slack.com/client/${team}/`;
-    const link = `${base}archives/${posted}/p${answer.ts.replace('.', '')}`;
-    return { permalink: threadTs === null ? link : `${link}?thread_ts=${threadTs}&cid=${posted}`, ts: answer.ts };
+    return { permalink: this.link(team, posted, threadTs, answer.ts), ts: answer.ts };
+  }
+
+  /** Slack's own link to a message, or to the conversation or thread it is in. */
+  private link(team: string, channel: string, threadTs: string | null, ts = threadTs): string {
+    const url = this.known.get(team)?.url, base = url?.startsWith('https://') ? url.replace(/\/?$/, '/') : `https://app.slack.com/client/${team}/`;
+    const link = `${base}archives/${channel}${ts === null ? '' : `/p${ts.replace('.', '')}`}`;
+    return threadTs === null ? link : `${link}?thread_ts=${threadTs}&cid=${channel}`;
+  }
+
+  /**
+   * Posts words with pictures: Slack keeps each one first, where nobody sees it, and then shows them with the words as one message. Its answer
+   * does not say which message that is, so the page's live stream brings it, as it brings everybody else's.
+   */
+  private async postPictures(page: Page, team: string, channel: string, threadTs: string | null, text: string, pictures: { name: string; bytes: Uint8Array }[]):
+    Promise<{ permalink: string; ts: null }> {
+    const ask = (method: string, params: Record<string, string | number>) =>
+      page.contents.executeJavaScript(pageCall(team, method, params)).catch(() => null) as Promise<Answer | null>;
+    const files: { id: string; title: string }[] = [];
+    for (const { name, bytes } of pictures) {
+      const place = await ask('files.getUploadURLExternal', { filename: name, length: bytes.length });
+      if (place?.error === 'not_signed_in') throw new SlackError('Sign in to this workspace in its Slack page first.', 'UNREACHABLE', place.error);
+      const address = place?.ok && typeof place.upload_url === 'string' ? URL.parse(place.upload_url) : null;
+      const kept = address?.protocol === 'https:' && address.hostname.endsWith('.slack.com')
+        && await page.contents.session.fetch(address.href, { method: 'POST', body: new Uint8Array(bytes) }).then(response => response.ok, () => false);
+      if (!kept || typeof place?.file_id !== 'string') throw new SlackError('Slack did not take the picture, so nothing was sent.', 'REFUSED', place?.error);
+      files.push({ id: place.file_id, title: name });
+    }
+    const answer = await ask('files.completeUploadExternal', { files: JSON.stringify(files), channel_id: channel, ...(text.trim() === '' ? {} : { initial_comment: text }),
+      ...(threadTs === null ? {} : { thread_ts: threadTs }) });
+    if (!answer?.ok) throw slackError(answer, 'Slack didn\'t confirm the message. Check Slack before you send it again.');
+    if (!this.known.has(team)) await this.signedIn().catch(() => []);
+    return { permalink: this.link(team, channel, threadTs), ts: null };
   }
 
   /**

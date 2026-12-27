@@ -14,7 +14,7 @@
 package io.github.shiftinglabs.shifting.app.web;
 
 import com.google.common.collect.ImmutableList;
-import io.github.shiftinglabs.shifting.app.guide.GuideFile;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 import io.github.shiftinglabs.shifting.app.guide.GuideMoment;
 import io.github.shiftinglabs.shifting.app.guide.GuideRequest;
 import io.github.shiftinglabs.shifting.app.guide.GuideService;
@@ -117,10 +117,10 @@ class TestGuideController
                         .file(new MockMultipartFile("files", "slow.log", "text/plain", "9 s".getBytes(UTF_8)))
                         .file(new MockMultipartFile("files", "plan.png", "image/png", new byte[] {1})))
                 .andExpect(status().isOk());
-        ArgumentCaptor<List<GuideFile>> files = ArgumentCaptor.captor();
+        ArgumentCaptor<List<QuestionFile>> files = ArgumentCaptor.captor();
         verify(guides).start(eq(SUBJECT), any(), files.capture());
-        assertThat(files.getValue()).extracting(GuideFile::title).containsExactly("slow.log", "plan.png");
-        assertThat(files.getValue()).extracting(GuideFile::picture).containsExactly(Optional.empty(), Optional.of("image/png"));
+        assertThat(files.getValue()).extracting(QuestionFile::title).containsExactly("slow.log", "plan.png");
+        assertThat(files.getValue()).extracting(QuestionFile::picture).containsExactly(Optional.empty(), Optional.of("image/png"));
 
         http.perform(multipart(URL).part(json("request", question), json("added", "[]")).file(new MockMultipartFile("files", "slow.log", "text/plain", new byte[0])))
                 .andExpect(status().isBadRequest());

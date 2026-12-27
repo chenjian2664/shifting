@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, Failure, Loading, Spinner, TimelineItem, WaitButton, WorkLineage } from '@shifting/ui/slate';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import {
   Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListChecks, ListTodo, MessageCircle,
   MessageCircleQuestion, MessageSquareReply, Search, Send, ShieldAlert, ShieldCheck, ShieldOff, Sparkle, Square, SquareTerminal, Terminal, TriangleAlert, Undo2, Upload, X, XCircle,
@@ -34,7 +34,9 @@ import { latestStep, newestSteps, PendingApprovalCard, shellCommand, type Approv
 import { DECIDE_FOR_ME } from '../agents/contracts';
 import { useAssistantSuggestion } from '../agents/assistantSuggestion';
 import { approvalDecisions, approvalQuestions } from '../agents/model';
+import { AttachButton } from '../agents/AddWork';
 import { TO_AGENT } from '../agents/pasted';
+import { useQuestionFiles } from './questionFiles';
 import { taskAnswered } from '../agents/RunningTasks';
 import { TaskTypeIcon } from '../agents/TaskListCards';
 import { TASK_TYPES, type TaskType } from '../agents/taskList';
@@ -58,7 +60,7 @@ import { lookFirst, ruleJob, rulePlace, ruleWords, starterQuestion, starterSays 
 import { settingsRoute } from '../settings/routes';
 import { useLoaded } from '../settings/saves';
 import type { AgentEventEnvelope } from '../agents/events';
-import type { AgendaTargetDto, AgentPendingApprovalDto, AssistantDecisionLevel, AssistantRuleActionDto } from '../types';
+import type { AddedFile, AgendaTargetDto, AgentPendingApprovalDto, AssistantDecisionLevel, AssistantRuleActionDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { useNow, useTimeLeft } from '../useNow';
 import { firstSentence, type ResultDigest } from './results';
@@ -811,8 +813,8 @@ export function StopButton({ turnId, stop: plain = false }: {
 }
 
 /** Words to the task itself, from a card's button or reply box: one key per send, so a send repeated after its answer was lost arrives once. */
-export async function sendToTask(taskId: string, text: string, key: string, asked?: string): Promise<{ queued: boolean }> {
-  const sent = await window.bridge.sendWordsToTask(taskId, text, key, asked);
+export async function sendToTask(taskId: string, text: string, key: string, asked?: string, files?: AddedFile[]): Promise<{ queued: boolean }> {
+  const sent = await window.bridge.sendWordsToTask(taskId, text, key, asked, ...files === undefined ? [] : [files]);
   if (sent.moved != null) throw new Stopped(`${sent.moved}. Nothing was sent.`);
   taskAnswered(taskId);
   return sent;
@@ -846,22 +848,25 @@ function useTaskAnswer(notice: AppNotice, told: boolean): { anyway: boolean; sen
  */
 export function ReplyBox({ taskId, inputRef, onSend, onCancel }: {
   taskId: string;
-  inputRef?: Ref<HTMLTextAreaElement>;
-  onSend: (text: string, key: string) => Promise<void>;
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
+  onSend: (text: string, key: string, files?: AddedFile[]) => Promise<void>;
   onCancel: () => void;
 }) {
   const text = useUnsentWords(taskId);
+  const own = useRef<HTMLTextAreaElement>(null), box = inputRef ?? own;
+  const files = useQuestionFiles(`reply:${taskId}`, box);
   const { busy, error, run } = useAsyncAction();
   const send = () => {
     const words = text.trim();
     if (words === '' || busy) return;
     void run(async () => {
-      await onSend(words, keyOf(taskId, words));
+      await files.send(added => onSend(words, keyOf(taskId, words), ...added === undefined ? [] : [added]));
       letGo(taskId, words);
     });
   };
-  return <ThinComposer className="assistant-reply-to" field={<textarea {...TO_AGENT} ref={inputRef} className="agt-compose__input" aria-label="Continue this work" placeholder="Describe the next change" rows={1}
+  return <ThinComposer className="assistant-reply-to" field={<>{files.chips}<textarea {...TO_AGENT} ref={box} className="agt-compose__input" aria-label="Continue this work" placeholder="Describe the next change" rows={1}
     maxLength={16 * 1024} value={text} readOnly={busy} onChange={event => keepUnsentWords(taskId, event.target.value)}
+    onPaste={event => { if (!busy) files.paste(event); TO_AGENT.onPaste(event); }}
     onKeyDown={event => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -871,8 +876,9 @@ export function ReplyBox({ taskId, inputRef, onSend, onCancel }: {
         event.preventDefault();
         send();
       }
-    }} />}
-    notice={error !== null && <div className="assistant-card__fail" role="alert">{error}</div>}>
+    }} /></>}
+    notice={(files.error ?? error) !== null && <div className="assistant-card__fail" role="alert">{files.error ?? error}</div>}
+    end={<AttachButton title="Add files or photos (⌘U)" enabled={!busy} onAttach={files.attach} />}>
     <Button size="sm" type="button" className="assistant-button is-primary" pending={busy} disabled={text.trim() === ''} onClick={send}><Send size={14} aria-hidden="true" />Send</Button>
     <Button variant="ghost" size="sm" type="button" className="assistant-button" onClick={onCancel}>Cancel</Button>
   </ThinComposer>;

@@ -14,7 +14,6 @@
 package io.github.shiftinglabs.shifting.app.web;
 
 import com.google.common.collect.ImmutableList;
-import io.github.shiftinglabs.shifting.app.guide.GuideFile;
 import io.github.shiftinglabs.shifting.app.guide.GuideLesson.Note;
 import io.github.shiftinglabs.shifting.app.guide.GuideMoment;
 import io.github.shiftinglabs.shifting.app.guide.GuideRequest;
@@ -35,12 +34,10 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
 @RestController
@@ -76,14 +73,8 @@ public class GuideController
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public GuideView startWithFiles(@ModelAttribute(binding = false) Subject subject, @RequestPart("request") GuideRequest request,
             @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
-            throws IOException
     {
-        checkArgument(files.size() == added.size(), "Each file needs its name");
-        ImmutableList.Builder<GuideFile> read = ImmutableList.builder();
-        for (int index = 0; index < files.size(); index++) {
-            read.add(new GuideFile(added.get(index).title(), added.get(index).picture(), files.get(index).getBytes()));
-        }
-        return guides.start(subject, request, read.build());
+        return guides.start(subject, request, AddedFile.read(added, files));
     }
 
     @DeleteMapping
@@ -99,7 +90,6 @@ public class GuideController
     }
 
     /** What the user calls a file, and a picture's media type. */
-    public record AddedFile(String title, Optional<String> picture) {}
 
     public record Recall(long version, String recall, Optional<GuideMoment> moment, Optional<List<Note>> notes) {}
 }

@@ -446,6 +446,10 @@ export function createPreviewBridge(
       record('pickAgentAttachments', taskId, id);
       return { attachments: [{ id: 'attachment-preview', name: 'preview.png', mediaType: 'image/png', byteSize: 1024, width: 16, height: 16 }], text: '' };
     },
+    attachAgentDrafts: async (taskId, id, files) => {
+      record('attachAgentDrafts', taskId, id, files);
+      return { attachments: files.map(file => ({ id: `attached-${file.id}`, name: file.title, mediaType: 'image/png', byteSize: 1024, width: 16, height: 16 })), text: '' };
+    },
     pasteAgentAttachments: async (taskId, id) => {
       record('pasteAgentAttachments', taskId, id);
       return [{ id: 'attachment-pasted-preview', name: 'pasted-image.png', mediaType: 'image/png', byteSize: 1024, width: 16, height: 16 }];

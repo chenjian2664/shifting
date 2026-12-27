@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewTool;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents.Picture;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 import io.github.shiftinglabs.shifting.app.guide.GuideLesson.Chapter;
 import io.github.shiftinglabs.shifting.app.guide.GuideLesson.Exchange;
 import io.github.shiftinglabs.shifting.app.guide.GuideScene.Cue;
@@ -52,17 +53,17 @@ final class GuideTurn
     private final GuideRequest request;
     private final Snapshot snapshot;
     private final Optional<GuideLesson> prior;
-    private final List<GuideFile> files;
+    private final List<QuestionFile> files;
     private final Map<String, GuideEvidence> evidence;
     private final Set<String> disclosed = new HashSet<>();
     private int reads;
     private int submissions;
     private Optional<GuideLesson> result = Optional.empty();
 
-    GuideTurn(GuideRequest request, Snapshot snapshot, Optional<GuideLesson> prior, List<GuideFile> files)
+    GuideTurn(GuideRequest request, Snapshot snapshot, Optional<GuideLesson> prior, List<QuestionFile> files)
     {
         checkArgument(files.isEmpty() || request.action().equals("ask"), "Only a question takes files");
-        checkArgument(files.size() <= GuideFile.MAXIMUM, "Add up to %s files", GuideFile.MAXIMUM);
+        checkArgument(files.size() <= QuestionFile.MAXIMUM, "Add up to %s files", QuestionFile.MAXIMUM);
         this.request = request;
         this.snapshot = snapshot;
         this.prior = prior;
@@ -92,7 +93,7 @@ final class GuideTurn
     List<Picture> pictures()
     {
         return files.stream().filter(file -> file.picture().isPresent())
-                .map(file -> new Picture(file.title(), file.picture().orElseThrow(), file.bytes())).collect(toImmutableList());
+                .map(file -> new Picture(file.title(), file.picture().orElseThrow(), file.file().bytes())).collect(toImmutableList());
     }
 
     String prompt()
@@ -129,7 +130,7 @@ final class GuideTurn
         input.put("evidence", evidence.values().stream().filter(item -> disclosed.contains(item.id())).collect(toImmutableList()));
         if (!files.isEmpty()) {
             input.put("files", FILES + files.stream()
-                    .map(file -> addedFile(file.title(), file.picture().isPresent() ? Optional.empty() : Optional.of(file.bytes()), "")).collect(joining()));
+                    .map(file -> addedFile(file.title(), file.picture().isPresent() ? Optional.empty() : Optional.of(file.file().bytes()), "")).collect(joining()));
         }
         return encode(input.buildOrThrow());
     }

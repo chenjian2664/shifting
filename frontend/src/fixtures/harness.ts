@@ -115,6 +115,22 @@ export async function takeOut(box: HTMLTextAreaElement | HTMLInputElement, by: '
   return left ? text : clipboardData.getData('text/plain');
 }
 
+/** Main's part in a pasted picture: `gone` lists the drafts it was told to let go of. */
+export const pictureDrafts = (gone: string[] = []) => ({
+  pasteAgentDraftAttachments: async () => [{ id: 'shot', name: 'pasted-image.png', mediaType: 'image/png', bytes: new Uint8Array([1]) }],
+  discardAgentDraftAttachments: async (ids: string[]) => { gone.push(...ids); },
+});
+export const SHOT = { id: 'shot', title: 'pasted-image.png' };
+/** The chips of the files that wait with a box's words. */
+export const waitingFiles = (box: ParentNode): number => box.querySelectorAll('[aria-label="Leave out pasted-image.png"]').length;
+
+/** ⌘V with a picture on the clipboard and no words, such as a screenshot. */
+export function pastePicture(input: HTMLTextAreaElement): void {
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([new Uint8Array([1])], 'image.png', { type: 'image/png' }));
+  input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+}
+
 export function element<T extends Element = HTMLElement>(selector: string, root: ParentNode = document, message = `Missing ${selector}`): T {
   const found = root.querySelector<T>(selector);
   assert(found !== null, message);

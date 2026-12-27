@@ -536,20 +536,20 @@ public class LaneAgents
      * As {@link #answer}, for a disposable read-only session on the task's worktree, on its lane and with the workspace's access checked
      * first; approvals are denied and events discarded.
      */
-    public Answer answerInWorktree(AgentTask task, String instructions, List<Tool> tools, Optional<String> model, Optional<SessionRef> resume, String prompt,
+    public Answer answerInWorktree(AgentTask task, String instructions, List<Tool> tools, Optional<String> model, Optional<SessionRef> resume, Input input,
             Duration limit, Consumer<Turn> started)
     {
         checkWorkspaceAccess(task.laneId(), task.workspaceId());
         SessionOptions.Builder options = closedFiles.in(task.taskWorktree().orElseThrow().canonicalWorktree()).instructions(instructions);
         tools.forEach(options::tool);
         model.ifPresent(options::model);
-        return answer(task.laneId(), options.build(), resume, prompt, limit, started, _ -> {});
+        return answer(task.laneId(), options.build(), resume, input, limit, started, _ -> {});
     }
 
     /** As {@link #answerInWorktree}, for a single question: nothing goes on with its conversation, so the agent's own copy goes. */
     public Answer answerOnceInWorktree(AgentTask task, String instructions, List<Tool> tools, Optional<String> model, String prompt, Duration limit, Consumer<Turn> started)
     {
-        Answer answer = answerInWorktree(task, instructions, tools, model, Optional.empty(), prompt, limit, started);
+        Answer answer = answerInWorktree(task, instructions, tools, model, Optional.empty(), Input.text(prompt), limit, started);
         answer.reference().ifPresent(ref -> forget(task.laneId(), ref));
         return answer;
     }

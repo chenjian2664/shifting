@@ -13,7 +13,7 @@
  */
 import { composerReads } from '../../fixtures/composerReads';
 import { flushSync } from 'react-dom';
-import { arrived, assert, button, changeInput, closeMenu, element, press, runScenarios, until } from '../../fixtures/harness';
+import { arrived, assert, button, changeInput, closeMenu, element, pastePicture, press, runScenarios, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import { unsentWords } from '../../pulls/ReviewDrafts';
@@ -253,7 +253,8 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
   // Three merged within one half hour share a marker; the one at the next half hour has its own.
   const finished = [merged(1, '09:31'), merged(2, '09:40'), merged(3, '09:59'), merged(4, '10:00')];
   const opened: ZoomedReference[] = [];
-  const sent: { conversation: string; text: string; onScreen: string | null; typed: string }[] = [];
+  const sent: { conversation: string; text: string; onScreen: string | null; typed: string; files?: string }[] = [];
+  const dropped: string[] = [];
   const read: string[] = [];
   const talks: Record<string, AssistantItemDto[]> = {};
   let down = false;
@@ -268,8 +269,10 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
       if (down) throw new Error('The backend is busy');
       return { id, model: null, running: false, waiting: [], items: talks[id] ?? [], rows: {}, assessing: 0 };
     },
-    sendAssistantMessage: async (...[conversation, text, , onScreen, , , , , , , typed]: Parameters<Bridge['sendAssistantMessage']>) => {
-      sent.push({ conversation, text, onScreen, typed });
+    pasteAgentDraftAttachments: async () => [{ id: `shot-${sent.length}`, name: 'pasted-image.png', mediaType: 'image/png', bytes: new Uint8Array([1]) }],
+    discardAgentDraftAttachments: async (ids: string[]) => { dropped.push(...ids); },
+    sendAssistantMessage: async (...[conversation, text, , onScreen, , , , , , files, typed]: Parameters<Bridge['sendAssistantMessage']>) => {
+      sent.push({ conversation, text, onScreen, typed, files: files?.map(file => file.id).join() });
       talks[conversation] = [...talks[conversation] ?? [], { id: crypto.randomUUID(), conversationId: conversation, at: new Date().toISOString(), kind: 'USER', text,
         targets: {}, notReady: false, receipt: null, list: null, draft: null, report: null }];
       return { itemId: 'u1' };
@@ -313,10 +316,14 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
     const input = composer() as HTMLTextAreaElement;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
     await until(() => input.value === 'move my 2 pm to 4 pm', '→ in the empty composer types its suggestion');
+    pastePicture(input);
+    await until(() => host.querySelector('.cal-ask [aria-label="Leave out pasted-image.png"]') !== null, 'A pasted picture stands over the words');
     await until(() => !button('Send to the Assistant', host).disabled, 'Words can be sent');
     button('Send to the Assistant', host).click();
     await until(() => host.querySelector('section[aria-label="Assistant"] .cal-talk__place') !== null, 'Sending opens the Assistant in the column');
     await until(() => sent.length === 1, 'The words go to the Assistant');
+    await until(() => dropped.join() === 'shot-0', 'The picture is let go of once it went');
+    assert(sent[0].files === 'shot-0' && host.querySelector('.cal-ask .ctx-chip') === null, `The picture goes with the words that begin a conversation: ${JSON.stringify(sent)}`);
     assert(sent[0].text === 'move my 2 pm to 4 pm' && sent[0].typed === sent[0].text && sent[0].onScreen === `calendar:day:${today}`, `It begins a conversation about the day shown: ${JSON.stringify(sent)}`);
     await until(() => host.querySelector('section[aria-label="Assistant"] .cal-talk__place')?.textContent?.includes('move my 2 pm to 4 pm') === true,
       'The conversation shows in the column');

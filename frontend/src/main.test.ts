@@ -16,7 +16,6 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { Menu, nativeTheme } from 'electron';
 import { afterEach, expect, it, vi } from 'vitest';
-import { MAX_ATTACHMENT_BYTES } from './agents/clipboardImage';
 import { NO_AGENT_CAPABILITIES } from './agents/capabilities';
 import type { TaskDiscussionDto } from './agents/discussions/contracts';
 import { CI_RUN } from './agents/fixtures/ciAutofix';
@@ -33,7 +32,6 @@ const desktop = vi.hoisted(() => ({
   listeners: new Map<string, () => Promise<void>>(),
   handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(),
   accountNotifications: [vi.fn(), vi.fn()],
-  clipboardRead: vi.fn(),
   clipboardWriteText: vi.fn(),
   createImage: vi.fn(),
   spawnPty: vi.fn(),
@@ -69,7 +67,7 @@ vi.mock('electron', () => ({
   globalShortcut: { register: () => true },
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) => desktop.handlers.set(channel, handler), on: vi.fn() },
   Menu: { setApplicationMenu: vi.fn(), buildFromTemplate: vi.fn() },
-  clipboard: { read: desktop.clipboardRead, writeText: desktop.clipboardWriteText },
+  clipboard: { writeText: desktop.clipboardWriteText },
   nativeImage: { createFromBuffer: desktop.createImage },
 }));
 
@@ -82,7 +80,6 @@ vi.mock('./backendProcess', () => ({
 
 afterEach(() => {
   desktop.accountNotifications.forEach(send => send.mockClear());
-  desktop.clipboardRead.mockReset();
   desktop.clipboardWriteText.mockReset();
   desktop.createImage.mockReset();
   desktop.spawnPty.mockReset();
@@ -468,39 +465,27 @@ it('reports pat:copy only after the asynchronous clipboard write succeeds', asyn
   await expect(desktop.handlers.get('pat:copy')?.({})).rejects.toThrow('Clipboard unavailable');
 });
 
-it.each([
-  ['agent:attachments:paste-drafts', 'image/png'],
-  ['agent:attachments:paste', 'image/png'],
-  ['agent:attachments:paste-drafts', 'image/jpeg'],
-  ['agent:attachments:paste', 'image/jpeg'],
-])('reads and validates asynchronous clipboard images for %s (%s)', async (channel, mediaType) => {
+it.each(['agent:attachments:paste-drafts', 'agent:attachments:paste'])('takes pasted pictures for %s, and none that fails its checks', async channel => {
   await startMain();
-  const bytes = Buffer.from('png');
+  const bytes = new TextEncoder().encode('png');
   const attachment = { id: 'image', name: 'pasted-image.png', mediaType: 'image/png', byteSize: bytes.length, width: 1, height: 1 };
   const fetch = vi.fn(async () => new Response(JSON.stringify(attachment)));
   vi.stubGlobal('fetch', fetch);
-  desktop.clipboardRead.mockResolvedValue([{ types: ['text/plain'] }]);
-  await expect(desktop.handlers.get(channel)?.({}, 'task', 'workspace')).resolves.toEqual([]);
-  expect(desktop.createImage).not.toHaveBeenCalled();
-  expect(fetch).not.toHaveBeenCalled();
-
-  const getType = vi.fn(async () => new Blob(['png'], { type: mediaType }));
-  desktop.clipboardRead.mockResolvedValue([{ types: [mediaType], getType }]);
-  desktop.createImage.mockReturnValue({ isEmpty: () => false, getSize: () => ({ width: 1, height: 1 }), toPNG: () => bytes });
-  await expect(desktop.handlers.get(channel)?.({}, 'task', 'workspace')).resolves.toMatchObject([
-    { name: attachment.name, mediaType: attachment.mediaType },
-  ]);
-  expect(getType).toHaveBeenCalledWith(mediaType);
-  expect(desktop.createImage).toHaveBeenCalledWith(bytes);
+  const paste = async (mediaType: string) => {
+    const pictures = [{ name: 'image.png', mediaType, bytes }];
+    return desktop.handlers.get(channel)?.({}, ...(channel === 'agent:attachments:paste' ? ['task', 'workspace', pictures] : [pictures]));
+  };
+  desktop.createImage.mockReturnValue({ isEmpty: () => false, getSize: () => ({ width: 1, height: 1 }) });
+  await expect(paste('image/png')).resolves.toMatchObject([{ name: attachment.name, mediaType: attachment.mediaType }]);
+  expect(desktop.createImage).toHaveBeenCalledWith(Buffer.from(bytes));
   if (channel === 'agent:attachments:paste') {
-    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:9527/agent/tasks/task/attachments?workspaceId=workspace', expect.objectContaining({ method: 'POST', body: new Uint8Array(bytes) }));
+    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:9527/agent/tasks/task/attachments?workspaceId=workspace', expect.objectContaining({ method: 'POST', body: bytes }));
   }
 
-  desktop.createImage.mockClear();
   fetch.mockClear();
-  getType.mockResolvedValue(new Blob([new Uint8Array(MAX_ATTACHMENT_BYTES + 1)]));
-  await expect(desktop.handlers.get(channel)?.({}, 'task', 'workspace')).rejects.toThrow('10 MiB');
-  expect(desktop.createImage).not.toHaveBeenCalled();
+  await expect(paste('image/webp')).rejects.toThrow('Use a PNG, JPEG or GIF picture');
+  desktop.createImage.mockReturnValue({ isEmpty: () => true });
+  await expect(paste('image/png')).rejects.toThrow('could not be read');
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -618,6 +603,41 @@ it('sends a message to the Assistant with the files that wait for it, and withou
   expect([await part('request'), await part('added')]).toEqual([{ conversationId: 'c1', text: 'Why?', visible: [], onScreen: null, key: 'k2' }, [{ title: 'Run “43”.txt', picture: null }]]);
   expect((body.getAll('files') as File[]).map(each => [each.name, each.size])).toEqual([['run-43.txt', 9000]]);
   expect(() => handle('assistant:send', 'c1', 'Why?', [], null, 'k3', undefined, undefined, undefined, undefined, [{ id: 'gone', title: 'old.log' }])).toThrow('old.log is no longer available');
+});
+
+it('hands a picture for a comment to the backend as a form, by the way its request is reached', async () => {
+  await startMain();
+  const fetch = vi.fn(async () => Response.json({ url: 'https://github.com/user-attachments/assets/a-b' }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(desktop.handlers.get('prs:picture:add')?.({}, 'owner/repo', 7, { name: 'shot.png', mediaType: 'image/png', bytes: new Uint8Array([1, 2]) }, 'w1')).resolves
+    .toBe('https://github.com/user-attachments/assets/a-b');
+  const [url, init] = fetch.mock.calls.at(-1) as unknown as [string, RequestInit], file = (init.body as FormData).get('file') as File;
+  expect([url, init.method, file.name, file.type, file.size]).toEqual(['http://127.0.0.1:9527/prs/pictures?repo=owner%2Frepo&number=7&workspaceId=w1', 'POST', 'shot.png', 'image/png', 2]);
+});
+
+it('sends the files of a private question with it, and moves waiting ones to a task', async () => {
+  await startMain();
+  const { BrowserTabs } = await import('./browserTabs');
+  const discussion = { id: 'd1', taskId: 'task', turnId: 't', quote: 'q', occurrence: 1, resolved: false, pending: true, providerLane: 'claude', version: 1, createdAt: '', updatedAt: '', comment: null,
+    messages: [{ id: 'm', author: 'USER', body: 'Why?', createdAt: '', files: [{ path: 'p', title: 'Run 44.txt', picture: null, bytes: 9000 }] }] };
+  const fetch = vi.fn(async (url: string) => Response.json(url.includes('/pages') ? { path: '.shifting-pages/run-44.txt', bytes: 9000 } : discussion));
+  vi.stubGlobal('fetch', fetch);
+  const handle = (channel: string, ...args: unknown[]) => desktop.handlers.get(channel)?.({}, ...args);
+  const call = () => fetch.mock.calls.at(-1) as unknown as [string, RequestInit];
+  vi.spyOn(BrowserTabs.prototype, 'takePageAttachment').mockReturnValueOnce({ kind: 'text', name: 'run-44.txt', title: 'Run 44', url: 'https://ci.example.com/runs/44', text: 'y'.repeat(9000), links: [] });
+  const { pageId } = await handle('agent:attachments:page-text-draft') as { pageId: string };
+  const files = [{ id: pageId, title: 'Run 44.txt' }];
+
+  await expect(handle('agent:discussions:ask', { taskId: 'task', workspaceId: 'w', discussionId: 'd1', question: 'Why?', files })).resolves.toMatchObject({ messages: [{ files: [{ title: 'Run 44.txt' }] }] });
+  const body = call()[1].body as FormData;
+  expect([call()[0], JSON.parse(await (body.get('request') as File).text()), (body.getAll('files') as File[]).map(each => each.name)])
+    .toEqual(['http://127.0.0.1:9527/agent/tasks/task/discussions/d1/messages?workspaceId=w', { question: 'Why?' }, ['run-44.txt']]);
+  await handle('agent:discussions:ask', { taskId: 'task', workspaceId: 'w', discussionId: 'd1', question: 'And?' });
+  expect(call()[1].body).toBe(JSON.stringify({ question: 'And?' }));
+
+  await expect(handle('agent:attachments:from-drafts', 'task', 'w', files)).resolves.toEqual({ attachments: [],
+    text: 'File “Run 44.txt”, saved as .shifting-pages/run-44.txt (9 KB). Read the parts you need.' });
+  expect(() => handle('agent:attachments:from-drafts', 'task', 'w', [{ id: 'gone', title: 'old.log' }])).toThrow('no longer available');
 });
 
 it.each(['pat:save', 'pat:delete', 'github:cli-import'])('invalidates every window after successful %s, preserving caches after failure', async channel => {

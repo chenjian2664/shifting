@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.hosting.IssueMetadata;
+import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -37,6 +38,7 @@ import java.util.OptionalLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
@@ -48,6 +50,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class TestGitHubPullRequestWriteClient
         extends AbstractGitHubClientTest
 {
+    private static final PostedPicture PICTURE = new PostedPicture("pasted-image.png", "image/png", new byte[] {1, 2, 3});
     private final GitHubPullRequestWriteClient client = new GitHubPullRequestWriteClient(restClient, graphQlClient);
 
     @Test
@@ -61,6 +64,38 @@ class TestGitHubPullRequestWriteClient
         assertThatThrownBy(() -> client.mergePullRequest("pat", PullRequestRef.of("owner", "repo", 7), "rebase", "displayed-head"))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("409");
+    }
+
+    @Test
+    void storesAPictureBesideTheRepositoryAndReturnsItsAddress()
+    {
+        server.expect(requestTo("https://uploads.github.com/user-attachments/assets?name=pasted-image.png&content_type=image/png&repository_id=42"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer pat"))
+                .andExpect(header("Content-Type", "image/png"))
+                .andExpect(content().bytes(PICTURE.bytes()))
+                .andRespond(withStatus(HttpStatus.CREATED).body("{\"id\":1,\"url\":\"https://github.com/user-attachments/assets/a-b\"}").contentType(MediaType.APPLICATION_JSON));
+
+        assertThat(client.addPicture("pat", "42", PICTURE)).isEqualTo("https://github.com/user-attachments/assets/a-b");
+    }
+
+    @Test
+    void saysThatPicturesNeedWriteAccess()
+    {
+        server.expect(requestTo(startsWith("https://uploads.github.com/"))).andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> client.addPicture("pat", "42", PICTURE)).isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("GitHub lets apps add pictures only where you can write.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"url\":\"javascript:alert(1)\"}", "{\"url\":\"https://github.com/a) b\"}"})
+    void refusesAnAddressThatWouldNotShowThePicture(String answer)
+    {
+        server.expect(requestTo(startsWith("https://uploads.github.com/"))).andRespond(withSuccess(answer, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.addPicture("pat", "42", PICTURE)).isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("GitHub did not take the picture.");
     }
 
     @ParameterizedTest

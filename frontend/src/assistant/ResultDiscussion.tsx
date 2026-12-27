@@ -11,8 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { LockKeyhole, MessageCircleQuestion, X } from 'lucide-react';
+import { AttachButton } from '../agents/AddWork';
 import Composer from '../Composer';
 import { IconButton } from '../cards/Card';
 import { DiscussionsPanel } from '../agents/discussions/DiscussionsPanel';
@@ -22,6 +23,7 @@ import { reviewThreadBridge } from '../pulls/PrivateThread';
 import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
 import type { AssistantReportDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
+import { useQuestionFiles } from './questionFiles';
 
 /** A finished task's or review's result, whose turn its private discussion is anchored to, can be asked about. */
 export const askable = ({ target, sourceTurnId, state }: AssistantReportDto): boolean =>
@@ -43,6 +45,8 @@ export function ResultDiscussion({ report, suggestions, scope, placeholder, onCl
   // Its card goes with the bar or the page it stands on.
   const [question, setQuestion] = useReviewDraft('question', '', unsentWords('result', String(sourceTurnId)));
   const [writing, setWriting] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const files = useQuestionFiles(`result:${sourceTurnId}`, box);
   const { busy: sending, error: failure, run } = useAsyncAction();
   const [created, setCreated] = useState<TaskDiscussionDto | null>(null);
   const focus = useMemo(() => created === null ? null : { id: created.id }, [created]);
@@ -56,7 +60,7 @@ export function ResultDiscussion({ report, suggestions, scope, placeholder, onCl
     const asked = text.trim();
     if (asked === '' || sending) return;
     await run(async () => {
-      const discussion = await window.bridge.askAssistantResult(target, sourceTurnId, asked);
+      const discussion = await files.send(added => window.bridge.askAssistantResult(target, sourceTurnId, asked, ...added === undefined ? [] : [added]));
       setCreated(discussion);
       // The card can have been opened again meanwhile, and other words written there. They were not asked yet.
       setQuestion(now => now.trim() === asked ? '' : now);
@@ -74,10 +78,11 @@ export function ResultDiscussion({ report, suggestions, scope, placeholder, onCl
       {suggestions.map(suggestion => <button key={suggestion} type="button" className="assistant-option" disabled={sending} onClick={() => void ask(suggestion)}>{suggestion}</button>)}
     </div>}
     {/* A discussion takes the further questions, but for one that is written here already. */}
-    {(rows.length === 0 || writing || question !== '') && <Composer variant="thin" autoFocus={suggestions.length === 0} aria-label={scope} placeholder={placeholder}
+    {(rows.length === 0 || writing || question !== '' || files.any) && <Composer variant="thin" inputRef={box} autoFocus={suggestions.length === 0} aria-label={scope} placeholder={placeholder}
       value={question} onChange={event => { setWriting(true); setQuestion(event.target.value); }} readOnly={sending} busy={sending}
       onSubmit={() => { void ask(question); }} submitShortcut="mod-enter" submitEnabled={!sending && !discussions.busy && question.trim() !== ''} submitLabel="Ask" submitContent="Ask"
+      onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled={!sending} onAttach={files.attach} />}
       end={<span className="assistant-dim assistant-ask__scope"><LockKeyhole size={12} aria-hidden="true" />Reads the result and the code · private</span>} />}
-    {(failure ?? discussions.error) !== null && <p className="assistant-error" role="alert">{failure ?? discussions.error}</p>}
+    {(files.error ?? failure ?? discussions.error) !== null && <p className="assistant-error" role="alert">{files.error ?? failure ?? discussions.error}</p>}
   </div>;
 }

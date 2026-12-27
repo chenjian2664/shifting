@@ -425,14 +425,14 @@ export function useCardAsk({ id, itemRef, about, agents, visible, reviewer }: {
   /** The card as the Assistant knows it. */
   visible: string;
   /** A review's card: words for the reviewer go to the review itself, and its answer lands in the card's talk about the review. */
-  reviewer?: (words: string) => Promise<boolean>;
+  reviewer?: (words: string, files: readonly MessageFile[]) => Promise<boolean>;
 }): CardAsk {
   const ask = useAsk();
   const active = ask.id === id;
   const thread = useCardThread(itemRef, active);
   useAskTarget({ id, about, answerer: ASSISTANT, agents, busy: thread.running,
     sharing: agents.length > 1 ? thread.sharing : undefined,
-    error: thread.error, onSend: (text, typed, shared, files) => reviewer !== undefined && namedFirst(text) === 'reviewer' ? reviewer(withoutName(text).trim())
+    error: thread.error, onSend: (text, typed, shared, files) => reviewer !== undefined && namedFirst(text) === 'reviewer' ? reviewer(withoutName(text).trim(), files)
       : thread.send(text, typed, [visible], itemRef, shared, files) });
   return {
     messages: thread.messages,

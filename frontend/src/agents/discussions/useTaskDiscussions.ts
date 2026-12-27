@@ -17,6 +17,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { useThreadSnapshot } from '../../useThreadSnapshot';
 
 import { recordAttentionAction } from '../../home/useAttentionVisit';
+import type { AddedFile } from '../../types';
 import type {
   AskCommentDiscussionRequest, AskDiscussionRequest, DiscussionQuery, DraftDiscussionReplyRequest, OpenDiscussionRequest,
   ResolveDiscussionRequest, RetryDiscussionRequest, TaskDiscussionDto,
@@ -47,7 +48,7 @@ export type TaskDiscussions = {
   disabledReason: string | null;
   refresh: () => Promise<void>;
   open: (request: Omit<OpenDiscussionRequest, keyof DiscussionQuery>) => Promise<TaskDiscussionDto>;
-  ask: (discussionId: string, question: string) => Promise<void>;
+  ask: (discussionId: string, question: string, files?: AddedFile[]) => Promise<void>;
   resolve: (discussionId: string, resolved: boolean, expectedVersion: number) => Promise<void>;
   retry: (discussionId: string, messageId: string) => Promise<void>;
   askComment: (request: Omit<AskCommentDiscussionRequest, keyof DiscussionQuery>) => Promise<TaskDiscussionDto>;
@@ -99,8 +100,8 @@ export function useTaskDiscussions(query: DiscussionQuery | null, options: {
     disabledReason: options.disabledReason ?? null,
     refresh,
     open: request => write((bridge, target) => bridge.openTaskDiscussion({ ...target, ...request })),
-    ask: async (discussionId, question) => {
-      await write((bridge, target) => bridge.askTaskDiscussion({ ...target, discussionId, question }));
+    ask: async (discussionId, question, files) => {
+      await write((bridge, target) => bridge.askTaskDiscussion({ ...target, discussionId, question, ...files && { files } }));
     },
     resolve: async (discussionId, resolved, expectedVersion) => {
       await write((bridge, target) => bridge.resolveTaskDiscussion({ ...target, discussionId, resolved, expectedVersion }), 'update');

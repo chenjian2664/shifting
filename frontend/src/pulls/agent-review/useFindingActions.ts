@@ -20,6 +20,7 @@ import { routedPullRequestBridge } from '../PullRequestWorkspace';
 import { draftItemFor, findingReviewText, mergeReviewFindings } from './model';
 import type { FindingActions } from './ReviewFindingCard';
 import type { AgentReviewDto, ReviewDraftDto, ReviewFindingDto } from './contracts';
+import type { AddedFile } from '../../types';
 
 /** A review belongs to its pull request and, for local reviews, the source development task. */
 export function recordReviewAttentionAction(review: AgentReviewDto, action: AttentionAction): void {
@@ -97,12 +98,12 @@ export function useFindingActions({
   };
   const refreshDraft = async () => showDraft(await readDraft());
 
-  const ask = (call: 'askAgentReview' | 'askFindingDeveloper', finding: ReviewFindingDto, message: string) => guard(async () => {
+  const ask = (call: 'askAgentReview' | 'askFindingDeveloper', finding: ReviewFindingDto, message: string, files?: AddedFile[]) => guard(async () => {
     // A retry keeps the question's key, so an answer lost on the way back cannot ask an agent twice.
-    const identity = `${call}:${finding.id}:${finding.revision}:${message}`;
+    const identity = `${call}:${finding.id}:${finding.revision}:${message}:${files?.map(file => file.id).join() ?? ''}`;
     const idempotencyKey = askKeys.current.get(identity) ?? `review-ask:${crypto.randomUUID()}`;
     askKeys.current.set(identity, idempotencyKey);
-    onReviewChange(await window.bridge[call](review.id, finding.id, finding.revision, message, idempotencyKey));
+    onReviewChange(await window.bridge[call](review.id, finding.id, finding.revision, message, idempotencyKey, ...files === undefined ? [] : [files]));
     askKeys.current.delete(identity);
     recordReviewAttentionAction(review, 'prompt');
   }, true);
@@ -115,8 +116,9 @@ export function useFindingActions({
       await requestTaskFix(window.bridge, fixKeys.current, `${finding.id}:${finding.revision}:${message}`, sourceTaskId, review.workspaceId, message, instruction.trim());
       recordReviewAttentionAction(review, 'prompt');
     }, true),
-    onAsk: (finding, message) => ask('askAgentReview', finding, message),
-    onAskDeveloper: (finding, message) => ask('askFindingDeveloper', finding, message),
+    asksWithFiles: true,
+    onAsk: (finding, message, files) => ask('askAgentReview', finding, message, files),
+    onAskDeveloper: (finding, message, files) => ask('askFindingDeveloper', finding, message, files),
     onResolve: (finding, reason, remember = false) => guard(async () => {
       onReviewChange(await window.bridge.resolveAgentReviewFinding(review.id, finding.id, finding.version, reason, remember));
       recordReviewAttentionAction(review, 'update');

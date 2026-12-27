@@ -12,8 +12,9 @@
  * limitations under the License.
  */
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { Paperclip, Plus } from 'lucide-react';
+import { ImagePlus, Paperclip, Plus } from 'lucide-react';
 import { useMenu } from '@shifting/ui/useMenu';
+import { PICTURE_TYPES } from './clipboardImage';
 import { PICKS } from './useTaskSuggestions';
 
 /** ⌘U adds files while the caret is in the composer that has `button`. */
@@ -25,7 +26,7 @@ function useAttachKey(button: RefObject<HTMLButtonElement | null>, attach: (() =
     if (!on) return;
     const press = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'u' || !event.metaKey || event.shiftKey || event.altKey || event.ctrlKey || event.defaultPrevented
-        || button.current?.closest('.agt-compose')?.contains(document.activeElement) !== true) return;
+        || button.current?.closest('.agt-compose, .comment-box')?.contains(document.activeElement) !== true) return;
       event.preventDefault();
       if (!event.repeat) latest.current?.();
     };
@@ -40,6 +41,24 @@ export function AttachButton({ title, enabled, onAttach }: { title: string; enab
   useAttachKey(button, enabled ? onAttach : undefined);
   return <button ref={button} type="button" className="agt-compose__chip is-icon agt-attach" aria-label="Add files or photos" title={title}
     disabled={!enabled || onAttach === undefined} onClick={onAttach}><Plus size={16} aria-hidden="true" /></button>;
+}
+
+/** Picks pictures, for words that nothing else can go along with. `closed` says why none can be added. */
+export function PictureButton({ className, enabled, closed = null, onPick }: { className?: string; enabled: boolean; closed?: string | null; onPick: (pictures: File[]) => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  /** The one that is open: the browser may let go of a picker that nobody holds. */
+  const picker = useRef<HTMLInputElement>(null);
+  const on = enabled && closed === null;
+  const pick = () => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: PICTURE_TYPES.join(), multiple: true });
+    input.onchange = () => { if (input.files !== null && input.files.length > 0) onPick([...input.files]); };
+    picker.current = input;
+    input.click();
+  };
+  useAttachKey(button, on ? pick : undefined);
+  // The words keep their selection, since the button never takes the keyboard.
+  return <button ref={button} type="button" className={className} aria-label="Add a picture" title={closed ?? 'Add a picture (⌘U)'} disabled={!on}
+    onMouseDown={event => event.preventDefault()} onClick={pick}><ImagePlus size={16} aria-hidden="true" /></button>;
 }
 
 /** Adds files, where the composer's agent takes them, or work to a message: each kind writes the word that opens its list in the composer, where one is picked. */

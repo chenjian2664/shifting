@@ -22,6 +22,7 @@ import { useDigests } from '../assistant/useDigests';
 import { zoomReference } from '../githubReference';
 import { APPROVAL_NOTICE, type AppNotice } from '../notices/contracts';
 import { closedIssues } from '../pulls/PullDetails';
+import { routedPullRequestBridge } from '../pulls/PullRequestWorkspace';
 import type { AgendaTargetDto, PullRequestDetailDto } from '../types';
 import { LayerCovered } from '../Zoom';
 import { usePageHolds } from './hold';
@@ -164,12 +165,12 @@ function Asked({ pr, detail, viewer, today, answering, onSent, reread }: {
   const waits = today.agenda?.waiting?.find(({ item }) => item.target.number === pr.number && item.target.repo?.toLowerCase() === pr.repo.toLowerCase());
   const prepared = waits === undefined ? undefined : today.agenda?.reads[waits.item.ref]?.actions.find(action => action.kind === 'REPLY' && action.text !== null && (action.thread ?? null) === ask?.comment);
   const post = ({ thread, comment }: PullAsk) => async (text: string) => {
-    const route = pullRouteOf(pr);
+    const bridge = routedPullRequestBridge(window.bridge, pullRouteOf(pr));
     if (thread !== null && comment !== null) {
       // What changed shows over the box, so the reply can be sent over it.
       await requireThreadSeen(target, comment, threadSeen(thread, detail.headSha)).catch((cause: unknown) => { void reread(); throw cause; });
     }
-    onSent(comment === null ? await window.bridge.commentPr(pr.repo, pr.number, text, route) : await window.bridge.replyToReviewComment(pr.repo, pr.number, comment, text, route));
+    onSent(comment === null ? await bridge.commentPr(pr.repo, pr.number, text) : await bridge.replyToReviewComment(pr.repo, pr.number, comment, text));
     window.dispatchEvent(new Event('shifting:pr-attention-updated'));
     today.reload();
   };

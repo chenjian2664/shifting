@@ -1409,6 +1409,15 @@ The GitLab project's merge method remains authoritative. A GitHub merge rebases
 unless the repository turns rebasing off; it then squashes, or makes a merge
 commit, as the repository allows.
 
+A picture in words that are posted waits in the window under the name the words show
+it by. `withPictures` sends it through `/prs/pictures` when the words go out and puts
+its address in its place; a picture that was refused holds the words back, and one
+that arrived is not sent again with the next try. GitLab documents its way to take
+one and answers a path that counts from the project. GitHub does not: Shifting posts
+the bytes to `uploads.github.com/user-attachments/assets` as GitHub's own command
+line does since 2.102, which works only where the account can write and may change
+without notice. The bytes pass through the backend and are not kept there.
+
 Account discovery runs through each integration's `PullRequestDiscovery`, for the
 desktop GitHub sign-in and every other connected account. GitHub searches, reads
 its notifications inbox and summarizes cards with GraphQL. GitLab lists the
@@ -1987,6 +1996,13 @@ Reads come from a fixed list of methods. After Slack's `ratelimited` a workspace
 not checked for ten minutes; then it is, also when a page shows it, since that page
 may have connected again meanwhile. Pictures load from `files.slack.com` with the
 page's session cookies, without the token. Signing out happens in Slack's page.
+
+A reply with pictures is not a `chat.postMessage`. For each picture the page asks
+`files.getUploadURLExternal` for an address, main sends the bytes there, only to an
+`https` host of `slack.com`, and `files.completeUploadExternal` then shows them with
+the words as one message. Until that last call nobody sees anything, so a failure
+before it means that nothing was sent. Slack doesn't say which message came of it;
+the page's live stream brings it.
 
 The backend cannot reach Slack, so it asks the window. `SlackWindow` holds what it
 asks for in memory: a thread, the last 50 messages of a channel, the channels the user

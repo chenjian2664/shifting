@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.agent;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.app.review.ReviewFindingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -57,12 +58,12 @@ class TestFindingDeveloperService
 
         // Someone else's, one that isn't stored, and a review without one never make a task.
         when(row.mine(Optional.of("viewer"))).thenReturn(false);
-        assertThatThrownBy(() -> service.ask("review-1", "finding-1", 1, "Is it real?", "k1")).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> service.ask("review-1", "finding-1", 1, "Is it real?", "k1", ImmutableList.of())).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("on someone else's, ask the reviewer");
         when(pullRequests.findById(5)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.ask("review-1", "finding-1", 1, "Is it real?", "k1")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.ask("review-1", "finding-1", 1, "Is it real?", "k1", ImmutableList.of())).isInstanceOf(IllegalArgumentException.class);
         when(review.number()).thenReturn(OptionalInt.empty());
-        assertThatThrownBy(() -> service.ask("review-1", "finding-1", 1, "Is it real?", "k1")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.ask("review-1", "finding-1", 1, "Is it real?", "k1", ImmutableList.of())).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(tasks, findings);
 
         when(review.number()).thenReturn(OptionalInt.of(7));
@@ -70,7 +71,7 @@ class TestFindingDeveloperService
         when(row.mine(Optional.of("viewer"))).thenReturn(true);
         AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
         when(tasks.assign("w1", "owner/repo", 7)).thenReturn(task);
-        service.ask("review-1", "finding-1", 1, "Is it real?", "k1");
-        verify(findings).askDeveloper("review-1", "finding-1", 1, "Is it real?", "k1", task);
+        service.ask("review-1", "finding-1", 1, "Is it real?", "k1", ImmutableList.of());
+        verify(findings).askDeveloper("review-1", "finding-1", 1, "Is it real?", "k1", ImmutableList.of(), task);
     }
 }

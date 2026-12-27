@@ -204,6 +204,7 @@ class TestAgentRequestFilter
             "PATCH, /prs/metadata",
             "PATCH, /prs/reviewers",
             "POST, /prs/comment",
+            "POST, /prs/pictures",
             "PATCH, /prs/comments",
             "POST, /prs/reactions",
             "POST, /prs/close",

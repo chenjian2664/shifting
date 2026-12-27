@@ -37,6 +37,9 @@ public interface PullRequestWriter
 
     void editComment(HostingTarget target, int number, CommentTarget comment, long commentId, String body);
 
+    /** Keeps a picture with the repository and returns the address that shows it in Markdown there. No words show it yet. */
+    String addPicture(HostingTarget target, PostedPicture picture);
+
     /** The comment ID is absent when the reaction is on the request itself. */
     boolean toggleReaction(HostingTarget target, int number, CommentTarget comment, Long commentId, Reaction reaction, Boolean viewerHasReacted);
 

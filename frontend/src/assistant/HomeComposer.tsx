@@ -97,9 +97,9 @@ function AskBox({ target, caret }: {
   const offer = target.sharing?.offers.find(each => each.to === asked) ?? null;
   const startsReview = asked === 'REVIEWER' && target.sharing?.startsReview === true;
   const files = useMessageFiles({ files: draft.files, change: update => keepDraft(id, { files: update(askDraft(id).files) }), inputRef: input });
-  // A review reads the pull request alone.
-  const refusesFiles = asked === 'REVIEWER' && draft.files.length > 0;
-  const error = refusesFiles ? 'The reviewer can’t take files. Leave them out, or ask someone else.' : files.error ?? target.error;
+  // A new review reads the pull request alone.
+  const refusesFiles = startsReview && draft.files.length > 0;
+  const error = refusesFiles ? 'A new review can’t take files. Leave them out, or ask someone else.' : files.error ?? target.error;
   const send = (text: string) => {
     const words = text.trim();
     if (words === '' || target.busy || refusesFiles) return;
@@ -144,7 +144,7 @@ function AskBox({ target, caret }: {
           }}
           submitLabel={`Send to the ${who.name}`} submitTitle="Send (Enter) · Shift+Enter for a new line"
           trailingActions={stop !== undefined && <StopButton variant="fat" label="Stop this reply" onStop={stop} />}
-          add={<AddWork draft={picks.text} inputRef={input} onDraftChange={picks.change} onAttach={asked === 'REVIEWER' ? undefined : files.attach} disabled={target.busy} />}
+          add={<AddWork draft={picks.text} inputRef={input} onDraftChange={picks.change} onAttach={startsReview ? undefined : files.attach} disabled={target.busy} />}
           who={<WhoAnswers people={people} who={who}
             onPick={({ mention }) => { keepDraft(id, { to: mention, text: named === null ? draft.text : withoutName(draft.text) }); focusComposer(); }} />}
           end={offer !== null && offer.total > 0 && <ShareButton offer={offer} off={draft.alone} open={sharing} onToggle={() => setSharing(now => !now)} />} />

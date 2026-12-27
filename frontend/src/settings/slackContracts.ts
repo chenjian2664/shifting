@@ -236,8 +236,13 @@ export function slackTeam(value: unknown): string {
 export function slackSend(value: unknown): SlackSendInput {
   const send = object(value, 'Slack message');
   const words = text(send.text, 'message');
-  if (words.trim() === '' || words.length > 5000) throw new Error('A message has 1 to 5000 characters');
-  return { team: slackTeam(send.team), channelId: slackId(send.channelId), threadTs: send.threadTs == null ? null : slackTs(send.threadTs), text: words };
+  const files = (Array.isArray(send.files) ? send.files as unknown[] : []).map(each => {
+    const file = object(each, 'picture');
+    return { id: text(file.id, 'picture'), title: text(file.title, 'picture') };
+  });
+  if (words.trim() === '' && files.length === 0 || words.length > 5000) throw new Error('A message has 1 to 5000 characters');
+  return { team: slackTeam(send.team), channelId: slackId(send.channelId), threadTs: send.threadTs == null ? null : slackTs(send.threadTs), text: words,
+    ...files.length === 0 ? {} : { files } };
 }
 
 export function parseSlackPolished(value: unknown): string {

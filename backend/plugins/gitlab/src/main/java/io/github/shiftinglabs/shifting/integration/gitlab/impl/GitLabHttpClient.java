@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
+import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
 import io.github.shiftinglabs.shifting.core.hosting.WriteAuthorization;
 
 import java.io.IOException;
@@ -44,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -65,7 +67,7 @@ final class GitLabHttpClient
             "(?:^Bearer\\s+|,\\s*)([a-z][a-z0-9_]*)\\s*=\\s*(?:\"((?:\\\\.|[^\"\\\\])*)\"|([^,\\s]+))", Pattern.CASE_INSENSITIVE);
     private static final Set<String> API_RESOURCES = ImmutableSet.of("projects", "user", "users", "personal_access_tokens", "merge_requests", "issues",
             "pipelines", "jobs", "bridges", "repository", "languages", "notes", "discussions", "diffs", "changes", "commits", "approvals", "approve",
-            "merge", "cancel_merge_when_pipeline_succeeds", "award_emoji", "trace", "retry", "todos", "version", "events");
+            "merge", "cancel_merge_when_pipeline_succeeds", "award_emoji", "trace", "retry", "todos", "version", "events", "uploads");
 
     private final HttpClient http;
     private final ObjectReader reader;
@@ -150,6 +152,12 @@ final class GitLabHttpClient
         return request(access, "PUT", path, Optional.empty(), Optional.of(body), responseType, Optional.of(authorization));
     }
 
+    /** Sends a picture as a form does, which is the one way GitLab takes a file. */
+    <T> Response<T> upload(HostingAccess access, String path, PostedPicture picture, Class<T> responseType)
+    {
+        return request(access, "POST", path, Optional.empty(), Optional.of(picture), responseType);
+    }
+
     /** Posts a GraphQL query to the server's GraphQL endpoint, which sits beside the REST API's {@code /v4}. */
     <T> Response<T> graphql(HostingAccess access, String query, Map<String, Object> variables, Class<T> responseType)
     {
@@ -206,10 +214,19 @@ final class GitLabHttpClient
                     .header("Authorization", "Bearer " + token)
                     .header("Accept", "application/json");
             validator.ifPresent(value -> request.header("If-None-Match", value));
-            HttpRequest.BodyPublisher payload = body.isPresent()
-                    ? HttpRequest.BodyPublishers.ofByteArray(writer.writeValueAsBytes(body.orElseThrow())) : HttpRequest.BodyPublishers.noBody();
-            if (body.isPresent()) {
+            HttpRequest.BodyPublisher payload = HttpRequest.BodyPublishers.noBody();
+            if (body.isPresent() && body.orElseThrow() instanceof PostedPicture picture) {
+                String boundary = "shifting-" + UUID.randomUUID();
+                request.header("Content-Type", "multipart/form-data; boundary=" + boundary);
+                payload = HttpRequest.BodyPublishers.ofByteArrays(ImmutableList.of(
+                        ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + picture.name() + "\"\r\n" +
+                                "Content-Type: " + picture.mediaType() + "\r\n\r\n").getBytes(StandardCharsets.UTF_8),
+                        picture.bytes(),
+                        ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8)));
+            }
+            else if (body.isPresent()) {
                 request.header("Content-Type", "application/json");
+                payload = HttpRequest.BodyPublishers.ofByteArray(writer.writeValueAsBytes(body.orElseThrow()));
             }
             HttpResponse<byte[]> response = readResponse(request.method(method, payload).build(), operation, authorization);
             requestId = response.headers().firstValue("X-Request-Id")
@@ -364,6 +381,7 @@ final class GitLabHttpClient
             case "jobs" -> parts.length > 4 && parts[4].equals("trace") ? "pipeline job log" : "pipeline job";
             case "issues" -> parts.length > 4 ? "issue comments" : "issue access";
             case "repository" -> "repository content";
+            case "uploads" -> "picture upload";
             default -> "project request";
         };
     }

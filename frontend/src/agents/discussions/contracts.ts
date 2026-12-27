@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { count, flag, object, text } from '../../pulls/wireParse';
+import { count, flag, list, object, optionalText, text } from '../../pulls/wireParse';
+import type { AddedFile, AssistantFileDto } from '../../types';
 
 
 /** One discussion as the backend projects it. The seed and provider session are not sent. */
@@ -39,12 +40,12 @@ export type DiscussionMessageDto = TaskDiscussionDto['messages'][number];
 
 export type DiscussionQuery = { taskId: string; workspaceId: string };
 export type OpenDiscussionRequest = DiscussionQuery & {
-  turnId: string; quote: string; occurrence: number; question: string;
+  turnId: string; quote: string; occurrence: number; question: string; files?: AddedFile[];
 };
-export type AskDiscussionRequest = DiscussionQuery & { discussionId: string; question: string };
+export type AskDiscussionRequest = DiscussionQuery & { discussionId: string; question: string; files?: AddedFile[] };
 export type ResolveDiscussionRequest = DiscussionQuery & { discussionId: string; resolved: boolean; expectedVersion: number };
 export type RetryDiscussionRequest = DiscussionQuery & { discussionId: string; messageId: string };
-export type AskCommentDiscussionRequest = DiscussionQuery & { repo: string; number: number; key: string; question: string; shared?: string[] };
+export type AskCommentDiscussionRequest = DiscussionQuery & { repo: string; number: number; key: string; question: string; shared?: string[]; files?: AddedFile[] };
 export type DraftDiscussionReplyRequest = DiscussionQuery & { discussionId: string };
 
 /** Why a question cannot be sent while another discussion on the task is being answered. */
@@ -131,7 +132,17 @@ function message(value: unknown) {
     ...said(value),
     error: row.error == null ? null : text(row.error),
     ...shared === null ? {} : { shared: { from: talkAgent(shared.from), messages: messages(shared.messages) } },
+    ...questionFiles(row.files),
   };
+}
+
+/** What the user added to a question, as its message shows it; nothing where there are none. */
+export function questionFiles(value: unknown): { files?: AssistantFileDto[] } {
+  const files = value == null ? [] : list(value, 'files', item => {
+    const row = object(item, 'file');
+    return { path: text(row.path), title: text(row.title), picture: optionalText(row.picture), bytes: count(row.bytes) };
+  });
+  return files.length === 0 ? {} : { files };
 }
 
 export function parseTalkOffer(value: unknown): TalkOfferDto {

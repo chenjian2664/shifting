@@ -261,7 +261,7 @@ class InMemoryReviewStore
         checkUpdate(stored == null ? OptionalLong.empty() : OptionalLong.of(stored.version()), message.version(), "Review message", message.id());
         ReviewMessage next = new ReviewMessage(message.id(), message.reviewId(), message.findingId(), message.author(),
                 message.body(), message.targetRevision(), message.runId(), message.turnId(), message.queuedInputId(), message.version() + 1, message.createdAt(),
-                message.developerTaskId());
+                message.developerTaskId(), message.files());
         messages.put(next.id(), next);
         return next;
     }

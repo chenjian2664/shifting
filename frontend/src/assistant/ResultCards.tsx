@@ -36,7 +36,7 @@ import { ago, relativeTime } from '@shifting/ui/relativeTime';
 import { plural, shortDate, shortSha } from '@shifting/ui/displayText';
 import type { RuleHistory } from '../cards/RuleSource';
 import { laneLabel } from '../settings/model';
-import type { AgendaTargetDto, AgentRuleRunDto, AssistantReportDto, PullRequestDetailDto, WorkspaceDto } from '../types';
+import type { AddedFile, AgendaTargetDto, AgentRuleRunDto, AssistantReportDto, PullRequestDetailDto, WorkspaceDto } from '../types';
 import { errorMessage } from '../errorMessage';
 import { useAsyncAction } from '../useAsyncAction';
 import {
@@ -650,7 +650,7 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
   const small = scope?.small !== undefined;
   const { more, field } = useNextChange(notice, host);
   const quote = scope?.ask?.quote;
-  const send = (text: string, key: string) => sendToTask(notice.taskId, withAlso(text, scope?.merged?.also), key);
+  const send = (text: string, key: string, files?: AddedFile[]) => sendToTask(notice.taskId, withAlso(text, scope?.merged?.also), key, undefined, files);
   const [replying, setReplying] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const pull = digest?.pull ?? null;
@@ -765,8 +765,8 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
       </div>}
       {field}
       {replying && <ReplyBox taskId={notice.taskId} inputRef={box} onCancel={() => setReplying(false)}
-        onSend={async (text, key) => {
-          const { queued } = await send(text, key);
+        onSend={async (text, key, files) => {
+          const { queued } = await send(text, key, files);
           settleCard({ noticeId: notice.id, icon: MessageSquareReply, lead: queued ? 'Queued your words' : 'Sent your words', rest: notice.title,
             link: { label: 'Open task', open: () => host.openNotice(notice.id) } });
         }} />}
@@ -993,7 +993,7 @@ export function DurableReportCard({ report, text, onOpen, onReply, onOffer }: {
   text: string;
   onOpen: () => void;
   /** Words to the report's task, which only its latest report takes. */
-  onReply?: (text: string, key: string) => Promise<void>;
+  onReply?: (text: string, key: string, files?: AddedFile[]) => Promise<void>;
   /** Sends the task the words for the step its result offered to do. */
   onOffer?: (words: string) => Promise<void>;
 }) {
@@ -1003,7 +1003,7 @@ export function DurableReportCard({ report, text, onOpen, onReply, onOffer }: {
   const box = useRef<HTMLTextAreaElement>(null);
   const toggleReply = () => { setReplying(value => !value); caretAtEnd(box); };
   const reply = replying && onReply !== undefined && <ReplyBox taskId={report.target.id ?? report.noticeId} inputRef={box} onCancel={() => setReplying(false)}
-    onSend={async (words, key) => { await onReply(words, key); setReplying(false); }} />;
+    onSend={async (words, key, files) => { await onReply(words, key, files); setReplying(false); }} />;
   const outcomes: Record<string, string> = { ANSWERED: 'Answered', ALLOWED: 'Allowed', DENIED: 'Denied', EXPIRED: 'Expired', CANCELLED: 'Cancelled' };
   const Receipt = report.outcome === 'DENIED' || report.outcome === 'EXPIRED' || report.outcome === 'CANCELLED' ? ShieldX : ShieldCheck;
   if (report.outcome !== null && report.outcome in outcomes) {

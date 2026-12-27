@@ -1572,14 +1572,15 @@ class TestAssistantConversation
                 Optional.empty(), Optional.empty());
         store.add(ready);
         now.set(asked.plusSeconds(400));
-        when(commands.reply(C1, new TaskId(UUID.fromString(STARTED_ID)), "also update the README", "reply-1")).thenAnswer(call -> AssistantItem.receipt(C1, now.get(),
-                "Sent your words to Fix the flaky test", new AssistantReceipt(AssistantReceipt.Operation.REPLY_TO_TASK, AssistantReceipt.Outcome.DONE, Optional.empty(),
+        when(commands.reply(C1, new TaskId(UUID.fromString(STARTED_ID)), "also update the README", "reply-1", ImmutableList.of()))
+                .thenAnswer(call -> AssistantItem.receipt(C1, now.get(),
+                        "Sent your words to Fix the flaky test", new AssistantReceipt(AssistantReceipt.Operation.REPLY_TO_TASK, AssistantReceipt.Outcome.DONE, Optional.empty(),
                         Optional.of(STARTED), Optional.empty(), Optional.of("turn-2"), Optional.empty(), Optional.of("also update the README")), "reply-1"));
         MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
 
-        String sent = assistant.reply(C1, ready.id(), "also update the README", "reply-1");
+        String sent = assistant.reply(C1, ready.id(), "also update the README", "reply-1", ImmutableList.of());
         // Sent again with its key, a reply is the same reply.
         http.perform(post("/api/assistant/replies").contentType(MediaType.APPLICATION_JSON).content(reply(ready.id(), "also update the README", "reply-1")))
                 .andExpect(status().isAccepted())
@@ -1589,7 +1590,7 @@ class TestAssistantConversation
         // Only a report of this conversation takes a reply.
         http.perform(post("/api/assistant/replies").contentType(MediaType.APPLICATION_JSON).content(reply("u-unknown", "and the tests", "reply-3")))
                 .andExpect(status().isBadRequest());
-        verify(commands, times(1)).reply(any(), any(), any(), any());
+        verify(commands, times(1)).reply(any(), any(), any(), any(), any());
         assertThat(store.items(C1)).extracting(AssistantItem::kind).containsExactly(USER, REPORT, RECEIPT);
         assertThat(agent.opened()).isEmpty();
     }

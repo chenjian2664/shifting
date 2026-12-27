@@ -17,8 +17,13 @@ import { useEffect, useRef, useState, type CSSProperties, type JSX, type ReactNo
 import { Chevron } from '../Chevron';
 import Composer, { StopButton } from '../Composer';
 import { laneLabel } from '../settings/model';
-import type { AgentTaskDto, AgentTaskStartupPhase, ModelOptionDto, ModelProviderDto } from '../types';
+import type { AgentAttachmentDto, AgentTaskDto, AgentTaskStartupPhase, ModelOptionDto, ModelProviderDto } from '../types';
 import { useNow } from '../useNow';
+import { dropFiles, useMessageFiles, type MessageFile } from '../assistant/MessageFiles';
+import { added } from '../assistant/questionFiles';
+import { errorMessage } from '../errorMessage';
+import { say } from '../said';
+import { AttachButton } from './AddWork';
 import { ConversationQueue, Glyph, RemovedFromQueue } from './AgentConversation';
 import type { DraftImage, TaskModelSelection } from './AgentTasksView';
 import ComposerModelControls from './ComposerModelControls';
@@ -34,9 +39,12 @@ import { TaskBar } from './TaskTopBar';
 import { formatDuration } from './transcript';
 import { WorkItemPrompt, type TaskWorkItem } from './WorkItemPrompt';
 
-/** What the user typed while the task starts: the messages lined up for it, and the words still in the field. */
-export type EarlyInput = { messages: string[]; draft: string };
-export const NO_EARLY_INPUT: EarlyInput = { messages: [], draft: '' };
+/** What the user wrote while the task starts: the messages lined up for it, and the words and files still in the box. */
+type EarlyMessage = { words: string; files: readonly MessageFile[] };
+export type EarlyInput = { messages: EarlyMessage[]; draft: string; files: readonly MessageFile[] };
+export const NO_EARLY_INPUT: EarlyInput = { messages: [], draft: '', files: [] };
+/** The files of all of it, in order. */
+export const earlyFiles = ({ messages, files }: EarlyInput): MessageFile[] => [...messages.flatMap(message => message.files), ...files];
 
 /** What got in the way of a start. Until it is `over`, the request is still being settled. */
 export type StartTrouble = { label: string; note: string; over: boolean; /** The agent itself could not start. */ agent?: boolean };
@@ -46,6 +54,8 @@ export type TaskStart = {
   phase: AgentTaskStartupPhase | null;
   trouble: StartTrouble | null;
   early: EarlyInput;
+  /** Whether the task's model reads pictures. */
+  pictures: boolean;
   onEarlyChange: (early: EarlyInput) => void;
   /** The user stopped it, and it has not ended yet. */
   stopping: boolean;
@@ -87,20 +97,38 @@ export function startupSteps(phase: AgentTaskStartupPhase | null, provider: stri
  * `typed` is read as it goes, since the user can type until the task opens.
  */
 export async function deliverEarlyInput(bridge: AgentBridgePort, task: AgentTaskDto, typed: { input: EarlyInput }, lineUp = true): Promise<void> {
-  const sent: string[] = [];
-  // By their words, not by their place: one can be taken out meanwhile, also the one on its way.
-  const waiting = (): string[] => sent.reduce((left, message) => left.includes(message) ? left.toSpliced(left.indexOf(message), 1) : left, typed.input.messages);
+  const sent: EarlyMessage[] = [];
+  // By themselves, not by their place: one can be taken out meanwhile, also the one on its way.
+  const waiting = (): EarlyMessage[] => typed.input.messages.filter(message => !sent.includes(message));
+  /** What a message's files became in the task. They go there once, also when the message itself is refused. */
+  const kept = new Map<EarlyMessage, { text: string; attachments: AgentAttachmentDto[] }>();
+  const attach = async (message: EarlyMessage) => {
+    const files = added(message.files);
+    const attached = kept.get(message) ?? (files === undefined ? { text: '', attachments: [] } : await bridge.attachAgentDrafts(task.id, task.workspaceId, files));
+    if (files !== undefined && !kept.has(message)) dropFiles(message.files);
+    kept.set(message, attached);
+    return attached;
+  };
+  const withLines = (words: string, lines: string) => [words, lines].filter(Boolean).join('\n\n');
   try {
     for (let [message] = waiting(); lineUp && message !== undefined; [message] = waiting()) {
-      await requestTaskFix(bridge, new Map(), 'early', task.id, task.workspaceId, message, message, 'early:');
+      const { text, attachments } = await attach(message);
+      await requestTaskFix(bridge, new Map(), 'early', task.id, task.workspaceId, withLines(message.words, text), message.words, 'early:', attachments.map(each => each.id));
       sent.push(message);
     }
   }
   catch {
     // The task's composer takes the rest below.
   }
-  const rest = [...waiting(), typed.input.draft.trim()].filter(Boolean).join('\n\n');
-  if (rest !== '') prepareAgentInput(task.id, rest);
+  const rest = waiting(), unfinished: EarlyMessage = { words: '', files: typed.input.files };
+  for (const message of [...rest, unfinished]) {
+    if (message.files.length > 0) await attach(message).catch((failure: unknown) => { say(`Couldn’t add your files. ${errorMessage(failure)}`); });
+  }
+  const text = [...rest.map(message => withLines(message.words, kept.get(message)?.text ?? '')), withLines(typed.input.draft.trim(), kept.get(unfinished)?.text ?? '')]
+    .filter(Boolean).join('\n\n');
+  const attachments = [...rest, unfinished].flatMap(message => kept.get(message)?.attachments ?? []);
+  if (attachments.length > 0) prepareAgentInput(task.id, text, attachments);
+  else if (text !== '') prepareAgentInput(task.id, text);
 }
 
 /** When each phase was first seen, from the click on. Another try starts over. */
@@ -191,11 +219,15 @@ export function StartingAgentTask({ start, given = null, draft, images = [], lan
   </div>;
   const title = workItem?.work.title ?? (shownPicks(words).text || 'New task');
   // A message has no id before its task has one, and two can have the same words.
-  const queue = early.messages.map((message, index) => ({ id: `${early.messages.slice(0, index).filter(each => each === message).length} ${message}`, preview: message, state: 'QUEUED' as const }));
+  const queue = early.messages.map(({ words: message, files }, index) => ({ id: `${early.messages.slice(0, index).filter(each => each.words === message).length} ${message}`,
+    preview: files.length === 0 ? message : `${message} · ${files.map(file => file.title).join(', ')}`, state: 'QUEUED' as const }));
   const box = useRef<HTMLTextAreaElement>(null);
-  const [removed, setRemoved] = useState<{ words: string; key: number }[]>([]);
+  const latest = useRef(early);
+  latest.current = early;
+  const files = useMessageFiles({ files: early.files, pictures: start.pictures, inputRef: box, change: update => onEarlyChange({ ...latest.current, files: update(latest.current.files) }) });
+  const [removed, setRemoved] = useState<(EarlyMessage & { key: number })[]>([]);
   const withdraw = (key: number): void => setRemoved(current => current.filter(each => each.key !== key));
-  const lineUp = (): void => onEarlyChange({ messages: [...early.messages, early.draft.trim()], draft: '' });
+  const lineUp = (): void => onEarlyChange({ messages: [...early.messages, { words: early.draft.trim(), files: early.files }], draft: '', files: [] });
   return (
     <div className="agt-screen">
       <TaskBar status={trouble?.over ? null : phase === 'SIGN_IN' && !stopping ? 'needs-you' : 'running'}
@@ -220,15 +252,17 @@ export function StartingAgentTask({ start, given = null, draft, images = [], lan
         <ConversationQueue queue={queue} running idle={false} resumeBlocked={false}
           onRemove={id => {
             const index = queue.findIndex(each => each.id === id);
-            setRemoved(current => [...current, { words: early.messages[index], key: (current.at(-1)?.key ?? 0) + 1 }]);
+            setRemoved(current => [...current, { ...early.messages[index], key: (current.at(-1)?.key ?? 0) + 1 }]);
             onEarlyChange({ ...early, messages: early.messages.toSpliced(index, 1) });
             box.current?.focus();
           }} />
-        {removed.map(message => <RemovedFromQueue key={message.key} onDismiss={() => withdraw(message.key)}
-          onUndo={() => { withdraw(message.key); onEarlyChange({ ...early, draft: addToDraft(message.words, early.draft) }); box.current?.focus(); }} />)}
+        {removed.map(message => <RemovedFromQueue key={message.key} onDismiss={() => { withdraw(message.key); dropFiles(message.files); }}
+          onUndo={() => { withdraw(message.key); onEarlyChange({ ...early, draft: addToDraft(message.words, early.draft), files: [...message.files, ...early.files] }); box.current?.focus(); }} />)}
         <div className="agt-compose-dock is-task">
           <Composer inputRef={box} variant="thin" autoFocus aria-label="Message the agent" placeholder="Line up the next message" value={early.draft}
             onChange={event => onEarlyChange({ ...early, draft: event.target.value })} onSubmit={lineUp} submitEnabled={early.draft.trim() !== ''}
+            onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled onAttach={files.attach} />}
+            notice={files.error !== null && <p className="assistant-error" role="alert">{files.error}</p>}
             submitContent={<><ListEnd size={14} aria-hidden="true" />Run next</>} submitLabel="Run next" submitTitle="Runs after the first turn finishes"
             trailingActions={!trouble?.over && <StopButton variant="thin" label="Stop starting this task" title="Stops the start and brings your message back"
               stopping={stopping} onStop={onStop} />}

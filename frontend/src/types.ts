@@ -1238,13 +1238,13 @@ export type SlackTicketCreatedDto = { ticket: SlackTicketDto; url: string; warni
 export type SlackReplyInput = { serverId?: string | null; channelId: string; threadTs: string | null; conversationTs: string; text: string };
 
 /** Words to post as the user through a workspace's Slack page, named by its team id. */
-export type SlackSendInput = { team: string; channelId: string; threadTs: string | null; text: string };
+export type SlackSendInput = { team: string; channelId: string; threadTs: string | null; text: string; /** They wait in main under these ids; with one the words can be missing. */ files?: AddedFile[] };
 
 /** Each person's Slack picture in one workspace, by Slack user ID. */
 export type SlackWorkspacePicturesDto = { serverId: string; pictures: Record<string, string> };
 
-/** A posted reply, as Slack's own link names it. */
-export type SlackSentDto = { permalink: string; ts: string };
+/** A posted reply, as Slack's own link names it. Of one with pictures Slack does not say which message it is: the link leads to its conversation. */
+export type SlackSentDto = { permalink: string; ts: string | null };
 
 /** A thread as its Slack page read it: its first message, then each reply, with Slack's structure as JSON. */
 export type SlackThreadDto = { channelId: string; posts: { ts: string; authorId: string; authorName: string; text: string; blocks?: string | null }[] };
@@ -1532,6 +1532,12 @@ export type AgentQueuedInputDraftDto = {
 
 /** A stored, verified image the task owns; the renderer only ever sees these facts. */
 export type AgentAttachmentDto = ReturnType<typeof agentContracts.parseAgentAttachment>;
+
+/** A file added to words for an agent. It waits in main as a draft, which goes by its id. */
+export type AddedFile = { id: string; title: string };
+
+/** A picture as it came with a paste. */
+export type PastedPicture = { name: string; mediaType: string; bytes: Uint8Array };
 
 export type AgentDraftAttachmentDto = {
   id: string;
@@ -3148,6 +3154,8 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   updatePrDescription: (repo: string, number: number, body: string, route?: PullRequestRoute) => Promise<void>;
   updatePrTitle: (repo: string, number: number, title: string, route?: PullRequestRoute) => Promise<void>;
   commentPr: (repo: string, number: number, body: string, route?: PullRequestRoute) => Promise<PullRequestDetailDto>;
+  /** Keeps a picture with the repository of a request or an issue, and answers its address there for the words that will show it. */
+  addPicture: (repo: string, number: number, picture: PastedPicture, route?: PullRequestRoute) => Promise<string>;
   setPrReaction: (
     repo: string,
     number: number,
@@ -3230,7 +3238,8 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   /** New Local work that is an Epic from the start; the context is saved under its own heading. */
   createLocalEpic: (workspaceId: string, request: { id: string; title: string; description: string; context: string }) => Promise<void>;
   /** The Development model's next reply in the Create Epic conversation, which ends with the user's message. Nothing is saved. */
-  draftEpic: (workspaceId: string, messages: EpicDraftMessage[]) => Promise<EpicDraftReply>;
+  /** `files` say which message each came with, by its place. */
+  draftEpic: (workspaceId: string, messages: EpicDraftMessage[], files?: (AddedFile & { message: number })[]) => Promise<EpicDraftReply>;
   assignWorkItemEpic: (workspaceId: string, itemId: string, epicId: string) => Promise<EpicJoinDto>;
   createWorkItem: (workspaceId: string, request: CreateWorkItem) => Promise<WorkItemDto>;
   decideWorkItem: (workspaceId: string, itemId: string, command: WorkItemDecision) => Promise<WorkItemDto>;
@@ -3843,7 +3852,7 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
    * `files` were picked or pasted as drafts and go by their ids.
    */
   sendAssistantMessage: (conversationId: string, text: string, visible: string[], onScreen: string | null, key: string, shared: string[] | undefined,
-    ask: AssistantAskDto | undefined, intent: AssistantIntent | undefined, target: AssistantTargetDto | undefined, files: { id: string; title: string }[] | undefined,
+    ask: AssistantAskDto | undefined, intent: AssistantIntent | undefined, target: AssistantTargetDto | undefined, files: AddedFile[] | undefined,
     /** The part of the text the user typed, without a chip's line or a quoted comment in front of it; only that part counts as their words. */
     typed: string)
     => Promise<{ itemId: string }>;
@@ -3876,13 +3885,13 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   /** Keeps the receipt for a pull request the user approved, merged or closed with its card's own button. */
   recordAssistantPullAction: (conversationId: string, ref: string, action: 'approve' | 'merge' | 'close') => Promise<void>;
   /** Sends the user's words straight to the task a report named, with no model between; the conversation keeps the receipt. */
-  askAssistantResult: (target: AgendaTargetDto, sourceTurnId: string, question: string) => Promise<TaskDiscussionDto>;
-  replyFromAssistant: (conversationId: string, itemId: string, text: string, key: string) => Promise<{ itemId: string }>;
+  askAssistantResult: (target: AgendaTargetDto, sourceTurnId: string, question: string, files?: AddedFile[]) => Promise<TaskDiscussionDto>;
+  replyFromAssistant: (conversationId: string, itemId: string, text: string, key: string, files?: AddedFile[]) => Promise<{ itemId: string }>;
   /**
    * The user's own words to the task a result card names, from its button or reply box; the card keeps the receipt. `asked` names the read
    * behind the question they answer: when its pull request moved since, nothing is sent and `moved` says what changed.
    */
-  sendWordsToTask: (taskId: string, text: string, key: string, asked?: string) => Promise<{ queued: boolean; moved?: string | null }>;
+  sendWordsToTask: (taskId: string, text: string, key: string, asked?: string, files?: AddedFile[]) => Promise<{ queued: boolean; moved?: string | null }>;
   /** Brings back a card Shifting took off Home; false when its task has moved on. */
   askAnyway: (card: string) => Promise<{ shown: boolean }>;
   /** What each result card decides from, read from what Shifting stores; parse it with parseDigests. */
@@ -4000,12 +4009,14 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
    */
   pickAgentDraftAttachments: (imagesAccepted: boolean) => Promise<{ images: AgentDraftAttachmentDto[]; text: string; pageIds: string[] }>;
   /** Reads a native clipboard image only when the user pastes into the composer. */
-  pasteAgentDraftAttachments: () => Promise<AgentDraftAttachmentDto[]>;
+  pasteAgentDraftAttachments: (pictures: PastedPicture[]) => Promise<AgentDraftAttachmentDto[]>;
   discardAgentDraftAttachments: (attachmentIds: string[]) => Promise<void>;
   /** The same for a running task, whose folder takes the files at once. */
   pickAgentAttachments: (taskId: string, workspaceId: string, imagesAccepted: boolean) => Promise<{ attachments: AgentAttachmentDto[]; text: string }>;
-  pasteAgentAttachments: (taskId: string, workspaceId: string) => Promise<AgentAttachmentDto[]>;
+  pasteAgentAttachments: (taskId: string, workspaceId: string, pictures: PastedPicture[]) => Promise<AgentAttachmentDto[]>;
   /** The picture a page attached, uploaded to this task with the line saying where it came from; null when none waits. */
+  /** Moves drafts to a task: the pictures as its attachments, and a copy of any other file in its folder, which its line in the text names. */
+  attachAgentDrafts: (taskId: string, workspaceId: string, files: AddedFile[]) => Promise<{ attachments: AgentAttachmentDto[]; text: string }>;
   attachPagePicture: (taskId: string, workspaceId: string) => Promise<{ attachments: AgentAttachmentDto[]; line: string } | null>;
   attachPagePictureDraft: () => Promise<{ attachments: AgentDraftAttachmentDto[]; line: string } | null>;
   /** Holds a web page still for picking: a picture up to 3 screens tall, sized in the page's CSS pixels. */
@@ -4056,9 +4067,9 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   /** Private discussions of the review's answers and pull request comments. */
   listReviewDiscussions: (reviewId: string) => Promise<TaskDiscussionDto[]>;
   openReviewDiscussion: (reviewId: string, request: Omit<OpenDiscussionRequest, keyof DiscussionQuery>) => Promise<TaskDiscussionDto>;
-  askReviewDiscussion: (reviewId: string, discussionId: string, question: string) => Promise<TaskDiscussionDto>;
+  askReviewDiscussion: (reviewId: string, discussionId: string, question: string, files?: AddedFile[]) => Promise<TaskDiscussionDto>;
   /** Asks the review's agent about one comment of the review's own pull request; a blank question asks for the summary. */
-  askReviewCommentThread: (reviewId: string, key: string, question: string, shared?: string[]) => Promise<TaskDiscussionDto>;
+  askReviewCommentThread: (reviewId: string, key: string, question: string, shared?: string[], files?: AddedFile[]) => Promise<TaskDiscussionDto>;
   resolveReviewDiscussion: (reviewId: string, discussionId: string, resolved: boolean, expectedVersion: number) => Promise<TaskDiscussionDto>;
   retryReviewDiscussion: (reviewId: string, discussionId: string, messageId: string) => Promise<TaskDiscussionDto>;
   /** Drafts a reply in the reviewer's voice; nothing is posted. */
@@ -4085,13 +4096,14 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   onReviewTerminalEvent: (listener: (event: { terminalId: string; data: string } | { terminalId: string; exitCode: number }) => void) => () => void;
   /** A private question on the whole review or one finding; it queues visibly while the agent is busy. The key makes a retry the same question. */
   /** Asks the dev agent about one private comment, on the user's own pull request only. Its answer joins the comment's talk. */
-  askFindingDeveloper: (reviewId: string, findingId: string, targetRevision: number, message: string, idempotencyKey: string) => Promise<AgentReviewDto>;
+  askFindingDeveloper: (reviewId: string, findingId: string, targetRevision: number, message: string, idempotencyKey: string, files?: AddedFile[]) => Promise<AgentReviewDto>;
   askAgentReview: (
     reviewId: string,
     findingId: string | null,
     targetRevision: number,
     message: string,
     idempotencyKey: string,
+    files?: AddedFile[],
   ) => Promise<AgentReviewDto>;
   /** A free-form message to the review agent: a turn, a steer into the running turn it names, or the queue. */
   messageAgentReview: (
@@ -4100,6 +4112,7 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
     delivery: 'TURN' | 'STEER' | 'QUEUE',
     idempotencyKey: string,
     turnId?: string,
+    files?: AddedFile[],
   ) => Promise<AgentReviewDto>;
   /** Starts the next message of a queue that paused after a turn did not succeed. */
   resumeAgentReviewQueue: (reviewId: string) => Promise<AgentReviewDto>;

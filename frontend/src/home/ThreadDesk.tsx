@@ -16,6 +16,9 @@ import { createPortal } from 'react-dom';
 import { Lock, MessageCircleReply } from 'lucide-react';
 import { Button } from '@shifting/ui/slate';
 import BotFace from '../BotFace';
+import { AttachButton } from '../agents/AddWork';
+import { dropFiles, useMessageFiles } from '../assistant/MessageFiles';
+import { added } from '../assistant/questionFiles';
 import Composer from '../Composer';
 import { SharePanel, ShareButton, sharedIds, useTalkOffer } from '../agents/SharedTalk';
 import { commentSummaryText, isSummaryRequest, type TalkAgent } from '../agents/discussions/contracts';
@@ -29,7 +32,7 @@ import { ResolveButton } from '../pulls/ReviewThreadCard';
 import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import { threadRange } from '../pulls/commentDiff';
 import { usePullCommentThreads } from '../pulls/usePullCommentThreads';
-import type { AgendaTargetDto, AgentTaskDto, PullTimelineCommentDto } from '../types';
+import type { AddedFile, AgendaTargetDto, AgentTaskDto, PullTimelineCommentDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { AskPeople, DEV, REVIEWER, TALK_AGENTS, namedFirst, useAsk, withoutName, type Answerer, type CardAgent, type ThreadMessage } from './askInCard';
 import { askDraft, keepDraft, returnWords, showThreadDesk, useAskDraft, useDeskPlace } from './askTarget';
@@ -118,10 +121,10 @@ function useThreadTalk({ repo, number, workspaceId }: AgendaTargetDto, thread: S
     blocked,
     setup: source?.setup,
     retry: source === undefined || stuck === undefined ? undefined : () => source.retry(stuck.talk, stuck.message.id),
-    ask: async (question: string, to: TalkAgent, shared: string[]) => {
+    ask: async (question: string, to: TalkAgent, shared: string[], files?: AddedFile[]) => {
       const reason = blocked(to);
       if (source === undefined || key === undefined || reason !== null) throw new Error(reason ?? 'An agent cannot read this thread yet');
-      try { await (both ? source.ask(key, question, to, shared) : source.ask(key, question)); }
+      try { await (files !== undefined ? source.ask(key, question, both ? to : undefined, shared, files) : both ? source.ask(key, question, to, shared) : source.ask(key, question)); }
       catch (cause) {
         // What it would have shared may have changed.
         developer.reread();
@@ -200,12 +203,12 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
   const question = (asked: string) => {
     const wanted = (talk.both ? withoutName(asked) : asked).trim();
     if (wanted === '' || !ready) return;
-    const { alone } = draft, typed = asked === draft.text;
+    const { alone } = draft, typed = asked === draft.text, going = typed ? draft.files : [];
     setSharing(false);
-    keepDraft(id, { alone: false, ...typed ? { text: '' } : {} });
-    void run(() => talk.ask(withWordsNow(wanted, text, talk.messages.map(message => message.text)), to, alone ? [] : sharedIds(offer)).catch((cause: unknown) => {
+    keepDraft(id, { alone: false, ...typed ? { text: '', files: [] } : {} });
+    void run(() => talk.ask(withWordsNow(wanted, text, talk.messages.map(message => message.text)), to, alone ? [] : sharedIds(offer), added(going)).then(() => dropFiles(going), (cause: unknown) => {
       // An offered question is offered still, so it takes an empty box only, never words of the user's own.
-      if (typed || askDraft(id).text === '') returnWords(id, asked, '', alone);
+      if (typed || askDraft(id).text === '') returnWords(id, asked, '', alone, going);
       throw cause;
     }));
   };
@@ -213,6 +216,7 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
   // Each box takes the caret as it opens, with its buttons in view over Home's composer; a thread that only moves in the card takes nothing.
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const files = useMessageFiles({ files: draft.files, change: update => keepDraft(id, { files: update(askDraft(id).files) }), inputRef: box });
   const started = useRef<DeskHow | null>(null);
   const shown = place !== null;
   useEffect(() => {
@@ -265,11 +269,12 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
           </div>}
           <Composer variant="thin" inputRef={box} aria-label={hint} placeholder={hint} value={draft.text} maxLength={16 * 1024} busy={busy}
             onChange={event => keepDraft(id, { text: event.target.value })} onSubmit={() => question(draft.text)} submitEnabled={ready && draft.text.trim() !== ''}
+            onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled={!busy} onAttach={files.attach} />}
             submitLabel={`Ask ${name}`} submitTitle="Ask (Enter) · Shift+Enter for a new line" submitContent={<><BotFace who={agent.face} size={16} />Ask {name}</>}
             notice={<>
               {offer !== null && sharing && <SharePanel offer={offer} off={draft.alone} onOff={alone => keepDraft(id, { alone })} onClose={() => setSharing(false)} />}
               {blocked !== null && <div className="thread-desk__note" role="status">{blocked}{talk.setup}</div>}
-              {error !== null && <p className="thread-desk__error" role="alert">{error}</p>}
+              {(files.error ?? error) !== null && <p className="thread-desk__error" role="alert">{files.error ?? error}</p>}
             </>}
             end={<>
               {talk.both && <AskPeople people={COMMENT_AGENTS} who={agent}

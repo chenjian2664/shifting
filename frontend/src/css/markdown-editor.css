@@ -46,6 +46,10 @@
 .comment-box__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: 0 var(--space-1-5) var(--space-1); }
 .comment-box__foot .agt-compose__chip { height: 20px; border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: 16px; }
 .comment-box__foot .agt-compose__chip > svg { width: 14px; height: 14px; }
+.comment-box__pictures { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-1-5) var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.comment-box__picture-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; color: var(--muted-foreground); }
+.comment-box__picture-note.is-error { color: var(--destructive); }
+.comment-box__picture-note > [data-slot="button"] { --control-height: 24px; color: var(--foreground); font-weight: var(--font-weight-regular); }
 /* Whose words are in the box until the user changes them, and the way to its other wordings. */
 .comment-box__versions { display: inline-flex; align-items: center; gap: var(--space-0-5); margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .comment-box__whose { display: inline-flex; align-items: center; gap: var(--space-1-5); padding-right: var(--space-1); color: var(--brand-text); }

@@ -22,7 +22,9 @@ import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentAttachment;
 
+import java.util.List;
 import java.util.Optional;
 
 import static java.util.Objects.requireNonNull;
@@ -39,12 +41,19 @@ public final class TaskInput
     public static Accepted send(AgentTurnService turns, TaskId taskId, long expectedVersion, SentWords message, String key, boolean queue,
             Optional<DevelopmentAutomation> automation)
     {
+        return send(turns, taskId, expectedVersion, message, ImmutableList.of(), key, queue, automation);
+    }
+
+    /** With pictures beside the words. */
+    public static Accepted send(AgentTurnService turns, TaskId taskId, long expectedVersion, SentWords message, List<AgentAttachment> pictures, String key, boolean queue,
+            Optional<DevelopmentAutomation> automation)
+    {
         if (queue) {
             return new Accepted(Optional.empty(), Optional.of(turns.enqueue(
-                    new QueueAgentInputCommand(taskId, expectedVersion, message, ImmutableList.of(), key, automation)).id()));
+                    new QueueAgentInputCommand(taskId, expectedVersion, message, pictures, key, automation)).id()));
         }
         return new Accepted(Optional.of(turns.start(
-                new StartAgentTurnCommand(taskId, expectedVersion, message, ImmutableList.of(), key).withDevelopmentAutomation(automation)).id()), Optional.empty());
+                new StartAgentTurnCommand(taskId, expectedVersion, message, pictures, key).withDevelopmentAutomation(automation)).id()), Optional.empty());
     }
 
     /** The queue row or turn a key's input became, if anything accepted it. */

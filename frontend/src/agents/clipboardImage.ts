@@ -12,19 +12,24 @@
  * limitations under the License.
  */
 import type { NativeImage } from 'electron';
+import type { AgentDraftAttachmentDto, PastedPicture } from '../types';
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+/** What agents, GitHub and Slack all take. */
+export const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/gif'];
 const MAX_ATTACHMENT_PIXELS = 30_000_000;
 
-/** Checks native dimensions before PNG encoding; the backend verifies the resulting bytes again. */
-export function clipboardImagePng(image: Pick<NativeImage, 'isEmpty' | 'getSize' | 'toPNG'>): Buffer | null {
-  if (image.isEmpty()) return null;
-  const { width, height } = image.getSize(1);
-  if (width <= 0 || height <= 0 || width * height > MAX_ATTACHMENT_PIXELS) {
-    throw new Error('Clipboard image exceeds 30 million pixels');
+/** Checks a pasted picture before it is kept or uploaded; the backend verifies its bytes again. */
+export function pastedPicture({ name, mediaType, bytes }: PastedPicture, decode: (bytes: Buffer) => Pick<NativeImage, 'isEmpty' | 'getSize'>): Omit<AgentDraftAttachmentDto, 'id'> {
+  if (!PICTURE_TYPES.includes(mediaType)) throw new Error(`${name} was not added. Use a PNG, JPEG or GIF picture.`);
+  if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Error(`${name} is larger than 10 MiB`);
+  // macOS reads no GIF here; the backend does.
+  if (mediaType !== 'image/gif') {
+    const image = decode(Buffer.from(bytes));
+    if (image.isEmpty()) throw new Error(`${name} could not be read`);
+    const { width, height } = image.getSize(1);
+    if (width * height > MAX_ATTACHMENT_PIXELS) throw new Error(`${name} exceeds 30 million pixels`);
   }
-  const bytes = image.toPNG({ scaleFactor: 1 });
-  if (bytes.length === 0) throw new Error('Clipboard image could not be read');
-  if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Error('Clipboard image is larger than 10 MiB');
-  return bytes;
+  // What a screenshot is called by the browser.
+  return { name: name === 'image.png' ? 'pasted-image.png' : name, mediaType, bytes };
 }

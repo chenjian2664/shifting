@@ -35,8 +35,13 @@ final class SavedDiscussionContext
     {
         Supplier<String> savedHistory = Suppliers.memoize(history::get);
         ArrayNode messages = JsonNodeFactory.instance.arrayNode();
-        earlier.forEach(message -> messages.add(JsonNodeFactory.instance.objectNode()
-                .put("author", message.author().name()).put("body", message.body())));
+        earlier.forEach(message -> {
+            ObjectNode node = messages.addObject().put("author", message.author().name()).put("body", message.body());
+            if (!message.files().isEmpty()) {
+                ArrayNode files = node.putArray("files");
+                message.files().forEach(file -> files.add(file.title()));
+            }
+        });
         String discussion = messages.toString();
         return new DiscussionContextBridge(query -> page(query, switch (query.section()) {
             case "source" -> source;

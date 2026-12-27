@@ -14,7 +14,7 @@
 
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, changeInput, controlTimers, element, putIn, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, otherKey, pastePicture, pictureDrafts, putIn, runScenarios, settle, SHOT, until, waitingFiles } from '../../fixtures/harness';
 import type { AssistantViewDto, Bridge, SlackCardDto, SlackHandoffDto, SlackSendInput } from '../../types';
 import { HOLD_MS, actingOf, forgetHolds, forgetKept, hold, useHolds } from '../hold';
 import { SlackDecideCard } from '../SlackDecideCard';
@@ -600,6 +600,41 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => says(fixture.host) === 'Couldn’t summarize itSlack did not answer.Try again', `A catch-up without its summary: ${says(fixture.host)}`);
         await again(fixture.host, 'summarizeSlackCatchUp');
         await until(() => text(fixture.host).includes('Two people talked about the release.'), 'And with it');
+      }
+      finally { fixture.dispose(); }
+    }],
+    ['takes a picture along to Slack, or to the Assistant, and keeps it when it was refused', async () => {
+      const calls: Calls = { asked: [], sent: [] }, gone: string[] = [];
+      stub(calls);
+      Object.assign(window.bridge, pictureDrafts(gone));
+      const fixture = show({ ...CARD, key: 'slack:C0ESC:1796720077.000100' }), { host } = fixture;
+      try {
+        await settle();
+        const box = () => element<HTMLTextAreaElement>('textarea', host);
+        const paste = async () => { box().focus(); pastePicture(box()); await until(() => waitingFiles(host) === 1, 'The picture stands over the words'); };
+        assert(button('Send', host).disabled, 'Nothing is there to send');
+        await paste();
+        assert(!button('Send', host).disabled && element('.agt-compose__box', host).firstElementChild?.classList.contains('ctx-chips') === true, 'A picture can go alone');
+        const takes = window.bridge.sendSlack;
+        window.bridge.sendSlack = async send => { calls.sent.push(send); throw new Error('Slack did not take the picture, so nothing was sent.'); };
+        changeInput(box(), 'This is what I see:'); await settle();
+        const refused = (event: PromiseRejectionEvent) => event.preventDefault();
+        window.addEventListener('unhandledrejection', refused);
+        button('Send', host).click(); await settle(); await settle();
+        window.removeEventListener('unhandledrejection', refused);
+        assert(waitingFiles(host) === 1 && box().value === 'This is what I see:' && gone.length === 0, 'Refused, both stay');
+        window.bridge.sendSlack = takes;
+        otherKey(box());
+        button('Send', host).click();
+        await until(() => text(host).includes('Sent in thread'), 'It is sent');
+        assert(JSON.stringify(calls.sent.at(-1)) === JSON.stringify({ team: 'T0DEMO', channelId: 'C0ESC', threadTs: '1796720000.000100', text: 'This is what I see:', files: [SHOT] }), `With its picture: ${JSON.stringify(calls.sent.at(-1))}`);
+        assert(waitingFiles(host) === 0 && box().value === '' && gone.join() === 'shot', `And the box is empty: ${gone.join()}`);
+        changeInput(box(), '@Assistant is this the bug from last week?'); await settle();
+        const token = element('.slack-token', host).getBoundingClientRect(), add = button('Add a picture', host).getBoundingClientRect();
+        assert(token.left >= add.right && Math.abs(token.top + token.height / 2 - add.top - add.height / 2) < 3, `Its name stands in the line, after the button: ${token.left} ${add.right}`);
+        await paste();
+        button('Ask Assistant', host).click(); await settle(); await settle();
+        assert(calls.asked.length === 1 && JSON.stringify(calls.asked[0]).includes(JSON.stringify([SHOT])) && calls.sent.length === 2 && waitingFiles(host) === 0, `The Assistant gets it, and Slack nothing: ${JSON.stringify(calls.asked)}`);
       }
       finally { fixture.dispose(); }
     }],

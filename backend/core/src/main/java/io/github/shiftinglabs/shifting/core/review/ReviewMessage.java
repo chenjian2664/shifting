@@ -13,7 +13,11 @@
  */
 package io.github.shiftinglabs.shifting.core.review;
 
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.core.domain.AssistantFile;
+
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -27,6 +31,7 @@ import static java.util.Objects.requireNonNull;
  *        with a queue row and no turn is still waiting
  * @param developerTaskId the development task whose agent replied to the finding, or which the user
  *        asked about it; empty where the question or the answer is the review's own
+ * @param files what the user added to a question, kept with the files of the task that answers it
  */
 public record ReviewMessage(
         String id,
@@ -40,7 +45,8 @@ public record ReviewMessage(
         Optional<String> queuedInputId,
         long version,
         Instant createdAt,
-        Optional<String> developerTaskId)
+        Optional<String> developerTaskId,
+        List<AssistantFile> files)
 {
     public ReviewMessage
     {
@@ -57,6 +63,15 @@ public record ReviewMessage(
         requireNonNull(createdAt, "createdAt is null");
         requireNonNull(developerTaskId, "developerTaskId is null");
         checkArgument(developerTaskId.isEmpty() || findingId.isPresent(), "Only a message on a finding names a development task");
+        files = ImmutableList.copyOf(files);
+        checkArgument(files.isEmpty() || author == Author.USER, "Only a question carries files");
+    }
+
+    /** A message without files. */
+    public ReviewMessage(String id, String reviewId, Optional<String> findingId, Author author, String body, int targetRevision, String runId, Optional<String> turnId,
+            Optional<String> queuedInputId, long version, Instant createdAt, Optional<String> developerTaskId)
+    {
+        this(id, reviewId, findingId, author, body, targetRevision, runId, turnId, queuedInputId, version, createdAt, developerTaskId, ImmutableList.of());
     }
 
     public enum Author

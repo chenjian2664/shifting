@@ -20,7 +20,7 @@ import { parseAgentEventSequence, type AgentEventEnvelope } from '../../../agent
 import contracts from '../../../agents/fixtures/agent-contracts-v1.json';
 import eventFixture from '../../../agents/fixtures/agent-events-v2.json';
 import { PREVIEW_CATALOG } from '../../../agents/fixtures/previewBridge';
-import { element as fixtureElement, assert, changeInput, settle, until } from '../../../fixtures/harness';
+import { element as fixtureElement, assert, changeInput, settle, until, SHOT, pastePicture, pictureDrafts, waitingFiles } from '../../../fixtures/harness';
 import AgentReviewTab from '../AgentReviewTab';
 import type { AgentReviewDto, ReviewMessageDto } from '../contracts';
 import { reviewFixture, runningReviewFixture } from './review';
@@ -640,6 +640,38 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await until(() => follows === 2, 'It is followed again');
       await connection('open');
       assert(told() === undefined, `and the line goes: ${told()}`);
+    });
+    await scenario('A pasted picture goes with a question about the whole review and with a message to the reviewer', async () => {
+      const gone: string[] = [], sent: unknown[][] = [];
+      await mount(completed, () => completed, async () => completed, { fetchPrDiffCommits: async () => [], askAgentReview: async (...args) => { sent.push(args); return completed; } }, 'cards');
+      Object.assign(window.bridge, pictureDrafts(gone));
+      host.querySelector<HTMLButtonElement>('[aria-label="Ask the reviewer"]')?.click(); await settle();
+      const box = host.querySelector<HTMLTextAreaElement>('[aria-label="Ask the reviewer about the whole review"]');
+      assert(box !== null, 'The panel to ask in opens');
+      pastePicture(box);
+      await until(() => waitingFiles(host) === 1, 'The picture stands over the question');
+      changeInput(box, 'Is this right?'); await settle();
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+      await until(() => waitingFiles(host) === 0 && gone.length === 1, 'It leaves with the question');
+      assert(sent[0][3] === 'Is this right?' && JSON.stringify(sent[0][5]) === JSON.stringify([SHOT]), `The reviewer gets it: ${JSON.stringify(sent)}`);
+
+      const messages: unknown[][] = [];
+      let refuse = true;
+      flushSync(() => root.render(null));
+      await mount(completed, () => completed, async (...args) => { messages.push(args); if (refuse) throw new Error('Refused'); return completed; });
+      Object.assign(window.bridge, pictureDrafts(gone));
+      await until(() => !input().disabled, 'The conversation takes a message');
+      changeInput(input(), 'Look at this'); pastePicture(input());
+      await until(() => waitingFiles(host) === 1, 'The picture stands over the message');
+      const send = () => host.querySelector<HTMLButtonElement>('[aria-label="Send message"]');
+      await until(() => send()?.disabled === false, 'It can be sent');
+      send()?.click();
+      await until(() => messages.length === 1 && waitingFiles(host) === 1 && input().value === 'Look at this', 'Refused, both come back');
+      refuse = false;
+      await until(() => send()?.disabled === false, 'It can be sent again');
+      send()?.click();
+      await until(() => messages.length === 2 && waitingFiles(host) === 0 && gone.length === 2, 'Sent, main lets go of it');
+      assert(JSON.stringify(messages[1][5]) === JSON.stringify([SHOT]) && messages[0][3] === messages[1][3], `It is the same message: ${JSON.stringify(messages)}`);
     });
     await scenario('What is written while a question is on its way stays', async () => {
       const answer = Promise.withResolvers<AgentReviewDto>();

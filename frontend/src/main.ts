@@ -139,7 +139,7 @@ import { CompanionHost, hardwareModel, type MacFacts } from './companion/Compani
 import { PairingApprovalPrompt } from './companion/PairingApprovalPrompt';
 import { registerCompanionIpc } from './companion/ipc';
 import { StarredPages, registerStarredPagesIpc } from './starredPages';
-import { clipboardImagePng, MAX_ATTACHMENT_BYTES } from './agents/clipboardImage';
+import { MAX_ATTACHMENT_BYTES, pastedPicture } from './agents/clipboardImage';
 import { readPicked, savedName, type PickedFile } from './agents/imageFiles';
 import { fenced, linksBlock, uploadLine, type PageLink } from './agents/pageBlocks';
 import type {
@@ -150,6 +150,7 @@ import type {
   LidClosedStatus,
   AgentAttachmentDto,
   AgentDraftAttachmentDto,
+  AddedFile,
   AnswersClickDto,
   CherryPickExecutionRequest,
   CherryPickPreviewRequest,
@@ -181,6 +182,7 @@ import type {
   WatchRepositoryTopology,
   WindowState,
   WorkspaceDto,
+  PastedPicture,
 } from './types';
 import {
   backendBase,
@@ -384,14 +386,7 @@ function retainDraftImages(images: Omit<AgentDraftAttachmentDto, 'id'>[]): Agent
   return drafts;
 }
 
-async function readClipboardImagePng(): Promise<Buffer | null> {
-  const items = await clipboard.read();
-  const item = items.find(item => item.types.includes('image/png')) ?? items.find(item => item.types.includes('image/jpeg'));
-  if (!item) return null;
-  const blob = await item.getType(item.types.includes('image/png') ? 'image/png' : 'image/jpeg');
-  if (blob.size > MAX_ATTACHMENT_BYTES) throw new Error('Clipboard image is larger than 10 MiB');
-  return clipboardImagePng(nativeImage.createFromBuffer(Buffer.from(await blob.arrayBuffer())));
-}
+const pastedPictures = (pictures: PastedPicture[]) => pictures.map(picture => pastedPicture(picture, bytes => nativeImage.createFromBuffer(bytes)));
 
 /** Keeps a file for a new task. Its folder is empty, so the file keeps its name there unless another one waiting has it. */
 function retainDraftFile(name: string, bytes: Buffer): { id: string; path: string; bytes: number } {
@@ -845,18 +840,21 @@ function jsonInit(method: string, body: unknown, headers: Record<string, string>
   };
 }
 
+/** A file that was added to words, which waits here as a draft until they go. */
+function waitingFile({ id, title }: { id: string; title: string }): { name: string; bytes: Uint8Array } {
+  const file = draftAttachments.get(id) ?? draftFiles.get(id);
+  if (file === undefined) throw new Error(`${title} is no longer available. Add it again.`);
+  return file;
+}
+
 /** A request with the files added to it, which wait here as drafts: what each is goes in `added`, and its bytes in `files`, in the same order. */
-function withFiles(request: unknown, files: { id: string; title: string; message?: number }[], headers: Record<string, string> = {}): RequestInit {
+function withFiles(request: unknown, files: { id: string; title: string; message?: number }[] = [], headers: Record<string, string> = {}): RequestInit {
   if (files.length === 0) return jsonInit('POST', request, headers);
   const json = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'application/json' });
   const body = new FormData();
   body.append('request', json(request));
   body.append('added', json(files.map(({ id, title, message }) => ({ message, title, picture: draftAttachments.get(id)?.mediaType ?? null }))));
-  for (const { id, title } of files) {
-    const file = draftAttachments.get(id) ?? draftFiles.get(id);
-    if (file === undefined) throw new Error(`${title} is no longer available. Add it again.`);
-    body.append('files', new Blob([new Uint8Array(file.bytes)]), savedName(file.name));
-  }
+  for (const { name, bytes } of files.map(waitingFile)) body.append('files', new Blob([new Uint8Array(bytes)]), savedName(name));
   return { method: 'POST', headers, body };
 }
 
@@ -1275,13 +1273,12 @@ function registerIpc(): void {
   ipcMain.handle('agent:discussions:list', async (_event, query: DiscussionQuery) =>
     parseTaskDiscussions(await backendJson(discussionUrl(query.taskId, query.workspaceId))));
   ipcMain.handle('agent:discussions:open', async (_event, request: OpenDiscussionRequest) => {
-    const { taskId, workspaceId, ...body } = request;
-    return parseTaskDiscussion(await backendJson(discussionUrl(taskId, workspaceId), jsonInit('POST', body)));
+    const { taskId, workspaceId, files, ...body } = request;
+    return parseTaskDiscussion(await backendJson(discussionUrl(taskId, workspaceId), withFiles(body, files)));
   });
   ipcMain.handle('agent:discussions:ask', async (_event, request: AskDiscussionRequest) => {
-    const { taskId, workspaceId, discussionId, ...body } = request;
-    return parseTaskDiscussion(await backendJson(discussionUrl(taskId, workspaceId, `/${encodeURIComponent(discussionId)}/messages`),
-      jsonInit('POST', body)));
+    const { taskId, workspaceId, discussionId, files, ...body } = request;
+    return parseTaskDiscussion(await backendJson(discussionUrl(taskId, workspaceId, `/${encodeURIComponent(discussionId)}/messages`), withFiles(body, files)));
   });
   ipcMain.handle('agent:discussions:resolve', async (_event, request: ResolveDiscussionRequest) => {
     const { taskId, workspaceId, discussionId, ...body } = request;
@@ -1294,8 +1291,8 @@ function registerIpc(): void {
       `/${encodeURIComponent(discussionId)}/messages/${encodeURIComponent(messageId)}/retry`), jsonInit('POST', {})));
   });
   ipcMain.handle('agent:discussions:ask-comment', async (_event, request: AskCommentDiscussionRequest) => {
-    const { taskId, workspaceId, ...body } = request;
-    return parseTaskDiscussion(await backendJson(discussionUrl(taskId, workspaceId, '/comments'), jsonInit('POST', body)));
+    const { taskId, workspaceId, files, ...body } = request;
+    return parseTaskDiscussion(await backendJson(discussionUrl(taskId, workspaceId, '/comments'), withFiles(body, files)));
   });
   ipcMain.handle('agent:discussions:comment-talk', async (_event, query: CommentTalkQuery) => {
     const { taskId, ...asked } = query;
@@ -1389,14 +1386,9 @@ function registerIpc(): void {
     }
     return { images: retainDraftImages(picked.images), text: kept.map(each => each.line).join('\n\n'), pageIds: kept.map(each => each.id) };
   });
-  ipcMain.handle('agent:attachments:paste-drafts', async () => {
-    const bytes = await readClipboardImagePng();
-    return bytes === null ? [] : retainDraftImages([{ name: 'pasted-image.png', mediaType: 'image/png', bytes }]);
-  });
-  ipcMain.handle('agent:attachments:paste', async (_event, taskId: string, workspaceId: string) => {
-    const bytes = await readClipboardImagePng();
-    return bytes === null ? [] : [await uploadAgentImage(taskId, workspaceId, 'pasted-image.png', 'image/png', bytes)];
-  });
+  ipcMain.handle('agent:attachments:paste-drafts', (_event, pictures: PastedPicture[]) => retainDraftImages(pastedPictures(pictures)));
+  ipcMain.handle('agent:attachments:paste', (_event, taskId: string, workspaceId: string, pictures: PastedPicture[]) =>
+    Promise.all(pastedPictures(pictures).map(({ name, mediaType, bytes }) => uploadAgentImage(taskId, workspaceId, name, mediaType, bytes))));
   // An older Cloud host answers 404: it can neither save nor apply a limit, so it has none. After any other failure nobody knows.
   const limitsOr = <T, N>(none: N, answer: Promise<T>): Promise<T | N> => answer.catch((failure: unknown) => {
     if (failure instanceof BackendHttpError && failure.status === 404) return none;
@@ -1441,13 +1433,21 @@ function registerIpc(): void {
     for (const id of attachmentIds) draftAttachments.delete(id);
   });
   // Main owns the file paths: it picks, reads and uploads; the renderer receives facts and references.
-  ipcMain.handle('agent:attachments:pick', async (_event, taskId: string, workspaceId: string, imagesAccepted: boolean) => {
-    const picked = await pickFiles(imagesAccepted);
+  const attachToTask = async (taskId: string, workspaceId: string, picked: Awaited<ReturnType<typeof pickFiles>>) => {
     const attachments: AgentAttachmentDto[] = [];
     for (const image of picked.images) attachments.push(await uploadAgentImage(taskId, workspaceId, image.name, image.mediaType, image.bytes));
     const lines: string[] = [];
     for (const { name, title, bytes } of picked.files) lines.push(uploadLine(title, await saveTaskFile(taskId, workspaceId, name, 'application/octet-stream', bytes)));
     return { attachments, text: lines.join('\n\n') };
+  };
+  ipcMain.handle('agent:attachments:pick', async (_event, taskId: string, workspaceId: string, imagesAccepted: boolean) => {
+    return attachToTask(taskId, workspaceId, await pickFiles(imagesAccepted));
+  });
+  ipcMain.handle('agent:attachments:from-drafts', (_event, taskId: string, workspaceId: string, files: AddedFile[]) => {
+    const images = files.flatMap(({ id }) => draftAttachments.get(id) ?? []);
+    const others = files.flatMap(({ id, title }) => { const file = draftFiles.get(id); return file === undefined ? [] : [{ ...file, title }]; });
+    if (images.length + others.length < files.length) throw new Error('A file is no longer available. Add it again.');
+    return attachToTask(taskId, workspaceId, { images, files: others });
   });
   ipcMain.handle('agent:attachments:read', async (_event, taskId: string, workspaceId: string, attachmentId: string) => {
     const response = await fetch(taskUrl(taskId, `/attachments/${encodeURIComponent(attachmentId)}`, { workspaceId }), { headers: agentHeaders(), signal: AbortSignal.timeout(60_000) });
@@ -1598,13 +1598,12 @@ function registerIpc(): void {
   const reviewDiscussionUrl = (reviewId: string, suffix = ''): string => reviewUrl(`/${encodeURIComponent(reviewId)}/discussions${suffix}`);
   ipcMain.handle('review:discussions:list', async (_event, reviewId: string) =>
     parseTaskDiscussions(await backendJson(reviewDiscussionUrl(reviewId))));
-  ipcMain.handle('review:discussions:open', async (_event, reviewId: string, request: Omit<OpenDiscussionRequest, keyof DiscussionQuery>) =>
-    parseTaskDiscussion(await backendJson(reviewDiscussionUrl(reviewId), jsonInit('POST', request))));
-  ipcMain.handle('review:discussions:ask', async (_event, reviewId: string, discussionId: string, question: string) =>
-    parseTaskDiscussion(await backendJson(reviewDiscussionUrl(reviewId, `/${encodeURIComponent(discussionId)}/messages`),
-      jsonInit('POST', { question }))));
-  ipcMain.handle('review:discussions:ask-comment', async (_event, reviewId: string, key: string, question: string, shared?: string[]) =>
-    parseTaskDiscussion(await backendJson(reviewDiscussionUrl(reviewId, '/comments'), jsonInit('POST', { key, question, shared }))));
+  ipcMain.handle('review:discussions:open', async (_event, reviewId: string, { files, ...request }: Omit<OpenDiscussionRequest, keyof DiscussionQuery>) =>
+    parseTaskDiscussion(await backendJson(reviewDiscussionUrl(reviewId), withFiles(request, files))));
+  ipcMain.handle('review:discussions:ask', async (_event, reviewId: string, discussionId: string, question: string, files?: AddedFile[]) =>
+    parseTaskDiscussion(await backendJson(reviewDiscussionUrl(reviewId, `/${encodeURIComponent(discussionId)}/messages`), withFiles({ question }, files))));
+  ipcMain.handle('review:discussions:ask-comment', async (_event, reviewId: string, key: string, question: string, shared?: string[], files?: AddedFile[]) =>
+    parseTaskDiscussion(await backendJson(reviewDiscussionUrl(reviewId, '/comments'), withFiles({ key, question, shared }, files))));
   ipcMain.handle('review:discussions:resolve', async (_event, reviewId: string, discussionId: string, resolved: boolean, expectedVersion: number) =>
     parseTaskDiscussion(await backendJson(reviewDiscussionUrl(reviewId, `/${encodeURIComponent(discussionId)}`),
       jsonInit('PATCH', { resolved, expectedVersion }))));
@@ -1708,13 +1707,13 @@ function registerIpc(): void {
   ipcMain.handle('code:runs:output', (_event, host: unknown, runId: string, after: number) =>
     backendJson(codeUrl(host, `/runs/${encodeURIComponent(runId)}/output`, { after: String(Math.max(0, Math.floor(after))) }))
       .then(parseLocalRunOutput));
-  ipcMain.handle('review:ask', (_event, reviewId: string, findingId: string | null, targetRevision: number, message: string, idempotencyKey: string) =>
-    review(`/${encodeURIComponent(reviewId)}/questions`, {}, jsonInit('POST', { findingId, targetRevision, message }, { 'Idempotency-Key': idempotencyKey })));
-  ipcMain.handle('review:ask-developer', (_event, reviewId: string, findingId: string, targetRevision: number, message: string, idempotencyKey: string) =>
-    review(`/${encodeURIComponent(reviewId)}/developer-questions`, {}, jsonInit('POST', { findingId, targetRevision, message }, { 'Idempotency-Key': idempotencyKey })));
-  ipcMain.handle('review:message', (_event, reviewId: string, message: string, delivery: string, idempotencyKey: string, turnId?: string) =>
+  ipcMain.handle('review:ask', (_event, reviewId: string, findingId: string | null, targetRevision: number, message: string, idempotencyKey: string, files?: AddedFile[]) =>
+    review(`/${encodeURIComponent(reviewId)}/questions`, {}, withFiles({ findingId, targetRevision, message }, files, { 'Idempotency-Key': idempotencyKey })));
+  ipcMain.handle('review:ask-developer', (_event, reviewId: string, findingId: string, targetRevision: number, message: string, idempotencyKey: string, files?: AddedFile[]) =>
+    review(`/${encodeURIComponent(reviewId)}/developer-questions`, {}, withFiles({ findingId, targetRevision, message }, files, { 'Idempotency-Key': idempotencyKey })));
+  ipcMain.handle('review:message', (_event, reviewId: string, message: string, delivery: string, idempotencyKey: string, turnId?: string, files?: AddedFile[]) =>
     backendJson(reviewUrl(`/${encodeURIComponent(reviewId)}/messages`),
-      jsonInit('POST', { message, delivery, turnId }, { 'Idempotency-Key': idempotencyKey })).then(parseAgentReview));
+      withFiles({ message, delivery, turnId }, files, { 'Idempotency-Key': idempotencyKey })).then(parseAgentReview));
   ipcMain.handle('review:queue:resume', (_event, reviewId: string) =>
     review(`/${encodeURIComponent(reviewId)}/queue/resume`, {}, { method: 'POST' }));
   ipcMain.handle('review:queue:remove', (_event, reviewId: string, queuedInputId: string) =>
@@ -2112,7 +2111,7 @@ function registerIpc(): void {
   // Posts through the workspace's Slack page, as the user.
   ipcMain.handle('slack:send', (_event, send: unknown) => {
     const checked = slackSend(send);
-    return slackGroup.post(checked.team, checked.channelId, checked.threadTs, checked.text);
+    return slackGroup.post(checked.team, checked.channelId, checked.threadTs, checked.text, undefined, (checked.files ?? []).map(waitingFile));
   });
   ipcMain.handle('settings:agent-skills', () =>
     backendJson(`${backendBase()}/api/settings/agent-skills`).then(parseAgentSkills));
@@ -2431,12 +2430,12 @@ function registerIpc(): void {
   });
   ipcMain.handle('assistant:calendar:undo', (_event, conversationId: unknown, itemId: unknown) =>
     backendJson(`${backendBase()}/api/assistant/calendar/undo`, jsonInit('POST', { conversationId, itemId }, agentHeaders())));
-  ipcMain.handle('assistant:result-discussion', (_event, target: unknown, sourceTurnId: unknown, question: unknown) =>
-    backendJson(`${backendBase()}/api/assistant/result-discussions`, jsonInit('POST', { target, sourceTurnId, question }, agentHeaders())));
-  ipcMain.handle('assistant:reply', (_event, conversationId: unknown, itemId: unknown, text: unknown, key: unknown) =>
-    backendJson(`${backendBase()}/api/assistant/replies`, jsonInit('POST', { conversationId, itemId, text, key }, agentHeaders())));
-  ipcMain.handle('assistant:task-words', (_event, taskId: unknown, text: unknown, key: unknown, asked: unknown) =>
-    backendJson(`${backendBase()}/api/assistant/task-words`, jsonInit('POST', { taskId, text, key, asked: typeof asked === 'string' ? asked : null }, agentHeaders())));
+  ipcMain.handle('assistant:result-discussion', (_event, target: unknown, sourceTurnId: unknown, question: unknown, files?: AddedFile[]) =>
+    backendJson(`${backendBase()}/api/assistant/result-discussions`, withFiles({ target, sourceTurnId, question }, files, agentHeaders())));
+  ipcMain.handle('assistant:reply', (_event, conversationId: unknown, itemId: unknown, text: unknown, key: unknown, files?: AddedFile[]) =>
+    backendJson(`${backendBase()}/api/assistant/replies`, withFiles({ conversationId, itemId, text, key }, files, agentHeaders())));
+  ipcMain.handle('assistant:task-words', (_event, taskId: unknown, text: unknown, key: unknown, asked: unknown, files?: AddedFile[]) =>
+    backendJson(`${backendBase()}/api/assistant/task-words`, withFiles({ taskId, text, key, asked: typeof asked === 'string' ? asked : null }, files, agentHeaders())));
   ipcMain.handle('assistant:ask-anyway', (_event, card: unknown) =>
     backendJson(`${backendBase()}/api/assistant/cards/ask-anyway`, jsonInit('POST', { card }, agentHeaders())));
   ipcMain.handle('notices:digests', (_event, notices: unknown) =>
@@ -2690,6 +2689,11 @@ function registerIpc(): void {
     prUrl('/prs/reactions', repo, number, {}, route),
     jsonInit('POST', { target, commentId, content, viewerHasReacted }),
   ));
+  ipcMain.handle('prs:picture:add', async (_event, repo: string, number: number, { name, mediaType, bytes }: PastedPicture, route?: PullRequestRoute) => {
+    const body = new FormData();
+    body.append('file', new Blob([new Uint8Array(bytes)], { type: mediaType }), name);
+    return (await backendJson<{ url: string }>(prUrl('/prs/pictures', repo, number, {}, route), { method: 'POST', body })).url;
+  });
   ipcMain.handle('prs:comment:edit', (
     _event,
     repo: string,
@@ -2999,8 +3003,8 @@ function registerIpc(): void {
   ipcMain.handle('epics:create-local', (_event, workspaceId: string, request: { id: string; title: string; description: string; context: string }) =>
     backendJson(epicsUrl(workspaceId, '/local'), jsonInit('POST', request)).then((): void => undefined));
   // The model may think for minutes before it answers.
-  ipcMain.handle('epics:draft', (_event, workspaceId: string, messages: EpicDraftMessage[]) =>
-    backendJson(epicsUrl(workspaceId, '/draft'), { ...jsonInit('POST', { messages }), signal: AbortSignal.timeout(6 * 60_000) }).then(parseEpicDraftReply));
+  ipcMain.handle('epics:draft', (_event, workspaceId: string, messages: EpicDraftMessage[], files?: { message: number; id: string; title: string }[]) =>
+    backendJson(epicsUrl(workspaceId, '/draft'), { ...withFiles({ messages }, files), signal: AbortSignal.timeout(6 * 60_000) }).then(parseEpicDraftReply));
   ipcMain.handle('epics:get', (_event, workspaceId: string, epicId: string) =>
     backendJson(epicsUrl(workspaceId, `?epicId=${encodeURIComponent(epicId)}`)).then(parseEpicRecord));
   // Reading a Jira Epic's children refreshes its ticket detail, which can take a while.

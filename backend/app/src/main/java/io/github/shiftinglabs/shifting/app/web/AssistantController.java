@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSummary;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantView;
 import io.github.shiftinglabs.shifting.app.assistant.CardTalkView;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAsk;
 import io.github.shiftinglabs.shifting.core.domain.AssistantConversation;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
@@ -246,11 +247,24 @@ public class AssistantController
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Accepted reply(@RequestBody ReplyRequest request)
     {
+        return reply(request, ImmutableList.of());
+    }
+
+    @PostMapping(value = "/assistant/replies", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Accepted replyWithFiles(@RequestPart("request") ReplyRequest request, @RequestPart("added") List<AddedFile> added,
+            @RequestPart("files") List<MultipartFile> files)
+    {
+        return reply(request, AddedFile.read(added, files));
+    }
+
+    private Accepted reply(ReplyRequest request, List<QuestionFile> added)
+    {
         checkConversation(request.conversationId());
         checkText(request.itemId(), "itemId", REF);
         checkText(request.text(), "text", AssistantService.MAXIMUM_TEXT);
         checkText(request.key(), "key", REF);
-        return new Accepted(assistant.reply(request.conversationId(), request.itemId(), request.text(), request.key()));
+        return new Accepted(assistant.reply(request.conversationId(), request.itemId(), request.text(), request.key(), added));
     }
 
     /**
@@ -260,6 +274,18 @@ public class AssistantController
     @PostMapping("/assistant/task-words")
     public TaskWordsSent sendToTask(@RequestBody TaskWordsRequest request)
     {
+        return sendToTask(request, ImmutableList.of());
+    }
+
+    @PostMapping(value = "/assistant/task-words", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public TaskWordsSent sendToTaskWithFiles(@RequestPart("request") TaskWordsRequest request, @RequestPart("added") List<AddedFile> added,
+            @RequestPart("files") List<MultipartFile> files)
+    {
+        return sendToTask(request, AddedFile.read(added, files));
+    }
+
+    private TaskWordsSent sendToTask(TaskWordsRequest request, List<QuestionFile> added)
+    {
         checkText(request.taskId(), "taskId", REF);
         checkText(request.text(), "text", AssistantService.MAXIMUM_TEXT);
         checkText(request.key(), "key", REF);
@@ -267,7 +293,7 @@ public class AssistantController
         if (moved.isPresent()) {
             return new TaskWordsSent(false, moved);
         }
-        return new TaskWordsSent(assistant.sendToTask(request.taskId(), request.text(), request.key()), Optional.empty());
+        return new TaskWordsSent(assistant.sendToTask(request.taskId(), request.text(), request.key(), added), Optional.empty());
     }
 
     /** Brings back a card a check took off Home, once the user asks for it anyway. */
@@ -418,9 +444,6 @@ public class AssistantController
      */
     public record MessageRequest(String conversationId, String text, Optional<String> typed, Optional<List<String>> visible, Optional<String> onScreen, String key,
             Optional<List<String>> shared, Optional<BrowserQuestion> ask, Optional<AssistantItem.Intent> intent, Optional<AssistantTarget> target) {}
-
-    /** What the user calls a file, and a picture's media type. */
-    public record AddedFile(String title, Optional<String> picture) {}
 
     public record BrowserQuestion(List<AssistantPage> pages, Optional<String> quote, Optional<JiraSite> jira) {}
 

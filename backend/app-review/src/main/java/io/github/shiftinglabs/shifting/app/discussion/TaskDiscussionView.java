@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage.Author;
 import io.github.shiftinglabs.shifting.core.discussion.TalkAgent;
 import io.github.shiftinglabs.shifting.core.discussion.TalkShare;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
+import io.github.shiftinglabs.shifting.core.domain.AssistantFile;
 
 import java.time.Instant;
 import java.util.List;
@@ -76,8 +77,10 @@ public record TaskDiscussionView(
      * @param error present only on a question whose answer failed, carrying the reader-facing
      *         reason the card prints beside Retry; an answer never has one
      * @param shared what a question shared of the talk with the other agent
+     * @param files what the user added to a question
      */
-    public record Message(String id, Author author, String body, Instant createdAt, Optional<String> error, Optional<Shared> shared) {}
+    public record Message(String id, Author author, String body, Instant createdAt, Optional<String> error, Optional<Shared> shared,
+            List<AssistantFile> files) {}
 
     public record Shared(TalkAgent from, List<DiscussionMessage> messages) {}
 
@@ -107,6 +110,6 @@ public record TaskDiscussionView(
     private static Message message(DiscussionMessage message, Optional<TalkShare> copy)
     {
         return new Message(message.id(), message.author(), message.body(), message.createdAt(), message.error(),
-                copy.map(saved -> new Shared(saved.from(), saved.messages())));
+                copy.map(saved -> new Shared(saved.from(), saved.messages())), message.files());
     }
 }

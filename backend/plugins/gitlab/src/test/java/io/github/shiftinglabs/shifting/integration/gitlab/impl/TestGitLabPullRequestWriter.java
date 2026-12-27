@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.MergeStrategy;
+import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
 import io.github.shiftinglabs.shifting.core.hosting.Reaction;
 import io.github.shiftinglabs.shifting.core.hosting.ReviewVerdict;
 import io.github.shiftinglabs.shifting.core.hosting.WriteAuthorization;
@@ -127,6 +128,16 @@ class TestGitLabPullRequestWriter
         assertThat(request.source()).isEqualTo("feature");
         assertThat(request.target()).isEqualTo("main");
         assertThat(request.title()).isEqualTo("Draft: Change");
+    }
+
+    @Test
+    void uploadsAPictureAsAForm()
+    {
+        responses.put("POST /gitlab/api/v4/projects/42/uploads", "{\"alt\":\"shot\",\"url\":\"/uploads/abc/shot.png\",\"full_path\":\"/-/project/42/uploads/abc/shot.png\"}");
+
+        assertThat(writer.addPicture(target(), new PostedPicture("shot.png", "image/png", "bytes".getBytes(StandardCharsets.UTF_8)))).isEqualTo("/uploads/abc/shot.png");
+        assertThat(received.getFirst().body()).containsPattern(
+                "^--(shifting-[0-9a-f-]+)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"shot.png\"\r\nContent-Type: image/png\r\n\r\nbytes\r\n--\\1--\r\n$");
     }
 
     @Test

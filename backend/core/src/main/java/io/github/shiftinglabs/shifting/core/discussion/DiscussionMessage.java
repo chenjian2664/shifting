@@ -13,7 +13,11 @@
  */
 package io.github.shiftinglabs.shifting.core.discussion;
 
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.core.domain.AssistantFile;
+
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -24,8 +28,9 @@ import static java.util.Objects.requireNonNull;
  *
  * @param error present only on a question whose answer failed, carrying the reader-facing
  *         reason; an answer never has one
+ * @param files what the user added to a question, kept with the files of the task that answers it
  */
-public record DiscussionMessage(String id, Author author, String body, Instant createdAt, Optional<String> error)
+public record DiscussionMessage(String id, Author author, String body, Instant createdAt, Optional<String> error, List<AssistantFile> files)
 {
     public enum Author
     {
@@ -43,11 +48,26 @@ public record DiscussionMessage(String id, Author author, String body, Instant c
         checkArgument(id.matches("[A-Za-z0-9._:-]{1,100}"), "Invalid message id");
         checkArgument(!body.isBlank() && body.length() <= 16_000, "Message must contain 1-16000 characters");
         checkArgument(error.isEmpty() || author == Author.USER, "Only a question carries a failure");
+        // One saved before questions took files has none.
+        files = files == null ? ImmutableList.of() : ImmutableList.copyOf(files);
+        checkArgument(files.isEmpty() || author == Author.USER, "Only a question carries files");
+    }
+
+    /** A message without files. */
+    public DiscussionMessage(String id, Author author, String body, Instant createdAt, Optional<String> error)
+    {
+        this(id, author, body, createdAt, error, ImmutableList.of());
     }
 
     /** Records why this question's answer failed, so the reader can retry it. */
     public DiscussionMessage failed(String reason)
     {
-        return new DiscussionMessage(id, author, body, createdAt, Optional.of(reason));
+        return new DiscussionMessage(id, author, body, createdAt, Optional.of(reason), files);
+    }
+
+    /** This question as it is asked again. */
+    public DiscussionMessage again()
+    {
+        return new DiscussionMessage(id, author, body, createdAt, Optional.empty(), files);
     }
 }

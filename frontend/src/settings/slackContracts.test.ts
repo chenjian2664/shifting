@@ -113,6 +113,9 @@ describe('Slack replies', () => {
     expect(slackSend(send)).toEqual(send);
     expect(slackSend({ ...send, threadTs: null, channelId: 'U0PRIYA' })).toEqual({ ...send, threadTs: null, channelId: 'U0PRIYA' });
     expect(() => slackSend({ ...send, text: '  ' })).toThrow();
+    const files = [{ id: 'shot', title: 'pasted-image.png' }];
+    expect(slackSend({ ...send, text: '', files })).toEqual({ ...send, text: '', files });
+    expect(() => slackSend({ ...send, files: [{ id: 1 }] })).toThrow();
     expect(() => slackSend({ ...send, text: 'x'.repeat(5001) })).toThrow();
     expect(() => slackSend({ ...send, team: 'slack-1' })).toThrow();
   });

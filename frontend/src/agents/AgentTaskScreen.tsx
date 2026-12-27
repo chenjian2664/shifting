@@ -61,6 +61,7 @@ import { useTaskDiscussions } from './discussions/useTaskDiscussions';
 import {
   abandonsUncertainInput,
   acceptsImages,
+  NO_PICTURES,
   agentTaskReducer,
   canComplete,
   canQueue,
@@ -78,6 +79,7 @@ import {
   type AgentBridgePort,
   type PendingMessage
 } from './model';
+import { readPictures } from './clipboard';
 import { draftOf, usePreparedAgentInput } from './preparedInput';
 import { addToDraft, behindMessage, messageDraft, splitPages } from './pageBlocks';
 import { commentFixInstructions, commentFixPrompt, requestTaskFix, type FixableComment } from './taskFix';
@@ -236,7 +238,7 @@ export default function AgentTaskScreen({
     // A picture a web page attached is refused here, as the image button refuses one, when the task's model can't read it.
     if (attachments.length > 0 && !acceptsPictures(stateRef.current) && splitPages(text).pages.some(page => page.kind === 'picture')) {
       for (const attachment of attachments) void live().removeAgentAttachment(taskId, workspaceId, attachment.id).catch(() => {});
-      dispatch({ type: 'notice/changed', notice: 'This task\'s model can\'t read pictures, so nothing was added. Pick a model that can, or describe what you see.' });
+      dispatch({ type: 'notice/changed', notice: NO_PICTURES });
       return;
     }
     const message = addToDraft(composer.read(), text);
@@ -1069,14 +1071,15 @@ export default function AgentTaskScreen({
   const acceptsPictures = (current: typeof stateRef.current): boolean => !isDeepSeekKeyLane(current.task?.laneId ?? '')
     && (acceptsImages(models, current.task?.defaults.model, current.capabilities)
       || (runtimeStatus(current) === 'running' && current.capabilities?.steering === true && acceptsImages(models, current.turn?.settings?.model, current.capabilities)));
-  const attach = (source: 'picker' | 'clipboard' = 'picker') => run(async () => {
+  const attach = (pasted?: File[]) => run(async () => {
     const current = stateRef.current;
     const status = runtimeStatus(current);
-    if (attachmentPendingRef.current || current.sending || source === 'clipboard' && !acceptsPictures(current) || (status !== 'idle' && status !== 'running')) return;
+    if (attachmentPendingRef.current || current.sending || (status !== 'idle' && status !== 'running')) return;
+    if (pasted !== undefined && !acceptsPictures(current)) throw new Error(NO_PICTURES);
     attachmentPendingRef.current = true;
     dispatch({ type: 'composer/sending', sending: true });
     try {
-      const { attachments, text } = source === 'clipboard' ? { attachments: await live().pasteAgentAttachments(taskId, workspaceId), text: '' }
+      const { attachments, text } = pasted !== undefined ? { attachments: await live().pasteAgentAttachments(taskId, workspaceId, await readPictures(pasted)), text: '' }
         : await live().pickAgentAttachments(taskId, workspaceId, acceptsPictures(current));
       if (attachments.length > 0 || text !== '') addInput(text, attachments);
     }
@@ -1354,7 +1357,7 @@ export default function AgentTaskScreen({
       onFixComment={state.task?.interactive === true ? fixComment : undefined}
       localReview={localReview}
       discussions={discussions}
-      onSelectPassage={(passage, question) => discussions.open({ ...passage, question }).then(() => openUtility('discussions'))}
+      onSelectPassage={(passage, question, files) => discussions.open({ ...passage, question, ...files && { files } }).then(() => openUtility('discussions'))}
       discussionFocus={discussionFocus}
       onOpenDiscussion={id => { openUtility('discussions'); setDiscussionFocus({ id }); }}
       onJumpToPassage={revealPassage}
@@ -1423,7 +1426,10 @@ export default function AgentTaskScreen({
       onToggleActivity={(id, open) => setActivityChoice((choices) => ({ ...choices, [id]: open }))}
       onToggleTurn={(id, open) => setTurnChoice((choices) => ({ ...choices, [id]: open }))}
       onAttach={() => { void attach(); }}
-      onPasteImages={() => { void attach('clipboard'); }}
+      onPasteImages={(pictures, toCi) => {
+        if (toCi) dispatch({ type: 'notice/changed', notice: 'CI Autofix accepts text only, so the picture was not added.' });
+        else void attach(pictures);
+      }}
       onRemoveAttachment={(attachmentId) => { void removeAttachment(attachmentId); }}
       panelOpen={panelOpen}
       openAgent={openAgent}

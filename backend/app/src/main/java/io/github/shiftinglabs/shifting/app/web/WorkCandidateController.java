@@ -37,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Optional;
 
@@ -104,15 +105,8 @@ public class WorkCandidateController
     /** As {@link #draft}, with the files of the conversation's messages; {@code added} says what each is, in the same order. */
     @PostMapping(value = "/api/work-items/draft", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public WorkDrafts.Reply draftWithFiles(@RequestPart("request") DraftWork request, @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
-            throws IOException
     {
-        checkArgument(files.size() == added.size(), "Each file needs its name");
-        ImmutableList.Builder<WorkDrafts.Added> read = ImmutableList.builder();
-        for (int index = 0; index < files.size(); index++) {
-            AddedFile file = added.get(index);
-            read.add(new WorkDrafts.Added(file.message(), file.title(), file.picture(), files.get(index).getBytes()));
-        }
-        return drafts.answerWork(request.with(read.build()));
+        return drafts.answerWork(request.with(AddedFile.read(added, files)));
     }
 
     @PostMapping("/api/work-items/draft/stop")
@@ -146,7 +140,24 @@ public class WorkCandidateController
      * @param message the place of the message it came with, from 0
      * @param picture a picture's media type
      */
-    public record AddedFile(int message, String title, Optional<String> picture) {}
+    public record AddedFile(int message, String title, Optional<String> picture)
+    {
+        static List<WorkDrafts.Added> read(List<AddedFile> added, List<MultipartFile> files)
+        {
+            checkArgument(files.size() == added.size(), "Each file needs its name");
+            ImmutableList.Builder<WorkDrafts.Added> read = ImmutableList.builder();
+            for (int index = 0; index < files.size(); index++) {
+                AddedFile file = added.get(index);
+                try {
+                    read.add(new WorkDrafts.Added(file.message(), file.title(), file.picture(), files.get(index).getBytes()));
+                }
+                catch (IOException e) {
+                    throw new UncheckedIOException("Unable to read " + file.title(), e);
+                }
+            }
+            return read.build();
+        }
+    }
 
     public record StopDraft(String key) {}
 

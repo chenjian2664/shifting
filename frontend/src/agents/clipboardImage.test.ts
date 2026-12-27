@@ -11,23 +11,23 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { clipboardImagePng, MAX_ATTACHMENT_BYTES } from './clipboardImage';
+import { describe, expect, it } from 'vitest';
+import { MAX_ATTACHMENT_BYTES, pastedPicture } from './clipboardImage';
 
-describe('native clipboard image', () => {
-  it('ignores text-only clipboards and validates dimensions before encoding', () => {
-    const image = { isEmpty: () => true, getSize: vi.fn(() => ({ width: 10000, height: 10000 })), toPNG: vi.fn(() => Buffer.from('png')) };
-    expect(clipboardImagePng(image)).toBeNull();
-    expect(image.getSize).not.toHaveBeenCalled();
-    expect(() => clipboardImagePng({ ...image, isEmpty: () => false })).toThrow('30 million pixels');
-    expect(image.toPNG).not.toHaveBeenCalled();
+const decoded = (width: number, height: number) => () => ({ isEmpty: () => width === 0, getSize: () => ({ width, height }) });
+const bytes = new Uint8Array([1]);
+
+describe('a pasted picture', () => {
+  it('is kept as it came, a screenshot by a name that says what it is', () => {
+    expect(pastedPicture({ name: 'image.png', mediaType: 'image/png', bytes }, decoded(5000, 6000))).toEqual({ name: 'pasted-image.png', mediaType: 'image/png', bytes });
+    expect(pastedPicture({ name: 'photo.jpg', mediaType: 'image/jpeg', bytes }, decoded(1, 1))).toEqual({ name: 'photo.jpg', mediaType: 'image/jpeg', bytes });
+    expect(pastedPicture({ name: 'steps.gif', mediaType: 'image/gif', bytes }, decoded(0, 0)).name).toBe('steps.gif');
   });
 
-  it('returns PNG bytes and rejects images larger than the upload limit', () => {
-    const bytes = Buffer.from('native PNG bytes');
-    const image = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), toPNG: () => bytes };
-    expect(clipboardImagePng(image)).toBe(bytes);
-    expect(() => clipboardImagePng({ ...image, toPNG: () => Buffer.alloc(MAX_ATTACHMENT_BYTES + 1) })).toThrow('10 MiB');
-    expect(() => clipboardImagePng({ ...image, toPNG: () => Buffer.alloc(0) })).toThrow('could not be read');
+  it('says why it was not added', () => {
+    expect(() => pastedPicture({ name: 'photo.heic', mediaType: 'image/heic', bytes }, decoded(1, 1))).toThrow('photo.heic was not added. Use a PNG, JPEG or GIF picture.');
+    expect(() => pastedPicture({ name: 'broken.png', mediaType: 'image/png', bytes }, decoded(0, 0))).toThrow('broken.png could not be read');
+    expect(() => pastedPicture({ name: 'wall.png', mediaType: 'image/png', bytes }, decoded(5001, 6000))).toThrow('30 million pixels');
+    expect(() => pastedPicture({ name: 'big.gif', mediaType: 'image/gif', bytes: new Uint8Array(MAX_ATTACHMENT_BYTES + 1) }, decoded(1, 1))).toThrow('10 MiB');
   });
 });

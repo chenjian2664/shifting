@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.app.review.ReviewConfiguration;
 import io.github.shiftinglabs.shifting.app.review.ReviewDiffAnchors;
 import io.github.shiftinglabs.shifting.app.review.ReviewMergeVerdict;
 import io.github.shiftinglabs.shifting.app.review.ReviewPublicationService;
+import io.github.shiftinglabs.shifting.core.domain.AssistantFile;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.ReviewAnchor;
 import io.github.shiftinglabs.shifting.core.review.ReviewCommit;
@@ -201,7 +202,8 @@ final class ReviewHttpModels
                 view.messageEventId(),
                 message.createdAt(),
                 message.developerTaskId(),
-                view.developerAnswering());
+                view.developerAnswering(),
+                message.files());
     }
 
     static DraftResponse draft(ReviewDraft draft)
@@ -342,7 +344,8 @@ final class ReviewHttpModels
             Optional<String> messageEventId,
             Instant createdAt,
             Optional<String> developerTaskId,
-            boolean developerAnswering) {}
+            boolean developerAnswering,
+            List<AssistantFile> files) {}
 
     record ConfigureRequest(Long expectedVersion, String laneId, String model, Optional<String> effort, Optional<String> serviceTier)
     {

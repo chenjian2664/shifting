@@ -17,7 +17,7 @@ import { runBrowserFixture, deadline } from '../fixtures/browserFixture';
 it('shows what web pages attached as chips in task composers and sent messages', async () => {
   const result = await runBrowserFixture<string>({ prefix: 'shifting-page-chips-', entry: 'src/agents/fixtures/pageChipsBrowser.tsx',
     global: 'PageChipsTests', styles: true, charset: true, width: 1280, height: 900, timeoutMs: 30_000 });
-  expect(result).toBe('a task composer shows page chips and sends their lines; a model without pictures refuses a page picture; '
+  expect(result).toBe('a task composer shows page chips and sends their lines; a model without pictures says so for a page picture and a pasted one; '
     + 'a new task takes a page and sends its text with it; a composer takes the user’s own files; an unsent new task comes back; '
     + 'a new task takes along what it is about');
 }, deadline(45_000));

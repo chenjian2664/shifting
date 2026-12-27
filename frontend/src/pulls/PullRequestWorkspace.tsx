@@ -16,6 +16,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import type { Bridge, HostingCapabilitiesDto, HostingConnectionDto, HostingServerDto, PullRequestRoute, PullRequestViewer } from '../types';
 import { postLineComment } from './postLineComment';
 import { reviewDraftChanged } from './reviewDraftUpdates';
+import { withPictures } from './wordsPictures';
 import type { ReviewDraftDto } from './agent-review/contracts';
 
 type HostingWorkspace = { workspaceId?: string; accountId?: number; server?: HostingServerDto; capabilities?: HostingCapabilitiesDto; repository?: string };
@@ -130,9 +131,17 @@ export function routedPullRequestBridge(bridge: Bridge, route: PullRequestRoute 
     }
   };
   const routeArgs: [PullRequestRoute?] = route === undefined ? [] : [route];
+  // Whoever writes the words, the pictures they show are kept at the host before they go out.
+  const pictured = <T,>(repo: string, number: number, words: string, post: (words: string) => Promise<T>): Promise<T> =>
+    withPictures(words, repo, picture => bridge.addPicture(repo, number, picture, ...routeArgs), post);
   const reviewBridge: Bridge = {
     ...bridge,
-    postPrReviewComment: (repo, number, comment, key) => postLineComment(bridge, routeArgs, repo, number, comment, key)
+    addPicture: (repo, number, picture) => bridge.addPicture(repo, number, picture, ...routeArgs),
+    commentPr: (repo, number, body) => pictured(repo, number, body, words => bridge.commentPr(repo, number, words, ...routeArgs)),
+    editPrComment: (repo, number, target, commentId, body) => pictured(repo, number, body, words => bridge.editPrComment(repo, number, target, commentId, words, ...routeArgs)),
+    replyToReviewComment: (repo, number, commentId, body) => pictured(repo, number, body, words => bridge.replyToReviewComment(repo, number, commentId, words, ...routeArgs)),
+    updatePrDescription: (repo, number, body) => pictured(repo, number, body, words => bridge.updatePrDescription(repo, number, words, ...routeArgs)),
+    postPrReviewComment: (repo, number, comment, key) => pictured(repo, number, comment.body, body => postLineComment(bridge, routeArgs, repo, number, { ...comment, body }, key))
       .finally(() => reviewDraftChanged(bridge, { repo, number, route })),
     getReviewDraft: (repo, number) => bridge.getReviewDraft(repo, number, ...routeArgs),
     checkReviewDraftDelivery: async (repo, number, version, id, restore, head) => {
@@ -146,9 +155,11 @@ export function routedPullRequestBridge(bridge: Bridge, route: PullRequestRoute 
         if (draft?.version !== version) reviewDraftChanged(bridge, { repo, number, route, draft, ...(draft && !restore ? { submitted: true } : {}) });
       }
     },
-    addReviewDraftComment: (repo, number, expectedVersion, comment) => writeDraft(repo, number, bridge.addReviewDraftComment(repo, number, expectedVersion, comment, ...routeArgs)),
+    addReviewDraftComment: (repo, number, expectedVersion, comment) => writeDraft(repo, number,
+      pictured(repo, number, comment.body, body => bridge.addReviewDraftComment(repo, number, expectedVersion, { ...comment, body }, ...routeArgs))),
     addReviewDraftFinding: (repo, number, expectedVersion, reviewId, findingId) => writeDraft(repo, number, bridge.addReviewDraftFinding(repo, number, expectedVersion, reviewId, findingId, ...routeArgs)),
-    editReviewDraftComment: (repo, number, expectedVersion, itemId, body, included) => writeDraft(repo, number, bridge.editReviewDraftComment(repo, number, expectedVersion, itemId, body, included, ...routeArgs)),
+    editReviewDraftComment: (repo, number, expectedVersion, itemId, body, included) => writeDraft(repo, number,
+      pictured(repo, number, body, words => bridge.editReviewDraftComment(repo, number, expectedVersion, itemId, words, included, ...routeArgs))),
     removeReviewDraftComment: (repo, number, expectedVersion, itemId) => writeDraft(repo, number, bridge.removeReviewDraftComment(repo, number, expectedVersion, itemId, ...routeArgs)),
     confirmReviewDraftCommentNotPosted: (repo, number, expectedVersion, itemId) => writeDraft(repo, number, bridge.confirmReviewDraftCommentNotPosted(repo, number, expectedVersion, itemId, ...routeArgs)),
     confirmReviewDraftCommentPosted: (repo, number, expectedVersion, itemId) => writeDraft(repo, number, bridge.confirmReviewDraftCommentPosted(repo, number, expectedVersion, itemId, ...routeArgs)),
@@ -178,16 +189,12 @@ export function routedPullRequestBridge(bridge: Bridge, route: PullRequestRoute 
     refreshPrDiffFiles: (repo, number, baseSha, headSha) => bridge.refreshPrDiffFiles(repo, number, baseSha, headSha, route),
     fetchPrDiffCommits: (repo, number) => bridge.fetchPrDiffCommits(repo, number, route),
     refreshPrDiffFileContent: (repo, number, path, baseSha, headSha) => bridge.refreshPrDiffFileContent(repo, number, path, baseSha, headSha, route),
-    updatePrDescription: (repo, number, body) => bridge.updatePrDescription(repo, number, body, route),
     updatePrTitle: (repo, number, title) => bridge.updatePrTitle(repo, number, title, route),
-    commentPr: (repo, number, body) => bridge.commentPr(repo, number, body, route),
     setPrReaction: (repo, number, target, commentId, content, viewerHasReacted) => bridge.setPrReaction(repo, number, target, commentId, content, viewerHasReacted, route),
-    editPrComment: (repo, number, target, commentId, body) => bridge.editPrComment(repo, number, target, commentId, body, route),
     closePr: (repo, number) => bridge.closePr(repo, number, route),
     markPrReadyForReview: (repo, number) => bridge.markPrReadyForReview(repo, number, route),
     convertPrToDraft: (repo, number) => bridge.convertPrToDraft(repo, number, route),
     reopenPr: (repo, number) => bridge.reopenPr(repo, number, route),
-    replyToReviewComment: (repo, number, commentId, body) => bridge.replyToReviewComment(repo, number, commentId, body, route),
     setReviewThreadResolved: (repo, number, commentId, resolved) => bridge.setReviewThreadResolved(repo, number, commentId, resolved, route),
     getPrCheckLog: (repo, number, jobId) => bridge.getPrCheckLog(repo, number, jobId, route),
     rerunFailedPrChecks: (repo, number) => bridge.rerunFailedPrChecks(repo, number, route),

@@ -14,7 +14,7 @@
 import { flushSync } from 'react-dom';
 import type { About } from '../../ContextChip';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, changeInput, element, settle, until } from '../../fixtures/harness';
+import { assert, changeInput, element, pastePicture, settle, until } from '../../fixtures/harness';
 import AgentTaskScreen from '../AgentTaskScreen';
 import AgentTasksView from '../AgentTasksView';
 import { prepareAgentInput, prepareNewTaskInput } from '../preparedInput';
@@ -97,6 +97,13 @@ async function taskComposer(): Promise<string> {
     await until(() => host.querySelector('[aria-label="Links of Run #42 raw log"]')?.textContent === 'https://ci.example.com/runs/42/raw- https://docs.example.com/tokens',
       'A page whose text is a file opens to its links');
 
+    bridge.pasteAgentAttachments = async () => [image('pasted', 'pasted-image.png')];
+    pastePicture(input);
+    const pasted = () => host.querySelector<HTMLButtonElement>('[aria-label="Remove image pasted-image.png"]');
+    await until(() => pasted() !== null, 'A pasted picture shows over the words');
+    pasted()?.click();
+    await until(() => pasted() === null, 'It can be taken off again');
+
     host.querySelector<HTMLButtonElement>('[aria-label="Leave out Docs"]')?.click();
     await until(() => chips(host).length === 3, 'Leaving out the picture removes its chip');
     host.querySelector<HTMLButtonElement>('[aria-label="Leave out Run #42 raw log"]')?.click();
@@ -139,6 +146,12 @@ async function noPictures(): Promise<string> {
     flushSync(() => root.render(<AgentTaskScreen workspaceId="workspace-1" taskId={taskId} bridge={bridge} />));
     for (let frame = 0; frame < 60 && host.querySelector('.agt-compose__input:not(:disabled)') === null; frame++) await settle();
     for (let frame = 0; frame < 10; frame++) await settle();
+    pastePicture(element<HTMLTextAreaElement>('.agt-compose__input', host));
+    await until(() => host.textContent?.includes('can\'t read pictures, so nothing was added') === true, 'The task says why a pasted picture was not added');
+    prepareAgentInput(taskId, TEXT);
+    await until(() => chips(host).length === 1 && !host.textContent?.includes('can\'t read pictures'), 'What arrives next takes the notice away');
+    host.querySelector<HTMLButtonElement>('[aria-label^="Leave out"]')?.click();
+    await until(() => chips(host).length === 0, 'The page text is left out');
     prepareAgentInput(taskId, PICTURE, [image('page-picture', 'release-yml-run-42.png')]);
     await until(() => host.textContent?.includes('can\'t read pictures, so nothing was added') === true, 'The task says why nothing was added');
     assert(chips(host).length === 0 && element<HTMLTextAreaElement>('.agt-compose__input', host).value === '', 'Nothing lands in the composer');
@@ -149,7 +162,14 @@ async function noPictures(): Promise<string> {
     // It would wait for the task to open again.
     element<HTMLButtonElement>('[aria-label="Leave out release.yml · Run #42"]', host).click();
     await until(() => chips(host).length === 0, 'The chip is left out');
-    return 'a model without pictures refuses a page picture';
+
+    flushSync(() => root.render(<AgentTasksView workspaceId="workspace-1" bridge={bridge} onOpenTask={() => {}} onOpenReview={() => {}} />));
+    await until(() => host.querySelector('[aria-label="Add files or work"]:not(:disabled)') !== null, 'The new task opens');
+    // Until its models are read, the box takes a picture and says later when the model can't read it.
+    await until(() => host.querySelector('.agt-compose')?.textContent?.includes('5.6 Terra') === true, 'Its model is known');
+    pastePicture(element<HTMLTextAreaElement>('[aria-label="Describe a task"]', host));
+    await until(() => host.querySelector('.agt-compose')?.textContent?.includes('can\'t read pictures, so nothing was added') === true, 'The new task says why in its box, too');
+    return 'a model without pictures says so for a page picture and a pasted one';
   }
   finally { dispose(); }
 }

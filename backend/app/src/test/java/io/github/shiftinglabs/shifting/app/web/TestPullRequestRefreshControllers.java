@@ -59,6 +59,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.StandaloneMockMvcBuilder;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -75,6 +77,7 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -87,6 +90,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -679,6 +683,20 @@ class TestPullRequestRefreshControllers
         when(pullRequests.commentOnPullRequest(read("owner/repo", 7), "hello")).thenReturn(detail);
 
         assertThat(controller.comment("owner/repo", 7, new PullRequestController.CommentRequest("hello"), PullRequestRoute.of(null, null))).isSameAs(detail);
+    }
+
+    @Test
+    void keepsAPictureWithTheRepositoryOfTheRequest()
+            throws Exception
+    {
+        PullRequestService pullRequests = pullRequests();
+        MockMvc mvc = standaloneSetup(new PullRequestController(pullRequests, mock(PullRequestRefreshService.class)))
+                .setCustomArgumentResolvers(new PullRequestRouteResolver()).build();
+        when(pullRequests.addPicture(eq(read("owner/repo", 7)), any())).thenReturn("https://github.com/user-attachments/assets/a-b");
+
+        mvc.perform(multipart("/prs/pictures").file(new MockMultipartFile("file", "shot.png", "image/png", new byte[] {1})).param("repo", "owner/repo").param("number", "7"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.url").value("https://github.com/user-attachments/assets/a-b"));
+        verify(pullRequests).addPicture(any(), argThat(picture -> picture.name().equals("shot.png") && picture.mediaType().equals("image/png") && picture.bytes().length == 1));
     }
 
     @Test

@@ -13,55 +13,66 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { pasteImage } from './clipboard';
+import { pasteImage, readPictures } from './clipboard';
+import { MAX_ATTACHMENT_BYTES } from './clipboardImage';
 
-function pasteEvent(items: { kind: string; type: string }[], text = '') {
+const picture = (name = 'image.png', type = 'image/png') => new File(['png'], name, { type });
+
+function pasteEvent(files: File[], text = '') {
   return {
-    clipboardData: { items, getData: () => text } as unknown as DataTransfer,
+    clipboardData: { files, getData: () => text } as unknown as DataTransfer,
     preventDefault: vi.fn(),
   };
 }
 
+function paste(files: File[], text = '', enabled = true) {
+  const event = pasteEvent(files, text);
+  const attach = vi.fn();
+  pasteImage(event, enabled, attach);
+  return { attach, prevented: event.preventDefault.mock.calls.length > 0 };
+}
+
 describe('image paste', () => {
-  it('leaves ordinary text paste alone without reading the native clipboard', () => {
-    const event = pasteEvent([{ kind: 'string', type: 'text/plain' }], 'Fix this test');
-    const attach = vi.fn();
-    pasteImage(event, true, attach);
-    expect(attach).not.toHaveBeenCalled();
-    expect(event.preventDefault).not.toHaveBeenCalled();
+  it('leaves ordinary text and other files alone', () => {
+    for (const { attach, prevented } of [paste([], 'Fix this test'), paste([picture('report.pdf', 'application/pdf')])]) {
+      expect(attach).not.toHaveBeenCalled();
+      expect(prevented).toBe(false);
+    }
   });
 
-  it('handles image-only paste once through the native clipboard', () => {
-    const event = pasteEvent([{ kind: 'file', type: 'image/png' }, { kind: 'file', type: 'image/jpeg' }]);
-    const attach = vi.fn();
-    pasteImage(event, true, attach);
+  it('hands on a screenshot in place of the paste', () => {
+    const shot = picture();
+    const { attach, prevented } = paste([shot]);
     expect(attach).toHaveBeenCalledOnce();
-    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(attach).toHaveBeenCalledWith([shot]);
+    expect(prevented).toBe(true);
   });
 
-  it('keeps the default text insertion when the clipboard also contains an image', () => {
-    const event = pasteEvent([{ kind: 'file', type: 'image/png' }, { kind: 'string', type: 'text/plain' }], 'Screenshot details');
-    const attach = vi.fn();
-    pasteImage(event, true, attach);
+  it('hands on pictures copied in Finder without their names as words', () => {
+    const files = [picture('before.png'), picture('after.jpg', 'image/jpeg')];
+    const { attach, prevented } = paste(files, 'before.png\rafter.jpg');
     expect(attach).toHaveBeenCalledOnce();
-    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(attach).toHaveBeenCalledWith(files);
+    expect(prevented).toBe(true);
   });
 
-  it('does not read the clipboard when the composer cannot accept images', () => {
-    const event = pasteEvent([{ kind: 'file', type: 'image/png' }]);
-    const attach = vi.fn();
-    pasteImage(event, false, attach);
-    pasteImage(event, true);
-    expect(attach).not.toHaveBeenCalled();
-    expect(event.preventDefault).not.toHaveBeenCalled();
+  it('keeps words that come with a picture', () => {
+    const { attach, prevented } = paste([picture()], 'Screenshot details');
+    expect(attach).toHaveBeenCalledOnce();
+    expect(prevented).toBe(false);
   });
 
-  it('ignores nonimage files and missing clipboard data', () => {
-    const event = pasteEvent([{ kind: 'file', type: 'application/pdf' }, { kind: 'string', type: 'image/png' }]);
+  it('does nothing while the composer cannot take one, or without a clipboard', () => {
+    expect(paste([picture()], '', false).attach).not.toHaveBeenCalled();
     const attach = vi.fn();
-    pasteImage(event, true, attach);
-    pasteImage({ clipboardData: null, preventDefault: event.preventDefault }, true, attach);
+    pasteImage({ clipboardData: null, preventDefault: vi.fn() }, true, attach);
     expect(attach).not.toHaveBeenCalled();
-    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('reads their bytes, but none of a huge one', async () => {
+    await expect(readPictures([picture()])).resolves.toEqual([{ name: 'image.png', mediaType: 'image/png', bytes: new TextEncoder().encode('png') }]);
+    const huge = picture('huge.png');
+    Object.defineProperty(huge, 'size', { value: MAX_ATTACHMENT_BYTES + 1 });
+    await expect(readPictures([huge])).rejects.toThrow('huge.png is larger than 10 MiB');
   });
 });

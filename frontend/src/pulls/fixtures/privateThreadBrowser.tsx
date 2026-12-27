@@ -26,7 +26,7 @@ import { useTaskDiscussions, type DiscussionBridgePort } from '../../agents/disc
 import { SUMMARY_REQUEST, type AskCommentDiscussionRequest, type CommentTalkQuery, type TaskDiscussionDto } from '../../agents/discussions/contracts';
 import type { Bridge } from '../../types';
 import type { FixableComment } from '../../agents/taskFix';
-import { assert, changeInput, closeMenu, element as fixtureElement, headerChoice, settle, until } from '../../fixtures/harness';
+import { assert, changeInput, closeMenu, element as fixtureElement, headerChoice, settle, until, SHOT, otherKey, pastePicture, pictureDrafts, waitingFiles } from '../../fixtures/harness';
 import PullRequestHeader, { type PrivateThreadsChoice } from '../PullRequestHeader';
 import { reviewFixture } from '../agent-review/fixtures/review';
 import { remotePullRequest } from '../model';
@@ -306,6 +306,41 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       chip()?.click();
       await settle();
       changeInput(fixtureElement<HTMLTextAreaElement>('[aria-label="Private question to the agent"]', host), '');
+      button(host, 'Back to comment').click();
+      await settle();
+    });
+
+    await step('A pasted picture goes with the question, stays when it is refused, and shows in the talk', async () => {
+      const gone: string[] = [], ask = bridge.askTaskDiscussionComment, talk = stored.get('thread-1');
+      assert(talk !== undefined, 'The private thread must exist');
+      Object.assign(window.bridge, pictureDrafts(gone));
+      const field = () => fixtureElement<HTMLTextAreaElement>('[aria-label="Private question to the agent"]', host);
+      const send = async () => { field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true })); await settle(); };
+      chip()?.click();
+      await settle();
+      pastePicture(field());
+      await until(() => waitingFiles(host) === 1, 'The picture stands over the words');
+      const before = asked.length;
+      await send();
+      assert(asked.length === before, 'A picture alone asks nothing');
+      changeInput(field(), 'Is this what they mean?');
+      await settle();
+      bridge.askTaskDiscussionComment = async () => { throw new Error('Model haiku does not accept images'); };
+      await send();
+      assert(waitingFiles(host) === 1 && field().value === 'Is this what they mean?' && gone.length === 0 && host.textContent?.includes('does not accept images') === true, 'Refused, both stay with the reason');
+      bridge.askTaskDiscussionComment = async request => {
+        const thread = await ask(request);
+        const shown = { ...thread, pending: false, version: 3, messages: thread.messages.map(message => ({ ...message, files: [{ path: 'p1', title: 'pasted-image.png', picture: 'image/png', bytes: 1024 }] })) };
+        stored.set(shown.id, shown);
+        return shown;
+      };
+      otherKey(field());
+      await send();
+      assert(JSON.stringify(asked.at(-1)?.files) === JSON.stringify([SHOT]) && waitingFiles(host) === 0 && gone.join() === 'shot', `It went once: ${JSON.stringify(asked.at(-1))} ${gone.join()}`);
+      assert(fixtureElement('.pr-private-thread .lrc', host).querySelector('.ctx-chip')?.textContent?.includes('pasted-image.png') === true, 'Its name stays with the question');
+      bridge.askTaskDiscussionComment = ask;
+      stored.set(talk.id, { ...talk, version: 4 });
+      await refresh();
       button(host, 'Back to comment').click();
       await settle();
     });

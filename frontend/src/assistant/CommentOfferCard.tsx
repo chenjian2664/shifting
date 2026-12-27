@@ -17,6 +17,7 @@ import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
 import BetterWordsButton from '../pulls/BetterWordsButton';
 import MarkdownEditor from '../pulls/MarkdownEditor';
+import { withPictures } from '../pulls/wordsPictures';
 import { OfferForm } from './Cards';
 import { useOffered } from './unsent';
 import type { AssistantItemDto } from '../types';
@@ -40,7 +41,9 @@ export default function CommentOfferCard({ item, answered, onAnswered }: {
   const pr = Object.values(item.targets)[0];
   if (pr === undefined || answered) return null;
   const answer = (words: string | null) => run(async () => {
-    await window.bridge.answerAssistantComment(item.conversationId, item.id, words);
+    const say = (posted: string | null) => window.bridge.answerAssistantComment(item.conversationId, item.id, posted);
+    const { repo, number } = pr;
+    await (words === null || repo === null || number === null ? say(words) : withPictures(words, repo, picture => window.bridge.addPicture(repo, number, picture), say));
     onAnswered();
   });
   const post = () => { if (text.trim() !== '') void answer(text.trim()); };
@@ -55,6 +58,7 @@ export default function CommentOfferCard({ item, answered, onAnswered }: {
       </div>}
       note={<span className="assistant-draft__note">Posts as you</span>}>
       <MarkdownEditor value={text} onChange={next => setText(next.slice(0, MAXIMUM))} repository={pr.repo ?? undefined} textareaRef={box} ariaLabel="Comment"
+        pictures={pr.repo === null || pr.number === null ? undefined : { page: `https://github.com/${pr.repo}/issues/${pr.number}`, until: 'you comment' }}
         placeholder="Add your comment here…" busy={busy} onSubmit={post}
         betterWords={<BetterWordsButton text={text} textareaRef={box} repository={pr.repo ?? undefined} disabled={busy} onError={failure => setError(failure === null ? null : errorMessage(failure))} />}>
         {null}

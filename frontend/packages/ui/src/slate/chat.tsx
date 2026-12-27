@@ -142,9 +142,10 @@ export function Mention({ self = false, channel = false, className, children }: 
 /**
  * The thin composer's line for a message: where the words go over it (`destination`), then the field, which grows with them. Its host draws
  * Send and the rest of the buttons under it. Enter sends; Shift+Enter starts a new line; Enter that ends an input method's composition does
- * neither. `children` are drawn in the box under the words, such as a mention list.
+ * neither. `children` are drawn in the box with the words, such as a mention list. `over` is what goes along, such as pictures, which can go
+ * without words, and `add` the button that adds it.
  */
-export function Composer({ value, onChange, onSend, destination, sendDisabled = false, className, children, onKeyDown, disabled,
+export function Composer({ value, onChange, onSend, destination, sendDisabled = false, className, children, over, add, onKeyDown, disabled,
   ...input }: Omit<ComponentProps<'textarea'>, 'value' | 'onChange' | 'children'> & {
   value: string;
   onChange: (value: string) => void;
@@ -153,19 +154,25 @@ export function Composer({ value, onChange, onSend, destination, sendDisabled = 
   /** Holds the send back while the field has words, such as while the last words are still being answered. */
   sendDisabled?: boolean;
   children?: ReactNode;
+  over?: ReactNode;
+  add?: ReactNode;
 }) {
   return <div data-slot="composer" className={cn('agt-compose is-thin', className)}>
     {destination !== undefined && destination !== null && destination !== false && <div className="agt-compose__to">{destination}</div>}
     <div className="agt-compose__box">
-      <textarea rows={1} value={value} disabled={disabled} className="agt-compose__input" {...input}
-        onChange={event => onChange(event.target.value)}
-        onKeyDown={event => {
-          onKeyDown?.(event);
-          if (event.defaultPrevented || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
-          event.preventDefault();
-          if (!disabled && !sendDisabled && value.trim() !== '') onSend(value);
-        }} />
-      {children}
+      {over}
+      <div className="agt-compose__field">
+        {add !== undefined && <div className="agt-compose__add">{add}</div>}
+        <textarea rows={1} value={value} disabled={disabled} className="agt-compose__input" {...input}
+          onChange={event => onChange(event.target.value)}
+          onKeyDown={event => {
+            onKeyDown?.(event);
+            if (event.defaultPrevented || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            if (!disabled && !sendDisabled && (value.trim() !== '' || over !== undefined)) onSend(value);
+          }} />
+        {children}
+      </div>
     </div>
   </div>;
 }

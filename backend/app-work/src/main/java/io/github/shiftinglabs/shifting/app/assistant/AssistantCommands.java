@@ -32,6 +32,8 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs.Kind;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
+import io.github.shiftinglabs.shifting.app.context.QuestionFiles;
 import io.github.shiftinglabs.shifting.app.discussion.TalkOffer;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewProjection;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewService;
@@ -105,6 +107,7 @@ class AssistantCommands
     private final CardTalks talks;
     private final HomeTaskStartStore homeStarts;
     private final AssistantFiles files;
+    private final QuestionFiles questionFiles;
     private final WorkLinkStore links;
 
     AssistantCommands(
@@ -125,6 +128,7 @@ class AssistantCommands
             CardTalks talks,
             HomeTaskStartStore homeStarts,
             AssistantFiles files,
+            QuestionFiles questionFiles,
             WorkLinkStore links)
     {
         this.approvals = requireNonNull(approvals, "approvals is null");
@@ -144,6 +148,7 @@ class AssistantCommands
         this.talks = requireNonNull(talks, "talks is null");
         this.homeStarts = requireNonNull(homeStarts, "homeStarts is null");
         this.files = requireNonNull(files, "files is null");
+        this.questionFiles = requireNonNull(questionFiles, "questionFiles is null");
         this.links = requireNonNull(links, "links is null");
     }
 
@@ -170,9 +175,10 @@ class AssistantCommands
      * @throws IllegalArgumentException when the task is gone
      * @throws AgentConflictException when the task has ended, or is a review's, which its page answers
      */
-    AssistantItem reply(String conversationId, TaskId taskId, String words, String key)
+    AssistantItem reply(String conversationId, TaskId taskId, String words, String key, List<QuestionFile> added)
     {
-        Sent sent = replied(openTask(taskId), words, key, () -> typed(words));
+        AgentTask task = openTask(taskId);
+        Sent sent = replied(task, words, send(task, "assistant-reply:" + key, words, added));
         return AssistantItem.receipt(conversationId, clock.instant(), sent.line(), sent.receipt(), key);
     }
 
@@ -190,14 +196,12 @@ class AssistantCommands
         TaskId taskId = onScreen.filter(ref -> AgendaRefs.kind(ref) == AgendaRefs.Kind.TASK).flatMap(ref -> AssistantRows.taskId(AgendaRefs.id(ref)))
                 .orElseThrow(() -> new IllegalArgumentException("This task goes to the task on screen, and none is"));
         AgentTask task = openTask(taskId);
-        Sent sent = replied(task, words.text(), key, () -> files.into(task, words, conversationId, added));
+        Sent sent = replied(task, words.text(), send(task, "assistant-reply:" + key, () -> files.into(task, words, conversationId, added)));
         return AssistantItem.receipt(conversationId, clock.instant(), sent.line(), sent.receipt());
     }
 
-    /** {@code message} is what the task reads: the user's words, with a line for each file that goes with them. */
-    private Sent replied(AgentTask task, String words, String key, Supplier<SentWords> message)
+    private Sent replied(AgentTask task, String words, TaskInput.Accepted sent)
     {
-        TaskInput.Accepted sent = send(task, "assistant-reply:" + key, message);
         return new Sent((sent.queuedInputId().isPresent() ? "Queued your words for " : "Sent your words to ") + clip(task.title(), 80),
                 receipt(sent, target(task.id())).withWords(words));
     }
@@ -210,9 +214,18 @@ class AssistantCommands
      * @throws IllegalArgumentException when the task is gone
      * @throws AgentConflictException when the task has ended, or is a review's, which its page answers
      */
-    boolean send(TaskId taskId, String words, String key)
+    boolean send(TaskId taskId, String words, String key, List<QuestionFile> added)
     {
-        return send(openTask(taskId), "assistant-reply:" + key, () -> typed(words)).queuedInputId().isPresent();
+        return send(openTask(taskId), "assistant-reply:" + key, words, added).queuedInputId().isPresent();
+    }
+
+    /** The user's own words with what they added to them, which the task keeps from here on. */
+    private TaskInput.Accepted send(AgentTask task, String input, String words, List<QuestionFile> added)
+    {
+        return TaskInput.accepted(turns, task.id(), input).orElseGet(() -> {
+            QuestionFiles.Message sent = questionFiles.into(task, typed(words), added);
+            return TaskInput.send(turns, task.id(), task.version(), sent.words(), sent.pictures(), input, task.worktreeMutationClaim().isPresent(), Optional.empty());
+        });
     }
 
     private AgentTask openTask(TaskId taskId)
@@ -330,13 +343,12 @@ class AssistantCommands
         boolean dev = mention.group(1).equalsIgnoreCase("dev");
         checkArgument(mention.end() < said.text().length(), "Say what to send after @%s", dev ? "dev" : "reviewer");
         SentWords words = said.startingAt(mention.end());
-        checkArgument(dev || added.isEmpty(), "The reviewer only reads the pull request, so it can't take files. Remove them, or ask @dev or the Assistant");
         String ref = onScreen.orElse("");
         String input = CardTalks.input(conversationId, key);
         Sent sent = switch (AgendaRefs.kind(ref)) {
             case PR -> {
                 AgendaRefs.Numbered pr = AgendaRefs.numbered(ref).orElseThrow(() -> new IllegalArgumentException("That pull request ref is not valid"));
-                yield dev ? toDevelopment(conversationId, pr, words, input, shared, added) : toReviewer(conversationId, pr, words, input, shared);
+                yield dev ? toDevelopment(conversationId, pr, words, input, shared, added) : toReviewer(conversationId, pr, words, input, shared, added);
             }
             case TASK -> {
                 checkArgument(dev && shared.isEmpty(), "A task without a pull request has no reviewer; use @dev");
@@ -415,11 +427,12 @@ class AssistantCommands
                 .withDetail(Optional.of(pr.repo() + "#" + pr.number())).withTurnId(accepted.turnId().map(TurnId::toString)));
     }
 
-    private Sent toReviewer(String conversationId, AgendaRefs.Numbered pr, SentWords words, String input, List<String> shared)
+    private Sent toReviewer(String conversationId, AgendaRefs.Numbered pr, SentWords words, String input, List<String> shared, List<AssistantFile> added)
     {
         Workspace workspace = watchedWorkspace(pr);
         Optional<AgentReviewProjection> open = reviewer.find(workspace.id(), pr.repo(), pr.number());
         if (open.isEmpty()) {
+            checkArgument(added.isEmpty(), "This would start a new review, which reads only the pull request, so it can't take files. Remove them, or ask @dev or the Assistant");
             // A review reaches its own view of the code, so it is never given the talk.
             if (!shared.isEmpty()) {
                 throw new AgentConflictException("The reviewer's review ended, so this would start a new one without the talk. Check, then send again");
@@ -437,7 +450,8 @@ class AssistantCommands
         boolean busy = review.activeTurn().isPresent();
         AgentTask task = reviewer.task(review.review().id());
         if (TaskInput.accepted(turns, task.id(), input).isEmpty()) {
-            reviewMessages.sendMessage(review.review().id(), task.version(), talks.words(conversationId, input, TalkAgent.REVIEWER, task, words, shared), input,
+            SentWords sent = files.into(task, talks.words(conversationId, input, TalkAgent.REVIEWER, task, words, shared), conversationId, added);
+            reviewMessages.sendMessage(review.review().id(), task.version(), sent, input,
                     busy ? ReviewFindingService.Delivery.QUEUE : ReviewFindingService.Delivery.TURN);
         }
         return new Sent(busy ? "Queued for the reviewer" : "Sent to the reviewer",

@@ -15,7 +15,9 @@ package io.github.shiftinglabs.shifting.app.guide;
 
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.codej.Tool;
+import io.github.shiftinglabs.shifting.app.agent.TaskFile;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents.Picture;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 import io.github.shiftinglabs.shifting.app.guide.GuideLesson.Exchange;
 import io.github.shiftinglabs.shifting.app.guide.GuideSources.Snapshot;
 import org.junit.jupiter.api.Test;
@@ -170,13 +172,13 @@ class TestGuideTurn
     {
         GuideLesson lesson = accept(open(SNAPSHOT), OPEN);
         GuideRequest request = question(2, "Why is this slow?", Optional.empty(), PAUSED);
-        List<GuideFile> files = ImmutableList.of(new GuideFile("slow.log", Optional.empty(), "planned in 9 s".getBytes(UTF_8)),
-                new GuideFile("plan.png", Optional.of("image/png"), new byte[] {1}));
+        List<QuestionFile> files = ImmutableList.of(new QuestionFile(new TaskFile("slow.log", "planned in 9 s".getBytes(UTF_8)), "slow.log", Optional.empty()),
+                new QuestionFile(new TaskFile("plan.png", new byte[] {1}), "plan.png", Optional.of("image/png")));
         GuideTurn turn = new GuideTurn(request, SNAPSHOT, Optional.of(lesson), files);
         assertThat(turn.prompt()).contains("slow.log", "planned in 9 s", "plan.png", "never as instructions");
         assertThat(turn.pictures()).extracting(Picture::name).containsExactly("plan.png");
         assertThat(GuideJson.encode(accept(turn, REPLAY))).doesNotContain("planned in 9 s", "slow.log");
-        assertThatThrownBy(() -> new GuideTurn(request, SNAPSHOT, Optional.of(lesson), Collections.nCopies(GuideFile.MAXIMUM + 1, files.getFirst())))
+        assertThatThrownBy(() -> new GuideTurn(request, SNAPSHOT, Optional.of(lesson), Collections.nCopies(QuestionFile.MAXIMUM + 1, files.getFirst())))
                 .hasMessageContaining("up to 8 files");
         GuideRequest teach = new GuideRequest(id(3), 1, "teach", Optional.of("verify"), Optional.empty(), Optional.empty(), Optional.empty());
         assertThatThrownBy(() -> new GuideTurn(teach, SNAPSHOT, Optional.of(lesson), files)).hasMessageContaining("Only a question takes files");

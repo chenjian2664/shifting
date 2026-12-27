@@ -81,6 +81,7 @@ export type AgentBridgePort = Pick<Bridge,
   | 'discardAgentDraftAttachments'
   | 'discardPageTextDrafts'
   | 'pickAgentAttachments'
+  | 'attachAgentDrafts'
   | 'pasteAgentAttachments'
   | 'readAgentAttachment'
   | 'removeAgentAttachment'
@@ -684,6 +685,9 @@ export function runtimeStatus(state: AgentTaskState): AgentRuntimeStatus {
 export function isIdle(state: AgentTaskState): boolean {
   return runtimeStatus(state) === 'idle' && !state.task?.developmentContinuationUnfinished;
 }
+
+/** Said where a picture was pasted or added, so none is ever dropped without a word. */
+export const NO_PICTURES = 'This model can\'t read pictures, so nothing was added. Pick a model that can, or describe what you see.';
 
 /**
  * Whether the selected model advertises image input. A catalog entry recorded before modalities

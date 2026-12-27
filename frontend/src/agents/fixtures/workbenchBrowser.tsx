@@ -40,7 +40,7 @@ import { createPreviewBridge, previewTask, TASK_BODY_NOOPS } from './previewBrid
 import type { TaskDiscussionDto } from '../discussions/contracts';
 import type { AgentTaskDto, Bridge, RelatedPullRequestDto } from '../../types';
 import type { CodeHostRef, WorktreeChangesDto, WorktreeChangesRequest } from '../../pulls/code-tests/contracts';
-import { assert, button, changeInput, controlTimers, headerChoice, settle, element, textButton, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, headerChoice, settle, element, textButton, until, SHOT, pastePicture, pictureDrafts, waitingFiles } from '../../fixtures/harness';
 import '../../css/base.css';
 // The Summary's frame is styled by the review's sheets, which the app loads after the pull request's.
 import '../../css/agent-review.css';
@@ -419,6 +419,7 @@ export async function utilityTabs(): Promise<string> {
   /** As the app draws a page it keeps: hidden while another is on screen. */
   const page = (shown = true) => flushSync(() => root.render(<Activity mode={shown ? 'visible' : 'hidden'}>
     <AgentTaskScreen workspaceId="workspace-1" taskId={answer.taskId} bridge={bridge} /></Activity>));
+  const requested: unknown[] = [], gone: string[] = [];
   try {
     page();
     await footer();
@@ -459,11 +460,18 @@ export async function utilityTabs(): Promise<string> {
     await settle();
     assert(said() === 'Its files are gone', 'And the next read does not take that away');
     button('Reply', card()).click(); await settle();
-    bridge.askTaskDiscussion = async () => { throw new Error('The agent is busy'); };
+    bridge.askTaskDiscussion = async request => { requested.push(request.files); throw new Error('The agent is busy'); };
+    Object.assign(window.bridge, pictureDrafts(gone));
     const words = element<HTMLTextAreaElement>('textarea', card());
     words.focus(); changeInput(words, 'And the refresh token?'); await settle();
     button('Ask', card()).click();
     await until(() => said() === 'The agent is busy', `Only the last press speaks: ${said()}`);
+    pastePicture(words);
+    await until(() => waitingFiles(card()) === 1, 'A pasted picture stands over the words');
+    button('Ask', card()).click();
+    await until(() => requested.length === 2, 'It goes with them');
+    await settle();
+    assert(JSON.stringify(requested[1]) === JSON.stringify([SHOT]) && waitingFiles(card()) === 1, `Refused, it stays: ${JSON.stringify(requested)}`);
     assert(words.value === 'And the refresh token?' && document.activeElement === words, 'A question that was not asked keeps its words and the keyboard');
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     element('textarea', card()).dispatchEvent(escape); await settle();
@@ -478,7 +486,7 @@ export async function utilityTabs(): Promise<string> {
     assert(reply() === 'And the refresh token?', `They stay while another tab is in front: ${reply()}`);
     button('Cancel', card()).click(); await settle();
     button('Reply', card()).click(); await settle();
-    assert(reply() === '', `Cancel lets go of them: ${reply()}`);
+    assert(reply() === '' && waitingFiles(card()) === 0 && gone.join() === 'shot', `Cancel lets go of them: ${reply()}`);
     assert(loadHandled()[attentionKey] === undefined, 'Switching task utility tabs must not consume its notification');
     flushSync(() => root.render(null)); await settle();
     assert(loadHandled()[attentionKey]?.label === 'Viewed', 'Leaving a task detail must acknowledge the displayed revision as Viewed');

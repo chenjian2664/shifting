@@ -21,7 +21,9 @@ import { ANSWERING_ELSEWHERE, isSummaryRequest, parseCommentSummary, type Commen
 import { AGENT_NAMES, SharePanel, ShareButton, SharedCount, sharedIds, useTalkOffer } from '../agents/SharedTalk';
 import { replyCount, retryTarget } from '../agents/discussions/DiscussionFooter';
 import type { DiscussionBridgePort, TaskDiscussions } from '../agents/discussions/useTaskDiscussions';
-import type { PullCommentTarget, PullRequestDto, PullRequestTaskLink } from '../types';
+import { FileChips, sentFiles } from '../assistant/MessageFiles';
+import { given, useQuestionFiles } from '../assistant/questionFiles';
+import type { AddedFile, PullCommentTarget, PullRequestDto, PullRequestTaskLink } from '../types';
 import ReviewComposer from './agent-review/ReviewComposer';
 import MarkdownBody from './MarkdownBody';
 import { errorMessage } from '../errorMessage';
@@ -70,7 +72,7 @@ export type PrivateThreadSource = {
   setup?: ReactNode;
   modelSettingsHref?: string;
   /** `shared` names the messages of the talk with the other agent that the question shares. */
-  ask: (key: string, question: string, to?: TalkAgent, shared?: string[]) => Promise<void>;
+  ask: (key: string, question: string, to?: TalkAgent, shared?: string[], files?: AddedFile[]) => Promise<void>;
   resolve: (thread: TaskDiscussionDto, resolved: boolean) => Promise<void>;
   retry: (thread: TaskDiscussionDto, messageId: string) => Promise<void>;
   draftReply: (thread: TaskDiscussionDto) => Promise<string>;
@@ -120,8 +122,8 @@ export function privateThreadSource(discussions: TaskDiscussions, pr: Pick<PullR
     busy: discussions.busy,
     busyReason,
     disabledReason: discussions.disabledReason,
-    ask: async (key, question, _to, shared = []) => {
-      await discussions.askComment({ repo: pr.repo, number: pr.number, key, question, ...shared.length === 0 ? {} : { shared } });
+    ask: async (key, question, _to, shared = [], files) => {
+      await discussions.askComment({ repo: pr.repo, number: pr.number, key, question, ...shared.length === 0 ? {} : { shared }, ...files && { files } });
     },
     resolve: (thread, resolved) => discussions.resolve(thread.id, resolved, thread.version),
     retry: (thread, messageId) => discussions.retry(thread.id, messageId),
@@ -133,12 +135,12 @@ export function privateThreadSource(discussions: TaskDiscussions, pr: Pick<PullR
 export function reviewThreadBridge(reviewId: string): DiscussionBridgePort {
   return {
     listTaskDiscussions: () => window.bridge.listReviewDiscussions(reviewId),
-    askTaskDiscussionComment: request => window.bridge.askReviewCommentThread(reviewId, request.key, request.question, ...request.shared === undefined ? [] : [request.shared]),
+    askTaskDiscussionComment: request => window.bridge.askReviewCommentThread(reviewId, request.key, request.question, ...given(request.shared, request.files)),
     resolveTaskDiscussion: request => window.bridge.resolveReviewDiscussion(reviewId, request.discussionId, request.resolved, request.expectedVersion),
     retryTaskDiscussion: request => window.bridge.retryReviewDiscussion(reviewId, request.discussionId, request.messageId),
     draftTaskDiscussionReply: request => window.bridge.draftReviewCommentReply(reviewId, request.discussionId),
-    openTaskDiscussion: request => window.bridge.openReviewDiscussion(reviewId, { turnId: request.turnId, quote: request.quote, occurrence: request.occurrence, question: request.question }),
-    askTaskDiscussion: request => window.bridge.askReviewDiscussion(reviewId, request.discussionId, request.question),
+    openTaskDiscussion: request => window.bridge.openReviewDiscussion(reviewId, { turnId: request.turnId, quote: request.quote, occurrence: request.occurrence, question: request.question, ...request.files && { files: request.files } }),
+    askTaskDiscussion: request => window.bridge.askReviewDiscussion(reviewId, request.discussionId, request.question, ...request.files === undefined ? [] : [request.files]),
   };
 }
 
@@ -377,6 +379,8 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
   const [unfolded, setUnfolded] = useState(true);
   const [sharing, setSharing] = useState(false);
   const draft = threads.drafts.get(threadKey) ?? '';
+  const box = useRef<HTMLTextAreaElement>(null);
+  const files = useQuestionFiles(`thread:${repository}:${threadKey}`, box);
   const setDraft = (value: string): void => threads.setDraft(threadKey, value);
   /** What was pressed, for the button that waits. */
   const [sending, setSending] = useState<'ask' | 'settle' | 'retry' | null>(null);
@@ -411,10 +415,11 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
     }
   };
   const send = async (): Promise<void> => {
-    if (!available.any || sending !== null || threads.busy || threads.sendDisabledReason || (started && draft.trim() === '')) return;
+    if (!available.any || sending !== null || threads.busy || threads.sendDisabledReason || ((started || files.any) && draft.trim() === '')) return;
     const shared = alone ? [] : sharedIds(offer);
     setSharing(false);
-    if (await run('ask', () => to === undefined ? threads.ask(threadKey, draft.trim()) : threads.ask(threadKey, draft.trim(), to, shared))) {
+    if (await run('ask', () => files.send(added => added !== undefined ? threads.ask(threadKey, draft.trim(), to, shared, added)
+      : to === undefined ? threads.ask(threadKey, draft.trim()) : threads.ask(threadKey, draft.trim(), to, shared)))) {
       threads.setDraft(threadKey, '', draft);
       threads.setAsk?.(threadKey, { alone: false });
     }
@@ -422,6 +427,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
   };
   const cancel = (): void => {
     setDraft('');
+    files.clear();
     if (!started) threads.setForward(null);
   };
 
@@ -451,10 +457,10 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
           {offer !== null && <ShareButton offer={offer} off={alone} open={sharing} onToggle={() => setSharing(now => !now)} />}
           {offer !== null && sharing && <SharePanel offer={offer} off={alone} onOff={off => threads.setAsk?.(threadKey, { alone: off })} onClose={() => setSharing(false)} />}
         </div>}
-        <ReviewComposer repository={repository} value={draft} autoFocus busy={sending !== null}
+        <ReviewComposer repository={repository} value={draft} textareaRef={box} files={files} autoFocus busy={sending !== null}
           ariaLabel="Private question to the agent"
           placeholder={to !== undefined ? `Ask the ${AGENT_NAMES[to].toLowerCase()}…` : started ? 'Reply to the agent…' : `Ask about ${author}’s comment…`}
-          primaryLabel={started ? 'Reply' : 'Ask agent'} allowEmpty={!started} sendingLabel={threads.sendingLabel}
+          primaryLabel={started ? 'Reply' : 'Ask agent'} allowEmpty={!started && !files.any} sendingLabel={threads.sendingLabel}
           disabledReason={threads.sendDisabledReason}
           waitingReason={threads.busy ? (answering !== undefined ? 'Wait for the agent’s answer' : threads.busyReason) : null}
           extra={threads.setup}
@@ -515,6 +521,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
                   title={thread.replyDraft ? 'Open the prepared draft in the reply editor. Nothing is posted.' : 'Agent drafts a reply from this thread. Nothing is posted.'} onClick={() => onDraftReply(thread)}>
                   {thread.replyDraft ? 'Use draft' : 'Draft with agent'}
                 </button>)}>
+              <FileChips files={sentFiles(message.files)} />
               {summary !== null ? <CommentSummary summary={summary} /> : <MarkdownBody body={message.body} repository={repository} />}
               {message.shared !== undefined && <SharedCount share={message.shared} />}
             </LocalCardMessage>;

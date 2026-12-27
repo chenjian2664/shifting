@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentCompletionService;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventService;
 import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
+import io.github.shiftinglabs.shifting.agent.core.AgentResourceService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskNotFoundException;
@@ -39,6 +40,7 @@ import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
 import io.github.shiftinglabs.shifting.agent.core.QueuedInputId;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
+import io.github.shiftinglabs.shifting.agent.core.StoredAgentAttachment;
 import io.github.shiftinglabs.shifting.agent.core.TaskBranches;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
@@ -54,6 +56,7 @@ import io.github.shiftinglabs.shifting.agent.core.WorktreeSnapshot;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentAttachment;
 import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -62,7 +65,10 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentProviderUnavailableExcepti
 import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.agent.TaskFile;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
+import io.github.shiftinglabs.shifting.app.context.QuestionFiles;
 import io.github.shiftinglabs.shifting.app.discussion.TaskDiscussionService;
 import io.github.shiftinglabs.shifting.app.git.ReviewExperiments;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
@@ -80,6 +86,7 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
+import io.github.shiftinglabs.shifting.core.domain.AssistantFile;
 import io.github.shiftinglabs.shifting.core.domain.DiffCommit;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
@@ -1310,6 +1317,22 @@ class TestAgentReviewService
     }
 
     @Test
+    void askSendsAPictureWithItsTurnAndKeepsItsNameWithTheQuestion()
+    {
+        String reviewId = fixture.service.start(WORKSPACE, REPO, NUMBER, ImmutableList.of(), Optional.empty()).review().id();
+        when(fixture.resources.storeAttachment(any())).thenReturn(new StoredAgentAttachment("picture-1", "shot.png", "image/png", 9, 2, 2, Path.of("/tmp/picture-1")));
+        QuestionFile shot = new QuestionFile(new TaskFile("shot.png", new byte[] {1}), "shot.png", Optional.of("image/png"));
+
+        ReviewMessage message = fixture.findings.ask(reviewId, Optional.empty(), 1, "Is this what you mean?", "ask-shot", ImmutableList.of(shot));
+
+        ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
+        verify(fixture.turns, times(2)).start(started.capture());
+        assertThat(started.getValue().attachments()).extracting(AgentAttachment::mediaType).containsExactly("image/png");
+        assertThat(message.files()).containsExactly(new AssistantFile("picture-1", "shot.png", Optional.of("image/png"), 9));
+        assertThat(fixture.store.listMessages(reviewId)).containsExactly(message);
+    }
+
+    @Test
     void aQuestionCarriesTheTalkItContinues()
     {
         String reviewId = fixture.service.start(WORKSPACE, REPO, NUMBER, ImmutableList.of(), Optional.empty()).review().id();
@@ -1700,7 +1723,7 @@ class TestAgentReviewService
         when(developer.state()).thenReturn(TaskState.OPEN);
         when(developer.worktreeMutationClaim()).thenReturn(Optional.empty());
 
-        ReviewMessage asked = fixture.findings.askDeveloper(reviewId, stored.id(), stored.revision(), "  Is it real?  ", "question-1", developer);
+        ReviewMessage asked = fixture.findings.askDeveloper(reviewId, stored.id(), stored.revision(), "  Is it real?  ", "question-1", ImmutableList.of(), developer);
         assertThat(asked.author()).isEqualTo(ReviewMessage.Author.USER);
         assertThat(asked.developerTaskId()).contains(developerId.toString());
         assertThat(asked.body()).isEqualTo("Is it real?");
@@ -1715,7 +1738,7 @@ class TestAgentReviewService
         assertThat(started.getValue().message().words()).isEqualTo("Is it real?");
 
         // Asked again under its key it is the same question, and no question for the reviewer.
-        assertThat(fixture.findings.askDeveloper(reviewId, stored.id(), stored.revision(), "Is it real?", "question-1", developer)).isEqualTo(asked);
+        assertThat(fixture.findings.askDeveloper(reviewId, stored.id(), stored.revision(), "Is it real?", "question-1", ImmutableList.of(), developer)).isEqualTo(asked);
         assertThatThrownBy(() -> fixture.findings.ask(reviewId, Optional.of(stored.id()), stored.revision(), "Is it real?", "question-1"))
                 .isInstanceOf(ReviewConflictException.class);
         verify(fixture.turns, times(2)).start(any(StartAgentTurnCommand.class));
@@ -1731,7 +1754,7 @@ class TestAgentReviewService
 
         // A developer that cannot take it leaves nothing that looks sent.
         doThrow(new AgentConflictException("Admission failed")).when(fixture.turns).start(any(StartAgentTurnCommand.class));
-        assertThatThrownBy(() -> fixture.findings.askDeveloper(reviewId, stored.id(), stored.revision(), "And now?", "question-2", developer))
+        assertThatThrownBy(() -> fixture.findings.askDeveloper(reviewId, stored.id(), stored.revision(), "And now?", "question-2", ImmutableList.of(), developer))
                 .isInstanceOf(AgentConflictException.class);
         assertThat(fixture.store.listMessages(reviewId)).containsExactly(asked);
     }
@@ -4609,6 +4632,7 @@ class TestAgentReviewService
         private final AgentApprovalService approvals = mock(AgentApprovalService.class);
         private final LaneAgents lanes = mock(LaneAgents.class);
         private final ModelSettingsService models = mock(ModelSettingsService.class);
+        private final AgentResourceService resources = mock(AgentResourceService.class);
         private final WorkspaceRepositoryService workspaces = mock(WorkspaceRepositoryService.class);
         private final WorktreeService worktrees = mock(WorktreeService.class);
         private final GitCommandRunner git = mock(GitCommandRunner.class);
@@ -4681,7 +4705,7 @@ class TestAgentReviewService
                     discussions,
                     locks,
                     CLOCK);
-            findings = new ReviewFindingService(store, tasks, turns, locks, CLOCK);
+            findings = new ReviewFindingService(store, tasks, turns, locks, new QuestionFiles(resources, models), CLOCK);
             doAnswer(invocation -> {
                 Consumer<AgentTask> action = invocation.getArgument(2);
                 action.accept(tasks.get(invocation.getArgument(0)));

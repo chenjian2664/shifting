@@ -87,10 +87,11 @@ export function giveBack(id: string, text: string, added: readonly MessageFile[]
 
 /** What waits for one goes in front of what waits for another, as for a conversation that never began, which nothing leads back to. */
 export function moveUnsentWords(from: string, to: string): void {
-  const moved = words.get(from) ?? '', about = subjects.get(from) ?? null;
+  const moved = words.get(from) ?? '', about = subjects.get(from) ?? null, added = files.get(from) ?? NONE;
   keepUnsentWords(from, '');
   keepUnsentAbout(from, null);
-  if (moved !== '') giveBack(to, moved, [], about);
+  files.delete(from);
+  if (moved !== '' || added.length > 0) giveBack(to, moved, added, about);
 }
 
 /** What the user may change in an offer, as they left it: its card goes with the bar or the page it stands on, and comes back with it until it is `answered`. */

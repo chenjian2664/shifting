@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { arrived, assert, browserDoes, button, changeInput, headerChoice, press, putIn, runScenarios, settle, takeOut, textButton, until } from '../../fixtures/harness';
+import { arrived, assert, browserDoes, button, changeInput, headerChoice, pastePicture, press, putIn, runScenarios, settle, takeOut, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRequestDetailDto, WorkspaceIssueTimelineEventDto } from '../../types';
 import { IssueOverview } from '../../workspaces/WorkspaceIssuesScreen';
@@ -54,6 +54,8 @@ let review: Pick<ReviewDraftDto, 'version' | 'body' | 'event' | 'items'>;
 /** A comment that waits in it. */
 const WAITS: ReviewDraftDto['items'][number] = { id: 'waits', source: 'MANUAL', findingId: null, findingRevision: null, path: 'src/One.ts', side: 'RIGHT', line: 20, startLine: null, commitId: 'one',
   body: 'Still waiting', included: true, published: false, publication: null };
+/** Whether the viewer may write in the repository, and why GitHub refuses their pictures. */
+let mayWrite = true, refusesPictures: string | null = null;
 let gate: ReturnType<typeof Promise.withResolvers<void>> | null = null;
 let page: ReturnType<typeof createFixtureRoot>;
 let number = 100, ids = 900;
@@ -62,7 +64,7 @@ let said: string[] = [];
 window.addEventListener('shifting:said', event => { said.push((event as CustomEvent<string>).detail); });
 
 const detail = () => prDetail({ id: rows + number, repo: 'owner/repo', number, title: 'Shorter waits', author: 'dana-park', body: 'What it is about.', recentActivity: github.activity, additions: github.additions,
-  viewerCanWrite: true, reviewers: [{ login: 'jordan', avatarUrl: null, state: 'PENDING' }] });
+  viewerCanWrite: mayWrite, reviewers: [{ login: 'jordan', avatarUrl: null, state: 'PENDING' }] });
 /** A write GitHub answers when it may; what it did to the pull request before it failed to answer is `anyway`. */
 const write = async (call: string, take: () => void): Promise<PullRequestDetailDto> => {
   github.calls.push(call);
@@ -78,6 +80,7 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}, n
   number++;
   said = [];
   gate = null;
+  refusesPictures = null;
   listed = name;
   rows = 0;
   review = { version: 0, body: '', event: 'COMMENT', items: [] };
@@ -120,6 +123,14 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}, n
     fetchPrDiffCommits: async () => github.commits,
     recordRecentTouch: async () => {},
     saveRecentDraft: async ({ body }) => { github.calls.push(`remember ${body}`); },
+    addPicture: async (_repo, _number, { name, mediaType, bytes }) => {
+      github.calls.push(`picture ${name} ${mediaType} ${bytes.length}`);
+      await gate?.promise;
+      if (refusesPictures !== null) throw new Error(refusesPictures);
+      return `https://github.com/user-attachments/assets/${ids++}`;
+    },
+    updatePrDescription: async (_repo, _number, body) => { await write(`describe ${body}`, () => {}); },
+    openInAppBrowser: async url => { github.calls.push(`open ${url}`); },
     commentPr: (_repo, _number, body) => write(`comment ${body}`, () => { github.activity = [...github.activity, comment(ids++, 'jordan', body)]; }),
     replyToReviewComment: (_repo, _number, root, body) => write(`reply ${body}`, () => reply(root, body)),
     postPrReviewComment: (_repo, _number, sent: InlineReviewCommentDto) => write(`line ${sent.line} ${sent.body}`, () => { github.activity = [...github.activity, thread(ids++, sent.line, { remoteId: ids++, actor: 'jordan', body: sent.body })]; }),
@@ -207,6 +218,8 @@ function Code({ save }: { save: (words: string) => Promise<void> }) {
     {cards.map(({ key }) => <div key={key}>{renderCard?.(key)}</div>)}
   </>;
 }
+
+const paste = async (field: HTMLTextAreaElement) => { field.focus(); pastePicture(field); await settle(); await settle(); };
 
 export const run = () => runScenarios([
   ['A comment stands there at once, and the box stays where it is with the keyboard in it', async () => {
@@ -1002,6 +1015,124 @@ export const run = () => runScenarios([
     await type(box(), words); button('Comment', need('.pr-composer')).click(); await settle();
     assert(shows() === '0,1', `On an issue: ${shows()}`);
     answer.resolve(); await waits(20);
+  }],
+  ['A picture stands in the words, and goes to GitHub before them', async () => {
+    await open();
+    await type(box(), 'The last button is cut off:');
+    await paste(box());
+    assert(box().value === 'The last button is cut off:\n\n![](pasted-image.png)\n\n' && box().selectionStart === 31 && editing(box()), `It must stand under the words, with the caret where it is described: ${JSON.stringify(box().value)} at ${box().selectionStart}`);
+    const waiting = () => shown('.comment-box__pictures')?.textContent;
+    assert(waiting() === 'pasted-image.png1 KBOn this Mac until you comment', `A chip must say what waits: ${waiting()}`);
+    textButton('Preview', need('.pr-composer')).click(); await settle();
+    assert(need('.pr-composer .markdown-body img').getAttribute('src')?.startsWith('blob:') === true && wrote().length === 0, 'Preview must draw it from this Mac');
+    const answer = hold();
+    button('Comment', need('.pr-composer')).click(); await waits(200);
+    const drawn = () => cards().at(-1)?.querySelector('.markdown-body img')?.getAttribute('src');
+    const local = drawn();
+    assert(wrote().join() === 'picture pasted-image.png image/png 1' && says(cards()[0]).includes('Sending…') && local?.startsWith('blob:') === true && waiting() === undefined, `The picture must go first: ${wrote().join()} ${local}`);
+    answer.resolve(); await waits(20);
+    const posted = /^comment The last button is cut off:\n\n!\[\]\(https:\/\/github\.com\/user-attachments\/assets\/\d+\)$/;
+    assert(wrote().length === 2 && posted.test(wrote()[1]) && cards().length === 1 && drawn() === local, `Then the words with its address, and the picture must stay as it is: ${wrote().join(' | ')} ${drawn()}`);
+    await paste(box());
+    assert(box().value === '![](pasted-image.png)\n\n', `The name is free again: ${box().value}`);
+    await paste(box());
+    assert(box().value === '![](pasted-image.png)\n\n![](pasted-image-2.png)\n\n', `The next goes under it, with a name of its own: ${box().value}`);
+    button('Leave out pasted-image.png', page.host).click(); await settle();
+    assert(box().value === '![](pasted-image-2.png)\n\n' && waiting()?.startsWith('pasted-image-2.png') === true, `× takes only that one: ${box().value}`);
+  }],
+  ['⌘U picks pictures for the box that has the keyboard', async () => {
+    await open();
+    await type(box(), 'Here:');
+    const click = HTMLInputElement.prototype.click, asked: string[] = [];
+    HTMLInputElement.prototype.click = function () {
+      asked.push(`${this.type} ${this.accept} ${this.multiple}`);
+      const picked = new DataTransfer(); picked.items.add(new File([new Uint8Array([1])], 'Row 1.png', { type: 'image/png' }));
+      this.files = picked.files;
+      this.dispatchEvent(new Event('change'));
+    };
+    try { box().dispatchEvent(new KeyboardEvent('keydown', { key: 'u', metaKey: true, bubbles: true, cancelable: true })); await settle(); await settle(); }
+    finally { HTMLInputElement.prototype.click = click; }
+    assert(asked.join() === 'file image/png,image/jpeg,image/gif true' && box().value === 'Here:\n\n![](Row-1.png)\n\n' && editing(box()), `It must ask for pictures and put them in: ${asked.join()} ${box().value}`);
+  }],
+  ['A comment is not posted without its picture, and never twice', async () => {
+    await open();
+    refusesPictures = 'GitHub did not take the picture.';
+    await type(box(), 'Look:'); await paste(box());
+    button('Comment', need('.pr-composer')).click(); await waits(20);
+    assert(wrote().every(each => each.startsWith('picture')) && says(cards()[0]).includes('Not sent') && says(cards()[0]).includes('GitHub did not take the picture.'), `Nothing may be posted: ${wrote().join()}`);
+    textButton('Edit', cards()[0]).click(); await settle(); await settle();
+    assert(/^Look:\n\n!\[\]\(pasted-image-\d\.png\)$/.test(box().value) && shown('.comment-box__pictures') !== undefined, `Edit must bring both back: ${box().value}`);
+    refusesPictures = null; github.refuses = 'GitHub did not answer in time.'; github.calls = [];
+    button('Comment', need('.pr-composer')).click(); await waits(20);
+    const [first, second] = wrote();
+    assert(wrote().length === 2 && first.startsWith('picture') && second.startsWith('comment') && says(cards()[0]).includes('Not sent'), `The words did not arrive: ${wrote().join()}`);
+    github.refuses = null; github.calls = [];
+    textButton('Try again', cards()[0]).click(); await waits(20);
+    assert(wrote().join() === `look,${second}` && cards().length === 1, `The picture must not go a second time: ${wrote().join()}`);
+    // GitHub had taken it all the same.
+    github.refuses = 'GitHub did not answer in time.';
+    await type(box(), 'And this:'); await paste(box());
+    button('Comment', need('.pr-composer')).click(); await waits(20);
+    github.activity = [...github.activity, comment(1, 'jordan', wrote().at(-1)?.slice('comment '.length) ?? '')]; github.refuses = null; github.calls = [];
+    textButton('Try again', cards().at(-1)).click(); await waits(20);
+    assert(wrote().join() === 'look' && cards().length === 2 && !says(cards()[1]).includes('Not sent'), `What is there must not be sent again: ${wrote().join()} ${cards().map(says).join(' | ')}`);
+  }],
+  ['Where nobody may write, or for a file that is no picture, the box says so and stays as it is', async () => {
+    mayWrite = false;
+    try {
+      await open();
+      await type(box(), 'Here');
+      const add = button('Add a picture', need('.pr-composer'));
+      assert(add.disabled && add.title === 'GitHub lets apps add pictures only where you can write.', `The tool must say why it is off: ${add.title}`);
+      await paste(box());
+      assert(box().value === 'Here' && says(shown('.comment-box__picture-note')).startsWith('GitHub lets apps add pictures only where you can write.'), `Nothing may be added: ${box().value}`);
+      textButton('Open on GitHub', need('.pr-composer')).click(); await settle();
+      assert(wrote().join() === `open ${detail().htmlUrl}`, `It must lead to GitHub: ${wrote().join()}`);
+      await type(box(), 'Here it is');
+      assert(shown('.comment-box__picture-note') === undefined, 'The note must go with the next letter');
+    }
+    finally { mayWrite = true; page.dispose(); }
+    await open();
+    await type(box(), 'Here');
+    const refused = async (file: File) => {
+      const clipboardData = new DataTransfer(); clipboardData.items.add(file);
+      box().dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData })); await settle();
+      return `${box().value}: ${says(shown('[role="alert"].comment-box__picture-note'))}`;
+    };
+    const heic = await refused(new File(['x'], 'photo.heic', { type: 'image/heic' })), large = await refused(new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'full-page.png', { type: 'image/png' }));
+    assert(heic === 'Here: photo.heic was not added. Use a PNG, JPEG or GIF picture.', heic);
+    assert(large === 'Here: full-page.png is larger than 10 MB, so it was not added.', large);
+  }],
+  ['Every other box that posts takes pictures too', async () => {
+    const sent = (words: string) => `${words}\n\n![](https://github.com/user-attachments/assets/`;
+    const took = (call: string) => wrote().length === 2 && wrote()[0].startsWith('picture') && wrote()[1].startsWith(call);
+    await open([thread(50, 5, { remoteId: 51, actor: 'dana-park', body: 'Why?' }), comment(60, 'jordan', 'Old words')]);
+    const field = await writeOn(10, 'Here:');
+    await paste(field);
+    assert(shown('.is-review-composer .comment-box__pictures')?.textContent?.endsWith('On this Mac until you add it') === true, 'A line’s box must show what waits');
+    button('Comment now', need('.is-review-composer')).click(); await waits(20);
+    assert(took(sent('line 10 Here:')), `On a line: ${wrote().join(' | ')}`);
+    await show('Overview');
+    const reply = [...page.host.querySelectorAll<HTMLButtonElement>('.lrc__ask')].find(each => each.checkVisibility() && each.textContent === 'Reply');
+    reply?.click(); await settle();
+    github.calls = [];
+    const answer = need<HTMLTextAreaElement>('textarea[aria-label="Reply to review thread"]');
+    await type(answer, 'Like this:'); await paste(answer);
+    assert(says(shown('.is-composing .comment-box__pictures')).endsWith('On this Mac until you reply'), 'A reply must show what waits');
+    textButton('Reply', need('.is-composing')).click(); await waits(20);
+    assert(took(sent('reply Like this:')), `In a reply: ${wrote().join(' | ')}`);
+    github.calls = [];
+    need<HTMLButtonElement>('.pr-comment-card .pr-card-actions__trigger').click(); await settle(); textButton('Edit', need('.pr-card-actions.is-open')).click(); await settle();
+    const edit = need<HTMLTextAreaElement>('textarea[aria-label="Edit comment"]');
+    await type(edit, 'New words'); await paste(edit);
+    textButton('Update comment', need('.pr-comment-card')).click(); await waits(20);
+    assert(took(sent('edit issue_comment New words')), `In an edit: ${wrote().join(' | ')}`);
+    github.calls = [];
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    const verdict = need<HTMLTextAreaElement>('textarea[aria-label="Review comment"]');
+    await type(verdict, 'One thing:'); await paste(verdict);
+    textButton('Post review', need('.pr-review-sheet')).click(); await waits(50);
+    assert(took(sent('review COMMENT One thing:')), `With a review: ${wrote().join(' | ')}`);
   }],
   ['An issue’s comment does the same', async () => {
     await open();

@@ -14,20 +14,25 @@
 package io.github.shiftinglabs.shifting.app.web.agent;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 import io.github.shiftinglabs.shifting.app.discussion.AskCommentCommand;
 import io.github.shiftinglabs.shifting.app.discussion.AskDiscussionCommand;
 import io.github.shiftinglabs.shifting.app.discussion.OpenDiscussionCommand;
 import io.github.shiftinglabs.shifting.app.discussion.TalkOffer;
 import io.github.shiftinglabs.shifting.app.discussion.TaskDiscussionService;
 import io.github.shiftinglabs.shifting.app.discussion.TaskDiscussionView;
+import io.github.shiftinglabs.shifting.app.web.AddedFile;
 import io.github.shiftinglabs.shifting.core.discussion.TalkAgent;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Optional;
@@ -53,7 +58,19 @@ public class TaskDiscussionController
     @PostMapping("/agent/tasks/{taskId}/discussions")
     public TaskDiscussionView open(@PathVariable String taskId, @RequestParam String workspaceId, @RequestBody Open request)
     {
-        return discussions.open(new OpenDiscussionCommand(workspaceId, taskId, request.turnId(), request.quote(), request.occurrence(), request.question()));
+        return open(workspaceId, taskId, request, ImmutableList.of());
+    }
+
+    @PostMapping(value = "/agent/tasks/{taskId}/discussions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public TaskDiscussionView openWithFiles(@PathVariable String taskId, @RequestParam String workspaceId, @RequestPart("request") Open request,
+            @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return open(workspaceId, taskId, request, AddedFile.read(added, files));
+    }
+
+    private TaskDiscussionView open(String workspaceId, String taskId, Open request, List<QuestionFile> files)
+    {
+        return discussions.open(new OpenDiscussionCommand(workspaceId, taskId, request.turnId(), request.quote(), request.occurrence(), request.question(), files));
     }
 
     /** What the next question about a comment would share with the agent asked. {@code taskId} is the task it would go to, where there is one. */
@@ -67,8 +84,20 @@ public class TaskDiscussionController
     @PostMapping("/agent/tasks/{taskId}/discussions/comments")
     public TaskDiscussionView askComment(@PathVariable String taskId, @RequestParam String workspaceId, @RequestBody AskComment request)
     {
+        return askComment(workspaceId, taskId, request, ImmutableList.of());
+    }
+
+    @PostMapping(value = "/agent/tasks/{taskId}/discussions/comments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public TaskDiscussionView askCommentWithFiles(@PathVariable String taskId, @RequestParam String workspaceId, @RequestPart("request") AskComment request,
+            @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return askComment(workspaceId, taskId, request, AddedFile.read(added, files));
+    }
+
+    private TaskDiscussionView askComment(String workspaceId, String taskId, AskComment request, List<QuestionFile> files)
+    {
         return discussions.askComment(new AskCommentCommand(workspaceId, taskId, request.repo(), request.number(), request.key(), request.question(),
-                request.shared().orElse(ImmutableList.of())));
+                request.shared().orElse(ImmutableList.of()), files));
     }
 
     /** Only drafts: the text reaches the pull request solely through the user's own Comment on the thread's reply editor. */
@@ -82,6 +111,13 @@ public class TaskDiscussionController
     public TaskDiscussionView ask(@PathVariable String taskId, @PathVariable String id, @RequestParam String workspaceId, @RequestBody Ask request)
     {
         return discussions.ask(new AskDiscussionCommand(workspaceId, taskId, id, request.question()));
+    }
+
+    @PostMapping(value = "/agent/tasks/{taskId}/discussions/{id}/messages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public TaskDiscussionView askWithFiles(@PathVariable String taskId, @PathVariable String id, @RequestParam String workspaceId, @RequestPart("request") Ask request,
+            @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return discussions.ask(new AskDiscussionCommand(workspaceId, taskId, id, request.question(), AddedFile.read(added, files)));
     }
 
     @PostMapping("/agent/tasks/{taskId}/discussions/{id}/messages/{messageId}/retry")

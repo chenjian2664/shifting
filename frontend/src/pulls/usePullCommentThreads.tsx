@@ -19,8 +19,9 @@ import AddRepoModal from '../AddRepoModal';
 import { useAgentAvailability } from '../agents/availability';
 import { useTaskDiscussions } from '../agents/discussions/useTaskDiscussions';
 import { commentFixInstructions, commentFixPrompt, requestTaskFix } from '../agents/taskFix';
+import { given } from '../assistant/questionFiles';
 import { settingsRoute } from '../settings/routes';
-import type { AgentTaskDto, PullRequestDto } from '../types';
+import type { AddedFile, AgentTaskDto, PullRequestDto } from '../types';
 import type { AgentReviewDto } from './agent-review/contracts';
 import { privateThreadSource, reviewThreadBridge, type PrivateThreadSource } from './PrivateThread';
 import { prepareReviewer } from './prepareReviewer';
@@ -106,17 +107,17 @@ export function usePullCommentThreads({ pr, fixable, workspaceId, review, task, 
       await requestTaskFix(window.bridge, fixKeys.current, message, target.taskId, target.workspaceId, message, commentFixInstructions.trim());
       return target;
     },
-    ask: async (key, question, to, shared = []) => {
+    ask: async (key, question, to, shared = [], files) => {
       if (sendDisabledReason !== null) throw new Error(sendDisabledReason);
       if (preparing.current.has(scope)) throw new Error('Preparing PR context…');
-      if (host !== null) return source.ask(key, question, to, shared);
+      if (host !== null) return source.ask(key, question, to, shared, files);
       if (workspaceId === undefined) throw new Error('Watch this repository to ask the agent.');
       preparing.current.add(scope);
       setPreparingScope(scope);
       try {
         const prepared = await prepareReviewer(workspaceId, pr.repo, pr.number);
         if (current.current === scope) onReviewChange(prepared);
-        await window.bridge.askReviewCommentThread(prepared.id, key, question, ...shared.length === 0 ? [] : [shared]);
+        await window.bridge.askReviewCommentThread(prepared.id, key, question, ...given(shared, files));
         if (current.current === scope) await discussions.refresh();
       }
       finally {
@@ -127,9 +128,9 @@ export function usePullCommentThreads({ pr, fixable, workspaceId, review, task, 
   };
   // Only the user's own pull request: its first question to the dev agent makes the task, as its page's button does.
   const startDeveloper = !fixable || task !== null || loading || pr === null || workspaceId === undefined ? undefined
-    : async (key: string, question: string, shared: string[]) => {
+    : async (key: string, question: string, shared: string[], files?: AddedFile[]) => {
       const { taskId, workspaceId: owner } = await window.bridge.assignPullRequestAgent(workspaceId, pr.repo, pr.number, false);
-      await window.bridge.askTaskDiscussionComment({ taskId, workspaceId: owner, repo: pr.repo, number: pr.number, key, question, ...shared.length === 0 ? {} : { shared } });
+      await window.bridge.askTaskDiscussionComment({ taskId, workspaceId: owner, repo: pr.repo, number: pr.number, key, question, ...shared.length === 0 ? {} : { shared }, ...files && { files } });
       if (current.current === scope) onReload();
     };
   return useReviewCommentHistory(preparedSource, pr, workspaceId, active, startDeveloper);

@@ -26,7 +26,7 @@ import StarButton from '../starred/StarButton';
 import { PendingReviewComments, type PendingReviewCommentChange } from '../pulls/ReviewDrafts';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
 import { isDeepSeekKeyLane, providerAvailable } from '../settings/model';
-import type { AgentPendingApprovalDto, AgentProviderStatus, AgentTaskDefaultsDto, DevelopmentAutomationDto, InlineReviewCommentDto, ModelOptionDto, PullRequestDto, RelatedPullRequestDto } from '../types';
+import type { AddedFile, AgentPendingApprovalDto, AgentProviderStatus, AgentTaskDefaultsDto, DevelopmentAutomationDto, InlineReviewCommentDto, ModelOptionDto, PullRequestDto, RelatedPullRequestDto } from '../types';
 import {
   AgentConversation,
   ConversationComposer,
@@ -238,7 +238,7 @@ export function AgentTaskBody({
   onFixComment?: (comment: FixableComment) => Promise<'sent'>;
   localReview?: LocalReviewThreads;
   discussions?: TaskDiscussions;
-  onSelectPassage?: (passage: SelectedPassage, question: string) => Promise<unknown>;
+  onSelectPassage?: (passage: SelectedPassage, question: string, files?: AddedFile[]) => Promise<unknown>;
   onOpenDiscussion?: (discussionId: string) => void;
   /** The discussion a transcript footer asked to see, which opens its card in the panel. */
   discussionFocus?: { id: string } | null;
@@ -296,7 +296,7 @@ export function AgentTaskBody({
   onToggleActivity?: (id: string, open: boolean) => void;
   onToggleTurn?: (id: string, open: boolean) => void;
   onAttach?: () => void;
-  onPasteImages?: () => void;
+  onPasteImages?: (pictures: File[], toCi: boolean) => void;
   onRemoveAttachment?: (attachmentId: string) => void;
   onTogglePanel?: () => void;
   onCodeUnsavedChange?: (changes: IdeUnsavedChanges) => void;
@@ -690,7 +690,7 @@ export function AgentTaskBody({
                 && ['QUEUED', 'PAUSED'].includes(state.queue[0].state) ? () => onEditQueued(state.queue[0].id) : undefined}
               onPaste={event => {
                 cacheJiraLinks(event.clipboardData.getData('text/plain'));
-                pasteImage(event, !routedToCi && imagesAccepted && (status === 'idle' || status === 'running') && !state.sending, onPasteImages);
+                pasteImage(event, !state.sending, onPasteImages && (pictures => onPasteImages(pictures, routedToCi)));
               }}
               steerTitle={steerImageBlocked ? 'The running turn’s model does not accept images'
                 : state.capabilities?.steering === true ? 'Sends into the running turn now' : 'This provider cannot take input into a running turn'}

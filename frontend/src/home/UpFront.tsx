@@ -24,6 +24,7 @@ import {
   type LucideIcon } from 'lucide-react';
 import { useRunningTasks } from '../agents/RunningTasks';
 import type { RunningTask } from '../agents/runningTaskModel';
+import { added } from '../assistant/questionFiles';
 import { AnswerButtons, ApprovalCard, DeadlineTimer, NoticeCard, RuleAsk, useAnswer } from '../assistant/Cards';
 import { ResultCard, type CardHost } from '../assistant/ResultCards';
 import { decisionOrder, waitingCards, type WaitingCard } from '../assistant/model';
@@ -84,6 +85,7 @@ import { useSlackCards } from './useSlackCards';
 import { CloseDecideCard, closeVerb, useReadyToClose } from './CloseDecideCard';
 import { StepsDecideCard, stepAsk, useWaitingSteps, type OnStepAnswer } from './StepsDecideCard';
 import type { WaitingSteps } from '../pulls/steps';
+import { routedPullRequestBridge } from '../pulls/PullRequestWorkspace';
 import type { WorkItemDto } from '../workitems/contracts';
 import { openTarget, pullTask, usePickStep } from './TodayList';
 import { QueueHold } from './QueueHold';
@@ -1150,7 +1152,7 @@ function DecisionCard({ card, today, onHold, onPart, failed, acting }: {
     agents: cardAgents(onScreen, notice.reviewId === null || card.digest?.pull?.mine === true),
     // The whole review has no revisions, so the number sent is not checked.
     reviewer: reviewId === null ? undefined
-      : words => window.bridge.askAgentReview(reviewId, null, 1, words, `review-ask:${crypto.randomUUID()}`).then(() => true, () => false),
+      : (words, files) => window.bridge.askAgentReview(reviewId, null, 1, words, `review-ask:${crypto.randomUUID()}`, ...files.length === 0 ? [] : [added(files)]).then(() => true, () => false),
     about: pull?.target.number != null ? `#${pull.target.number}` : notice.kind === 'QUESTION' ? 'this question' : notice.kind === 'APPROVAL' ? 'this approval' : 'this task' });
   const hold = onHold(card, refs);
   const open = () => HOST.openNotice(notice.id);
@@ -1433,10 +1435,11 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
     const seen = thread === null ? null : threadSeen(thread, head);
     if (repo === null || number === null || body === '') return;
     held(REPLY, async () => {
-      if (replyTo === null) await window.bridge.commentPr(repo, number, body, route);
+      const bridge = routedPullRequestBridge(window.bridge, route);
+      if (replyTo === null) await bridge.commentPr(repo, number, body);
       else {
         if (seen !== null) await requireThreadSeen(item.target, replyTo, seen).catch(changed);
-        await window.bridge.replyToReviewComment(repo, number, replyTo, body, route);
+        await bridge.replyToReviewComment(repo, number, replyTo, body);
       }
       dropWords(replyKey);
       // Answered, it stays out until someone writes again. It is posted by now, so no failure here may ask for it a second time.
@@ -1450,7 +1453,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
     if (repo === null || number === null || body === '') return;
     onPart(card.key, subject)(`reply:${start}`).hold(REPLY, { reply: body }, async () => {
       await requireThreadSeen(item.target, start, seen).catch(changed);
-      await window.bridge.replyToReviewComment(repo, number, start, body, route);
+      await routedPullRequestBridge(window.bridge, route).replyToReviewComment(repo, number, start, body);
       move({ type: 'resolve', key: `${deskPrefix}${start}` });
       dropWords(deskKey);
       await window.bridge.refreshAllPullRequestDetailByRef(repo, number, route).catch((): null => null);

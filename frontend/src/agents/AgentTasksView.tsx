@@ -40,7 +40,8 @@ import { LinkedWorkList, useLinkedWorkspaceWork } from './LinkedWorkspaceWork';
 import { useRestart } from './useBackgroundRead';
 import { TaskSourceAttachment } from './TaskSourceAttachment';
 import { useTaskWorkItem, type TaskWorkItem } from './WorkItemPrompt';
-import { deliverEarlyInput, NO_EARLY_INPUT, StartingAgentTask, type EarlyInput, type StartTrouble, type TaskStart } from './StartingAgentTask';
+import { deliverEarlyInput, earlyFiles, NO_EARLY_INPUT, StartingAgentTask, type EarlyInput, type StartTrouble, type TaskStart } from './StartingAgentTask';
+import type { MessageFile } from '../assistant/MessageFiles';
 import { launchDefaults } from './StartDevelopmentDialog';
 import { lastTaskStart, rememberTaskStart } from './taskStartPreferences';
 import { AutomationControl } from './AutomationControl';
@@ -54,9 +55,9 @@ import type {
   AgentDraftAttachmentDto, AgentTaskActivityDto, AgentTaskChangesDto, AgentTaskDto, AgentTaskStartupPhase, CherryPickExecution, CiAutofixRunDto, DevelopmentAutomationDto,
   ItemStartChoice, ModelOptionDto, ModelProviderDto, ModelSettingsDto, UserProfileDto,
 } from '../types';
-import { acceptsImages, createTaskCreationTracker, type AgentBridgePort, type TaskCreationTracker } from './model';
+import { acceptsImages, createTaskCreationTracker, NO_PICTURES, type AgentBridgePort, type TaskCreationTracker } from './model';
 import { agentProviderUnavailableFrom, unconfirmedRequest } from './contracts';
-import { pasteImage } from './clipboard';
+import { pasteImage, readPictures } from './clipboard';
 import { cacheJiraLinks } from '../githubReference';
 import { ImageAttachment } from './ImageAttachment';
 import { ATTENTION_SEED, issueAttentionKey } from '../home/attention';
@@ -77,7 +78,13 @@ type HeldImage = DraftImage & { picture: AgentDraftAttachmentDto };
 /** A draft with the lines that were typed while its task was starting. */
 function withEarly(draft: string, { messages, draft: typing }: EarlyInput): string {
   const { words, pages } = splitPages(draft);
-  return joinPages([words, ...messages, typing.trim()].filter(Boolean).join('\n\n'), pages);
+  return joinPages([words, ...messages.map(message => message.words), typing.trim()].filter(Boolean).join('\n\n'), pages);
+}
+
+/** Files of a message as a new task's box takes them. */
+function asNewTaskInput(files: readonly MessageFile[]): NewTaskInput {
+  const lines = files.filter(file => typeof file.kept === 'string');
+  return { text: lines.map(file => file.kept).join('\n\n'), pageIds: lines.map(file => file.id), images: files.flatMap(file => typeof file.kept === 'object' ? [file.kept] : []) };
 }
 
 /** The ids in main of the files that a draft names, in its order. */
@@ -224,6 +231,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   /** Why the list could not be read, until a read works. */
   const [unread, setUnread] = useState<string | null>(null);
   const [listing, readAgain] = useRestart();
+  const [fileError, setFileError] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<ModelSettingsDto | null>(null);
   const [laneId, setLaneId] = useState(initialLaunch?.laneId ?? INTERACTIVE_LANE_ID);
   const [mcpServerIds, setMcpServerIds] = useState<string[]>([]);
@@ -265,10 +273,12 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   // A request in flight keeps the box it was sent with, so it delivers what was typed for it after this composer moved on.
   const typed = useRef({ input: NO_EARLY_INPUT });
   const changeEarly = useCallback((input: EarlyInput) => { typed.current.input = input; setEarly(input); }, []);
+  const [returned, setReturned] = useState<MessageFile[]>([]);
   /** Back in the composer, what was lined up joins the draft: left waiting out of sight, it would go with the next task. */
   const returnEarly = useCallback(() => {
     const early = typed.current.input;
     setDraft(current => withEarly(current, early));
+    setReturned(earlyFiles(early));
     changeEarly(NO_EARLY_INPUT);
   }, [changeEarly]);
   const [autoStarting, setAutoStarting] = useState(autoStart);
@@ -295,7 +305,11 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     if (!keepsUnsent || (text.trim() === '' && pictures.length === 0)) return;
     const input: NewTaskInput = { text, images: pictures.map(image => image.picture), pageIds: draftFiles(draft, pageDrafts.current), about, mcpServerIds };
     // What is on its way comes back only when no task comes of it.
-    if (sending.current === null) keepNewTaskInput(workspaceId, input);
+    if (sending.current === null) {
+      keepNewTaskInput(workspaceId, input);
+      const early = earlyFiles(typed.current.input);
+      if (early.length > 0) keepNewTaskInput(workspaceId, asNewTaskInput(early));
+    }
     else sending.current.left = input;
     // Whoever has them now lets go of them.
     pictures.forEach(image => URL.revokeObjectURL(image.url));
@@ -449,6 +463,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     const defaults = laneDefaults(catalog?.providers ?? [], next.id);
     setSelection(defaults.model === '' ? null : { model: defaults.model, effort: defaults.effort || null });
     setError(null);
+    setFileError(null);
   }, [catalog]);
 
   const removeImage = useCallback((id: string) => {
@@ -474,7 +489,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     if (input.images.length > 0 && catalog !== null && !imagesAccepted) {
       void bridge().discardAgentDraftAttachments(input.images.map(image => image.id)).catch(() => {});
       void bridge().discardPageTextDrafts(input.pageIds).catch(() => {});
-      setError('This model can\'t read pictures, so nothing was added. Choose a model that can, or describe what you see.');
+      setFileError(NO_PICTURES);
       return;
     }
     const added = input.images.map((image) => ({
@@ -487,14 +502,15 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     const files = splitPages(input.text).pages.flatMap(page => savedPath(page) ?? []);
     files.forEach((path, index) => { if (input.pageIds[index] !== undefined) pageDrafts.current.set(path, input.pageIds[index]); });
     setDraft(current => addToDraft(current, input.text));
-    setError(null);
+    setFileError(null);
   }, [bridge, catalog, imagesAccepted]);
-  const attach = useCallback(async (source: 'picker' | 'clipboard' = 'picker') => {
-    if (busyRef.current || source === 'clipboard' && !imagesAccepted) return;
+  const attach = useCallback(async (pasted?: File[]) => {
+    if (busyRef.current) return;
+    if (pasted !== undefined && catalog !== null && !imagesAccepted) { setFileError(NO_PICTURES); return; }
     busyRef.current = true;
     setOperation('attachment');
     try {
-      const input: NewTaskInput = source === 'clipboard' ? { images: await bridge().pasteAgentDraftAttachments(), text: '', pageIds: [] }
+      const input: NewTaskInput = pasted !== undefined ? { images: await bridge().pasteAgentDraftAttachments(await readPictures(pasted)), text: '', pageIds: [] }
         : await bridge().pickAgentDraftAttachments(imagesAccepted);
       if (mountedRef.current) addInput(input);
       else {
@@ -503,13 +519,20 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       }
     }
     catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Unable to add files');
+      setFileError(failure instanceof Error ? failure.message : 'Unable to add files');
     }
     finally {
       busyRef.current = false;
       setOperation(null);
     }
-  }, [addInput, bridge, imagesAccepted]);
+  }, [addInput, bridge, catalog, imagesAccepted]);
+
+  // What came back from a start that was stopped, once the box takes pictures and files again.
+  useEffect(() => {
+    if (returned.length === 0) return;
+    addInput(asNewTaskInput(returned));
+    setReturned([]);
+  }, [addInput, returned]);
 
   /** Back to the composer with the words as they were; whatever the stopped request still answers no longer matters here. */
   const leaveStart = useCallback(() => {
@@ -552,6 +575,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     busyRef.current = true;
     setOperation('sending');
     setError(null);
+    setFileError(null);
     setStartup(null);
     setTrouble(null);
     const request = submissions.requestFor(workspaceId, message, laneId, {
@@ -695,7 +719,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
 
   const workItem = useTaskWorkItem(workspaceId, { itemId: workItemId });
   const start: TaskStart | null = operation !== 'sending' && !autoStarting && trouble === null ? null : {
-    phase: startup, trouble, early, onEarlyChange: changeEarly, stopping, onStop: () => { void stop(); },
+    phase: startup, trouble, early, pictures: catalog === null || imagesAccepted, onEarlyChange: changeEarly, stopping, onStop: () => { void stop(); },
     onRetry: blocker === null ? () => { void create(); } : undefined,
     onEdit: () => { setTrouble(null); returnEarly(); },
   };
@@ -723,17 +747,21 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       onReadSettings: blocker !== null && blocker === automationError ? readAutomationAgain : undefined,
       busy,
       attaching: operation === 'attachment',
+      fileError,
       images,
       automation: automation === null ? null : <AutomationControl value={automation} defaultValue={savedAutomation ?? undefined}
         disabled={busy} onChange={setAutomation} />,
       onAttach: () => { void attach(); },
-      onPasteImages: () => { void attach('clipboard'); },
+      onPasteImages: (pictures: File[]) => { void attach(pictures); },
       onRemoveImage: removeImage,
       onDraftChange: changeDraft,
       mcpServerIds,
       onSelectMcpServers: setMcpServerIds,
       onSelectProvider: selectProvider,
-      onSelectModel: (model: string, effort: string | null, serviceTier: string | null) => setSelection({ model, effort, serviceTier }),
+      onSelectModel: (model: string, effort: string | null, serviceTier: string | null) => {
+        setSelection({ model, effort, serviceTier });
+        setFileError(null);
+      },
       onCreate: () => { void create(); },
     },
     workItem,
@@ -974,8 +1002,10 @@ export type TaskComposerProps = {
   images?: DraftImage[];
   busy?: boolean;
   attaching?: boolean;
+  /** Why a file or picture was not added. */
+  fileError?: string | null;
   onAttach?: () => void;
-  onPasteImages?: () => void;
+  onPasteImages?: (pictures: File[]) => void;
   onRemoveImage?: (id: string) => void;
   /** Asks a leading-@artifacts draft in a new Artifacts conversation, whose id it answers, instead of creating a task; without it @artifacts is not offered. */
   onAskArtifacts?: (question: string) => Promise<string>;
@@ -990,7 +1020,7 @@ export function artifactsQuestion(draft: string): string | null {
 /** The card that creates a task: the first message above its provider, automation and model controls. */
 export function TaskComposer({
   given = null, onLeaveOutGiven, draft, blocker, onReadSettings, laneId, providers, models, selection, onDraftChange, onSelectProvider, onSelectModel, onCreate, onOpenSettings, workspaceId, repository,
-  mcpServerIds = [], onSelectMcpServers, images = [], busy = false, attaching = false, onAttach, onPasteImages, onRemoveImage, automation, sourceAttachment, onAskArtifacts,
+  mcpServerIds = [], onSelectMcpServers, images = [], busy = false, attaching = false, fileError = null, onAttach, onPasteImages, onRemoveImage, automation, sourceAttachment, onAskArtifacts,
   backport = false, shortcuts = false, reference = null, onReferenceChange, about = null, onAboutChange,
 }: TaskComposerProps & { backport?: boolean; /** Offers the task commands as buttons. */ shortcuts?: boolean }): React.JSX.Element {
   const availability = useAgentAvailability(workspaceId);
@@ -1064,8 +1094,6 @@ export function TaskComposer({
     }
   };
   if (!availability.any && !busy) return <AgentSetupNotice workspaceId={workspaceId} />;
-  const imagesAccepted = !isDeepSeekKeyLane(laneId)
-    && acceptsImages(models, selection?.model, providers.find((provider) => provider.id === laneId)?.capabilities ?? null);
   const openProviderSettings = (providerId: string): void => {
     if (isDeepSeekKeyLane(providerId)) window.location.hash = settingsRoute('models');
     else onOpenSettings?.();
@@ -1114,7 +1142,7 @@ export function TaskComposer({
           </div>}
           {suggestions.list}
         </>}
-        onPaste={event => { cacheJiraLinks(event.clipboardData.getData('text/plain')); pasteImage(event, imagesAccepted && blocker === null && !busy, onPasteImages); }}
+        onPaste={event => { cacheJiraLinks(event.clipboardData.getData('text/plain')); pasteImage(event, !busy, onPasteImages); }}
         onCopy={copyWholeDraft}
         onCut={event => {
           if (!copyWholeDraft(event)) return;
@@ -1144,6 +1172,7 @@ export function TaskComposer({
           {workspaceId && onSelectMcpServers && question === null && <McpServerPicker workspaceId={workspaceId} laneId={laneId} selected={mcpServerIds} onChange={onSelectMcpServers}
             disabled={busy} open={mcpOpen} onOpenChange={setMcpOpen} />}
         </>}
+        notice={fileError !== null && <div className="agt-error" role="alert">{fileError}</div>}
         end={<ComposerModelControls models={models} model={selection?.model ?? null} effort={selection?.effort} serviceTier={selection?.serviceTier}
           providers={providers} laneId={laneId} onSelectProvider={onSelectProvider} onSelectModel={onSelectModel}
           onOpenSettings={onOpenSettings !== undefined || providers.some(provider => isDeepSeekKeyLane(provider.id)) ? openProviderSettings : undefined}

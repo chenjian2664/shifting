@@ -13,13 +13,14 @@
  */
 import { Failure } from '@shifting/ui/slate';
 import { laneDefaults } from '../../settings/model';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { PanelExtraTab } from '../../agents/TaskTopBar';
 import type { UtilityTab } from '../../agents/TaskSidePanel';
 import { DiscussionsPanel, discussionTurnSummaries } from '../../agents/discussions/DiscussionsPanel';
 import { revealPassage } from '../../agents/discussions/DiscussableAnswer';
 import { useTaskDiscussions } from '../../agents/discussions/useTaskDiscussions';
+import type { QuestionFiles } from '../../assistant/questionFiles';
 import { reviewThreadBridge } from '../PrivateThread';
 import SubagentsPanel from '../../agents/SubagentsPanel';
 import type { ReviewRequestTarget } from '../../agents/InstructionCard';
@@ -51,7 +52,7 @@ export default function ReviewActivity({
   localReview, findingCard, onOpenReview, conversationPanel, pendingMessage = null, failure = null,
   connection = 'open', gap = false, history = EMPTY_HISTORY, lastSequence = events.at(-1)?.sequence ?? 0,
   reviewSequence = lastSequence,
-  onCompose, onSend, onSteer, onQueue, onStop, onDecide, onRemoveQueued, onSteerQueued, onResumeQueue,
+  files, composerRef, onCompose, onSend, onSteer, onQueue, onStop, onDecide, onRemoveQueued, onSteerQueued, onResumeQueue,
 }: {
   review: AgentReviewDto;
   localReview?: LocalReviewThreads;
@@ -79,6 +80,9 @@ export default function ReviewActivity({
   lastSequence?: number;
   /** User inputs beyond this point still need their saved review-card identity. */
   reviewSequence?: number;
+  /** What goes with the next message. */
+  files?: QuestionFiles;
+  composerRef?: RefObject<HTMLTextAreaElement | null>;
   onCompose: (text: string) => void;
   onSend: () => void;
   onSteer: () => void;
@@ -173,7 +177,7 @@ export default function ReviewActivity({
       turns={projected} agent="reviewer" repository={review.repo} durableTurns={turns} models={models} now={now} scroll={scroll} workspaceId={review.workspaceId}
       discussions={discussions.discussions} discussionBusy={discussions.busy}
       onSelectPassage={conversationPanel === undefined || discussions.disabledReason !== null ? undefined
-        : async (passage, question) => { const discussion = await discussions.open({ ...passage, question }); openDiscussion(discussion.id); }}
+        : async (passage, question, files) => { const discussion = await discussions.open({ ...passage, question, ...files && { files } }); openDiscussion(discussion.id); }}
       onOpenDiscussion={openDiscussion} focusedDiscussion={hoveredDiscussion} onHoverDiscussion={setHoveredDiscussion}
       localReview={localReview} reviewRequests={findingCard === undefined ? requests : requests.map(request => {
         const target = request.target;
@@ -208,7 +212,7 @@ export default function ReviewActivity({
       </div>}
       {review.state !== 'CLOSED' && !recovery && (
         <ConversationComposer
-          value={composer} onChange={onCompose} onSend={send} onStop={onStop} onSteer={steer} onQueue={onQueue}
+          files={files} composerRef={composerRef} value={composer} onChange={onCompose} onSend={send} onStop={onStop} onSteer={steer} onQueue={onQueue}
           stopping={review.activeTurn?.cancellationRequestedAt != null}
           running={running} sending={busy} starting={busy && pendingMessage !== null} disabled={connection === 'connecting'}
           sendEnabled={ready && !running && review.task.mutationClaim === null}

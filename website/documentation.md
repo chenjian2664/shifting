@@ -97,7 +97,7 @@ or the code editor. Finish or dismiss an open dialog before navigating.
 | **⌘,** | Settings; repository settings from a workspace |
 | **⌘J** | The Assistant's bar; press it again there to point at something on the page |
 | **⇧⌘N** | Focus or open the current workspace's task composer |
-| **⌘U** | Add files or photos to the task, Assistant or new work message box the cursor is in |
+| **⌘U** | Add files or photos to the box you write to an agent in, or a picture to a comment or a Slack reply |
 | **⌘\\** or **⌃⌘T** | Open tasks in the current workspace, or in every workspace outside one |
 | **⌃⌘S** | Show or hide your work list |
 
@@ -753,8 +753,11 @@ reply and the messages waiting behind it.
 <a id="assistant-files"></a>
 
 To show the Assistant a file, choose **+**, then **Add files or photos**, or
-press **⌘U** with the cursor in the box; you can also paste a picture. A
-message takes up to 8 files: pictures up to 10 MB, and others up to 20 MB. The
+press **⌘U** with the cursor in the box; you can also paste a picture. The same
+works in the Calendar, in **Ask** beside a web page, in private talks about a
+comment, an answer or a review, in a reply to a task on a card, and while you talk
+an Epic through. A question that starts a new review takes no files, because a
+review reads only the pull request. A message takes up to 8 files: pictures up to 10 MB, and others up to 20 MB. The
 Assistant sees a picture if your Development model reads pictures, and reads
 the text of any other file, or the start and end of a long one. It can't open
 a file that isn't text, such as a PDF, but a task can: a task that starts from
@@ -859,7 +862,7 @@ what changed.
 
 Home's message box is one line under the card it asks about, and grows with your
 words. **+** adds [files or photos](#assistant-files), or a pull request, issue,
-ticket or work item, to them; the **Reviewer** takes no files.
+ticket or work item, to them; a new review takes no files.
 
 1. The button at the end of the line names who answers. Click it to choose the
    **Assistant**, or the card's **Reviewer** or **Dev agent** where it has one,
@@ -1256,7 +1259,17 @@ line at the bottom of the window tells you. **Edit** puts the words back in the
 box, and **Try again** first checks whether GitHub has them after all.
 **Better words** under your words rewrites them, and **Discard** brings yours
 back. A private question to an agent has a one-line box marked **Private**
-instead. Files can't be added from Shifting; add them on the PR's GitHub page.
+instead.
+
+Paste a screenshot, or choose the picture button or **⌘U**, to show a picture in a
+comment, a reply, a review, a description or a new issue. It stands in your words
+where the cursor was, and you can type what it shows between the brackets.
+**Preview** draws it. It stays on this Mac until you post: then it goes to GitHub or
+GitLab first, and your words follow with its address. If it is refused, nothing is
+posted. A picture is a PNG, JPEG or GIF up to 10 MB. GitHub lets apps add pictures
+only in repositories where you can write; in others the box says so and opens the
+page on GitHub, where you can add it. Other files can't be added from Shifting. An
+agent you send a line's comment to doesn't get its pictures.
 
 The details beside the page list its reviewers, checks, tasks, labels, linked
 issues and pull requests, and its assignees, milestone and Epic. They show on
@@ -2091,7 +2104,9 @@ Select MCP servers and attach files separately for each task.
 
 **+** adds files or photos, or press **⌘U** with the cursor in the box. It works
 in a new task and in a running one, with up to 8 pictures and 8 files at a
-time. The agent sees a picture with your message if its model reads pictures.
+time. You can also paste a screenshot, or pictures you copied in Finder. The agent
+sees a picture with your message if its model reads pictures; if it doesn't,
+Shifting says so where you pasted it.
 Any other file, up to 20 MB, is copied into the task's folder, where the agent
 reads the parts it needs. Git ignores the copy, so it's never committed. In a
 new task, **+** also adds a pull request, issue, ticket or work item.
@@ -3191,6 +3206,7 @@ replaced by a different approach.
    one from the thread for you to change; with words in it, **Polish** suggests
    better ones, following a short last line such as `more formal`. **Send**
    posts it as you after five seconds with Undo, with no “Sent using” line.
+   Paste a screenshot, or choose the picture button, and it goes along.
    **More → Put in Slack** puts your words in Slack's own box, shown beside
    Home, for you to finish and send there; **More → Open in Slack** shows the
    conversation.

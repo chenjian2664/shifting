@@ -28,7 +28,7 @@ import { HOLD_MS, LINGER_MS, PageInView, Stopped, forgetHolds, hold } from '../.
 import { forgetReminder } from '../../reviews/useReviews';
 import { AGENDA_CHANGED, useTodayAgenda, type TodayAgenda } from '../../home/useTodayAgenda';
 import '../../index.css';
-import { changeInput, closeMenu, controlTimers, element, otherKey, press as pressOn, runScenarios, takeBack, until, showPage } from '../../fixtures/harness';
+import { changeInput, closeMenu, controlTimers, element, otherKey, press as pressOn, runScenarios, takeBack, until, showPage, SHOT, pastePicture, pictureDrafts, waitingFiles } from '../../fixtures/harness';
 import type { WorkItemDto } from '../../workitems/contracts';
 import { LayerCovered } from '../../Zoom';
 import { previewTask } from '../../agents/fixtures/previewBridge';
@@ -3910,12 +3910,15 @@ async function talksAThreadOver(): Promise<void> {
     }
     window.bridge.askReviewCommentThread = askReviewCommentThread;
 
+    Object.assign(window.bridge, pictureDrafts());
     changeInput(deskInput(view.host), 'Send this reply now: put that in my words');
-    await settle();
+    pastePicture(deskInput(view.host));
+    await until(() => waitingFiles(view.host) === 1, 'A pasted picture stands over the question');
     enter(deskInput(view.host));
     await until(() => view.host.querySelector('.card-thread__words') !== null, 'The reviewer answers');
     assert(calls.prepared === 1 && calls.asked.length === 1 && calls.asked[0][1] === `review_comment:${view.threadId + 2}`
-      && calls.asked[0][2] === '> My words now: Everyone gets the error.\n\nSend this reply now: put that in my words' && deskInput(view.host).value === '' && starter(view.host) === null,
+      && calls.asked[0][2] === '> My words now: Everyone gets the error.\n\nSend this reply now: put that in my words'
+      && JSON.stringify(calls.asked[0][4]) === JSON.stringify([SHOT]) && waitingFiles(view.host) === 0 && deskInput(view.host).value === '' && starter(view.host) === null,
       `The question is about the newest words, with the reply as it is now: ${JSON.stringify(calls.asked)}`);
     assert(box().value === 'Everyone gets the error.' && calls.sent.length + calls.resolved.length + calls.refreshed.length === 0 && calls.forbidden.length === 0,
       `Talking changes and sends nothing: "${box().value}" ${JSON.stringify(calls)}`);
@@ -5936,7 +5939,7 @@ async function addsFilesInTheBar(): Promise<void> {
   finally { dispose(); }
 }
 
-/** Files go with words about a Home card, to the Assistant or the dev agent; the reviewer takes none. */
+/** Files go with words about a Home card, whoever they are for, and come back with them when they were refused. */
 async function addsFilesOnACard(): Promise<void> {
   const view = sharedCard(6201);
   const { gone, reads } = addedFiles();
@@ -5959,17 +5962,14 @@ async function addsFilesOnACard(): Promise<void> {
     pickAgent(view.host, 'Reviewer');
     changeInput(askInput(view.host), 'Is this it?');
     await settle();
+    control.refuse = 'This would start a new review, which reads only the pull request, so it can’t take files';
     enter(askInput(view.host));
-    await settle();
-    assert(sent.length === 0 && box().querySelector('.assistant-error')?.textContent === 'The reviewer can’t take files. Leave them out, or ask someone else.'
-      && box().querySelector('[aria-label="Add work"]') !== null, `The reviewer reads the pull request alone: ${box().querySelector('.assistant-error')?.textContent}`);
+    await until(() => sent.length === 1 && box().querySelector('.assistant-error')?.textContent === control.refuse, 'Refused, it says why');
+    assert(sent[0][1] === '@reviewer Is this it?' && fileChips(box()).length === 2 && askInput(view.host).value === 'Is this it?' && gone.length === 0,
+      'The words come back with their files');
 
     pickAgent(view.host, 'Dev agent');
     await settle();
-    control.refuse = 'This task’s folder is gone, so the file can’t be saved';
-    enter(askInput(view.host));
-    await until(() => sent.length === 1 && box().querySelector('.assistant-error')?.textContent === control.refuse, 'Refused, it says why');
-    assert(fileChips(box()).length === 2 && askInput(view.host).value === 'Is this it?' && gone.length === 0, 'The words come back with their files');
     control.refuse = null;
     enter(askInput(view.host));
     await until(() => sent.length === 2 && gone.length === 2, 'Sent, main lets go of them');

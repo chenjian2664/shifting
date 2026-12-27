@@ -16,13 +16,17 @@ package io.github.shiftinglabs.shifting.app.web.review;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.discussion.TaskDiscussionService;
 import io.github.shiftinglabs.shifting.app.discussion.TaskDiscussionView;
+import io.github.shiftinglabs.shifting.app.web.AddedFile;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Optional;
@@ -53,19 +57,40 @@ public class ReviewThreadController
     @PostMapping
     public TaskDiscussionView open(@PathVariable String reviewId, @RequestBody Open request)
     {
-        return discussions.openReviewDiscussion(reviewId, request.turnId(), request.quote(), request.occurrence(), request.question());
+        return discussions.openReviewDiscussion(reviewId, request.turnId(), request.quote(), request.occurrence(), request.question(), ImmutableList.of());
+    }
+
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public TaskDiscussionView openWithFiles(@PathVariable String reviewId, @RequestPart("request") Open request,
+            @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return discussions.openReviewDiscussion(reviewId, request.turnId(), request.quote(), request.occurrence(), request.question(), AddedFile.read(added, files));
     }
 
     @PostMapping("/{id}/messages")
     public TaskDiscussionView askPassage(@PathVariable String reviewId, @PathVariable String id, @RequestBody Question request)
     {
-        return discussions.askReviewDiscussion(reviewId, id, request.question());
+        return discussions.askReviewDiscussion(reviewId, id, request.question(), ImmutableList.of());
+    }
+
+    @PostMapping(value = "/{id}/messages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public TaskDiscussionView askPassageWithFiles(@PathVariable String reviewId, @PathVariable String id, @RequestPart("request") Question request,
+            @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return discussions.askReviewDiscussion(reviewId, id, request.question(), AddedFile.read(added, files));
     }
 
     @PostMapping("/comments")
     public TaskDiscussionView ask(@PathVariable String reviewId, @RequestBody Ask request)
     {
-        return discussions.askReviewComment(reviewId, request.key(), request.question(), request.shared().orElse(ImmutableList.of()));
+        return discussions.askReviewComment(reviewId, request.key(), request.question(), request.shared().orElse(ImmutableList.of()), ImmutableList.of());
+    }
+
+    @PostMapping(value = "/comments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public TaskDiscussionView askWithFiles(@PathVariable String reviewId, @RequestPart("request") Ask request,
+            @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return discussions.askReviewComment(reviewId, request.key(), request.question(), request.shared().orElse(ImmutableList.of()), AddedFile.read(added, files));
     }
 
     @PatchMapping("/{id}")

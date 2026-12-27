@@ -15,11 +15,14 @@ import { Fragment, type MouseEvent, type ReactNode, type RefObject, type Textare
 import { flushSync } from 'react-dom';
 import { AtSign, Bold, Code, Eye, FileDiff, Heading, Italic, Link, List, ListOrdered, ListTodo, Lock, TextQuote, Type, type LucideIcon } from 'lucide-react';
 import Avatar from '../Avatar';
+import { AttachButton, PictureButton } from '../agents/AddWork';
 import { TO_AGENT } from '../agents/pasted';
+import type { QuestionFiles } from '../assistant/questionFiles';
 import { ThinComposer } from '../Composer';
 import { scrollAway } from '../scrollAway';
 import { focusTab } from '../tabNavigation';
 import type { PullRequestViewer } from '../types';
+import { type BoxPictures, useBoxPictures } from './boxPictures';
 import MarkdownBody, { type SuggestionBase } from './MarkdownBody';
 import { useMentions } from './useMentions';
 
@@ -119,12 +122,14 @@ const TOOLS: Tool[][] = [
 ];
 const MENTION: Tool[] = [{ command: 'mention', label: 'Mention someone', icon: AtSign }];
 
-function MarkdownToolbar({ textareaRef, onChange, onSuggest, mentions = false, disabled = false }: {
+function MarkdownToolbar({ textareaRef, onChange, onSuggest, mentions = false, disabled = false, pictures }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   onChange: (value: string) => void;
   onSuggest?: () => void;
   mentions?: boolean;
   disabled?: boolean;
+  /** Adds a picture; `closed` says why none can be. */
+  pictures?: { add: (pictures: File[]) => void; closed: string | null };
 }) {
   const apply = (command: Tool['command']) => {
     if (command !== 'mention') {
@@ -147,6 +152,7 @@ function MarkdownToolbar({ textareaRef, onChange, onSuggest, mentions = false, d
       {[...TOOLS, ...(mentions ? [MENTION] : [])].map((group, index) => (
         <Fragment key={index}>
           {(index > 0 || onSuggest !== undefined) && <span className="pull-diff-review__divider" aria-hidden="true" />}
+          {group === MENTION && pictures !== undefined && <PictureButton enabled={!disabled} closed={pictures.closed} onPick={pictures.add} />}
           {group.map(({ command, label, icon }) => button(label, icon, () => apply(command)))}
         </Fragment>
       ))}
@@ -222,6 +228,9 @@ type MarkdownComposerProps = {
   destination?: ReactNode;
   field: ReactNode;
   notice?: ReactNode;
+  files?: QuestionFiles;
+  /** Takes pictures along to the host. Whoever posts the words sends them through `withPictures`. */
+  pictures?: BoxPictures;
   /** The button that rewords the draft. */
   betterWords?: ReactNode;
   /** The actions, in the order they are drawn: what posts comes last in a comment box, and first in a private one. */
@@ -245,12 +254,13 @@ function Preview({ value, repository, suggestion }: Pick<MarkdownComposerProps, 
 }
 
 function CommentBox({ className = '', value, repository, suggestion, preview, onPreviewChange, textareaRef, onChange, onSuggest, busy, destination, field, notice,
-  betterWords, children }: MarkdownComposerProps) {
+  pictures: place, betterWords, children }: MarkdownComposerProps) {
+  const pictures = useBoxPictures(place, { value, onChange, edit: change => markdownEdit(textareaRef, onChange, change), textareaRef, repository, busy: busy ?? false });
   const tab = (name: string, selected: boolean, onClick: () => void) => <button type="button" role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1}
     onClick={onClick}>{name}</button>;
   return <div className={`pull-diff-review comment-box ${className}`.trim()}>
     {destination && <div className="agt-compose__to">{destination}</div>}
-    <div className="comment-box__frame">
+    <div className="comment-box__frame" onPasteCapture={pictures.onPaste}>
       <div className="comment-box__bar">
         <div className="comment-box__tabs" data-tabs="page" role="tablist" aria-label="Comment" onKeyDown={event => { if (focusTab(event)) onPreviewChange(!preview); }}>
           {tab('Write', !preview, () => {
@@ -259,14 +269,17 @@ function CommentBox({ className = '', value, repository, suggestion, preview, on
           })}
           {tab('Preview', preview, () => onPreviewChange(true))}
         </div>
-        {!preview && <MarkdownToolbar textareaRef={textareaRef} onChange={onChange} onSuggest={onSuggest} mentions disabled={busy} />}
+        {!preview && <MarkdownToolbar textareaRef={textareaRef} onChange={onChange} onSuggest={onSuggest} mentions disabled={busy}
+          pictures={pictures.add && { add: pictures.add, closed: pictures.closed }} />}
       </div>
       <div className="comment-box__words">
         {preview && <Preview value={value} repository={repository} suggestion={suggestion} />}
         {field}
       </div>
+      {pictures.row}
       {betterWords && <div className="comment-box__foot">{betterWords}</div>}
     </div>
+    {pictures.notice}
     {notice}
     {/* The button that sends is off once the box is empty, and the second press of a double one would take the keyboard out of the box. */}
     {children && <div className="comment-box__actions" onPointerDown={event => { if ((event.target as Element).closest('button:disabled')) event.preventDefault(); }}>{children}</div>}
@@ -274,16 +287,18 @@ function CommentBox({ className = '', value, repository, suggestion, preview, on
 }
 
 function PrivateComposer({ className = '', value, repository, suggestion, preview, onPreviewChange, textareaRef, onChange, onSuggest, busy = false, destination, field,
-  notice, betterWords, children }: MarkdownComposerProps) {
+  notice, files, betterWords, children }: MarkdownComposerProps) {
   const [formatting, setFormatting] = useState(false);
   const keepCaret = (event: MouseEvent) => event.preventDefault();
   return <ThinComposer className={`pull-diff-review ${className}`.trim()} destination={destination} notice={notice}
     field={<>
+      {files?.chips}
       {formatting && !preview && <MarkdownToolbar textareaRef={textareaRef} onChange={onChange} disabled={busy} />}
       {preview && <Preview value={value} repository={repository} suggestion={suggestion} />}
       {field}
     </>}
     end={<>
+      {files !== undefined && <AttachButton title="Add files or photos (⌘U)" enabled={!busy} onAttach={files.attach} />}
       <span className="pull-diff-review__private" title="Only you and the agent see this"><Lock size={12} aria-hidden="true" />Private</span>
       {onSuggest !== undefined && !preview && <button type="button" className="agt-compose__chip is-icon" aria-label="Add a suggestion" title="Add a suggestion"
         disabled={busy} onMouseDown={keepCaret} onClick={onSuggest}><FileDiff size={16} aria-hidden="true" /></button>}
@@ -325,6 +340,8 @@ export default function MarkdownEditor({
   header,
   isPrivate = false,
   box = isPrivate ? TO_AGENT : undefined,
+  files,
+  pictures,
   destination,
   statusMessage = null,
   error = null,
@@ -356,6 +373,10 @@ export default function MarkdownEditor({
   isPrivate?: boolean;
   /** How the textarea takes a paste where the words can go to people or to the agent: the `box` of `usePasted`. */
   box?: TextareaHTMLAttributes<HTMLTextAreaElement>;
+  /** What goes to the agent with private words. */
+  files?: QuestionFiles;
+  /** Where the pictures of words that are posted go; without it the box takes none. */
+  pictures?: BoxPictures;
   /** Where the words post, when the page around the editor doesn't say. */
   destination?: ReactNode;
   /** Explains disabled actions; the live region stays mounted so a changed reason is announced. */
@@ -401,7 +422,7 @@ export default function MarkdownEditor({
   const mentions = useMentions({ repository: isPrivate ? undefined : repository, value, onChange, textareaRef: bodyRef });
 
   const composer = <MarkdownComposer className={header === undefined ? className : undefined} value={value} repository={repository} suggestion={suggestion} preview={preview}
-    onPreviewChange={setPreview} textareaRef={bodyRef} onChange={onChange} busy={busy || disabled} isPrivate={isPrivate} destination={destination} betterWords={betterWords}
+    onPreviewChange={setPreview} textareaRef={bodyRef} onChange={onChange} busy={busy || disabled} isPrivate={isPrivate} files={files} pictures={pictures} destination={destination} betterWords={betterWords}
     onSuggest={suggestionLines === null ? undefined
       : () => markdownEdit(bodyRef, onChange, (text, start, end) => insertSuggestion(text, start, end, suggestionLines))}
     field={<>
@@ -419,6 +440,10 @@ export default function MarkdownEditor({
         aria-describedby={statusId}
         placeholder={placeholder}
         {...box}
+        onPaste={event => {
+          if (!busy) files?.paste(event);
+          box?.onPaste?.(event);
+        }}
         {...(mentions.open ? mentions.inputProps : {})}
         onBlur={mentions.dismiss}
         onChange={event => {

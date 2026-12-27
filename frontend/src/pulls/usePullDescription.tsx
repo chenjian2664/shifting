@@ -20,6 +20,7 @@ import type { PullRequestDetailDto, PullRequestDto } from '../types';
 import BetterWordsButton from './BetterWordsButton';
 import MarkdownBody, { toggleMarkdownTask } from './MarkdownBody';
 import MarkdownEditor, { writesElsewhere } from './MarkdownEditor';
+import { asPosted } from './wordsPictures';
 import type { PullDetailUpdater } from './pullDetail';
 import { usePullRequestBridge } from './PullRequestWorkspace';
 import { useReviewDraft } from './ReviewDrafts';
@@ -61,7 +62,9 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
     try {
       await bridge.updatePrDescription(detail.repo, detail.number, nextBody);
       recordAttentionAction(pullRequestAttentionKey(detail), 'update');
-      onDetailUpdate(detail.repo, detail.number, current => ({ ...current, body: nextBody }));
+      const posted = asPosted(nextBody);
+      setLocalBody(current => current === nextBody ? posted : current);
+      onDetailUpdate(detail.repo, detail.number, current => ({ ...current, body: posted }));
       return true;
     }
     catch (failure) {
@@ -100,7 +103,7 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
         const nextBody = toggleMarkdownTask(body, taskIndex, checked);
         if (nextBody !== body) void persistBody(nextBody);
       } : undefined} />,
-    editor: draft !== null && <MarkdownEditor className="pr-description-editor" ariaLabel="Pull request description"
+    editor: draft !== null && <MarkdownEditor className="pr-description-editor" ariaLabel="Pull request description" pictures={{ page: detail.htmlUrl, until: 'you save it' }}
       value={draft.body} onChange={next => setDraft({ ...draft, body: next })} repository={detail.repo} busy={saving} autoFocus={opened}
       textareaRef={editorRef} preview={preview} onPreviewChange={setPreview} onSubmit={() => { void saveEdit(); }}
       betterWords={<BetterWordsButton text={draft.body} textareaRef={editorRef} repository={detail.repo} disabled={saving || preview}

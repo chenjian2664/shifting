@@ -65,6 +65,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequestSnapshot;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
+import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestContentReader;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestDiscovery;
 import io.github.shiftinglabs.shifting.core.hosting.WriteAuthorization;
@@ -1281,6 +1282,12 @@ public class PullRequestService
     public PullRequestDetail commentOnPullRequest(PullRequestRead route, String body)
     {
         return actions.commentOnPullRequest(route, body);
+    }
+
+    /** Keeps a picture with the request's repository, for words that will show it at the address this returns. An issue's repository has the same ones. */
+    public String addPicture(PullRequestRead route, PostedPicture picture)
+    {
+        return integrations.of(route.target()).writer().addPicture(route.target(), picture);
     }
 
     public boolean toggleReaction(PullRequestRead route, String target, Optional<Long> commentId, String content, Optional<Boolean> viewerHasReacted)

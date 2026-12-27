@@ -15,6 +15,7 @@
 import { useSyncExternalStore } from 'react';
 import { dropFiles, type MessageFile } from '../assistant/MessageFiles';
 import { errorMessage } from '../errorMessage';
+import { picturesIn, withPictures } from '../pulls/wordsPictures';
 import type { WorkspaceDto } from '../types';
 import { GOALS_CHANGED } from './changes';
 import type { HostingProviderName, WorkDraftDto, WorkDraftMessage, WorkItemDto } from './contracts';
@@ -179,16 +180,22 @@ export function replacedDrafts(talk: NewWorkDraft['talk']): Map<number, WorkDraf
 export const readyToCreate = (draft: NewWorkDraft, workspaces: WorkspaceDto[]): boolean => !draft.creating && draft.answering === null && draft.drafted && draft.title.trim() !== ''
   && placesFor(draft.destination, workspaces).some(workspace => workspace.id === draft.owner) && (draft.destination !== 'JIRA' || draft.type !== '');
 
+/** Whether the description goes where a picture can go with it. */
+export const takesPictures = (destination: NewWorkDraft['destination']): boolean => destination !== 'JIRA' && destination !== 'LOCAL';
+
 /**
  * Creates the work: an issue or ticket is saved locally and then posted, so its local record keeps the links and the close rule. A post that
  * failed leaves that record, which the next try uses. `onCreated` runs before the draft goes.
  */
-export async function createWork(id: string, onCreated: (itemId: string) => Promise<void>): Promise<void> {
+export async function createWork(id: string, onCreated: (itemId: string) => Promise<void>, repository?: string): Promise<void> {
   const draft = find(id);
   if (draft === undefined || draft.creating) return;
   changeDraft(id, { creating: true });
   try {
-    const saved = await save(draft);
+    const { owner, description } = draft, hosted = takesPictures(draft.destination);
+    if (!hosted && picturesIn(description).length > 0) throw new Error('Only an issue on GitHub or GitLab can show pictures. Take them out, or create it there.');
+    const saved = await save(!hosted || repository === undefined ? draft
+      : { ...draft, description: await withPictures(description, repository, picture => window.bridge.addPicture(repository, 1, picture, owner), async words => words) });
     if (draft.destination !== 'LOCAL') {
       const kind = draft.destination === 'JIRA' ? 'JIRA' : 'ISSUE';
       const [connectionId, cloudId] = draft.site.split('/');

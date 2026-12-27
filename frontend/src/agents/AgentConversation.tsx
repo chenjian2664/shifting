@@ -38,7 +38,7 @@ import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner,
 import { useListMotion } from '@shifting/ui/lists';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { MEMORY_CHANGED } from '../memory/model';
-import type { AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
+import type { AddedFile, AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
 import { AgentMark } from './AgentMark';
 import AssistantNotes from './AssistantNotes';
 import { developmentTurnRequest,draftPullRequestRequest,refineSummaryRequest } from './DevelopmentFacts';
@@ -53,6 +53,7 @@ import type { TaskDiscussionDto } from './discussions/contracts';
 import { DECIDE_FOR_ME, unconfirmedRequest } from './contracts';
 import { useAssistantSuggestion } from './assistantSuggestion';
 import { approvalDecisions, approvalQuestions, questionAnswers, type ApprovalQuestion, type PendingMessage } from './model';
+import type { QuestionFiles } from '../assistant/questionFiles';
 import Composer, { ComposerAttachments, StopButton } from '../Composer';
 import PageChips from './PageChips';
 import { joinPages, splitPages, type PageBlock } from './pageBlocks';
@@ -1002,7 +1003,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
   onOpenDiscussion?: (discussionId: string) => void;
   focusedDiscussion?: string | null;
   onHoverDiscussion?: (discussionId: string | null) => void;
-  onSelectPassage?: (passage: SelectedPassage, question: string) => Promise<unknown>;
+  onSelectPassage?: (passage: SelectedPassage, question: string, files?: AddedFile[]) => Promise<unknown>;
   /** Another discussion on the task is being answered. */
   discussionBusy?: boolean;
   /** Draws the turn's opening request in place of the bubble; gets the exact prompt the agent received. */
@@ -1608,7 +1609,7 @@ export function AgentConversation({
   onOpenDiscussion?: (discussionId: string) => void;
   focusedDiscussion?: string | null;
   onHoverDiscussion?: (discussionId: string | null) => void;
-  onSelectPassage?: (passage: SelectedPassage, question: string) => Promise<unknown>;
+  onSelectPassage?: (passage: SelectedPassage, question: string, files?: AddedFile[]) => Promise<unknown>;
   /** Another discussion on the task is being answered. */
   discussionBusy?: boolean;
   reviewRequests?: readonly ReviewRequest[];
@@ -1783,7 +1784,7 @@ export function ConversationComposer({
   sendEnabled, steerEnabled, queueEnabled, models, model, effort, serviceTier, provider = '',
   onSelectModel, providers, laneId, onSelectProvider, onAttach, attachEnabled = false,
   attachTitle = 'Files can’t be added here', attachments = [], previews = {}, onRemoveAttachment, automation, mcp,
-  composerRef, onPaste, connection, closing = false, mentions = false, onOpenMcp, routedToCi = false, ciMessageHint,
+  composerRef, onPaste, files, connection, closing = false, mentions = false, onOpenMcp, routedToCi = false, ciMessageHint,
   placeholder,
   steerTitle = 'Sends into the running turn now', queueTitle = 'Runs after this turn finishes',
   stopLabel = 'Stop this turn', stopTitle = 'Interrupts the running turn and waits for its work to stop', stopping = false, turnControls = true,
@@ -1823,6 +1824,8 @@ export function ConversationComposer({
   mcp?: React.ReactNode;
   composerRef?: React.Ref<HTMLTextAreaElement>;
   onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
+  /** Files that wait with the words until they are sent, for an agent whose messages keep none beforehand. */
+  files?: QuestionFiles;
   placeholder?: string;
   connection: AgentStreamConnectionState;
   closing?: boolean;
@@ -1917,6 +1920,7 @@ export function ConversationComposer({
           <ComposerAttachments items={attachments.filter(attachment => !pictureNames.has(attachment.name)).map(attachment => ({ id: attachment.id, name: attachment.name,
             preview: <AttachmentTile attachment={attachment} preview={previews[attachment.id]} compact /> }))}
             disabled={sending} onRemove={onRemoveAttachment} />
+          {files?.chips}
           {activeMention !== null && <div className="agt-mentions" id={mentionId} role="listbox" aria-label="Mentions">
             {activeMention.options.map(each => <button key={each.name} type="button" id={`${mentionId}-${each.name}`} role="option"
               aria-selected={each === active} tabIndex={-1} onMouseDown={event => event.preventDefault()} onClick={() => select(each.name)}>
@@ -1924,11 +1928,14 @@ export function ConversationComposer({
             </button>)}
           </div>}
         </>}
-        notice={ciMessageHint && <div className="agt-compose__hint" id={`${mentionId}-hint`} role="status">{ciMessageHint}</div>}
+        notice={<>
+          {ciMessageHint && <div className="agt-compose__hint" id={`${mentionId}-hint`} role="status">{ciMessageHint}</div>}
+          {files?.error && <p className="assistant-error" role="alert">{files.error}</p>}
+        </>}
         aria-autocomplete={mentions || onOpenMcp !== undefined ? 'list' : undefined} aria-controls={activeMention !== null ? mentionId : undefined}
         aria-activedescendant={active !== null ? `${mentionId}-${active.name}` : undefined}
         aria-describedby={ciMessageHint ? `${mentionId}-hint` : undefined}
-        onChange={event => { change(event.target.value); updateMention(event.currentTarget); }} onPaste={onPaste}
+        onChange={event => { change(event.target.value); updateMention(event.currentTarget); }} onPaste={files?.paste ?? onPaste}
         onFocus={event => updateMention(event.currentTarget)} onSelect={event => updateMention(event.currentTarget)}
         onBlur={() => setMention(null)}
         onCompositionStart={() => { composing.current = true; setMention(null); }}
@@ -1966,7 +1973,8 @@ export function ConversationComposer({
           </>}
           <StopButton variant="thin" label={stopLabel} title={stopTitle} disabled={starting} stopping={stopping} onStop={onStop} />
         </>}
-        add={turnControls && <AttachButton title={attachTitle} enabled={attachEnabled && !sending && !disabled && !closing} onAttach={onAttach} />}
+        add={turnControls && <AttachButton title={files === undefined ? attachTitle : 'Add files or photos (⌘U)'} enabled={(files !== undefined || attachEnabled) && !sending && !disabled && !closing}
+          onAttach={files?.attach ?? onAttach} />}
         end={turnControls && <ComposerModelControls models={models} model={model} effort={effort} serviceTier={serviceTier} provider={provider}
           providers={providers} laneId={laneId} onSelectProvider={onSelectProvider} onSelectModel={onSelectModel}
           disabled={sending || disabled || closing} modelLabel="Model and effort for the next message" />}>

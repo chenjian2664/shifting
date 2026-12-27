@@ -13,14 +13,16 @@
  */
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type RefObject } from 'react';
 import { FileText, Image } from 'lucide-react';
-import { pasteImage } from '../agents/clipboard';
+import { pasteImage, readPictures } from '../agents/clipboard';
+import { NO_PICTURES } from '../agents/model';
 import { fileSize, pageDetail, splitPages } from '../agents/pageBlocks';
 import { ContextChip } from '../ContextChip';
 import { errorMessage } from '../errorMessage';
 import type { AgentDraftAttachmentDto, AssistantFileDto } from '../types';
 
 /** A file added to words for the Assistant. It waits in main under its id until they are sent. */
-export type MessageFile = { id: string; title: string; detail: string; picture: boolean; /** The picture, for its chip. */ url?: string };
+export type MessageFile = { id: string; title: string; detail: string; picture: boolean; /** The picture, for its chip. */ url?: string;
+  /** What main keeps of it, for a new task's box: the picture, or the line that names a file. */ kept?: AgentDraftAttachmentDto | string };
 
 /** The backend's AssistantFiles.MAXIMUM_FILES. */
 const MAX_FILES = 8;
@@ -34,14 +36,18 @@ export function dropFiles(files: readonly MessageFile[]): void {
   if (others.length > 0) void window.bridge.discardPageTextDrafts(others).catch(() => {});
 }
 
-const picture = ({ id, name, mediaType, bytes }: AgentDraftAttachmentDto): MessageFile =>
-  ({ id, title: name, detail: fileSize(bytes.length), picture: true, url: URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mediaType })) });
+const picture = (kept: AgentDraftAttachmentDto): MessageFile => {
+  const { id, name, mediaType, bytes } = kept;
+  return { kept, id, title: name, detail: fileSize(bytes.length), picture: true, url: URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mediaType })) };
+};
 
 /** Adds files to the words of a composer that asks the Assistant, with its + or ⌘U, or a picture by pasting it; their chips go over the words. */
-export function useMessageFiles({ files, kept = 0, change, inputRef }: {
+export function useMessageFiles({ files, kept = 0, pictures = true, change, inputRef }: {
   files: readonly MessageFile[];
   /** How many go along from earlier messages. */
   kept?: number;
+  /** Whether the model they go to reads pictures, where that is known. */
+  pictures?: boolean;
   change: (update: (now: readonly MessageFile[]) => readonly MessageFile[]) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
 }) {
@@ -62,14 +68,19 @@ export function useMessageFiles({ files, kept = 0, change, inputRef }: {
     catch (failure) { setError(errorMessage(failure)); }
     inputRef.current?.focus();
   };
+  const addPictures = (added: File[]) => void add(async () => {
+    if (!pictures) throw new Error(NO_PICTURES);
+    return (await window.bridge.pasteAgentDraftAttachments(await readPictures(added))).map(picture);
+  });
   return {
     error,
+    addPictures,
     attach: () => void add(async () => {
-      const { images, text, pageIds } = await window.bridge.pickAgentDraftAttachments(true);
-      return [...images.map(picture), ...splitPages(text).pages.map((page, index) => ({ id: pageIds[index], title: page.title, detail: pageDetail(page), picture: false }))];
+      const { images, text, pageIds } = await window.bridge.pickAgentDraftAttachments(pictures);
+      const lines = text.split('\n\n');
+      return [...images.map(picture), ...splitPages(text).pages.map((page, index) => ({ id: pageIds[index], title: page.title, detail: pageDetail(page), picture: false, kept: lines[index] }))];
     }),
-    paste: (event: ClipboardEvent<HTMLTextAreaElement>) => pasteImage(event, true,
-      () => void add(async () => (await window.bridge.pasteAgentDraftAttachments()).map(picture))),
+    paste: (event: ClipboardEvent<HTMLTextAreaElement>) => pasteImage(event, true, addPictures),
     chips: <FileChips files={files} onRemove={file => {
       setError(null);
       dropFiles([file]);

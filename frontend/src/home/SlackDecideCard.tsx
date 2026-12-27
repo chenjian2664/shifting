@@ -25,6 +25,9 @@ import { useLoaded } from '../settings/saves';
 import { SlackMessage, slackStructure } from '../slack/SlackMessage';
 import { slackPieces } from '../slack/slackText';
 import { showInSlack } from '../slack/showInSlack';
+import { PictureButton } from '../agents/AddWork';
+import { dropFiles } from '../assistant/MessageFiles';
+import { useQuestionFiles } from '../assistant/questionFiles';
 import { useCardThread } from './askInCard';
 import { SourceIcon } from '../cards/Card';
 import { AiSummary, DecisionHead, FailTile, PersonName, waited, type CardKind } from './HomeCard';
@@ -179,6 +182,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const composing = useRef(false);
   const answer = useAnswer(`${card.key}:${card.posts.at(-1)?.ts ?? ''}`);
   const talk = useCardThread(card.key, false);
+  const files = useQuestionFiles(`slack:${card.key}`, box);
   const group = useSlackGroupWorkspaces().find(workspace => workspace.team === card.serverId);
   const me = group?.userId ?? null;
   const view = useSlackView();
@@ -330,8 +334,10 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   };
   /** `own` are the words in the box, not those of Continue or Try again. What is pasted among them stands in quotation marks for the Assistant. */
   const ask = async (body: string, own = false) => {
-    const { quoted, words: { parts } } = pasted, told = own ? quoted : body;
-    const taken = await talk.send(told, told, [], card.key, []);
+    const { quoted, words: { parts } } = pasted, told = own ? quoted : body, going = own ? files.take() : [];
+    const taken = await talk.send(told, told, [], card.key, [], going);
+    if (taken) dropFiles(going);
+    else files.back(going);
     // The box can hold other words by then: typed since, or a reply that stands there beside Continue and Try again.
     const stands = readReply(), since = stands.trimStart(), added = since.startsWith(body) ? since.slice(body.length) : '';
     /** Puts words in the box that end with the last `stay` letters of it. The card can have gone and come back meanwhile, so what is pasted among them is looked up anew. */
@@ -377,14 +383,14 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     requestAnimationFrame(() => box.current?.focus());
   };
   // The name can still be there: alone, or typed beside the token before that was deleted.
-  const isReply = () => words !== '' && !askedInstead(`${words} `, words.length + 1);
+  const isReply = () => (words !== '' || files.any) && !askedInstead(`${words} `, words.length + 1);
   const send = () => {
     if (!isReply()) return;
     const body = withMentions(text, picked);
     // While the agent still has the question, a reply only tells the sender so: it is a part of the card, which stays on its hand-off.
     const working = handoff !== null && (handoffLive(handoff) || handoff.status === 'NEEDS_YOU');
     hold(working ? `${card.key}:reply` : card.key, REPLY, subject, async () => {
-      const sent = await window.bridge.sendSlack({ team: card.serverId, channelId: card.channelId, threadTs: flat ? null : card.threadTs, text: body });
+      const sent = await files.send(added => window.bridge.sendSlack({ team: card.serverId, channelId: card.channelId, threadTs: flat ? null : card.threadTs, text: body, files: added }));
       // What was written since is the next message, and stays.
       if (replies.get(card.key) === text) {
         put('', false);
@@ -404,7 +410,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     finally { setPolishing(null); }
   };
   const openInSlack = () => showInSlack(card.serverId, card.channelId, flat ? null : card.threadTs);
-  const sendWords = () => { if (assistant) void ask(words, true); else send(); };
+  const sendWords = () => { if (!assistant) send(); else if (words !== '') void ask(words, true); };
   const openHere = () => { void openInSlack().catch(failure => setNote({ error: true, words: errorMessage(failure) })); };
   const putInSlack = async () => {
     if (!isReply()) return;
@@ -529,7 +535,8 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
               <span className="slack-dest">{dm ? 'Replies to' : catchUp ? 'Posts in' : 'Replies in'} <span>{where}</span> on Slack as <span>{myName}</span></span>
               {drafted && <span className="slack-drafted" title="Not posted until you send it"><Sparkle aria-hidden="true" />Drafted</span>}
             </>}
-          sendDisabled={assistant && talk.running} onSend={sendWords}
+          sendDisabled={assistant && talk.running} onSend={sendWords} onPaste={event => { files.paste(event); pasted.box.onPaste(event); }} over={files.any ? files.chips : undefined}
+          add={<PictureButton className="agt-compose__chip is-icon" enabled={acting === undefined && polishing === null} onPick={files.addPictures} />}
           onChange={change} onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={event => { composing.current = false; change(event.currentTarget.value); }}
           onSelect={event => setCaret(event.currentTarget.selectionStart)} onBlur={() => setCaret(null)} onKeyDown={keyDown}
@@ -561,6 +568,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
             </div>
           )}
         </Composer>
+        {files.error !== null && <p className="slack-reply-note is-error" role="alert">{files.error}</p>}
         {note !== null && <p className={`slack-reply-note${note.error ? ' is-error' : ''}`} role={note.error ? 'alert' : 'status'}>{note.words}</p>}
         {talk.error !== null && <p className="slack-reply-note is-error" role="alert">{talk.error}</p>}
         {sentReply !== null && (
@@ -570,7 +578,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
         )}
         <AnswerButtons acting={acting}
           end={<Button variant="ghost" size="sm" type="button" className="upfront-button" onClick={openHere}>Open in Slack<ArrowUpRight size={14} aria-hidden="true" /></Button>}>
-          <Button size="sm" type="button" className="upfront-button is-primary" disabled={words === '' || polishing !== null || (assistant && talk.running)}
+          <Button size="sm" type="button" className="upfront-button is-primary" disabled={(words === '' && (assistant || !files.any)) || polishing !== null || (assistant && talk.running)}
             title={assistant ? 'Stays in Shifting; nothing is posted (Enter)' : `Posts your reply in ${where} (Enter)`} onClick={sendWords}>
             {assistant ? <Sparkle size={14} aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}{assistant ? 'Ask Assistant' : 'Send'}
           </Button>
@@ -587,7 +595,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
           <Button variant="ghost" size="sm" type="button" className="upfront-button" title="Clears it until someone writes again" onClick={done}>
             <Check size={14} aria-hidden="true" />Done
           </Button>
-          {more(words === '' || assistant ? [] : [{ id: 'put', label: 'Put in Slack', icon: <FilePen size={14} aria-hidden="true" />, hint: 'send it from Slack', run: () => void putInSlack() }])}
+          {more(words === '' || assistant || files.any ? [] : [{ id: 'put', label: 'Put in Slack', icon: <FilePen size={14} aria-hidden="true" />, hint: 'send it from Slack', run: () => void putInSlack() }])}
         </AnswerButtons>
       </div>
       {answer.jump({ icon: kind.icon, text: slackVerdict(card) })}

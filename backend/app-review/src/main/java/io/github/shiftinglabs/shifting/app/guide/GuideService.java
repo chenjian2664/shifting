@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.guide;
 import com.google.common.hash.Hashing;
 import io.github.shiftinglabs.codej.Turn;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 import io.github.shiftinglabs.shifting.app.guide.GuideLesson.Note;
 import io.github.shiftinglabs.shifting.app.guide.GuideSources.Snapshot;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
@@ -85,7 +86,7 @@ public class GuideService
                 job, Optional.ofNullable(failures.get(target.key())));
     }
 
-    public GuideView start(Subject subject, GuideRequest request, List<GuideFile> files)
+    public GuideView start(Subject subject, GuideRequest request, List<QuestionFile> files)
     {
         Target target = resolve(subject);
         GuideView view = view(target);
@@ -115,7 +116,7 @@ public class GuideService
         return view(target);
     }
 
-    private void generate(Target target, Job job, GuideRequest request, List<GuideFile> files, Optional<GuideLesson> prior, Optional<GuideLesson> previous)
+    private void generate(Target target, Job job, GuideRequest request, List<QuestionFile> files, Optional<GuideLesson> prior, Optional<GuideLesson> previous)
     {
         try {
             if (job.stopped) {

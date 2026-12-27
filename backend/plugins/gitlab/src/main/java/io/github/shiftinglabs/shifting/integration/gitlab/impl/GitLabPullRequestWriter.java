@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingUrls;
 import io.github.shiftinglabs.shifting.core.hosting.MergeStrategy;
+import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestWriter;
 import io.github.shiftinglabs.shifting.core.hosting.Reaction;
 import io.github.shiftinglabs.shifting.core.hosting.ReviewVerdict;
@@ -149,6 +150,17 @@ public final class GitLabPullRequestWriter
         http.post(target.access(), path, new Emoji(emoji), Void.class);
         return true;
     }
+
+    @Override
+    public String addPicture(HostingTarget target, PostedPicture picture)
+    {
+        return http.upload(target.access(), projectPath(target) + "/uploads", picture, StoredPicture.class).body().flatMap(stored -> Optional.ofNullable(stored.url()))
+                .filter(url -> url.matches("/uploads/[^\\s()<>]+")).orElseThrow(() -> new HostingFailure(INVALID_RESPONSE, "GitLab did not take the picture."));
+    }
+
+    /** The address counts from the project, as GitLab reads it in Markdown. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record StoredPicture(String url) {}
 
     @Override
     public void updateTitle(HostingTarget target, int number, String title)

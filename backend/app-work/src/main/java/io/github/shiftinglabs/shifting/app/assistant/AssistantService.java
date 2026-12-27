@@ -38,6 +38,7 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.agent.runtime.StoppableTurn;
 import io.github.shiftinglabs.shifting.app.brief.BriefRules;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
@@ -804,7 +805,7 @@ public class AssistantService
      * @throws IllegalArgumentException when the item is not one of the conversation's reports
      */
     // Under append's lock, so a reply sent twice at once still keeps one receipt.
-    public synchronized String reply(String conversationId, String itemId, String text, String key)
+    public synchronized String reply(String conversationId, String itemId, String text, String key, List<QuestionFile> added)
     {
         checkArgument(AssistantConversation.isId(conversationId), "conversationId is not a conversation id");
         List<AssistantItem> items = store.items(conversationId);
@@ -814,7 +815,7 @@ public class AssistantService
         }
         TaskId task = items.stream().filter(item -> item.id().equals(itemId)).findFirst().flatMap(AssistantItem::report).flatMap(report -> report.target().id())
                 .flatMap(AssistantRows::taskId).orElseThrow(() -> new IllegalArgumentException("That is not one of this conversation's reports"));
-        AssistantItem receipt = commands.reply(conversationId, task, text, key);
+        AssistantItem receipt = commands.reply(conversationId, task, text, key, added);
         append(receipt);
         return receipt.id();
     }
@@ -827,10 +828,10 @@ public class AssistantService
      * @return whether the words wait behind the task's current turn
      * @throws IllegalArgumentException when the task is gone
      */
-    public boolean sendToTask(String taskId, String text, String key)
+    public boolean sendToTask(String taskId, String text, String key, List<QuestionFile> added)
     {
         TaskId task = AssistantRows.taskId(taskId).orElseThrow(() -> new IllegalArgumentException("That is not a task"));
-        return commands.send(task, text, key);
+        return commands.send(task, text, key, added);
     }
 
     /**

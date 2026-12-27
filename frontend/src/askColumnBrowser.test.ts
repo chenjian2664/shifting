@@ -20,5 +20,5 @@ it('draws Ask beside the page as the design does', async () => {
     styles: true, width: 1400, height: 900, timeoutMs: 40_000,
   });
   expect(results.filter(result => result.error)).toEqual([]);
-  expect(results).toHaveLength(20);
+  expect(results).toHaveLength(21);
 }, deadline(60_000));

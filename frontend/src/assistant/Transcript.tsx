@@ -22,7 +22,7 @@ import { clockTime } from '../home/today';
 import { requestPullComment } from '../pulls/PullOverview';
 import { APPROVAL_NOTICE, type AppNotice } from '../notices/contracts';
 import type { SettingsSection } from '../settings/routes';
-import type { AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantRowDto, AssistantViewDto } from '../types';
+import type { AddedFile, AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantRowDto, AssistantViewDto } from '../types';
 import AssistantList from './AssistantList';
 import { ApprovalCard, NoticeCard, StopButton } from './Cards';
 import DraftCard, { TaskDraftCard } from './DraftCard';
@@ -127,8 +127,8 @@ export default function Transcript({ conversation, chat, notices, chatEnabled, t
     if (task != null) latestReports.set(task, item.id);
   }
   // The user's words go straight to the report's task, with no model between; the receipt comes with the next read, a failure in the card.
-  const replyOnReport = (itemId: string) => (text: string, key: string): Promise<void> =>
-    window.bridge.replyFromAssistant(conversation, itemId, text, key).then(() => onRefresh());
+  const replyOnReport = (itemId: string) => (text: string, key: string, files?: AddedFile[]): Promise<void> =>
+    window.bridge.replyFromAssistant(conversation, itemId, text, key, ...files === undefined ? [] : [files]).then(() => onRefresh());
   const reportEntry = (item: AssistantItemDto) => {
     const notice = notices.find(each => each.id === item.report?.noticeId);
     // Not while the task waits on an approval, which its card's buttons answer.
@@ -240,7 +240,7 @@ function Report({ item, notice, conversation, onAnswered, onOpenNotice, onClearN
   onOpenNotice: (id: string) => void;
   onClearNotice: (id: string) => void;
   onShow: (target: AgendaTargetDto) => void;
-  onReply?: (text: string, key: string) => Promise<void>;
+  onReply?: (text: string, key: string, files?: AddedFile[]) => Promise<void>;
 }) {
   const shared = useContext(Digests);
   const report = item.report;

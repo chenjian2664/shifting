@@ -13,6 +13,7 @@
  */
 /** Wire shapes for the Agent review tab. Parsed once, so a malformed field never reaches a card. */
 
+import { questionFiles } from '../../agents/discussions/contracts';
 import type { DiffRow } from '../../diffParse';
 import type { SuggestionBase } from '../MarkdownBody';
 import { count, object, oneOf, optionalCount, optionalText, text, type WithOptional } from '../wireParse';
@@ -351,6 +352,7 @@ function parseMessage(value: unknown) {
     createdAt: text(message.createdAt, 'message time'),
     /** Set for a finding reply written by a development task. */
     developerTaskId: optionalText(message.developerTaskId),
+    ...questionFiles(message.files),
     ...message.developerAnswering === true ? { developerAnswering: true } : {},
   };
 }

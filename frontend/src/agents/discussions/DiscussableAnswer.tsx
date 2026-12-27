@@ -16,9 +16,12 @@
 import Composer from '../../Composer';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 
+import { useQuestionFiles } from '../../assistant/questionFiles';
+import { AttachButton } from '../AddWork';
 import { DiscussionFooter } from './DiscussionFooter';
 import { errorMessage } from '../../errorMessage';
 import { renderMarkdownBlocks } from '../markdown';
+import type { AddedFile } from '../../types';
 import { ANSWERING_ELSEWHERE, type TaskDiscussionDto } from './contracts';
 
 /** Below this a selection is a stray click rather than a passage; the service refuses it too. */
@@ -69,7 +72,7 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
   /** The discussion whose passage the reader is pointing at, from the transcript or the panel. */
   focused?: string | null;
   /** Settles once the question is recorded; a rejection keeps the composer and its draft open. */
-  onSelect?: (passage: SelectedPassage, question: string) => Promise<unknown>;
+  onSelect?: (passage: SelectedPassage, question: string, files?: AddedFile[]) => Promise<unknown>;
   onOpen?: (discussionId: string) => void;
   onHover?: (discussionId: string | null) => void;
 }): React.ReactElement {
@@ -80,6 +83,8 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
   const anchor = useRef<HTMLDivElement>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [draft, setDraft] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
+  const files = useQuestionFiles(`passage:${turnId}`, box);
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   // A composer the reader moved or resized keeps where they put it until it closes.
@@ -248,7 +253,7 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
     setSending(true);
     setRefusal(null);
     try {
-      await onSelect(passage, question);
+      await files.send(added => added === undefined ? onSelect(passage, question) : onSelect(passage, question, added));
       setDraft('');
       place(null);
     }
@@ -323,12 +328,13 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
                 <span className="agt-disc-pop__rail" />
                 <span className="agt-disc-pop__text">{offer.passage.quote}</span>
               </div>
-              <Composer variant="thin" className="agt-disc-pop__body" autoFocus aria-label="Ask about this passage" placeholder="Ask about this passage…"
+              <Composer variant="thin" className="agt-disc-pop__body" inputRef={box} autoFocus aria-label="Ask about this passage" placeholder="Ask about this passage…"
                 value={draft} readOnly={sending} onChange={event => setDraft(event.target.value)} onSubmit={() => { void ask(offer.passage); }}
                 submitShortcut="mod-enter" submitEnabled={draft.trim() !== '' && !busy && !sending} busy={sending}
                 submitLabel="Ask" submitContent="Ask" submitTitle={busy ? ANSWERING_ELSEWHERE : undefined}
-                notice={<span className="agt-disc-pop__refusal" role="alert">{refusal}</span>}>
-                <button className="agt-compose__chip" type="button" disabled={sending} onClick={() => { setDraft(''); place(null); }}>Cancel</button>
+                onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled={!sending} onAttach={files.attach} />}
+                notice={<span className="agt-disc-pop__refusal" role="alert">{files.error ?? refusal}</span>}>
+                <button className="agt-compose__chip" type="button" disabled={sending} onClick={() => { setDraft(''); files.clear(); place(null); }}>Cancel</button>
               </Composer>
             </div>
           )}

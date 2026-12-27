@@ -36,7 +36,10 @@ import {
 } from '../../agents/model';
 import { alreadySent, CHECKING_ACCEPTANCE, unconfirmedRequest } from '../../agents/contracts';
 import { addToDraft } from '../../agents/pageBlocks';
+import { AttachButton } from '../../agents/AddWork';
 import { TO_AGENT } from '../../agents/pasted';
+import { dropFiles } from '../../assistant/MessageFiles';
+import { added, useQuestionFiles } from '../../assistant/questionFiles';
 import { draftOf, usePreparedAgentInput } from '../../agents/preparedInput';
 import { useReviewCardFocus } from '../../agents/reviewCardNavigation';
 import { gaveUpOn, useBackgroundRead, useRestart } from '../../agents/useBackgroundRead';
@@ -193,6 +196,8 @@ export default function AgentReviewTab({
   useEffect(() => { onLost?.(lost); }, [lost, onLost]);
   const [approvals, setApprovals] = useState<AgentPendingApprovalDto[]>([]);
   const [composer, setComposer] = useReviewDraft('message', '', unsentWords('task', draftId));
+  const composerBox = useRef<HTMLTextAreaElement>(null);
+  const files = useQuestionFiles(`review-message:${draftId}`, composerBox);
   usePreparedAgentInput(mode === 'conversation' ? review?.task.id ?? null : null, text => setComposer(current => addToDraft(current, text)));
   const [providers, setProviders] = useState<ModelProviderDto[]>([]);
   const models = useMemo(() => providers.flatMap(provider => provider.models), [providers]);
@@ -209,6 +214,8 @@ export default function AgentReviewTab({
   const [ending, setEnding] = useState(false);
   const [commitsWanted, setCommitsWanted] = useState(false);
   const [askText, setAskText] = useReviewDraft('ask', '', unsentWords('review', mode === 'cards' ? review?.id ?? '' : ''));
+  const askBox = useRef<HTMLTextAreaElement>(null);
+  const askFiles = useQuestionFiles(`review-ask:${review?.id}`, askBox);
   useEffect(() => {
     if (mode === 'cards' && focusReviewCard?.target.kind === 'card') setReportRunId(focusReviewCard.target.runId);
     if (focusReviewCard?.target.kind === 'card') setPanel(focusReviewCard.target.cardId.endsWith(':details') ? 'activity' : 'ask');
@@ -645,7 +652,7 @@ export default function AgentReviewTab({
     const text = composer.trim();
     if (text === '') return;
     const key = submissions.keyFor(delivery === 'TURN' ? 'send' : delivery === 'STEER' ? 'steer' : 'queue',
-      review.activeTurn?.id ?? review.task.id, review.task.id, text, []);
+      review.activeTurn?.id ?? review.task.id, review.task.id, text, files.ids);
     // A lost response can be retried after its original event has already reached history.
     const after = pendingSend.current?.key === key ? pendingSend.current.after : conversationRef.current.lastSequence;
     const sent = { text, attachments: [], after, delivery };
@@ -655,12 +662,15 @@ export default function AgentReviewTab({
       setConversation(current => ({ ...current, pendingMessage: sent }));
       setComposer('');
     }
+    const going = files.take();
     // A steer or a queued message waits in the box for its reply; words added meanwhile are the next draft.
     const clearSent = () => { if (delivery !== 'TURN') setComposer(current => current.startsWith(composer) ? current.slice(composer.length).trimStart() : current); };
     try {
       // A steer is for the turn on screen; the retained key also makes changing delivery after a lost answer safe.
-      const updated = await window.bridge.messageAgentReview(review.id, text, delivery, key, delivery === 'STEER' ? review.activeTurn?.id : undefined);
+      const updated = await window.bridge.messageAgentReview(review.id, text, delivery, key, delivery === 'STEER' ? review.activeTurn?.id : undefined,
+        ...going.length === 0 ? [] : [added(going)]);
       submissions.settled(key);
+      dropFiles(going);
       // Also when Stop was pressed meanwhile, or another review is on the page by now.
       clearSent();
       if (pendingSend.current?.key === key && conversationRef.current.pendingMessage === null) pendingSend.current = null;
@@ -669,6 +679,8 @@ export default function AgentReviewTab({
       recordReviewAttentionAction(review, 'prompt');
     }
     catch (failure) {
+      if (alreadySent(failure)) dropFiles(going);
+      else files.back(going);
       if (!current()) {
         // The page was left, or Stop came after it. It is on its way no more, and words that did not get through wait for the box.
         setConversation(now => now.pendingMessage === sent ? { ...now, pendingMessage: null } : now);
@@ -777,8 +789,10 @@ export default function AgentReviewTab({
           }}
           now={now}
           composer={composer}
+          composerRef={composerBox}
+          files={files}
           busy={busy}
-          onCompose={text => { if (!busy) submissions.draftChanged(review.task.id, text, []); setComposer(text); }}
+          onCompose={text => { if (!busy) submissions.draftChanged(review.task.id, text, files.ids); setComposer(text); }}
           onSend={() => { void message('TURN'); }}
           onSteer={() => { void message('STEER'); }}
           onQueue={() => { void message('QUEUE'); }}
@@ -803,10 +817,10 @@ export default function AgentReviewTab({
     const body = askText.trim();
     if (body === '') return;
     // A retry keeps the question's key, so a lost answer cannot ask twice. The whole review has no revisions: 1 fills the field.
-    const identity = `${review.id}:${body}`;
+    const identity = `${review.id}:${body}:${askFiles.ids.join()}`;
     const idempotencyKey = askKeys.get(identity) ?? `review-ask:${crypto.randomUUID()}`;
     askKeys.set(identity, idempotencyKey);
-    onReviewChange(await window.bridge.askAgentReview(review.id, null, 1, body, idempotencyKey));
+    onReviewChange(await askFiles.send(files => window.bridge.askAgentReview(review.id, null, 1, body, idempotencyKey, ...files === undefined ? [] : [files])));
     askKeys.delete(identity);
     // Words added meanwhile are the next question.
     setAskText(now => now.startsWith(askText) ? now.slice(askText.length).trimStart() : now);
@@ -1024,16 +1038,21 @@ export default function AgentReviewTab({
               <div className="sm-panel__head"><span className="sm-label">Ask the reviewer</span><span className="sm-dim sm-small">whole review</span><span className="sm-gap" />{closePanel}</div>
               <div className="sm-panel__body">
                 <ReviewThread review={review} messages={askMessages} viewerLogin={viewer?.login ?? ''} viewerAvatarUrl={viewer?.avatarUrl ?? null} />
-                <ThinComposer field={<textarea {...TO_AGENT} className="agt-compose__input" rows={1} value={askText} disabled={!canAsk} placeholder="Ask about the whole review"
+                <ThinComposer field={<>{askFiles.chips}<textarea {...TO_AGENT} ref={askBox} className="agt-compose__input" rows={1} value={askText} disabled={!canAsk} placeholder="Ask about the whole review"
                   aria-label="Ask the reviewer about the whole review" onChange={event => setAskText(event.target.value)}
+                  onPaste={event => { askFiles.paste(event); TO_AGENT.onPaste(event); }}
                   onKeyDown={event => {
                     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
                     event.preventDefault();
                     // The key sends what the button would, and like the button not while another request is out.
                     if (canAsk && !busy) void askWhole();
-                  }} />}
-                  end={onOpenWorkspace !== undefined && <button type="button" className="agt-compose__chip" onClick={onOpenWorkspace}>Reviewer’s conversation
-                    <ArrowUpRight size={16} aria-hidden="true" /></button>}>
+                  }} /></>}
+                  notice={askFiles.error !== null && <p className="assistant-error" role="alert">{askFiles.error}</p>}
+                  end={<>
+                    <AttachButton title="Add files or photos (⌘U)" enabled={canAsk && !busy} onAttach={askFiles.attach} />
+                    {onOpenWorkspace !== undefined && <button type="button" className="agt-compose__chip" onClick={onOpenWorkspace}>Reviewer’s conversation
+                      <ArrowUpRight size={16} aria-hidden="true" /></button>}
+                  </>}>
                   <Button size="sm" type="button" pending={pendingAction === 'ask'} disabled={pendingAction !== 'ask' && (!canAsk || busy || askText.trim() === '')}
                     title={review.state === 'CLOSED' ? 'This review has ended' : askQueues(review) ? 'The reviewer is busy. Your question queues.' : undefined}
                     onClick={() => { void askWhole(); }}><MessageSquare aria-hidden="true" />{askQueues(review) ? 'Queue question' : 'Ask'}</Button>

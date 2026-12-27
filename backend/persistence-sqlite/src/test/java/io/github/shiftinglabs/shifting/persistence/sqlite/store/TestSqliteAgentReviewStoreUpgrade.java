@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.core.domain.AssistantFile;
 import io.github.shiftinglabs.shifting.core.review.ReviewCommit;
 import io.github.shiftinglabs.shifting.core.review.ReviewMessage;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
@@ -106,14 +107,17 @@ class TestSqliteAgentReviewStoreUpgrade
         ReviewRun ended = store.updateRun(stored.ended(ReviewRun.State.INCOMPLETE, Optional.of("Nothing continues it"), NOW.plusSeconds(1)));
         ReviewMessage question = store.listMessages("review-1").getFirst();
         assertThat(question.findingId()).isEmpty();
+        assertThat(question.files()).isEmpty();
         ReviewMessage delivered = store.updateMessage(new ReviewMessage(question.id(), question.reviewId(), question.findingId(), question.author(), question.body(),
-                question.targetRevision(), question.runId(), Optional.of("turn-3"), Optional.empty(), question.version(), question.createdAt(), Optional.empty()));
+                question.targetRevision(), question.runId(), Optional.of("turn-3"), Optional.empty(), question.version(), question.createdAt(), Optional.empty(),
+                ImmutableList.of(new AssistantFile("picture-1", "shot.png", Optional.of("image/png"), 9))));
         entities.flush();
         entities.clear();
 
         assertThat(store.findRun(run.id())).contains(ended.withVersion(ended.version()));
         assertThat(store.findRun(run.id()).orElseThrow().active()).isFalse();
         assertThat(store.findMessage("question").orElseThrow().turnId()).isEqualTo(delivered.turnId());
+        assertThat(store.findMessage("question").orElseThrow().files()).isEqualTo(delivered.files());
     }
 
     // The review tables as Hibernate created them for a released version: before reviews could cover chosen commits, and while a run kept the

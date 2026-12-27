@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { Clock } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import Avatar from '../../Avatar';
+import { FileChips, sentFiles } from '../../assistant/MessageFiles';
 import MarkdownBody from '../MarkdownBody';
 import { ProviderAvatar } from '../../agents/ProviderIcon';
 import type { AgentReviewDto, ReviewMessageDto } from './contracts';
@@ -56,6 +57,7 @@ export default function ReviewThread({ review, messages, viewerLogin, viewerAvat
               // A paused question waits for Resume in the conversation; it does not run by itself.
               : <span className="sm-queued" title={`${review.queuePause} Resume it in the reviewer's conversation.`}><Clock size={12} aria-hidden="true" />Paused</span>)}
           </div>
+          <FileChips files={sentFiles(message.files)} />
           <MarkdownBody body={message.body} repository={review.repo} />
         </div>
       </div>

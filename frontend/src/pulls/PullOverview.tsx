@@ -192,6 +192,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
         workspaceId={contributorsWorkspaceId}
         candidates={mentionCandidates(detail)}
         repository={pr.repo}
+        page={pr.htmlUrl}
         pullRequestNumber={pr.number}
         onDraftChange={() => { void saveDraft(pr); }}
         onClose={state?.toLowerCase() === 'open' && (detail.viewerCanWrite || pr.origin === 'AUTHORED')
@@ -790,7 +791,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
     <footer className="lrc__foot is-composing">
       <MarkdownEditor value={body} onChange={next => { setReplying(true); setBody(next); }} repository={pr.repo} suggestion={suggestion}
         textareaRef={textareaRef} autoFocus={opened && !drafted} preview={preview} onPreviewChange={setPreview}
-        ariaLabel="Reply to review thread" placeholder="Reply to this thread…" busy={staging.busy} error={error || staging.error}
+        pictures={{ page: pr.htmlUrl, until: drafted ? 'you comment' : 'you reply' }} ariaLabel="Reply to review thread" placeholder="Reply to this thread…" busy={staging.busy} error={error || staging.error}
         // Agent drafts require an explicit button click, never the private composer's send key.
         onSubmit={drafted ? undefined : submit}
         onCancel={() => { if (body.trim() === '') discard(); }}
@@ -959,7 +960,7 @@ export function CommentEditor({ pr, target, commentId, body, draft, suggestion, 
   };
   return (
     <MarkdownEditor value={draft} onChange={onDraftChange} repository={pr.repo} suggestion={suggestion}
-      textareaRef={textareaRef} autoFocus={autoFocus} ariaLabel="Edit comment" preview={preview} onPreviewChange={setPreview}
+      textareaRef={textareaRef} autoFocus={autoFocus} ariaLabel="Edit comment" pictures={{ page: pr.htmlUrl, until: 'you save it' }} preview={preview} onPreviewChange={setPreview}
       error={error} onSubmit={save}
       betterWords={<BetterWordsButton text={draft} textareaRef={textareaRef} repository={pr.repo} disabled={preview}
         onError={failure => setError(failure === null ? '' : errorMessage(failure))} />}>
@@ -1179,6 +1180,7 @@ export function DiscussionComposer({
   workspaceId,
   candidates,
   repository,
+  page,
   pullRequestNumber,
   closeLabel = 'Close pull request',
   onClose,
@@ -1191,6 +1193,8 @@ export function DiscussionComposer({
   workspaceId?: string;
   candidates: MentionCandidate[];
   repository: string;
+  /** Where the host shows the pull request or issue. */
+  page?: string | null;
   pullRequestNumber?: number;
   closeLabel?: string;
   onClose?: () => Promise<void>;
@@ -1260,7 +1264,7 @@ export function DiscussionComposer({
   return (
     <section className="pr-composer">
       <CommentHeading viewer={viewer}>Add a comment</CommentHeading>
-      <MarkdownComposer value={body} repository={repository} preview={preview} textareaRef={textareaRef} onChange={setBody} busy={closing !== null}
+      <MarkdownComposer value={body} repository={repository} pictures={{ page: page ?? null, until: 'you comment' }} preview={preview} textareaRef={textareaRef} onChange={setBody} busy={closing !== null}
         onPreviewChange={next => {
           setPreview(next);
           if (next) { mentions.dismiss(); command.dismiss(); }

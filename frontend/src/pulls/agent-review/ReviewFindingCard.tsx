@@ -19,6 +19,7 @@ import {
   ArrowUpRight, BookOpen, ChevronDown, CircleCheck, Clock, Code, Copy, Database, Layers, Link2, Lock, MoreHorizontal, Pencil, Undo2, Wrench, Check,
 } from 'lucide-react';
 import Avatar from '../../Avatar';
+import { useQuestionFiles } from '../../assistant/questionFiles';
 import MarkdownBody, { markdownBlocks } from '../MarkdownBody';
 import CodeExcerpt from '../CodeExcerpt';
 import type { DiffRow } from '../../diffParse';
@@ -33,12 +34,15 @@ import { askLabel, codeChangedSince, draftItemFor, findingPublication, findingRe
 import { plural, shortSha } from '@shifting/ui/displayText';
 import { CardAction, MenuButton, SeverityTile, severityOf } from './parts';
 import { usePointTarget } from '../../assistant/pointTargets';
+import type { AddedFile } from '../../types';
 
 export type FindingActions = {
   onRequestFix?: (finding: ReviewFindingDto, instruction: string) => Promise<void>;
-  onAsk: (finding: ReviewFindingDto, message: string) => Promise<void>;
+  onAsk: (finding: ReviewFindingDto, message: string, files?: AddedFile[]) => Promise<void>;
+  /** Not in the code editor's window, which has no way to pick or paste one. */
+  asksWithFiles?: boolean;
   /** Asks the dev agent of the user's own pull request, whose answer joins the finding's talk. */
-  onAskDeveloper?: (finding: ReviewFindingDto, message: string) => Promise<void>;
+  onAskDeveloper?: (finding: ReviewFindingDto, message: string, files?: AddedFile[]) => Promise<void>;
   /** Resolves the finding privately; with remember, the reason is also kept as the user's rule for the finding's file. */
   onResolve: (finding: ReviewFindingDto, reason: string, remember?: boolean) => Promise<void>;
   onReopen: (finding: ReviewFindingDto) => Promise<void>;
@@ -102,6 +106,8 @@ export default function ReviewFindingCard({
   const [remember, setRemember] = useReviewDraft(findingKey(finding.id, 'remember'), false, words);
   const [text, setText] = useReviewDraft(findingKey(finding.id, 'text'), '', words);
   const [edited, setEdited] = useReviewDraft<FindingEdit | null>(findingKey(finding.id, 'edit'), null, words);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const files = useQuestionFiles(`finding:${finding.id}`, box);
   const composer = opened || edited !== null || text.trim() !== '' ? kept : null;
   const [error, setError] = useState<string | null>(null);
   /** What was pressed, for the button that waits. */
@@ -146,6 +152,7 @@ export default function ReviewFindingCard({
     setError(null);
     setComposer(null);
     setText('');
+    files.clear();
     setRemember(false);
     setEdited(null);
   };
@@ -165,7 +172,7 @@ export default function ReviewFindingCard({
     resolving.current = composer === 'resolve';
     if (await attempt(async () => {
       if (composer === 'fix') { await actions.onRequestFix?.(finding, body); setFixSent(true); }
-      if (composer === 'ask') await actions.onAsk(finding, body);
+      if (composer === 'ask') await files.send(added => actions.onAsk(finding, body, ...added === undefined ? [] : [added]));
       if (composer === 'resolve') await actions.onResolve(finding, body, remember);
       if (composer === 'post') await actions.onPostNow(finding, body);
       // Another change to the review is none to this text.
@@ -253,6 +260,8 @@ export default function ReviewFindingCard({
       repository={review.repo}
       workspaceId={review.workspaceId}
       value={text}
+      textareaRef={box}
+      files={composer === 'ask' && actions.asksWithFiles ? files : undefined}
       suggestion={composer === 'post' ? suggestion : undefined}
       autoFocus={opened}
       busy={busy}

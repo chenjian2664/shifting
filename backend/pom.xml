@@ -45,7 +45,7 @@
         <guava.version>33.4.8-jre</guava.version>
         <lombok.version>1.18.46</lombok.version>
         <sqlite-jdbc.version>3.47.1.0</sqlite-jdbc.version>
-        <shifting-codej.version>0.179.0-4</shifting-codej.version>
+        <shifting-codej.version>0.179.0-5</shifting-codej.version>
         <!-- Newer than Spring Boot 3.5.0's own, to close the holes known in them. -->
         <httpclient5.version>5.6.6</httpclient5.version>
         <httpcore5.version>5.4.4</httpcore5.version>

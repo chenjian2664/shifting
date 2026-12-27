@@ -58,6 +58,7 @@ import type { LocalReviewThreadDto, LocalReviewThreads } from './local-review/ty
 import MarkdownBody, { type SuggestionBase } from './MarkdownBody';
 import MarkdownEditor, { CommentHeading, keepWriting } from './MarkdownEditor';
 import { type Activity, send, useOutgoingThreads } from './outgoing';
+import { picturesIn } from './wordsPictures';
 import { commentedCodeLines, isWrittenIn, ReviewThread, threadCommentedLines, writeBehind } from './PullOverview';
 import { lineButton, useKeptKeyboard } from './useKeptKeyboard';
 import { useNearView } from './useNearView';
@@ -1043,6 +1044,8 @@ export type ReviewLineComposerProps = {
   place: string;
   viewer?: PullRequestViewer | null;
   review?: { repo: string; workspaceId?: string };
+  /** Where the host shows the pull request. */
+  page?: string | null;
   canReview: boolean;
   /** Why Add to review and Comment now are unavailable on this range, given instead of letting the provider refuse it. */
   reviewDisabledReason?: string | null;
@@ -1069,6 +1072,7 @@ export function ReviewLineComposer({
   place,
   viewer,
   review,
+  page,
   canReview,
   reviewDisabledReason = null,
   body,
@@ -1091,6 +1095,7 @@ export function ReviewLineComposer({
   const isPrivate = askAgent !== undefined && !canReview;
   const pasted = usePasted(body, kept, keep, isPrivate);
   const ask = () => askAgent?.onSend(pasted.quoted);
+  const pictured = picturesIn(body).length > 0;
   if (askAgent?.sending) return <p className="pr-local-review__note" role="status">Sending…</p>;
   const postNow = () => {
     keepWriting(bodyRef, preview, onPreviewChange);
@@ -1113,6 +1118,7 @@ export function ReviewLineComposer({
       header={<CommentHeading viewer={viewer}>{heading}</CommentHeading>}
       isPrivate={isPrivate}
       box={pasted.box}
+      pictures={review && { page: page ?? null, until: 'you add it' }}
       statusMessage={[askAgent?.disabledReason, canReview ? reviewDisabledReason : null].filter(Boolean).join(' ')}
       error={error}
       busy={staging.busy}
@@ -1132,8 +1138,8 @@ export function ReviewLineComposer({
         onError={failure => onError(failure === null ? null : errorMessage(failure))} />}>
       {canReview ? <>
         <Button variant="outline" type="button" disabled={staging.busy} onClick={onCancel}>Cancel</Button>
-        {askAgent && <Button variant="outline" type="button" disabled={!body.trim() || staging.busy || Boolean(askAgent.disabledReason)}
-          title={askAgent.disabledReason ?? 'Ask the agent privately'} onClick={ask}><Bot aria-hidden="true" />Send to agent</Button>}
+        {askAgent && <Button variant="outline" type="button" disabled={!body.trim() || staging.busy || Boolean(askAgent.disabledReason) || pictured}
+          title={askAgent.disabledReason ?? (pictured ? 'The agent does not get the pictures of a comment. Take them out to ask it.' : 'Ask the agent privately')} onClick={ask}><Bot aria-hidden="true" />Send to agent</Button>}
         <Button variant="outline" type="button" pending={staging.busy} disabled={!body.trim() || reviewDisabledReason !== null} title={reviewDisabledReason ?? undefined}
           onClick={() => { void staging.run(async () => { await onAddPending(); }); }}>Add to review</Button>
         <Button type="button" disabled={!body.trim() || staging.busy || reviewDisabledReason !== null} aria-keyshortcuts="Meta+Enter Control+Enter"
@@ -1526,6 +1532,7 @@ function DiffFileCard({
     place={wordsKey}
     viewer={viewer}
     review={review}
+    page={reviewThreads?.pr.htmlUrl}
     canReview={canReview}
     reviewDisabledReason={reviewBlocker}
     body={reviewBody}
@@ -1974,7 +1981,7 @@ export function PendingReviewCard({ comment, viewer, repository, suggestion, sho
         avatar={<Avatar login={viewer?.login ?? ''} avatarUrl={viewer?.avatarUrl} size={22} />}>
         {edit.body === null || delivery !== undefined ? <MarkdownBody body={comment.body} repository={repository} suggestion={suggestionBase} />
           : <MarkdownEditor value={edit.body} onChange={edit.write} repository={repository} suggestion={suggestionBase}
-            autoFocus={edit.opened} ariaLabel="Edit pending review comment" busy={busy} error={error}
+            autoFocus={edit.opened} ariaLabel="Edit pending review comment" pictures={{ page: null, until: 'you save it' }} busy={busy} error={error}
             onSubmit={() => { if (edit.body?.trim()) save(); }}>
             <Button variant="ghost" type="button" disabled={busy} onClick={() => edit.write(null)}>Cancel</Button>
             <Button type="button" pending={busy} disabled={!edit.body.trim()} onClick={save}>Save</Button>

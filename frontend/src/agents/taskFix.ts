@@ -26,7 +26,8 @@ type FixBridge = Pick<Bridge, 'getAgentTask' | 'startAgentTurn' | 'queueAgentInp
  * asks for no other work; a request that may ask for more uses another.
  */
 export async function requestTaskFix(bridge: FixBridge, keys: Map<string, string>, identity: string,
-  taskId: string, workspaceId: string, message: string, typed: string, keyPrefix = 'review-fix:'): Promise<void> {
+  taskId: string, workspaceId: string, message: string, typed: string, keyPrefix = 'review-fix:', attachments: string[] = []): Promise<void> {
+  const pictures = attachments.length === 0 ? {} : { attachments };
   const task = await bridge.getAgentTask(taskId, workspaceId);
   if (task.state !== 'OPEN' || task.checkoutRemovedAt !== null) throw new Error('The development task is no longer available for changes');
   if (task.developmentContinuationUnfinished) throw new Error('Wait for development automation to finish before requesting a fix');
@@ -35,13 +36,13 @@ export async function requestTaskFix(bridge: FixBridge, keys: Map<string, string
     idempotencyKey = `${keyPrefix}${crypto.randomUUID()}`;
     keys.set(identity, idempotencyKey);
   }
-  const queue = () => bridge.queueAgentInput({ taskId, workspaceId, expectedVersion: task.version, message, typed, idempotencyKey });
+  const queue = () => bridge.queueAgentInput({ taskId, workspaceId, expectedVersion: task.version, message, typed, idempotencyKey, ...pictures });
   try {
     if (task.mutationClaim?.kind === 'TURN') {
       await queue();
     }
     else {
-      const turn = await bridge.startAgentTurn({ taskId, expectedTaskVersion: task.version, message, typed, idempotencyKey }).catch(async (refused: unknown) => {
+      const turn = await bridge.startAgentTurn({ taskId, expectedTaskVersion: task.version, message, typed, idempotencyKey, ...pictures }).catch(async (refused: unknown) => {
         // A review on the shared working copy refuses the start but queues the request until it lets go; the queue refuses anything else.
         if (alreadySent(refused)) throw refused;
         await queue().catch((queueRefused: unknown) => { throw alreadySent(queueRefused) ? queueRefused : refused; });

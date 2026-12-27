@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.discussion;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 
 import java.util.List;
 
@@ -24,8 +25,9 @@ import static java.util.Objects.requireNonNull;
  * Asking about one comment of a pull request the task owns; a blank question asks for the summary.
  *
  * @param shared the messages of the talk with the other agent that the user shares with this question, by id
+ * @param files what the user added to the question
  */
-public record AskCommentCommand(String workspaceId, String taskId, String repo, int number, String key, String question, List<String> shared)
+public record AskCommentCommand(String workspaceId, String taskId, String repo, int number, String key, String question, List<String> shared, List<QuestionFile> files)
 {
     public AskCommentCommand
     {
@@ -38,5 +40,12 @@ public record AskCommentCommand(String workspaceId, String taskId, String repo, 
         checkArgument(key.matches("(review|review_comment|issue_comment):[0-9]{1,19}"), "Invalid comment key");
         checkArgument(question.length() <= 16_000, "Question must contain at most 16000 characters");
         shared = ImmutableList.copyOf(shared);
+        files = ImmutableList.copyOf(files);
+    }
+
+    /** A question without files. */
+    public AskCommentCommand(String workspaceId, String taskId, String repo, int number, String key, String question, List<String> shared)
+    {
+        this(workspaceId, taskId, repo, number, key, question, shared, ImmutableList.of());
     }
 }

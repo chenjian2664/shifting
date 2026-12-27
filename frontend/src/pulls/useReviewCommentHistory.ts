@@ -13,7 +13,8 @@
  */
 import { createElement, Fragment, useEffect } from 'react';
 import type { TalkAgent, TalkOfferDto, TaskDiscussionDto } from '../agents/discussions/contracts';
-import type { Bridge, PullRequestDto } from '../types';
+import { given } from '../assistant/questionFiles';
+import type { AddedFile, Bridge, PullRequestDto } from '../types';
 import { useThreadSnapshot } from '../useThreadSnapshot';
 import type { AgentReviewDto } from './agent-review/contracts';
 import type { PrivateThreadSource } from './PrivateThread';
@@ -26,7 +27,7 @@ export type ReviewCommentHistory = {
 type HistoryBridge = Pick<Bridge, 'askReviewCommentThread' | 'resolveReviewDiscussion' | 'retryReviewDiscussion' | 'draftReviewCommentReply'>;
 /** Where a comment can be talked over with both agents: how the one without a conversation here is asked first, and what a question would share. */
 export type BothAgents = {
-  ask: (key: string, question: string, shared: string[]) => Promise<void>;
+  ask: (key: string, question: string, shared: string[], files?: AddedFile[]) => Promise<void>;
   offer: (key: string, to: TalkAgent, taskId: string | null) => Promise<TalkOfferDto>;
 };
 type HistorySnapshot = { id: string; version: number; createdAt: string; histories: ReviewCommentHistory[] };
@@ -128,14 +129,13 @@ export function mergeReviewCommentHistory(source: PrivateThreadSource, histories
       offer: (key: string, to: TalkAgent) => both.offer(key, to, to === host && apart ? source.taskId ?? null : to !== host && !apart ? null
         : (apart ? reviewFor(key) : ownerOf(threads.get(key)))?.review.task.id ?? (apart ? null : source.taskId ?? null)),
     },
-    ask: async (key, question, to = agentFor(key), shared = []) => {
+    ask: async (key, question, to = agentFor(key), shared = [], files) => {
       requireReady(statusFor(key, to));
-      const given = shared.length === 0 ? [] as const : [shared] as const;
       const review = apart ? to === host ? undefined : reviewFor(key) : to === host ? ownerOf(threads.get(key)) : undefined;
       await write(async () => {
-        if (review !== undefined) await bridge.askReviewCommentThread(review.review.id, key, question, ...given);
-        else if (to === host) await (shared.length === 0 ? source.ask(key, question) : source.ask(key, question, to, shared));
-        else if (both !== undefined) await both.ask(key, question, shared);
+        if (review !== undefined) await bridge.askReviewCommentThread(review.review.id, key, question, ...given(shared, files));
+        else if (to === host) await (shared.length === 0 && files === undefined ? source.ask(key, question) : source.ask(key, question, to, shared, ...files === undefined ? [] : [files]));
+        else if (both !== undefined) await both.ask(key, question, shared, ...files === undefined ? [] : [files]);
         else throw new Error('That agent cannot be asked here');
       });
     },
@@ -174,9 +174,9 @@ export function useReviewCommentHistory(source: PrivateThreadSource | undefined,
   if (source === undefined || pr === null || query === null) return source;
   const blockedReason = error !== null ? `Private history unavailable: ${error}` : items.length === 0 ? 'Loading private history…' : null;
   const { bridge } = window;
-  const ask: BothAgents['ask'] | undefined = source.agent !== 'DEVELOPER' ? startDeveloper : async (key, question, shared) => {
+  const ask: BothAgents['ask'] | undefined = source.agent !== 'DEVELOPER' ? startDeveloper : async (key, question, shared, files) => {
     const review = await prepareReviewer(query.workspaceId, pr.repo, pr.number);
-    await bridge.askReviewCommentThread(review.id, key, question, ...shared.length === 0 ? [] : [shared]);
+    await bridge.askReviewCommentThread(review.id, key, question, ...given(shared, files));
   };
   const result = mergeReviewCommentHistory(source, items[0]?.histories ?? [], blockedReason, refresh, bridge,
     ask === undefined ? undefined : { ask, offer: (key, to, taskId) => bridge.commentTalk({ ...query, key, to, taskId }) });

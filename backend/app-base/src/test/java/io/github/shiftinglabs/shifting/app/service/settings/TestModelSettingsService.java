@@ -632,7 +632,7 @@ class TestModelSettingsService
         InMemoryAppSettingsStore store = new InMemoryAppSettingsStore();
         store.put(
                 "model.catalog.claude",
-                "{\"version\":\"seed-1\",\"defaultModelId\":\"opus\",\"models\":"
+                "{\"version\":\"seed-2\",\"defaultModelId\":\"opus\",\"models\":"
                         + "[{\"id\":\"opus\",\"name\":\"Opus 5\",\"description\":\"\","
                         + "\"efforts\":[\"High\"],\"defaultEffort\":\"High\"}]}");
         Settings upgraded = settings(new InMemoryModelApiKeyStore(), store, Clock.fixed(Instant.parse("2026-08-23T10:00:00Z"), ZoneOffset.UTC));
@@ -642,6 +642,7 @@ class TestModelSettingsService
         var claude = upgraded.service().get().providers().getFirst();
         assertThat(claude.models()).extracting(ModelOption::name)
                 .containsExactly("Fable", "Opus", "Sonnet", "Haiku");
+        assertThat(claude.models()).allMatch(ModelOption::acceptsImages);
     }
 
     @Test

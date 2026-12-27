@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.util.RawValue;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.codej.Input;
 import io.github.shiftinglabs.codej.TurnResult;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
@@ -36,6 +37,8 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.DiscussionContextBridge;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
+import io.github.shiftinglabs.shifting.app.context.QuestionFiles;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.ai.BetterWordsService;
 import io.github.shiftinglabs.shifting.app.service.ai.BetterWordsService.ReplyVoice;
@@ -52,6 +55,7 @@ import io.github.shiftinglabs.shifting.core.discussion.TalkShare;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
+import io.github.shiftinglabs.shifting.core.domain.AssistantFile;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
@@ -130,6 +134,7 @@ public class TaskDiscussionService
     private final CommentWordsService words;
     private final AgentReviewStore reviews;
     private final TalkShares shares;
+    private final QuestionFiles questionFiles;
     // One slot per task holds the ids of the discussions its one read-only session is answering. In
     // flight is not durable: after a restart nothing is running, and a persisted running row would be
     // a lie needing a recovery sweep. The read route projects this map instead.
@@ -150,9 +155,11 @@ public class TaskDiscussionService
             BetterWordsService writer,
             CommentWordsService words,
             AgentReviewStore reviews,
-            TalkShares shares)
+            TalkShares shares,
+            QuestionFiles questionFiles)
     {
-        this(store, tasks, agents, logStore, turns, clock, ownership, pullRequests, comments, writer, words, reviews, shares, Executors.newVirtualThreadPerTaskExecutor());
+        this(store, tasks, agents, logStore, turns, clock, ownership, pullRequests, comments, writer, words, reviews, shares, questionFiles,
+                Executors.newVirtualThreadPerTaskExecutor());
     }
 
     /** Lets a test run the answer on the calling thread rather than waiting on a virtual one. */
@@ -170,6 +177,7 @@ public class TaskDiscussionService
             CommentWordsService words,
             AgentReviewStore reviews,
             TalkShares shares,
+            QuestionFiles questionFiles,
             Executor answers)
     {
         this.answers = requireNonNull(answers, "answers is null");
@@ -186,6 +194,7 @@ public class TaskDiscussionService
         this.words = requireNonNull(words, "words is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
         this.shares = requireNonNull(shares, "shares is null");
+        this.questionFiles = requireNonNull(questionFiles, "questionFiles is null");
     }
 
     /**
@@ -209,7 +218,7 @@ public class TaskDiscussionService
     }
 
     /** Discusses the card's saved result through the existing read-only discussion, never by sending work to its task. */
-    public TaskDiscussionView openResult(AgendaTarget target, String sourceTurnId, String question)
+    public TaskDiscussionView openResult(AgendaTarget target, String sourceTurnId, String question, List<QuestionFile> added)
     {
         requireNonNull(target, "target is null");
         TurnId turnId = TurnId.valueOf(sourceTurnId);
@@ -235,10 +244,9 @@ public class TaskDiscussionService
             String answer = DiscussionQuotes.normalize(seeded.answer());
             checkArgument(answer.length() >= DiscussionQuotes.MINIMUM_QUOTE_CHARACTERS, "That result has no passage to discuss");
             String quote = cut(answer, 600);
-            OpenDiscussionCommand command = new OpenDiscussionCommand(target.workspaceId().orElseThrow(), task.id().toString(), sourceTurnId, quote, 1, question);
+            OpenDiscussionCommand command = new OpenDiscussionCommand(target.workspaceId().orElseThrow(), task.id().toString(), sourceTurnId, quote, 1, question, added);
             String hash = DiscussionQuotes.hash(quote, 1);
-            TaskDiscussion discussion = store.findByAnchor(task.id().toString(), sourceTurnId, hash).orElseGet(() -> create(task, command, hash, () -> seeded));
-            return submit(task, discussion, question, slot, Optional.empty());
+            return ask(task, store.findByAnchor(task.id().toString(), sourceTurnId, hash), command, hash, () -> seeded, slot);
         });
     }
 
@@ -249,10 +257,22 @@ public class TaskDiscussionService
 
         String hash = DiscussionQuotes.hash(command.quote(), command.occurrence());
         return claimed(task, slot -> {
-            TaskDiscussion discussion = store.findByAnchor(task.id().toString(), command.turnId(), hash)
-                    .orElseGet(() -> create(task, command, hash, () -> seed(task.id(), Optional.of(TurnId.valueOf(command.turnId())))));
-            return submit(task, discussion, command.question(), slot, Optional.empty());
+            return ask(task, store.findByAnchor(task.id().toString(), command.turnId(), hash), command, hash,
+                    () -> seed(task.id(), Optional.of(TurnId.valueOf(command.turnId()))), slot);
         });
+    }
+
+    /** Files the model can't take are refused before a discussion is made for them. */
+    private TaskDiscussionView ask(AgentTask task, Optional<TaskDiscussion> existing, OpenDiscussionCommand command, String hash, Supplier<Seeded> source, Set<String> slot)
+    {
+        List<AssistantFile> files = keep(task, existing, command.files());
+        TaskDiscussion discussion = existing.orElseGet(() -> create(task, command, hash, source));
+        return submit(task, discussion, UUID.randomUUID().toString(), command.question(), files, slot, Optional.empty());
+    }
+
+    private List<AssistantFile> keep(AgentTask task, Optional<TaskDiscussion> existing, List<QuestionFile> added)
+    {
+        return questionFiles.keep(task, existing.map(TaskDiscussion::providerModel).orElseGet(() -> task.defaults().model()), added);
     }
 
     /**
@@ -268,7 +288,11 @@ public class TaskDiscussionService
 
     private TaskDiscussionView ask(AgentTask task, AskDiscussionCommand command)
     {
-        return claimed(task, slot -> submit(task, discussion(task, command.discussionId()), command.question(), slot, Optional.empty()));
+        return claimed(task, slot -> {
+            TaskDiscussion discussion = discussion(task, command.discussionId());
+            List<AssistantFile> files = keep(task, Optional.of(discussion), command.files());
+            return submit(task, discussion, UUID.randomUUID().toString(), command.question(), files, slot, Optional.empty());
+        });
     }
 
     /**
@@ -290,7 +314,7 @@ public class TaskDiscussionService
             if (last == null || !last.id().equals(messageId) || last.author() != DiscussionMessage.Author.USER) {
                 throw new AgentConflictException("That question is not waiting to be retried");
             }
-            return dispatch(task, discussion.withLastMessage(new DiscussionMessage(last.id(), last.author(), last.body(), last.createdAt(), Optional.empty()),
+            return dispatch(task, discussion.withLastMessage(last.again(),
                     discussion.sessionReference(), clock.instant()), slot, Optional.empty());
         });
     }
@@ -385,6 +409,7 @@ public class TaskDiscussionService
                 return view(existing.orElseThrow(), false);
             }
             String questionId = UUID.randomUUID().toString();
+            List<AssistantFile> files = keep(task, existing, command.files());
             if (!command.shared().isEmpty()) {
                 TalkSide unseen = unseen(command.workspaceId(), command.repo(), command.number(), command.key(), agent(task).other(), Optional.of(task));
                 shares.save(questionId, task, unseen, command.shared());
@@ -402,7 +427,7 @@ public class TaskDiscussionService
                 history = Optional.of(premise.get());
                 thread = store.insertOrGet(commentThread(UUID.randomUUID().toString(), task, comment, ImmutableList.of(), clock.instant()));
             }
-            return submit(task, thread, questionId, command.question().isBlank() ? SUMMARY_REQUEST : command.question(), slot, history);
+            return submit(task, thread, questionId, command.question().isBlank() ? SUMMARY_REQUEST : command.question(), files, slot, history);
         });
     }
 
@@ -500,17 +525,17 @@ public class TaskDiscussionService
     }
 
     /** {@link #open} through the review that owns the task, including local and replay reviews. */
-    public TaskDiscussionView openReviewDiscussion(String reviewId, String turnId, String quote, int occurrence, String question)
+    public TaskDiscussionView openReviewDiscussion(String reviewId, String turnId, String quote, int occurrence, String question, List<QuestionFile> files)
     {
         AgentReview review = requireReview(reviewId);
-        return open(askableReviewDiscussionTask(review), new OpenDiscussionCommand(review.workspaceId(), review.taskId(), turnId, quote, occurrence, question));
+        return open(askableReviewDiscussionTask(review), new OpenDiscussionCommand(review.workspaceId(), review.taskId(), turnId, quote, occurrence, question, files));
     }
 
     /** {@link #ask} on a passage discussion belonging to the review's task. */
-    public TaskDiscussionView askReviewDiscussion(String reviewId, String discussionId, String question)
+    public TaskDiscussionView askReviewDiscussion(String reviewId, String discussionId, String question, List<QuestionFile> files)
     {
         AgentReview review = requireReview(reviewId);
-        AskDiscussionCommand command = new AskDiscussionCommand(review.workspaceId(), review.taskId(), discussionId, question);
+        AskDiscussionCommand command = new AskDiscussionCommand(review.workspaceId(), review.taskId(), discussionId, question, files);
         AgentTask task = askableReviewDiscussionTask(review);
         TaskDiscussion discussion = discussion(task, discussionId);
         checkArgument(discussion.comment().isEmpty(), "Use the comment action to ask about a pull request comment");
@@ -526,12 +551,12 @@ public class TaskDiscussionService
      *         released its working copy, is already answering, or holds {@link #MAXIMUM_COMMENT_THREADS_PER_TASK} threads
      * @throws IllegalArgumentException when the key is not in that pull request's cached detail
      */
-    public TaskDiscussionView askReviewComment(String reviewId, String key, String question, List<String> shared)
+    public TaskDiscussionView askReviewComment(String reviewId, String key, String question, List<String> shared, List<QuestionFile> files)
     {
         AgentReview review = requireReview(reviewId);
         AgentTask task = askableReviewTask(review);
         // The review's own pull request; a client never names another one.
-        return askComment(task, new AskCommentCommand(review.workspaceId(), review.taskId(), review.repo(), review.number().getAsInt(), key, question, shared),
+        return askComment(task, new AskCommentCommand(review.workspaceId(), review.taskId(), review.repo(), review.number().getAsInt(), key, question, shared, files),
                 () -> reviewPremise(review));
     }
 
@@ -757,15 +782,11 @@ public class TaskDiscussionService
     }
 
     /** Records the question, then answers it on a virtual thread so the caller is not held. */
-    private TaskDiscussionView submit(AgentTask task, TaskDiscussion discussion, String question, Set<String> slot, Optional<String> history)
-    {
-        return submit(task, discussion, UUID.randomUUID().toString(), question, slot, history);
-    }
-
-    private TaskDiscussionView submit(AgentTask task, TaskDiscussion discussion, String questionId, String question, Set<String> slot, Optional<String> history)
+    private TaskDiscussionView submit(AgentTask task, TaskDiscussion discussion, String questionId, String question, List<AssistantFile> files, Set<String> slot,
+            Optional<String> history)
     {
         Instant now = clock.instant();
-        return dispatch(task, discussion.appended(new DiscussionMessage(questionId, DiscussionMessage.Author.USER, question, now, Optional.empty()),
+        return dispatch(task, discussion.appended(new DiscussionMessage(questionId, DiscussionMessage.Author.USER, question, now, Optional.empty(), files),
                 discussion.sessionReference(), now).withReplyDraft(Optional.empty(), Optional.empty(), now), slot, history);
     }
 
@@ -846,14 +867,18 @@ public class TaskDiscussionService
         DiscussionContextBridge context = SavedDiscussionContext.bridge(
                 () -> discussion.seed().or(() -> history).orElseGet(() -> review.map(this::reviewPremise).orElseGet(() -> seed(task.id(), Optional.empty()).text())),
                 source, earlier, TalkShares.nodes(copies).toString());
-        Answered answered = converse(task, discussion.providerModel(), resume, prompt, context, MAXIMUM_RUNTIME);
+        // A resumed conversation has seen the files of its earlier questions; a new one gets the latest of them again.
+        List<AssistantFile> files = (resume.isPresent() ? ImmutableList.of(discussion.messages().getLast()) : discussion.messages()).stream()
+                .flatMap(message -> message.files().stream()).collect(toImmutableList());
+        Input input = questionFiles.input(task.id(), prompt, files.subList(Math.max(0, files.size() - QuestionFile.MAXIMUM), files.size()));
+        Answered answered = converse(task, discussion.providerModel(), resume, input, context, MAXIMUM_RUNTIME);
         record(discussion.id(), answered.result(), answered.reference());
     }
 
-    private Answered converse(AgentTask task, Optional<String> model, Optional<DiscussionSession> resume, String prompt, DiscussionContextBridge context, Duration limit)
+    private Answered converse(AgentTask task, Optional<String> model, Optional<DiscussionSession> resume, Input input, DiscussionContextBridge context, Duration limit)
     {
         LaneAgents.Answer answer = agents.answerInWorktree(task, DiscussionContextBridge.INSTRUCTION, ImmutableList.of(context.tool()), model,
-                resume.map(saved -> SessionRefs.api(new AgentSessionRef(task.laneId(), saved.contractVersion(), saved.providerValue()))), prompt, limit, _ -> {});
+                resume.map(saved -> SessionRefs.api(new AgentSessionRef(task.laneId(), saved.contractVersion(), saved.providerValue()))), input, limit, _ -> {});
         return new Answered(answer.result(), answer.reference().map(ref -> SessionRefs.saved(task.laneId(), ref)));
     }
 

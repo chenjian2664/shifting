@@ -206,10 +206,16 @@ public class TalkShares
         String agent = from.words();
         ObjectNode node = JsonNodeFactory.instance.objectNode().put("talkWith", agent).put("checked", false);
         ArrayNode messages = node.putArray("messages");
-        exchanges.stream().flatMap(TalkExchange::messages).forEach(message -> messages.addObject()
-                .put("from", message.author() == DiscussionMessage.Author.USER ? "user" : agent)
-                .put("at", message.createdAt().toString())
-                .put("text", message.body()));
+        exchanges.stream().flatMap(TalkExchange::messages).forEach(message -> {
+            ObjectNode said = messages.addObject()
+                    .put("from", message.author() == DiscussionMessage.Author.USER ? "user" : agent)
+                    .put("at", message.createdAt().toString())
+                    .put("text", message.body());
+            if (!message.files().isEmpty()) {
+                ArrayNode files = said.putArray("filesNotShared");
+                message.files().forEach(file -> files.add(file.title()));
+            }
+        });
         return node;
     }
 }

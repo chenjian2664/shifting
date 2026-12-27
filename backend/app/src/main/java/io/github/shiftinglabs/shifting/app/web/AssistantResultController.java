@@ -13,12 +13,18 @@
  */
 package io.github.shiftinglabs.shifting.app.web;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.discussion.TaskDiscussionService;
 import io.github.shiftinglabs.shifting.app.discussion.TaskDiscussionView;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
 
 import static java.util.Objects.requireNonNull;
 
@@ -35,7 +41,14 @@ public class AssistantResultController
     @PostMapping("/api/assistant/result-discussions")
     public TaskDiscussionView open(@RequestBody OpenResult request)
     {
-        return discussions.openResult(request.target(), request.sourceTurnId(), request.question());
+        return discussions.openResult(request.target(), request.sourceTurnId(), request.question(), ImmutableList.of());
+    }
+
+    @PostMapping(value = "/api/assistant/result-discussions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public TaskDiscussionView openWithFiles(@RequestPart("request") OpenResult request,
+            @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return discussions.openResult(request.target(), request.sourceTurnId(), request.question(), AddedFile.read(added, files));
     }
 
     public record OpenResult(AgendaTarget target, String sourceTurnId, String question) {}

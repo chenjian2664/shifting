@@ -43,7 +43,7 @@ export function ReplyBox({ label, placeholder, target: { repo, number, workspace
     onPick: next => { onWords(pickedWording(words, { by: AI_DRAFT, text: next }, null)); caretAtEnd(inputRef); } });
   return (
     <MarkdownEditor value={text} onChange={next => onWords(withWording(words, { by: YOU, text: next }, null))} repository={repo ?? undefined} textareaRef={inputRef}
-      ariaLabel={label} placeholder={placeholder} disabled={busy} onSubmit={() => { if (text.trim() !== '') onSubmit(); }}
+      pictures={repo === null || number === null ? undefined : { page: `https://github.com/${repo}/issues/${number}`, until: 'you send it' }} ariaLabel={label} placeholder={placeholder} disabled={busy} onSubmit={() => { if (text.trim() !== '') onSubmit(); }}
       betterWords={<>
         {better.button}
         {(whose !== null || versions.length > 1) && <span className="comment-box__versions">

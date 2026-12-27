@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentCompletionService;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventService;
 import io.github.shiftinglabs.shifting.agent.core.AgentMetricsService;
+import io.github.shiftinglabs.shifting.agent.core.AgentResourceService;
 import io.github.shiftinglabs.shifting.agent.core.AgentRuntimeStopImpact;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
@@ -49,6 +50,7 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentStartupRecovery;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
+import io.github.shiftinglabs.shifting.app.context.QuestionFiles;
 import io.github.shiftinglabs.shifting.app.memory.MemoryService;
 import io.github.shiftinglabs.shifting.app.process.OwnedProcessRecovery;
 import io.github.shiftinglabs.shifting.app.process.ProcessSupervisor;
@@ -61,6 +63,7 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.web.GlobalExceptionHandler;
 import io.github.shiftinglabs.shifting.app.web.PullRequestRouteResolver;
 import io.github.shiftinglabs.shifting.app.web.agent.AgentStreamRegistry;
@@ -137,7 +140,8 @@ class TestReviewRuntimeRecovery
     private final PullRequestService pullRequests = mock(PullRequestService.class);
     private final WriteVersion writes = new WriteVersion();
     private final ReviewController controller = new ReviewController(
-            reviews, findings, publications, pullRequests, turns, mock(AgentEventService.class), mock(AgentApprovalService.class), recovery, new AgentStreamRegistry(),
+            reviews, findings, new QuestionFiles(mock(AgentResourceService.class), mock(ModelSettingsService.class)),
+            publications, pullRequests, turns, mock(AgentEventService.class), mock(AgentApprovalService.class), recovery, new AgentStreamRegistry(),
             memories, writes);
 
     @Test
@@ -209,8 +213,8 @@ class TestReviewRuntimeRecovery
                         .content("{\"findingId\":\"finding-1\",\"targetRevision\":2,\"message\":\"Why?\"}"))
                 .andExpect(status().isOk());
 
-        verify(findings).ask(REVIEW_ID, Optional.empty(), 2, "Why?", "ask-1");
-        verify(findings).ask(REVIEW_ID, Optional.of("finding-1"), 2, "Why?", "ask-2");
+        verify(findings).ask(REVIEW_ID, Optional.empty(), 2, "Why?", "ask-1", ImmutableList.of());
+        verify(findings).ask(REVIEW_ID, Optional.of("finding-1"), 2, "Why?", "ask-2", ImmutableList.of());
     }
 
     @Test
@@ -367,8 +371,8 @@ class TestReviewRuntimeRecovery
         when(reviews.get(REVIEW_ID)).thenReturn(projection());
         controller.message(REVIEW_ID, "send", new ReviewHttpModels.MessageRequest("Explain the change", Optional.of("TURN"), null));
         controller.message(REVIEW_ID, "queue", new ReviewHttpModels.MessageRequest("Check the next line", Optional.of("QUEUE"), null));
-        verify(findings).sendMessage(REVIEW_ID, task().version(), typed("Explain the change"), "send", ReviewFindingService.Delivery.TURN);
-        verify(findings).sendMessage(REVIEW_ID, task().version(), typed("Check the next line"), "queue", ReviewFindingService.Delivery.QUEUE);
+        verify(findings).sendMessage(REVIEW_ID, task().version(), typed("Explain the change"), ImmutableList.of(), "send", ReviewFindingService.Delivery.TURN);
+        verify(findings).sendMessage(REVIEW_ID, task().version(), typed("Check the next line"), ImmutableList.of(), "queue", ReviewFindingService.Delivery.QUEUE);
         verifyNoInteractions(turns);
     }
 

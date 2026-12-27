@@ -89,6 +89,7 @@ import {
 import { usePrivateThreads, type PrivateThreadSource } from './PrivateThread';
 import PullChanges, { PendingReviewCards, pendingManualComments, pullReviewThreads, type DiffAgentComment } from './PullChanges';
 import PullOverview, { commentedCodeLines } from './PullOverview';
+import { withPictures } from './wordsPictures';
 import { reviewDraftKey } from './reviewDraftUpdates';
 import { useViewer, useViewerRead } from './useViewer';
 import { reviewCommentDiffLines, useReviewCommentDiff } from './reviewCommentDiff';
@@ -1819,8 +1820,10 @@ export function ReviewDialog({
         if (!reviewedHead) throw new Error('Refresh the pull request before submitting a review.');
         const saved = savedDraft.current;
         if (saved === null) throw new Error('The review draft loaded after you started editing. Close and reopen to review its latest text.');
-        savedDraft.current = await bridge.saveReviewDraft(detail.repo, detail.number, saved.version, body, event);
-        await bridge.submitReviewDraft(detail.repo, detail.number, savedDraft.current.version, body.trim(), event, reviewedHead);
+        await withPictures(body, detail.repo, picture => bridge.addPicture(detail.repo, detail.number, picture), async words => {
+          savedDraft.current = await bridge.saveReviewDraft(detail.repo, detail.number, saved.version, words, event);
+          await bridge.submitReviewDraft(detail.repo, detail.number, savedDraft.current.version, words.trim(), event, reviewedHead);
+        });
       } });
       recordAttentionAction(pullRequestAttentionKey(detail), event === 'COMMENT' ? 'comment' : 'review',
         event === 'COMMENT' ? Math.max(1, draftComments.length + Number(body.trim().length > 0)) : 1);
@@ -1871,7 +1874,7 @@ export function ReviewDialog({
           title={commentEdit !== null ? 'Save or cancel the comment edit before submitting.' : undefined}
           onClick={() => { void submit(); }}>{submitLabel}</Button>
     </>}>
-        <MarkdownComposer value={body} repository={detail.repo} preview={bodyPreview} textareaRef={bodyRef} busy={submitting || saving !== null || reviewSend !== null}
+        <MarkdownComposer value={body} repository={detail.repo} pictures={{ page: detail.htmlUrl, until: 'you post it' }} preview={bodyPreview} textareaRef={bodyRef} busy={submitting || saving !== null || reviewSend !== null}
           onChange={text => { edited.current = true; setBody(text); }} onPreviewChange={next => {
             setBodyPreview(next);
             if (next) command.dismiss();
@@ -1967,7 +1970,7 @@ export function ReviewDialog({
                   {commentEdit?.key === key ? <MarkdownEditor
                     textareaRef={commentRef} preview={commentPreview} onPreviewChange={setCommentPreview}
                     value={commentEdit.body} onChange={text => setCommentEdit({ ...commentEdit, body: text })}
-                    ariaLabel="Edit pending review comment" repository={detail.repo} busy={busy} autoFocus
+                    ariaLabel="Edit pending review comment" repository={detail.repo} pictures={{ page: detail.htmlUrl, until: 'you save it' }} busy={busy} autoFocus
                     onSubmit={() => { void saveComment(save); }} onCancel={cancelCommentEdit}
                     betterWords={<BetterWordsButton text={commentEdit.body} textareaRef={commentRef} repository={detail.repo} workspaceId={review?.workspaceId}
                       disabled={busy || commentPreview} onError={value => setError(value === null ? null : errorMessage(value))} />}>

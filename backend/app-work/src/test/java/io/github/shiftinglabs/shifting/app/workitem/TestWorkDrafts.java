@@ -95,7 +95,7 @@ class TestWorkDrafts
     {
         doThrow(new IllegalArgumentException("This account belongs to another repository")).when(models).validateWorkspaceAccess(LANE.value(), Optional.of("workspace"));
 
-        assertThatThrownBy(() -> drafts.answer("workspace", ImmutableList.of(ASK))).hasMessage("This account belongs to another repository");
+        assertThatThrownBy(() -> drafts.answer("workspace", ImmutableList.of(ASK), ImmutableList.of())).hasMessage("This account belongs to another repository");
         verifyNoInteractions(helper);
     }
 
@@ -109,7 +109,7 @@ class TestWorkDrafts
                  "create": true}
                 ```""");
         Reply reply = drafts.answer("workspace", ImmutableList.of(ASK, new Message(Role.AGENT, "Here is a draft. Create it?", Optional.of(shown)),
-                new Message(Role.USER, "yes, create it", Optional.empty())));
+                new Message(Role.USER, "yes, create it", Optional.empty())), ImmutableList.of());
         assertThat(reply).isEqualTo(new Reply("Creating it now.", Optional.of(shown), true));
         verify(helper).answer(any(), argThat(prompt -> prompt.contains("\"repository\":\"owner/repository\"") && prompt.contains("<conversation>")
                 && prompt.contains("\"role\":\"AGENT\"") && prompt.contains("\"title\":\"Cache catalog metadata\"") && prompt.contains("yes, create it")),
@@ -126,7 +126,7 @@ class TestWorkDrafts
         when(helper.answer(any(), anyString(), eq(ImmutableList.of()), anyString(), any(Duration.class), any(StoppableTurn.class)))
                 .thenReturn("{\"search\": \" alice memory context \"}", "{\"message\": \"Is #12 the issue?\", \"draft\": null, \"create\": false}");
 
-        Reply reply = drafts.answer("workspace", ImmutableList.of(new Message(Role.USER, "Track alice's issue about memory contexts", Optional.empty())));
+        Reply reply = drafts.answer("workspace", ImmutableList.of(new Message(Role.USER, "Track alice's issue about memory contexts", Optional.empty())), ImmutableList.of());
 
         assertThat(reply).isEqualTo(new Reply("Is #12 the issue?", Optional.empty(), false));
         List<String> prompts = prompts(2);
@@ -144,7 +144,8 @@ class TestWorkDrafts
                 .thenReturn(new RepositoryIssuePage(1, REPOSITORY, ImmutableList.of(), 0, 500, 0, false, Optional.empty()));
         when(helper.answer(any(), anyString(), eq(ImmutableList.of()), anyString(), any(Duration.class), any(StoppableTurn.class))).thenReturn("{\"search\": \"cache\"}");
 
-        assertThatThrownBy(() -> drafts.answer("workspace", ImmutableList.of(ASK))).isInstanceOf(AgentUnavailableException.class).hasMessageContaining("kept searching");
+        assertThatThrownBy(() -> drafts.answer("workspace", ImmutableList.of(ASK), ImmutableList.of()))
+                .isInstanceOf(AgentUnavailableException.class).hasMessageContaining("kept searching");
         assertThat(prompts(WorkDrafts.MAX_SEARCHES + 1).getLast()).contains("reply to the developer now");
     }
 
@@ -253,9 +254,9 @@ class TestWorkDrafts
     @Test
     void theConversationEndsWithTheUsersMessage()
     {
-        assertThatThrownBy(() -> drafts.answer("workspace", ImmutableList.of(ASK, new Message(Role.AGENT, "What is out of scope?", Optional.empty()))))
+        assertThatThrownBy(() -> drafts.answer("workspace", ImmutableList.of(ASK, new Message(Role.AGENT, "What is out of scope?", Optional.empty())), ImmutableList.of()))
                 .hasMessageContaining("must end with your message");
-        assertThatThrownBy(() -> drafts.answer("workspace", ImmutableList.of())).hasMessageContaining("1 to 60 messages");
+        assertThatThrownBy(() -> drafts.answer("workspace", ImmutableList.of(), ImmutableList.of())).hasMessageContaining("1 to 60 messages");
         verifyNoInteractions(helper);
     }
 

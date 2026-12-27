@@ -19,6 +19,7 @@ import { DetailNone, DetailSection } from '../pulls/DetailSection';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { displayActor } from '../pulls/model';
 import { groupTimelineActivities } from '../pulls/PullOverview';
+import { commentIssue } from '../pulls/wordsPictures';
 import type { AgendaTargetDto, IssueStandingDto, RepositoryMetadataDto, WorkspaceIssueDetailDto, WorkspaceIssueTimelineEventDto } from '../types';
 import { LinkedPullRequests, useIssueMetadata } from '../workspaces/IssueDetails';
 import { notifyIssueDevelopmentChanged } from '../workspaces/issueDevelopment';
@@ -222,7 +223,7 @@ function Comment({ repo, number, workspaceId, viewer, issue, activities, onPoste
     {last !== undefined && <Said who={displayActor(last.actor)} avatarUrl={last.payload.actorAvatarUrl} at={last.timestamp} text={last.body?.trim() ?? ''} repo={repo}>{own && phase === 'done' && <ReplySent />}</Said>}
     <WorkReply id={id} to={`${newest?.remoteId}`} what={who === null ? 'comment' : 'reply'} label={who === null ? 'Write a comment' : `Reply to ${who}`} placeholder={who === null ? 'Write a comment' : `Reply to ${who}`} submit="Comment"
       subject={{ verdict: issue.title, itemKey: repoKey(repo, number) }} target={target} place={issue.htmlUrl.includes('github.com') ? 'GitHub' : 'the issue'} viewer={viewer} inputRef={box} post={async text => {
-        const created = await window.bridge.commentWorkspaceIssue(workspaceId, number, text);
+        const created = await commentIssue(workspaceId, repo, number, text);
         recordAttentionAction(issueAttentionKey(repo, number, workspaceId), 'comment');
         onPosted(created);
       }} />

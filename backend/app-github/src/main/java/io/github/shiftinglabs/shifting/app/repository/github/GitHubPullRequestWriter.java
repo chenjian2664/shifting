@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.hosting.CommentTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.MergeStrategy;
+import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestWriter;
 import io.github.shiftinglabs.shifting.core.hosting.Reaction;
 import io.github.shiftinglabs.shifting.core.hosting.ReviewVerdict;
@@ -100,6 +101,13 @@ public class GitHubPullRequestWriter
     public Optional<PrTimelineComment> replyToReviewComment(HostingTarget target, int number, long commentId, String body)
     {
         return Optional.of(writes.replyToReviewComment(target.access().token(), ref(target, number), commentId, body));
+    }
+
+    @Override
+    public String addPicture(HostingTarget target, PostedPicture picture)
+    {
+        checkArgument(target.access().server().equals(GITHUB_SERVER), "This adapter requires GitHub.com");
+        return writes.addPicture(target.access().token(), target.repository().remoteId(), picture);
     }
 
     @Override

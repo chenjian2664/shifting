@@ -19,7 +19,7 @@ import type { EpicDraftDto, EpicDraftMessage, EpicDraftReply, UnifiedWorkItem } 
 import { jiraDetail, jiraIssue } from '../../jira/fixtures/jira';
 import type { Bridge, HostingServerDto } from '../../types';
 import { PullRequestWorkspaceProvider } from '../../pulls/PullRequestWorkspace';
-import { assert, changeInput, press, settle, until, element } from '../../fixtures/harness';
+import { assert, changeInput, press, settle, until, element, SHOT, pastePicture, pictureDrafts, waitingFiles } from '../../fixtures/harness';
 import { slowAnswers } from './slowAnswers';
 import '../../css/base.css';
 import '../../css/agents.css';
@@ -53,6 +53,7 @@ const agentSaid = (text: string) => () => [...document.querySelectorAll('.create
 export async function run(): Promise<boolean> {
   const { root, dispose: disposeRoot } = createFixtureRoot();
   const asked: EpicDraftMessage[][] = [];
+  const sentFiles: unknown[] = [], gone: string[] = [];
   const replies: (EpicDraftReply | Error)[] = [];
   const createdLocal: { id: string; title: string; description: string; context: string }[] = [];
   const markedIssues: number[] = [];
@@ -61,8 +62,10 @@ export async function run(): Promise<boolean> {
   let closes = 0;
   let catalog = CATALOG;
   window.bridge = {
-    draftEpic: async (_workspaceId: string, messages: EpicDraftMessage[]) => {
+    ...pictureDrafts(gone),
+    draftEpic: async (_workspaceId: string, messages: EpicDraftMessage[], files?: unknown) => {
       asked.push(messages);
+      if (files !== undefined) sentFiles.push(files);
       const reply = replies.shift();
       assert(reply !== undefined, 'The fixture scripted a reply');
       if (reply instanceof Error) throw reply;
@@ -99,6 +102,7 @@ export async function run(): Promise<boolean> {
     await say('Cache Iceberg catalog metadata');
     await until(agentSaid('Which catalogs'), 'The agent asks what it needs to know');
     assert(element('.create-epic__message.is-user').textContent === 'Cache Iceberg catalog metadata', 'The user\'s words show as sent');
+    assert(sentFiles.length === 0, 'Words alone go as before');
     element<HTMLButtonElement>('[aria-label="Close Create Epic"]').click();
     assert(closes === 1, 'Close asks to close');
     changeInput(element<HTMLTextAreaElement>('[aria-label="Message the agent about the Epic"]'), 'Only the'); await settle();
@@ -111,6 +115,8 @@ export async function run(): Promise<boolean> {
     button('Talk it through').click(); await settle();
 
     // A failed reply can be asked again with the same conversation.
+    pastePicture(element<HTMLTextAreaElement>('[aria-label="Message the agent about the Epic"]'));
+    await until(() => waitingFiles(element('.agt-compose')) === 1, 'A pasted picture stands over the words');
     replies.push(new Error('The selected model could not answer: timed out'));
     await say('Only the Iceberg REST catalog');
     await until(() => document.querySelector('.create-epic__retry') !== null, 'A failed reply offers Ask again');
@@ -119,6 +125,8 @@ export async function run(): Promise<boolean> {
     button('Ask again').click();
     await until(() => document.querySelector('.create-epic__draft') !== null, 'The agent offers a draft on its own');
     assert(JSON.stringify(asked[2]) === JSON.stringify(asked[1]), 'Ask again sends the same conversation');
+    assert(JSON.stringify(sentFiles) === JSON.stringify([[{ message: 2, ...SHOT }], [{ message: 2, ...SHOT }]]) && waitingFiles(document) === 0 && gone.length === 0
+      && element('.create-epic__log').querySelector('.ctx-chip')?.textContent?.includes(SHOT.title) === true, `and its picture, which stays with its message: ${JSON.stringify(sentFiles)}`);
     const draft = element('.create-epic__draft');
     assert(draft.textContent?.includes(DRAFT.title) === true && draft.textContent.includes('Hive keeps its own cache.'), 'The draft shows its title, description and context');
 
@@ -140,6 +148,7 @@ export async function run(): Promise<boolean> {
     assert(created[0].kind === 'local' && created[0].itemId === createdLocal[0].id, 'The new Local Epic opens by its id');
     close(); render(); await settle();
     assert(document.querySelectorAll('.create-epic__message').length === 0, 'Creating the Epic ends its conversation');
+    assert(gone.join() === 'shot', 'and lets go of its pictures');
 
     // Created by hand: Local, a GitHub issue, or a Jira ticket.
     button('Create yourself').click(); await settle();

@@ -29,7 +29,7 @@ import type { WorkspaceDto } from '../types';
 import { useNow } from '../useNow';
 import type { UnifiedWorkItem, WorkItemDto } from './contracts';
 import { KIND_LABELS } from './model';
-import { askAgent, changeDraft, createWork, dropDraft, placeIn, placesFor, readyToCreate, replacedDrafts, repositoryOf, sendWords, stopAnswer, type Destination,
+import { askAgent, changeDraft, createWork, dropDraft, placeIn, placesFor, readyToCreate, replacedDrafts, repositoryOf, sendWords, stopAnswer, takesPictures, type Destination,
   type NewWorkDraft } from './workDrafts';
 
 const NAMES: Record<Destination, string> = { LOCAL: 'Local work item', GITHUB: 'GitHub issue', GITLAB: 'GitLab issue', JIRA: 'Jira ticket' };
@@ -85,7 +85,7 @@ export default function NewWork({ draft, workspaces, epics, jiraConnected, onBac
   }, [count, waiting]);
 
   const send = () => sendWords(id, workspaces);
-  const create = () => { if (readyToCreate(draft, workspaces)) void createWork(id, onCreated); };
+  const create = () => { if (readyToCreate(draft, workspaces)) void createWork(id, onCreated, repository); };
   const message = { inputRef: input, 'aria-label': 'Describe the work', header: added.chips, onPaste: added.paste, value: draft.words, maxLength: MAX_WORDS, autoFocus: true,
     onChange: (event: { target: { value: string } }) => change({ words: event.target.value }), onSubmit: send, submitEnabled: draft.words.trim() !== '' && !waiting && !creating,
     notice: added.error === null ? undefined : <p className="wi-error" role="alert">{added.error}</p> };
@@ -220,6 +220,7 @@ function DraftCard({ draft, workspaces, repository, change, onCreate, onRead }: 
       <input className="wi-input new-work__title" aria-label="Title" placeholder="Title" autoFocus={draft.byHand} maxLength={500} value={draft.title} disabled={creating}
         onChange={event => change({ title: event.target.value })} />
       <MarkdownEditor value={draft.description} onChange={value => change({ description: value })} ariaLabel="Description" placeholder="Add a description" repository={repository}
+        pictures={takesPictures(destination) && repository !== undefined ? { page: `https://github.com/${repository}/issues`, until: 'you create it' } : undefined}
         textareaRef={description} busy={creating} autoFocus={!draft.byHand} onSubmit={onCreate} onCancel={draft.byHand ? undefined : done} error={wording}
         betterWords={<BetterWordsButton text={draft.description} textareaRef={description} repository={repository} workspaceId={draft.owner} disabled={creating}
           onError={failure => setWording(failure == null ? null : errorMessage(failure))} />}>{null}</MarkdownEditor>

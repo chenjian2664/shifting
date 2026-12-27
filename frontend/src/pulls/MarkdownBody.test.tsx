@@ -19,6 +19,7 @@ import { cpuTime } from '../fixtures/cpuTime';
 import { prDetail } from './fixtures/pullRequest';
 import hljs from './highlight';
 import { FromChat } from '../chat/FromChat';
+import { PullRequestWorkspaceProvider } from './PullRequestWorkspace';
 import MarkdownBody, { changedSpan, CodeReferenceCard, linkIssueNumbers, markdownBlocks, parseGitHubCodePermalink, referenceCardItem, toggleMarkdownTask } from './MarkdownBody';
 
 describe('suggested changes', () => {
@@ -742,6 +743,12 @@ describe('ordinary web links', () => {
     expect(html).not.toContain('md-code-reference');
     expect(html).not.toContain('<img');
     expect(html).not.toContain('https://github.com/example/project/issues/7');
+  });
+
+  it('finds a picture of a GitLab comment in its project', () => {
+    const server = { provider: 'GITLAB' as const, webBaseUrl: 'https://gitlab.example.com', apiBaseUrl: 'https://gitlab.example.com/api/v4' };
+    const html = renderToStaticMarkup(<PullRequestWorkspaceProvider server={server} repository="tools/project"><MarkdownBody posted body="![Shot](/uploads/abc/shot.png)" /></PullRequestWorkspaceProvider>);
+    expect(html).toContain('<img class="md-image" src="https://gitlab.example.com/tools/project/uploads/abc/shot.png" alt="Shot"');
   });
 
   const words = (html: string) => html.replace(/<[^>]+>/g, '');

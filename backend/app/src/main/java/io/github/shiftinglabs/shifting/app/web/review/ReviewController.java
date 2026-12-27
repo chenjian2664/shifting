@@ -26,6 +26,8 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentStartupRecovery;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
+import io.github.shiftinglabs.shifting.app.context.QuestionFiles;
 import io.github.shiftinglabs.shifting.app.memory.MemoryService;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewProjection;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewService;
@@ -33,6 +35,7 @@ import io.github.shiftinglabs.shifting.app.review.ReviewFindingService;
 import io.github.shiftinglabs.shifting.app.review.ReviewPublicationService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.web.AddedFile;
 import io.github.shiftinglabs.shifting.app.web.agent.AgentHttpModels;
 import io.github.shiftinglabs.shifting.app.web.agent.AgentStreamRegistry;
 import io.github.shiftinglabs.shifting.app.web.agent.ResolveApprovalRequest;
@@ -54,8 +57,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
@@ -85,6 +90,7 @@ public class ReviewController
 
     private final AgentReviewService reviews;
     private final ReviewFindingService findings;
+    private final QuestionFiles questionFiles;
     private final ReviewPublicationService publications;
     private final PullRequestService pullRequests;
     private final AgentTurnService turns;
@@ -98,6 +104,7 @@ public class ReviewController
     public ReviewController(
             AgentReviewService reviews,
             ReviewFindingService findings,
+            QuestionFiles questionFiles,
             ReviewPublicationService publications,
             PullRequestService pullRequests,
             AgentTurnService turns,
@@ -110,6 +117,7 @@ public class ReviewController
     {
         this.reviews = requireNonNull(reviews, "reviews is null");
         this.findings = requireNonNull(findings, "findings is null");
+        this.questionFiles = requireNonNull(questionFiles, "questionFiles is null");
         this.publications = requireNonNull(publications, "publications is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -249,13 +257,26 @@ public class ReviewController
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestBody ReviewHttpModels.AskRequest request)
     {
+        return ask(reviewId, idempotencyKey, request, ImmutableList.of());
+    }
+
+    @PostMapping(value = "/{reviewId}/questions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ReviewHttpModels.ReviewResponse askWithFiles(@PathVariable String reviewId, @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestPart("request") ReviewHttpModels.AskRequest request, @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return ask(reviewId, idempotencyKey, request, AddedFile.read(added, files));
+    }
+
+    private ReviewHttpModels.ReviewResponse ask(String reviewId, String idempotencyKey, ReviewHttpModels.AskRequest request, List<QuestionFile> files)
+    {
         checkText(idempotencyKey, "Idempotency-Key");
         findings.ask(
                 reviewId,
                 request.findingId().filter(id -> !id.isBlank()),
                 request.targetRevision(),
                 request.message(),
-                idempotencyKey);
+                idempotencyKey,
+                files);
         return ReviewHttpModels.review(reviews.get(reviewId));
     }
 
@@ -269,15 +290,28 @@ public class ReviewController
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestBody ReviewHttpModels.MessageRequest request)
     {
+        return message(reviewId, idempotencyKey, request, ImmutableList.of());
+    }
+
+    @PostMapping(value = "/{reviewId}/messages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ReviewHttpModels.ReviewResponse messageWithFiles(@PathVariable String reviewId, @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestPart("request") ReviewHttpModels.MessageRequest request, @RequestPart("added") List<AddedFile> added, @RequestPart("files") List<MultipartFile> files)
+    {
+        return message(reviewId, idempotencyKey, request, AddedFile.read(added, files));
+    }
+
+    private ReviewHttpModels.ReviewResponse message(String reviewId, String idempotencyKey, ReviewHttpModels.MessageRequest request, List<QuestionFile> added)
+    {
         checkText(idempotencyKey, "Idempotency-Key");
         checkText(request.message(), "message");
         AgentTask task = reviews.task(reviewId);
         SendTiming.mark("review.request.begin", task.id(), "-", reviewId);
         String delivery = request.delivery().orElse("TURN").toUpperCase(Locale.ROOT);
+        QuestionFiles.Message sent = questionFiles.into(task, typed(request.message()), added);
         switch (delivery) {
-            case "TURN" -> findings.sendMessage(reviewId, task.version(), typed(request.message()), idempotencyKey, ReviewFindingService.Delivery.TURN);
-            case "STEER" -> turns.steer(new SteerAgentTurnCommand(steeredTurn(task, request.turnId()), typed(request.message()), ImmutableList.of(), idempotencyKey));
-            case "QUEUE" -> findings.sendMessage(reviewId, task.version(), typed(request.message()), idempotencyKey, ReviewFindingService.Delivery.QUEUE);
+            case "TURN" -> findings.sendMessage(reviewId, task.version(), sent.words(), sent.pictures(), idempotencyKey, ReviewFindingService.Delivery.TURN);
+            case "STEER" -> turns.steer(new SteerAgentTurnCommand(steeredTurn(task, request.turnId()), sent.words(), sent.pictures(), idempotencyKey));
+            case "QUEUE" -> findings.sendMessage(reviewId, task.version(), sent.words(), sent.pictures(), idempotencyKey, ReviewFindingService.Delivery.QUEUE);
             default -> throw new ReviewInvalidRequestException("delivery must be TURN, STEER or QUEUE");
         }
         ReviewHttpModels.ReviewResponse response = ReviewHttpModels.review(reviews.get(reviewId));

@@ -16,11 +16,14 @@
 import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import React, { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { FileChips, sentFiles } from '../../assistant/MessageFiles';
+import { useQuestionFiles } from '../../assistant/questionFiles';
 import Composer from '../../Composer';
 import { unsentWords, useReviewDraft } from '../../pulls/ReviewDrafts';
 import { useAsyncAction } from '../../useAsyncAction';
 
 import { relativeTime } from '@shifting/ui/relativeTime';
+import { AttachButton } from '../AddWork';
 import { renderMarkdown } from '../markdown';
 import { ProviderAvatar } from '../ProviderIcon';
 import type { TranscriptTurn } from '../transcript';
@@ -60,6 +63,7 @@ function Message({ message, lane, repository }: { message: DiscussionMessageDto;
           <span>{reader ? 'You' : 'Agent'}</span>
           {reader ? ` · ${relativeTime(message.createdAt)}` : ` · ${lane} · read-only`}
         </div>
+        <FileChips files={sentFiles(message.files)} />
         <div className="agt-disc-msg__body">{renderMarkdown(message.body, repository)}</div>
       </div>
     </div>
@@ -96,18 +100,19 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
 
   const reply = (open: boolean) => { setError(null); setReplying(open); };
   const box = useRef<HTMLTextAreaElement>(null);
+  const files = useQuestionFiles(`discussion:${discussion.id}`, box);
   /** The press takes the keyboard into the box, behind the words that waited in it. A box that is open when its page is back leaves it alone. */
   const write = () => {
     flushSync(() => reply(true));
     box.current?.focus();
     box.current?.setSelectionRange(box.current.value.length, box.current.value.length);
   };
-  const drop = () => { setDraft(''); reply(false); };
+  const drop = () => { setDraft(''); files.clear(); reply(false); };
   const send = () => {
     const question = draft.trim();
     if (question === '' || busy || discussions.busy) return;
     void run(async () => {
-      await discussions.ask(discussion.id, question);
+      await files.send(added => added === undefined ? discussions.ask(discussion.id, question) : discussions.ask(discussion.id, question, added));
       // The card can have been opened again meanwhile, and other words written there. They were not asked yet.
       setDraft(now => now.trim() === question ? '' : now);
       reply(false);
@@ -181,6 +186,8 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
                 onSubmit={send} submitShortcut="mod-enter" busy={busy}
                 submitEnabled={!busy && !discussion.pending && !discussions.busy && draft.trim() !== ''}
                 submitLabel="Ask" submitContent="Ask" submitTitle={blocked}
+                onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled={!busy && !discussion.pending} onAttach={files.attach} />}
+                notice={files.error !== null && <p className="assistant-error" role="alert">{files.error}</p>}
                 end={<span className="agt-disc-reply__private">{LOCK}Private · reads code, never writes</span>}>
                 <button className="agt-compose__chip" type="button" disabled={busy} onClick={drop}>Cancel</button>
               </Composer>

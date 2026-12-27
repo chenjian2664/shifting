@@ -15,6 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { Bridge, RepoUserDto, UserProfileDto } from '../types';
 import { PullRequestWorkspaceProvider, readPullRequestViewer, routedPullRequestBridge } from './PullRequestWorkspace';
+import { commentIssue, keepPictures, showPictures } from './wordsPictures';
 import ReviewThread from './agent-review/ReviewThread';
 import { reviewFixture } from './agent-review/fixtures/review';
 
@@ -100,5 +101,41 @@ describe('repository viewer avatars', () => {
     const routed = routedPullRequestBridge({ updatePrMetadata } as unknown as Bridge, { accountId: 11 });
     await routed.updatePrMetadata('group/project', 4, { labels: [] });
     expect(updatePrMetadata).toHaveBeenCalledWith('group/project', 4, { labels: [] }, { accountId: 11 });
+  });
+});
+
+describe('pictures in words that are posted', () => {
+  const at = 'https://github.com/user-attachments/assets/a-b';
+  const line = { path: 'a.ts', body: '', line: 1, side: 'RIGHT' as const, startLine: null, startSide: null, commitId: null };
+  it.each<[string, (bridge: Bridge, words: string) => Promise<unknown>]>([
+    ['commentPr', (bridge, words) => bridge.commentPr('owner/repo', 7, words)],
+    ['editPrComment', (bridge, words) => bridge.editPrComment('owner/repo', 7, 'issue_comment', 1, words)],
+    ['replyToReviewComment', (bridge, words) => bridge.replyToReviewComment('owner/repo', 7, 1, words)],
+    ['updatePrDescription', (bridge, words) => bridge.updatePrDescription('owner/repo', 7, words)],
+    ['postPrReviewComment', (bridge, words) => bridge.postPrReviewComment('owner/repo', 7, { ...line, body: words }, 'key')],
+    ['addReviewDraftComment', (bridge, words) => bridge.addReviewDraftComment('owner/repo', 7, 1, { ...line, body: words })],
+    ['editReviewDraftComment', (bridge, words) => bridge.editReviewDraftComment('owner/repo', 7, 1, 'item', words, true)],
+  ])('are kept with the repository before %s', async (method, post) => {
+    const [name] = keepPictures([new File(['x'], `${method}.png`, { type: 'image/png' })]).names, calls: unknown[][] = [];
+    vi.stubGlobal('window', new EventTarget());
+    const api = Object.fromEntries(['addPicture', method].map(each => [each, async (...args: unknown[]) => { calls.push([each, ...args]); return each === 'addPicture' ? at : undefined; }]));
+    showPictures(`See ![](${name})`);
+    await post(routedPullRequestBridge(api as unknown as Bridge, { accountId: 3 }), `See ![](${name})`);
+    vi.unstubAllGlobals();
+    expect(calls.map(call => call[0])).toEqual(['addPicture', method]);
+    expect(calls[0]).toEqual(['addPicture', 'owner/repo', 7, { name, mediaType: 'image/png', bytes: new Uint8Array([120]) }, { accountId: 3 }]);
+    expect(JSON.stringify(calls[1])).toContain(`See ![](${at})`);
+    expect(calls[1].at(-1)).toEqual({ accountId: 3 });
+  });
+
+  it('are kept through the workspace of an issue', async () => {
+    const [name] = keepPictures([new File(['x'], 'issue.png', { type: 'image/png' })]).names;
+    const addPicture = vi.fn(async () => at), commentWorkspaceIssue = vi.fn(async () => ({}));
+    vi.stubGlobal('window', { bridge: { addPicture, commentWorkspaceIssue } });
+    showPictures(`![](${name})`);
+    await commentIssue('w1', 'owner/repo', 9, `![](${name})`);
+    vi.unstubAllGlobals();
+    expect(addPicture).toHaveBeenCalledWith('owner/repo', 9, expect.objectContaining({ name }), 'w1');
+    expect(commentWorkspaceIssue).toHaveBeenCalledWith('w1', 9, `![](${at})`);
   });
 });

@@ -11,7 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.github.shiftinglabs.shifting.app.guide;
+package io.github.shiftinglabs.shifting.app.context;
+
+import io.github.shiftinglabs.shifting.app.agent.TaskFile;
 
 import java.util.Optional;
 
@@ -19,18 +21,20 @@ import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
 /**
- * A file the user added to one question. The answer reads it and nothing keeps it.
+ * A file the user added to one question for an agent.
  *
+ * @param file the file under the name its copy gets in a task's folder
+ * @param title its own name on the user's Mac
  * @param picture the media type of a picture, which the model sees; the model reads the text of any other file
  */
-public record GuideFile(String title, Optional<String> picture, byte[] bytes)
+public record QuestionFile(TaskFile file, String title, Optional<String> picture)
 {
     public static final int MAXIMUM = 8;
 
-    public GuideFile
+    public QuestionFile
     {
-        checkText(title, "title", 500);
+        requireNonNull(file, "file is null");
+        checkText(title, "title", 255);
         requireNonNull(picture, "picture is null");
-        requireNonNull(bytes, "bytes is null");
     }
 }

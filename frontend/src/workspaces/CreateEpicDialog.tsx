@@ -16,7 +16,10 @@ import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { LockKeyhole, Search, X } from 'lucide-react';
 import Composer from '../Composer';
+import { AttachButton } from '../agents/AddWork';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
+import { dropFiles, FileChips, type MessageFile } from '../assistant/MessageFiles';
+import { useQuestionFiles } from '../assistant/questionFiles';
 import type { EpicDraftDto, EpicDraftMessage, UnifiedWorkItem } from '../workitems/contracts';
 import { notifyJiraChanged } from '../jira/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
@@ -31,6 +34,8 @@ import { errorMessage } from '../errorMessage';
 import '../css/confirm-dialog.css';
 import '../css/create-epic.css';
 
+/** A message of the conversation, with what the user added to theirs. */
+type Said = EpicDraftMessage & { files?: readonly MessageFile[] };
 type Mode = 'talk' | 'manual';
 type Source = 'LOCAL' | 'ISSUE' | 'JIRA';
 /** A Local item opens by its id; a marked issue or ticket by its Epic identity, when the catalog named it by one. */
@@ -40,7 +45,7 @@ const EMPTY: EpicDraftDto = { title: '', description: '', context: '' };
 const MAX_LISTED = 50;
 const MAX_MESSAGE = 8_000;
 // Closing the dialog by accident keeps what was said, until the app quits; creating the Epic or Start over ends it.
-const conversations = new Map<string, EpicDraftMessage[]>();
+const conversations = new Map<string, Said[]>();
 
 
 /**
@@ -70,6 +75,7 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
 
   const createLocal = (value: EpicDraftDto): Promise<void> => run(async () => {
     await createLocalEpic(workspaceId, { id: itemId, title: value.title.trim(), description: value.description, context: value.context });
+    dropFiles((conversations.get(workspaceId) ?? []).flatMap(message => message.files ?? []));
     conversations.delete(workspaceId);
     setFields(EMPTY);
     await onCreated({ kind: 'local', itemId });
@@ -147,9 +153,9 @@ function Talk({ workspaceId, creating, why, onCreate, onEdit }: {
   onEdit: (draft: EpicDraftDto) => void;
 }) {
   const availability = useAgentAvailability(workspaceId);
-  const [messages, setMessages] = useState<EpicDraftMessage[]>(() => conversations.get(workspaceId) ?? []);
+  const [messages, setMessages] = useState<Said[]>(() => conversations.get(workspaceId) ?? []);
   // Saved as it changes, never from an effect: creating the Epic clears the conversation, and a later save must not bring it back.
-  const update = (next: EpicDraftMessage[]): void => {
+  const update = (next: Said[]): void => {
     conversations.set(workspaceId, next);
     setMessages(next);
   };
@@ -158,17 +164,20 @@ function Talk({ workspaceId, creating, why, onCreate, onEdit }: {
   const [failure, setFailure] = useState<string | null>(null);
   const alive = useRef(false);
   const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const files = useQuestionFiles(`epic:${workspaceId}`, box, messages.reduce((sum, message) => sum + (message.files?.length ?? 0), 0));
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages]);
 
-  const ask = async (conversation: EpicDraftMessage[]): Promise<void> => {
+  const ask = async (conversation: Said[]): Promise<void> => {
     setWaiting(true);
     setFailure(null);
     try {
-      const reply = await window.bridge.draftEpic(workspaceId, conversation);
+      const kept = conversation.flatMap((message, index) => (message.files ?? []).map(({ id, title }) => ({ message: index, id, title })));
+      const reply = await window.bridge.draftEpic(workspaceId, conversation.map(({ role, text: said, draft }) => ({ role, text: said, ...draft && { draft } })), ...kept.length === 0 ? [] : [kept]);
       if (!alive.current) return;
       // A yes in words approves the draft the user saw, never one this reply changed.
       const shown = conversation.findLast((message) => message.draft !== undefined)?.draft;
@@ -185,7 +194,8 @@ function Talk({ workspaceId, creating, why, onCreate, onEdit }: {
   const send = (): void => {
     const words = text.trim();
     if (words === '' || waiting || creating) return;
-    const next: EpicDraftMessage[] = [...messages, { role: 'USER', text: words }];
+    const going = files.take();
+    const next: Said[] = [...messages, { role: 'USER', text: words, ...going.length > 0 && { files: going } }];
     update(next);
     setText('');
     void ask(next);
@@ -207,6 +217,7 @@ function Talk({ workspaceId, creating, why, onCreate, onEdit }: {
           const draft = index === latest ? message.draft : undefined;
           return (
             <div key={index} className={`create-epic__message is-${message.role === 'USER' ? 'user' : 'agent'}`}>
+              <FileChips files={message.files ?? []} />
               {message.role === 'USER' ? <p>{message.text}</p> : <MarkdownBody body={message.text} />}
               {draft !== undefined && <DraftCard draft={draft} creating={creating} disabled={waiting} onCreate={() => { void onCreate(draft); }} onEdit={() => onEdit(draft)} />}
             </div>
@@ -223,10 +234,12 @@ function Talk({ workspaceId, creating, why, onCreate, onEdit }: {
       </div>
       {why}
       <Composer variant="thin" aria-label="Message the agent about the Epic" placeholder={messages.length === 0 ? 'What should this Epic achieve?' : 'Reply to the agent'}
+        inputRef={box} onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled={!waiting && !creating} onAttach={files.attach} />}
+        notice={files.error !== null && <p className="dialog-error" role="alert">{files.error}</p>}
         autoFocus value={text} maxLength={MAX_MESSAGE} onChange={(event) => setText(event.target.value)} busy={waiting} onSubmit={send}
         submitEnabled={text.trim() !== '' && !waiting && !creating} submitLabel="Send to the agent" submitTitle="Send (Enter)">
         {messages.length > 0 && (
-          <button type="button" className="agt-compose__chip" disabled={waiting || creating} onClick={() => { update([]); setFailure(null); }}>Start over</button>
+          <button type="button" className="agt-compose__chip" disabled={waiting || creating} onClick={() => { dropFiles(messages.flatMap(message => message.files ?? [])); update([]); setFailure(null); }}>Start over</button>
         )}
       </Composer>
     </div>

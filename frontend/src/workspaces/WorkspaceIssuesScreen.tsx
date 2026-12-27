@@ -28,6 +28,7 @@ import MarkdownBody, { linkIssueNumbers } from '../pulls/MarkdownBody';
 import { PullColumns, usePullDetails } from '../pulls/PullDetails';
 import { ActivityLine, CardHeader, DiscussionComposer, groupTimelineActivities, onRails, type ComposerHandle } from '../pulls/PullOverview';
 import { type Activity, outgoingActivity, OutgoingMark, send, useOutgoing } from '../pulls/outgoing';
+import { commentIssue } from '../pulls/wordsPictures';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import { useKeptKeyboard } from '../pulls/useKeptKeyboard';
 import { useUsedName } from '../lastUsed';
@@ -540,7 +541,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
               repository={repository} workspaceId={workspaceId} heading={beside ? null : <div className="work-heading" ref={setHeading} />}
               timelineLoading={detailLoading && issueType === null} onClose={closed ? undefined : () => changeStatus(selected, () => window.bridge.closeWorkspaceIssue(workspaceId, selected.number))}
               onComment={async body => {
-                const created = await window.bridge.commentWorkspaceIssue(workspaceId, selected.number, body);
+                const created = await commentIssue(workspaceId, repository, selected.number, body);
                 visit.onAction('comment');
                 if (live.current.selectedId !== selected.id) return;
                 if (created.remoteId === null) {
@@ -649,7 +650,7 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
             onTakeBack={readOnly ? undefined : words => composer.current?.takeBack(words)} />
         </section>
         {!readOnly && <ReviewDraftStorage value={wordsOf(page)}><DiscussionComposer ref={composer} betterWords viewer={viewer} workspaceId={workspaceId}
-          candidates={candidates} repository={repository} closeLabel="Close issue"
+          candidates={candidates} repository={repository} page={issue.htmlUrl} closeLabel="Close issue"
           onClose={onClose} onSend={body => send(page, { to: { kind: 'comment' }, body, viewer, there: said },
             { post: () => onComment(body), look: async () => commentsOf(await onLook()) })} /></ReviewDraftStorage>}
       </main>

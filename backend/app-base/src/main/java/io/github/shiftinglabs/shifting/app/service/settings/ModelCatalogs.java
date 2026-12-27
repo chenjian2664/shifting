@@ -67,14 +67,15 @@ public class ModelCatalogs
     // stale the day a new model ships. Bump the seed version to roll a new
     // seed out over an existing row.
     private static final List<String> CLAUDE_EFFORTS = ImmutableList.of("Low", "Medium", "High", "Extra", "Max");
+    private static final List<String> CLAUDE_INPUTS = ImmutableList.of("text", "image");
     private static final StoredCatalog CLAUDE_SEED = new StoredCatalog(
-            "seed-2",
+            "seed-3",
             "opus",
             ImmutableList.of(
-                    new ModelOption("fable", "Fable", "For your toughest challenges", CLAUDE_EFFORTS, Optional.of("High")),
-                    new ModelOption("opus", "Opus", "For complex tasks", CLAUDE_EFFORTS, Optional.of("High")),
-                    new ModelOption("sonnet", "Sonnet", "Most efficient for everyday tasks", CLAUDE_EFFORTS, Optional.of("High")),
-                    new ModelOption("haiku", "Haiku", "Fastest for quick answers", CLAUDE_EFFORTS, Optional.of("High"))));
+                    new ModelOption("fable", "Fable", "For your toughest challenges", CLAUDE_EFFORTS, Optional.of("High"), CLAUDE_INPUTS),
+                    new ModelOption("opus", "Opus", "For complex tasks", CLAUDE_EFFORTS, Optional.of("High"), CLAUDE_INPUTS),
+                    new ModelOption("sonnet", "Sonnet", "Most efficient for everyday tasks", CLAUDE_EFFORTS, Optional.of("High"), CLAUDE_INPUTS),
+                    new ModelOption("haiku", "Haiku", "Fastest for quick answers", CLAUDE_EFFORTS, Optional.of("High"), CLAUDE_INPUTS)));
     private static final List<ModelOption> DEEPSEEK_MODELS = ImmutableList.of(
             new ModelOption("deepseek-flash", "DeepSeek Flash", "Fast coding model", ImmutableList.of("low", "high"), Optional.of("high")),
             new ModelOption("deepseek-v4-pro", "DeepSeek V4 Pro", "Complex coding model", ImmutableList.of("low", "high"), Optional.of("high")));

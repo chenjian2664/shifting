@@ -21,7 +21,10 @@ import io.github.shiftinglabs.shifting.agent.core.SendTiming;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentAttachment;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
+import io.github.shiftinglabs.shifting.app.context.QuestionFile;
+import io.github.shiftinglabs.shifting.app.context.QuestionFiles;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewAnchor;
@@ -61,14 +64,16 @@ public class ReviewFindingService
     private final AgentTaskService tasks;
     private final AgentTurnService turns;
     private final ReviewLocks locks;
+    private final QuestionFiles files;
     private final Clock clock;
 
-    public ReviewFindingService(AgentReviewStore store, AgentTaskService tasks, AgentTurnService turns, ReviewLocks locks, Clock clock)
+    public ReviewFindingService(AgentReviewStore store, AgentTaskService tasks, AgentTurnService turns, ReviewLocks locks, QuestionFiles files, Clock clock)
     {
         this.store = requireNonNull(store, "store is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
         this.locks = requireNonNull(locks, "locks is null");
+        this.files = requireNonNull(files, "files is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -78,16 +83,22 @@ public class ReviewFindingService
      */
     public ReviewMessage ask(String reviewId, Optional<String> findingId, int targetRevision, String message, String idempotencyKey)
     {
-        return ask(reviewId, findingId, targetRevision, message, idempotencyKey, Optional.empty());
+        return ask(reviewId, findingId, targetRevision, message, idempotencyKey, ImmutableList.of());
+    }
+
+    /** With what the user added to the question. */
+    public ReviewMessage ask(String reviewId, Optional<String> findingId, int targetRevision, String message, String idempotencyKey, List<QuestionFile> added)
+    {
+        return ask(reviewId, findingId, targetRevision, message, idempotencyKey, added, Optional.empty());
     }
 
     /**
      * A private question on a finding for a development agent, as a turn of its task or behind the one at work. It joins the finding's
      * discussion, where that agent answers with {@link #replyFromDeveloper}, so it already has what the reviewer said there.
      */
-    public ReviewMessage askDeveloper(String reviewId, String findingId, int targetRevision, String message, String idempotencyKey, AgentTask developer)
+    public ReviewMessage askDeveloper(String reviewId, String findingId, int targetRevision, String message, String idempotencyKey, List<QuestionFile> added, AgentTask developer)
     {
-        return ask(reviewId, Optional.of(findingId), targetRevision, message, idempotencyKey, Optional.of(developer));
+        return ask(reviewId, Optional.of(findingId), targetRevision, message, idempotencyKey, added, Optional.of(developer));
     }
 
     /** The key a question for a development agent reaches its task under. */
@@ -96,7 +107,8 @@ public class ReviewFindingService
         return "finding-ask:" + question.id();
     }
 
-    private ReviewMessage ask(String reviewId, Optional<String> findingId, int targetRevision, String message, String idempotencyKey, Optional<AgentTask> developer)
+    private ReviewMessage ask(String reviewId, Optional<String> findingId, int targetRevision, String message, String idempotencyKey, List<QuestionFile> added,
+            Optional<AgentTask> developer)
     {
         Optional<String> developerTaskId = developer.map(task -> task.id().toString());
         requireNonNull(findingId, "findingId is null");
@@ -142,6 +154,7 @@ public class ReviewFindingService
                     : ReviewPrompts.question(label, targetRevision, run, talk, text).followedBy(reassessmentNote);
             AgentTask task = developer.orElseGet(() -> tasks.get(TaskId.valueOf(review.taskId())));
             TaskId taskId = task.id();
+            QuestionFiles.Message sent = files.into(task, prompt, added);
             // A synchronous launch can resolve this discussion before start returns its turn ID.
             ReviewMessage question = store.insertMessage(new ReviewMessage(
                     messageId,
@@ -154,10 +167,10 @@ public class ReviewFindingService
                     Optional.empty(),
                     Optional.empty(),
                     0,
-                    Instant.now(clock), developerTaskId));
+                    Instant.now(clock), developerTaskId, sent.files()));
             String requestKey = developer.isPresent() ? developerKey(question) : "review-ask:" + messageId;
             try {
-                return attachQuestionDelivery(question, TaskInput.send(turns, taskId, task.version(), prompt, requestKey, !idle(task), Optional.empty()));
+                return attachQuestionDelivery(question, TaskInput.send(turns, taskId, task.version(), sent.words(), sent.pictures(), requestKey, !idle(task), Optional.empty()));
             }
             catch (RuntimeException failure) {
                 try {
@@ -207,17 +220,24 @@ public class ReviewFindingService
                 queuedId,
                 question.version(),
                 question.createdAt(),
-                question.developerTaskId()));
+                question.developerTaskId(),
+                question.files()));
     }
 
     /** Admits a discussion input under the same lock as review head updates and closure. */
     public void sendMessage(String reviewId, long expectedTaskVersion, SentWords message, String idempotencyKey, Delivery delivery)
     {
+        sendMessage(reviewId, expectedTaskVersion, message, ImmutableList.of(), idempotencyKey, delivery);
+    }
+
+    /** With pictures beside the words. */
+    public void sendMessage(String reviewId, long expectedTaskVersion, SentWords message, List<AgentAttachment> pictures, String idempotencyKey, Delivery delivery)
+    {
         SendTiming.mark("review.lock.wait", "-", "-", reviewId);
         withLock(locks.lock(reviewId), () -> {
             TaskId taskId = TaskId.valueOf(requireOpen(store, reviewId).taskId());
             SendTiming.mark("review.lock.acquired", taskId, "-", reviewId);
-            TaskInput.Accepted accepted = TaskInput.send(turns, taskId, expectedTaskVersion, message, idempotencyKey, delivery == Delivery.QUEUE, Optional.empty());
+            TaskInput.Accepted accepted = TaskInput.send(turns, taskId, expectedTaskVersion, message, pictures, idempotencyKey, delivery == Delivery.QUEUE, Optional.empty());
             SendTiming.mark("review.admission.end", taskId, accepted.turnId().map(TurnId::toString).orElse("-"), reviewId);
             return null;
         });
