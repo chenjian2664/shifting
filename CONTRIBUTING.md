@@ -380,6 +380,10 @@ last. Refresh the install after switching checkouts or changing dependencies
 outside the selected modules. The install prepares dependencies; the scoped
 `verify` runs the required checks without the skip flags.
 
+Application modules share JUnit timeouts and test logging through the
+`app-base` test JAR. Keep those settings in `app-base/src/test/resources`
+so a test run finds only one copy of each configuration file.
+
 To work on one backend integration and its shared dependencies without building
 the executable application, use `-am` instead of `-amd`:
 
