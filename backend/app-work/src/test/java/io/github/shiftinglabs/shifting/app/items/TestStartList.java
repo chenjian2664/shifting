@@ -80,11 +80,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -975,6 +977,26 @@ class TestStartList
 
         assertThat(read(sent(SentWords.typed("It is back, fix it again"))))
                 .contains("Started from\n- owner/repo#31 “Blank error on a large upload” · issue", "It shows a blank page.");
+    }
+
+    /** A cherry-pick can have brought over twenty, and each that is read asks the host. */
+    @Test
+    void ofManyThingsFurtherBackOnlyAsManyAreReadAsTheListTells()
+    {
+        PullRequest picked = items.pull(8, "owner/repo", 40, "Bring them over", "pick", "");
+        String key = WorkLink.pullRequest(8, picked.number());
+        cameFrom(key, "owner/repo#40 Bring them over");
+        for (int number = 1; number <= 20; number++) {
+            items.pull(8, "owner/repo", number, "Request " + number, "branch-" + number, "");
+            items.kept.add(link(key, CAME_FROM, WorkLink.pullRequest(8, number), "owner/repo#" + number + " Request " + number));
+        }
+        when(items.origins.of(eq(WorkLink.task(task.id().toString())), any())).thenReturn(ImmutableList.copyOf(items.kept));
+
+        Reference start = sent(SentWords.typed("Answer the reviewer"));
+
+        assertThat(start.start().orElseThrow().from()).extracting(WorkRef::name).hasSize(5).startsWith("owner/repo#40", "owner/repo#1");
+        assertThat(start.before()).contains("16 more things that the work came from or the user named");
+        verify(items.hostRequests, times(6)).fetch(any(), anyInt(), any());
     }
 
     @Test

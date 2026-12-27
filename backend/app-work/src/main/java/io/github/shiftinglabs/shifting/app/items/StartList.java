@@ -78,6 +78,7 @@ import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.partitioningBy;
 
 /**
  * What an agent reads before a message: what its work started from, with the text, what that links to, earlier work on it and what could not
@@ -219,7 +220,11 @@ public class StartList
         List<AttachedPage> pages = said.isEmpty() || isSplit(all.getFirst()) ? ImmutableList.of() : pages(asking, CAME_FROM, said.getFirst().message());
         List<AttachedPage> later = said.stream().skip(1).flatMap(request -> pages(asking, NAMED, request.message()).stream()).collect(toImmutableList());
 
-        Map<String, Viewer> came = cameFrom(asking, pages);
+        String self = WorkLink.task(asking.task().id().toString());
+        Map<Boolean, List<WorkLink>> back = origins.of(self, Optional.empty()).stream().filter(link -> link.workspaceId().equals(asking.workspaceId()))
+                .collect(partitioningBy(link -> link.from().equals(self)));
+        List<String> further = items.names(asking, back.get(false));
+        Map<String, Viewer> came = cameFrom(asking, items.names(asking, back.get(true)), pages, further);
         Set<String> now = message.stream().flatMap(sent -> named(asking, sent)).collect(toImmutableSet());
         // What was named before counts when the conversation does not hold it, and never takes the place of what this message names.
         List<String> words = Stream.concat(now.stream(), first || again ? namedBefore(asking, said, later, message) : Stream.of())
@@ -261,7 +266,8 @@ public class StartList
                 : earlier.stream().filter(task -> workers.contains(task.ref().name()) && task.item().filter(item -> !item.text().isBlank()).isPresent()).findFirst();
         TurnStart start = new TurnStart(told.stream().map(Entry::ref).collect(toImmutableList()), shown.stream().map(StartList::shownToTheUser).collect(toImmutableList()),
                 linksTo.size() - shown.size(), earlier.stream().map(Earlier::ref).map(StartList::shownToTheUser).collect(toImmutableList()), unread, again);
-        long beyond = Stream.concat(from.stream(), named.stream()).filter(entry -> !entry.ref().title().isBlank()).count() - told.size();
+        long beyond = Stream.concat(from.stream(), named.stream()).filter(entry -> !entry.ref().title().isBlank()).count() - told.size()
+                + further.stream().filter(name -> !read.containsKey(name)).count();
         StartText text = new StartText(message)
                 .started("Started from", told.stream().filter(from::contains))
                 .started("The user named", told.stream().filter(named::contains))
@@ -282,17 +288,16 @@ public class StartList
     }
 
     /** What the work came from, by name, each with how it is read. What the work itself came from comes before what that came from. */
-    private Map<String, Viewer> cameFrom(Viewer asking, List<AttachedPage> pages)
+    private Map<String, Viewer> cameFrom(Viewer asking, List<String> direct, List<AttachedPage> pages, List<String> further)
     {
-        String key = WorkLink.task(asking.task().id().toString());
-        List<WorkLink> back = origins.of(key, Optional.empty()).stream().filter(link -> link.workspaceId().equals(asking.workspaceId())).collect(toImmutableList());
         Map<String, Viewer> came = new LinkedHashMap<>();
         // A start from a ticket has just read it, and holds it until this turn has begun.
-        items.names(asking, back.stream().filter(link -> link.from().equals(key)).collect(toImmutableList())).forEach(name -> came.put(name, asking.unattended()));
+        direct.forEach(name -> came.put(name, asking.unattended()));
         // An issue or a ticket has a work item beside it, which alone holds the user's own text and the Epic.
         own.work(asking).filter(OwnItems::saysMore).map(item -> AgendaRefs.work(item.id())).ifPresent(name -> came.putIfAbsent(name, asking));
         pages.stream().flatMap(page -> items.called(asking, page.address()).stream()).forEach(name -> came.putIfAbsent(name, asking));
-        items.names(asking, back).forEach(name -> came.putIfAbsent(name, asking.unattended()));
+        // A cherry-pick can have brought over twenty pull requests, and each that is read here asks the host.
+        further.stream().limit(FROM).forEach(name -> came.putIfAbsent(name, asking.unattended()));
         return came;
     }
 
