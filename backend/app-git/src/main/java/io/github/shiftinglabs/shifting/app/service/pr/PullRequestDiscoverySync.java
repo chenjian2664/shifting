@@ -64,6 +64,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -737,7 +738,12 @@ final class PullRequestDiscoverySync
 
     List<Long> connectedDiscoveryAccounts()
     {
-        return connections.connections().stream()
+        return connectedDiscoveryAccounts(connections.connections());
+    }
+
+    private static List<Long> connectedDiscoveryAccounts(List<HostingConnection> accounts)
+    {
+        return accounts.stream()
                 .filter(HostingConnection::connected)
                 .map(connection -> connection.account().id())
                 .collect(toImmutableList());
@@ -823,15 +829,30 @@ final class PullRequestDiscoverySync
         return integrations.of(session.access().server()).discovery();
     }
 
+    /** The accounts determine which route each row opens through, even when all their inboxes are empty. */
+    int inboxVersion()
+    {
+        Optional<String> login = credentialService.cachedLogin();
+        List<HostingConnection> accounts = connections.connections();
+        Set<PullRequestRef> mentions = polled(login, accounts, PullRequestDiscovery::mentions);
+        Set<PullRequestRef> commented = polled(login, accounts, PullRequestDiscovery::commented);
+        return Objects.hash(login, connectedDiscoveryAccounts(accounts), mentions, commented);
+    }
+
     /**
      * What the last poll of every discovery account reported, read without a remote call: the desktop sign-in by its cached login, then each
      * connected account by its stored login. Rows match by path and number, so a repository with the same path on another server matches too.
      */
     Set<PullRequestRef> polled(BiFunction<PullRequestDiscovery, String, Set<PullRequestRef>> reported)
     {
+        return polled(credentialService.cachedLogin(), connections.connections(), reported);
+    }
+
+    private Set<PullRequestRef> polled(Optional<String> desktop, List<HostingConnection> accounts, BiFunction<PullRequestDiscovery, String, Set<PullRequestRef>> reported)
+    {
         ImmutableSet.Builder<PullRequestRef> refs = ImmutableSet.builder();
-        credentialService.cachedLogin().ifPresent(login -> refs.addAll(reported.apply(integrations.of(GITHUB_SERVER).discovery(), login)));
-        connections.connections().stream().filter(HostingConnection::connected)
+        desktop.ifPresent(login -> refs.addAll(reported.apply(integrations.of(GITHUB_SERVER).discovery(), login)));
+        accounts.stream().filter(HostingConnection::connected)
                 .forEach(connection -> refs.addAll(reported.apply(integrations.of(new HostingServer(connection.instance().provider(), connection.instance().webBaseUrl(),
                         connection.instance().apiBaseUrl())).discovery(), connection.account().login())));
         return refs.build();

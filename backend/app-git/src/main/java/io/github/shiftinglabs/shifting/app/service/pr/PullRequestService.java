@@ -130,11 +130,12 @@ public class PullRequestService
     private static final Logger log = LoggerFactory.getLogger(PullRequestService.class);
     /** A first detail fetch costs many calls; a fresh database fills its warm set over several passes instead of one burst. */
     private static final int MAX_FIRST_WARMS_PER_PASS = 10;
-    // Every table the attention list reads, so agent and other unrelated writes leave its version alone. A new read needs its table here.
-    private static final List<String> ATTENTION_TABLES =
-            ImmutableList.of("pull_requests", "pr_view_state", "watched_repo_workspaces", "pr_detail", "pr_timeline", "pr_reviews", "pr_check_runs", "hosting_issue_rows");
-    // The tables the rows of that list come from.
     private static final List<String> CANDIDATE_TABLES = ImmutableList.of("pull_requests", "pr_view_state", "watched_repo_workspaces");
+    // Every table the attention list reads, so agent and other unrelated writes leave its version alone. A new read needs its table here.
+    private static final List<String> ATTENTION_TABLES = ImmutableList.<String>builder()
+            .addAll(CANDIDATE_TABLES)
+            .add("pr_detail", "pr_timeline", "pr_reviews", "pr_check_runs", "hosting_issue_rows", "event_read", "pr_metadata_snapshots")
+            .build();
     private final Map<DetailKey, DetailWork> detailRefreshes = new ConcurrentHashMap<>();
     private final Semaphore firstPreviews = new Semaphore(2, true);
     private final StoredFacts<String> authorAvatars;
@@ -253,11 +254,7 @@ public class PullRequestService
      */
     String attentionVersion()
     {
-        Optional<String> login = credentialService.cachedLogin();
-        Set<PullRequestRef> mentions = discovery.polled(PullRequestDiscovery::mentions);
-        Set<PullRequestRef> commented = discovery.polled(PullRequestDiscovery::commented);
-        int stamped = discovery.summaryVersion();
-        return writes.current(ATTENTION_TABLES) + "-" + Objects.hash(login, mentions, commented, stamped);
+        return writes.current(ATTENTION_TABLES) + "-" + discovery.inboxVersion() + "-" + discovery.summaryVersion();
     }
 
     /** The Needs attention rows, each with the cached facts its card shows; nothing here reads the provider. */

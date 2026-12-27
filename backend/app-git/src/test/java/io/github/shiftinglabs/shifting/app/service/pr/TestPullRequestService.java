@@ -369,11 +369,54 @@ class TestPullRequestService
     }
 
     @Test
+    void attentionPicksUpANewMentionReadWithoutReloadingCandidates()
+    {
+        when(store.findAttentionCandidates()).thenReturn(ImmutableList.of(attentionPullRequest(12, null, null, null, null)));
+        when(credentialService.cachedLogin()).thenReturn(Optional.of("me"));
+        when(notifications.mentions("me")).thenReturn(ImmutableSet.of(PullRequestRef.of("owner", "repo", 12)));
+        AttentionList before = service.attentionList();
+        assertThat(before.rows().getFirst().mentionRead()).isNull();
+
+        EventRead read = new EventRead("pr:owner/repo#12", REVIEWED_AT, REVIEWED_AT, false, "Thanks", "No reply needed", ImmutableList.of(), 1, Optional.empty());
+        when(reads.find(ImmutableSet.of(read.subject()))).thenReturn(ImmutableMap.of(read.subject(), read));
+        writeVersion.written("event_read");
+        AttentionList after = service.attentionList();
+
+        assertThat(after.rows().getFirst().mentionRead()).isEqualTo(read);
+        assertThat(after.version()).isNotEqualTo(before.version());
+        verify(store).findAttentionCandidates();
+    }
+
+    @Test
+    void attentionRoutesFollowNewReadersAndDisconnectedAccountsEvenWithEmptyInboxes()
+    {
+        HostingInstance github = new HostingInstance(1, GITHUB, URI.create("https://github.com"), URI.create("https://api.github.com"));
+        HostingAccount account = new HostingAccount(11, 1, "300", "other");
+        when(connections.connections()).thenReturn(ImmutableList.of(connection(account, github, true)));
+        when(store.findAttentionCandidates()).thenReturn(ImmutableList.of(attentionPullRequest(12, null, null, null, null)));
+        AttentionList desktop = service.attentionList();
+        assertThat(desktop.rows().getFirst().accountId()).isNull();
+
+        when(requests.readingAccounts(ImmutableSet.of(12L))).thenReturn(ImmutableMap.of(12L, ImmutableSet.of(11L)));
+        writeVersion.written("pr_metadata_snapshots");
+        AttentionList connected = service.attentionList();
+        assertThat(connected.rows().getFirst().accountId()).isEqualTo(11L);
+        assertThat(connected.version()).isNotEqualTo(desktop.version());
+
+        when(connections.connections()).thenReturn(ImmutableList.of(connection(account, github, false)));
+        AttentionList disconnected = service.attentionList();
+        assertThat(disconnected.rows().getFirst().accountId()).isNull();
+        assertThat(disconnected.version()).isNotEqualTo(connected.version());
+        verify(store).findAttentionCandidates();
+    }
+
+    @Test
     void attentionVersionChangesWithInMemoryInputsTheStoreCannotSee()
     {
         when(credentialService.cachedLogin()).thenReturn(Optional.of("me"));
         when(notifications.mentions("me")).thenReturn(ImmutableSet.of());
         String unchanged = service.attentionVersion();
+        verify(connections).connections();
 
         assertThat(service.attentionVersion()).isEqualTo(unchanged);
         when(notifications.commented("me")).thenReturn(ImmutableSet.of(PullRequestRef.of("owner", "repo", 13)));
