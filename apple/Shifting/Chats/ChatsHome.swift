@@ -55,7 +55,7 @@ struct ChatsHome: View {
         }
         if !hasServer {
           SlateEmpty(icon: "messages-square", title: String(localized: "Turn on Chats on your Mac first")) {
-            Text("Message the people you work with on GitHub. Open Chats on your Mac and follow the steps there. This iPhone then has them too.")
+            Text("Message the people you work with on GitHub. Open Chats in Shifting 0.7 or later on your Mac and follow the steps there.")
               .slateText(.muted).foregroundStyle(Slate.mutedForeground).multilineTextAlignment(.center)
           }
         } else if !chats.isOn {
