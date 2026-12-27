@@ -56,6 +56,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.head;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.verify;
@@ -169,7 +170,7 @@ class TestAgentTurnHttpApi
         String taskPath = "/agent/tasks/" + taskId + "?workspaceId=" + workspaceId;
         String eventsPath = "/agent/tasks/" + taskId + "/events?after=0&limit=100";
         TaskWorktree worktree = tasks.get(TaskId.valueOf(taskId)).taskWorktree().orElseThrow();
-        String unchangedHead = run("git", "-C", worktree.canonicalWorktree().toString(), "rev-parse", "HEAD");
+        String unchangedHead = head(worktree.canonicalWorktree());
         driver.completeHeldTurn();
 
         // The turn answered without reporting and left the checkout alone, so automation holds nothing
@@ -194,7 +195,7 @@ class TestAgentTurnHttpApi
         awaitContinuationSettled(taskId);
         assertThat(get(taskPath).getBody().required("state").asText()).isEqualTo("OPEN");
         assertThat(tasks.get(TaskId.valueOf(taskId)).taskWorktree()).contains(worktree);
-        assertThat(run("git", "-C", worktree.canonicalWorktree().toString(), "rev-parse", "HEAD")).isEqualTo(unchangedHead);
+        assertThat(head(worktree.canonicalWorktree())).isEqualTo(unchangedHead);
     }
 
     @Test
@@ -248,11 +249,11 @@ class TestAgentTurnHttpApi
         });
 
         Path worktree = tasks.get(TaskId.valueOf(taskId)).worktree();
-        String unchangedHead = run("git", "-C", worktree.toString(), "rev-parse", "HEAD");
+        String unchangedHead = head(worktree);
         driver.reportNextTurn(new DevelopmentResultReport(true, Optional.empty()));
         startTurn(taskId, "Use the first implementation", "answer-question");
         awaitContinuationSettled(taskId);
-        assertThat(run("git", "-C", worktree.toString(), "rev-parse", "HEAD")).isEqualTo(unchangedHead);
+        assertThat(head(worktree)).isEqualTo(unchangedHead);
         assertThat(get(taskPath).getBody().required("state").asText()).isEqualTo("OPEN");
         assertThat(get(queuePath).getBody()).singleElement().satisfies(input -> assertThat(input.path("state").asText()).isEqualTo("PAUSED"));
 
@@ -389,7 +390,7 @@ class TestAgentTurnHttpApi
         assertThat(completion.getBody().get("summary").get("notes").asText())
                 .isEqualTo("ready for review");
         assertThat(completion.getBody().required("summary").required("resultBranch")).isEqualTo(createdTask.required("generatedBranch"));
-        assertThat(completion.getBody().required("summary").required("resultHead").asText()).isEqualTo(run("git", "-C", repository.toString(), "rev-parse", "HEAD"));
+        assertThat(completion.getBody().required("summary").required("resultHead").asText()).isEqualTo(head(repository));
         JsonNode finalTask = get("/agent/tasks/" + taskId + "?workspaceId=" + workspaceId).getBody();
         assertThat(finalTask.get("state").asText()).isEqualTo("COMPLETED");
         assertThat(finalTask.required("summary")).isEqualTo(completion.getBody().required("summary"));

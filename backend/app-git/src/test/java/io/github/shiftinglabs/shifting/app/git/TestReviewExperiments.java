@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.git;
 
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.ProvisionWorktreeCommand;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
@@ -21,11 +22,13 @@ import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner.Result;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryTemplate;
 import io.github.shiftinglabs.shifting.app.workspace.WorktreeProcesses;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,7 +45,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.google.common.base.Preconditions.checkState;
-import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.configureUser;
+import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.commitFile;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.git;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +63,9 @@ class TestReviewExperiments
     private static final RepoRef REPOSITORY = RepoRef.of("owner", "repo");
     private static final Instant NOW = Instant.parse("2026-09-01T00:00:00Z");
 
+    private static WorkspaceRepositoryTemplate template;
+    private static String updatedRevision;
+
     @TempDir
     private Path directory;
 
@@ -71,28 +77,25 @@ class TestReviewExperiments
     private String base;
     private String target;
 
+    @BeforeAll
+    static void prepareRepository(@TempDir Path directory)
+            throws IOException
+    {
+        template = WorkspaceRepositoryTemplate.create(directory, ORIGIN, "Reviewed revision", ImmutableMap.of(
+                "Code.java", "original source\n",
+                "Other.java", "other source\n",
+                ".gitignore", "build/\n"));
+        updatedRevision = commitFile(directory, "Remote.java", "remote improvement\n", "Updated PR revision");
+    }
+
     @BeforeEach
     void setUp()
             throws IOException
     {
         WorkspacePaths paths = new WorkspacePaths(directory.resolve("managed").toString());
-        repository = paths.repository(WORKSPACE_ID);
-        Files.createDirectories(repository);
-        Files.writeString(paths.workspace(WORKSPACE_ID).resolve(".shifting-workspace"), WORKSPACE_ID + "\n1\n");
-        git(repository, "init", "--initial-branch=main");
-        configureUser(repository, "Shifting Test", "test@example.invalid");
-        git(repository, "config", "core.hooksPath", "/dev/null");
-        git(repository, "remote", "add", "origin", ORIGIN);
-        Files.writeString(repository.resolve("Code.java"), "original source\n");
-        Files.writeString(repository.resolve("Other.java"), "other source\n");
-        Files.writeString(repository.resolve(".gitignore"), "build/\n");
-        git(repository, "add", ".");
-        git(repository, "commit", "-m", "Reviewed revision");
-        base = git(repository, "rev-parse", "HEAD");
-        Files.writeString(repository.resolve("Remote.java"), "remote improvement\n");
-        git(repository, "add", ".");
-        git(repository, "commit", "-m", "Updated PR revision");
-        target = git(repository, "rev-parse", "HEAD");
+        repository = template.copyTo(paths, WORKSPACE_ID, 1);
+        base = template.initialCommit();
+        target = updatedRevision;
         Workspace workspace = new Workspace(WORKSPACE_ID, "Review experiments", 1, REPOSITORY, Optional.empty(), Optional.empty(),
                 1, REPOSITORY, Workspace.Topology.DIRECT, "main", ORIGIN, Optional.empty(), Optional.empty(), repository.toString(),
                 Optional.of(NOW), Optional.of(NOW), 0, NOW, NOW, HostingServer.GITHUB_COM);

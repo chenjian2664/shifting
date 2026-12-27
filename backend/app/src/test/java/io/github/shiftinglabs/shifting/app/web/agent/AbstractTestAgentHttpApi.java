@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceProvisioningService;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryTemplate;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.UserProfile;
@@ -78,11 +79,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.util.FileSystemUtils;
 
 import java.io.IOException;
 import java.net.URI;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -93,8 +92,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
-import static com.google.common.base.Preconditions.checkState;
-import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.configureUser;
+import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.git;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHUB;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -160,8 +158,7 @@ abstract class AbstractTestAgentHttpApi
     private static final String ORIGIN = "https://github.com/" + REPOSITORY + ".git";
     protected static final AtomicLong NEXT_REPOSITORY_ID = new AtomicLong(10_000);
 
-    @TempDir
-    private static Path repositoryTemplate;
+    private static WorkspaceRepositoryTemplate template;
 
     @LocalServerPort
     private int port;
@@ -250,16 +247,11 @@ abstract class AbstractTestAgentHttpApi
     protected Path repository;
 
     @BeforeAll
-    static void prepareRepositoryTemplate()
-            throws IOException, InterruptedException
+    static void prepareRepositoryTemplate(@TempDir Path directory)
+            throws IOException
     {
-        run("git", "init", "-b", "main", repositoryTemplate.toString());
-        configureUser(repositoryTemplate, "Shifting Test", "test@shifting.local");
-        Files.writeString(repositoryTemplate.resolve("README.md"), "agent e2e\n");
-        run("git", "-C", repositoryTemplate.toString(), "add", "README.md");
-        run("git", "-C", repositoryTemplate.toString(), "commit", "-m", "Initial commit");
-        run("git", "-C", repositoryTemplate.toString(), "remote", "add", "origin", ORIGIN);
-        run("git", "-C", repositoryTemplate.toString(), "update-ref", "refs/remotes/origin/main", "HEAD");
+        template = WorkspaceRepositoryTemplate.create(directory, ORIGIN, "Initial commit", ImmutableMap.of("README.md", "agent e2e\n"));
+        git(directory, "update-ref", "refs/remotes/origin/main", "HEAD");
     }
 
     @BeforeEach
@@ -276,9 +268,7 @@ abstract class AbstractTestAgentHttpApi
         catalogs.refreshCatalogs();
         workspaceId = "agent-http-" + UUID.randomUUID();
         long repositoryId = NEXT_REPOSITORY_ID.incrementAndGet();
-        repository = workspacePaths.repository(workspaceId);
-        FileSystemUtils.copyRecursively(repositoryTemplate, repository);
-        Files.writeString(workspacePaths.workspace(workspaceId).resolve(".shifting-workspace"), workspaceId + "\n" + repositoryId + "\n");
+        repository = template.copyTo(workspacePaths, workspaceId, repositoryId);
 
         Instant now = Instant.now();
         RepoRef selected = RepoRef.of("shifting", "agent-e2e");
@@ -458,33 +448,11 @@ abstract class AbstractTestAgentHttpApi
 
     protected static void awaitCondition(BooleanSupplier condition)
     {
-        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-        while (!condition.getAsBoolean()) {
-            checkState(System.nanoTime() < deadline, "condition was not met before the deadline");
-            try {
-                Thread.sleep(5);
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError("interrupted while waiting", e);
-            }
-        }
+        await().pollInSameThread().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(5)).until(condition::getAsBoolean);
     }
 
     protected String url(String path)
     {
         return "http://127.0.0.1:" + port + path;
-    }
-
-    protected static String run(String... command)
-            throws IOException, InterruptedException
-    {
-        Process process = new ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .start();
-        String output = new String(process.getInputStream().readAllBytes());
-        int exitCode = process.waitFor();
-        checkState(exitCode == 0, "Command failed: " + output);
-        return output.strip();
     }
 }

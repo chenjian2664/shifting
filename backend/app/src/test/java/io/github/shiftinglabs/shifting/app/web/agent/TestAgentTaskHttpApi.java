@@ -100,6 +100,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.git;
+import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.head;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -588,13 +590,11 @@ class TestAgentTaskHttpApi
     }
 
     private void assertStoppedWithNothingLeft(Map<String, Object> request, ResponseEntity<JsonNode> response)
-            throws Exception
     {
         assertThat(response.getStatusCode()).as("create response: %s", response.getBody()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(response.getBody().path("message").asText()).isEqualTo("The task was stopped before it started");
         assertThat(get("/agent/tasks/" + request.get("taskId") + "?workspaceId=" + workspaceId).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        Process branches = new ProcessBuilder("git", "-C", repository.toString(), "for-each-ref", "--format=%(refname:short)", "refs/heads/").start();
-        assertThat(new String(branches.getInputStream().readAllBytes(), UTF_8).lines()).containsExactly("main");
+        assertThat(git(repository, "for-each-ref", "--format=%(refname:short)", "refs/heads/").lines()).containsExactly("main");
     }
 
     @Test
@@ -626,7 +626,7 @@ class TestAgentTaskHttpApi
         String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
         TaskWorktree worktree = tasks.get(TaskId.valueOf(taskId)).taskWorktree().orElseThrow();
         String branch = "published-" + taskId;
-        run("git", "-C", worktree.canonicalWorktree().toString(), "branch", "-m", branch);
+        git(worktree.canonicalWorktree(), "branch", "-m", branch);
         saveListed(
                 REPOSITORY,
                 ImmutableList.of(fetchedPullRequest(484, worktree.generatedBranch()), fetchedPullRequest(485, branch), fetchedPullRequest(486, "unrelated"),
@@ -640,7 +640,7 @@ class TestAgentTaskHttpApi
         assertThat(listed.get(1).get("number").asInt()).isEqualTo(484);
         assertThat(tasks.get(TaskId.valueOf(taskId)).taskWorktree()).contains(worktree);
 
-        run("git", "-C", worktree.canonicalWorktree().toString(), "switch", "--detach");
+        git(worktree.canonicalWorktree(), "switch", "--detach");
         assertThat(get("/agent/tasks/" + taskId + "/pull-requests?workspaceId=" + workspaceId).getBody()).hasSize(1);
     }
 
@@ -653,13 +653,13 @@ class TestAgentTaskHttpApi
         String taskId = post("/agent/tasks", request, null).getBody().required("id").asText();
         TaskWorktree worktree = tasks.get(TaskId.valueOf(taskId)).taskWorktree().orElseThrow();
         String branch = "raise-limit-" + taskId;
-        run("git", "-C", worktree.canonicalWorktree().toString(), "branch", "-m", branch);
+        git(worktree.canonicalWorktree(), "branch", "-m", branch);
         // Opened by hand, so only the refresh finds it.
         saveListed(REPOSITORY, ImmutableList.of(fetchedPullRequest(REPOSITORY, 489, branch, "contributor", Instant.now())));
         events.publishEvent(new PullRequestsRefreshed());
         await().untilAsserted(() -> assertThat(history(489)).contains("You asked the dev agent: Raise the upload limit"));
 
-        run("git", "-C", worktree.canonicalWorktree().toString(), "branch", "-m", "something-else-" + taskId);
+        git(worktree.canonicalWorktree(), "branch", "-m", "something-else-" + taskId);
 
         assertThat(get("/agent/tasks/" + taskId + "/pull-requests?workspaceId=" + workspaceId).getBody()).isEmpty();
         assertThat(history(489)).contains("You asked the dev agent: Raise the upload limit");
@@ -795,7 +795,7 @@ class TestAgentTaskHttpApi
         String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
         TaskWorktree worktree = tasks.get(TaskId.valueOf(taskId)).taskWorktree().orElseThrow();
         String branch = "new-pr-" + taskId;
-        run("git", "-C", worktree.canonicalWorktree().toString(), "branch", "-m", branch);
+        git(worktree.canonicalWorktree(), "branch", "-m", branch);
         saveListed(REPOSITORY, ImmutableList.of(fetchedPullRequest(488, null)));
         String path = "/agent/tasks/" + taskId + "/pull-requests";
         assertThat(get(path + "?workspaceId=" + workspaceId).getBody()).isEmpty();
@@ -828,9 +828,9 @@ class TestAgentTaskHttpApi
                 Optional.of(upstreamId), Optional.of(upstream), upstreamId, upstream, Workspace.Topology.FORK,
                 "main", origin, Optional.of("master"), Optional.of(upstreamUrl), repository.toString(),
                 previous.lastCodeSyncAt(), previous.lastMetadataSyncAt(), previous.displayOrder(), previous.createdAt(), Instant.now(), HostingServer.GITHUB_COM));
-        run("git", "-C", repository.toString(), "remote", "set-url", "origin", origin);
-        run("git", "-C", repository.toString(), "remote", "add", "upstream", upstreamUrl);
-        run("git", "-C", repository.toString(), "update-ref", "refs/remotes/upstream/master", "HEAD");
+        git(repository, "remote", "set-url", "origin", origin);
+        git(repository, "remote", "add", "upstream", upstreamUrl);
+        git(repository, "update-ref", "refs/remotes/upstream/master", "HEAD");
         useWorkspaceHosting("contributor");
         String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
         AgentTask task = tasks.get(TaskId.valueOf(taskId));
@@ -838,7 +838,7 @@ class TestAgentTaskHttpApi
         assertThat(task.repository()).isEqualTo(new RepositoryIdentity(fork.owner(), fork.repo()));
         assertThat(worktree.physicalRepository()).isEqualTo(task.repository());
         String branch = "cache-table-stats";
-        run("git", "-C", worktree.canonicalWorktree().toString(), "branch", "-m", branch);
+        git(worktree.canonicalWorktree(), "branch", "-m", branch);
         saveListed(upstream.fullName(), ImmutableList.of(fetchedPullRequest(upstream.fullName(), 41, branch)));
         saveListed(fork.fullName(), ImmutableList.of(fetchedPullRequest(fork.fullName(), 123, branch)));
         String path = "/agent/tasks/" + taskId + "/pull-requests";
@@ -1040,7 +1040,7 @@ class TestAgentTaskHttpApi
                 workspaceId,
                 AgentLaneId.CODEX_CLI,
                 RepositoryIdentity.valueOf(REPOSITORY),
-                run("git", "-C", repository.toString(), "rev-parse", "--verify", "HEAD^{commit}"),
+                git(repository, "rev-parse", "--verify", "HEAD^{commit}"),
                 TaskBranches.generate(workflowTaskId, "user", "Workflow-owned task"),
                 "Workflow-owned task",
                 AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO)));
@@ -1098,7 +1098,7 @@ class TestAgentTaskHttpApi
         assertThat(get(taskPath).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(get("/agent/tasks?workspaceId=" + workspaceId).getBody()).isEmpty();
         assertThat(worktree).doesNotExist();
-        assertThat(run("git", "-C", repository.toString(), "branch", "--list", branch)).isEmpty();
+        assertThat(git(repository, "branch", "--list", branch)).isEmpty();
         assertThatThrownBy(() -> resources.require(TaskId.valueOf(taskId))).isInstanceOf(RuntimeException.class);
         assertThat(delete(taskPath).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     }
@@ -1124,7 +1124,7 @@ class TestAgentTaskHttpApi
         // Nothing was written, so the checkout goes while its branch stays behind as the result.
         assertThat(failed.getBody().get("checkoutRemovedAt").isTextual()).isTrue();
         assertThat(cleanWorktree).doesNotExist();
-        assertThat(run("git", "-C", repository.toString(), "branch", "--list", clean.required("generatedBranch").asText()))
+        assertThat(git(repository, "branch", "--list", clean.required("generatedBranch").asText()))
                 .contains(clean.required("generatedBranch").asText());
 
         JsonNode dirty = post("/agent/tasks", createTaskBody("codex"), null).getBody();
@@ -1152,7 +1152,7 @@ class TestAgentTaskHttpApi
         Path buildOutput = worktree.resolve("target/classes/Main.class");
         Files.createDirectories(buildOutput.getParent());
         Files.writeString(buildOutput, "compiled\n");
-        assertThat(run("git", "-C", worktree.toString(), "status", "--porcelain=v1", "--untracked-files=all")).isEmpty();
+        assertThat(git(worktree, "status", "--porcelain=v1", "--untracked-files=all")).isEmpty();
 
         ResponseEntity<JsonNode> completion = post("/agent/tasks/" + taskId + "/complete?workspaceId=" + workspaceId, ImmutableMap.of(), null);
 
@@ -1249,7 +1249,7 @@ class TestAgentTaskHttpApi
         // The user talked it over with the reviewer first, and shares that with the task's own agent.
         TaskId reviewer = TaskId.random();
         tasks.create(new CreateAgentTaskCommand(reviewer, workspaceId, AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf(REPOSITORY),
-                run("git", "-C", repository.toString(), "rev-parse", "HEAD"), TaskBranches.generate(reviewer, "user", "Review"), "Review",
+                head(repository), TaskBranches.generate(reviewer, "user", "Review"), "Review",
                 AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO)));
         ReviewCommentAnchor comment = new ReviewCommentAnchor(REPOSITORY, 496, key, "{\"body\":\"Raise the limit?\"}");
         discussions.insertOrGet(new TaskDiscussion("reviewed-" + reviewer, reviewer.toString(), comment.anchor(), Optional.of(comment), Optional.empty(), "codex", Optional.empty(),
@@ -1332,7 +1332,7 @@ class TestAgentTaskHttpApi
         TurnId turnId = TurnId.valueOf(startTurn(taskId, "Ask the other repository", "asks").required("id").asText());
         try {
             RelatedWorkspaceWork.Request request = new RelatedWorkspaceWork.Request("limit", asked, RelatedWorkspaceWork.Purpose.INVESTIGATE, "Which limit applies?",
-                    Optional.of(run("git", "-C", repository.toString(), "rev-parse", "HEAD")), Optional.empty(), Optional.empty());
+                    Optional.of(head(repository)), Optional.empty(), Optional.empty());
             RelatedWorkspaceWork.View started = relatedWork.start(taskId, turnId, request);
             assertThat(started.limitation()).as("started: %s", started).isEmpty();
             assertThat(started.repository()).isEqualTo(REPOSITORY);
@@ -1377,7 +1377,7 @@ class TestAgentTaskHttpApi
         Workspace renamed = workspace.withRepositoryRouting(name, Optional.empty(), Optional.empty(), workspace.monitoredRepositoryId(), name, workspace.defaultBranch(), origin,
                 Optional.empty(), Optional.empty(), Instant.now());
         useWorkspaceHosting(renamed, "contributor");
-        run("git", "-C", repository.toString(), "remote", "set-url", "origin", origin);
+        git(repository, "remote", "set-url", "origin", origin);
         workspaces.save(renamed);
         return name.fullName();
     }

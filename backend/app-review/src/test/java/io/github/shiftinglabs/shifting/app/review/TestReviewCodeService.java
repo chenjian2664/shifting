@@ -49,6 +49,7 @@ import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryTemplate;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
@@ -63,6 +64,7 @@ import io.github.shiftinglabs.shifting.core.review.ReviewNotFoundException;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -85,7 +87,6 @@ import java.util.OptionalLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.configureUser;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.git;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.write;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
@@ -141,6 +142,8 @@ class TestReviewCodeService
             +    }
              }""";
 
+    private static WorkspaceRepositoryTemplate template;
+
     @TempDir
     private Path directory;
 
@@ -160,6 +163,20 @@ class TestReviewCodeService
     private ReviewCodeService service;
     private String head;
 
+    @BeforeAll
+    static void prepareRepository(@TempDir Path directory)
+            throws IOException
+    {
+        template = WorkspaceRepositoryTemplate.create(directory, ORIGIN, "Reviewed revision", ImmutableMap.of(
+                MAIN_PATH, "production source\n",
+                TEST_PATH, "test source\n",
+                ADDED_PATH, "added test\n",
+                "README.md", "readme\n",
+                "Old.java", "renamed source\n",
+                "Gone.java", "deleted source\n",
+                ".gitignore", "build/\n"));
+    }
+
     @BeforeEach
     void setUp()
             throws IOException
@@ -167,23 +184,8 @@ class TestReviewCodeService
         agentProperties = new AgentProperties(directory.resolve("runtime"), Duration.ofHours(1), "test-session", "codex",
                 directory.resolve("codex-home"), "claude", directory.resolve("claude-home"));
         WorkspacePaths paths = new WorkspacePaths(directory.resolve("managed").toString());
-        repository = paths.repository(WORKSPACE_ID);
-        Files.createDirectories(repository);
-        Files.writeString(paths.workspace(WORKSPACE_ID).resolve(".shifting-workspace"), WORKSPACE_ID + "\n1\n");
-        git(repository, "init", "--initial-branch=main");
-        configureUser(repository, "Shifting Test", "test@example.invalid");
-        git(repository, "config", "core.hooksPath", "/dev/null");
-        git(repository, "remote", "add", "origin", ORIGIN);
-        write(repository, MAIN_PATH, "production source\n");
-        write(repository, TEST_PATH, "test source\n");
-        write(repository, ADDED_PATH, "added test\n");
-        write(repository, "README.md", "readme\n");
-        write(repository, "Old.java", "renamed source\n");
-        write(repository, "Gone.java", "deleted source\n");
-        write(repository, ".gitignore", "build/\n");
-        git(repository, "add", ".");
-        git(repository, "commit", "-m", "Reviewed revision");
-        head = git(repository, "rev-parse", "HEAD");
+        repository = template.copyTo(paths, WORKSPACE_ID, 1);
+        head = template.initialCommit();
 
         Workspace workspace = new Workspace(WORKSPACE_ID, "Review code", 1, REPOSITORY, Optional.empty(), Optional.empty(),
                 1, REPOSITORY, Workspace.Topology.DIRECT, "main", ORIGIN, Optional.empty(), Optional.empty(), repository.toString(),

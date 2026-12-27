@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryTemplate;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
@@ -48,6 +49,7 @@ import io.github.shiftinglabs.shifting.core.hosting.PullRequestContentReader;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestWriter;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -71,7 +73,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
-import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.configureUser;
+import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.git;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.integrations;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.pullRequests;
@@ -99,6 +101,8 @@ class TestDevelopmentGitInspector
     private static final RepoRef BASE_REPOSITORY = RepoRef.of("Acme", "Project");
     private static final Instant NOW = Instant.parse("2026-09-01T00:00:00Z");
 
+    private static WorkspaceRepositoryTemplate template;
+
     @TempDir
     private Path temporaryDirectory;
 
@@ -117,25 +121,23 @@ class TestDevelopmentGitInspector
     private AgentTask task;
     private String baseSha;
 
+    @BeforeAll
+    static void prepareRepository(@TempDir Path directory)
+            throws IOException
+    {
+        template = WorkspaceRepositoryTemplate.create(directory, ORIGIN, "Initial", ImmutableMap.of("README.md", "initial\n", ".gitignore", "build/\n"));
+        git(directory, "update-ref", "refs/remotes/origin/main", "HEAD");
+    }
+
     @BeforeEach
     void setUp()
             throws IOException
     {
         WorkspacePaths paths = new WorkspacePaths(temporaryDirectory.resolve("managed").toString());
-        repository = paths.repository(WORKSPACE_ID);
+        repository = template.copyTo(paths, WORKSPACE_ID, 1);
+        baseSha = template.initialCommit();
         bareRemote = temporaryDirectory.resolve("remote.git");
-        Files.createDirectories(repository);
-        Files.writeString(paths.workspace(WORKSPACE_ID).resolve(".shifting-workspace"), WORKSPACE_ID + "\n1\n");
         git = new TestGitRunner();
-        run(repository, "init", "--initial-branch=main");
-        configureUser(repository, "Shifting Test", "test@example.invalid");
-        run(repository, "remote", "add", "origin", ORIGIN);
-        Files.writeString(repository.resolve("README.md"), "initial\n");
-        Files.writeString(repository.resolve(".gitignore"), "build/\n");
-        run(repository, "add", ".");
-        run(repository, "commit", "-m", "Initial");
-        baseSha = run(repository, "rev-parse", "HEAD");
-        run(repository, "update-ref", "refs/remotes/origin/main", baseSha);
         run(repository, "init", "--bare", bareRemote.toString());
         when(workspaces.findById(WORKSPACE_ID)).thenReturn(Optional.of(workspace(false, "main")));
         when(credentials.gitAuthenticationEnvironment(eq(WORKSPACE_ID), anyCollection())).thenReturn(ImmutableMap.of());

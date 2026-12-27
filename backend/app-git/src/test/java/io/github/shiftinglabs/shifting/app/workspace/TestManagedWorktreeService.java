@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.store.RemoteSourceStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -51,7 +52,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.configureUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -70,6 +70,8 @@ class TestManagedWorktreeService
     private static final String ORIGIN = "https://github.com/acme/project.git";
     private static final RepositoryIdentity REPOSITORY = RepositoryIdentity.valueOf("acme/project");
 
+    private static WorkspaceRepositoryTemplate template;
+
     @TempDir
     private Path temporaryDirectory;
 
@@ -81,22 +83,21 @@ class TestManagedWorktreeService
     private Path repository;
     private String startCommit;
 
+    @BeforeAll
+    static void prepareRepository(@TempDir Path directory)
+            throws IOException
+    {
+        template = WorkspaceRepositoryTemplate.create(directory, ORIGIN, "Start", ImmutableMap.of("README.md", "start\n"));
+    }
+
     @BeforeEach
     void setUp()
             throws IOException
     {
         paths = new WorkspacePaths(temporaryDirectory.resolve("managed").toString());
-        repository = paths.repository(WORKSPACE_ID);
-        Files.createDirectories(repository);
-        Files.writeString(paths.workspace(WORKSPACE_ID).resolve(ManagedWorkspaceGit.OWNERSHIP_FILE), WORKSPACE_ID + "\n1\n");
+        repository = template.copyTo(paths, WORKSPACE_ID, 1);
+        startCommit = template.initialCommit();
         git = new RecordingGitCommandRunner();
-        run(repository, "init", "--initial-branch=main");
-        configureUser(repository, "Shifting Test", "shifting@example.test");
-        run(repository, "remote", "add", "origin", ORIGIN);
-        Files.writeString(repository.resolve("README.md"), "start\n");
-        run(repository, "add", "README.md");
-        run(repository, "commit", "-m", "Start");
-        startCommit = run(repository, "rev-parse", "HEAD").output().strip();
 
         when(workspaces.findById(WORKSPACE_ID)).thenReturn(Optional.of(workspace()));
         service = new ManagedWorktreeService(paths, workspaces, git, ide);
