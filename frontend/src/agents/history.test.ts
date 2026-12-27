@@ -79,7 +79,7 @@ describe('compact conversation history', () => {
   it.each([null, 'Authoritative build result'])('preserves terminal output %s, metadata, and interleaved facts', output => {
     const events: AgentEventEnvelope[] = [
       command(1, { state: 'STARTED', argv: ['mvn', 'verify'], output: null }),
-      command(2, { output: 'first\n', cwd: '.', actions: [{ kind: 'READ', path: 'pom.xml', query: null }] }),
+      command(2, { output: 'first\n', cwd: '.', description: 'Checking dependencies', actions: [{ kind: 'READ', path: 'pom.xml', query: null }] }),
       message(3, 'Still checking.', true),
       command(4, { output: 'second\n', truncated: true, durationMs: 12 }),
       { ...command(5), type: 'lifecycle', payload: { phase: 'RATE_LIMITED', message: 'Retrying later' } },
@@ -88,7 +88,9 @@ describe('compact conversation history', () => {
       { ...command(8), type: 'approval_resolved', payload: { approvalId: 'approval', outcome: 'DENIED', forTask: false } },
     ];
     const compact = flattened(compactHistoryPages(pages(events, 2)));
-    expect(projectTranscript(compact)).toEqual(projectTranscript(events));
+    const replay = projectTranscript(compact);
+    expect(replay).toEqual(projectTranscript(events));
+    expect(replay[0].blocks[0]).toMatchObject({ members: [{ description: 'Checking dependencies' }] });
     expect(compact.filter(event => event.type === 'lifecycle' || event.type === 'approval_resolved')).toEqual([events[4], events[7]]);
     expect(compact[0]).toBe(events[0]);
     expect(compact.at(-1)).toBe(events.at(-1));

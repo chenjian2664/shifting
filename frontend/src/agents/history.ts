@@ -19,11 +19,12 @@ const MAX_EVENTS = 1000;
 const MAX_BYTES = 12 * 1024 * 1024;
 const encoder = new TextEncoder();
 
-type Entry = { event: AgentEventEnvelope; bytes: number; textBytes: number };
-
-function entry(event: AgentEventEnvelope): Entry {
-  const text = event.type === 'assistant_message' ? event.payload.text : event.type === 'command' ? event.payload.output ?? '' : '';
-  return { event, bytes: encoder.encode(JSON.stringify(event)).byteLength, textBytes: encoder.encode(JSON.stringify(text)).byteLength - 2 };
+/** The same bounds apply to a wire page and to two pages joined in the renderer. */
+export function fitsHistoryPage(events: unknown[]): boolean {
+  if (events.length > MAX_EVENTS) return false;
+  const json = JSON.stringify(events);
+  // Each UTF-16 code unit costs at most three UTF-8 bytes. Most pages need no encoded copy.
+  return json.length * 3 <= MAX_BYTES || (json.length <= MAX_BYTES && encoder.encode(json).byteLength <= MAX_BYTES);
 }
 
 function itemKey(event: AgentEventEnvelope): string | null {
@@ -32,80 +33,74 @@ function itemKey(event: AgentEventEnvelope): string | null {
     event.source.providerItemId, event.type, event.type === 'assistant_message' ? event.payload.messageKind : null]);
 }
 
-function commandMetadata(previous: Extract<AgentEventEnvelope, { type: 'command' }>, next: Extract<AgentEventEnvelope, { type: 'command' }>) {
+type Command = Extract<AgentEventEnvelope, { type: 'command' }>['payload'];
+export type CommandDetails = Omit<Command, 'argv' | 'actions' | 'state'>;
+
+/** Replay and live projection must retain the same facts when only part of a command changes. */
+export function commandDetails(previous: CommandDetails | null, next: Command): CommandDetails {
+  const progress = next.state === 'PROGRESS';
   return {
-    ...next.payload,
-    argv: next.payload.argv.length > 0 ? next.payload.argv : previous.payload.argv,
-    exitCode: next.payload.exitCode ?? previous.payload.exitCode,
-    cwd: next.payload.cwd ?? previous.payload.cwd,
-    durationMs: next.payload.durationMs ?? previous.payload.durationMs,
-    actions: next.payload.actions.length > 0 ? next.payload.actions : previous.payload.actions,
+    output: progress
+      ? (previous?.output ?? '') + (next.output ?? '')
+      : next.output ?? (next.state === 'STARTED' ? null : previous?.output ?? null),
+    truncated: next.truncated || (progress && (previous?.truncated ?? false)),
+    exitCode: next.exitCode ?? previous?.exitCode ?? null,
+    cwd: next.cwd ?? previous?.cwd ?? null,
+    durationMs: next.durationMs ?? previous?.durationMs ?? null,
+    description: next.description ?? previous?.description ?? null,
   };
 }
 
-function merge(previous: Entry, next: Entry): Entry | null {
-  const left = previous.event;
-  const right = next.event;
+function merge(left: AgentEventEnvelope, right: AgentEventEnvelope): AgentEventEnvelope | null {
   if (left.type === 'command' && right.type === 'command') {
-    const payload = commandMetadata(left, right);
-    // A null terminal output means retain the accumulated output, not replace it.
-    if ((right.payload.state === 'COMPLETED' || right.payload.state === 'FAILED') && right.payload.output !== null) {
-      return entry({ ...right, payload });
-    }
-    if (left.payload.state !== 'PROGRESS' || right.payload.state !== 'PROGRESS') return null;
-    const merged = { ...right, payload: { ...payload, output: '', truncated: left.payload.truncated || right.payload.truncated } };
-    const textBytes = previous.textBytes + next.textBytes;
-    const bytes = encoder.encode(JSON.stringify(merged)).byteLength + textBytes;
-    if (bytes + 2 > MAX_BYTES) return null;
-    merged.payload.output = (left.payload.output ?? '') + (right.payload.output ?? '');
-    return { event: merged, bytes, textBytes };
+    // A terminal event with no output still needs the earlier progress events.
+    const replacesOutput = (right.payload.state === 'COMPLETED' || right.payload.state === 'FAILED') && right.payload.output !== null;
+    if (!replacesOutput && (left.payload.state !== 'PROGRESS' || right.payload.state !== 'PROGRESS')) return null;
+    return { ...right, payload: {
+      ...right.payload,
+      ...commandDetails(left.payload, right.payload),
+      argv: right.payload.argv.length > 0 ? right.payload.argv : left.payload.argv,
+      actions: right.payload.actions.length > 0 ? right.payload.actions : left.payload.actions,
+    } };
   }
   if (left.type === 'assistant_message' && right.type === 'assistant_message') {
-    if (right.source.providerEventId !== null || (right.payload.messageKind === 'ANSWER' && right.payload.phase === 'FINAL')) return next;
+    if (right.source.providerEventId !== null || (right.payload.messageKind === 'ANSWER' && right.payload.phase === 'FINAL')) return right;
     if (left.source.providerEventId !== null || left.payload.phase !== 'PARTIAL' || right.payload.phase !== 'PARTIAL') return null;
-    const merged = { ...right, payload: { ...right.payload, text: '' } };
-    const textBytes = previous.textBytes + next.textBytes;
-    const bytes = encoder.encode(JSON.stringify(merged)).byteLength + textBytes;
-    if (bytes + 2 > MAX_BYTES) return null;
-    merged.payload.text = left.payload.text + right.payload.text;
-    return { event: merged, bytes, textBytes };
+    return { ...right, payload: { ...right.payload, text: left.payload.text + right.payload.text } };
   }
   return null;
 }
 
-function compactEvents(events: AgentEventEnvelope[]): { events: AgentEventEnvelope[]; bytes: number } {
-  const entries: Array<Entry | null> = [];
+function compactEvents(events: AgentEventEnvelope[]): AgentEventEnvelope[] {
+  const entries: Array<AgentEventEnvelope | null> = [];
   const items = new Map<string, { first: number; last: number }>();
   for (const event of events) {
-    const current = entry(event);
     const key = itemKey(event);
     const item = key === null ? undefined : items.get(key);
     const previous = item === undefined ? null : entries[item.last];
     // Keep the first occurrence in place so tools interleaved with commentary never reorder.
-    const merged = item !== undefined && item.first !== item.last && previous !== null ? merge(previous, current) : null;
+    const merged = item !== undefined && item.first !== item.last && previous !== null ? merge(previous, event) : null;
     if (merged !== null && item !== undefined) entries[item.last] = null;
-    const index = entries.push(merged ?? current) - 1;
+    const index = entries.push(merged ?? event) - 1;
     if (key !== null) items.set(key, { first: item?.first ?? index, last: index });
   }
-  const retained = entries.filter((value): value is Entry => value !== null);
-  return { events: retained.map(value => value.event), bytes: 2 + retained.reduce((sum, value) => sum + value.bytes, 0) + Math.max(0, retained.length - 1) };
+  return entries.filter(value => value !== null);
 }
 
 /** Join bounded pages, keeping raw deltas only for the overlapping transport-page cache. */
 export function compactHistoryPages(pages: AgentHistoryPageDto[], compactDeltas = true): AgentHistoryPageDto[] {
   const result: AgentHistoryPageDto[] = [];
-  const contents = (events: AgentEventEnvelope[]) => compactDeltas ? compactEvents(events)
-    : { events, bytes: encoder.encode(JSON.stringify(events)).byteLength };
+  const contents = (events: AgentEventEnvelope[]) => compactDeltas ? compactEvents(events) : events;
   for (const page of pages) {
-    const compact = contents(page.events);
-    const current = { ...page, events: compact.events };
+    // Incoming pages are bounded and compaction only removes data. Only a join can exceed the limits.
+    const current = { ...page, events: contents(page.events) };
     const previous = result.at(-1);
     const adjacent = previous !== undefined && previous.afterCursor !== null && previous.afterCursor === current.beforeCursor;
     if (adjacent) {
       const combined = contents([...previous.events, ...current.events]);
-      if (combined.events.length <= MAX_EVENTS && combined.bytes <= MAX_BYTES) {
+      if (fitsHistoryPage(combined)) {
         result[result.length - 1] = {
-          events: combined.events,
+          events: combined,
           firstSequence: previous.firstSequence ?? current.firstSequence,
           lastSequence: current.lastSequence ?? previous.lastSequence,
           beforeCursor: previous.beforeCursor,

@@ -13,6 +13,7 @@
  */
 
 import { parseRuleAuthorization } from './contracts';
+import { fitsHistoryPage } from './history';
 import type { AgentHistoryPageDto, AgentPendingApprovalDto, RuleAuthorization } from '../types';
 import { count, flag as booleanValue, list as arrayValue, object as objectValue, oneOf as enumValue, text as stringValue } from '../pulls/wireParse';
 
@@ -221,8 +222,7 @@ export function parseAgentHistoryPage(value: unknown, expectedTaskId: string): A
   // The store caps original JSON at 2 MiB. Defaulted legacy action fields can expand
   // it to 11,247,337 bytes (measured with accepted numeric enum ordinals), so wire
   // JSON has its own fixed 12 MiB cap; every transport page also keeps its 1000-event cap.
-  if (rawEvents.length > 1000
-    || new TextEncoder().encode(JSON.stringify(rawEvents)).byteLength > 12 * 1024 * 1024) {
+  if (!fitsHistoryPage(rawEvents)) {
     throw new Error('History page exceeds its count or byte limit');
   }
   const firstSequence = page.firstSequence === null ? null : integerValue(page.firstSequence, 'history.firstSequence');

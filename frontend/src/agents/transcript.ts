@@ -13,6 +13,7 @@
  */
 import { plural } from '@shifting/ui/displayText';
 import type { AgentEventEnvelope } from './events';
+import { commandDetails, type CommandDetails } from './history';
 import type { AgentTurnDto, RuleAuthorization } from '../types';
 
 /**
@@ -26,19 +27,12 @@ type ActivityState = 'STARTED' | 'PROGRESS' | 'COMPLETED' | 'FAILED' | 'UNKNOWN'
 
 export type CommandAction = { kind: 'READ' | 'LIST_FILES' | 'SEARCH' | 'OTHER'; name?: string | null; path: string | null; query: string | null };
 
-export type CommandMember = {
+export type CommandMember = CommandDetails & {
   kind: 'command';
   id: string;
   command: string;
   state: ActivityState;
-  output: string | null;
-  exitCode: number | null;
-  truncated: boolean;
-  cwd: string | null;
-  durationMs: number | null;
   actions: CommandAction[];
-  /** The provider's own name for what the command is doing; null when it supplies none. */
-  description: string | null;
 };
 
 type FileMember = {
@@ -390,22 +384,14 @@ class TurnBuilder {
         this.activity(event, itemKey(event), (existing) => {
           const previous = existing?.kind === 'command' ? existing : null;
           const payload = event.payload;
-          const started = payload.state === 'STARTED';
-          const output = payload.state === 'PROGRESS'
-            ? (previous?.output ?? '') + (payload.output ?? '')
-            : payload.output ?? (started ? null : previous?.output ?? null);
+          const { output, exitCode, truncated, cwd, durationMs, description } = commandDetails(previous, payload);
           return {
             kind: 'command',
             id: previous?.id ?? event.eventId,
             command: payload.argv.length > 0 ? payload.argv.join(' ') : previous?.command ?? '',
             state: payload.state,
-            output,
-            exitCode: payload.exitCode ?? previous?.exitCode ?? null,
-            truncated: payload.truncated || (payload.state === 'PROGRESS' && (previous?.truncated ?? false)),
-            cwd: payload.cwd ?? previous?.cwd ?? null,
-            durationMs: payload.durationMs ?? previous?.durationMs ?? null,
+            output, exitCode, truncated, cwd, durationMs, description,
             actions: payload.actions.length > 0 ? uniqueCommandActions(payload.actions) : previous?.actions ?? [],
-            description: payload.description ?? previous?.description ?? null,
           };
         });
         break;
