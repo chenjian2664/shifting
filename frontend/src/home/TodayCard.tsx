@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlarmClock, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronDown, CircleMinus, FlaskConical, LockOpen, Map as MapIcon, Minus, Sparkle, SlidersHorizontal, Sun, Users, type LucideIcon } from 'lucide-react';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
-import { plural } from '@shifting/ui/displayText';
+import { lineCount, plural, shortDate } from '@shifting/ui/displayText';
 import { ActingButtons, StatePill } from '../assistant/Cards';
 import { RuleSource } from '../cards/RuleSource';
 import type { RunningTask } from '../agents/runningTaskModel';
@@ -35,7 +35,7 @@ import { ownNames, sortFiles, useStoredFiles, whereOf } from './pullFiles';
 import { PullFolds, TalkFold, describe } from './PullFolds';
 import { FinishedDay } from './Recaps';
 import { ItemFacts, pickRefs, repoKey } from './RefChips';
-import { doneText, freeText, pickKey, shortDay } from './today';
+import { doneText, freeText, whereText } from './today';
 import { openTarget, pullTask, usePickStep, workState } from './TodayList';
 import { useReloads, type TodayAgenda } from './useTodayAgenda';
 import type { WorkItem } from './work';
@@ -209,7 +209,7 @@ function PickHead({ item, group, about, today, hold, acting, failed, cardHead, h
   plan: ReactNode;
 }) {
   useShowsHold(`pick:${item.ref}`);
-  const key = pickKey(item.target, 'global', item.where);
+  const key = whereText(item.target, 'global', item.where);
   const step = usePickStep(item, key, openTarget, today.start, today.agenda?.generatedAt);
   // Why it is a step of the plan, once written; before that, what a read that needs the user says, else the rule's own line.
   const read = today.agenda?.reads[item.ref];
@@ -275,8 +275,8 @@ function PickHead({ item, group, about, today, hold, acting, failed, cardHead, h
               ]} />
               <span className="upfront__spacer" />
               {!step.opens && (
-                <Button variant="ghost" size="sm" type="button" title={`Open ${key}`} onClick={() => openTarget(item.target)}>
-                  Open{item.target.number === null ? '' : ` #${item.target.number}`}<ArrowUpRight size={16} aria-hidden="true" />
+                <Button variant="ghost" size="sm" type="button" className="home-today__open" title={`Open ${key}`} onClick={() => openTarget(item.target)}>
+                  <span>Open{item.target.number === null ? '' : ` #${item.target.number}`}</span><ArrowUpRight size={16} aria-hidden="true" />
                 </Button>
               )}
             </ActingButtons>
@@ -332,7 +332,7 @@ function PickFiles({ item, notes, main, tests }: { item: string; notes: PickRead
   const names = ownNames(main.map(file => file.filename));
   const said = (paths: string[]) => { const note = notes.find(each => paths.includes(each.path))?.text; return <span className="home-today__note" title={note}>{note}</span>; };
   const size = (additions: number, deletions: number) => <span className="home-today__size">
-    {additions > 0 && <span className="is-add">+{additions}</span>}{deletions > 0 && <span className="is-del">−{deletions}</span>}</span>;
+    {additions > 0 && <span className="is-add">+{lineCount(additions)}</span>}{deletions > 0 && <span className="is-del">−{lineCount(deletions)}</span>}</span>;
   return <>
     <ol className="home-today__files">
       {(all ? main : main.slice(0, SHOWN_FILES)).map((file, index) => (
@@ -446,7 +446,7 @@ function PickStep({ item, head, tasks, actionOf, onHead }: { item: AgendaItemDto
   const Icon = mark === undefined ? Sun : MARKS[mark];
   return (
     <li><button type="button" className={`home-plan__step is-now${on ? ' is-on' : ''}`} aria-current={on ? 'true' : undefined}
-      title={`${pickKey(item.target, 'global', item.where)} · ${item.status === 'open' ? 'Show it here' : 'Open it here'}`}
+      title={`${whereText(item.target, 'global', item.where)} · ${item.status === 'open' ? 'Show it here' : 'Open it here'}`}
       onClick={() => { if (item.status === 'open') onHead(item); else openTarget(item.target); }}>
       <i className="home-plan__node">{mark === undefined && task?.status === 'RUNNING' ? <Spinner /> : <Icon aria-hidden="true" />}</i><span>{item.title}</span>{said !== null && <small>{said}</small>}
     </button></li>
@@ -461,7 +461,7 @@ function PlanHead({ group, onAim }: { group: PlanGroupDto; onAim: (area: string)
   const known = group.parts.filter(part => part.level > 0).length;
   const tone = (part: PlanPart) => `${part.level > 0 ? `is-known-${part.level}` : ''}${part.today || part.fresh ? ' is-today' : ''}`;
   // What the user did in a part, or when a piece was finished.
-  const note = (part: PlanPart) => part.today || part.fresh ? 'Today' : part.done !== null ? shortDay(part.done) : part.level > 0
+  const note = (part: PlanPart) => part.today || part.fresh ? 'Today' : part.done !== null ? shortDate(part.done) : part.level > 0
     ? [part.merged > 0 ? `${part.merged} merged` : '', part.reviews > 0 ? plural(part.reviews, 'review') : ''].filter(Boolean).join(', ') : part.name === group.next ? 'Next' : '';
   return (
     <div className="home-plan__head">

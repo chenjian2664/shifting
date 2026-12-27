@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { clock, shortDate, timeValue } from '@shifting/ui/displayText';
 import type { AgendaCalendarDto, AgendaDto, AgendaItemDto, AgendaTargetDto } from '../types';
 import { issueAttentionKey, pullRequestAttentionKey, type Handled } from './attention';
 
@@ -45,19 +46,11 @@ export function whereText(target: AgendaTargetDto, scope: TodayScope, where: str
   }
 }
 
-/** A pick's key as its card names it: "owner/repo#34" on Home, "#34" on a workspace Home, else what whereText says. */
-export function pickKey(target: AgendaTargetDto, scope: TodayScope, where: string | null = null): string {
-  return whereText(target, scope, where).replace(' #', '#');
-}
-
 /** "#34" for a key that ends in an issue or pull request number, such as "owner/repo#34"; any other key as it is. */
 export const shortKey = (key: string): string => key.replace(/^.*(?=#\d+$)/, '');
 
 /** The "#34" a subject such as "Fix the cache #34" ends in, or nothing. */
 export const subjectNumber = (subject: string): string => /#\d+$/.exec(subject)?.[0] ?? '';
-
-/** A day as "20 Nov". */
-export const shortDay = (at: string): string => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 /** The folder an area key names, "plugin/storage" for "owner/repo:plugin/storage", or the repository's own name. */
 export function areaFolder(area: string): string {
@@ -122,16 +115,19 @@ export function todayKeys(agenda: AgendaDto | null): ReadonlySet<string> {
 /** What closed a done row, with its local time when known: "Merged 00:14". */
 export function doneText(item: AgendaItemDto): string {
   const text = item.doneText ?? 'Done';
-  return item.doneAt === null ? text : `${text} ${clockTime(item.doneAt)}`;
+  return item.doneAt === null ? text : `${text} ${clock(item.doneAt)}`;
 }
+
+/** A working day, as the calendar's own times are held. */
+const WORK_STARTS = '09:00', WORK_ENDS = '18:00';
 
 /** The header's calendar: hours booked with the free time on hover, a dimmed clock when it was not read, nothing when it is off. */
 export function calendarFact(calendar: AgendaCalendarDto | null): { text: string; title: string; dim: boolean } | null {
   if (calendar === null) return null;
   if (calendar.state === 'unavailable') return { text: '', title: 'Calendar not checked', dim: true };
   if (calendar.state !== 'used') return null;
-  const free = calendar.free.map(block => `${block.from}–${block.to}`).join(', ');
-  const title = [calendar.allDay ? 'All-day event today' : null, free === '' ? 'No free time between 9:00 and 18:00' : `Free ${free}`]
+  const free = calendar.free.map(block => `${clock(block.from)}–${clock(block.to)}`).join(', ');
+  const title = [calendar.allDay ? 'All-day event today' : null, free === '' ? `No free time between ${clock(WORK_STARTS)} and ${clock(WORK_ENDS)}` : `Free ${free}`]
     .filter(part => part !== null).join(' · ');
   return { text: `${calendar.busyHours} h`, title, dim: false };
 }
@@ -139,32 +135,13 @@ export function calendarFact(calendar: AgendaCalendarDto | null): { text: string
 /** What the calendar says of now: busy until this event ends, or free until the next one starts; nothing without a calendar or after hours. */
 export function freeText(calendar: AgendaCalendarDto | null, now: number): string | null {
   if (calendar?.state !== 'used' || calendar.allDay) return null;
-  const clock = clockTime(now);
-  const current = calendar.busy.find(block => block.from <= clock && clock < block.to);
-  if (current !== undefined) return `Busy until ${current.to}`;
-  const next = calendar.busy.map(block => block.from).filter(from => from > clock).toSorted()[0];
-  return next !== undefined ? `Free until ${next}` : clock < WORK_ENDS ? 'Free for the rest of the day' : null;
-}
-
-/** When a working day ends. */
-const WORK_ENDS = '18:00';
-
-/** A local 24-hour time, as the header and done rows show it. */
-export function clockTime(value: string | number): string {
-  const date = new Date(value);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const at = timeValue(now);
+  const current = calendar.busy.find(block => block.from <= at && at < block.to);
+  if (current !== undefined) return `Busy until ${clock(current.to)}`;
+  const next = calendar.busy.map(block => block.from).filter(from => from > at).toSorted()[0];
+  return next !== undefined ? `Free until ${clock(next)}` : at < WORK_ENDS ? 'Free for the rest of the day' : null;
 }
 
 /** When a step happened, as the question's context lists it: the time today, else the day and the time, "Dec 18 · 18:37". */
-export function stepTime(at: string, now = Date.now()): string {
-  const date = new Date(at);
-  return new Date(now).toDateString() === date.toDateString() ? clockTime(at)
-    : `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${clockTime(at)}`;
-}
-
-/** The header's date, "Fri 16 Oct". */
-export function dayText(day: string): string {
-  const [year, month, date] = day.split('-').map(Number);
-  const value = new Date(year, month - 1, date);
-  return `${value.toLocaleDateString('en-GB', { weekday: 'short' })} ${date} ${value.toLocaleDateString('en-GB', { month: 'short' })}`;
-}
+export const stepTime = (at: string, now = Date.now()): string =>
+  new Date(now).toDateString() === new Date(at).toDateString() ? clock(at) : `${shortDate(at)} · ${clock(at)}`;

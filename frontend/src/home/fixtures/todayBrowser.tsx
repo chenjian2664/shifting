@@ -137,8 +137,8 @@ async function picksAreCardsThatFit(): Promise<void> {
   try {
     assert(cards(view.host).length === 1 && view.host.querySelectorAll('.pick-row').length === 4, `One pick shows as a card, the other four as lines: ${cards(view.host).length}`);
     const rows = [...view.host.querySelectorAll('.pick-row__sub')].map(row => row.textContent);
-    // The repository's avatar, here its initial while no image loads, stands for the owner.
-    assert(rows[0] === 'Unfinished · Ogateway#612 · Approved, and checks pass' && view.host.querySelector('.pick-row__sub > .repo-avatar[aria-label="owner/gateway"]') !== null,
+    // The repository's mark, here its initial while no image loads, stands for the owner.
+    assert(/^Unfinished · Ggateway #612 · Approved, and checks pass$/.test(rows[0] ?? '') && view.host.querySelector('.pick-row__sub > .repo-avatar[aria-label="owner/gateway"]') !== null,
       `A line says its kind, key and why: ${rows[0]}`);
     const first = show(view.host, ITEMS[0].ref);
     assert(first.querySelector('.pick-why')?.textContent === ITEMS[0].why, 'A pick says why without opening');

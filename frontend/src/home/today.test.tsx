@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AgendaCalendarDto, AgendaDto, AgendaItemDto, AgendaTargetDto, FinishDto } from '../types';
 import { AgentHomeView } from '../agents/AgentHome';
 import { stretchOf } from './DoneCard';
@@ -22,7 +22,7 @@ import { pullEvents } from './pullTimeline';
 import { pr, timelineActivity } from '../pulls/fixtures/pullRequest';
 import { DayUnread } from './TodayCard';
 import TodayList from './TodayList';
-import { areaFolder, areaNames, attentionKey, calendarFact, doneText, freeText, pickKey, showsToday, todayKeys, waitedText, whereText, withoutSnoozed } from './today';
+import { areaFolder, areaNames, attentionKey, calendarFact, doneText, freeText, whereText, showsToday, todayKeys, waitedText, withoutSnoozed } from './today';
 import type { Handled } from './attention';
 import type { TodayAgenda } from './useTodayAgenda';
 
@@ -61,8 +61,6 @@ describe('the Today model', () => {
     expect(whereText(pull('owner/repository', 31402), 'workspace')).toBe('#31402');
     expect(whereText({ ...pull('x/y', 1), kind: 'WORK', id: 'w1' }, 'global')).toBe('Work item');
     expect(whereText({ ...pull('x/y', 1), kind: 'WORK', id: 'w1' }, 'global', 'Snapshot metadata · 3/6')).toBe('Snapshot metadata · 3/6');
-    expect(pickKey(pull('owner/repository', 31402), 'global')).toBe('owner/repository#31402');
-    expect(pickKey(pull('owner/repository', 31402), 'workspace')).toBe('#31402');
   });
 
   it('reads an area key and how long someone has waited', () => {
@@ -112,7 +110,7 @@ describe('the Today model', () => {
   it('shows booked hours with the free time on hover, a dimmed clock when unread, and nothing when off', () => {
     const used: AgendaCalendarDto = { state: 'used', busyHours: 5.5, allDay: false, busy: [], free: [{ from: '12:30', to: '15:00' }] };
     expect(calendarFact(used)).toEqual({ text: '5.5 h', title: 'Free 12:30–15:00', dim: false });
-    expect(calendarFact({ ...used, free: [], allDay: true })?.title).toBe('All-day event today · No free time between 9:00 and 18:00');
+    expect(calendarFact({ ...used, free: [], allDay: true })?.title).toBe('All-day event today · No free time between 09:00 and 18:00');
     expect(calendarFact({ ...used, state: 'unavailable' })).toEqual({ text: '', title: 'Calendar not checked', dim: true });
     expect(calendarFact({ ...used, state: 'off' })).toBeNull();
     expect(calendarFact(null)).toBeNull();
@@ -126,8 +124,8 @@ describe('the Today section', () => {
     expect(html).not.toContain('pick-tile');
     // The title and the number open the pick, as its button does.
     expect(html).toContain('class="pick-open" title="Review pr:owner/repository#31377"');
-    // The repository's avatar stands for the owner.
-    expect(html).toMatch(/class="pick-number"[^>]*><span class="repo-avatar"[^>]*aria-label="owner\/repository"[^>]*>O<\/span>repository#31377<\/button>/);
+    // The repository's mark stands for the owner.
+    expect(html).toMatch(/class="pick-number"[^>]*><span class="slate-repomark repo-avatar"[^>]*aria-label="owner\/repository"[^>]*>R<\/span>repository #31377<\/button>/);
     expect(html).toContain('aria-label="Fold"');
     expect(html).toContain('riley pushed 3 commits since your review');
     expect(html).toContain('Re-review</span>');
@@ -146,7 +144,7 @@ describe('the Today section', () => {
     ] }));
     expect(html.match(/assistant-card is-pick/g)).toHaveLength(1);
     expect(html.match(/class="pick-row"/g)).toHaveLength(1);
-    expect(html).toMatch(/Unfinished · <span class="repo-avatar"[^>]*aria-label="owner\/repository"[^>]*>O<\/span>repository#618 · 3 checks failed on your last push/);
+    expect(html).toMatch(/Unfinished · <span class="slate-repomark repo-avatar"[^>]*aria-label="owner\/repository"[^>]*>R<\/span>repository #618 · 3 checks failed on your last push/);
     expect(html).toContain('<span class="today-progress" title="0 done · 2 open">');
   });
 
@@ -232,17 +230,21 @@ describe('a kept lesson on a pick', () => {
 });
 
 describe('the workspace composer', () => {
-  it('offers today\'s open picks for this repository first among its starting points', () => {
+  it('offers today\'s open picks for this repository first among its starting points, unless their list stands beside it', () => {
     const value = agenda({ items: [
       item('work:w22', 'open', { action: 'start', reason: 'unfinished', title: 'Expose snapshot id', why: 'Next in Snapshot metadata' }),
       item('pr:owner/repository#31390', 'done', { title: 'Fix the checks' }),
     ] });
     const today: TodayAgenda = { agenda: value, unread: null, mark: async () => {}, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {} };
-    const html = renderToStaticMarkup(
+    const page = () => renderToStaticMarkup(
       <AgentHomeView repository="owner/repository" workspaceId="ws1" laneId="codex" providers={[]} tasks={[]} models={[]} selection={null} draft=""
         blocker={null} onDraftChange={() => {}} onSelectProvider={() => {}} onSelectModel={() => {}} onCreate={() => {}} onOpenTask={() => {}}
         onOpenReview={() => {}} onShowAll={() => {}} today={today} />,
     );
+    expect(page()).not.toContain('today-start-label');
+    vi.stubGlobal('window', { localStorage: { getItem: (key: string) => key === 'sh.home.todayFolded' ? '1' : null } });
+    const html = page();
+    vi.unstubAllGlobals();
     expect(html).toContain('class="today-start-label"');
     expect(html).toContain('title="Next in Snapshot metadata"');
     expect(html).toContain('Expose snapshot id');
@@ -264,7 +266,7 @@ describe('finishes', () => {
       { kind: 'fixed', at: '2026-11-06T09:00:00Z', round: 0 }, { kind: 'round', at: '2026-11-08T09:00:00Z', round: 2 },
       { kind: 'merged', at: '2026-11-13T09:00:00Z', round: 0 }];
     const html = render(agenda({ items: [item('pr:owner/repository#12', 'done', { doneText: 'Merged', doneAt: at(5), finish: finish(9, { story }) })] }));
-    expect(html).toContain('Shipped · owner/repository#31377 · L · 640 lines');
+    expect(html).toContain('Shipped · owner/repository #31377 · L · 640 lines');
     expect(html.match(/done-story__node/g)).toHaveLength(5);
     // A fixed check sits between the rounds, as a wrench.
     expect(html).toContain('2 review rounds, 1 failed check fixed, merged');

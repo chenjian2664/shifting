@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, WaitButton } from '@shifting/ui/slate';
-import { shortDate } from '@shifting/ui/displayText';
+import { lineCount, shortDate, weekdayDate } from '@shifting/ui/displayText';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   AlarmClock, ArrowUpRight, Check, ChevronUp, CircleCheck, CircleHelp, Compass, CornerDownRight, Eye, GitMerge, GitPullRequestArrow, Info, Lightbulb,
@@ -30,7 +30,7 @@ import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import { reviewRunning, reviewStatus } from '../pulls/agent-review/model';
 import type { AgendaAction, AgendaDto, AgendaItemDto, AgendaTargetDto, EventReadDto, KeptLessonDto, StoryLinkDto } from '../types';
 import { workspaceAgentTaskRoute, workspaceReviewTaskRoute } from '../workspaces/model';
-import { areaFolder, calendarFact, dayText, doneText, handled, pickKey, shortKey, showsToday, waitedText, type TodayScope } from './today';
+import { areaFolder, calendarFact, doneText, handled, whereText, shortKey, showsToday, waitedText, type TodayScope } from './today';
 import type { PickMark, TodayAgenda } from './useTodayAgenda';
 import { DoneCard, EffortTicks, StretchMarker, effortTip, showsAsCard, stretchOf, subjectOf } from './DoneCard';
 import { PickNote, REASONS, pickHistory } from './PickParts';
@@ -175,7 +175,7 @@ export default function TodayList({ today, scope, onOpen = openTarget, variant =
   const stretch = stretchOf(items, now);
   const next = items.find(item => item.status === 'open');
   const shown = folded ? undefined : items.find(item => item.status === 'open' && item.ref === current) ?? next;
-  const itemKey = (item: AgendaItemDto) => shortKey(pickKey(item.target, scope, item.where));
+  const itemKey = (item: AgendaItemDto) => shortKey(whereText(item.target, scope, item.where));
   const show = (ref: string) => { setCurrent(ref); setFolded(false); };
   const point = (ref: string) => { show(ref); setFocused(ref); };
 
@@ -184,7 +184,7 @@ export default function TodayList({ today, scope, onOpen = openTarget, variant =
       <div className="today-head">
         <span className="today-head__label"><span className="today-head__title">Today</span></span>
         <span className="today-head__date" title={calendar === null ? undefined : `${calendar.text === '' ? '' : `${calendar.text} booked · `}${calendar.title}`}>
-          {dayText(agenda.day)}
+          {weekdayDate(agenda.day)}
         </span>
         {items.length > 0 && <span className="today-progress" title={[`${done} done`, aside > 0 && `${aside} set aside`, open > 0 && `${open} open`].filter(Boolean).join(' · ')}>
           <span className="today-progress__segments" aria-hidden="true">
@@ -213,7 +213,7 @@ export default function TodayList({ today, scope, onOpen = openTarget, variant =
                 : item.status === 'open' ? <PickRow item={item} scope={scope} now={now} read={agenda.reads[item.ref]} working={pullTask(tasks, item.target) !== undefined}
                   onFocus={() => show(item.ref)} />
                 : showsAsCard(item, now) && item.finish !== null
-                  ? <DoneCard item={item} finish={item.finish} keyText={pickKey(item.target, scope, item.where)} onLesson={reload}
+                  ? <DoneCard item={item} finish={item.finish} keyText={whereText(item.target, scope, item.where)} onLesson={reload}
                     lesson={agenda.lesson !== null && agenda.lesson.subject === subjectOf(item) ? agenda.lesson : undefined}
                     story={storyOf(agenda.stories, subjectOf(item))} />
                   : <PickLine item={item} scope={scope} onMark={mark} onOpen={onOpen} story={storyOf(agenda.stories, subjectOf(item))} />}
@@ -357,13 +357,13 @@ export function PickCard({ item, scope, now, after, label, lesson, read, focused
   /** Folds the card to a line, as the other open picks show. */
   onFold?: () => void;
 }) {
-  const key = pickKey(item.target, scope, item.where);
+  const key = whereText(item.target, scope, item.where);
   const waited = item.reason === 'asked' && item.at !== null ? waitedText(item.at, now) : null;
   const { repo, number, workspaceId } = item.target;
   const step = usePickStep(item, key, onOpen, onStart);
   const { reviews, reruns, working, state, starting, rerunning, refusal, open, icon: Primary } = step;
   const sameArea = after !== undefined && after.area !== null && after.area === item.area;
-  const afterKey = after === undefined ? '' : shortKey(pickKey(after.target, scope, after.where));
+  const afterKey = after === undefined ? '' : shortKey(whereText(after.target, scope, after.where));
   const kind = pickKind(item);
   const meta = [waited === null ? null : `waiting ${waited}`, item.size].filter(Boolean).join(' · ');
   const running = rerunning ? 'Its checks are rerunning.' : item.running ?? null;
@@ -453,19 +453,17 @@ function PullDiff({ repo, number, workspaceId, accountId }: { repo: string; numb
   const pull = useStoredPullRequest(repo, number, workspaceId, accountId);
   if (pull === null || pull.additions + pull.deletions === 0) return null;
   return <span className="pick-diff" title={`${pull.additions} added · ${pull.deletions} removed`}>
-    {pull.additions > 0 && <span className="is-added">+{compactCount(pull.additions)}</span>}
-    {pull.deletions > 0 && <span className="is-deleted">−{compactCount(pull.deletions)}</span>}
+    {pull.additions > 0 && <span className="is-added">+{lineCount(pull.additions)}</span>}
+    {pull.deletions > 0 && <span className="is-deleted">−{lineCount(pull.deletions)}</span>}
   </span>;
 }
-
-const compactCount = (count: number): string => count < 10_000 ? String(count) : `${Math.round(count / 100) / 10}k`;
 
 /** A pick's key with its repository's avatar, from GitHub or GitLab, in place of the owner: the avatar, then "repo#12". */
 export function PickKey({ target, text }: { target: AgendaTargetDto; text: string }) {
   const { repo } = target;
-  if (repo === null || !text.startsWith(`${repo}#`)) return text;
+  if (repo === null || !text.startsWith(`${repo} #`)) return text;
   const slash = repo.lastIndexOf('/');
-  const avatar = <RepoAvatar owner={repo.slice(0, slash)} repo={repo.slice(slash + 1)} size={14} radius={3} />;
+  const avatar = <RepoAvatar owner={repo.slice(0, slash)} repo={repo.slice(slash + 1)} size={14} />;
   return <>
     {target.workspaceId !== null
       ? <WorkspacePullRequestScope workspaceId={target.workspaceId}>{avatar}</WorkspacePullRequestScope>
@@ -486,7 +484,7 @@ function PickRow({ item, scope, now, read, working, onFocus }: {
   working: boolean;
   onFocus: () => void;
 }) {
-  const key = pickKey(item.target, scope, item.where);
+  const key = whereText(item.target, scope, item.where);
   const why = read?.why ?? item.why;
   const waited = item.reason === 'asked' && item.at !== null ? waitedText(item.at, now) : null;
   return (
@@ -509,7 +507,7 @@ function PickLine({ item, scope, onMark, onOpen, story }: {
   /** The story a finished pick is told in. */
   story?: StoryLinkDto;
 }) {
-  const key = shortKey(pickKey(item.target, scope, item.where));
+  const key = shortKey(whereText(item.target, scope, item.where));
   const merged = item.status === 'done' && (item.doneText ?? '').startsWith('Merged');
   const finish = item.status === 'done' ? item.finish : null;
   const Icon = item.status === 'tomorrow' ? AlarmClock : item.status === 'less' ? ThumbsDown : item.status === 'seen' ? Check : merged ? GitMerge : CircleCheck;
@@ -542,7 +540,7 @@ function FyiLine({ item, scope, onOpen, onGotIt }: {
   onOpen: (target: AgendaTargetDto) => void;
   onGotIt: TodayAgenda['gotIt'];
 }) {
-  const key = shortKey(pickKey(item.target, scope, item.where));
+  const key = shortKey(whereText(item.target, scope, item.where));
   const happening = item.doneText ?? item.title;
   return (
     <div className="assistant-receipt pick-line is-fyi" title={`${happening}\n${item.title}`}>

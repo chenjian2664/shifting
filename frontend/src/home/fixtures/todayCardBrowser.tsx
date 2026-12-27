@@ -290,7 +290,7 @@ async function theFirstDayOffersAnAim(): Promise<void> {
   try {
     const ask = () => view.host.querySelector('[aria-label="What do you want to get better at?"]');
     await until(() => ask() !== null, 'With no aim the plan offers one');
-    assert([...view.host.querySelectorAll('.home-plan__idea')].map(each => each.textContent).join('|') === 'OQuery planner10 reviews, 1 mergedChoose|Omirror9 reviewsChoose',
+    assert([...view.host.querySelectorAll('.home-plan__idea')].map(each => each.textContent).join('|') === 'QQuery planner10 reviews, 1 mergedChoose|Mmirror9 reviewsChoose',
       `The two areas the user works in most: ${[...view.host.querySelectorAll('.home-plan__idea')].map(each => each.textContent).join('|')}`);
     button('Choose Query planner', view.host).click();
     const dialog = () => element<HTMLDialogElement>('dialog[open]', view.host, 'The aim opens');

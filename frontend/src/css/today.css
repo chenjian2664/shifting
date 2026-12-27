@@ -28,6 +28,7 @@
 
 .today-head__title {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   letter-spacing: normal;
   text-transform: none;
   color: var(--muted-foreground);
@@ -36,6 +37,7 @@
 
 .today-head__date {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   white-space: nowrap;
 }
@@ -50,6 +52,7 @@
   align-items: center;
   gap: var(--space-0-5);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
@@ -83,7 +86,7 @@
 
 .today-line {
   font-size: var(--ui-font-size);
-  line-height: 18px;
+  line-height: 20px;
   color: var(--muted-foreground);
 }
 
@@ -125,6 +128,7 @@
   gap: var(--space-1);
   padding: 0 var(--space-1) 0 var(--space-0-5);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   color: var(--muted-foreground);
 }
 
@@ -171,9 +175,9 @@
 .pick-row:hover { background: var(--hover); }
 .pick-row:focus-visible { outline-offset: -2px; }
 .pick-row__main { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
-.pick-row__title { overflow: hidden; font-size: var(--ui-font-size); line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
-.pick-row__sub { overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
-.pick-row__age { color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pick-row__title { overflow: hidden; font-size: var(--ui-font-size); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.pick-row__sub { overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.pick-row__age { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A folded pick keeps its card's yellow while work runs on it. */
 .pick-row.is-working:hover { filter: brightness(0.97); }
 
@@ -182,7 +186,7 @@
 
 /* How much of the day is handled: a segment per pick, green once it is done or set aside. */
 /* A long day's segments narrow so Why these stays in the header. */
-.today-progress { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--space-2); margin-left: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.today-progress { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--space-2); margin-left: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .today-progress__segments { display: inline-flex; min-width: 0; gap: var(--space-1); }
 .today-progress__segments > span { flex: 0 1 12px; min-width: 3px; height: 5px; border-radius: 2px; background: var(--border); }
 .today-progress__segments > .is-done { background: var(--success); }
@@ -209,6 +213,7 @@
   margin-bottom: var(--space-1);
   color: var(--foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .today-pick__label > svg,
@@ -237,8 +242,8 @@
 }
 
 .assistant-card.is-done .assistant-card__main { gap: var(--space-0-5); padding: 0; }
-.assistant-card.is-done .assistant-card__verdict { font-size: var(--ui-font-size); line-height: 19px; }
-.assistant-card.is-done .assistant-card__line { gap: var(--space-1); font-size: var(--font-size-sm); }
+.assistant-card.is-done .assistant-card__verdict { font-size: var(--ui-font-size); line-height: 20px; }
+.assistant-card.is-done .assistant-card__line { gap: var(--space-1); font-size: var(--font-size-sm); line-height: 16px; }
 .assistant-card.is-done .assistant-card__source { color: var(--muted-foreground); }
 .assistant-card.is-done .assistant-card__subject { margin-right: 0; }
 .assistant-card.is-done .assistant-card__side { min-height: 19px; margin-left: 0; }
@@ -291,7 +296,7 @@
 .assistant-card.is-pick .pick-number { min-width: 0; overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
 
 /* The pull request's size in lines, beside its wait and size. */
-.pick-diff { display: inline-flex; gap: var(--space-1-5); font-family: var(--font-mono); font-size: var(--font-size-sm); }
+.pick-diff { display: inline-flex; gap: var(--space-1-5); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
 .pick-diff > .is-added { color: var(--success-text); }
 .pick-diff > .is-deleted { color: var(--destructive); }
 .pick-open:hover .pick-title,
@@ -320,7 +325,7 @@
 .pick-why {
   color: var(--muted-foreground);
   font-size: var(--ui-font-size);
-  line-height: 1.45;
+  line-height: 20px;
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
@@ -335,7 +340,7 @@
   margin-top: var(--space-1);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
-  line-height: 17px;
+  line-height: 16px;
   overflow-wrap: anywhere;
 }
 
@@ -350,7 +355,7 @@
   margin-top: var(--space-1);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
-  line-height: 17px;
+  line-height: 16px;
 }
 
 .pick-lesson__icon { flex: none; color: var(--warning-text); }
@@ -369,11 +374,20 @@
 .pick-refusal > svg { flex: none; margin-top: var(--space-0-5); }
 
 /* A pick done or set aside: one line where it stood, so the picks around it never move. */
-.pick-line {
+.assistant-receipt.pick-line {
   min-height: 34px;
   box-sizing: border-box;
-  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2-5);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  line-height: 18px;
 }
+
+.assistant-receipt.pick-line:hover { background-image: linear-gradient(var(--hover) 0 0); }
+.pick-line > .assistant-receipt__icon { margin-top: 0; }
 
 .today-picks .pick-line { min-height: 38px; border: 0; border-radius: 0; background: transparent; }
 
@@ -394,6 +408,7 @@
 
 .today-fyi__head {
   font-size: var(--font-size-sm);
+  line-height: 16px;
   letter-spacing: normal;
   text-transform: none;
   color: var(--muted-foreground);
@@ -416,7 +431,7 @@
 }
 
 .pick-line__title:hover { color: var(--foreground); }
-.pick-line__key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.pick-line__key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 /* The end of the day's list: no load-more, just what got done and a rule. */
 .today-caught {
@@ -427,6 +442,7 @@
   height: 28px;
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .today-caught__icon { flex: none; color: var(--success-text); }
@@ -439,6 +455,7 @@
   gap: var(--space-1);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -502,6 +519,7 @@
   gap: var(--space-1-5);
   color: var(--destructive);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .picks-sheet__group {
@@ -520,6 +538,7 @@
   margin-bottom: var(--space-1);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   letter-spacing: normal;
   text-transform: none;
 }
@@ -531,6 +550,7 @@
   align-items: center;
   gap: var(--space-2-5);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .picks-sheet__points > summary {
@@ -552,6 +572,7 @@
   align-items: center;
   gap: var(--space-2-5);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .picks-sheet__point-fact { flex: 1; min-width: 0; color: var(--muted-foreground); }
@@ -571,6 +592,7 @@
   background: var(--fill);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .picks-sheet__area {
@@ -616,6 +638,7 @@
   align-items: center;
   gap: var(--space-2);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .picks-sheet__less > svg { flex: none; color: var(--muted-foreground); }
@@ -628,7 +651,7 @@
   white-space: nowrap;
 }
 
-.picks-sheet__less-key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.picks-sheet__less-key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 .picks-sheet__add { align-self: flex-start; }
 .picks-sheet__none {
@@ -637,6 +660,7 @@
   align-items: center;
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .picks-sheet__setting {
@@ -645,6 +669,7 @@
   align-items: center;
   gap: var(--space-2-5);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .picks-sheet__setting > svg { flex: none; color: var(--muted-foreground); }
@@ -727,6 +752,7 @@
   gap: var(--space-1-5);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -747,7 +773,7 @@
   align-items: center;
   gap: var(--space-2);
   font-size: var(--font-size-sm);
-  line-height: 18px;
+  line-height: 16px;
 }
 
 .done-gain__icon { flex: none; }
@@ -774,14 +800,14 @@
   box-sizing: border-box;
   display: block;
   width: 100%;
-  max-height: 46px;
+  max-height: 42px;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--background);
   color: var(--foreground);
   font: inherit;
-  line-height: 18px;
+  line-height: 16px;
   resize: none;
   field-sizing: content;
 }
@@ -852,6 +878,7 @@
   flex: none;
   color: var(--success-text);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -865,6 +892,7 @@
   background: var(--success-subtle);
   color: var(--success-text);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 .done-story {
@@ -882,6 +910,7 @@
   gap: var(--space-2);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -921,6 +950,7 @@
   background: var(--popover);
   color: var(--foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -941,6 +971,7 @@
   border-radius: var(--radius-full);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   animation: appear 200ms ease both;
 }
 
