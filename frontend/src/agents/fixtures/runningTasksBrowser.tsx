@@ -169,7 +169,7 @@ export async function run() {
   assert(facts(rowOf('task:parent')?.querySelector('.slate-witem-meta')) === 'Rrepo|#31|no PR yet',
     `The meta row names the repository, the issue it started from and that it has no pull request (${facts(rowOf('task:parent')?.querySelector('.slate-witem-meta'))})`);
   const childMeta = rowOf(childPull)?.querySelector<HTMLElement>('.slate-witem-meta');
-  assert(facts(childMeta) === 'Rrepo|#915|DEMO-7|from Dev', `The sub-task's pull request names its number, ticket and where it came from (${facts(childMeta)})`);
+  assert(facts(childMeta) === 'Rrepo#915|DEMO-7|from Dev', `The sub-task's pull request names its number, ticket and where it came from (${facts(childMeta)})`);
   // The sub-task is drawn at the root's sizes; only the indent sets it apart.
   const parentRow = rowOf('task:parent')?.getBoundingClientRect();
   const childRow = rowOf(childPull)?.getBoundingClientRect();
@@ -374,7 +374,7 @@ export async function run() {
   assert(waits?.querySelector('.slate-ring-passed') != null && host.querySelector('.slate-spinner, .slate-shimmer') === null, 'Waiting for CI shows a still ring');
   const count = element('.slate-wchip-count', waits ?? host);
   const meta = element('.slate-witem-meta', host);
-  const number = [...meta.children].find(each => each.textContent === '#812');
+  const number = [...meta.querySelectorAll('span')].find(each => each.textContent === '#812');
   host.style.transition = 'none';
   for (const [width, counted] of [[360, true], [280, false]] as const) {
     host.style.width = `${width}px`; await settle();

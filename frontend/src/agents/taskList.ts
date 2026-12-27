@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import { daySpan, weekdayDate } from '@shifting/ui/displayText';
 import { cherryPickStages, cherryPickWaitsFor, type StageView } from '../commits/model';
 import type { ZoomedReference } from '../githubReference';
 import type { AttentionLink, AttentionTone } from '../home/attention';
@@ -107,10 +108,12 @@ function pullRequestLink(number: number, title: string, state: string | null, dr
   return { source: 'pr', key: `#${number}`, title, ...status };
 }
 
+export const NO_CHANGES = 'No changes';
+
 /** Commits first, since they are the result a pull request would carry; uncommitted files are work still in the checkout. */
 function changesLabel({ uncommitted, commits }: AgentTaskChangesDto): string {
   const committed = commits === 0 ? null : `${commits} ${commits === 1 ? 'commit' : 'commits'}`;
-  if (committed === null) return uncommitted ? 'Uncommitted changes' : 'No changes';
+  if (committed === null) return uncommitted ? 'Uncommitted changes' : NO_CHANGES;
   return uncommitted ? `${committed} · uncommitted changes` : committed;
 }
 
@@ -255,11 +258,11 @@ function dateRange(items: TaskListItem[]): string {
   if (days.length === 0) return '';
   const first = Math.min(...days);
   const last = Math.max(...days);
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).formatRange(first, last);
+  return daySpan(first, last);
 }
 
 /**
- * Today's items first, as cards, ordered by what they need: waiting on the user, running, idle,
+ * Today's items first, ordered by what they need: waiting on the user, running, idle,
  * then finished. Older items follow as rows in Yesterday, the rest of this week (from Monday), and
  * anything before it, newest first. An item whose time does not read lands in Older.
  */
@@ -282,13 +285,13 @@ export function groupTaskList(items: TaskListItem[], now: number): { today: Task
   todays.sort((left, right) => STATE_ORDER[left.state.label] - STATE_ORDER[right.state.label] || newest(left, right));
   [yesterdays, thisWeek, older].forEach((group) => group.sort(newest));
   const groups: TaskListGroup[] = [
-    { key: 'yesterday', label: 'Yesterday', date: new Date(yesterday).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }), items: yesterdays },
+    { key: 'yesterday', label: 'Yesterday', date: weekdayDate(yesterday), items: yesterdays },
     { key: 'earlier', label: 'Earlier this week', date: dateRange(thisWeek), items: thisWeek },
     { key: 'older', label: 'Older', date: dateRange(older), items: older },
   ];
   return {
     today: todays,
-    todayDate: new Date(today).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+    todayDate: weekdayDate(today),
     groups: groups.filter((group) => group.items.length > 0),
   };
 }

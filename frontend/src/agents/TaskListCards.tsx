@@ -13,13 +13,13 @@
  */
 
 import React from 'react';
-import { Archive, ArchiveRestore, Check, Cherry, CodeXml, Eye, LayoutGrid, ListTodo, PanelLeft, Trash2, Wrench } from 'lucide-react';
-import { Card, CardActions, CardAge, Clickable, IconButton, LinkKey, Pill, SourceIcon } from '../cards/Card';
+import { Archive, ArchiveRestore, Check, Cherry, CircleX, CodeXml, Eye, LayoutGrid, ListTodo, PanelLeft, Trash2, Wrench } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { Card, CardActions, CardAge, Clickable, IconButton, SourceIcon, pullEnd } from '../cards/Card';
 import { zoomReference } from '../githubReference';
-import { relativeTime } from '@shifting/ui/relativeTime';
-import { ProviderAvatar, ProviderIcon, providerBrand } from './ProviderIcon';
+import { ProviderIcon } from './ProviderIcon';
 import { taskArchived, taskBusy } from './taskStatus';
-import { TASK_TYPES, type TaskListItem, type TaskListMessage, type TaskListSource, type TaskType } from './taskList';
+import { NO_CHANGES, TASK_TYPES, type TaskListItem, type TaskListMessage, type TaskListSource, type TaskType } from './taskList';
 
 const TYPE_ICONS = { dev: CodeXml, review: Eye, cherry: Cherry, ci: Wrench };
 
@@ -29,50 +29,62 @@ export function TaskTypeIcon({ type, size = 14 }: { type: TaskType | 'all'; size
   return <Icon size={size} aria-hidden="true" />;
 }
 
-/** "RP" for Riley Park, or the start of a login when the profile has no name. */
-export function viewerInitials(profile: { login: string; name: string | null } | undefined): string {
-  const words = profile?.name?.trim().split(/\s+/).filter((word) => word !== '') ?? [];
-  if (words.length > 0) return words.slice(0, 2).map((word) => word[0].toUpperCase()).join('');
-  return profile === undefined ? 'Y' : profile.login.slice(0, 2).toUpperCase();
+/** Whether a task says something now: it waits for the user, runs or failed. Anything else rests. */
+export const lives = ({ state }: TaskListItem): boolean => ['Needs you', 'Running', 'Failed'].includes(state.label);
+
+/** The title without the number its pull request's key says beside it. */
+export const nameOf = ({ title, links }: TaskListItem): string => links.reduce((name, { key }) => name.startsWith(`${key} `) ? name.slice(key.length + 1) : name, title);
+
+const sourceName = ({ label, title, target }: TaskListSource): string => `${target.kind === 'issue' ? `${target.repo} #${target.number}` : label} · ${title}`;
+
+function SourceMark({ source: { target }, size }: { source: TaskListSource; size: number }): React.JSX.Element {
+  return target.kind === 'work' ? <ListTodo size={size} aria-hidden="true" /> : <SourceIcon source={target.kind} size={size} tinted />;
 }
 
-/** Who said a task's last message: the agent's logo, else a round badge of initials. */
-function Speaker({ message, you }: { message: TaskListMessage; you: string }): React.JSX.Element {
-  if (message.laneId !== undefined && providerBrand(message.laneId) !== null) return <ProviderAvatar id={message.laneId} size={18} />;
-  const mine = message.who === 'You';
-  return <span className={`agt-speaker${mine ? ' is-you' : ''}`} aria-hidden="true">{mine ? you : message.who.slice(0, 2).toUpperCase()}</span>;
-}
-
-function StatePill({ item }: { item: TaskListItem }): React.JSX.Element {
-  return <Pill tone={item.state.tone} spinning={item.state.spinning}>{item.state.label}</Pill>;
-}
-
-function Links({ item }: { item: TaskListItem }): React.JSX.Element {
-  return <>{item.links.map((link) => <LinkKey key={`${link.source}:${link.key}`} source={link.source} name={link.key} title={link.title} size={14} />)}</>;
-}
-
-export function TaskSourceLink({ source, selecting = false }: { source: TaskListSource | null; selecting?: boolean }) {
+export function TaskSourceLink({ source }: { source: TaskListSource | null }) {
   if (source === null) return null;
-  const { label, title, target } = source;
-  const name = target.kind === 'issue' ? `${target.repo}#${target.number}` : label;
-  const description = `${name} · ${title}`;
-  const content = <>
-    {target.kind === 'work' ? <ListTodo size={13} aria-hidden="true" /> : <SourceIcon source={target.kind} size={13} tinted />}
-    <strong>{label}</strong><span className="agt-item-source__title">{title}</span>
-  </>;
-  if (selecting) return <span className="agt-item-source" title={description}>{content}</span>;
   return (
-    <button type="button" className="agt-item-source" title={description} aria-label={`Open ${description}`}
-      onClick={event => { event.stopPropagation(); zoomReference(target); }}>
-      {content}
+    <button type="button" className="agt-item-source" title={sourceName(source)} aria-label={`Open ${sourceName(source)}`}
+      onClick={event => { event.stopPropagation(); zoomReference(source.target); }}>
+      <SourceMark source={source} size={13} />
+      <strong>{source.label}</strong><span className="agt-item-source__title">{source.title}</span>
     </button>
   );
 }
 
+/** What it stands at, where that is news. What waits says what for. */
+function State({ state: { label, reason } }: { state: TaskListItem['state'] }): React.JSX.Element | null {
+  switch (label) {
+    case 'Needs you': return <span className="agt-now is-you"><span>{reason === 'Approval needed to run a command' ? 'Approve a command' : reason ?? 'Waits for you'}</span></span>;
+    case 'Running': return <span className="agt-now"><Spinner size={14} />Running</span>;
+    case 'Failed': return <span className="agt-now is-failed"><CircleX aria-hidden="true" />Failed</span>;
+    default: return null;
+  }
+}
+
+/** What it is about and what it left behind, as far as there is something. */
+function Facts({ item, selecting }: { item: TaskListItem; selecting: boolean }): React.JSX.Element {
+  const { source, change } = item;
+  const from = source !== null && <><SourceMark source={source} size={14} /><span>{source.target.kind === 'work' ? source.title : source.label.replace(/^Issue /, '')}</span></>;
+  const named = new Set(nameOf(item).split(/[^#\w]+/));
+  // The commits of a task at work are still being made.
+  const making = item.type === 'dev' && (item.state.label === 'Running' || item.state.label === 'Needs you');
+  return <>
+    {source !== null && (selecting ? <span className="agt-fact" title={sourceName(source)}>{from}</span>
+      : <button type="button" className="agt-fact" title={sourceName(source)} aria-label={`Open ${sourceName(source)}`} onClick={event => { event.stopPropagation(); zoomReference(source.target); }}>{from}</button>)}
+    {item.links.filter(({ key }) => !named.has(key)).map(({ source: kind, key, title, status }) => <span className="agt-fact" key={`${kind}:${key}`} title={[status, title].filter(Boolean).join(' · ')}>
+      <SourceIcon source={kind} size={14} tinted ended={pullEnd(status)} /><span>{key}</span></span>)}
+    {change !== null && change !== NO_CHANGES && !making && <span className="agt-fact">{change}</span>}
+  </>;
+}
+
+/** The last words, after the mark of the agent that said them. */
+function Said({ message }: { message: TaskListMessage }): React.JSX.Element {
+  return <>{message.laneId !== undefined ? <ProviderIcon id={message.laneId} size={12} /> : message.who === 'You' && 'You: '}{message.text}</>;
+}
+
 export type TaskItemHandlers = {
   now: number;
-  /** The viewer's initials, for a message the user sent. */
-  you?: string;
   /** While anything is selected, activating an agent task toggles it instead of opening it. */
   selecting: boolean;
   checked: boolean;
@@ -85,119 +97,80 @@ export type TaskItemHandlers = {
 };
 
 /**
- * The type chip or tile. For an agent task it is also the selection slot: its icon turns into a
- * checkbox on hover and while anything is selected.
+ * The task's type. For an agent task it is also the selection slot: its icon turns into a checkbox
+ * on hover and while anything is selected.
  */
-function TypeSlot({ item, checked, onToggle, chip }: {
-  item: TaskListItem;
-  checked: boolean;
-  onToggle?: () => void;
-  chip: boolean;
-}): React.JSX.Element {
+function TypeSlot({ item, checked, onToggle }: Pick<TaskItemHandlers, 'checked' | 'onToggle'> & { item: TaskListItem }): React.JSX.Element {
   const label = TASK_TYPES[item.type].label;
-  const icon = <TaskTypeIcon type={item.type} size={14} />;
-  const className = `${chip ? 'agt-type-chip' : 'agt-type-tile'} is-${item.type}`;
-  if (onToggle === undefined) {
-    return <span className={className} title={label}>{icon}{chip && label}</span>;
-  }
+  const icon = <TaskTypeIcon type={item.type} size={16} />;
+  if (onToggle === undefined) return <span className="agt-type-tile" title={label}>{icon}</span>;
   return (
-    <button type="button" className={className} title={`${checked ? 'Deselect' : 'Select'} · ${label}`} aria-pressed={checked} aria-label={`${checked ? 'Deselect' : 'Select'} ${item.title}`}
+    <button type="button" className="agt-type-tile" title={`${checked ? 'Deselect' : 'Select'} · ${label}`} aria-pressed={checked} aria-label={`${checked ? 'Deselect' : 'Select'} ${item.title}`}
       onClick={(event) => { event.stopPropagation(); onToggle(); }}>
       <span className="agt-type-glyph">{icon}</span>
       <span className="agt-type-check" aria-hidden="true"><Check size={12} /></span>
-      {chip && label}
     </button>
   );
 }
 
-function Actions({ item, onArchive, onDelete, onOpenWorkspace }: Pick<TaskItemHandlers, 'onArchive' | 'onDelete' | 'onOpenWorkspace'> & { item: TaskListItem }): React.JSX.Element | null {
-  if (onArchive === undefined && onDelete === undefined && onOpenWorkspace === undefined) return null;
+/** When it last moved, whose place its actions take while the pointer or focus is inside. */
+function End({ item, now, selecting, onArchive, onDelete, onOpenWorkspace }: TaskItemHandlers & { item: TaskListItem }): React.JSX.Element {
   const archived = item.task !== null && taskArchived(item.task);
   const busy = item.task !== null && taskBusy(item.task);
   return (
-    <CardActions>
-      {onOpenWorkspace !== undefined && (
-        <IconButton label={`View ${item.title} inside workspace`} title="View inside workspace" onClick={onOpenWorkspace}>
-          <PanelLeft size={14} aria-hidden="true" />
-        </IconButton>
-      )}
-      {onArchive !== undefined && (
-        <IconButton label={`${archived ? 'Restore' : 'Archive'} task: ${item.title}`} title={archived ? 'Restore to Active' : 'Archive'} onClick={() => onArchive(!archived)}>
-          {archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
-        </IconButton>
-      )}
-      {onDelete !== undefined && (
-        <IconButton label={`Delete task: ${item.title}`} title={busy ? 'Stop the task before deleting' : 'Delete permanently'} tone="danger" disabled={busy} onClick={onDelete}>
-          <Trash2 size={14} aria-hidden="true" />
-        </IconButton>
-      )}
-    </CardActions>
+    <span className="agt-task-end">
+      {!selecting && (onArchive ?? onDelete ?? onOpenWorkspace) !== undefined && <CardActions>
+        {onOpenWorkspace !== undefined && (
+          <IconButton label={`View ${item.title} inside workspace`} title="View inside workspace" onClick={onOpenWorkspace}>
+            <PanelLeft size={14} aria-hidden="true" />
+          </IconButton>
+        )}
+        {onArchive !== undefined && (
+          <IconButton label={`${archived ? 'Restore' : 'Archive'} task: ${item.title}`} title={archived ? 'Restore to Active' : 'Archive'} onClick={() => onArchive(!archived)}>
+            {archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
+          </IconButton>
+        )}
+        {onDelete !== undefined && (
+          <IconButton label={`Delete task: ${item.title}`} title={busy ? 'Stop the task before deleting' : 'Delete permanently'} tone="danger" disabled={busy} onClick={onDelete}>
+            <Trash2 size={14} aria-hidden="true" />
+          </IconButton>
+        )}
+      </CardActions>}
+      <CardAge at={item.at} now={now} />
+    </span>
   );
 }
 
-/**
- * Today's task as a card: its type and state, the title, why it needs the user, the conversation's
- * last message, and its links with what it changed or the stages a cherry-pick has come through.
- */
-export function TaskItemCard({ item, now, you = 'Y', selecting, checked, onOpen, onToggle, onArchive, onDelete, onOpenWorkspace }: TaskItemHandlers & { item: TaskListItem }): React.JSX.Element {
-  const open = selecting && onToggle !== undefined ? onToggle : onOpen;
-  return (
-    <Card className="agt-item-card" selected={checked} label={`${TASK_TYPES[item.type].label}: ${item.title}`} onOpen={open}>
-      <div className="agt-item-card__head">
-        <TypeSlot item={item} checked={checked} onToggle={onToggle} chip />
-        <StatePill item={item} />
-        <span className="agt-spacer" />
-        {!selecting && <Actions item={item} onArchive={onArchive} onDelete={onDelete} onOpenWorkspace={onOpenWorkspace} />}
-        <CardAge at={item.at} now={now} />
-      </div>
-      <div className="agt-item-card__title">{item.title}</div>
-      <TaskSourceLink source={item.source} selecting={selecting} />
-      {item.state.reason !== null && <div className="agt-item-card__needs"><span aria-hidden="true" />{item.state.reason}</div>}
-      {item.message !== null && (
-        <div className="agt-item-card__message">
-          <Speaker message={item.message} you={you} />
-          <div className="agt-item-card__said">
-            <div className="agt-item-card__who"><span>{item.message.who}</span> · {relativeTime(item.message.at, { suffix: false, now })}</div>
-            <div className="agt-item-card__text">{item.message.text}</div>
-          </div>
-        </div>
-      )}
-      {item.stages !== null && (
-        <div className="agt-item-card__stages" aria-label="Stages">
-          {item.stages.map(stage => <span key={stage.stage} className={`is-${stage.state}`} title={`${stage.name}: ${stage.detail}`}>{stage.name}</span>)}
-        </div>
-      )}
-      {(item.links.length > 0 || item.change !== null) && (
-        <div className="agt-item-card__foot">
-          <Links item={item} />
-          {item.change !== null && <span className="agt-item-change">{item.change}</span>}
-        </div>
-      )}
-    </Card>
-  );
+/** A cherry-pick's way: its stages as bars, and the one it is at in words. */
+function Stages({ stages }: { stages: NonNullable<TaskListItem['stages']> }): React.JSX.Element {
+  const at = stages.findIndex(({ state }) => state !== 'done');
+  return <div className="agt-live-card__stages">
+    <div aria-hidden="true">{stages.map(each => <span key={each.stage} className={`is-${each.state}`} title={`${each.name}: ${each.detail}`} />)}</div>
+    {at >= 0 && <span>{stages[at].name} · {at + 1} of {stages.length}</span>}
+  </div>;
 }
 
-/** An older task as one row: its type, title, the last message, links, state and age. */
-export function TaskItemRow({ item, now, selecting, checked, onOpen, onToggle, onArchive, onDelete, onOpenWorkspace }: TaskItemHandlers & { item: TaskListItem }): React.JSX.Element {
-  const open = selecting && onToggle !== undefined ? onToggle : onOpen;
-  return (
-    <Clickable className={`agt-item-row card-row${checked ? ' is-selected' : ''}`} label={`${TASK_TYPES[item.type].label}: ${item.title}`} onOpen={open}>
-      <TypeSlot item={item} checked={checked} onToggle={onToggle} chip={false} />
-      <span className="agt-item-row__name">
-        <span className="agt-item-row__title">{item.title}</span>
-        <TaskSourceLink source={item.source} selecting={selecting} />
-      </span>
-      <span className="agt-item-row__said">
-        {item.message !== null && <><span className="agt-item-row__who">
-          {item.message.laneId !== undefined && <><ProviderIcon id={item.message.laneId} size={12} /> </>}{item.message.who}:</span> {item.message.text}</>}
-      </span>
-      <Links item={item} />
-      {item.change !== null && <span className="agt-item-change">{item.change}</span>}
-      <StatePill item={item} />
-      <span className="agt-item-row__end">
-        {!selecting && <Actions item={item} onArchive={onArchive} onDelete={onDelete} onOpenWorkspace={onOpenWorkspace} />}
-        <CardAge at={item.at} now={now} />
-      </span>
-    </Clickable>
-  );
+/** A task of today that says something now, as a card: its title, what it stands at, its last words, and how far a cherry-pick has come. */
+export function LiveTaskCard({ item, ...handlers }: TaskItemHandlers & { item: TaskListItem }): React.JSX.Element {
+  const { selecting, checked, onOpen, onToggle } = handlers;
+  return <Card className="agt-live-card" selected={checked} label={`${TASK_TYPES[item.type].label}: ${item.title}`} onOpen={selecting && onToggle !== undefined ? onToggle : onOpen}>
+    <TypeSlot item={item} checked={checked} onToggle={onToggle} />
+    <div className="agt-live-card__title" title={item.title}>{nameOf(item)}</div>
+    <End item={item} {...handlers} />
+    <div className="agt-live-card__now"><State state={item.state} /><Facts item={item} selecting={selecting} /></div>
+    {item.message !== null && <div className="agt-live-card__said"><Said message={item.message} /></div>}
+    {item.stages !== null && <Stages stages={item.stages} />}
+  </Card>;
+}
+
+/** A task that rests, or one of an older day, as one line. */
+export function TaskRow({ item, ...handlers }: TaskItemHandlers & { item: TaskListItem }): React.JSX.Element {
+  const { selecting, checked, onOpen, onToggle } = handlers;
+  return <Clickable className={`agt-task-row card-row${checked ? ' is-selected' : ''}`} label={`${TASK_TYPES[item.type].label}: ${item.title}`} onOpen={selecting && onToggle !== undefined ? onToggle : onOpen}>
+    <TypeSlot item={item} checked={checked} onToggle={onToggle} />
+    <span className="agt-task-row__title" title={item.title}>{nameOf(item)}</span>
+    <span className="agt-task-row__said">{item.message !== null && <Said message={item.message} />}</span>
+    <span className="agt-task-row__facts"><Facts item={item} selecting={selecting} /><State state={item.state} /></span>
+    <End item={item} {...handlers} />
+  </Clickable>;
 }

@@ -97,10 +97,10 @@ describe('Working sidebar', () => {
     expect(row(html, 'task:parent')).toContain('<span class="slate-witem-input" title="Started from #31">');
     // The sub-task that opened #915 shows as that pull request, with itself as its Dev chip and what started it.
     const pull = row(html, 'working:pr:ws-1:owner/repo#915');
-    expect(pull).toMatch(/<span>#915<\/span><span class="slate-witem-input" title="Started from DEMO-7">.*?DEMO-7<\/span><\/span><span>from Dev<\/span>/);
+    expect(pull).toMatch(/<span>#915<\/span><\/span><span class="slate-witem-input" title="Started from DEMO-7">.*?DEMO-7<\/span><\/span><span>from Dev<\/span>/);
     expect(row(html, 'task:live')).toContain('aria-label="Dev · Fix the connector · Running"');
-    // One with no pull request yet is itself, on its branch.
-    expect(row(html, 'task:deep')).toContain('lucide-git-branch');
+    // One with no pull request yet is itself, with the sign of a task.
+    expect(row(html, 'task:deep')).toContain('lucide-code-xml');
     expect(row(html, 'task:deep')).toContain('<span>no PR yet · from Dev</span>');
     expect(row(html, 'task:deep')).toContain('data-status="needs-you"');
     expect(row(html, 'task:done')).toContain('data-status="unseen"');
@@ -134,7 +134,7 @@ describe('Working sidebar', () => {
     expect(pushed).toContain('Waiting for CI"');
     expect(pushed).not.toMatch(/slate-ring-passed|slate-wchip-count/);
     // Your own pull request names what started the work.
-    expect(pull).toMatch(/repo<\/span><span>#812<\/span><span class="slate-witem-input" title="Started from #31">/);
+    expect(pull).toMatch(/repo<\/span><\/span><span>#812<\/span><\/span><span class="slate-witem-input" title="Started from #31">/);
     expect(row(html, 'task:one')).toMatch(/^data-id="task:one" class="slate-wchip" title="Dev · Fix the connector · Running"/);
     // A review named after its pull request is just the Review.
     expect(row(html, 'task:review')).toContain('aria-label="Review · Done, not looked at yet"');
@@ -205,8 +205,8 @@ describe('Working sidebar', () => {
       { ...task, ...on, id: 'pick', kind: 'CHERRY_PICK' }, { ...task, ...on, id: 'fix', kind: 'CI_FIX', targetId: '7' }]);
     expect(row(html, 'task:one')).toContain('lucide-code-xml');
     expect(row(html, 'task:review')).toContain('lucide-eye');
-    expect(row(html, 'task:review')).toContain('title="Review · owner/repository#31710 · Running"');
-    expect(row(html, 'task:pick')).toContain('lucide-list-checks');
+    expect(row(html, 'task:review')).toContain('title="Review · owner/repository #31710 · Running"');
+    expect(row(html, 'task:pick')).toContain('lucide-cherry');
     expect(row(html, 'task:fix')).toContain('lucide-wrench');
   });
 

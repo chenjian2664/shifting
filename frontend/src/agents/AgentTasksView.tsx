@@ -53,18 +53,18 @@ import RepositoryPicker from './RepositoryPicker';
 import '../css/agents.css';
 import type {
   AgentDraftAttachmentDto, AgentTaskActivityDto, AgentTaskChangesDto, AgentTaskDto, AgentTaskStartupPhase, CherryPickExecution, CiAutofixRunDto, DevelopmentAutomationDto,
-  ItemStartChoice, ModelOptionDto, ModelProviderDto, ModelSettingsDto, UserProfileDto,
+  ItemStartChoice, ModelOptionDto, ModelProviderDto, ModelSettingsDto,
 } from '../types';
 import { acceptsImages, createTaskCreationTracker, NO_PICTURES, type AgentBridgePort, type TaskCreationTracker } from './model';
 import { agentProviderUnavailableFrom, unconfirmedRequest } from './contracts';
 import { pasteImage, readPictures } from './clipboard';
 import { cacheJiraLinks } from '../githubReference';
 import { ImageAttachment } from './ImageAttachment';
-import { ATTENTION_SEED, issueAttentionKey } from '../home/attention';
+import { issueAttentionKey } from '../home/attention';
 import { useAsyncAction } from '../useAsyncAction';
 import type { TaskAttention } from './attention';
 import { taskArchived, taskBusy } from './taskStatus';
-import { TaskItemCard, TaskItemRow, TaskTypeIcon, viewerInitials, type TaskItemHandlers } from './TaskListCards';
+import { LiveTaskCard, lives, TaskRow, TaskTypeIcon, type TaskItemHandlers } from './TaskListCards';
 import { TASK_TYPES, cherryPickItem, ciFixItem, developmentItem, groupTaskList, latestCiRuns, reviewItem, type TaskListItem, type TaskType, type WorkByTask } from './taskList';
 import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import { errorMessage } from '../errorMessage';
@@ -1303,7 +1303,6 @@ export function AgentTaskList({
   const visibleTasks = visible.flatMap((item) => (item.task === null ? [] : [item.task]));
   const selectedTasks = selected.map((id) => visibleTasks.find((task) => task.id === id)).filter((task): task is AgentTaskDto => task !== undefined);
   const selectionRunning = selectedTasks.some(taskBusy);
-  const you = viewerInitials(getCached<UserProfileDto>(ATTENTION_SEED.profile));
 
   const showToast = (text: string, undo?: () => void): void => {
     toastId.current += 1;
@@ -1349,7 +1348,7 @@ export function AgentTaskList({
     const { task, review } = item;
     if (task !== null) {
       return {
-        now, you, selecting,
+        now, selecting,
         checked: selected.includes(task.id),
         onOpen: () => onOpenTask(task.id),
         onToggle: () => toggle(task.id),
@@ -1358,7 +1357,7 @@ export function AgentTaskList({
       };
     }
     return {
-      now, you, selecting,
+      now, selecting,
       checked: false,
       onOpen: () => onOpenItem?.(item),
       onOpenWorkspace: review === null || onOpenReviewWorkspace === undefined ? undefined : () => onOpenReviewWorkspace(review),
@@ -1370,37 +1369,14 @@ export function AgentTaskList({
     }
     else if (type !== 'linked') onNewItem?.(type);
   };
+  const newLabel = TASK_TYPES[type === 'all' || type === 'linked' ? 'dev' : type].newLabel;
 
   return (
     <div className="agt-tasks-page">
       <div className="agt-page">
+        {/* The lit tab of the workspace bar names the page. */}
+        <h1 className="sr-only">Tasks</h1>
         <div className="agt-type-tabs">
-          <div className="agt-tasks-head">
-            <h1>Tasks</h1>
-            <div className="agt-tabs" data-tabs="choice" role="tablist" aria-label="Task lists" onKeyDown={moveTab}>
-              {([
-                ['active', 'Active', tasks.length - archivedCount + items.length, undefined],
-                ['archived', 'Archived', archivedCount, 'Tasks marked complete archive after 7 days. Idle tasks archive based on their pull request status.'],
-              ] as const).map(([id, label, count, hint]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
-                  data-task-list={id}
-                  title={hint}
-                  onClick={() => switchTab(id)}
-                >
-                  {label}<span className="agt-tab__count">{count}</span>
-                </button>
-              ))}
-            </div>
-            {active && (type === 'review' ? availability.review : availability.any) && type !== 'linked' && (
-              <button type="button" className="agt-type-new" onClick={startNew}>
-                <Plus size={16} aria-hidden="true" />{TASK_TYPES[type === 'all' ? 'dev' : type].newLabel}
-              </button>
-            )}
-          </div>
           <div className="agt-type-tabs__list" data-tabs="page" role="tablist" aria-label="Task types" onKeyDown={moveTab}>
             {TYPE_TABS.map((key) => {
               const matching = shelf.filter(item => inType(item, key));
@@ -1415,10 +1391,34 @@ export function AgentTaskList({
                 <span className={`agt-type-tab__icon is-${key}`}>{key === 'linked' ? <Link2 size={14} /> : <TaskTypeIcon type={key} />}</span>
                 {key === 'linked' ? 'Linked work' : key === 'all' ? 'All' : TASK_TYPES[key].label}
                 {count > 0 && <span className="agt-type-tab__count">{count}</span>}
-                {matching.some(item => item.state.label === 'Needs you') && <span className="agt-type-tab__needs" title="Needs you" />}
+                {/* All has none: the tab of the page says how many wait. */}
+                {key !== 'all' && matching.some(item => item.state.label === 'Needs you') && <span className="agt-type-tab__needs" role="img" aria-label="Needs you" title="Needs you" />}
               </button>;
             })}
           </div>
+          <div className="agt-tabs" data-tabs="choice" role="tablist" aria-label="Task lists" onKeyDown={moveTab}>
+            {([
+              ['active', 'Active', tasks.length - archivedCount + items.length, undefined],
+              ['archived', 'Archived', archivedCount, 'Tasks marked complete archive after 7 days. Idle tasks archive based on their pull request status.'],
+            ] as const).map(([id, label, count, hint]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
+                data-task-list={id}
+                title={hint}
+                onClick={() => switchTab(id)}
+              >
+                {label}{count > 0 && <span className="agt-tab__count">{count}</span>}
+              </button>
+            ))}
+          </div>
+          {active && (type === 'review' ? availability.review : availability.any) && type !== 'linked' && (
+            <button type="button" className="agt-type-new" aria-label={newLabel} onClick={startNew}>
+              <Plus size={16} aria-hidden="true" /><span className="agt-type-new__long">{newLabel}</span><span className="agt-type-new__short">New</span>
+            </button>
+          )}
         </div>
         {selecting && (
           <div className="agt-selbar">
@@ -1465,9 +1465,8 @@ export function AgentTaskList({
                 <span className="agt-day__label">Today</span>
                 <span className="agt-day__date">{todayDate}</span>
               </div>
-              <div className="agt-item-grid">
-                {today.map((item) => <TaskItemCard key={item.key} item={item} {...handlers(item)} />)}
-              </div>
+              {today.some(lives) && <div className="agt-live-grid">{today.filter(lives).map(item => <LiveTaskCard key={item.key} item={item} {...handlers(item)} />)}</div>}
+              {!today.every(lives) && <div className="agt-task-rows">{today.filter(item => !lives(item)).map(item => <TaskRow key={item.key} item={item} {...handlers(item)} />)}</div>}
             </section>
           )}
           {groups.map((group) => (
@@ -1476,8 +1475,8 @@ export function AgentTaskList({
                 <span className="agt-day__label">{group.label}</span>
                 <span className="agt-day__date">{group.date}</span>
               </div>
-              <div className="agt-item-rows">
-                {group.items.map((item) => <TaskItemRow key={item.key} item={item} {...handlers(item)} />)}
+              <div className="agt-task-rows">
+                {group.items.map((item) => <TaskRow key={item.key} item={item} {...handlers(item)} />)}
               </div>
             </section>
           ))}

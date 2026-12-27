@@ -19,9 +19,9 @@
 .work-list .slate-wnav-body { padding-right: 0; scrollbar-gutter: stable; }
 .work-list .slate-wnav-body::-webkit-scrollbar { width: 7px; }
 .work-list .slate-wnav-body::-webkit-scrollbar-thumb { border-width: 1px; }
-.work-list__error { margin: 0; padding: var(--space-1) var(--space-3-5) var(--space-2); color: var(--destructive); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.work-list__error { margin: 0; padding: var(--space-1) var(--space-3-5) var(--space-2); color: var(--destructive); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
 /* A row's menu sits in the top layer, held under what opened it; with no room below it opens upward, and from a short row to the right. */
 .work-menu { position: fixed; inset: auto; width: 220px; margin: 0; position-anchor: --work-menu; top: calc(anchor(bottom) + var(--space-0-5)); right: anchor(right); position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
 /* Rename lays the task's name over its row. */
 .work-rename { position: fixed; inset: auto; width: anchor-size(width); margin: 0; padding: 0; border: 0; position-anchor: --work-menu; top: anchor(top); left: anchor(left); background: none; overflow: visible; }
-.work-rename > input { box-sizing: border-box; width: 100%; height: 30px; padding: 0 var(--space-2); border: 1px solid var(--ring); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font: inherit; font-size: var(--ui-font-size); }
+.work-rename > input { box-sizing: border-box; width: 100%; height: 30px; padding: 0 var(--space-2); border: 1px solid var(--ring); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font: inherit; font-size: var(--ui-font-size); line-height: 20px; }

@@ -103,7 +103,7 @@ export function TaskCard({ ref, task, events, providers, width, active = false, 
         </div>
       </button>
       <div className="agt-card__foot">
-        {repository !== undefined && <RepoAvatar owner={repository.owner} repo={repository.repo} github={repository.github} size={16} radius={4} />}
+        {repository !== undefined && <RepoAvatar owner={repository.owner} repo={repository.repo} github={repository.github} size={16} />}
         <span className="agt-card__name">{task.title}</span>
         {pillNode}
       </div>

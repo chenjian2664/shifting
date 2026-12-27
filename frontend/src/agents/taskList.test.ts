@@ -18,7 +18,7 @@ import type { AgentTaskActivityDto, CherryPickExecution } from '../types';
 import { lifecycle } from '../commits/fixtures/lifecycle';
 import { CI_RUN } from './fixtures/ciAutofix';
 import { previewTask } from './fixtures/previewBridge';
-import { viewerInitials } from './TaskListCards';
+import { lives, nameOf } from './TaskListCards';
 import { cherryPickItem, ciFixItem, developmentItem, groupTaskList, latestCiRuns, reviewItem, type TaskListItem } from './taskList';
 
 function item(key: string, at: string, label: TaskListItem['state']['label'] = 'Idle'): TaskListItem {
@@ -163,9 +163,9 @@ describe('task list items', () => {
     expect(latestCiRuns([older, newer, standalone]).map((run) => run.id)).toEqual(['newer', 'standalone']);
   });
 
-  it('gives the viewer initials from their name, else their login', () => {
-    expect(viewerInitials({ login: 'contributor', name: 'Riley Park' })).toBe('RP');
-    expect(viewerInitials({ login: 'contributor', name: null })).toBe('CO');
-    expect(viewerInitials(undefined)).toBe('Y');
+  it('says a pull request’s number once, and tells what lives from what rests', () => {
+    const review = reviewItem(runningReviewFixture());
+    expect(['#30304 Retry the upload', 'Follow up on #30304'].map(title => nameOf({ ...review, title }))).toEqual(['Retry the upload', 'Follow up on #30304']);
+    expect([review, ciFixItem({ ...CI_RUN, status: 'FINISHED', finishReason: 'MAX_ATTEMPTS' }), ciFixItem({ ...CI_RUN, status: 'FINISHED', finishReason: 'GREEN' })].map(lives)).toEqual([true, true, false]);
   });
 });

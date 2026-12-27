@@ -63,8 +63,8 @@ describe('agent home on a return visit', () => {
     expect(seeded).toContain('Retry flaky upload');
     expect(seeded).toContain('Reviewer named by login');
     expect(seeded).toContain('Assigned in this workspace');
-    expect(seeded).toContain('Start development for #3');
-    expect(seeded.match(/class="card-row item-row atn-row is-compact"/g)).toHaveLength(3);
+    expect(seeded).toContain('Start task for #3');
+    expect(seeded.match(/class="[^"]*\batn-row\b/g)).toHaveLength(3);
     expect(seeded).not.toContain('All issues');
     expect(seeded).not.toContain('All pull requests');
     expect(seeded).not.toContain('Elsewhere');
@@ -83,7 +83,7 @@ describe('agent home on a return visit', () => {
     const mine = markup.split('aria-label="My PRs"')[1].split('</section>')[0];
     expect(attention).not.toContain('My change');
     expect(attention).toContain('Someone else needs review');
-    expect(mine.match(/class="card-row item-row atn-row is-compact"/g)).toHaveLength(2);
+    expect(mine.match(/class="[^"]*\batn-row\b/g)).toHaveLength(2);
     expect(mine).not.toContain('Acknowledge');
     expect(mine).toContain('Snooze #1');
     expect(mine).toContain('Open #1');
@@ -115,7 +115,7 @@ describe('agent home on a return visit', () => {
     const markup = renderToStaticMarkup(
       <AgentTasksView workspaceId="workspace-rows" bridge={createPreviewBridge('workspace-rows')} onOpenTask={() => {}} onOpenReview={() => {}} />);
 
-    expect(markup).toMatch(/<span class="card-link" title="Clean up nits"><span class="card-src is-pr"><svg[^>]*>.*?<\/svg><\/span><span class="card-key">#42<\/span><\/span>/);
+    expect(markup).toMatch(/title="[^"]*Clean up nits"><span class="card-src is-pr(?: is-draft)?"><svg[^>]*>.*?<\/svg><\/span><span[^>]*>#42<\/span>/);
     expect(markup).toContain('2 commits');
   });
 

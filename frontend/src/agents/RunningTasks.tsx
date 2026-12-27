@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useState } from 'react';
-import { Archive, CheckCircle2, Pencil, Pin, PinOff, SquareCheck, Trash2, X } from 'lucide-react';
+import { Archive, CheckCircle2, CodeXml, Pencil, Pin, PinOff, Trash2, X } from 'lucide-react';
 import { loadPinned, PINNED_CHANGED, setPinned, type PinnedItem } from '../home/pinned';
 import type { ZoomedReference } from '../githubReference';
 import { openFromWorkList, taskPageRoute, type PageTarget } from '../workListOpening';
@@ -216,7 +216,7 @@ export function taskMenuItems(node: TaskNode, { pin, pinned, removable, onRename
     return [
       ...pinItems(pin, pinned),
       ...linkItems(pull.host, pull.url),
-      { label: 'Open its task', icon: <SquareCheck aria-hidden="true" />, run: () => openFromWorkList(taskTarget(task)) },
+      { label: 'Open its task', icon: <CodeXml aria-hidden="true" />, run: () => openFromWorkList(taskTarget(task)) },
       ...task.kind === 'TASK' ? ['separator' as const, { label: under.length > 0 ? `Archive the task with the ${under.length} under it` : 'Archive the task',
         icon: <Archive aria-hidden="true" />, disabled: archiveReason, run: () => act(() => archiveTasks([task, ...under.filter(each => each.kind === 'TASK')])) }] : remove,
     ];

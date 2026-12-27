@@ -218,15 +218,14 @@ async function taskSources() {
   }
   try {
     flushSync(() => root.render(<Surface home={false} items={[work]} />));
-    await until(() => host.querySelectorAll('.agt-item-source').length === 3, 'Only tasks with a source show a link');
-    const card = element('.agt-item-card', host);
-    const source = element('button.agt-item-source', card);
-    assert(source.innerText.includes('Issue #7') && source.innerText.includes('Handle timeouts'), 'The issue takes precedence over a work link');
-    assert(card.querySelectorAll('.card-link').length === 1 && card.querySelector('.card-key')?.textContent === '#20', 'The result PR stays separate');
+    await until(() => host.querySelectorAll('button.agt-fact').length === 3, 'Only tasks with a source show a link');
+    const row = element('.agt-task-row', host);
+    const source = element('button.agt-fact', row);
+    assert(source.innerText === '#7' && source.title === 'owner/app #7 · Handle timeouts', 'The issue takes precedence over a work link');
+    assert([...row.querySelectorAll('.agt-fact')].map(fact => fact.textContent).join() === '#7,#20', 'The result PR stays separate');
     source.click();
-    const ticket = element('.agt-item-row button.agt-item-source:has(.is-jira)', host);
-    const title = element('.agt-item-source__title', ticket);
-    assert(ticket.innerText.includes('ENG-42') && title.clientWidth > 0 && title.scrollWidth > title.clientWidth, 'Long ticket titles truncate after the key');
+    const ticket = element('button.agt-fact:has(.is-jira)', host);
+    assert(ticket.innerText === 'ENG-42' && ticket.title.includes('Reduce import latency'), 'A ticket shows its key, and its title in the tip');
     ticket.click();
     button('Open Work item · Support new formats', host).click();
     const [a, b, c] = targets;
@@ -235,12 +234,12 @@ async function taskSources() {
     assert(c.kind === 'work' && c.workspaceId === workspaceId && c.itemId === work.id && opened.length === 0, 'Opens the work without opening any task');
     button('Select Retry requests', host).click();
     await settle();
-    element('.agt-item-row .agt-item-source:has(.is-jira)', host).click();
+    element('.agt-task-row .agt-fact:has(.is-jira)', host).click();
     await settle();
     assert(button('Deselect Profile imports', host) && targets.length === 3, 'Source clicks select tasks during multi-select');
     element('[data-task-list="archived"]', host).click();
     await settle();
-    assert(host.querySelector('.agt-item-source')?.textContent?.includes(work.title), 'Archived attempts keep their source');
+    assert(host.querySelector('.agt-fact')?.textContent?.includes(work.title), 'Archived attempts keep their source');
     flushSync(() => root.render(<Surface home items={[work]} />));
     await until(() => host.querySelectorAll('.agt-open-card .agt-item-source').length === 3, 'Open tasks shows the same sources');
     flushSync(() => root.render(<Surface home items={[]} />));

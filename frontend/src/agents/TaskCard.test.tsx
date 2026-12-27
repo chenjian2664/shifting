@@ -142,7 +142,7 @@ describe('agent home and overview', () => {
       />);
 
     expect(markup).toContain('aria-label="riley/repository"');
-    expect(markup).toContain('<h1>Overview</h1>');
+    expect(markup).toContain('<h1 class="sr-only">Overview</h1>');
     // The button under the composer names where new tasks start, and moves the words to another repository's.
     expect(markup).toContain('aria-label="Repository: riley/repository"');
     expect(markup).not.toContain('What should the agent do');
@@ -169,12 +169,15 @@ describe('agent home and overview', () => {
     expect(markup).not.toContain('master');
   });
 
-  it('counts its open tasks once they were read, and says in one line what could not be', () => {
+  it('leaves its open tasks out when there are none, and says in one line what could not be read', () => {
     const view = (over: Partial<ComponentProps<typeof AgentHomeView>>) => renderToStaticMarkup(<AgentHomeView {...homeProps} blocker={null} tasks={[]} {...over} />);
-    expect(view({})).toContain('Open tasks · 0<');
+    const hidden = 'aria-label="Open tasks" hidden=""';
+    expect(view({})).toContain(hidden);
     expect(view({ loading: true })).toContain('Open tasks<');
+    expect(view({ loading: true })).not.toContain(hidden);
     const unread = view({ unread: 'The backend is busy', reviewsUnread: 'The backend is busy' });
     expect(unread).toContain('Open tasks<');
+    expect(unread).not.toContain(hidden);
     expect(unread).toContain('Couldn’t load your tasks and your reviews</p><p class="slate-state__why">The backend is busy</p>');
   });
 

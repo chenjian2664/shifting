@@ -14,14 +14,14 @@
 
 import { useAgentAvailability } from './availability';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, EyeOff, Pencil, SquareCheck, Sun } from 'lucide-react';
+import { CodeXml, Eye, EyeOff, Pencil, Sun } from 'lucide-react';
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import AttentionList from '../home/AttentionList';
 import TodayList, { ACTION_ICONS, openTarget, useWideWindow } from '../home/TodayList';
 import { showsToday, todayKeys } from '../home/today';
 import { useTodayAgenda, type TodayAgenda } from '../home/useTodayAgenda';
 import { Card, CardActions, IconButton, Pill } from '../cards/Card';
-import type { AttentionItem, Handled } from '../home/attention';
+import { visibleAttention, type AttentionItem, type Handled } from '../home/attention';
 import type { WorkspaceAttention } from '../workspaces/workspaceAttention';
 import { zoomReference } from '../githubReference';
 import { jiraIssueLocation } from '../jira/contracts';
@@ -122,12 +122,14 @@ interface AgentHomeProps {
   onOpenPullRequest?: (number: number) => void;
   onOpenIssue?: (number: number) => void;
   onStartIssue?: (number: number) => void;
+  /** The workspace's Epics, behind a button in the head. */
+  epics?: React.ReactNode;
   /** Whether the workspace's provider supports backports; the composer offers @backport only then. */
   backports?: boolean;
 }
 
 export default function AgentHome({
-  workspaceId, repository, workByTask, taskAttention, attention, bridge: explicitBridge, onOpenTask, onOpenReview, onOpenSettings, onShowAll, onOpenPullRequest, onOpenIssue, onStartIssue, backports,
+  workspaceId, repository, workByTask, taskAttention, attention, bridge: explicitBridge, onOpenTask, onOpenReview, onOpenSettings, onShowAll, onOpenPullRequest, onOpenIssue, onStartIssue, epics, backports,
 }: AgentHomeProps): React.JSX.Element {
   const live = useCallback((): AgentBridgePort => explicitBridge ?? window.bridge, [explicitBridge]);
   const creation = useAgentTaskCreation({ workspaceId, bridge: live, onOpenTask, taskAttention });
@@ -181,6 +183,7 @@ export default function AgentHome({
   return (
     <AgentHomeView
       backports={backports}
+      epics={epics}
       {...creation.composer}
       onAskArtifacts={askArtifacts}
       repository={repository}
@@ -224,10 +227,11 @@ export function AgentHomeView({
   repository, workspaceId = '', tasks, workByTask, reviews = [], onOpenTask, onOpenReview, onShowAll,
   activity = {}, changes = {}, hiddenTasks, onHideTask, onRenameTask, now = Date.now(),
   attention = [], handled = {}, viewerLogin = null, onHandledChange = () => {}, onOpenAttention = () => {},
-  onStartIssue, attentionKnown = { pulls: true, issues: true }, attentionUnread, jiraConnected = false, start = null, error = null, loading = false, unread = null, reviewsUnread = null, onReadAgain = async () => {}, today, backports = true, ...composer
+  onStartIssue, attentionKnown = { pulls: true, issues: true }, attentionUnread, jiraConnected = false, start = null, error = null, loading = false, unread = null, reviewsUnread = null, onReadAgain = async () => {}, today, epics, backports = true, ...composer
 }: TaskComposerProps & {
   repository: string;
   backports?: boolean;
+  epics?: React.ReactNode;
   /** The open tasks, drawn as compact cards above the composer. */
   tasks: AgentTaskDto[];
   workByTask?: WorkByTask;
@@ -276,6 +280,8 @@ export function AgentHomeView({
   const [todayFolded, foldToday] = useTodayFolded();
   const attentionScope = useMemo(() => ({ workspaceId, repository }), [workspaceId, repository]);
   if (start !== null) return <StartingAgentTask {...composer} start={start} />;
+  // A task that needs the user stands in the list above, so it has no card of its own here.
+  const asking = new Set(visibleAttention(attention, handled, now).flatMap(item => item.task ? [item.task.dto.id] : []));
   const onToday = todayKeys(today?.agenda ?? null);
   // Open items only: a chip opens the work, and a done or set-aside one has nothing left to start.
   const startHere = today?.agenda?.items.filter(item => item.status === 'open') ?? [];
@@ -283,18 +289,18 @@ export function AgentHomeView({
     ...tasks.map(task => developmentItem(task, activity[task.id] ?? null, changes[task.id] ?? null, providers, workByTask?.get(task.id))),
     ...reviews.map(reviewItem).filter(item => item.state.label === 'Running' || item.state.label === 'Needs you'),
   ].sort((left, right) => Number(right.state.spinning) - Number(left.state.spinning));
+  const cards = items.filter(item => item.task === null || !hiddenTasks?.has(item.task.id) && !asking.has(item.task.id));
   // A card in the corner beside the page on wide windows, else at the top of the page; folded, an icon in the corner either way.
   const todayCard = today === undefined || !showsToday(today.agenda, 'workspace') ? null
     : <TodayList today={today} scope="workspace" variant="card" onFoldAway={() => foldToday(true)} />;
   return (
     <div className="agt-home">
       <div className="agt-page">
-        <div className="agt-page-head">
-          {/* The workspace bar above names the workspace; the page is named like its tab, as Tasks and Memory are. */}
-          <h1>Overview</h1>
-        </div>
+        {/* The workspace bar above names the workspace, and its lit tab the page. */}
+        <h1 className="sr-only">Overview</h1>
         {!wide && !todayFolded && todayCard}
         <AttentionList
+          tools={epics}
           known={attentionKnown.pulls && attentionKnown.issues}
           unread={attentionUnread || !(attentionKnown.pulls && attentionKnown.issues) && <Loading className="px-0">Loading what needs you…</Loading>}
           scope={attentionScope}
@@ -318,16 +324,17 @@ export function AgentHomeView({
           onHandledChange={onHandledChange}
           onOpen={onOpenAttention}
         />
-        <section className="agt-open-tasks" aria-label="Open tasks">
+        {/* The line counts the cards under it, and goes with the last one. */}
+        <section className="agt-open-tasks" aria-label="Open tasks" hidden={!loading && unread === null && cards.length === 0}>
           <div className="agt-open-tasks__head">
-            <span className="atn-head__label">Open tasks{(!loading && unread === null || items.length > 0) && ` · ${items.length}`}</span>
+            <span className="atn-head__label">Open tasks{cards.length > 0 && ` · ${cards.length}`}</span>
             <span className="agt-spacer" />
             <button type="button" className="agt-link" onClick={onShowAll}>
               Show all <kbd className="agt-kbd">{'⌘\\'}</kbd>
             </button>
           </div>
           <div className="agt-open-grid">
-            {items.filter(item => item.task === null || !hiddenTasks?.has(item.task.id)).map(item => {
+            {cards.map(item => {
               const { task, review } = item;
               return (
                 <HomeTaskCard
@@ -343,7 +350,8 @@ export function AgentHomeView({
             })}
           </div>
         </section>
-        <ComposerDock above={availability.any && startHere.length > 0 && <div className="agt-dock__chips">
+        {/* Today's picks stand here only while their card is away. */}
+        <ComposerDock above={availability.any && startHere.length > 0 && (todayCard === null || todayFolded) && <div className="agt-dock__chips">
           <span className="today-start-label"><Sun size={14} aria-hidden="true" />Today</span>
           {startHere.map(item => {
             const Icon = ACTION_ICONS[item.action];
@@ -395,7 +403,7 @@ function HomeTaskCard({ item, providers, now, onOpen, onRename, onHide }: {
     .filter((part) => part !== '').join(' · ');
   const pullRequest = task?.pullRequest ?? null;
   const change = pullRequest !== null ? `#${pullRequest.number} ${pullRequest.draft ? 'draft' : pullRequest.state}` : item.change;
-  const Icon = review === null ? SquareCheck : Eye;
+  const Icon = review === null ? CodeXml : Eye;
   return (
     <Card compact className="agt-open-card" label={`Open ${review === null ? 'task' : 'review'}: ${title}`} onOpen={onOpen}>
       <div className="agt-open-card__head">
