@@ -16,7 +16,7 @@ import { Mic } from 'lucide-react';
 import SharedComposer, { type ComposerProps } from '@shifting/ui/Composer';
 import { IconButton } from '@shifting/ui/cards';
 import { stopwatch } from '@shifting/ui/displayText';
-import { putQuoted, takeOwn } from './agents/pasted';
+import { toAgent } from './agents/pasted';
 import { useDictation } from './dictation/useDictation';
 import './css/agents.css';
 
@@ -73,7 +73,7 @@ function strip(dictation: Dictation): ReactNode {
 }
 
 /** The shared composer plus dictation; hosts still own the draft, and dictated words reach it as if typed. */
-export default function Composer({ inputRef, header, onKeyDown, onChange, onPointerDown, onPaste, onCopy, onCut, onSubmit, submitEnabled, disabled, toPeople = false,
+export default function Composer({ inputRef, header, onKeyDown, onChange, onPointerDown, onPaste, onCopy, onCut, onSubmit, submitEnabled, disabled, inlineHighlights, toPeople = false,
   onDictating, ...props }: ComposerProps & {
   /** Whether the words go to people, who get a paste as it is. For an agent it stands in quotation marks. */
   toPeople?: boolean;
@@ -98,7 +98,10 @@ export default function Composer({ inputRef, header, onKeyDown, onChange, onPoin
       <Mic size={16} aria-hidden="true" />
     </IconButton>
     : null;
-  return <SharedComposer {...props} disabled={disabled} inputRef={ref} submitEnabled={submitEnabled}
+  // What is colored among the words is a title, which somebody else may have written. Whose the words are in a box for people nobody keeps, so what
+  // leaves it counts as somebody else's in the next one.
+  const box: Partial<ReturnType<typeof toAgent>> = toPeople ? {} : toAgent((inlineHighlights ?? []).map(({ start, end }) => ({ from: start, to: end })));
+  return <SharedComposer {...props} {...box} disabled={disabled} inputRef={ref} submitEnabled={submitEnabled} inlineHighlights={inlineHighlights}
     header={line === null ? header : <>{header}{line}</>}
     mic={mic}
     onSubmit={() => {
@@ -115,18 +118,16 @@ export default function Composer({ inputRef, header, onKeyDown, onChange, onPoin
     }}
     onPaste={event => {
       onPaste?.(event);
-      if (!toPeople) putQuoted(event);
+      box.onPaste?.(event);
     }}
-    onDrop={toPeople ? undefined : putQuoted}
     onCopy={event => {
       onCopy?.(event);
-      takeOwn(event);
+      box.onCopy?.(event);
     }}
     onCut={event => {
       onCut?.(event);
-      takeOwn(event);
+      box.onCut?.(event);
     }}
-    onDragStart={takeOwn}
     onKeyDown={event => {
       dictation.keyDown(event);
       if (!event.isPropagationStopped()) onKeyDown?.(event);

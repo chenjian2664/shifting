@@ -105,6 +105,16 @@ export async function putIn(box: HTMLTextAreaElement | HTMLInputElement, text: s
   await settle();
 }
 
+/** Copies or cuts what is chosen in a box, and tells what the clipboard then has. */
+export async function takeOut(box: HTMLTextAreaElement | HTMLInputElement, by: 'copy' | 'cut'): Promise<string> {
+  const clipboardData = new DataTransfer(), text = box.value.slice(box.selectionStart ?? 0, box.selectionEnd ?? 0);
+  box.focus();
+  const left = box.dispatchEvent(new ClipboardEvent(by, { bubbles: true, cancelable: true, clipboardData }));
+  if (left && by === 'cut') browserDoes(box, 'deleteByCut');
+  await settle();
+  return left ? text : clipboardData.getData('text/plain');
+}
+
 export function element<T extends Element = HTMLElement>(selector: string, root: ParentNode = document, message = `Missing ${selector}`): T {
   const found = root.querySelector<T>(selector);
   assert(found !== null, message);

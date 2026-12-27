@@ -886,8 +886,8 @@ send it or go on from it.
 What you paste or drop into a message for an agent comes in “quotation marks”, so
 that a comment or an email somebody else wrote never counts as your own wish. The
 agent reads it all the same. When the words are yours, take the marks away. A name,
-an address or a link of up to three words comes as it is, and so does what you move
-within the box.
+an address or a link of up to three words comes as it is, and so do words of your own
+that you move within the box or to another message for an agent.
 
 With the Assistant off, you can still ask about comments and threads privately.
 
