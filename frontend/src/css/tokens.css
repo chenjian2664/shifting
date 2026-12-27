@@ -41,31 +41,31 @@
 
 :root {
   /* The arrow of a select, in the color of muted words. A picture can't take a token, so each theme has its own. */
-  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='oklch(0.525 0.016 286)' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  --background: light-dark(oklch(1 0 0), oklch(0.141 0.005 285.823));
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='oklch(0.51 0.016 286)' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --background: light-dark(oklch(0.998 0.0035 95), oklch(0.141 0.005 285.823));
   --foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
-  --card: light-dark(oklch(1 0 0), oklch(0.21 0.006 285.885));
+  --card: light-dark(oklch(0.998 0.0035 95), oklch(0.21 0.006 285.885));
   --card-foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
   /* In dark, a shade lighter than the page and its cards. */
-  --popover: light-dark(oklch(1 0 0), oklch(0.249 0.006 285.885));
+  --popover: light-dark(oklch(0.998 0.0035 95), oklch(0.249 0.006 285.885));
   --popover-foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
   --primary: light-dark(oklch(0.21 0.006 285.885), oklch(0.92 0.004 286.32));
   --primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.21 0.006 285.885));
-  --secondary: light-dark(oklch(0.967 0.005 90), oklch(0.274 0.006 286.033));
+  --secondary: light-dark(oklch(0.962 0.007 90), oklch(0.274 0.006 286.033));
   --secondary-foreground: light-dark(oklch(0.21 0.006 285.885), oklch(0.985 0 0));
-  --muted: light-dark(oklch(0.967 0.005 90), oklch(0.274 0.006 286.033));
-  --muted-foreground: light-dark(oklch(0.525 0.016 285.938), oklch(0.72 0.015 286.067));
+  --muted: light-dark(oklch(0.962 0.007 90), oklch(0.274 0.006 286.033));
+  --muted-foreground: light-dark(oklch(0.51 0.016 285.938), oklch(0.72 0.015 286.067));
   --action-foreground: color-mix(in oklab, var(--muted-foreground) 72%, var(--foreground));
-  --accent: light-dark(oklch(0.967 0.005 90), oklch(0.274 0.006 286.033));
+  --accent: light-dark(oklch(0.962 0.007 90), oklch(0.274 0.006 286.033));
   --accent-foreground: light-dark(oklch(0.21 0.006 285.885), oklch(0.985 0 0));
   --destructive: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
-  --border: light-dark(oklch(0.918 0.006 90), oklch(1 0 0 / 10%));
-  --input: light-dark(oklch(0.918 0.006 90), oklch(1 0 0 / 15%));
+  --border: light-dark(oklch(0.905 0.009 88), oklch(1 0 0 / 10%));
+  --input: light-dark(oklch(0.905 0.009 88), oklch(1 0 0 / 15%));
   --ring: var(--brand);
   --field-focus-halo: 1px;
   --brand: light-dark(oklch(0.52 0.14 160), oklch(0.76 0.17 155));
   --brand-foreground: light-dark(oklch(0.99 0 0), oklch(0.2 0.04 155));
-  --brand-text: light-dark(oklch(0.52 0.14 160), oklch(0.8 0.15 155));
+  --brand-text: light-dark(oklch(0.51 0.14 160), oklch(0.8 0.15 155));
   --brand-subtle: light-dark(oklch(0.97 0.03 160), oklch(0.76 0.17 155 / 12%));
   --brand-border: light-dark(oklch(0.85 0.08 160), oklch(0.76 0.17 155 / 40%));
   --success: light-dark(#1f883d, #238636);
@@ -107,9 +107,9 @@
   --series-1: light-dark(#257de0, #338ced);
   --series-2: light-dark(#f47230, #e76624);
   --series-3: light-dark(#00b894, #00a888);
-  /* The work beside a side column is seen first: in light the columns are cream, so the white page looks brighter than it does beside a gray, and in
-     dark they lie between the page and a card. The light theme's lines and quiet fills are as warm. */
-  --sidebar: light-dark(oklch(0.975 0.008 92), oklch(0.166 0.005 286));
+  /* Close to the page in both themes, so the work beside a side column is seen first: in light a shade under the warm white of the page, whose lines
+     and quiet fills are as warm, and in dark between the page and a card. */
+  --sidebar: light-dark(oklch(0.988 0.004 95), oklch(0.166 0.005 286));
   --sidebar-foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
   /* What the pointer is over, what is chosen and what is pressed: three depths of one see-through layer, so they show on every surface. An element
      with a fill of its own takes one as its background image, over that fill. */
@@ -120,7 +120,7 @@
   --press: light-dark(color-mix(in oklab, var(--foreground) 14%, transparent), color-mix(in oklab, var(--foreground) 18%, transparent));
   --sidebar-accent: var(--hover);
   --sidebar-accent-foreground: light-dark(oklch(0.21 0.006 285.885), oklch(0.985 0 0));
-  --sidebar-border: light-dark(oklch(0.918 0.006 90), oklch(1 0 0 / 10%));
+  --sidebar-border: light-dark(oklch(0.905 0.009 88), oklch(1 0 0 / 10%));
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
@@ -138,7 +138,7 @@
   --info-subtle: light-dark(color-mix(in oklab, var(--info) 6%, transparent), color-mix(in oklab, var(--info) 14%, transparent));
   --success-subtle: light-dark(color-mix(in oklab, var(--success) 8%, transparent), color-mix(in oklab, var(--success) 14%, transparent));
   --merged-subtle: light-dark(color-mix(in oklab, var(--merged) 10%, transparent), color-mix(in oklab, var(--merged) 14%, transparent));
-  --destructive-subtle: light-dark(color-mix(in oklab, var(--destructive) 3%, transparent), color-mix(in oklab, var(--destructive) 9%, transparent));
+  --destructive-subtle: light-dark(color-mix(in oklab, var(--destructive) 2%, transparent), color-mix(in oklab, var(--destructive) 9%, transparent));
   /* Red text on a fill, such as a selected row, where the plain red falls just short of 4.5:1. */
   --destructive-text: color-mix(in oklab, var(--destructive) 92%, var(--foreground));
   /*

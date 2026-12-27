@@ -125,7 +125,7 @@ export async function check(dark: boolean) {
   await Promise.all(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished.catch(() => undefined)));
   assert(matchMedia('(prefers-color-scheme: dark)').matches === dark, 'Native preference must reach the renderer');
   assert((luminance(background(document.body)) < .1) === dark, 'The canvas must follow the native preference');
-  assert(terminal.options.theme?.background === (dark ? '#09090b' : '#ffffff'), 'Terminal colors must follow appearance');
+  assert(terminal.options.theme?.background === (dark ? '#09090b' : '#fffefc'), 'Terminal colors must follow appearance');
   assert(terminal.buffer.active.getLine(0)?.translateToString().includes('All checks passed') === true, 'Changing theme must retain terminal output');
   const issues: string[] = [];
   for (const element of document.querySelectorAll('[data-contrast], [data-surface], .hljs, .hljs span')) {

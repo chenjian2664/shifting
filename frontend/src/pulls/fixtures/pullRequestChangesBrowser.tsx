@@ -303,7 +303,7 @@ async function runCommitMessages(): Promise<string> {
     const footer = element<HTMLElement>('.pull-commit-message footer');
     assert(footer.querySelector('strong')?.textContent === 'alice' && footer.querySelector('time')?.dateTime === history[0].authoredAt
       && footer.getBoundingClientRect().top >= element('.pull-commit-message__body').getBoundingClientRect().bottom
-      && getComputedStyle(footer).backgroundColor === 'oklch(1 0 0)',
+      && getComputedStyle(footer).backgroundColor === 'oklch(0.998 0.0035 95)',
     'The author and timestamp must appear in a white footer beneath the shaded commit body');
     press();
     await settle();

@@ -660,7 +660,7 @@ function requestBrowser(url: string): void {
 }
 
 function windowBackground(): string {
-  return nativeTheme.shouldUseDarkColors ? '#09090b' : '#ffffff';
+  return nativeTheme.shouldUseDarkColors ? '#09090b' : '#fffefc';
 }
 
 function setTheme(theme: AppThemeDto | undefined): void {
