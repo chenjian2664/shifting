@@ -1218,6 +1218,19 @@ struct ChatsTests {
     #expect(!FileManager.default.fileExists(atPath: kept))
   }
 
+  @Test func whatWaitsIsThereAfterACrash() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let (chats, companion, servers) = try await connect(folder: folder)
+    _ = try await ready(chats, servers)
+    companion.stop()
+    let mine = ChatOutgoing(id: id(2), conversation: talk, text: "Hi")
+    chats.send(mine)
+    // Nothing told the app that it ends.
+    let (later, _, others) = try await connect(folder: folder)
+    let next = try await ready(later, others)
+    try await eventually { asked(next).count { $0 == ChatAction.send(mine).line } == 1 }
+  }
+
   /// The chat as its screen shows it, kept up with the messages that come.
   private struct Shown: View {
     @Environment(Chats.self) private var chats

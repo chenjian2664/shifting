@@ -419,6 +419,8 @@ final class Chats {
     }
     state.outbox.removeAll { $0.id == message.id }
     state.outbox.append(message)
+    // A crash gives no warning, unlike leaving the app.
+    keepUnsent()
     if let next {
       afterSent[message.id] = next
     }
