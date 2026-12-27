@@ -16,8 +16,9 @@ import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AgentReviewTab, { type SummaryBrief } from './AgentReviewTab';
+import { KindCounts } from './ReviewHead';
 import SetAsidePoint from './SetAsidePoint';
-import { setAside } from './model';
+import { setAside, type FindingKind } from './model';
 import { candidateFixture, explanationRunFixture, newLinesReviewFixture, reviewFixture, runningReviewFixture } from './fixtures/review';
 import type { AgentReviewDto, ReviewCandidateValidationDto, ReviewFindingDto, ReviewInvestigationDto, ReviewStepDto } from './contracts';
 import { parseAgentReview } from './contracts';
@@ -60,16 +61,17 @@ describe('starting a review', () => {
   it('offers review of an already prepared working copy without claiming a review is running', () => {
     const html = tab(reviewFixture({ runs: [], followUpPaused: true, activeTurn: null }));
     expect(html).toContain(state('Not started', 'working copy ready'));
-    expect(primary(html)).toBe('Start review');
+    expect(primary(html)).toBe('Ask an agent');
+    expect(hint(html)).toBe('Ask an agent to review');
     expect(html).toContain('Your working copy is ready in Tears of time.');
     expect(html).not.toContain('Review again');
     expect(html).not.toContain(state('Reviewing'));
   });
 
-  it('offers Start review as one row, with its scope and nothing to read first', () => {
+  it('offers to ask an agent for a review as one row, with its scope and nothing to read first', () => {
     const html = tab(null);
     expect(html).toContain('<div class="sm-start__name"><span>Review</span><span class="sm-muted sm-small">30 files</span></div>');
-    expect(html).toContain('Start review');
+    expect(html).toContain('title="Ask an agent to review"><span class="slate-wait__label">Ask an agent</span>');
     expect(html).toContain('<span class="sm-local__more"> · never posted</span>');
     expect(html).not.toContain('class="rh"');
   });
@@ -78,7 +80,7 @@ describe('starting a review', () => {
     const html = tab(null, NO_WORKSPACE);
     expect(html).toContain('<span>Watch owner/repository to write briefs and run reviews here.</span>');
     expect(html).toContain('Watch repository</span>');
-    expect(html).not.toContain('Start review');
+    expect(html).not.toContain('Ask an agent');
   });
 });
 
@@ -86,7 +88,7 @@ describe('a pull request brief beside the review', () => {
   const brief = (overrides: Partial<SummaryBrief> = {}): SummaryBrief => ({
     row: start => <div className="sm-row" data-brief={start ? 'start' : 'row'}>Write brief</div>, beside: false, folded: false, onUnfold: () => {}, ...overrides });
 
-  it('shares one block with Start review until either exists', () => {
+  it('shares one block with the start of a review until either exists', () => {
     const html = tab(null, 'workspace-1', { brief: brief() });
     expect(html).toMatch(/<div class="sm-center"><div class="sm-start"><div class="sm-rows"><div class="sm-row" data-brief="start">Write brief<\/div><div class="sm-row is-start">/);
   });
@@ -113,6 +115,13 @@ describe('a pull request brief beside the review', () => {
 });
 
 describe('the review head', () => {
+  it('keeps the kind that filters the findings in reach once none of it is open', () => {
+    const kinds = (selected: FindingKind | null) => [...renderToStaticMarkup(<KindCounts counts={new Map([['High', 2]])} selected={selected} onSelect={() => {}} />)
+      .matchAll(/aria-pressed="(true|false)" title="(\d+ \w+)/g)].map(([, pressed, says]) => `${says} ${pressed}`);
+    expect(kinds(null)).toEqual(['2 High false']);
+    expect(kinds('Nit')).toEqual(['2 High false', '0 Nit true']);
+  });
+
   it('shows the running pass beside the state, and its saved facts in the state tooltip', () => {
     const running = runningReviewFixture();
     const investigation: ReviewInvestigationDto = { changeMap: 'Trace the changed path.', reviewedFiles: ['src/A.java'],

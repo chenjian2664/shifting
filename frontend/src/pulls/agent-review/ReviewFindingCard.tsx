@@ -30,9 +30,9 @@ import ReviewComposer from './ReviewComposer';
 import ReviewThread from './ReviewThread';
 import { findingLines, findingSuggestion } from './contracts';
 import type { AgentReviewDto, ReviewFindingDto } from './contracts';
-import { askLabel, codeChangedSince, draftItemFor, findingPublication, findingReviewText, firstLine, messagesFor, queued } from './model';
+import { askLabel, codeChangedSince, draftItemFor, findingKind, findingPublication, findingReviewText, firstLine, messagesFor, queued } from './model';
 import { plural, shortSha } from '@shifting/ui/displayText';
-import { CardAction, MenuButton, SeverityTile, severityOf } from './parts';
+import { CardAction, KindMark, MenuButton } from './parts';
 import { usePointTarget } from '../../assistant/pointTargets';
 import type { AddedFile } from '../../types';
 
@@ -139,7 +139,7 @@ export default function ReviewFindingCard({
   const span = lines === null ? '' : lines.startLine === lines.endLine ? `${lines.startLine}` : `${lines.startLine}–${lines.endLine}`;
   const cut = lines === null ? -1 : lines.path.lastIndexOf('/');
   const file = lines === null ? '' : lines.path.slice(cut + 1);
-  const severity = severityOf(finding.severity);
+  const kind = findingKind(finding);
 
   const openComposer = (kind: Exclude<typeof composer, null>, initial: string) => {
     if (actionsDisabled) return;
@@ -310,15 +310,15 @@ export default function ReviewFindingCard({
         notes: [codeChanged ? 'Outdated' : '', messages.length > 0 ? plural(messages.length, 'reply', 'replies') : ''],
       }, comment)}>
         <summary className="fc__head">
-          {/* A comment that can join the user's review is ticked in or out of it here; one that can't shows its severity. */}
-          {mine || publication.kind === 'publishable' || provisional
+          {/* A comment that can join the user's review is ticked in or out of it here. */}
+          {(mine || publication.kind === 'publishable' || provisional)
             // Switched off by its own press, the box would lose the keyboard. Until the draft has answered, another press does nothing.
-            ? <input type="checkbox" className="fc__pick" checked={mine} disabled={(actionsDisabled && doing === null) || awaitingConfirmation || provisional}
+            && <input type="checkbox" className="fc__pick" checked={mine} disabled={(actionsDisabled && doing === null) || awaitingConfirmation || provisional}
               aria-label={`${finding.label} in my review`}
-              title={`${severity} severity · ${disabledReason ?? (provisional ? 'Wait for the review to finish. Provisional findings can change.'
-                : mine ? 'In your draft review. Untick to take it out.' : 'Tick to add it to your draft review. Nothing posts until you submit it.')}`}
-              onChange={() => { if (mine) remove(); else add(); }} />
-            : <SeverityTile severity={severity} quiet={resolved || withdrawn} />}
+              title={disabledReason ?? (provisional ? 'Wait for the review to finish. Provisional findings can change.'
+                : mine ? 'In your draft review. Untick to take it out.' : 'Tick to add it to your draft review. Nothing posts until you submit it.')}
+              onChange={() => { if (mine) remove(); else add(); }} />}
+          <span className="fc__kind"><KindMark kind={kind} settled={resolved || withdrawn} />{kind}</span>
           {place === 'summary' || place === 'outside'
             ? lines === null ? <span className="fc__where is-whole is-open"><Layers size={14} aria-hidden="true" />Whole change</span>
               : <span className="fc__where is-open" title={`${lines.path}:${span}`}>
@@ -329,9 +329,9 @@ export default function ReviewFindingCard({
           <span className="fc__line1 is-folded">{reason ?? firstLine(comment)}</span>
           {standing !== null && chipOf(standing, closed === null ? '' : ' is-open')}
           {closed !== null && chipOf(closed, ' is-folded')}
-          <span className="fc__id" title={posted ? 'Posted on GitHub' : 'Local · never posted'}>
-            {!posted && <Lock className="is-open" size={12} aria-hidden="true" />}{finding.label} · rev {finding.revision}
-          </span>
+          {(!posted || finding.revision > 1) && <span className="fc__id" title={`${finding.label} · ${posted ? `Posted on ${provider}` : 'Local · never posted'}`}>
+            {!posted && <Lock size={12} aria-hidden="true" />}{finding.revision > 1 && `rev ${finding.revision}`}
+          </span>}
           {navigable && !fromChanges && <button type="button" className="sm-ib is-open" aria-label="View in Changes" title="View in Changes"
             onClick={() => actions.onNavigate?.(finding)}><Code size={14} aria-hidden="true" /></button>}
           <span className="fc__chev" aria-hidden="true"><ChevronDown size={14} /></span>

@@ -13,6 +13,7 @@
  */
 import { Sparkle } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { exactTime } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
 import type { Bridge } from '../types';
 import { usePullRequestBridge } from './PullRequestWorkspace';
@@ -41,7 +42,7 @@ export function PullSummaryCard({ summary }: { summary: StoredIntent }) {
       <header>
         <Sparkle aria-hidden="true" />
         AI summary
-        <time dateTime={summary.at} title={summary.at}>Read {ago(summary.at)}</time>
+        <time dateTime={summary.at} title={exactTime(summary.at)}>Read {ago(summary.at)}</time>
       </header>
       <p>{summary.intent}</p>
     </section>

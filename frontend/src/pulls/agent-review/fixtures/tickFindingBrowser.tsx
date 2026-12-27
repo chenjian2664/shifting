@@ -67,6 +67,6 @@ export async function byKeyboard(): Promise<object> {
 export const state = () => {
   const box = element<HTMLInputElement>('.fc__pick', host), check = getComputedStyle(box, '::before');
   return { ticked: box.checked, ticks, open: element<HTMLDetailsElement>('.fc > details', host).open, over: box.matches(':hover'), height: element('.fc', host).offsetHeight,
-    // Slate draws the check inside the box, as its first part.
-    checked: check.content === '""' && check.position === 'static' && check.width === '10px' && check.clipPath !== 'none' };
+    // Slate draws the check inside the box, over its line of text.
+    checked: check.content === '""' && check.position === 'absolute' && check.width === '10px' && check.clipPath !== 'none' };
 };

@@ -116,10 +116,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await mount().catch(() => {});
         const failure = host.querySelector('.slate-state');
         assert(failure?.textContent?.includes('Couldn’t load the review settings') === true && failure.textContent.includes('The backend is starting')
-          && button('Start review', host).disabled, `It must say why nothing can be started: ${host.textContent}`);
+          && button('Ask an agent', host).disabled, `It must say why nothing can be started: ${host.textContent}`);
         unread = false;
         button('Try again', host).click(); await settle();
-        assert(host.querySelector('.slate-state') === null && !button('Start review', host).disabled, 'Try again must bring the settings');
+        assert(host.querySelector('.slate-state') === null && !button('Ask an agent', host).disabled, 'Try again must bring the settings');
       }],
       ['An untouched review uses global Review settings instead of repository defaults', async () => {
         await mount();
@@ -144,10 +144,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           await click(label);
         }
         host.style.width = '620px'; await settle();
-        await click('Start review');
+        await click('Ask an agent');
         selection(GLOBAL_SELECTION);
-        assert(button('Start review', host).getAttribute('aria-busy') === 'true', 'Its button waits while the request is pending');
-        button('Start review', host).click(); await settle();
+        assert(button('Ask an agent', host).getAttribute('aria-busy') === 'true', 'Its button waits while the request is pending');
+        button('Ask an agent', host).click(); await settle();
         assert(requests.length === 1, 'A second click cannot start another review');
         const review = runningReviewFixture();
         finish(review); await settle();
@@ -165,11 +165,11 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await click('Fast mode');
         assert(button('Fast mode', host).getAttribute('aria-pressed') === 'true', 'Fast mode is selected');
         const custom = { laneId: 'codex', model: 'advanced', effort: 'max', serviceTier: 'priority' };
-        await click('Start review');
+        await click('Ask an agent');
         selection(custom);
         fail(new Error('Provider is temporarily unavailable')); await settle();
         assert(host.querySelector('[role="alert"]')?.textContent?.includes('Provider is temporarily unavailable'), 'Show the start failure');
-        await click('Start review');
+        await click('Ask an agent');
         selection(custom);
         assert(requests.length === 2, 'Retry sends one request with the retained configuration');
         finish(runningReviewFixture()); await settle();
@@ -183,7 +183,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await click('Use global review settings');
         assert(host.querySelector('[aria-label="Provider: Claude Code"]') !== null
           && host.querySelector('[aria-label="Use global review settings"]') === null, 'Reset returns to global settings and hides the reset icon');
-        await click('Start review');
+        await click('Ask an agent');
         selection(GLOBAL_SELECTION);
         finish(runningReviewFixture()); await settle();
         assert(catalog().agents[0].configId === 'claude' && catalog('workspace-1').agents[0].configId === 'codex',
@@ -193,20 +193,20 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         providers = PROVIDERS.map(value => value.id === 'claude' ? { ...value, readiness: 'AUTHENTICATION_REQUIRED' }
           : { ...value, selectedEffort: '', models: [{ ...value.models[0], efforts: [], defaultEffort: null }] });
         await mount();
-        assert(button('Start review', host).disabled, 'An unavailable default cannot start a review');
+        assert(button('Ask an agent', host).disabled, 'An unavailable default cannot start a review');
         await provider('Codex');
-        await click('Start review');
+        await click('Ask an agent');
         selection({ laneId: 'codex', model: 'base', effort: null, serviceTier: null });
         finish(runningReviewFixture()); await settle();
       }],
       ['A refreshed provider catalog unlocks the default without reopening the review', async () => {
         providers = PROVIDERS.map(value => value.id === 'claude' ? { ...value, readiness: 'AUTHENTICATION_REQUIRED' } : value);
         await mount(true);
-        assert(button('Start review', host).disabled, 'The initial unavailable global default is blocked');
+        assert(button('Ask an agent', host).disabled, 'The initial unavailable global default is blocked');
         providers = PROVIDERS;
         window.dispatchEvent(new Event('shifting:models-changed'));
-        await until(() => !button('Start review', host).disabled, 'Refreshed readiness unlocks Start review');
-        await click('Start review');
+        await until(() => !button('Ask an agent', host).disabled, 'Refreshed readiness unlocks it');
+        await click('Ask an agent');
         selection(GLOBAL_SELECTION);
         finish(runningReviewFixture()); await settle();
       }],

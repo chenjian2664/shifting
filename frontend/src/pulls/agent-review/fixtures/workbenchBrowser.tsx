@@ -87,7 +87,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       start.click(); await settle();
       assert(Number(starts.length) === 1 && starts[0] === `${task.workspaceId}/${task.id}`, 'Review must target the source developer task');
       assert(host.querySelector('.rh .sm-local') !== null && host.querySelectorAll('.fc').length === review.findings.length
-        && [...host.querySelectorAll('.fc__id')].every(id => id.getAttribute('title') === 'Local · never posted'),
+        && [...host.querySelectorAll('.fc__id')].every(id => id.getAttribute('title')?.endsWith(' · Local · never posted')),
         'The review must show its findings as local cards');
       assert(button('Write brief') !== null, 'The brief stays on offer beside a started review');
       const card = fixtureElement('.fc', host);

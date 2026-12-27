@@ -22,7 +22,7 @@ import { send } from './outgoing';
 import PullOverview, { appendQuotedReply, canUpdateComment, commentedCodeLines, CommentEditor, groupTimelineActivities, HomeCardActions, isViewerComment, ReviewThread, reviewThreadSuggestion, submitPullRequestComment, threadCodeLines, updateReviewThreadResolution } from './PullOverview';
 import { applyViewerReaction, nextViewerReaction, submitPullReaction } from './PullReactions';
 import { displayedMetadataPickerOptions, MAX_UNSELECTED_PEOPLE_PICKER_OPTIONS, MetadataPicker, peoplePickerCandidates } from './PullMetadata';
-import MergeButton, { checkJobId, checkTotals, hasMergeConflicts, isAutoMergeEnabled, mergeAction, mergeReady, PullChecks, unresolvedReviewCount } from './MergeBox';
+import MergeButton, { checkJobId, checkTotals, hasMergeConflicts, isAutoMergeEnabled, mergeAction, mergeHold, mergeReady, PullChecks, unresolvedReviewCount } from './MergeBox';
 import { CheckCounts } from './PrChips';
 import PullDetails, { TaskButtons } from './PullDetails';
 import { PullRequestChip } from './PullRequestChip';
@@ -141,6 +141,30 @@ describe('PullOverview', () => {
     expect(renderToStaticMarkup(<PullOverview pr={pullRequest()} detail={{ ...detail(), viewerCanWrite: true }} onRefresh={async () => {}} />)).not.toContain('merge-box');
   });
 
+  it('tells comments that wait from changes asked for, on the button too', () => {
+    const open: PullRequestDetailDto = { ...detail(), viewerCanWrite: true, checkRuns: [], reviewers: [], recentActivity: [timelineActivity({ remoteId: 20 }), timelineActivity({ remoteId: 21 })] };
+    const refused = { ...open, reviewers: [{ login: 'ben', avatarUrl: null, state: 'CHANGES_REQUESTED' }] };
+    const hold = (value: PullRequestDetailDto) => mergeHold(value, mergeAction(value, false));
+    expect(hold(open)).toEqual({ why: '2 unresolved comments', failed: false });
+    expect(hold(refused)).toEqual({ why: 'ben asked for changes, 2 unresolved comments', failed: true });
+    expect(hold(detail())).toBeNull();
+    expect(hold({ ...detail(), viewerCanWrite: true })).toEqual({ why: '1 check failing', failed: true });
+    // Once those comments are settled the host decides whether the review still holds it up.
+    expect(hold({ ...refused, recentActivity: [] })).toBeNull();
+    expect(mergeBoxMarkup(open)).toMatch(/<button [^>]*class="[^"]*is-waiting[^>]* title="2 unresolved comments"/);
+    expect(mergeBoxMarkup(refused)).toMatch(/<button [^>]*class="[^"]*is-stuck[^>]* title="ben asked for changes, 2 unresolved comments"/);
+  });
+
+  it('is an icon that still says how the merge stands while a review is asked of the user', () => {
+    const quiet = (value: Partial<PullRequestDetailDto>) => mergeBoxMarkup({ ...detail(), viewerCanWrite: true, ...value }, pullRequest(), true);
+    expect(quiet({})).toMatch(/<button [^>]*aria-label="Merge: 1 check failing" title="Merge: 1 check failing"[^>]*>.*?is-failed/);
+    expect(quiet({ checkRuns: [], recentActivity: [timelineActivity({ remoteId: 20 })] })).toMatch(/aria-label="Merge: 1 unresolved comment"[^>]*>.*?is-needs-you/);
+    expect(quiet({ checkRuns: [] })).toContain('aria-label="Merge" title="Merge"');
+    expect(quiet({ checkRuns: [] })).not.toContain('task-buttons__mark');
+    expect(quiet({ recentActivity: queuedDetail().recentActivity })).toContain('aria-label="Queued"');
+    // What a draft's button did stays in the box.
+    expect(quiet({ draft: true })).toMatch(/aria-label="Merge: still a draft".*<section.*Drafts can&#x27;t merge<\/span><button.*Ready for review/);
+  });
 
   it.each([true, false])('names the action by merge mode while it is blocked (queue: %s)', mergeQueue => {
     const html = mergeBoxMarkup({ ...detail(), viewerCanWrite: true, mergeable: false, mergeableState: 'dirty' });
@@ -476,9 +500,9 @@ describe('PullOverview', () => {
     const html = renderToStaticMarkup(<ReviewDialog pr={{ ...pullRequest(), origin: 'OTHER' }} detail={detail()} review={review}
       onClose={() => {}} onReviewSubmitted={() => {}} />);
 
-    const action = { COMMENT: 'Post review', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes' }[comment.event];
+    const action = { COMMENT: 'Submit review', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes' }[comment.event];
     expect(submitButton(html)).toEqual({ label: action, disabled: false });
-    expect(html).toContain('1 pending comment');
+    expect(html).toContain('1 comment goes with it');
     expect(html).not.toContain('Add review text to request changes');
   });
 
@@ -494,9 +518,9 @@ describe('PullOverview', () => {
     expect(html).toContain(state === 'UNCERTAIN' ? 'Checking delivery on GitHub' : 'Sending your review');
     expect(html).not.toContain('View pull request');
     expect(html).toContain('Saved comment');
-    expect(html).toContain('class="pr-review-sheet__edit" type="button" disabled=""');
-    expect(html).toMatch(/<button[^>]* pr-review-sheet__remove [^>]*type="button" disabled=""/);
-    expect(submitButton(html)).toEqual({ label: 'Post review', disabled: true });
+    // Nobody knows yet whether it is there, so it can be neither changed nor taken out.
+    expect(html).not.toMatch(/>Edit<|>Remove</);
+    expect(submitButton(html)).toEqual({ label: 'Submit review', disabled: true });
     expect(html).not.toContain('>Confirmed not posted</span>');
     expect(html).not.toContain('>Confirmed posted</span>');
   });
@@ -589,7 +613,7 @@ describe('PullOverview', () => {
     expect(html).toContain('<strong>Comment</strong>');
     expect(html).not.toContain('<strong>Approve</strong>');
     expect(html).not.toContain('<strong>Request changes</strong>');
-    expect(submitButton(html)).toEqual({ label: 'Post review', disabled: true });
+    expect(submitButton(html)).toEqual({ label: 'Submit review', disabled: true });
   });
 
   it('renders chronological variants and a resolved thread under the header', () => {
@@ -601,8 +625,8 @@ describe('PullOverview', () => {
     expect(html.indexOf('added <span')).toBeLessThan(html.indexOf('changed the title from'));
     expect(html).toContain('<code>Example.java:12</code><code class="lrc__folder">src</code>');
     expect(html).toContain('Resolved');
-    expect(html).toContain('class="pr-reaction-picker"');
-    expect(html).not.toContain('class="pr-reaction-picker is-compact"');
+    expect(html).toContain('class="pr-reaction-picker pr-comment-tool"');
+    expect(html).not.toContain('class="pr-reaction-picker pr-comment-tool is-compact"');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-label="Add or remove thumbs up reaction"');
     expect(html).toContain('aria-label="More actions"');
@@ -780,7 +804,9 @@ describe('PullOverview', () => {
     now.mockRestore();
     const names = [...html.matchAll(/class="merge-check__name">([^<]+)</g)].map(match => match[1]);
     expect(names).toEqual(['failed', 'running', 'queued', 'lint', 'skipped']);
-    expect(html).toContain('class="merge-check__name">running</span><span class="merge-check__time">started 5m ago</span>');
+    // The row says how long, its title the whole sentence.
+    expect(html).toContain('title="running · Running · started 5m ago"');
+    expect(html).toContain('class="merge-check__name">running</span><span class="merge-check__time">5m</span>');
     // Only the running row's ring turns: the queued ring stays still.
     expect(html.match(/class="merge-box__turn"/g)).toHaveLength(1);
     expect(html).toContain('class="merge-check__name">queued</span><span class="merge-check__actions">');
@@ -802,7 +828,7 @@ describe('PullOverview', () => {
     expect(html.match(/title="Open in browser"/g)).toHaveLength(3);
     expect(html.match(/title="Show log"/g)).toHaveLength(2);
     expect(html).toContain('Inline logs are available for jobs');
-    expect(html).not.toContain('merge-check__log');
+    expect(html).not.toContain('check-log');
     expect(checkJobId(check)).toBe(301);
     for (const remoteId of [null, 0, -1, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
       expect(checkJobId({ ...check, remoteId })).toBeNull();
@@ -1301,7 +1327,7 @@ describe('PullOverview', () => {
     expect(html).toContain('Linked pull <small>#8</small>');
     expect(html).toContain('👍 2');
     expect(html).toContain('👀 1');
-    expect(html).toContain('class="pr-reaction-picker is-compact"');
+    expect(html).toContain('class="pr-reaction-picker pr-comment-tool is-compact"');
     expect(html).not.toContain('description reactions');
   });
 
@@ -1358,7 +1384,17 @@ describe('PullOverview', () => {
       // Only someone who has answered can be asked again.
       expect(reviewers.match(/to review again/g)).toHaveLength(4);
     }
-    expect([...html.matchAll(/<h3>([^<]+)/g)].map(match => match[1])).toEqual(['Reviewers', 'Checks', 'Task', 'Linked issues', 'Labels', 'Linked pull requests', 'Properties']);
+    expect([...html.matchAll(/<h3>([^<]+)/g)].map(match => match[1])).toEqual(['Reviewers', 'Checks', 'Task', 'Labels', 'Linked issues', 'Linked pull requests', 'Properties']);
+    // What holds nothing is its heading's line alone, wherever it stands.
+    for (const name of ['Task', 'Linked issues', 'Linked pull requests']) expect(part(name)).toMatch(/^[^>]*><header>.*<span class="pull-details__none">None<\/span>.*<\/header>$/);
+    expect(part('Labels').includes('<span class="pull-details__none">None</span>')).toBe(count === 0);
+  });
+
+  it('names a milestone only when there is one, as it is set elsewhere', () => {
+    const details = (milestone: string | null) => renderToStaticMarkup(<PullDetails pr={pullRequest()} detail={{ ...detail(), milestone }}
+      work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />);
+    expect(details(null)).not.toContain('Milestone');
+    expect(details('1.8')).toContain('<dt>Milestone</dt><dd>1.8</dd>');
   });
 
   it('pins selected reviewers and assignees before repository users', () => {
@@ -1473,6 +1509,7 @@ describe('PullOverview', () => {
   });
 
   it('opens a dismissible details overlay while its PR is loading', () => {
+    vi.stubGlobal('window', { innerWidth: 1440 });
     const html = renderToStaticMarkup(<PullsScreen
       initialPr={{ repo: 'owner/repo', number: 42 }}
       onClose={() => {}} />);
@@ -1491,6 +1528,7 @@ describe('PullOverview', () => {
   });
 
   it('shows a review conversation beside the PR in its workspace without a PR list or modal', () => {
+    vi.stubGlobal('window', { innerWidth: 1440 });
     const html = renderToStaticMarkup(<PullsScreen initialPr={{ repo: 'owner/repo', number: 42 }}
       initialReviewId="review-42" repositoryScope={{ workspaceId: 'workspace-1', repository: 'owner/repo' }}
       reviewWorkspace={{}} />);
@@ -1527,7 +1565,7 @@ function captureReviewControls(props: Parameters<typeof ReviewDialog>[0]): { sub
     const footer = view.props.footer;
     captured.controls = {
       submit: footer.props.children.find((child: ReactElement<{ className?: string }>) => child && child.props.className === 'is-primary').props.onClick,
-      close: footer.props.children.find((child: ReactElement<{ children?: unknown }>) => child && child.props.children === 'Close').props.onClick,
+      close: view.props.onClose,
     };
     return view;
   }
@@ -1536,8 +1574,8 @@ function captureReviewControls(props: Parameters<typeof ReviewDialog>[0]): { sub
   return captured.controls;
 }
 
-function mergeBoxMarkup(value: PullRequestDetailDto, pullRequestValue: PullRequestDto = pullRequest()): string {
-  return renderToStaticMarkup(<MergeButton pr={pullRequestValue} detail={value} onRefresh={async () => {}} onDetailUpdate={() => {}} />);
+function mergeBoxMarkup(value: PullRequestDetailDto, pullRequestValue: PullRequestDto = pullRequest(), quiet = false): string {
+  return renderToStaticMarkup(<MergeButton pr={pullRequestValue} detail={value} quiet={quiet} onRefresh={async () => {}} onDetailUpdate={() => {}} />);
 }
 
 const checksMarkup = (value: PullRequestDetailDto) => renderToStaticMarkup(<PullChecks pr={pullRequest()} detail={value} onRefresh={async () => {}} />);

@@ -14,7 +14,8 @@
 import { Button, Spinner } from '@shifting/ui/slate';
 import { Activity, Check, ChevronDown, Link2, MessageSquare, MoreHorizontal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { LocalNote, MenuButton, SEVERITIES, SeverityTile, Tile, type Severity, type TileTone } from './parts';
+import { FINDING_KINDS, type FindingKind } from './model';
+import { KindMark, LocalNote, MenuButton, Tile, type TileTone } from './parts';
 
 /** What the review is doing, as a tile and two words; a null icon is a spinner. */
 export type ReviewHeadState = { tone: TileTone; icon: LucideIcon | null; label: string; sub: string; title: string };
@@ -33,14 +34,14 @@ export function StateTile({ state }: { state: ReviewHeadState }) {
   </Tile>;
 }
 
-/** Severity counts that filter the findings; zeros are hidden. */
-export function SeverityCounts({ counts, selected, onSelect }: {
-  counts: Record<Severity, number>; selected: Severity | null; onSelect: (severity: Severity | null) => void;
+/** How many findings there are of each kind, which filters them; zeros are hidden, but for the one that filters them now, which takes it off again. */
+export function KindCounts({ counts, selected, onSelect }: {
+  counts: ReadonlyMap<FindingKind, number>; selected: FindingKind | null; onSelect: (kind: FindingKind | null) => void;
 }) {
-  return <>{SEVERITIES.map(severity => counts[severity] === 0 ? null : <button key={severity} type="button" className="sm-cnt" aria-pressed={selected === severity}
-    title={`${counts[severity]} ${severity} · open. ${selected === severity ? 'Click to show every severity.' : 'Click to show only these.'}`}
-    onClick={() => onSelect(selected === severity ? null : severity)}>
-    <SeverityTile severity={severity} title="" />{counts[severity]}
+  return <>{FINDING_KINDS.filter(kind => counts.has(kind) || kind === selected).map(kind => <button key={kind} type="button" className="sm-cnt" aria-pressed={selected === kind}
+    title={`${counts.get(kind) ?? 0} ${kind} · open. ${selected === kind ? 'Click to show them all.' : 'Click to show only these.'}`}
+    onClick={() => onSelect(selected === kind ? null : kind)}>
+    <KindMark kind={kind} />{counts.get(kind) ?? 0}
   </button>)}</>;
 }
 
@@ -48,7 +49,7 @@ export function SeverityCounts({ counts, selected, onSelect }: {
  * The review's head: its state and the one action that fits it, then what it found and the panels that open below.
  * It stays above the review column's scroll.
  */
-export default function ReviewHead({ state, primary, rounds, round, onRound, total, counts, severity, onSeverity, provisional, panel, onPanel, activityNote, evidence, asked, canAsk, menu, onMenuOpen }: {
+export default function ReviewHead({ state, primary, rounds, round, onRound, total, counts, kind, onKind, provisional, panel, onPanel, activityNote, evidence, asked, canAsk, menu, onMenuOpen }: {
   state: ReviewHeadState;
   primary: ReviewHeadAction | null;
   rounds: ReviewHeadRound[];
@@ -58,9 +59,9 @@ export default function ReviewHead({ state, primary, rounds, round, onRound, tot
   onRound: (round: string) => void;
   /** Findings across every round. */
   total: number;
-  counts: Record<Severity, number>;
-  severity: Severity | null;
-  onSeverity: (severity: Severity | null) => void;
+  counts: ReadonlyMap<FindingKind, number>;
+  kind: FindingKind | null;
+  onKind: (kind: FindingKind | null) => void;
   /** Findings that can still change because the review runs. */
   provisional: number;
   panel: ReviewPanel | null;
@@ -106,7 +107,7 @@ export default function ReviewHead({ state, primary, rounds, round, onRound, tot
         button={{ className: 'sm-ib', content: <MoreHorizontal size={14} aria-hidden="true" /> }}>{menu}</MenuButton>}
     </div>
     <div className="rh__row">
-      <SeverityCounts counts={counts} selected={severity} onSelect={onSeverity} />
+      <KindCounts counts={counts} selected={kind} onSelect={onKind} />
       {provisional > 0 && <span className="rh__prov" title="Provisional until the review finishes">{provisional} provisional</span>}
       <span className="sm-gap" />
       <button type="button" className={`sm-ib${panel === 'activity' ? ' is-on' : ''}`} aria-label="Activity" aria-pressed={panel === 'activity'}

@@ -13,7 +13,7 @@
  */
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import {
-  ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleHelp, Clock, Eye, GitCommitHorizontal, MessageSquare, PanelLeft, Pause, Pencil, Play, RefreshCw, Search, Square, X,
+  ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleHelp, Clock, Eye, GitCommitHorizontal, MessageSquare, PanelLeft, Pause, Pencil, Play, RefreshCw, Square, X,
   type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
@@ -67,14 +67,14 @@ import MergeVerdict from './MergeVerdict';
 import ReviewDetails from './ReviewDetails';
 import ReviewFindingCard from './ReviewFindingCard';
 import { PASSES, ReviewActivityPanel, ReviewEvidencePanel, useReviewActivity } from './ReviewRunPanels';
-import ReviewHead, { SeverityCounts, StateTile, type ReviewHeadAction, type ReviewHeadState, type ReviewPanel } from './ReviewHead';
+import ReviewHead, { KindCounts, StateTile, type ReviewHeadAction, type ReviewHeadState, type ReviewPanel } from './ReviewHead';
 import ReviewStart from './ReviewStart';
 import ReviewThread from './ReviewThread';
 import SetAsidePoint from './SetAsidePoint';
-import { LocalNote, SEVERITIES, severityOf, Tile, type Severity, type TileTone } from './parts';
+import { LocalNote, Tile, type TileTone } from './parts';
 import type { AgentReviewDto, ReviewFindingDto } from './contracts';
 import { findingLines } from './contracts';
-import { askQueues, completeCoverage, findingInResults, isExplanationRun, latestRun, messagesFor, newCommits, newLinesOnly, provisional, queued, reviewConversationEvents, reviewElapsed, reviewPasses, reviewProgress, reviewRecoveryRequired, reviewRequests, reviewRunning, reviewSize, reviewStatus, reviewWorktreeNotice, setAside, ASIDE_DROPPED, type AsidePoint } from './model';
+import { askQueues, completeCoverage, findingInResults, findingKind, isExplanationRun, latestRun, messagesFor, newCommits, newLinesOnly, openFindings, provisional, queued, reviewConversationEvents, reviewElapsed, reviewPasses, reviewProgress, reviewRecoveryRequired, reviewRequests, reviewRunning, reviewSize, reviewStatus, reviewWorktreeNotice, setAside, ASIDE_DROPPED, type AsidePoint, type FindingKind } from './model';
 import { clock, plural, shortSha } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { recordReviewAttentionAction, useFindingActions } from './useFindingActions';
@@ -101,7 +101,8 @@ const MENU_COMMITS = 8;
 export type SummaryBrief = {
   /** The row that offers to write the brief until there is a pane for it; `start` asks for the taller row the two starts share. */
   row: (start: boolean) => ReactNode;
-  guide?: ReactNode;
+  /** The same for the guide, whose row stays. */
+  guide?: (start: boolean) => ReactNode;
   /** What the change does, as an agent read it before. */
   intent?: ReactNode;
   /** Whether the brief's pane shares the area, so the review is one of two columns. */
@@ -208,7 +209,8 @@ export default function AgentReviewTab({
   const [round, setRound] = useState('last');
   // One panel at a time opens at the top of the review body; a link to something inside one opens it.
   const [panel, setPanel] = useState<ReviewPanel | null>(null);
-  const [severity, setSeverity] = useState<Severity | null>(null);
+  /** The kind of finding that shows, null for every one. */
+  const [only, setOnly] = useState<FindingKind | null>(null);
   const [outOpen, setOutOpen] = useState(false);
   const [draftOpen, setDraftOpen] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -219,7 +221,7 @@ export default function AgentReviewTab({
   useEffect(() => {
     if (mode === 'cards' && focusReviewCard?.target.kind === 'card') setReportRunId(focusReviewCard.target.runId);
     if (focusReviewCard?.target.kind === 'card') setPanel(focusReviewCard.target.cardId.endsWith(':details') ? 'activity' : 'ask');
-    if (focusReviewCard?.target.kind === 'finding') { setRound('all'); setSeverity(null); }
+    if (focusReviewCard?.target.kind === 'finding') { setRound('all'); setOnly(null); }
   }, [focusReviewCard, mode]);
   useReviewCardFocus(cardsRef, focusReviewCard, mode === 'cards' && review !== null
     && (focusReviewCard?.target.kind !== 'finding' || round === 'all'));
@@ -533,12 +535,12 @@ export default function AgentReviewTab({
   useEffect(() => {
     if (focusFindingId === null) return;
     setRound('all');
-    setSeverity(null);
+    setOnly(null);
     const frame = requestAnimationFrame(() => scrollToFinding(focusFindingId));
     return () => cancelAnimationFrame(frame);
   }, [focusFindingId]);
 
-  // Start review offers the pull request's commits, so the first run can cover only some of them; a later round reads them when its menu opens.
+  // The first review offers the pull request's commits, so the first run can cover only some of them; a later round reads them when its menu opens.
   const pullRepo = review === null ? detail?.repo : review.number !== null && !review.sourceTaskId && !review.replay ? review.repo : undefined;
   const startRepo = review === null || review.runs.length === 0 || commitsWanted ? pullRepo : undefined;
   const startNumber = review === null ? detail?.number : review.number ?? undefined;
@@ -835,7 +837,7 @@ export default function AgentReviewTab({
   const listed = review.findings.filter(finding => findingInResults(review, finding));
   const inResults = new Set(listed);
   const retained = review.findings.filter(finding => !inResults.has(finding) && finding.stateReason !== ASIDE_DROPPED);
-  const findings = listed.filter(finding => finding.state !== 'WITHDRAWN');
+  const findings = openFindings(review);
   const withdrawn = listed.filter(finding => finding.state === 'WITHDRAWN');
   const rounds = review.runs.filter(item => !isExplanationRun(item));
   const byRound = Map.groupBy(listed, finding => finding.runId);
@@ -860,7 +862,7 @@ export default function AgentReviewTab({
       : kind === 'stopped' ? { tone: 'neutral', icon: Pause, label: 'Stopped', sub: passes.startsWith('pass') ? `at ${passes}` : passes, title: tip }
         : kind === 'failed' ? { tone: 'bad', icon: CircleAlert, label: 'Review failed', sub: '', title: tip }
           : kind === 'recovery' ? { tone: 'bad', icon: CircleAlert, label: 'Recovery required', sub: '', title: tip }
-            : kind === 'prepared' ? { tone: 'neutral', icon: Search, label: 'Not started', sub: 'working copy ready', title: tip }
+            : kind === 'prepared' ? { tone: 'neutral', icon: Eye, label: 'Not started', sub: 'working copy ready', title: tip }
               : kind === 'waiting' ? { tone: 'neutral', icon: Clock, label: 'Waiting for developer', sub: '', title: tip }
                 : kind === 'ended' ? { tone: 'neutral', icon: Check, label: 'Ended', sub: finishedAt, title: tip }
                   : behind ? { tone: 'info', icon: GitCommitHorizontal, label: 'New commits', sub: finishedAt === '' ? '' : `since ${finishedAt}`,
@@ -880,8 +882,8 @@ export default function AgentReviewTab({
         : from === 'stopped' ? { label: 'Resume', icon: Play, title: localRunReason ?? 'Goes on from the saved state', disabled: blocked, busy: resuming, onClick: () => { void resume(); } }
           : from === 'failed' ? { label: 'Try again', icon: RefreshCw, title: localRunReason ?? 'Starts another review attempt with your saved context',
             disabled: blocked, busy: resuming, onClick: () => { void resume(); } }
-            : { label: review.runs.length === 0 ? 'Start review' : behind ? 'Review latest' : 'Review again',
-              icon: review.runs.length === 0 ? Play : RefreshCw, title: localRunReason ?? againHint,
+            : { label: review.runs.length === 0 ? 'Ask an agent' : behind ? 'Review latest' : 'Review again',
+              icon: review.runs.length === 0 ? Play : RefreshCw, title: localRunReason ?? (review.runs.length === 0 ? 'Ask an agent to review' : againHint),
               disabled: blocked, busy: pendingAction === 'update', onClick: again };
   const chooseCommit = review.state === 'OPEN' && pullRepo !== undefined && startNumber !== undefined && kind !== 'waiting';
   const endLabel = review.runs.length === 0 && review.sourceTaskId == null ? 'Remove worktree' : 'End review';
@@ -907,9 +909,10 @@ export default function AgentReviewTab({
       <X aria-hidden="true" />{endLabel}</button>}
   </>;
 
-  const shown = (finding: ReviewFindingDto) => inRound(finding) && (severity === null || severityOf(finding.severity) === severity);
-  const counts = Object.fromEntries(SEVERITIES.map(each => [each,
-    findings.filter(finding => finding.state === 'OPEN' && inRound(finding) && severityOf(finding.severity) === each).length])) as Record<Severity, number>;
+  const picked = (finding: ReviewFindingDto) => only === null || findingKind(finding) === only;
+  const shown = (finding: ReviewFindingDto) => inRound(finding) && picked(finding);
+  const counts = new Map<FindingKind, number>();
+  for (const finding of findings) if (finding.state === 'OPEN' && inRound(finding)) counts.set(findingKind(finding), (counts.get(findingKind(finding)) ?? 0) + 1);
   const open = findings.filter(finding => finding.state === 'OPEN' && shown(finding));
   const settled = findings.filter(finding => finding.state === 'RESOLVED' && shown(finding));
   // All rounds groups the findings under the round that found them, newest first; one round shows them flat, the resolved ones after.
@@ -919,11 +922,11 @@ export default function AgentReviewTab({
     { key: 'other', label: 'Other', sha: '', meta: '', items: [...open, ...settled].filter(finding => !rounds.some(item => item.id === finding.runId)) }]
     : [{ key: 'open', label: '', sha: '', meta: '', items: open }, { key: 'resolved', label: `Resolved · ${settled.length}`, sha: '', meta: '', items: settled }])
     .filter(group => group.items.length > 0);
-  const out = { withdrawn: withdrawn.filter(shown), left: retained.filter(finding => severity === null || severityOf(finding.severity) === severity),
-    aside: severity === null ? setAside(review).filter(point => roundRun === null || point.runId === roundRun.id) : [] };
+  const out = { withdrawn: withdrawn.filter(shown), left: retained.filter(picked),
+    aside: only === null ? setAside(review).filter(point => roundRun === null || point.runId === roundRun.id) : [] };
   const outLabel = [out.withdrawn.length > 0 ? `${out.withdrawn.length} withdrawn` : '', out.left.length > 0 ? `${out.left.length} left out` : '',
     out.aside.length > 0 ? `${out.aside.length} set aside` : ''].filter(Boolean).join(' · ');
-  // Every card stays mounted under one parent, so a question being written survives a change of round, severity or grouping.
+  // Every card stays mounted under one parent, so a question being written survives a change of round, kind or grouping.
   const placed = new Set<string>();
   const place = (finding: ReviewFindingDto, hidden = false) => {
     placed.add(finding.id);
@@ -1001,7 +1004,7 @@ export default function AgentReviewTab({
   </>, <Button variant="outline" size="sm" type="button" className="sm-btn" disabled={blocked} title={localRunReason} onClick={() => { void resume(); }}>Try again</Button>);
   const head = <ReviewHead state={headState} primary={primary} menu={menu} onMenuOpen={() => setCommitsWanted(true)}
     rounds={rounds.map(item => ({ id: item.id, headSha: item.headSha, when: relativeTime(item.endedAt ?? item.createdAt), count: byRound.get(item.id)?.length ?? 0 }))}
-    round={roundRun?.id ?? 'all'} onRound={setRound} total={listed.length} counts={counts} severity={severity} onSeverity={setSeverity} provisional={provisionalCount}
+    round={roundRun?.id ?? 'all'} onRound={setRound} total={listed.length} counts={counts} kind={only} onKind={setOnly} provisional={provisionalCount}
     panel={panel} onPanel={togglePanel} activityNote={activityNote} evidence={run?.evidence.length ?? 0}
     asked={askMessages.filter(message => message.author === 'USER').length} canAsk={canAsk} />;
   return (
@@ -1009,7 +1012,7 @@ export default function AgentReviewTab({
       {brief?.folded === true && <aside className="sm-rail is-left" aria-label="Review, folded">
         <button type="button" className="sm-ib" aria-label="Show the review" title="Show the review" onClick={brief.onUnfold}><PanelLeft size={14} aria-hidden="true" /></button>
         <StateTile state={headState} />
-        <SeverityCounts counts={counts} selected={severity} onSelect={next => { setSeverity(next); brief.onUnfold(); }} />
+        <KindCounts counts={counts} selected={only} onSelect={next => { setOnly(next); brief.onUnfold(); }} />
       </aside>}
       <div className={`agr-pane sm-review sm-col${brief?.beside === true ? ' is-beside' : ''}`} hidden={brief?.folded === true}>
         {head}
@@ -1019,7 +1022,7 @@ export default function AgentReviewTab({
             {review.mergeVerdict != null && <MergeVerdict verdict={review.mergeVerdict} />}
             {run !== null && reportRunId !== null && run.id !== currentRun?.id && notice('neutral', Clock, `Earlier review · head ${shortSha(run.headSha)}`,
               <Button variant="outline" size="sm" type="button" className="sm-btn" onClick={() => setReportRunId(null)}>Show latest review</Button>)}
-            {brief !== undefined && (!brief.beside || brief.guide) && <div className="sm-rows">{!brief.beside && brief.row(false)}{brief.guide}</div>}
+            {brief !== undefined && (!brief.beside || brief.guide) && <div className="sm-rows">{!brief.beside && brief.row(false)}{brief.guide?.(false)}</div>}
             {pending !== undefined && pending.count > 0 && <div className="sm-rows">
               <div className="sm-row is-quiet" title="Comments you wrote that wait in your draft review on GitHub. Only you see them until you submit it.">
                 <Tile tone="neutral" size="sm"><Pencil size={12} aria-hidden="true" /></Tile>
@@ -1031,7 +1034,7 @@ export default function AgentReviewTab({
               {draftOpen && <div className="sm-rows__more">{pending.cards}</div>}
             </div>}
             {notices}
-            {kind === 'prepared' && notice('neutral', Search, 'Your working copy is ready in Tears of time. Start review when you want an agent to review this pull request.')}
+            {kind === 'prepared' && notice('neutral', Eye, 'Your working copy is ready in Tears of time. Ask an agent when you want this pull request reviewed.')}
             {worktreeNotice !== null && notice('neutral', GitCommitHorizontal, <><div>{worktreeNotice.label}</div><div className="sm-muted sm-small">{worktreeNotice.message}</div></>)}
 
             {panel === 'ask' && <section className="sm-panel" aria-label="Ask the reviewer" data-review-card={askCard} {...askIndex}>
@@ -1133,9 +1136,9 @@ export default function AgentReviewTab({
 export function ReviewStartFrame({ brief, after, children }: { brief: SummaryBrief | undefined; after?: ReactNode; children: ReactNode }) {
   const local = <div className="sm-start__local"><LocalNote /></div>;
   return brief?.beside === true ? <div className="agr-pane sm-review sm-col is-beside" hidden={brief.folded}>
-    <div className="sm-scroll"><div className="sm-inner">{brief.intent}<div className="sm-rows">{children}{brief.guide}</div>{local}{after}</div></div>
+    <div className="sm-scroll"><div className="sm-inner">{brief.intent}<div className="sm-rows">{children}{brief.guide?.(true)}</div>{local}{after}</div></div>
   </div> : <div className="sm-center" hidden={brief?.folded}>
-    <div className="sm-start">{brief?.intent}<div className="sm-rows">{brief?.row(true)}{children}{brief?.guide}</div>{local}{after}</div>
+    <div className="sm-start">{brief?.intent}<div className="sm-rows">{brief?.row(true)}{children}{brief?.guide?.(true)}</div>{local}{after}</div>
   </div>;
 }
 

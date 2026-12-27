@@ -112,7 +112,7 @@ describe('the unified review conversation', () => {
     expect(liveLine({ connection: 'reconnecting' })).not.toContain('>Reconnecting…</span>');
     expect(liveLine({ connection: 'failed' })).toContain('>Disconnected</span>');
     expect(liveLine({ connection: 'failed' })).not.toContain('is-moving');
-    expect(liveLine({ review: { ...props.review, pendingApprovals: 1 } })).toContain('>Waiting for approval</span>');
+    expect(liveLine({ review: { ...props.review, pendingApprovals: 1 } })).toContain('aria-label="Waiting for your answer"');
     expect(liveLine({ review: { ...props.review, pendingApprovals: 1 } })).not.toContain('is-walking');
     expect(liveLine({ review: reviewFixture() })).toBeUndefined();
     expect(liveLine({ history: { before: null, after: 'newer', loading: false, onLoad: () => {}, onFollow: () => {} } })).toBeUndefined();
@@ -152,7 +152,7 @@ describe('the unified review conversation', () => {
       detail: 'npm test', approvalKind: 'COMMAND', scope: [], sandboxed: true, availableDecisions: ['ALLOW_ONCE', 'DENY'], actionable: true,
     }] });
     expect(html).toContain('aria-label="Allow once: Run verification"');
-    expect(html).toContain('>Waiting for approval</span>');
+    expect(html).toContain('aria-label="Waiting for your answer"');
   });
 
   it('marks a pending command that runs outside the sandbox', () => {

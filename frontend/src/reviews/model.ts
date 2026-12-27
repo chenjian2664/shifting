@@ -181,7 +181,7 @@ const hostName = ({ pr }: Review): string => pr?.htmlUrl.includes('/-/merge_requ
 
 /** "yesterday", "5 hours ago", "just now". */
 function when(at: string, now: number): string {
-  const text = relativeTime(at, { now, style: 'long' });
+  const text = relativeTime(at, { now });
   return text === 'now' ? 'just now' : text;
 }
 

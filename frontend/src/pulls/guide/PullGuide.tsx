@@ -16,7 +16,7 @@ import { shortSha } from '@shifting/ui/displayText';
 import { ArrowLeft, GraduationCap, PanelLeft } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { DiffFileDto } from '../../types';
-import { Tile } from '../agent-review/parts';
+import { SummaryLine, Tile } from '../agent-review/parts';
 import { usePullRequestBridge } from '../PullRequestWorkspace';
 import type { PendingReviewCommentChange } from '../ReviewDrafts';
 import type { GuideLesson, GuideSubject, GuideView } from './contracts';
@@ -33,7 +33,7 @@ function stale(view: GuideView, subject: GuideSubject) {
   return !!view.lesson && (view.version === 0 || view.lesson.head !== subject.head);
 }
 
-export function GuideRow({ subject, active, onOpen }: SubjectProps & { onOpen: () => void }) {
+export function GuideRow({ start, subject, active, onOpen }: SubjectProps & { /** Before a review, among the ways to begin. */ start: boolean; onOpen: () => void }) {
   const [view, setView] = useState<GuideView | null>(null);
   useEffect(() => {
     if (!active || !window.bridge.getGuide) return;
@@ -46,17 +46,21 @@ export function GuideRow({ subject, active, onOpen }: SubjectProps & { onOpen: (
   const chapter = lesson?.chapters.findIndex(item => item.key === lesson.moment?.scene) ?? -1;
   const description = changed ? 'Changed since your last visit' : view?.running ? 'Writing the guide…'
     : lesson ? (chapter < 0 ? 'Return to your guide' : `Resume at chapter ${chapter + 1} of ${lesson.chapters.length}`) : 'Read how the change works, ask questions and check your understanding';
+  const kept = lesson?.recall && <details className="pg-summary"><summary>{changed ? 'What you kept · check it again' : 'What you kept'}</summary>
+    <div>{lesson.recall}</div></details>;
+  const open = <Button type="button" size="sm" variant="outline" className={`sm-btn${start ? ' is-lg' : ''}`} disabled={!active} onClick={onOpen}>{changed ? 'Revisit guide' : lesson ? 'Resume guide' : 'Open'}</Button>;
+  if (!start) return <>
+    <SummaryLine icon={GraduationCap} name="Guide me" says={description}>{open}</SummaryLine>
+    {kept && <div className="sm-rows__more">{kept}</div>}
+  </>;
   return <div className="sm-row is-start">
     <Tile tone="neutral" size="lg"><GraduationCap size={17} aria-hidden="true" /></Tile>
     <div className="sm-start__txt">
       <div className="sm-start__name"><span>Guide me</span></div>
       <span className="sm-small sm-muted">{description}</span>
-      {lesson?.recall && <details className="pg-summary"><summary>{changed ? 'What you kept · check it again' : 'What you kept'}</summary>
-        <div>{lesson.recall}</div></details>}
+      {kept}
     </div>
-    <Button type="button" size="sm" variant="outline" className="sm-btn is-lg" disabled={!active} onClick={onOpen}>
-      {changed ? 'Revisit guide' : lesson ? 'Resume guide' : view?.running ? 'Open guide' : 'Guide me'}
-    </Button>
+    {open}
   </div>;
 }
 

@@ -13,7 +13,7 @@
  */
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { RotateCcw, Search } from 'lucide-react';
+import { Eye, RotateCcw } from 'lucide-react';
 import { AgentSetupNotice, usableAgentProviders, useAgentAvailability } from '../../agents/availability';
 import { ModelPicker } from '../../agents/ModelPicker';
 import { ProviderPicker } from '../../agents/ProviderPicker';
@@ -85,7 +85,7 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
   };
   return <>
     <div className="sm-row is-start">
-      <Tile tone="neutral" size="lg"><Search size={16} aria-hidden="true" /></Tile>
+      <Tile tone="neutral" size="lg"><Eye size={16} aria-hidden="true" /></Tile>
       <div className="sm-start__txt">
         <div className="sm-start__name"><span>Review</span><span className="sm-muted sm-small">{scope}</span></div>
         {catalog === null ? unread === null && <Loading className="p-0 text-xs">Loading review settings…</Loading>
@@ -107,7 +107,7 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
             </button>}
           </div>}
       </div>
-      <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" pending={starting} disabled={!ready} onClick={() => { void start(); }}>Start review</Button>
+      <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" pending={starting} disabled={!ready} title="Ask an agent to review" onClick={() => { void start(); }}>Ask an agent</Button>
     </div>
     {(error !== null || (catalog === null ? unread !== null : !ready)) && <div className="sm-rows__more">
       {catalog === null && unread !== null && <Failure line className="p-0" title="Couldn’t load the review settings" why={unread} onRetry={load} />}

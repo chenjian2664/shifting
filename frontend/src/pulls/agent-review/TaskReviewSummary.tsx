@@ -14,7 +14,7 @@
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { shortSha } from '@shifting/ui/displayText';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ReviewCardFocus } from '../../agents/InstructionCard';
 import type { AgentTaskDto, PullRequestViewer } from '../../types';
@@ -139,7 +139,7 @@ export function TaskReviewColumn({ task, options, viewer, brief, pending, state:
   }
   return <ReviewStartFrame brief={brief} after={<LocalComments localReview={localReview} />}>
     <div className="sm-row is-start">
-      <Tile tone="neutral" size="lg"><Search size={16} aria-hidden="true" /></Tile>
+      <Tile tone="neutral" size="lg"><Eye size={16} aria-hidden="true" /></Tile>
       <div className="sm-start__txt">
         <div className="sm-start__name"><span>Review</span>
           <span className="sm-muted sm-small" title="Includes committed, staged, unstaged, and new files in this working copy.">

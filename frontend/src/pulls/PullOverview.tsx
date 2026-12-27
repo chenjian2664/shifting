@@ -59,7 +59,7 @@ import type { PrivateThreadsChoice } from './PullRequestHeader';
 import ReviewCommentIndex, { codePlace, commentIndexTarget } from './ReviewCommentIndex';
 import { changeSavedComment } from './pendingReviewComment';
 import { type DraftStorage, PendingReviewComments, ReviewDraftStorage, useReviewDraft, wordsOf } from './ReviewDrafts';
-import { ResolveButton, ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage, threadLocation, useUnfolded } from './ReviewThreadCard';
+import { PendingBadge, ResolveButton, ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage, threadLocation, useUnfolded } from './ReviewThreadCard';
 import { mentionCandidates, useMentions, type MentionCandidate } from './useMentions';
 import { usePrCommentCommand } from './usePrCommentCommand';
 import { usePullDescription } from './usePullDescription';
@@ -536,7 +536,7 @@ function CommentCard({ activity, viewerLogin, privateThreads, pr, onDetailUpdate
         reaction={reaction}
         mark={outgoing && <OutgoingMark outgoing={outgoing} edit={takeBack && { take: takeBack }} />}
         tools={privateThreads !== undefined && threadKey !== null && <PrivateThreadControls threads={privateThreads} threadKey={threadKey}
-          own={isViewerComment(activity.actor, viewerLogin)} comment={{ author: actor, body, url: activity.payload.htmlUrl ?? pr.htmlUrl, location: null }} />}
+          own={isViewerComment(activity.actor, viewerLogin)} bot={activity.payload.actorBot} comment={{ author: actor, body, url: activity.payload.htmlUrl ?? pr.htmlUrl, location: null }} />}
         actions={{ link: activity.payload.htmlUrl ?? pr.htmlUrl, markdown: body,
           onQuote: onQuote && (() => onQuote(body)), onEdit: canEdit ? () => edit.open(body) : undefined }} />
       <div className="pr-comment-card__body">
@@ -830,7 +830,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
       notes: [payload.outdated ? 'Outdated' : '', answers > 0 ? plural(answers, 'reply', 'replies') : ''],
     }, opener.body ?? '')}
       resolved={resolved} outdated={payload.outdated}
-      badges={<>{origin}{pendingReplies.length > 0 && <span className="pull-diff-pending__badge">Pending</span>}</>}
+      badges={<>{origin}{pendingReplies.length > 0 && <PendingBadge />}</>}
       code={commentedLines.length > 0 && <CodeExcerpt path={payload.path} lines={commentedLines} />} controls={activity.outgoing === undefined && controls}>
       {payload.comments.map(comment => <ThreadComment comment={comment} fallbackUrl={payload.htmlUrl ?? pr.htmlUrl} suggestion={suggestion}
         location={commentLocation} mark={activity.outgoing && <OutgoingMark outgoing={activity.outgoing} edit={takeBack} />}
@@ -895,7 +895,7 @@ function ThreadComment({ comment, mark, fallbackUrl, suggestion, viewerLogin, pr
       </>}
       menu={<>{reaction && <ReactionPicker action={reaction} />}
         {privateThreads !== undefined && threadKey !== null && <PrivateThreadControls threads={privateThreads} threadKey={threadKey}
-          own={isViewerComment(comment.actor, viewerLogin)}
+          own={isViewerComment(comment.actor, viewerLogin)} bot={comment.actorBot}
           comment={{ author: displayActor(comment.actor ?? 'github'), body: comment.body ?? '', url: comment.htmlUrl ?? fallbackUrl, location }} />}
         {comment.body && <CardActionsMenu actions={{
           link: comment.htmlUrl ?? fallbackUrl,

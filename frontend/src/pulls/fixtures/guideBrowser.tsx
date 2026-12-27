@@ -154,7 +154,7 @@ export async function run() {
   };
   const render = () => flushSync(() => root.render(
     <PullBrief workspaceId="example" accountId={2} repo="owner/repo" number={number} title="Reject values at the limit" author="Riley" headSha={head} active>
-      {brief => <section className="sm-col sm-review">{brief?.guide}</section>}
+      {brief => <section className="sm-col sm-review">{brief?.guide?.(false)}</section>}
     </PullBrief>));
   const mount = async (state: 'new' | 'ready' | 'stale' = 'ready', content = lesson) => {
     flushSync(() => root.render(null));
@@ -169,7 +169,7 @@ export async function run() {
     render();
     await settle();
     assert(!requests.length && !host.querySelector('.pg'), 'Opening Summary should not write a guide');
-    click(state === 'new' ? 'Guide me' : state === 'ready' ? 'Resume guide' : 'Revisit guide');
+    click(state === 'new' ? 'Open' : state === 'ready' ? 'Resume guide' : 'Revisit guide');
     await until(() => !!host.querySelector('.pg-cover h1, .guide-diagram'), 'No book after opening');
     await settle();
   };

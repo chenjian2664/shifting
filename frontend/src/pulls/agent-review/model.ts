@@ -160,9 +160,21 @@ export function codeChangedSince(review: AgentReviewDto, finding: ReviewFindingD
   return finding.outdated && finding.validatedHeadSha !== (run?.worktreeTreeSha ?? run?.headSha);
 }
 
-/** Selected and discussion findings the user can still act on. */
+const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'] as const;
+/** How bad a finding is, or what it is when it is no defect, the worst first. */
+export const FINDING_KINDS = [...SEVERITIES, 'Suggestion', 'Question', 'Nit'] as const;
+export type FindingKind = typeof FINDING_KINDS[number];
+
+/** One saved without a severity is no defect, and its title says whether it is a question or a nit. A severity of any other name counts as Low. */
+export function findingKind({ severity, title }: Pick<ReviewFindingDto, 'severity' | 'title'>): FindingKind {
+  if (severity !== null) return SEVERITIES.find(kind => kind.toLowerCase() === severity.toLowerCase()) ?? 'Low';
+  return /^nit:/i.test(title) ? 'Nit' : /^question:/i.test(title) ? 'Question' : 'Suggestion';
+}
+
+/** Selected and discussion findings the user can still act on, the worst first. */
 export function openFindings(review: AgentReviewDto): ReviewFindingDto[] {
-  return review.findings.filter(finding => finding.state !== 'WITHDRAWN' && findingInResults(review, finding));
+  const rank = (finding: ReviewFindingDto) => FINDING_KINDS.indexOf(findingKind(finding));
+  return review.findings.filter(finding => finding.state !== 'WITHDRAWN' && findingInResults(review, finding)).sort((left, right) => rank(left) - rank(right));
 }
 
 export type AsidePoint = NonNullable<ReviewCandidateValidationDto['aside']> & { runId: string; candidate: number };
@@ -598,7 +610,7 @@ export function reviewRequests(review: AgentReviewDto): ReviewRequest[] {
         : incremental ? 'Review new commits' : run?.scope === 'COMMITS' ? 'Review chosen commits' : review.number === null ? 'Review changes' : 'Review pull request',
       generated: true,
       icon: named?.icon,
-      topic: review.number !== null ? `${review.repo}#${review.number}` : `${review.repo} · ${review.replay ? 'Past change' : 'Local changes'}`,
+      topic: review.number !== null ? `${review.repo} #${review.number}` : `${review.repo} · ${review.replay ? 'Past change' : 'Local changes'}`,
       turnId,
       target: run ? { kind: 'card', runId: run.id, cardId: `${run.id}:details` } : undefined,
     };

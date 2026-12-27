@@ -21,6 +21,7 @@ import {
   draftCommentCommit,
   evidenceGroups,
   findingInResults,
+  findingKind,
   findingPill,
   findingPublication,
   latestReviewDraft,
@@ -49,7 +50,7 @@ import {
 } from './model';
 import { reviewDraftFixture, candidateFixture, explanationRunFixture, newLinesReviewFixture, reviewFixture, runningReviewFixture } from './fixtures/review';
 import { parseAgentReview } from './contracts';
-import { shortSha } from '@shifting/ui/displayText';
+import { clock, shortSha } from '@shifting/ui/displayText';
 import type { AgentReviewDto, ReviewDraftDto, ReviewFindingDto, ReviewInvestigationDto, ReviewMessageDto, ReviewStepDto } from './contracts';
 
 function withFindings(...findings: ReviewFindingDto[]): AgentReviewDto {
@@ -434,7 +435,7 @@ describe('the elapsed clock', () => {
   it('uses the latest attempt time without calling a failed or stopped review finished', () => {
     const review = reviewFixture();
     const endedAt = '2026-09-06T18:45:00Z';
-    const ended = new Date(endedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const ended = clock(endedAt);
     for (const state of ['INCOMPLETE', 'FAILED', 'STOPPED'] as const) {
       const latest: AgentReviewDto['runs'][number] = { ...review.runs[0], id: 'retry-run', state, coverage: null, endedAt };
       expect(reviewElapsed({ ...review, runs: [...review.runs, latest] }, Date.now())).toBe(`ended ${ended}`);
@@ -688,7 +689,7 @@ describe('review request navigation and generated turns', () => {
     const requests = reviewRequests({ ...review, messages: [], runs: [original, updated],
       shiftingTurnIds: [...original.turnIds, 'update-turn', 'repair-turn', 'missing-run-turn'] });
     expect(requests).toHaveLength(4);
-    expect(requests[0]).toMatchObject({ action: 'Review pull request', topic: `${review.repo}#${review.number}`, turnId: original.turnIds[0],
+    expect(requests[0]).toMatchObject({ action: 'Review pull request', topic: `${review.repo} #${review.number}`, turnId: original.turnIds[0],
       target: { kind: 'card', runId: original.id, cardId: `${original.id}:details` } });
     expect(requests[1]).toMatchObject({ action: 'Review new commits', turnId: 'update-turn',
       target: { kind: 'card', runId: updated.id, cardId: `${updated.id}:details` } });
@@ -736,6 +737,27 @@ describe('review request navigation and generated turns', () => {
   });
 });
 
+
+describe('what a finding is', () => {
+  const [first] = reviewFixture().findings;
+
+  it('goes by its severity, or by its title when it is no defect', () => {
+    const kind = (severity: string | null, title = 'The lock is never released') => findingKind({ severity, title });
+    expect(['CRITICAL', 'high', 'Medium', 'low', 'blocker'].map(severity => kind(severity))).toEqual(['Critical', 'High', 'Medium', 'Low', 'Low']);
+    expect([kind(null), kind(null, 'Nit: name it once'), kind(null, 'question: why twice?')]).toEqual(['Suggestion', 'Nit', 'Question']);
+    expect(kind('High', 'Nit: name it once')).toBe('High');
+  });
+
+  it('puts the worst first, and keeps the order of those that are alike', () => {
+    const each = ([id, severity, title = 'Release the lock']: [string, string | null, string?]): ReviewFindingDto => ({ ...first, id, severity, title });
+    const found = ([['nit', null, 'Nit: name it once'], ['low', 'Low'], ['idea', null], ['high', 'High'], ['critical', 'Critical'], ['high too', 'high']] as [string, string | null, string?][]).map(each);
+    const review = withFindings(...found);
+    const selected = { ...review, runs: review.runs.map(run => ({ ...run, steps: run.steps.map(step => ({ ...step, validation: step.validation && { ...step.validation, selectedFindingIds: found.map(({ id }) => id) } })) })) };
+    expect(openFindings(selected).map(({ id }) => id)).toEqual(['critical', 'high', 'high too', 'low', 'idea', 'nit']);
+    // The review keeps its own order.
+    expect(selected.findings.map(({ id }) => id)).toEqual(found.map(({ id }) => id));
+  });
+});
 
 describe('sealed result selection', () => {
   it('shows only selected automatic findings and accepted discussion findings, retaining every record', () => {

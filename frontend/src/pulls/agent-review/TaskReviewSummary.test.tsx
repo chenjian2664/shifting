@@ -89,7 +89,7 @@ describe('the agent review on a development task Summary', () => {
     const review: AgentReviewDto = { ...reviewFixture(), sourceTaskId: 'task-1', number: null, runs: [], findings: [], followUpPaused: false, activeTurn: null };
     const html = section(state(review));
     expect(html).toContain('<span class="sm-ell">Waiting for developer</span>');
-    expect(html).not.toContain('Start review</button>');
+    expect(html).not.toContain('Ask an agent');
     expect(html).not.toContain('Review again');
     // Ending it stays one menu away.
     expect(html).toContain('aria-label="More review actions"');

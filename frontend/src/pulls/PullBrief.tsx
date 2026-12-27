@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, Spinner } from '@shifting/ui/slate';
-import { clock, shortSha, stopwatch } from '@shifting/ui/displayText';
+import { clock, shortDate, shortSha, stopwatch } from '@shifting/ui/displayText';
 import {
   Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleX, FileText, GitCommitHorizontal, List, ListChecks, Maximize2, MessageSquare, Minimize2, PanelBottom, PanelRight, Plus,
   RefreshCw, X,
@@ -27,7 +27,7 @@ import { useNow } from '../useNow';
 import { useResizablePane } from '../useResizablePane';
 import type { SummaryBrief } from './agent-review/AgentReviewTab';
 import { PullSummary } from './PullSummary';
-import { Tile } from './agent-review/parts';
+import { SummaryLine, Tile } from './agent-review/parts';
 import PullGuide, { GuideRow } from './guide/PullGuide';
 import type { PendingReviewCommentChange } from './ReviewDrafts';
 import '../css/artifacts.css';
@@ -180,12 +180,10 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
       </div>
     </div>
     <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" onClick={write}>Write brief</Button>
-  </div> : <div className="sm-row">
-    <Tile tone="neutral"><FileText size={12} aria-hidden="true" /></Tile>
-    <span>Brief</span><span className="sm-muted sm-small sm-ell sm-gap">{WHAT}</span>
+  </div> : <SummaryLine key="brief" icon={FileText} name="Brief" says={WHAT}>
     {rulesButton}
     <Button variant="outline" size="sm" type="button" className="sm-btn" onClick={write}>Write brief</Button>
-  </div>;
+  </SummaryLine>;
 
   if (guideSubject && guide?.key === guideKey) {
     const beside = guide.beside && !stacked;
@@ -195,7 +193,8 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
         onToggleReview={stacked ? undefined : () => setGuide({ key: guideKey, beside: !beside })} onClose={() => setGuide(null)} />
     </div>;
   }
-  const guideRow = guideSubject && <GuideRow key={guideKey} subject={guideSubject} active={active} onOpen={() => setGuide({ key: guideKey, beside: false })} />;
+  const guideRow = guideSubject === null ? undefined
+    : (start: boolean) => <GuideRow key={guideKey} start={start} subject={guideSubject} active={active} onOpen={() => setGuide({ key: guideKey, beside: false })} />;
   const review = children(workspaceId === undefined ? undefined
     : { row, intent: number === undefined ? undefined : <PullSummary key={`${repo}#${number}`} repo={repo} number={number} />, guide: guideRow, beside: shown && layout !== 'reading', folded: shown && layout === 'reading', onUnfold: () => setLayout('split') });
   if (workspaceId === undefined) return <div ref={area} className="sm-area">{review}</div>;
@@ -256,7 +255,7 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
           onClick={() => { setPicked(item === newest ? null : item.id); setVersions(false); }}>
           <span className="slate-menu__check">{item === page && <Check aria-hidden="true" />}</span>
           <span>v{item.version}</span><span className="sm-mono sm-dim">{shortSha(item.commit)}</span>
-          <span className="sm-muted">{new Date(item.writtenAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+          <span className="sm-muted">{shortDate(item.writtenAt)}, {clock(item.writtenAt)}</span>
           {item.verdict !== null && <span className="slate-menu__note" style={{ color: item.verdict === 'GOOD' ? 'var(--success-text)' : 'var(--destructive)' }}>{item.verdict === 'GOOD' ? 'Good' : 'Not good'}</span>}
         </button>)}
       </div>}

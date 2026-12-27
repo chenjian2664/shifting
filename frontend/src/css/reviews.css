@@ -7,7 +7,7 @@
  */
 
 /* A review's state, as icons and counts, on Home and in the run's list. */
-.rv-mark { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.rv-mark { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
 .rv-mark svg { flex: none; }
 .rv-mark.is-good { color: var(--success-text); }
 
@@ -33,17 +33,17 @@
 .rv-row:hover { background: var(--hover); }
 .rv-row__title { overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
 .rv-row__marks { display: inline-flex; gap: var(--space-2); }
-.rv-row__age { font-size: var(--font-size-sm); text-align: right; font-variant-numeric: tabular-nums; }
-.rv-row__more { display: flex; min-width: 0; grid-column: 2 / -1; align-items: center; gap: var(--space-1-5); overflow: hidden; font-size: 13px; white-space: nowrap; }
+.rv-row__age { font-size: var(--font-size-sm); line-height: 16px; text-align: right; font-variant-numeric: tabular-nums; }
+.rv-row__more { display: flex; min-width: 0; grid-column: 2 / -1; align-items: center; gap: var(--space-1-5); overflow: hidden; font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 .rv-row__more > * { flex: none; }
 .rv-row__more b { color: var(--foreground); font-weight: var(--font-weight-regular); }
 .rv-row__more i { font-style: normal; }
-.rv-row__more > .work-delta { font-size: 13px; }
+.rv-row__more > .work-delta { font-size: var(--font-size-sm); line-height: 16px; }
 
 /* Where the answer to a late review posts, at the end of its buttons. */
 .rv-note { display: flex; margin: 0; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; text-wrap: pretty; }
 .rv-note svg { flex: none; }
-.assistant-actions .rv-note { font-size: var(--font-size-sm); }
+.assistant-actions .rv-note { font-size: var(--font-size-sm); line-height: 16px; }
 
 /* A run's list, in the left column's place. It wears the work list's rows, with whole titles. */
 .app-sidebar__run { display: flex; min-height: 0; flex: 1; flex-direction: column; }
@@ -53,17 +53,16 @@
 .rv-list h2.slate-wnav-ghead:hover { color: var(--muted-foreground); }
 .rv-item > .slate-witem-main { grid-template-columns: 16px minmax(0, 1fr) auto; }
 .rv-item > .slate-witem-main > svg { margin-top: 2px; }
-.rv-item[data-selected] > .slate-witem-main { background: color-mix(in oklab, var(--sidebar-foreground) 12%, var(--sidebar)); }
+.rv-item[data-selected] > .slate-witem-main { background: var(--open-row); }
 .rv-item[data-sent] .rv-item__title { color: var(--muted-foreground); }
 .rv-item__title { display: -webkit-box; overflow: hidden; color: var(--sidebar-foreground); font-size: var(--ui-font-size); line-height: 20px; overflow-wrap: anywhere; -webkit-box-orient: vertical;
   -webkit-line-clamp: 2; }
-.rv-item .slate-witem-repo > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rv-item__marks { display: inline-flex; height: 20px; align-items: center; gap: var(--space-2); color: var(--muted-foreground); }
 .rv-item__marks:empty { display: none; }
 
 /* Where the run is, before the page's own actions. */
 .rv-steps { display: inline-flex; flex: none; height: 28px; box-sizing: border-box; align-items: center; padding-left: var(--space-2-5); border: 1px solid var(--border); border-radius: var(--radius-md); }
-.rv-steps > span { margin-right: var(--space-1); font-size: 13px; line-height: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rv-steps > span { margin-right: var(--space-1); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 :root .work-head__tools .rv-steps [data-slot="button"][data-size="icon-sm"] { width: 26px; height: 26px; }
 :root .work-head__tools > .rv-later[data-slot="button"][data-variant="ghost"] { margin-right: var(--space-1); color: var(--foreground); }
 /* They take room in the page's row, so one that is not wide gives the name the repository's place, then goes Later's word, then what the page's details and shortcuts also have. */
@@ -83,15 +82,15 @@
 .rv-card { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); }
 .rv-card > header { display: flex; min-height: 40px; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 0 var(--space-4); }
 .rv-card h2 { margin: 0; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); line-height: 20px; }
-.rv-card > header > span { color: var(--muted-foreground); font-size: 13px; }
-.rv-card > header .work-delta { font-size: 13px; }
+.rv-card > header > span { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.rv-card > header .work-delta { font-size: var(--font-size-sm); line-height: 16px; }
 
 /* One of the user's own comments, and what became of it. */
 .rv-yours { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: var(--space-3); align-items: start; padding: var(--card-pad-y) var(--space-4); border-top: 1px solid var(--border); }
 .rv-yours > svg { margin-top: 2px; color: var(--muted-foreground); }
 .rv-yours > svg.is-good { color: var(--success-text); }
 .rv-yours__words { display: block; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-.rv-yours__words small { display: block; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.rv-yours__words small { display: block; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .rv-yours code { color: var(--foreground); font-family: var(--font-mono); font-size: 12px; }
 .rv-yours__do { display: inline-flex; gap: var(--space-1); }
 :is(.rv-yours__thread, .rv-yours > .rv-note) { grid-column: 2 / -1; margin-top: var(--space-2); }

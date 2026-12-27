@@ -153,7 +153,7 @@ async function wholeRun() {
     }
 
     app.ask(503);
-    await review('Comment', 'Post review and finish', 'Reads well.');
+    await review('Comment', 'Submit review and finish', 'Reads well.');
     await until(() => window.location.hash === REVIEWS_DONE, 'The last one ends the run');
     await until(() => text('.rv-end h1') === 'One review still waits for you' && notes()[0] === 'Asked again just now', `One asked for again meanwhile still waits: ${text('.rv-end')} ${notes().join(' | ')}`);
     button('Go on reviewing').click();
@@ -173,7 +173,7 @@ async function wholeRun() {
     button('Tell me next time').click();
     await until(() => text('.rv-banner__told') === 'You will be told', 'The user is told about its next commits');
     assert(app.calls.some(call => call.join() === 'follow,9933,true'), 'It follows the pull request');
-    await review('Comment', 'Post review', 'Thanks.');
+    await review('Comment', 'Submit review', 'Thanks.');
     await until(() => document.querySelector('.rv-banner') === null && [...document.querySelectorAll('.rv-item')].every(each => each.textContent?.includes('Cache the metadata') !== true), 'Reviewed, it leaves the list');
     const routes = new Set(app.calls.filter(([name, number]) => name === 'read' && number === 9933).map(call => call[2]));
     assert(at(9933) && [...routes].join() === 'ws-lakehouse', `Its page stays as it was: ${[...routes].join()}`);

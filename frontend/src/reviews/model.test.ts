@@ -61,7 +61,7 @@ describe('Who asks for a review', () => {
     expect(unasked).toEqual([]);
     // The commits they were looking at when they said so are not the next ones.
     expect(reviews({ waiting: [asks(2, 're_review', hoursAgo(5))], prs: [row(2, { monitoredAt: hoursAgo(1), headPushedAt: hoursAgo(5) })] }).asked).toEqual([]);
-    expect([askedShort(told, NOW), askedLong(told), askedRow(told, NOW)]).toEqual(['pushed 1 commit 5 hours ago', 'pushed 1 commit after your review', '1 commit after your review']);
+    expect([askedShort(told, NOW), askedLong(told), askedRow(told, NOW)]).toEqual(['pushed 1 commit 5h ago', 'pushed 1 commit after your review', '1 commit after your review']);
   });
 
   it('lists a request of the user’s team last, unless it is quiet, a draft, answered, asks them by name too or names no team', () => {
@@ -74,9 +74,9 @@ describe('Who asks for a review', () => {
   it('says who waits, since when and after what', () => {
     expect(askedShort(review(1, { at: hoursAgo(30) }), NOW)).toBe('asked yesterday');
     expect(askedLong(review(1))).toBe('asked for your review on GitHub');
-    expect(askedRow(review(1, { at: hoursAgo(4) }), NOW)).toBe('Asked 4 hours ago');
+    expect(askedRow(review(1, { at: hoursAgo(4) }), NOW)).toBe('Asked 4h ago');
     const again = review(1, { again: true, commits: 2 });
-    expect([askedShort(again, NOW), askedLong(again), askedRow(again, NOW)]).toEqual(['asked again 5 hours ago', 'asked you again on GitHub, after 2 new commits', 'Asked again, 2 new commits']);
+    expect([askedShort(again, NOW), askedLong(again), askedRow(again, NOW)]).toEqual(['asked again 5h ago', 'asked you again on GitHub, after 2 new commits', 'Asked again, 2 new commits']);
     expect(askedLong(review(1, { pr: row(1, { htmlUrl: 'https://gitlab.example/group/repo/-/merge_requests/1' }) }))).toBe('asked for your review on GitLab');
   });
 });

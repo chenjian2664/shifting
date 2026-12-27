@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { ArrowRight, ChevronDown, ChevronUp, Eye } from 'lucide-react';
+import { exactTime } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import Avatar from '../Avatar';
 import { useFold } from '../home/foldState';
@@ -31,7 +32,7 @@ function Row({ review, viewer, now }: { review: Review; viewer: string | null; n
       <PullRequestStateIcon pullRequest={pr ?? { state: 'open', draft: false }} size={16} />
       <span className="rv-row__title">{review.title}</span>
       <span className="rv-row__marks"><ReviewMark review={review} viewer={viewer} /></span>
-      <span className="rv-row__age" title={review.at ?? undefined}>{relativeTime(review.at, { now, suffix: false })}</span>
+      <span className="rv-row__age" title={review.at === null ? undefined : exactTime(review.at)}>{relativeTime(review.at, { now, suffix: false })}</span>
       <span className="rv-row__more">
         {author !== null && <><Avatar login={author} avatarUrl={pr?.authorAvatarUrl ?? null} size={16} /><b>{author}</b></>}
         <span>{askedLong(review)}</span><i aria-hidden="true">·</i><span>{repoShort(review.repo)} #{review.number}</span>

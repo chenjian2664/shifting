@@ -19,6 +19,7 @@
   border-radius: var(--radius-full);
   padding: 1px var(--space-2);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: var(--font-weight-medium);
 }
 .pull-detail__review-chip.is-running { background: var(--info-subtle); color: var(--info-text); }
@@ -41,6 +42,7 @@
   padding: var(--space-1) var(--space-3);
   font: inherit;
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
@@ -58,6 +60,7 @@
   color: var(--muted-foreground);
   padding: 1px var(--space-2);
   font-size: var(--font-size-sm);
+  line-height: 16px;
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
@@ -66,7 +69,7 @@
 .agr-pill.is-ready { border-color: color-mix(in oklab, var(--success) 40%, transparent); color: var(--success-text); }
 .agr-pill.is-danger { border-color: color-mix(in oklab, var(--destructive) 40%, transparent); color: var(--destructive); }
 .agr-pill.is-provisional { border-color: transparent; background: var(--info-subtle); color: var(--foreground); }
-.agr-pill.is-pending { border-color: transparent; background: var(--muted); color: var(--foreground); font-size: var(--font-size-sm); }
+.agr-pill.is-pending { border-color: transparent; background: var(--muted); color: var(--foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .agr-pill.is-queued {
   display: inline-flex;
   align-items: center;
@@ -75,6 +78,7 @@
   background: var(--muted);
   color: var(--foreground);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 
 /* empty and error states */
@@ -88,7 +92,7 @@
   text-align: center;
 }
 .agr-empty__title { margin-top: var(--space-2); font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); }
-.agr-empty p { margin: var(--space-1-5) auto 0; max-width: 520px; color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 1.55; }
+.agr-empty p { margin: var(--space-1-5) auto 0; max-width: 520px; color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 22px; }
 /* The row, not the picker, contains its menu, as the Changes toolbar does, so the menu has the row's width. */
 .agr-empty__actions { position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
 .agr-empty__actions .agr-action { padding: var(--space-2) var(--space-4); font-size: var(--ui-font-size); }
@@ -109,34 +113,34 @@
 .agr-banner.is-warn { border: 1px solid color-mix(in oklab, var(--warning) 40%, transparent); background: var(--warning-subtle); }
 .agr-banner.is-danger { border: 1px solid color-mix(in oklab, var(--destructive) 40%, transparent); background: var(--destructive-subtle); }
 .agr-banner.is-neutral { border: 1px solid var(--border); background: var(--fill); }
-.agr-banner__chip { flex: none; margin-top: var(--space-0-5); border-radius: var(--radius-full); background: var(--background); padding: var(--space-0-5) var(--space-2); font-size: var(--font-size-sm); font-weight: 600; white-space: nowrap; }
+.agr-banner__chip { flex: none; margin-top: var(--space-0-5); border-radius: var(--radius-full); background: var(--background); padding: var(--space-0-5) var(--space-2); font-size: var(--font-size-sm); line-height: 16px; font-weight: 600; white-space: nowrap; }
 .agr-banner.is-warn .agr-banner__chip { color: var(--warning-text); }
 .agr-banner.is-danger .agr-banner__chip { color: var(--destructive); }
 .agr-banner.is-neutral .agr-banner__chip { color: var(--muted-foreground); }
-.agr-banner__text { min-width: 200px; flex: 1; color: var(--foreground); font-size: var(--ui-font-size); line-height: 1.5; overflow-wrap: anywhere; }
+.agr-banner__text { min-width: 200px; flex: 1; color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; overflow-wrap: anywhere; }
 
 /* Wide windows keep the 864px content column of .pull-request-overview; padding, not max-width, so the scrollbar stays at the edge. */
 .agr-summary { min-height: 0; flex: 1; overflow-y: auto; padding: 18px max(34px, calc((100% - 864px) / 2)) var(--space-10); }
 .agr-local-comments { display: flex; flex-direction: column; gap: var(--space-4); }
-.agr-learning-cards__scope { color: var(--muted-foreground); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.agr-learning-cards__scope { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
 /* Private cards on the Summary sit in its own column, not under a GitHub timeline's avatar. */
 .agr-local-comments .lrc { margin-left: 0; }
 
-.agr-review__caption { margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.agr-review__caption { margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 .agr-activity { display: flex; min-width: 0; flex-direction: column; gap: var(--space-3); color: var(--muted-foreground); font-size: var(--ui-font-size); }
 .agr-run__passes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.agr-run__passes > li { display: grid; min-width: 0; grid-template-columns: 14px minmax(0, 1fr); align-content: start; align-items: center; gap: var(--space-1) var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 1.4; }
+.agr-run__passes > li { display: grid; min-width: 0; grid-template-columns: 14px minmax(0, 1fr); align-content: start; align-items: center; gap: var(--space-1) var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .agr-run__passes > li::before { height: 3px; grid-column: 1 / -1; margin-bottom: var(--space-0-5); border-radius: 2px; background: var(--border); content: ''; }
 .agr-run__passes > li > strong { overflow: hidden; font-size: var(--ui-font-size); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .agr-run__passes > li:not(.is-todo) > strong { color: var(--foreground); }
 .agr-run__passes > li > span:last-child { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agr-run__dot { display: inline-grid; width: 14px; height: 14px; place-items: center; font-size: var(--font-size-sm); font-weight: 600; }
+.agr-run__dot { display: inline-grid; width: 14px; height: 14px; place-items: center; font-size: var(--font-size-sm); line-height: 16px; font-weight: 600; }
 .agr-run__passes > .is-done::before { background: var(--success-subtle); }
 .agr-run__passes > .is-done > .agr-run__dot { color: var(--success-text); }
 .agr-run__passes > .is-active::before { background: var(--info); }
 .agr-run__passes > .is-active > .agr-run__dot { color: var(--foreground); }
-.agr-run__facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; font-size: var(--font-size-sm); }
+.agr-run__facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; font-size: var(--font-size-sm); line-height: 16px; }
 .agr-run__facts strong { color: var(--foreground); font-weight: 500; overflow-wrap: anywhere; }
 .agr-run__facts strong.is-complete { color: var(--success-text); }
 .agr-run__facts strong.is-open, .agr-run__facts > .is-gap { color: var(--warning-text); }
@@ -149,9 +153,9 @@
 .agr-run__actions > li > .agt-icon svg { width: 14px; height: 14px; }
 .agr-run__actions > li > .slate-spinner { justify-self: center; }
 .agr-run__actions > li > span:not(.agt-icon, .slate-spinner) { overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
-.agr-run__actions time { color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
+.agr-run__actions time { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 .agr-run__actions > .is-live > time { color: var(--info-text); }
-.agr-run__more { align-self: flex-start; margin-top: calc(-1 * var(--space-2)); font-size: var(--font-size-sm); }
+.agr-run__more { align-self: flex-start; margin-top: calc(-1 * var(--space-2)); font-size: var(--font-size-sm); line-height: 16px; }
 
 .agr-evidence-list { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2-5); color: var(--muted-foreground); font-size: var(--ui-font-size); }
 .agr-run__group > summary { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; color: var(--foreground); list-style: none; cursor: pointer; }
@@ -159,7 +163,7 @@
 .agr-run__group[open] > summary > .chev { transform: rotate(90deg); }
 .agr-run__group > summary > strong { flex: none; font: var(--action-font); }
 .agr-run__group > summary > code { min-width: 0; overflow: hidden; color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
-.agr-run__count { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.agr-run__count { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .agr-run__items { display: flex; flex-direction: column; }
 .agr-run__item { border-top: 1px solid var(--border); }
 .agr-run__item[open] { background: var(--fill); }
@@ -207,13 +211,13 @@
   word-break: break-word;
 }
 .agr-evidence__why > .markdown-body { padding: 0; }
-.agr-evidence__why { border-top: 1px solid var(--border); color: var(--muted-foreground); padding: var(--space-2) var(--space-2-5); font-size: var(--font-size-sm); }
+.agr-evidence__why { border-top: 1px solid var(--border); color: var(--muted-foreground); padding: var(--space-2) var(--space-2-5); font-size: var(--font-size-sm); line-height: 16px; }
 
 /* Review questions use the existing code-diff editor presentation. */
 .agr-composer { margin-top: var(--space-3); }
 .agr-composer__waiting { display: inline-flex; align-items: center; color: var(--foreground); }
 
-.pull-diff-code tr:is(.is-review-target, .is-commented) .is-source { background: var(--warning-subtle); }
+.pull-diff-code tr.is-review-target .is-source { background: var(--warning-subtle); }
 
 @media (max-width: 900px) {
   .agr-summary { padding: var(--space-3-5) var(--space-4) var(--space-8); }

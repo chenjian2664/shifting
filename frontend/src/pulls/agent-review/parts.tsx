@@ -11,36 +11,36 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { CircleAlert, CircleMinus, Lock, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleHelp, CircleMinus, Lock, MessageSquare, OctagonAlert, PencilLine, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import { Button } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
+import type { FindingKind } from './model';
 
-export type TileTone = 'info' | 'ok' | 'bad' | 'warn' | 'orange' | 'neutral';
+export type TileTone = 'info' | 'ok' | 'bad' | 'warn' | 'neutral';
 
 /** A small tinted square with an icon: how a state or a kind shows, in place of a coloured line or border. */
 export function Tile({ tone, size, title, children }: { tone: TileTone; size?: 'sm' | 'lg'; title?: string; children: ReactNode }) {
   return <span className={`sm-tile is-${tone}${size === undefined ? '' : ` is-${size}`}`} title={title}>{children}</span>;
 }
 
-export const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'] as const;
-export type Severity = typeof SEVERITIES[number];
-
-const SEVERITY_LOOK: Record<Severity, { tone: TileTone; icon: LucideIcon }> = {
-  Critical: { tone: 'bad', icon: OctagonAlert },
-  High: { tone: 'orange', icon: TriangleAlert },
-  Medium: { tone: 'warn', icon: CircleAlert },
-  Low: { tone: 'neutral', icon: CircleMinus },
-};
-
-/** A finding's severity, read loosely: anything unnamed counts as Low. */
-export function severityOf(value: string | null): Severity {
-  return SEVERITIES.find(severity => severity.toLowerCase() === (value ?? '').toLowerCase()) ?? 'Low';
+/** A part of Summary beside a review, in one line: its mark, its name with a gray line about it, then what can be done there. */
+export function SummaryLine({ icon: Icon, name, says, children }: { icon: LucideIcon; name: string; says: string; children: ReactNode }) {
+  return <div className="sm-row is-line">
+    <Tile tone="neutral"><Icon size={12} aria-hidden="true" /></Tile>
+    <span className="sm-row__name"><span>{name}</span><span className="sm-muted sm-small sm-ell">{says}</span></span>
+    {children}
+  </div>;
 }
 
-export function SeverityTile({ severity, quiet = false, title }: { severity: Severity; quiet?: boolean; title?: string }) {
-  const { tone, icon: Icon } = SEVERITY_LOOK[severity];
-  return <Tile tone={quiet ? 'neutral' : tone} size="sm" title={title ?? `${severity} severity`}><Icon size={12} aria-hidden="true" /></Tile>;
+const KIND_ICONS: Record<FindingKind, LucideIcon> = {
+  Critical: OctagonAlert, High: TriangleAlert, Medium: CircleAlert, Low: CircleMinus, Suggestion: MessageSquare, Question: CircleHelp, Nit: PencilLine,
+};
+
+/** The mark of how bad a finding is: red for what should not be merged, gray for the rest and for one that is settled. */
+export function KindMark({ kind, settled = false }: { kind: FindingKind; settled?: boolean }) {
+  const Icon = KIND_ICONS[kind];
+  return <Tile tone={!settled && (kind === 'Critical' || kind === 'High') ? 'bad' : 'neutral'} size="sm"><Icon size={12} aria-hidden="true" /></Tile>;
 }
 
 /** A finding card's action that waits for an answer, where it was pressed. */
