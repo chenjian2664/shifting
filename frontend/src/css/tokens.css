@@ -51,16 +51,16 @@
   --popover-foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
   --primary: light-dark(oklch(0.21 0.006 285.885), oklch(0.92 0.004 286.32));
   --primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.21 0.006 285.885));
-  --secondary: light-dark(oklch(0.967 0.001 286.375), oklch(0.274 0.006 286.033));
+  --secondary: light-dark(oklch(0.967 0.005 90), oklch(0.274 0.006 286.033));
   --secondary-foreground: light-dark(oklch(0.21 0.006 285.885), oklch(0.985 0 0));
-  --muted: light-dark(oklch(0.967 0.001 286.375), oklch(0.274 0.006 286.033));
+  --muted: light-dark(oklch(0.967 0.005 90), oklch(0.274 0.006 286.033));
   --muted-foreground: light-dark(oklch(0.525 0.016 285.938), oklch(0.72 0.015 286.067));
   --action-foreground: color-mix(in oklab, var(--muted-foreground) 72%, var(--foreground));
-  --accent: light-dark(oklch(0.967 0.001 286.375), oklch(0.274 0.006 286.033));
+  --accent: light-dark(oklch(0.967 0.005 90), oklch(0.274 0.006 286.033));
   --accent-foreground: light-dark(oklch(0.21 0.006 285.885), oklch(0.985 0 0));
   --destructive: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
-  --border: light-dark(oklch(0.92 0.004 286.32), oklch(1 0 0 / 10%));
-  --input: light-dark(oklch(0.92 0.004 286.32), oklch(1 0 0 / 15%));
+  --border: light-dark(oklch(0.918 0.006 90), oklch(1 0 0 / 10%));
+  --input: light-dark(oklch(0.918 0.006 90), oklch(1 0 0 / 15%));
   --ring: var(--brand);
   --field-focus-halo: 1px;
   --brand: light-dark(oklch(0.52 0.14 160), oklch(0.76 0.17 155));
@@ -107,9 +107,9 @@
   --series-1: light-dark(#257de0, #338ced);
   --series-2: light-dark(#f47230, #e76624);
   --series-3: light-dark(#00b894, #00a888);
-  /* Close to the page in both themes, so the work beside a side column is seen first: lighter than Slate's zinc-50 in light (#FDFDFD), and in dark
-     between the page and a card. */
-  --sidebar: light-dark(oklch(0.994 0 0), oklch(0.166 0.005 286));
+  /* The work beside a side column is seen first: in light the columns are cream, so the white page looks brighter than it does beside a gray, and in
+     dark they lie between the page and a card. The light theme's lines and quiet fills are as warm. */
+  --sidebar: light-dark(oklch(0.975 0.008 92), oklch(0.166 0.005 286));
   --sidebar-foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
   /* What the pointer is over, what is chosen and what is pressed: three depths of one see-through layer, so they show on every surface. An element
      with a fill of its own takes one as its background image, over that fill. */
@@ -120,7 +120,7 @@
   --press: light-dark(color-mix(in oklab, var(--foreground) 14%, transparent), color-mix(in oklab, var(--foreground) 18%, transparent));
   --sidebar-accent: var(--hover);
   --sidebar-accent-foreground: light-dark(oklch(0.21 0.006 285.885), oklch(0.985 0 0));
-  --sidebar-border: light-dark(oklch(0.92 0.004 286.32), oklch(1 0 0 / 10%));
+  --sidebar-border: light-dark(oklch(0.918 0.006 90), oklch(1 0 0 / 10%));
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;

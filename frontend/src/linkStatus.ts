@@ -22,7 +22,7 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
 body { display: flex; align-items: flex-end; }
 body.right { justify-content: flex-end; }
 span { max-width: calc(100% - 18px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 8px;
-  color: #52525b; background: #fff; border: 1px solid #e4e4e7; border-width: 1px 1px 0 0; border-radius: 0 6px 0 0; }
+  color: #52525b; background: #fff; border: 1px solid #e5e4df; border-width: 1px 1px 0 0; border-radius: 0 6px 0 0; }
 body.right span { border-width: 1px 0 0 1px; border-radius: 6px 0 0 0; }
 @media (prefers-color-scheme: dark) { span { color: #a1a1aa; background: #18181b; border-color: #27272a; } }
 </style><body><span></span>`;

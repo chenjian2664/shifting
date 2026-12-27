@@ -12,9 +12,9 @@
 :root{
   color-scheme:light;
   --sh-fg:#09090b;--sh-muted:#71717b;--sh-dim:#71717b;
-  --sh-page:#ffffff;--sh-surface:#ffffff;--sh-node:#ffffff;--sh-group:#fafafa;
-  --sh-inset:#f7f7f8;--sh-hover:#f7f7f8;--sh-elev:#ffffff;
-  --sh-border:#e4e4e7;--sh-line:#e4e4e7;--sh-hair:#e4e4e7;
+  --sh-page:#ffffff;--sh-surface:#ffffff;--sh-node:#ffffff;--sh-group:#fbfaf7;
+  --sh-inset:#f8f7f5;--sh-hover:#f8f7f5;--sh-elev:#ffffff;
+  --sh-border:#e5e4df;--sh-line:#e5e4df;--sh-hair:#e5e4df;
   --sh-accent:oklch(0.52 0.14 160);--sh-ok:#1a7f37;--sh-danger:oklch(0.577 0.245 27.325);--sh-warn:oklch(0.5 0.12 60);--sh-focus:oklch(0.52 0.14 160);
   --sh-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;
   --sh-mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;

@@ -2,21 +2,21 @@
   "name": "Shifting Light",
   "type": "light",
   "colors": {
-    "editor.background": "#fafafa",
+    "editor.background": "#ffffff",
     "editor.foreground": "#383a42",
     "editorLineNumber.foreground": "#a0a1a7",
     "editor.selectionBackground": "#b3d4ff",
-    "sideBar.background": "#f3f3f3",
+    "sideBar.background": "#f9f7f1",
     "sideBar.foreground": "#383a42",
-    "editorGroupHeader.tabsBackground": "#f3f3f3",
-    "panel.background": "#fafafa",
+    "editorGroupHeader.tabsBackground": "#f9f7f1",
+    "panel.background": "#ffffff",
     "focusBorder": "#4a88c7",
-    "activityBar.background": "#f3f3f3",
-    "statusBar.background": "#f3f3f3",
+    "activityBar.background": "#f9f7f1",
+    "statusBar.background": "#f9f7f1",
     "editorLineNumber.activeForeground": "#383a42",
-    "editor.lineHighlightBackground": "#f0f0f0",
-    "editorBracketMatch.background": "#e5e5e6",
-    "editorIndentGuide.background1": "#e5e5e6"
+    "editor.lineHighlightBackground": "#f5f4f0",
+    "editorBracketMatch.background": "#e5e4df",
+    "editorIndentGuide.background1": "#e5e4df"
   },
   "tokenColors": [
     {
