@@ -21,10 +21,12 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
 import io.github.shiftinglabs.shifting.app.review.ReviewedRequest;
+import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
@@ -40,6 +42,8 @@ import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
+import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -60,6 +64,7 @@ import static io.github.shiftinglabs.shifting.app.items.ItemText.fenced;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.cut;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static io.github.shiftinglabs.shifting.integration.jira.JiraText.unescape;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.naturalOrder;
@@ -101,13 +106,15 @@ class ReviewedRequestReader
     private final JiraIssueTaskStore tickets;
     private final WorkItemStore workItems;
     private final RelatedWorkspaceWork splits;
+    private final WorkLinkStore links;
+    private final JiraClient jira;
     private final PrivateItems gate;
     private final SourceAccess access;
     private final HeldSources held;
 
     ReviewedRequestReader(AgentTaskStore tasks, TaskRequests requests, WorkOrigins origins, TaskPullRequestOwnership ownership, PullRequestStore pullRequests,
-            IssueDevelopmentStore issues, JiraIssueTaskStore tickets, WorkItemStore workItems, RelatedWorkspaceWork splits, PrivateItems gate, SourceAccess access,
-            HeldSources held)
+            IssueDevelopmentStore issues, JiraIssueTaskStore tickets, WorkItemStore workItems, RelatedWorkspaceWork splits, WorkLinkStore links, JiraClient jira,
+            PrivateItems gate, SourceAccess access, HeldSources held)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.requests = requireNonNull(requests, "requests is null");
@@ -118,6 +125,8 @@ class ReviewedRequestReader
         this.tickets = requireNonNull(tickets, "tickets is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
         this.splits = requireNonNull(splits, "splits is null");
+        this.links = requireNonNull(links, "links is null");
+        this.jira = requireNonNull(jira, "jira is null");
         this.gate = requireNonNull(gate, "gate is null");
         this.access = requireNonNull(access, "access is null");
         this.held = requireNonNull(held, "held is null");
@@ -156,7 +165,7 @@ class ReviewedRequestReader
     /** A task's own change was asked for by that task alone, also when it was started from a pull request. */
     private List<Part> ofTask(String id)
     {
-        return tasks.find(TaskId.valueOf(id)).map(task -> told(task, Optional.empty(), ImmutableSet.of(), new HashSet<>())).orElse(ImmutableList.of());
+        return told(tasks.find(TaskId.valueOf(id)).stream(), Optional.empty(), ImmutableSet.of());
     }
 
     /**
@@ -175,11 +184,9 @@ class ReviewedRequestReader
         Set<Integer> line = Stream.concat(key.stream(), origins.of(key.orElseThrow(), Optional.empty()).stream().map(WorkLink::to))
                 .filter(each -> WorkLink.repositoryId(each).equals(repository)).flatMap(each -> WorkLink.pullRequestNumber(each).stream()).collect(toImmutableSet());
         Optional<Instant> first = pullRequests.findByHostingRepository(repository.orElseThrow(), line).values().stream().map(PullRequest::createdAt).min(naturalOrder());
-        Set<String> seen = new HashSet<>();
         // Anyone can give a branch the name of a task's, and the review of theirs would be told what that task's private work was asked to do.
-        return ownership.makers(workspaceId, number).stream().flatMap(id -> tasks.find(TaskId.valueOf(id)).stream())
-                .filter(task -> counts(task, workspaceId, line) && first.filter(task.createdAt()::isBefore).isPresent())
-                .sorted(comparing(AgentTask::createdAt)).flatMap(task -> told(task, key, line, seen).stream()).collect(toImmutableList());
+        return told(ownership.makers(workspaceId, number).stream().flatMap(id -> tasks.find(TaskId.valueOf(id)).stream())
+                .filter(task -> counts(task, workspaceId, line) && first.filter(task.createdAt()::isBefore).isPresent()).sorted(comparing(AgentTask::createdAt)), key, line);
     }
 
     /**
@@ -193,19 +200,33 @@ class ReviewedRequestReader
     }
 
     /**
-     * How a task was started and what that came from in turn, the nearest first.
+     * How each task was started and what that came from in turn, the nearest first, and then the tickets that only the words name.
      *
      * @param known the key of the pull request under review, which the reader has
      * @param line the numbers of the pull requests whose tasks are not told
-     * @param seen what is told already, by its key
      */
-    private List<Part> told(AgentTask task, Optional<String> known, Set<Integer> line, Set<String> seen)
+    private List<Part> told(Stream<AgentTask> all, Optional<String> known, Set<Integer> line)
+    {
+        Set<String> seen = new HashSet<>();
+        List<WorkLink> named = new ArrayList<>();
+        ImmutableList.Builder<Part> parts = ImmutableList.builder();
+        all.forEachOrdered(task -> parts.addAll(told(task, known, line, seen, named)));
+        // What the work came from has the text that was accepted, so the same ticket as it is now comes too late.
+        named.stream().filter(link -> seen.add(link.to())).map(this::named).forEach(parts::add);
+        return parts.build();
+    }
+
+    /**
+     * @param seen what is told already, by its key
+     * @param named gets the tickets that the words name
+     */
+    private List<Part> told(AgentTask task, Optional<String> known, Set<Integer> line, Set<String> seen, List<WorkLink> named)
     {
         String key = WorkLink.task(task.id().toString());
         if (!seen.add(key)) {
             return ImmutableList.of();
         }
-        ImmutableList.Builder<Part> parts = ImmutableList.<Part>builder().addAll(start(task, seen));
+        ImmutableList.Builder<Part> parts = ImmutableList.<Part>builder().addAll(start(task, seen, named));
         Set<String> open = new HashSet<>(ImmutableSet.of(key));
         for (WorkLink link : origins.of(key, known)) {
             Optional<String> before = WorkLink.taskId(link.to());
@@ -218,7 +239,7 @@ class ReviewedRequestReader
             // Of a task only what start() lets out is told, and of a pull request only the title that its host shows.
             boolean told = before.isPresent() || WorkLink.repositoryId(link.to()).isPresent() || held.refusal(link.workspaceId(), link).isEmpty();
             if (seen.add(link.to()) && told) {
-                parts.addAll(other.map(found -> start(found, seen)).orElseGet(() -> ImmutableList.of(part(link))));
+                parts.addAll(other.map(found -> start(found, seen, named)).orElseGet(() -> ImmutableList.of(part(link))));
             }
         }
         return parts.build();
@@ -228,7 +249,7 @@ class ReviewedRequestReader
      * What a task was started with: the user's words and the pages they attached, or the request of the agent that split it off. When the user
      * has closed the repository to something that the task had, only words that are surely theirs are told.
      */
-    private List<Part> start(AgentTask task, Set<String> seen)
+    private List<Part> start(AgentTask task, Set<String> seen, List<WorkLink> named)
     {
         String on = " on " + day(task.createdAt());
         String workspaceId = task.workspaceId().orElseThrow();
@@ -251,6 +272,9 @@ class ReviewedRequestReader
                     : "The message that started the work" + on + ", which does not say what in it the user typed",
                     // A pick from the composer's list carries the title.
                     closed ? UserWords.withoutTitles(message.words()) : message.words()));
+            // The developer's agent had the text of a ticket that these words name, and a reviewer can open none.
+            links.from(WorkLink.task(task.id().toString())).stream().filter(link -> link.kind() == NAMED && held.refusal(link.workspaceId(), link).isEmpty())
+                    .filter(link -> names(link).anyMatch(name -> UserWords.brings(message.words(), name))).forEach(named::add);
         }
         // Nothing else that stands beside the user's words is told, such as what Ask answered.
         LINE.matcher(message.beside()).results().filter(line -> line.group("fence") == null || line.group("end") != null).forEach(line -> {
@@ -261,6 +285,20 @@ class ReviewedRequestReader
             }
         });
         return parts.build();
+    }
+
+    /** What a ticket goes by in the user's words: its key, a pick and its address. There is none for anything else, which a reviewer opens or knows by its name. */
+    private static Stream<String> names(WorkLink link)
+    {
+        return EpicSources.ticket(link.to()).stream().flatMap(ticket -> Stream.concat(Stream.of(AgendaRefs.jira(ticket.cloudId(), ticket.issueId())),
+                Stream.concat(LookUp.name(link.to(), link.title()).stream(), link.address().stream())));
+    }
+
+    private Part named(WorkLink link)
+    {
+        Optional<String> text = EpicSources.ticket(link.to()).flatMap(ticket -> jira.cachedIssue(ticket.cloudId(), ticket.issueId())).map(ticket -> unescape(ticket.body()));
+        return new Part("Ticket " + quoted(link.title()) + ", which the user's words name, " + (text.isPresent() ? "its text as Shifting saved it last" : "whose text is not here"),
+                text.orElse(""));
     }
 
     private Optional<SentWords> first(TaskId task)

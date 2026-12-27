@@ -62,6 +62,8 @@ import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
+import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
@@ -90,6 +92,7 @@ import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openRevi
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.withSource;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.PAGE_CHARACTERS;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -126,6 +129,7 @@ class TestReviewedRequestReader
     private final WorkItemStore workItems = mock(WorkItemStore.class);
     private final RelatedWorkspaceWork splits = mock(RelatedWorkspaceWork.class);
     private final PrivateItems gate = mock(PrivateItems.class);
+    private final JiraClient jira = mock(JiraClient.class);
     private final WorkLinkStore links = new WorkLinkStore()
     {
         @Override
@@ -157,8 +161,8 @@ class TestReviewedRequestReader
             mock(AgentTurnStore.class), mock(QueuedInputStore.class), mock(PullRequestStepStore.class), Clock.fixed(START.plus(Duration.ofDays(20)), ZoneOffset.UTC));
     private final WorkOrigins origins = new WorkOrigins(links, tasks, issues, tickets, workItems, ownership, splits);
     private final SourceAccess access = mock(SourceAccess.class);
-    private final ReviewedRequestReader reader = new ReviewedRequestReader(tasks, requests, origins, ownership, pullRequests, issues, tickets, workItems, splits, gate, access,
-            new HeldSources(origins, links, tasks, workItems, mock(AgentReviewStore.class), ownership, access, Clock.systemUTC()));
+    private final ReviewedRequestReader reader = new ReviewedRequestReader(tasks, requests, origins, ownership, pullRequests, issues, tickets, workItems, splits, links, jira, gate,
+            access, new HeldSources(origins, links, tasks, workItems, mock(AgentReviewStore.class), ownership, access, Clock.systemUTC()));
     private final AgentTask reviewer = task("ws1", 30, false, Optional.empty());
 
     @BeforeEach
@@ -197,6 +201,77 @@ class TestReviewedRequestReader
         // Neither what the agent answered nor how it named its own task.
         assertThat(read()).doesNotContain("idle connections", "ana", "Implement DEMO-7");
         verify(tasks, never()).markPrivate(any());
+    }
+
+    @Test
+    void aTicketThatTheWordsOnlyNameIsToldWithItsTextToo()
+    {
+        AgentTask task = made(0);
+        said(task, typed("Fix DEMO-7 as [DEMO-8 Raise the limit](jira:cloud:8) asks, but don't open DEMO-9"), typed("And DEMO-10"));
+        named(task, "7", "DEMO-7 Uploads fail over 10 MB", Optional.of("The largest upload is 10 MB\\."));
+        named(task, "8", "DEMO-8 Raise the limit", Optional.empty());
+        named(task, "9", "DEMO-9 A secret plan", Optional.of("Nobody may know"));
+        named(task, "10", "DEMO-10 Later", Optional.of("Said later"));
+        // A reviewer opens a pull request itself.
+        saved.add(new WorkLink(WorkLink.task(task.id().toString()), NAMED, WorkLink.pullRequest(8, 12), "ws1", START, "owner/repo#12 Stream uploads", Optional.empty()));
+
+        assertThat(lines(read())).containsExactly("The user's words that started the work on 3 Dec 2026:",
+                "Ticket “DEMO-7 Uploads fail over 10 MB”, which the user's words name, its text as Shifting saved it last:",
+                "Ticket “DEMO-8 Raise the limit”, which the user's words name, whose text is not here");
+        assertThat(read()).contains("\nThe largest upload is 10 MB.\n").doesNotContain("Nobody may know", "Said later");
+
+        when(access.limited("ws1")).thenReturn(true);
+        when(access.refusal("ws1", "cloud")).thenReturn(Optional.of("demo.atlassian.net is not allowed in owner/repo"));
+        assertThat(read()).doesNotContain("Uploads fail", "The largest upload");
+    }
+
+    @Test
+    void aTicketThatTheWorkCameFromKeepsItsTextOfThenThoughItWasNamedAgain()
+    {
+        AgentTask task = made(0);
+        ticket(task, "The largest upload is 10 MB\\.");
+        said(task, untyped("Implement DEMO-7: Uploads fail over 10 MB").adding("\n\nThe user adds: ", "Only the first half of DEMO-7", ""));
+        named(task, "10042", "DEMO-7 Uploads fail over 10 MB", Optional.of("Rewritten since"));
+
+        assertThat(read()).contains("Ticket “DEMO-7 Uploads fail over 10 MB”, its text when the work started on 3 Dec 2026:", "The largest upload is 10 MB.")
+                .doesNotContain("Rewritten since", "which the user's words name");
+    }
+
+    @Test
+    void soItIsWhenAnotherTaskOfThePullRequestNamedItFirst()
+    {
+        AgentTask first = made(0);
+        said(first, typed("Why does DEMO-7 happen?"));
+        named(first, "10042", "DEMO-7 Uploads fail over 10 MB", Optional.of("Rewritten since"));
+        AgentTask second = made(2);
+        ticket(second, "The largest upload is 10 MB\\.");
+        said(second, typed("Fix it"));
+
+        assertThat(read()).contains("its text when the work started on 5 Dec 2026:", "The largest upload is 10 MB.").doesNotContain("Rewritten since");
+    }
+
+    /** Of a deleted task nothing is told, and neither is what it came from. */
+    @Test
+    void aTicketThatOnlyADeletedTaskCameFromIsToldWhenTheWordsNameIt()
+    {
+        AgentTask task = made(0);
+        String deleted = WorkLink.task(TaskId.random().toString());
+        saved.add(new WorkLink(WorkLink.task(task.id().toString()), CAME_FROM, deleted, "ws1", START, "task “The first half”", Optional.empty()));
+        saved.add(new WorkLink(deleted, WORKS_ON, WorkLink.pullRequest(8, 11), "ws1", START, "owner/repo#11 The first half", Optional.empty()));
+        saved.add(new WorkLink(deleted, CAME_FROM, WorkLink.jira("cloud", "10042"), "ws1", START, "DEMO-7 Uploads fail over 10 MB", Optional.empty()));
+        said(task, typed("The other half of DEMO-7"));
+        named(task, "10042", "DEMO-7 Uploads fail over 10 MB", Optional.of("The largest upload is 10 MB\\."));
+
+        assertThat(lines(read())).containsExactly("The user's words that started the work on 3 Dec 2026:",
+                "Ticket “DEMO-7 Uploads fail over 10 MB”, which the user's words name, its text as Shifting saved it last:");
+    }
+
+    private void named(AgentTask task, String id, String title, Optional<String> text)
+    {
+        saved.add(new WorkLink(WorkLink.task(task.id().toString()), NAMED, WorkLink.jira("cloud", id), "ws1", START, title, Optional.empty()));
+        JiraIssue ticket = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(ticket.body()).thenReturn(text.orElse(""));
+        when(jira.cachedIssue("cloud", id)).thenReturn(text.map(_ -> ticket));
     }
 
     @Test
