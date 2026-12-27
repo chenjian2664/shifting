@@ -249,6 +249,18 @@ private func pushed(_ signed: SignedPayload, from mac: UUID, to phone: UUID, sea
   #expect(AlertContent.proven(in: brought, for: mac, keys: paired) == nil && AlertContent.proven(in: left, for: mac, keys: nil) == nil)
 }
 
+/// The App Store updates a phone by itself, and the first notification after that comes before anyone opened the app.
+@Test func aNotificationTakesAnAnswerWithTheKeysAnOlderAppSaved() throws {
+  let file = URL.temporaryDirectory.appending(path: "alert-keys-\(UUID()).json")
+  defer { try? FileManager.default.removeItem(at: file) }
+  #expect(AlertKeys.load(from: file) == nil)
+  try Data(#"{"accountScope":"\#(String(repeating: "a", count: 64))","phoneID":"\#(UUID())","macs":[]}"#.utf8).write(to: file)
+  let mac = UUID()
+  let content = AlertContent(verdict: "Run the tests?", command: "npm test", facts: [], option: .init(id: "allow", label: "Allow once"), card: "task:t1", secondary: nil)
+  let left = try content.userInfo(for: mac, keys: #require(AlertKeys.load(from: file)))
+  #expect(AlertContent.proven(in: left, for: mac, keys: AlertKeys.load(from: file)) == content)
+}
+
 @Test func iCloudCarriesWhatAPhoneWantsAndDidntGetByPush() {
   let decision = PhoneAlerts.Alert(id: "d1", kind: .decision, label: "Approval", expiresAt: now + 60000)
   let result = PhoneAlerts.Alert(id: "result-r1", kind: .result, label: "Delivered", expiresAt: now + 60000)

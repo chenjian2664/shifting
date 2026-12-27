@@ -54,9 +54,9 @@ public extension AlertKeys {
     FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?.appending(path: "alert-keys.json")
   }
 
-  func save() throws {
-    guard let file = Self.file else { return }
-    try JSONEncoder().encode(keepingSecret(of: Self.load())).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  func save(to file: URL? = Self.file) throws {
+    guard let file else { return }
+    try JSONEncoder().encode(keepingSecret(of: Self.saved(in: file))).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
   /// With the secret there was, so an answer in a notification that shows already still counts, or a new one.
@@ -66,10 +66,17 @@ public extension AlertKeys {
     return keys
   }
 
-  /// Nil before the phone's first unlock, or with nothing paired.
-  static func load() -> AlertKeys? {
-    guard let file, let data = try? Data(contentsOf: file) else { return nil }
-    return try? JSONDecoder().decode(AlertKeys.self, from: data)
+  /// Nil before the phone's first unlock, or with nothing paired. Keys that an app from before the secret saved get theirs here: a phone
+  /// updates by itself, and its next notification has to take an answer before anyone opens the app.
+  static func load(from file: URL? = Self.file) -> AlertKeys? {
+    guard let file, let keys = saved(in: file) else { return nil }
+    guard keys.secret == nil else { return keys }
+    try? keys.save(to: file)
+    return saved(in: file)
+  }
+
+  private static func saved(in file: URL) -> AlertKeys? {
+    (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(AlertKeys.self, from: $0) }
   }
 
   static func remove() {
