@@ -125,18 +125,18 @@ class TestJiraController
         JiraQuery team = new JiraQuery(Optional.of(7L), ImmutableList.of(8L, 9L), JiraQuery.Sprints.ACTIVE, false, ImmutableList.of("712020:dana"), Optional.of("team-1"), true);
         JiraDtos.IssuePage page = new JiraDtos.IssuePage(ImmutableList.of(detail().issue()), Optional.of(UPDATED), Optional.empty(), Optional.of("last"),
                 ImmutableList.of(new JiraDtos.Sprint(8, "Lake 31", "active", Optional.empty(), Optional.empty(), Optional.of(82L))), ImmutableList.of());
-        when(jira.issues("connection", "cloud", team, false, Optional.empty())).thenReturn(page);
-        when(jira.issues("connection", "cloud", team, true, Optional.of(cursor))).thenReturn(page);
+        when(jira.issues("connection", "cloud", team, Optional.of("workspace"), false, Optional.empty())).thenReturn(page);
+        when(jira.issues("connection", "cloud", team, Optional.of("workspace"), true, Optional.of(cursor))).thenReturn(page);
         // Exactly what the window sends.
         String query = """
-                {"query":{"boardId":7,"sprintIds":[8,9],"sprints":"ACTIVE","mine":false,"people":["712020:dana"],"team":"team-1","completed":true},"nextPageToken":%s}
+                {"query":{"boardId":7,"sprintIds":[8,9],"sprints":"ACTIVE","mine":false,"people":["712020:dana"],"team":"team-1","completed":true},"workspaceId":"workspace","nextPageToken":%s}
                 """;
         JsonNode read = send(post(SITE + "/issues"), query.formatted("null"));
         assertThat(read.at("/issues/0/key").asText()).isEqualTo("APP-7");
         assertThat(read.at("/sprints/0/boardId").asLong()).isEqualTo(82);
         assertThat(send(post(SITE + "/issues/refresh"), query.formatted('"' + cursor + '"')).path("nextPageToken").asText()).isEqualTo("last");
         send(post(SITE + "/issues"), "{\"query\":{\"boardId\":null,\"sprintIds\":[],\"sprints\":\"ANY\",\"mine\":true,\"people\":[],\"team\":null,\"completed\":false}}");
-        verify(jira).issues("connection", "cloud", JiraQuery.ALL_MINE, false, Optional.empty());
+        verify(jira).issues("connection", "cloud", JiraQuery.ALL_MINE, Optional.empty(), false, Optional.empty());
     }
 
     @Test

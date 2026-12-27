@@ -340,6 +340,8 @@ class TestJiraService
         JiraIssue issue = ticketIssue("connection");
         cache.write("connection.cloud.issue.1001", issue);
         cache.write("other.cloud.issue.1001", ticketIssue("other"));
+        JiraDtos.Connection account = remote.get("connection");
+        when(remote.list()).thenReturn(ImmutableList.of(account));
         when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace("workspace", "Shifting")));
         assertThatThrownBy(() -> jira.epic("connection", "cloud", "1001", true)).hasMessageContaining("Assign a Shifting workspace");
         assertThatThrownBy(() -> jira.assignWorkspace("connection", "cloud", "1001", "missing")).hasMessageContaining("missing");
@@ -347,11 +349,11 @@ class TestJiraService
                 .contains(new JiraDtos.WorkspaceLink("workspace", "Shifting"));
         assertThat(jira.epic("connection", "cloud", "1001", true).issue().isEpic()).isTrue();
         assertThat(jira.assignedWorkspace("cloud", "1001")).contains("workspace");
-        assertThat(jira.workspaceIssues("workspace", false).issues()).extracting(JiraIssue::id).containsExactly("1001");
+        assertThat(ticketsOf("workspace", false).issues()).extracting(JiraIssue::id).containsExactly("1001");
         verifyNoInteractions(workService);
         assertThat(jira.epic("connection", "cloud", "1001", false).issue().isEpic()).isFalse();
         verify(workService).releaseEpic("workspace", "JIRA:5:cloud:1001");
-        verifyNoInteractions(remote);
+        verify(remote, never()).request(anyString(), anyString(), anyString(), anyString(), any());
         assertThat(jira.refreshIssue("connection", "cloud", "1001").workspace()).contains(new JiraDtos.WorkspaceLink("workspace", "Shifting"));
         JiraCache reopenedCache = new JiraCache(settings, mapper);
         JiraIssueContextImpl reopenedContext = new JiraIssueContextImpl(new JiraCache(settings, mapper), tasks, workspaces, workItems, recent, ownership);
@@ -367,31 +369,40 @@ class TestJiraService
     }
 
     @Test
-    void workspaceTicketsSurviveBoardEvictionAndFailedRefresh()
+    void workspaceTicketsShowBeforeJiraAnswersAndAfterAFailedRefresh()
             throws Exception
     {
         cache.write("connection.cloud.issue.1001", ticketIssue("connection"));
+        JiraDtos.Connection account = remote.get("connection");
+        when(remote.list()).thenReturn(ImmutableList.of(account));
         when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace("workspace", "Workspace")));
         when(workspaces.findById("other")).thenReturn(Optional.of(workspace("other", "Other")));
         jira.assignWorkspace("connection", "cloud", "1001", "workspace");
-        cache.write("scopes", ImmutableList.of());
         cache.write("connection.cloud.issue.1001.detail", "not a ticket snapshot");
-        assertThat(jira.workspaceIssues("workspace", false).issues()).extracting(JiraIssue::id).containsExactly("1001");
-        assertThat(jira.workspaceIssues("other", false).issues()).isEmpty();
-        assertThatThrownBy(() -> jira.workspaceIssues("missing", false)).hasMessageContaining("missing");
-        verifyNoInteractions(remote);
+        assertThat(ticketsOf("workspace", false).issues()).extracting(JiraIssue::id).containsExactly("1001");
+        assertThat(ticketsOf("other", false).issues()).isEmpty();
+        assertThatThrownBy(() -> ticketsOf("missing", false)).hasMessageContaining("missing");
+        verify(remote, never()).request(anyString(), anyString(), anyString(), anyString(), any());
 
-        doReturn(ticket()).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001?"), eq("GET"), any());
-        assertThat(jira.workspaceIssues("workspace", true).error()).isEmpty();
-        doThrow(new IllegalStateException("Offline")).when(remote)
-                .request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001?"), eq("GET"), any());
-        JiraDtos.IssuePage stale = jira.workspaceIssues("workspace", true);
-        assertThat(stale.issues()).extracting(JiraIssue::id).containsExactly("1001");
-        assertThat(stale.error()).hasValueSatisfying(error -> assertThat(error).contains("Showing saved tickets"));
+        doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Offline")).when(remote)
+                .request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/search/jql"), eq("GET"), any());
+        doReturn(json("[]")).when(remote).request("connection", "cloud", "/rest/api/3/field", "GET", Optional.empty());
+        JiraDtos.IssuePage unread = ticketsOf("workspace", true);
+        assertThat(unread.issues()).extracting(JiraIssue::id).containsExactly("1001");
+        assertThat(unread.fetchedAt()).isEmpty();
+        assertThat(unread.error()).contains("Offline");
+        doReturn(json("{\"issues\":[" + ticket() + "],\"isLast\":true}")).when(remote)
+                .request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/search/jql"), eq("GET"), any());
+        assertThat(ticketsOf("workspace", true).error()).isEmpty();
         saved.remove("jira.connection.cloud.issue.1001.detail");
         jira.assignWorkspace("connection", "cloud", "1001", "other");
-        assertThat(jira.workspaceIssues("workspace", false).issues()).isEmpty();
-        assertThat(jira.workspaceIssues("other", false).issues()).extracting(JiraIssue::id).containsExactly("1001");
+        assertThat(ticketsOf("workspace", false).issues()).isEmpty();
+        assertThat(ticketsOf("other", false).issues()).extracting(JiraIssue::id).containsExactly("1001");
+    }
+
+    private JiraDtos.IssuePage ticketsOf(String workspaceId, boolean refresh)
+    {
+        return jira.issues("connection", "cloud", JiraQuery.EVERYTHING, Optional.of(workspaceId), refresh, Optional.empty());
     }
 
     @Test
@@ -469,7 +480,7 @@ class TestJiraService
         doReturn(json("{\"issues\":[" + ticket() + "],\"isLast\":true}")).when(remote)
                 .request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/search/jql"), eq("GET"), any());
         jira.poll();
-        assertThat(jira.issues("connection", "cloud", JiraQuery.ALL_MINE, false, Optional.empty()).issues())
+        assertThat(jira.issues("connection", "cloud", JiraQuery.ALL_MINE, Optional.empty(), false, Optional.empty()).issues())
                 .extracting(JiraIssue::id).containsExactly("1001");
         verify(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/search/jql"), eq("GET"), any());
     }

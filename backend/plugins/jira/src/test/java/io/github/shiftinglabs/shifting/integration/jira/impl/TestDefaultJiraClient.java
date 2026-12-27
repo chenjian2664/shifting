@@ -764,7 +764,7 @@ class TestDefaultJiraClient
         assertThat(requests.getLast()).contains("jql=(assignee = currentUser() OR cf[123] = currentUser() OR cf[456] = currentUser()) ORDER BY");
         // This site has no sprint field, so there is nothing to keep out.
         jira.issues("connection", "cloud", new JiraQuery(Optional.empty(), ImmutableList.of(), JiraQuery.Sprints.ACTIVE, true, ImmutableList.of(), Optional.empty(), true),
-                true, Optional.empty());
+                Optional.empty(), true, Optional.empty());
         assertThat(requests.getLast()).contains("jql=statusCategory = Done AND (assignee = currentUser() OR").doesNotContain("openSprints");
         verify(remote, times(1)).request("connection", "cloud", "/rest/api/3/field", "GET", Optional.empty());
     }
@@ -778,18 +778,88 @@ class TestDefaultJiraClient
                    "customfield_20":[{"id":8,"name":"Old","state":"closed","boardId":82},{"id":9,"name":"Now","state":"active","boardId":82,"endDate":"2026-10-01T00:00:00.000Z"}],
                    "customfield_30":{"id":"team-1","name":"Storage"}}}],"isLast":true}
                 """);
-        JiraDtos.IssuePage active = jira.issues("connection", "cloud", list(JiraQuery.Sprints.ACTIVE), true, Optional.empty());
+        JiraDtos.IssuePage active = jira.issues("connection", "cloud", list(JiraQuery.Sprints.ACTIVE), Optional.empty(), true, Optional.empty());
         assertThat(requests).singleElement().asString().contains("jql=sprint in openSprints() ORDER BY updated DESC", "description,customfield_20,customfield_30");
         assertThat(active.sprints()).containsExactly(new JiraDtos.Sprint(9, "Now", "active", Optional.empty(), Optional.of("2026-10-01T00:00:00.000Z"), Optional.of(82L)));
         assertThat(active.teams()).containsExactly(new JiraDtos.Choice("team-1", "Storage"));
-        assertThat(jira.issues("connection", "cloud", list(JiraQuery.Sprints.ACTIVE), false, Optional.empty())).isEqualTo(active);
-        jira.issues("connection", "cloud", list(JiraQuery.Sprints.BACKLOG), true, Optional.empty());
+        assertThat(jira.issues("connection", "cloud", list(JiraQuery.Sprints.ACTIVE), Optional.empty(), false, Optional.empty())).isEqualTo(active);
+        jira.issues("connection", "cloud", list(JiraQuery.Sprints.BACKLOG), Optional.empty(), true, Optional.empty());
         assertThat(requests.getLast()).contains("jql=(sprint is EMPTY OR sprint not in openSprints()) AND statusCategory != Done ORDER BY");
         jira.issues("connection", "cloud", new JiraQuery(Optional.empty(), ImmutableList.of(9L, 10L), JiraQuery.Sprints.ANY, false, ImmutableList.of("dana", "712020:ab-c"),
-                Optional.of("team-1"), false), true, Optional.empty());
+                Optional.of("team-1"), false), Optional.empty(), true, Optional.empty());
         assertThat(requests.getLast()).contains("jql=(assignee in (\"dana\", \"712020:ab-c\") OR assignee in membersOf(\"id:team-1\")) AND sprint in (9, 10) ORDER BY");
         assertThatThrownBy(() -> new JiraQuery(Optional.empty(), ImmutableList.of(), JiraQuery.Sprints.ANY, false, ImmutableList.of("a\") OR (1=1"), Optional.empty(), false))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aWorkspacesListAsksForItsOwnTicketsAlone()
+            throws Exception
+    {
+        ticketsOf("workspace", "1001", "1002");
+        ticketsOf("other", "2001");
+        List<String> requests = searches("{\"issues\":[" + ticket() + "],\"nextPageToken\":\"next\"}");
+        JiraDtos.IssuePage first = jira.issues("connection", "cloud", JiraQuery.EVERYTHING, Optional.of("workspace"), true, Optional.empty());
+        assertThat(requests).singleElement().asString().containsPattern("jql=id in \\((1001,1002|1002,1001)\\) ORDER BY updated DESC");
+        assertThat(first.issues()).extracting(JiraIssue::id).containsExactly("1001");
+        assertThat(first.nextPageToken()).contains("next");
+        jira.issues("connection", "cloud", list(JiraQuery.Sprints.ACTIVE), Optional.of("other"), true, Optional.empty());
+        assertThat(requests.getLast()).contains("jql=id in (2001) AND sprint in openSprints() ORDER BY");
+        assertThat(jira.issues("connection", "cloud", JiraQuery.EVERYTHING, Optional.of("workspace"), false, Optional.empty())).isEqualTo(first);
+        assertThat(jira.issues("connection", "cloud", JiraQuery.EVERYTHING, Optional.empty(), false, Optional.empty()).issues()).isEmpty();
+
+        ticketsOf("other", "1001");
+        assertThat(jira.issues("connection", "cloud", JiraQuery.EVERYTHING, Optional.of("workspace"), false, Optional.empty()).issues()).isEmpty();
+        // Nothing to name means nothing to ask for, not every ticket of the site.
+        JiraDtos.IssuePage none = jira.issues("connection", "cloud", JiraQuery.EVERYTHING, Optional.of("empty"), true, Optional.empty());
+        assertThat(none.issues()).isEmpty();
+        assertThat(none.fetchedAt()).isPresent();
+        assertThat(requests).hasSize(2);
+    }
+
+    @Test
+    void aTicketThatIsGoneLeavesTheRestOfAWorkspacesListInPlace()
+            throws Exception
+    {
+        ticketsOf("workspace", "1001", "1002");
+        List<String> requests = new ArrayList<>();
+        doAnswer(call -> {
+            String path = URLDecoder.decode(call.getArgument(2), StandardCharsets.UTF_8);
+            if (path.contains("jql=parent")) {
+                return json("{\"issues\":[]}");
+            }
+            requests.add(path);
+            if (path.contains("1002")) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Jira does not have this ticket.");
+            }
+            return json("{\"issues\":[" + ticket() + "],\"isLast\":true}");
+        }).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/search/jql"), eq("GET"), any());
+        doThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found")).when(remote)
+                .request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1002?"), eq("GET"), any());
+        JiraDtos.IssuePage page = jira.issues("connection", "cloud", JiraQuery.EVERYTHING, Optional.of("workspace"), true, Optional.empty());
+        assertThat(page.issues()).extracting(JiraIssue::id).containsExactly("1001");
+        assertThat(page.error()).isEmpty();
+        assertThat(requests).hasSize(2);
+        jira.issues("connection", "cloud", JiraQuery.EVERYTHING, Optional.of("workspace"), true, Optional.empty());
+        assertThat(requests).hasSize(3);
+        verify(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1002?"), eq("GET"), any());
+    }
+
+    /** Saves tickets that belong to a workspace, as the host says of them. */
+    private void ticketsOf(String workspaceId, String... issueIds)
+            throws Exception
+    {
+        JiraDtos.Connection connection = remote.get("connection");
+        when(remote.list()).thenReturn(ImmutableList.of(connection));
+        for (String id : issueIds) {
+            ObjectNode ticket = (ObjectNode) ticket();
+            ticket.put("id", id);
+            cache.write("connection.cloud.issue." + id, JiraMapping.issue("connection", "cloud", "https://example.atlassian.net", ticket));
+            when(context.metadata(argThat(issue -> issue != null && issue.id().equals(id)))).thenAnswer(call -> {
+                JiraIssue issue = call.getArgument(0);
+                return issue.withMetadata(false, Optional.empty(), Optional.of(new JiraDtos.WorkspaceLink(workspaceId, workspaceId)));
+            });
+        }
     }
 
     @Test
@@ -835,7 +905,7 @@ class TestDefaultJiraClient
                   {"id":"1002","key":"ENG-8","fields":{"updated":"2026-09-26T01:00:00.000+0000","customfield_20":[{"id":12,"name":"Ops","state":"active","boardId":83}]}}],"isLast":true}
                 """);
         jira.issues("connection", "cloud", new JiraQuery(Optional.empty(), ImmutableList.of(), JiraQuery.Sprints.ACTIVE, true, ImmutableList.of(), Optional.empty(), false),
-                true, Optional.empty());
+                Optional.empty(), true, Optional.empty());
         doReturn(json("""
                 {"values":[{"id":9,"name":"Current","state":"active"},{"id":7,"name":"Older","state":"closed"},{"id":8,"name":"Previous","state":"closed"}],"isLast":true}
                 """)).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/agile/1.0/board/82/sprint?"), eq("GET"), any());
@@ -993,10 +1063,10 @@ class TestDefaultJiraClient
         jira.refreshWatched();
         assertThat(pages).hasValue(20);
         assertThat(requests).allSatisfy(path -> assertThat(path).contains("jql=assignee = currentUser() ORDER BY updated DESC"));
-        JiraDtos.IssuePage cached = jira.issues("connection", "cloud", JiraQuery.ALL_MINE, false, Optional.empty());
+        JiraDtos.IssuePage cached = jira.issues("connection", "cloud", JiraQuery.ALL_MINE, Optional.empty(), false, Optional.empty());
         assertThat(cached.issues()).hasSize(20);
         assertThat(cached.nextPageToken()).contains("page-20");
-        assertThat(jira.issues("connection", "cloud", JiraQuery.ALL_MINE, true, cached.nextPageToken()).issues()).hasSize(21);
+        assertThat(jira.issues("connection", "cloud", JiraQuery.ALL_MINE, Optional.empty(), true, cached.nextPageToken()).issues()).hasSize(21);
     }
 
     @Test
@@ -1011,9 +1081,15 @@ class TestDefaultJiraClient
             }
             return json("{\"issues\":[],\"isLast\":true}");
         });
-        jira.issues("connection", "cloud", list(JiraQuery.Sprints.ACTIVE), true, Optional.empty());
+        jira.issues("connection", "cloud", list(JiraQuery.Sprints.ACTIVE), Optional.empty(), true, Optional.empty());
         assertThat(read.await(5, SECONDS)).isTrue();
         assertThat(saved.get("jira.watched")).contains("\"mine\":true").doesNotContain("ACTIVE");
+        // Saved before a list could belong to a workspace, it names the same site.
+        String earlier = saved.get("jira.watched").replace(",\"workspaceId\":null", "");
+        assertThat(earlier).doesNotContain("workspaceId");
+        saved.put("jira.watched", earlier);
+        jira.issues("connection", "cloud", list(JiraQuery.Sprints.ACTIVE), Optional.empty(), true, Optional.empty());
+        assertThat(saved.get("jira.watched")).isEqualTo(earlier);
     }
 
     @Test
@@ -1435,7 +1511,7 @@ class TestDefaultJiraClient
     {
         List<Long> sprints = sprintId.stream().collect(ImmutableList.toImmutableList());
         JiraQuery query = new JiraQuery(boardId, sprints, JiraQuery.Sprints.ANY, mine, ImmutableList.of(), Optional.empty(), completed);
-        return jira.issues("connection", "cloud", query, refresh, nextPageToken);
+        return jira.issues("connection", "cloud", query, Optional.empty(), refresh, nextPageToken);
     }
 
     private static JiraQuery list(JiraQuery.Sprints sprints)

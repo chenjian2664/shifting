@@ -37,7 +37,8 @@ public interface JiraClient
     /** A board's sprints, or without one those of every board the account's own active sprints are on. The newest sprint comes first. */
     List<JiraDtos.Sprint> sprints(String connectionId, String cloudId, Optional<Long> boardId, boolean refresh);
 
-    JiraDtos.IssuePage issues(String connectionId, String cloudId, JiraQuery query, boolean refresh, Optional<String> nextPageToken);
+    /** One page of a list, of the tickets that belong to {@code workspaceId} alone where it is given. */
+    JiraDtos.IssuePage issues(String connectionId, String cloudId, JiraQuery query, Optional<String> workspaceId, boolean refresh, Optional<String> nextPageToken);
 
     JiraIssue issue(String connectionId, String cloudId, String issueId);
 

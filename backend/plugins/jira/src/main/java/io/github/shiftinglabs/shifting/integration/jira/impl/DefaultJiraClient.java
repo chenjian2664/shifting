@@ -18,6 +18,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.google.common.base.Suppliers;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -79,6 +81,8 @@ public class DefaultJiraClient
     private static final String KEY = "[A-Z][A-Z0-9_]*-[1-9][0-9]*";
     private static final Pattern ISSUE_CACHE_KEY = Pattern.compile("[A-Za-z0-9_-]+\\.([A-Za-z0-9_-]+)\\.issue\\.([A-Za-z0-9_-]+)");
     private static final int MAX_PAGES = 20;
+    // ponytail: one search names every ticket of a workspace, and its address has to stay short; ask in parts once a workspace has more.
+    private static final int MAX_NAMED = 500;
     /** A ticket that was read so shortly after it changed is read once more: a comment that came just as it was read can be missing. */
     private static final Duration SETTLED = Duration.ofMinutes(1);
     private static final String WATCHED_KEY = "watched";
@@ -93,6 +97,8 @@ public class DefaultJiraClient
     private final Map<Scope, FutureTask<JiraDtos.IssuePage>> refreshes = new ConcurrentHashMap<>();
     // Which rows hold the ticket with a key. Going through every saved ticket is slow, so it happens once and each save adds its own.
     private final Supplier<Map<String, Set<String>>> rows = Suppliers.memoize(this::savedRows);
+    /** Whether Jira still has a workspace's ticket for this account. Asked only once a search was refused, and forgotten after a while. */
+    private final Cache<String, Boolean> present = CacheBuilder.newBuilder().expireAfterWrite(Duration.ofHours(1)).build();
 
     public DefaultJiraClient(DefaultJiraConnections connections, JiraCache cache, JiraActivityLog activity, JiraIssueContext context, JiraSiteFields fields, ObjectMapper responses)
     {
@@ -173,9 +179,9 @@ public class DefaultJiraClient
     }
 
     @Override
-    public JiraDtos.IssuePage issues(String connectionId, String cloudId, JiraQuery query, boolean refresh, Optional<String> nextPageToken)
+    public JiraDtos.IssuePage issues(String connectionId, String cloudId, JiraQuery query, Optional<String> workspaceId, boolean refresh, Optional<String> nextPageToken)
     {
-        Scope scope = new Scope(segment(connectionId), segment(cloudId), query);
+        Scope scope = new Scope(segment(connectionId), segment(cloudId), query, workspaceId);
         checkArgument(nextPageToken.map(token -> !token.isBlank() && token.length() <= 16384).orElse(true), "Invalid page token");
         checkArgument(refresh || nextPageToken.isEmpty(), "Page tokens require a refresh");
         if (refresh) {
@@ -210,6 +216,13 @@ public class DefaultJiraClient
         if (nextPageToken.isPresent() && !nextPageToken.equals(previous.nextPageToken())) {
             return previous;
         }
+        List<String> named = scope.workspaceId().isEmpty() ? ImmutableList.of() : tickets(scope).stream().map(JiraIssue::id)
+                .filter(id -> !Boolean.FALSE.equals(present.getIfPresent(issueKey(scope.connectionId(), scope.cloudId(), id)))).limit(MAX_NAMED).collect(toImmutableList());
+        if (scope.workspaceId().isPresent() && named.isEmpty()) {
+            JiraDtos.IssuePage page = new JiraDtos.IssuePage(ImmutableList.of(), Optional.of(Instant.now()), Optional.empty(), Optional.empty());
+            cache.write(scope.key(), page);
+            return page;
+        }
         try {
             String siteUrl = connections.site(scope.connectionId(), scope.cloudId()).url();
             JiraQuery wanted = scope.query();
@@ -220,7 +233,7 @@ public class DefaultJiraClient
             params.put("fields", Stream.of(Stream.of(BOARD_FIELDS), wanted.boardId().isEmpty() ? Stream.of("description") : Stream.<String>empty(),
                             site.sprint().stream(), site.team().stream())
                     .flatMap(each -> each).collect(joining(",")));
-            params.put("jql", jql(wanted, site));
+            params.put("jql", jql(wanted, site, named));
             nextPageToken.ifPresent(token -> params.put("nextPageToken", token));
             JsonNode response = get(scope.connectionId(), scope.cloudId(),
                     query(wanted.boardId().map(id -> "/rest/software/1.0/board/" + id + "/issue").orElse("/rest/api/3/search/jql"), params));
@@ -255,12 +268,47 @@ public class DefaultJiraClient
             return page;
         }
         catch (ResponseStatusException failure) {
+            // Jira refuses a whole search that names a ticket it doesn't have. Without that one the list starts again.
+            if (failure.getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY && findsGone(scope, named)) {
+                return fetchScope(scope, Optional.empty());
+            }
             JiraDtos.IssuePage failed = new JiraDtos.IssuePage(previous.issues(), previous.fetchedAt(),
                     Optional.of(reason(failure)),
                     previous.nextPageToken(), previous.sprints(), previous.teams());
             cache.write(scope.key(), failed);
             return failed;
         }
+    }
+
+    /** The saved tickets of the scope's workspace, the last changed first. */
+    private List<JiraIssue> tickets(Scope scope)
+    {
+        return cachedIssues(scope.connectionId(), scope.cloudId()).stream().filter(scope::holds)
+                .sorted(Comparator.comparing(JiraIssue::updatedAt).reversed()).collect(toImmutableList());
+    }
+
+    /** Asks for each of these tickets that was not asked for lately, and answers whether one is gone. */
+    private boolean findsGone(Scope scope, List<String> issueIds)
+    {
+        boolean found = false;
+        for (String id : issueIds) {
+            String key = issueKey(scope.connectionId(), scope.cloudId(), id);
+            if (present.getIfPresent(key) != null) {
+                continue;
+            }
+            try {
+                refreshIssue(scope.connectionId(), scope.cloudId(), id);
+                present.put(key, true);
+            }
+            catch (ResponseStatusException failure) {
+                if (failure.getStatusCode() != HttpStatus.NOT_FOUND) {
+                    return found;
+                }
+                present.put(key, false);
+                found = true;
+            }
+        }
+        return found;
     }
 
     /** The page names what could not be read, so this is only why. */
@@ -274,9 +322,13 @@ public class DefaultJiraClient
         return Stream.concat(second.stream(), first.stream()).collect(toImmutableMap(id, value -> value, (kept, _) -> kept)).values().asList();
     }
 
-    private static String jql(JiraQuery query, JiraSiteFields.Fields site)
+    /** The search for a list, among the {@code named} tickets alone unless there are none. */
+    private static String jql(JiraQuery query, JiraSiteFields.Fields site, List<String> named)
     {
         List<String> clauses = new ArrayList<>();
+        if (!named.isEmpty()) {
+            clauses.add("id in (" + String.join(",", named) + ")");
+        }
         if (query.completed()) {
             clauses.add("statusCategory = Done");
         }
@@ -1066,7 +1118,9 @@ public class DefaultJiraClient
     {
         JiraDtos.IssuePage page = cache.read(scope.key(), JiraDtos.IssuePage.class).orElseGet(() -> new JiraDtos.IssuePage(ImmutableList.of(), Optional.empty(),
                 Optional.empty(), Optional.empty()));
-        List<JiraIssue> issues = page.issues().stream().map(item -> issue(item.connectionId(), item.cloudId(), item.id()))
+        // Until Jira answered for a workspace's whole list, that is what is saved of its tickets.
+        boolean unread = page.fetchedAt().isEmpty() && scope.workspaceId().isPresent() && scope.query().equals(JiraQuery.EVERYTHING);
+        List<JiraIssue> issues = (unread ? tickets(scope) : page.issues()).stream().map(item -> issue(item.connectionId(), item.cloudId(), item.id())).filter(scope::holds)
                 .filter(issue -> !scope.query().completed() || "done".equals(issue.status().category())).collect(toImmutableList());
         return new JiraDtos.IssuePage(issues, page.fetchedAt(), page.error(), page.nextPageToken(), page.sprints(), page.teams());
     }
@@ -1128,11 +1182,23 @@ public class DefaultJiraClient
         return siteKey(connectionId, cloudId) + ".issue." + segment(issueId);
     }
 
-    private record Scope(String connectionId, String cloudId, JiraQuery query)
+    /** One list of a site: of everything there, or of the tickets that belong to {@code workspaceId} alone. */
+    private record Scope(String connectionId, String cloudId, JiraQuery query, Optional<String> workspaceId)
     {
+        Scope(String connectionId, String cloudId, JiraQuery query)
+        {
+            this(connectionId, cloudId, query, Optional.empty());
+        }
+
         String key()
         {
-            return siteKey(connectionId, cloudId) + ".list." + stableId(query.toString());
+            return siteKey(connectionId, cloudId) + workspaceId.map(id -> ".workspace." + segment(id)).orElse("") + ".list." + stableId(query.toString());
+        }
+
+        /** A ticket that was given to another workspace has left this list. */
+        boolean holds(JiraIssue issue)
+        {
+            return workspaceId.map(id -> issue.workspace().filter(workspace -> workspace.id().equals(id)).isPresent()).orElse(true);
         }
     }
 

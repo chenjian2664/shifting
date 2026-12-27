@@ -44,7 +44,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -387,36 +386,15 @@ public class JiraService
         return client.sprints(connectionId, cloudId, boardId, refresh);
     }
 
-    public JiraDtos.IssuePage issues(String connectionId, String cloudId, JiraQuery query, boolean refresh, Optional<String> nextPageToken)
+    public JiraDtos.IssuePage issues(String connectionId, String cloudId, JiraQuery query, Optional<String> workspaceId, boolean refresh, Optional<String> nextPageToken)
     {
-        return client.issues(connectionId, cloudId, query, refresh, nextPageToken);
+        workspaceId.ifPresent(id -> WorkspaceException.requireWorkspace(workspaces, id));
+        return client.issues(connectionId, cloudId, query, workspaceId, refresh, nextPageToken);
     }
 
     public JiraIssue issue(String connectionId, String cloudId, String issueId)
     {
         return client.issue(connectionId, cloudId, issueId);
-    }
-
-    public JiraDtos.IssuePage workspaceIssues(String workspaceId, boolean refresh)
-    {
-        WorkspaceException.requireWorkspace(workspaces, workspaceId);
-        List<JiraIssue> assigned = client.cachedIssues().stream()
-                .filter(issue -> issue.workspace().filter(workspace -> workspace.id().equals(workspaceId)).isPresent())
-                .sorted(Comparator.comparing(JiraIssue::updatedAt).reversed()).collect(ImmutableList.toImmutableList());
-        List<JiraIssue> result = new ArrayList<>();
-        Optional<String> error = Optional.empty();
-        for (JiraIssue issue : assigned) {
-            if (refresh) {
-                try {
-                    issue = client.refreshIssue(issue.connectionId(), issue.cloudId(), issue.id());
-                }
-                catch (RuntimeException failure) {
-                    error = Optional.of("Some tickets could not be refreshed. Showing saved tickets. Refresh to try again.");
-                }
-            }
-            result.add(issue);
-        }
-        return new JiraDtos.IssuePage(result, refresh && error.isEmpty() ? Optional.of(Instant.now()) : Optional.empty(), error, Optional.empty());
     }
 
     public Optional<JiraIssue> cachedIssue(String cloudId, String issueId)

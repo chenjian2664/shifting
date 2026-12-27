@@ -41,6 +41,9 @@ public record JiraQuery(Optional<Long> boardId, List<Long> sprintIds, Sprints sp
         ANY
     }
 
+    /** Everyone's tickets, wherever they are. */
+    public static final JiraQuery EVERYTHING = new JiraQuery(Optional.empty(), ImmutableList.of(), Sprints.ANY, false, ImmutableList.of(), Optional.empty(), false);
+
     /** The account's own tickets, wherever they are. */
     public static final JiraQuery ALL_MINE = new JiraQuery(Optional.empty(), ImmutableList.of(), Sprints.ANY, true, ImmutableList.of(), Optional.empty(), false);
 

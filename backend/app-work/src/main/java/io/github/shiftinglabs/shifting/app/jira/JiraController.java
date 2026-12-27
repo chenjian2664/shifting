@@ -150,7 +150,7 @@ public class JiraController
     @PostMapping(SITE + "/issues")
     public JiraDtos.IssuePage issues(@PathVariable String connectionId, @PathVariable String cloudId, @RequestBody Tickets request)
     {
-        return jira.issues(connectionId, cloudId, request.query(), false, Optional.empty());
+        return jira.issues(connectionId, cloudId, request.query(), request.workspaceId(), false, Optional.empty());
     }
 
     /** What changed on these tickets, from what is saved or, asked to refresh, from Jira. */
@@ -167,22 +167,10 @@ public class JiraController
         return news.looked(connectionId, cloudId, request.issueIds());
     }
 
-    @GetMapping("/workspaces/{workspaceId}/issues")
-    public JiraDtos.IssuePage workspaceIssues(@PathVariable String workspaceId)
-    {
-        return jira.workspaceIssues(workspaceId, false);
-    }
-
-    @PostMapping("/workspaces/{workspaceId}/issues/refresh")
-    public JiraDtos.IssuePage refreshWorkspaceIssues(@PathVariable String workspaceId)
-    {
-        return jira.workspaceIssues(workspaceId, true);
-    }
-
     @PostMapping(SITE + "/issues/refresh")
     public JiraDtos.IssuePage refreshIssues(@PathVariable String connectionId, @PathVariable String cloudId, @RequestBody Tickets request)
     {
-        return jira.issues(connectionId, cloudId, request.query(), true, request.nextPageToken());
+        return jira.issues(connectionId, cloudId, request.query(), request.workspaceId(), true, request.nextPageToken());
     }
 
     @PostMapping(SITE + "/keys/{key}/refresh")
@@ -291,7 +279,7 @@ public class JiraController
 
     public record Read(int dwellSeconds) {}
 
-    public record Tickets(JiraQuery query, Optional<String> nextPageToken) {}
+    public record Tickets(JiraQuery query, Optional<String> workspaceId, Optional<String> nextPageToken) {}
 
     public record Listed(List<String> issueIds)
     {
