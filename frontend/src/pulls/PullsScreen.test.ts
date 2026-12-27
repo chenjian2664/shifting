@@ -329,7 +329,7 @@ describe('responsive tab slots', () => {
     expect(visibleTabs('all', 352)).toEqual(['all', 'req', 'active']);
     expect(visibleTabs('all', 640)).toEqual(['all', 'req', 'active', 'monitored']);
     expect(tabLabels('all', 300)).toEqual(['Open', 'Review']);
-    expect(tabLabels('all', 640)).toEqual(['Open', 'Review', 'My work', 'Monitored']);
+    expect(tabLabels('all', 640)).toEqual(['Open', 'Review', 'Mine', 'Monitored']);
   });
 
   it('promotes a selected filter the order would hide into the last slot', () => {
@@ -361,9 +361,9 @@ describe('overflow menu', () => {
     const overflow = (tab: PullTab, width: number) =>
       PULL_TABS.filter(item => !visibleTabs(tab, width).includes(item.key)).map(item => item.label);
 
-    expect(overflow('all', 300)).toEqual(['My work', 'Monitored', 'Reviewed', 'Closed']);
+    expect(overflow('all', 300)).toEqual(['Mine', 'Monitored', 'Reviewed', 'Closed']);
     expect(overflow('all', 640)).toEqual(['Reviewed', 'Closed']);
-    expect(overflow('monitored', 300)).toEqual(['Review', 'My work', 'Reviewed', 'Closed']);
+    expect(overflow('monitored', 300)).toEqual(['Review', 'Mine', 'Reviewed', 'Closed']);
   });
 
   it('never puts a count on a tab', () => {

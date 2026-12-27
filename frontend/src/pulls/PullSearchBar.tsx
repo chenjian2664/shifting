@@ -16,7 +16,7 @@ import type { KeyboardEvent, Ref } from 'react';
 import '../css/pulls.css';
 
 /** The pull request list's search box, reused wherever pull requests are searched by title, #number or @author. */
-export default function PullSearchBar({ value, onChange, compact = false, placeholder, label, inputRef, autoFocus, readOnly, onKeyDown, className }: {
+export default function PullSearchBar({ value, onChange, compact = false, placeholder, label, inputRef, autoFocus, readOnly, onKeyDown, onBlur, className }: {
   value: string;
   onChange: (value: string) => void;
   /** A narrow list shortens the placeholder. */
@@ -27,6 +27,7 @@ export default function PullSearchBar({ value, onChange, compact = false, placeh
   autoFocus?: boolean;
   readOnly?: boolean;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  onBlur?: () => void;
   className?: string;
 }) {
   return <div className={`pulls-search${className === undefined ? '' : ` ${className}`}`}>
@@ -41,6 +42,7 @@ export default function PullSearchBar({ value, onChange, compact = false, placeh
       aria-label={label ?? 'Search pull requests by title, number, or author'}
       onChange={event => onChange(event.target.value)}
       onKeyDown={onKeyDown}
+      onBlur={onBlur}
     />
   </div>;
 }

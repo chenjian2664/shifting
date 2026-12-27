@@ -85,7 +85,7 @@ function world(files = filenames.map(fileOf), author = 'dana-park'): PullRequest
   } satisfies Partial<Bridge>;
   Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
   page = createFixtureRoot();
-  page.host.style.cssText = 'width: 1250px; height: 700px; display: flex';
+  page.host.style.cssText = 'width: 1250px; height: 700px; display: grid; grid-template: 100% / 100%';
   return details;
 }
 

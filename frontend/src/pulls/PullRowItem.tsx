@@ -11,37 +11,80 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LabelChip, nearestLabelColor, Spinner, useWaiting } from '@shifting/ui/slate';
+import { lineCount } from '@shifting/ui/displayText';
+import { ChecksRing, LabelChip, nearestLabelColor, Spinner, useWaiting } from '@shifting/ui/slate';
+import { Bell, BellRing, CircleAlert, CircleCheck, CircleX, GitMergeConflict, MessageCircle, type LucideIcon } from 'lucide-react';
 import Avatar from '../Avatar';
-import { Bell, BellRing, Check, CircleDashed, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, MessageCircle, X } from 'lucide-react';
+import { CardAge, SourceIcon } from '../cards/Card';
+import { repoName } from '../home/work';
+import RepoAvatar from '../RepoAvatar';
 import type { PullRow } from './model';
+import type { Standing } from './standing';
 
-export default function PullRowItem({ row, wide, selected, monitoring = false, onPick, onMonitor }: {
+/**
+ * One pull request of a list: its title and age, then one quiet line of what it is and, at its end, the one thing worth knowing.
+ * A wide list has room for all of it on one line (pulls.css).
+ */
+export default function PullRowItem({ row, selected, monitoring = false, repo = true, by = true, onPick, onMonitor }: {
   row: PullRow;
-  wide: boolean;
   selected: boolean;
   monitoring?: boolean;
+  /** Names the repository; a repository's own list doesn't repeat it. */
+  repo?: boolean;
+  /** Names the author; a list of the viewer's own doesn't. */
+  by?: boolean;
   onPick: () => void;
   onMonitor: () => void;
 }) {
+  const { additions, deletions, comments, labels } = row;
   return (
-    <div className={`pull-card${wide ? ' pull-card--wide' : ''}`} data-row={row.id}>
-      <button
-        type="button"
-        className={`pull-row${wide ? ' pull-row--wide' : ''}${selected ? ' is-selected' : ''}`}
-        aria-pressed={selected}
-        onClick={onPick}
-      >
-        {wide ? <WideRow row={row} /> : <NarrowRow row={row} />}
+    <div className="pull-card" data-row={row.id}>
+      <button type="button" className={`pull-row${selected ? ' is-selected' : ''}`} aria-pressed={selected} onClick={onPick}>
+        <SourceIcon source="pr" size={16} tinted ended={row.draft ? 'draft' : row.kind === 'open' ? null : row.kind} />
+        <span className="pull-row__title" title={row.title}>{row.title}</span>
+        <CardAge at={row.at} />
+        <span className="pull-row__under">
+          <span className="pull-row__where" title={repo ? `${row.repo} #${row.num}` : undefined}>
+            {repo && <><RepoAvatar owner={row.repo.split('/')[0]} repo={repoName(row.repo)} size={14} /><span className="pull-row__cut">{repoName(row.repo)}</span></>}
+            <span>#{row.num}</span>
+          </span>
+          <span className="pull-row__author" title={row.author}>{by && <><Avatar login={row.author} size={16} /><span className="pull-row__cut">{row.author}</span></>}</span>
+          {labels.length > 0 && <span className={`pull-row__labels${repo ? ' is-spare' : ''}`} title={labels.join(', ')}>
+            <LabelChip size="sm" color={nearestLabelColor(row.labelColors?.[labels[0]])}><span className="pull-row__cut">{labels[0]}</span></LabelChip>
+            {labels.length > 1 && <span>+{labels.length - 1}</span>}
+          </span>}
+          <span className="pull-row__end">
+            {row.monitored && <BellRing size={12} role="img" aria-label="Monitored" />}
+            <News row={row} />
+            <span className="pull-row__comments">{comments > 0 && <><MessageCircle size={14} aria-hidden="true" />{comments}</>}</span>
+            <span className="pull-row__size">{row.kind === 'open' && <>{additions > 0 && <span>+{lineCount(additions)}</span>}{deletions > 0 && <span>−{lineCount(deletions)}</span>}</>}</span>
+          </span>
+        </span>
       </button>
-      <MonitorButton row={row} saving={monitoring} onClick={onMonitor} />
+      {row.kind !== 'merged' && <MonitorButton row={row} saving={monitoring} onClick={onMonitor} />}
     </div>
   );
 }
 
+const STANDING_ICONS: Record<Standing['text'], LucideIcon> = {
+  'Changes requested': CircleAlert, 'Checks failing': CircleX, 'Merge conflicts': GitMergeConflict, 'Ready to merge': CircleCheck, Approved: CircleCheck,
+};
+
+/** The one thing that is not as usual: where it stands, else what the viewer answered, else that its checks still run. */
+function News({ row: { standing, review, running } }: { row: PullRow }) {
+  if (standing !== null) {
+    const Icon = STANDING_ICONS[standing.text];
+    return <span className={`pull-row__news is-${standing.tone}`}><Icon size={14} aria-hidden="true" />{standing.text}</span>;
+  }
+  if (review !== null || running === null) return <span className="pull-row__news">{review}</span>;
+  return <span className="pull-row__news" title={running.total === 0 ? 'Checks running' : `${running.passed} of ${running.total} checks passed`}>
+    <ChecksRing {...running} /><span className="pull-row__word">Checks running</span>
+  </span>;
+}
+
 function MonitorButton({ row, saving, onClick }: { row: PullRow; saving: boolean; onClick: () => void }) {
   const slow = useWaiting(saving);
-  const label = row.kind === 'merged' ? 'Merged PRs cannot be monitored' : row.monitored ? 'Stop monitoring PR' : 'Monitor PR';
+  const label = row.monitored ? 'Stop monitoring PR' : 'Monitor PR';
   const Icon = row.monitored ? BellRing : Bell;
   return <button
     type="button"
@@ -51,110 +94,8 @@ function MonitorButton({ row, saving, onClick }: { row: PullRow; saving: boolean
     aria-pressed={row.monitored}
     aria-busy={saving || undefined}
     aria-disabled={saving || undefined}
-    disabled={row.kind === 'merged'}
     onClick={saving ? undefined : onClick}
   >
     {slow ? <Spinner size={16} /> : <Icon size={16} aria-hidden="true" />}
   </button>;
-}
-
-function WideRow({ row }: { row: PullRow }) {
-  return (
-    <>
-      <div className="pull-row__primary">
-        <Title row={row} />
-        <Labels row={row} />
-        <Meta row={row} />
-      </div>
-      <Status row={row} />
-      <Changes row={row} />
-      <span className="pull-row__comments"><CommentIcon />{row.comments}</span>
-    </>
-  );
-}
-
-function NarrowRow({ row }: { row: PullRow }) {
-  return (
-    <>
-      <Title row={row} />
-      <Labels row={row} />
-      <div className="pull-row__stats">
-        <Status row={row} />
-        <Changes row={row} />
-        <span className="pull-row__comments"><CommentIcon />{row.comments}</span>
-      </div>
-      <Meta row={row} />
-    </>
-  );
-}
-
-function Title({ row }: { row: PullRow }) {
-  return (
-    <span className="pull-row__title">
-      <span className={`pull-row__state pull-row__state--${row.draft ? 'draft' : row.kind}`} aria-hidden="true">
-        {row.kind === 'closed' ? <GitPullRequestClosed size={16} /> : row.draft ? <GitPullRequestDraft size={16} /> : <PullRequestIcon merged={row.kind === 'merged'} />}
-      </span>
-      <span>{row.title} <small>#{row.num}</small></span>
-    </span>
-  );
-}
-
-function Labels({ row }: { row: PullRow }) {
-  if (row.labels.length === 0) return null;
-  return (
-    <span className="pull-row__labels">
-      {row.labels.map(label => <LabelChip size="sm" color={nearestLabelColor(row.labelColors?.[label])} key={label}>{label}</LabelChip>)}
-    </span>
-  );
-}
-
-function Meta({ row }: { row: PullRow }) {
-  const owner = row.repo.split('/')[0] ?? row.repo;
-  return (
-    <span className="pull-row__meta">
-      <span className="pull-row__identity">
-        <Avatar login={owner} size={16} />
-        <span className="pull-row__meta-name" title={row.repo}>{row.repo}</span>
-      </span>
-      <span className="pull-row__identity">
-        <Avatar login={row.author} size={16} />
-        <span className="pull-row__meta-name" title={row.author}>{row.author}</span>
-      </span>
-      <span className="pull-row__meta-time">{row.time}</span>
-      {row.review && <span className="pull-row__review">{row.review}</span>}
-    </span>
-  );
-}
-
-function Status({ row }: { row: PullRow }) {
-  if (row.status === null) return <span className="pull-row__ci">No CI</span>;
-  const Icon = row.status === 'passing' ? Check : row.status === 'failing' ? X : CircleDashed;
-  const label = row.status === 'passing' ? 'Passed' : row.status === 'failing' ? 'Failed' : 'Running';
-  return (
-    <span className={`pull-row__ci is-${row.status}`}>
-      <Icon size={14} aria-hidden="true" />
-      {label}
-    </span>
-  );
-}
-
-function Changes({ row }: { row: PullRow }) {
-  return (
-    <span className="pull-row__changes">
-      {row.additions > 0 && <span className="is-add">+{shortCount(row.additions)}</span>}
-      {row.deletions > 0 && <span className="is-del">−{shortCount(row.deletions)}</span>}
-    </span>
-  );
-}
-
-function shortCount(value: number) {
-  return value >= 1000 ? `${Math.round(value / 100) / 10}k` : value;
-}
-
-export function PullRequestIcon({ merged = false }: { merged?: boolean }) {
-  return merged ? <GitMerge size={16} /> : <GitPullRequest size={16} />;
-}
-
-function CommentIcon() {
-  return <MessageCircle size={14} aria-hidden="true" />;
 }

@@ -36,11 +36,12 @@ testBrowserScenarios([
   },
   {
     name: 'retains diff controls and navigates older findings in Chromium',
-    expected: 3, timeout: 30_000,
+    expected: 4, timeout: 30_000,
     fixture: {
       prefix: 'shifting-diff-viewer-',
       entry: 'src/pulls/fixtures/diffViewerBrowser.tsx',
       global: 'DiffViewerTests',
+      styles: true,
     },
   },
   {

@@ -185,11 +185,11 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
     const filesToggle = host.querySelector('.pull-changes__files-toggle')?.getBoundingClientRect();
     const collapse = host.querySelector('.pull-changes__bulk-toggle')?.getBoundingClientRect();
     assert(tabs !== undefined && filesToggle !== undefined && collapse !== undefined
-      && filesToggle.top >= tabs.bottom && collapse.top >= tabs.bottom && filesToggle.left < collapse.left,
-      'Changed files and Collapse all must start the Changes row beneath the tabs');
+      && [filesToggle, collapse].every(tool => tool.top >= tabs.top && tool.bottom <= tabs.bottom),
+      `Changed files and Collapse all must stand in the row of the views, so the first line of code moves up: ${JSON.stringify([tabs, filesToggle, collapse])}`);
     assert(host.querySelectorAll('.pull-changes__toolbar').length === 1
-      && host.querySelector('.pull-changes__toolbar')?.closest('.pull-detail__changes-tools') !== null,
-      'The published diff must use one toolbar under the tabs');
+      && host.querySelector('.pull-changes__toolbar')?.closest('.pull-detail__views') !== null,
+      'The published diff must use one toolbar, beside the views');
     assert(host.querySelector('.pull-file-tree') === null, 'The side panel must start with its changed-file sidebar closed');
     const picker = fixtureElement<HTMLButtonElement>('.pull-commit-picker > button', host, 'Published Changes must retain the commit picker');
     picker.click(); await settle();
@@ -249,8 +249,18 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
       'Unrelated timeline updates must retain the pending review');
     assert(host.querySelector('.pulls-list')?.textContent?.includes('reviewed-label') === true,
       'The shared detail update must reconcile the visible list row');
+    const page = fixtureElement('.pull-detail', host), atRest = page.style.cssText;
+    page.style.cssText = 'width: 340px; flex: none';
+    const across = () => {
+      const size = fixtureElement('.pull-detail__views > .work-delta', page).getBoundingClientRect(), { left, right } = page.getBoundingClientRect();
+      assert(size.width > 0 && size.right <= right, `The lines changed must stay in sight in a narrow page: ${size.width} wide, to ${size.right} of ${right}`);
+      return [...page.querySelectorAll('.pull-detail__view')].map(tab => Math.round(tab.getBoundingClientRect().left - left)).join();
+    };
+    const underChanges = across();
     view('Overview').click();
     await settle();
+    assert(across() === underChanges, `The views must not move with the one that is open: ${underChanges} and ${across()}`);
+    page.style.cssText = atRest;
     assert(host.textContent?.includes('New timeline discussion') === true, 'The overview must render the shared refreshed timeline');
     view('Changes').click();
     await settle();
@@ -283,7 +293,7 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
     const submit = fixtureElement<HTMLButtonElement>(submitSelector, zoomed, 'The header must offer the staged review');
     view('Summary', zoomed).click(); await settle();
     assert(zoomed.querySelector(submitSelector) === submit, 'Summary must keep Submit review in the header');
-    assert(submit.textContent === 'Submit1' && getComputedStyle(submit).backgroundColor === 'rgb(31, 136, 61)', `Submit is green: ${submit.textContent} ${getComputedStyle(submit).backgroundColor}`);
+    assert(submit.textContent === 'Submit review1' && submit.dataset.variant === 'default', `Submit is the main action once a comment waits: ${submit.textContent} ${submit.dataset.variant}`);
     // Open larger lives in the PR view's row; Changes inside the larger view opens its file sidebar.
     view('Changes', zoomed).click(); await settle();
     assert(host.querySelector('.pull-file-tree') !== null, 'Zoom must default the changed-file sidebar open');
@@ -858,7 +868,7 @@ export async function runMergeQueueRemoval(keepMounted = false): Promise<string>
     const names = [...host.querySelectorAll('.merge-check__name')].map(each => each.textContent);
     assert(names[0] === longName, 'Failed checks come first');
     fixtureElement<HTMLButtonElement>('.merge-check.is-failing [aria-label="Show log"]', host).click();
-    await until(() => host.querySelector('.merge-check__log mark') !== null, 'The log unfolds under its row with errors marked');
+    await until(() => host.querySelector('.check-log mark') !== null, 'The log unfolds under its row with errors marked');
     assert(JSON.stringify(logs[0]) === JSON.stringify([detail.repo, detail.number, 77]), 'The log reads the job by its ID');
     fixtureElement<HTMLButtonElement>('[aria-label="Run the failed checks again"]', host).click();
     await settle();
@@ -992,7 +1002,7 @@ export async function runReviewSheet(): Promise<string> {
     await settle();
     const cards = [...host.querySelectorAll('.pr-review-sheet__pending > .pr-inline-thread')];
     const footer = fixtureElement('.pr-review-sheet__footer', host);
-    assert(footer.querySelector('.pr-review-sheet__count')?.textContent === '2 pending comments',
+    assert(footer.querySelector('.pr-review-sheet__count')?.textContent === '2 comments go with it',
       'The footer counts both manual comments and promoted findings');
     host.querySelectorAll<HTMLInputElement>('input[name="review-event"]')[1].click();
     await settle();
@@ -1005,7 +1015,7 @@ export async function runReviewSheet(): Promise<string> {
     `A card shows its commented line only when the stored diff has the comment's revision: ${cards.map(card => card.textContent).join(' | ')}`);
     host.querySelector<HTMLInputElement>('input[type="radio"]')?.click();
     await settle();
-    assert(footer.querySelector('.is-primary')?.textContent === 'Post review', 'Returning to Comment must undo the approval label');
+    assert(footer.querySelector('.is-primary')?.textContent === 'Submit review', 'Returning to Comment must undo the approval label');
     await submit();
     assert(closed && submitted[0].items[0].commitId === 'older-commit' && !calls.some(call => call.startsWith('add ')),
       `Saved selected-commit comments keep their original commit beside agent findings without being added twice: ${calls.join(' | ')}`);
@@ -1160,9 +1170,7 @@ export async function runListSearch(): Promise<string> {
   const { host, root, dispose } = createFixtureRoot();
   host.style.cssText = 'width: 1400px; height: 900px; display: flex';
   const debounce = controlTimers(250);
-  // The title span carries the number too; the assertions read the title alone.
-  const titles = () => [...host.querySelectorAll('.pulls-list .pull-row__title')]
-    .map(row => (row.textContent ?? '').replace(/\s*#\d+$/, '').trim());
+  const titles = () => [...host.querySelectorAll('.pulls-list .pull-row__title')].map(row => row.textContent);
   /** The strip shows as many filters as the measured pane fits; the rest live in the ⋯ menu. */
   const pickTab = async (label: string) => {
     const tab = () => [...host.querySelectorAll<HTMLButtonElement>('.pulls-toolbar__tabs > button')].find(entry => entry.textContent === label);
@@ -1177,9 +1185,16 @@ export async function runListSearch(): Promise<string> {
     target.click();
     await settle();
   };
+  /** The box, which the magnifier opens. */
+  const searchBox = async () => {
+    if (host.querySelector('.pulls-search') === null) {
+      fixtureElement<HTMLButtonElement>('[aria-label="Find a pull request"]', host, 'The list must offer a search').click();
+      await settle();
+    }
+    return fixtureElement<HTMLInputElement>('.pulls-search input', host, 'The magnifier must open the search box');
+  };
   const type = async (value: string) => {
-    const input = fixtureElement<HTMLInputElement>('.pulls-search input', host, 'The list must offer a search box');
-    changeInput(input, value);
+    changeInput(await searchBox(), value);
     await settle();
     debounce.tick();
     await settle();
@@ -1199,6 +1214,7 @@ export async function runListSearch(): Promise<string> {
       hint: fixtureElement('.slate-menu__note:last-child', item).textContent,
     }));
     assert(shortcuts.some(({ label, hint }) => label === 'Reviewed' && hint === '⌥⌘5'), 'Reviewed must advertise Option-Command-5');
+    assert([...host.querySelectorAll('.pulls-filter-menu .slate-menu__note')].every(note => note.textContent !== '0'), 'A filter with nothing in it says no number');
     const ends = [...host.querySelectorAll('.pulls-filter-menu .slate-menu__item')].map(item => [...item.children].slice(-3).map(each => each.getBoundingClientRect()));
     assert(ends.every(([label, count, hint]) => label.right <= count.left && count.right <= hint.left && hint.right === ends[0][2].right),
       'A count must stand before its shortcut hint, and the hints must line up at the right');
@@ -1210,14 +1226,20 @@ export async function runListSearch(): Promise<string> {
       assert(host.querySelector('.pulls-toolbar__tabs > [aria-selected="true"]')?.textContent === label, `The displayed ${hint} must select ${label}`);
     }
     await settle();
-    const drawn = numberReads;
-    changeInput(fixtureElement<HTMLInputElement>('.pulls-search input', host), 'r');
+    assert(host.querySelector('.pulls-search') === null, 'The search must stay an icon until it is asked for');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true })); await settle();
+    const box = await searchBox();
+    assert(document.activeElement === box, 'Command-F must open the search with the caret in it');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    assert(host.querySelector('.pulls-search') === null && document.activeElement?.getAttribute('aria-label') === 'Find a pull request', 'Escape must put it away and leave the keyboard on its icon');
+    const typing = await searchBox(), drawn = numberReads;
+    changeInput(typing, 'r');
     await settle();
     assert(drawn > 0 && numberReads === drawn, 'Typing must not redraw the screen before the search runs');
     debounce.tick(); await settle();
     assert(numberReads > drawn, 'The search must redraw the screen once typing pauses');
     await pickTab('Review');
-    assert(fixtureElement<HTMLInputElement>('.pulls-search input', host).value === '', 'Selecting a filter must empty the search box');
+    assert(host.querySelector('.pulls-search') === null, 'Selecting a filter must end the search');
     assert(titles().join('|') === 'Requested of bob', `Review must open on the requested pull request, not ${titles().join('|')}`);
     const reads = listReads;
 
@@ -1227,13 +1249,13 @@ export async function runListSearch(): Promise<string> {
     assert(titles().join('|') === 'Requested of bob', `An @author prefix must match voonhous, not ${titles().join('|')}`);
     await type('requested');
     assert(titles().join('|') === 'Requested of bob', `A title term must still match, and found ${titles().join('|')}`);
-    // The search narrows the selected filter; bob's own #31206 is My work, not Review.
+    // The search narrows the selected filter; bob's own #31206 is Mine, not Review.
     await type('312');
     assert(titles().length === 0, `A search must stay inside the selected filter, but found ${titles().join('|')}`);
 
-    await pickTab('My work');
+    await pickTab('Mine');
     await type('312');
-    assert(titles().join('|') === 'Authored by bob', `My work must search its own rows, and found ${titles().join('|')}`);
+    assert(titles().join('|') === 'Authored by bob', `Mine must search its own rows, and found ${titles().join('|')}`);
     await type('#30682');
     assert(titles().join('|') === 'Requested of bob', 'An exact number must cross the selected tab');
     await type('#31215');
@@ -1524,7 +1546,8 @@ export async function runCheckStatusSync(): Promise<string> {
   const detailTimer = controlTimers(60_000);
   const checkTimer = controlTimers(30_000);
   const { host, root, dispose } = createFixtureRoot();
-  const badge = () => host.querySelector('.pull-row__ci')?.textContent;
+  /** What the row says of its checks; passed is the usual, so nothing says it. */
+  const badge = () => host.querySelector('.pull-row__news')?.textContent;
   const summary = () => host.querySelector('.pull-details__section[aria-label="Checks"] .work-count')?.textContent;
   try {
     flushSync(() => root.render(<PullsScreen />));
@@ -1533,19 +1556,19 @@ export async function runCheckStatusSync(): Promise<string> {
     await settle();
     host.querySelector<HTMLButtonElement>('[aria-label="Show details"]')?.click();
     await until(() => refreshes === 1 && summary() === '1/1', 'The selected PR must load passing checks');
-    assert(badge()?.includes('Passed'), 'A full detail read must replace the stale failed list badge');
+    assert(badge() === '', 'A full detail read must replace the stale failed list badge');
 
     synced.forEach(listener => listener());
     await until(() => listReads === 2, 'A background sync must reload the list');
     await settle();
-    assert(badge()?.includes('Passed') && summary() === '1/1',
+    assert(badge() === '' && summary() === '1/1',
       'A stale list summary must not undo the selected detail check status');
 
     flushSync(() => window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: [row] })));
-    assert(badge()?.includes('Passed'), 'An attention update must preserve the selected detail check status while it refreshes');
+    assert(badge() === '', 'An attention update must preserve the selected detail check status while it refreshes');
     await until(() => listReads === 3 && refreshes === 2, 'Attention changes must refresh the selected PR and discover list updates');
     await settle();
-    assert(badge()?.includes('Passed') && summary() === '1/1',
+    assert(badge() === '' && summary() === '1/1',
       'The list and selected detail must agree after an attention update');
 
     // A visit to a workspace's pull request and My work's refresh say only that something changed, with no rows.
@@ -1557,17 +1580,17 @@ export async function runCheckStatusSync(): Promise<string> {
     flushSync(() => window.dispatchEvent(new Event('shifting:pr-attention-updated')));
     window.removeEventListener('error', caught);
     await settle();
-    assert(thrown.length === 0 && listReads === readsBeforeBare && badge()?.includes('Passed'), `An update without rows must change nothing: ${thrown.join('; ')}`);
+    assert(thrown.length === 0 && listReads === readsBeforeBare && badge() === '', `An update without rows must change nothing: ${thrown.join('; ')}`);
 
     detail = { ...detail, ciStatus: 'PENDING', checkRuns: [{ ...check, status: 'in_progress', conclusion: null, category: 'pending' as const }] };
     assert(detailTimer.tick() === 1, 'Settled checks must schedule a detail poll');
     await until(() => summary() === '0/1', 'A full detail poll must display the rerunning checks');
-    assert(badge()?.includes('Running'), 'The list badge must follow rerunning checks from a full detail poll');
+    assert(badge() === 'Checks running' && host.querySelector<HTMLElement>('.pull-row__news')?.title === '0 of 1 checks passed', 'The list badge must follow rerunning checks from a full detail poll');
 
     detail = { ...detail, ciStatus: 'PASSING', checkRuns: [check] };
     assert(checkTimer.tick() === 1, 'Running checks must schedule a check poll');
     await until(() => summary() === '1/1', 'A full refresh response must display completed checks');
-    assert(badge()?.includes('Passed'), 'The list badge must turn green with the detail checks without a list refresh');
+    assert(badge() === '', 'The list badge must go with the detail checks without a list refresh');
 
     const readsBeforeHiding = listReads;
     const refreshesBeforeHiding = refreshes;
@@ -1576,11 +1599,11 @@ export async function runCheckStatusSync(): Promise<string> {
     assert(summary() === undefined && listReads === readsBeforeHiding,
       'Hiding the detail pane must not reload the list');
     flushSync(() => window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: [row] })));
-    assert(badge()?.includes('Failed'), 'A hidden detail pane must not override incoming attention status');
+    assert(badge() === 'Checks failing', 'A hidden detail pane must not override incoming attention status');
     synced.forEach(listener => listener());
     await until(() => listReads === readsBeforeHiding + 1, 'Background sync must continue with the detail pane hidden');
     await settle();
-    assert(badge()?.includes('Failed') && refreshes === refreshesBeforeHiding,
+    assert(badge() === 'Checks failing' && refreshes === refreshesBeforeHiding,
       'A hidden detail pane must accept list status without polling its stale detail');
     return 'List and detail check status stay in sync across full refreshes';
   }
@@ -1635,49 +1658,49 @@ export async function runCheckLogs(): Promise<string> {
       + 'FATAL FAILURE panic traceback mismatch segmentation fault\r\n[INFO] errorCount=0 failedChecks=0\r\n';
     requests[0].resolve({ text: log, unavailableReason: null });
     await settle();
-    assert(host.querySelector('.merge-check__log pre')?.textContent === log
-      && host.querySelector('.merge-check__log script') === null, 'Highlighting must preserve every log character and keep HTML-looking content as text');
-    const highlighted = [...host.querySelectorAll('.merge-check__log mark')].map(mark => mark.textContent);
+    assert(host.querySelector('.check-log pre')?.textContent === log
+      && host.querySelector('.check-log script') === null, 'Highlighting must preserve every log character and keep HTML-looking content as text');
+    const highlighted = [...host.querySelectorAll('.check-log mark')].map(mark => mark.textContent);
     assert(highlighted.join('|') === 'ERROR|Assertion|failed|Caused by:|IOException|Suppressed:|TimeoutException|timed out|error|cannot find symbol|FATAL|FAILURE|panic|traceback|mismatch|segmentation fault',
       'Diagnostic keywords and exception names must be highlighted case-insensitively without highlighting unrelated words or stack frames');
     click('Hide log');
-    assert(host.querySelector('.merge-check__log') === null, 'Hide must collapse the excerpt');
+    assert(host.querySelector('.check-log') === null, 'Hide must collapse the excerpt');
     click('Show log');
-    assert(Number(requests.length) === 1 && host.querySelector('.merge-check__log pre') !== null, 'Reopening must reuse the loaded log');
+    assert(Number(requests.length) === 1 && host.querySelector('.check-log pre') !== null, 'Reopening must reuse the loaded log');
     detail.number++;
     render();
-    assert(host.querySelector('.merge-check__log') === null, 'Switching PR must clear the previous excerpt');
+    assert(host.querySelector('.check-log') === null, 'Switching PR must clear the previous excerpt');
     click('Show log');
     requests[1].resolve({ text: '', unavailableReason: 'Log expired' });
     await settle();
-    assert(host.querySelector('.merge-check__log [role="alert"]')?.textContent === 'Log expired'
-      && host.querySelector('.merge-check__log pre') === null, 'An unavailable log without annotations must show its reason without claiming the log is empty');
+    assert(host.querySelector('.check-log [role="alert"]')?.textContent === 'Log expired'
+      && host.querySelector('.check-log pre') === null, 'An unavailable log without annotations must show its reason without claiming the log is empty');
     click('Retry log');
     const annotation = 'GitHub annotation: The self-hosted runner lost communication with the server.\n';
     requests[2].resolve({ text: annotation, unavailableReason: 'Log expired' });
     await settle();
-    assert(host.querySelector('.merge-check__log pre')?.textContent === annotation
-      && host.querySelector('.merge-check__log [role="alert"]')?.textContent === 'Log expired',
+    assert(host.querySelector('.check-log pre')?.textContent === annotation
+      && host.querySelector('.check-log [role="alert"]')?.textContent === 'Log expired',
     'Missing logs must preserve failure annotations beside the unavailable reason');
     click('Retry log');
-    assert(Number(requests.length) === 4 && button('Show log').ariaBusy === 'true' && host.querySelector('.merge-check__log pre')?.textContent === annotation,
+    assert(Number(requests.length) === 4 && button('Show log').ariaBusy === 'true' && host.querySelector('.check-log pre')?.textContent === annotation,
       'Annotations must remain visible while retrying the unavailable log');
     requests[3].reject(new Error('Network timeout'));
     await settle();
-    assert(host.querySelector('.merge-check__log pre')?.textContent === annotation
-      && host.querySelector('.merge-check__log [role="alert"]')?.textContent === 'Network timeout',
+    assert(host.querySelector('.check-log pre')?.textContent === annotation
+      && host.querySelector('.check-log [role="alert"]')?.textContent === 'Network timeout',
     'A failed retry must retain the previously fetched annotations');
     click('Retry log');
     requests[4].resolve({ text: '', unavailableReason: 'Log not ready' });
     await settle();
-    assert(host.querySelector('.merge-check__log pre')?.textContent === annotation
-      && host.querySelector('.merge-check__log [role="alert"]')?.textContent === 'Log not ready',
+    assert(host.querySelector('.check-log pre')?.textContent === annotation
+      && host.querySelector('.check-log [role="alert"]')?.textContent === 'Log not ready',
     'An unavailable retry without new annotations must preserve the previously fetched evidence');
     click('Retry log');
     requests[5].resolve({ text: '', unavailableReason: null });
     await settle();
-    assert(host.querySelector('.merge-check__log pre')?.textContent === 'This job returned an empty log.'
-      && host.querySelector('.merge-check__log [role="alert"]') === null, 'A successful retry must clear the error and handle an empty log');
+    assert(host.querySelector('.check-log pre')?.textContent === 'This job returned an empty log.'
+      && host.querySelector('.check-log [role="alert"]') === null, 'A successful retry must clear the error and handle an empty log');
     click('Hide log');
     click('Show log');
     assert(Number(requests.length) === 6, 'A successfully retried log must be reused when reopened');
@@ -1688,12 +1711,12 @@ export async function runCheckLogs(): Promise<string> {
     await settle();
     detail.number++;
     render();
-    assert(host.querySelector('.merge-check__log') === null, 'Switching PR must clear annotations and download errors');
+    assert(host.querySelector('.check-log') === null, 'Switching PR must clear annotations and download errors');
     click('Show log');
     detail.checkRuns = [{ ...detail.checkRuns[0], remoteId: 302, detailsUrl: 'https://github.com/owner/repo/actions/runs/101/job/302' }];
     render();
     requests[7].resolve({ text: annotation, unavailableReason: 'Late response for the previous attempt' });
-    await until(() => host.querySelectorAll('.merge-check').length === 1 && host.querySelector('.merge-check__log') === null, 'A previous attempt must not populate the replacement row');
+    await until(() => host.querySelectorAll('.merge-check').length === 1 && host.querySelector('.check-log') === null, 'A previous attempt must not populate the replacement row');
     return 'Open failed CI in the browser, load and retry inline logs, and discard stale attempts';
   }
   finally {
@@ -1715,8 +1738,8 @@ export async function runStartChosenCommits(): Promise<string> {
     flushSync(() => root.render(<AgentReviewTab detail={prDetail({})} workspaceId="workspace" viewer={null} review={null} onReviewChange={() => {}}
       onNavigateToChanges={() => {}} focusFindingId={null} />));
     await until(() => host.querySelector('.pull-commit-picker') !== null, 'Start review offers the pull request commits');
-    const start = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Start review');
-    assert(start !== undefined, 'Missing Start review');
+    const start = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Ask an agent');
+    assert(start !== undefined, 'Missing Ask an agent');
     const picker = host.querySelector<HTMLButtonElement>('.pull-commit-picker > button');
     assert(picker !== null, 'Missing commit picker');
     const scope = () => host.querySelector('.sm-row.is-start .sm-start__name .sm-muted')?.textContent;
@@ -1811,8 +1834,8 @@ export async function runAssignedPrActions(): Promise<string> {
   };
   try {
     render(true);
-    assert(button('Start development').querySelector('.lucide-code-xml') !== null && button('Start a review').querySelector('.lucide-eye') !== null, 'Development has the code icon and Review the eye');
-    assert(button('Start development').disabled && button('Start a review').disabled, 'Opening either task requires a workspace');
+    assert(button('Start development').querySelector('.lucide-code-xml') !== null && button('Ask an agent to review').querySelector('.lucide-eye') !== null, 'Development has the code icon and Review the eye');
+    assert(button('Start development').disabled && button('Ask an agent to review').disabled, 'Opening either task requires a workspace');
     render(true, 'workspace');
     await settle();
     await ask('Start development');
@@ -1840,7 +1863,7 @@ export async function runAssignedPrActions(): Promise<string> {
     window.bridge.findPullRequestTask = async () => ({ workspaceId: 'workspace', taskId: 'development-task' });
     render(true, 'workspace', null, 'completed', true);
     await settle();
-    const another = button('Start a review');
+    const another = button('Ask an agent to review');
     assert(menuItem('Start development') === undefined, 'An existing development task is not offered twice');
     another.click();
     await settle();
@@ -1850,9 +1873,9 @@ export async function runAssignedPrActions(): Promise<string> {
     window.bridge.findPullRequestTask = async () => null;
     render(true, 'workspace', null, 'own-new-review');
     await settle();
-    await ask('Start a review');
+    await ask('Ask an agent to review');
     assert(field('Automation') === null && dialog()?.textContent?.includes('Nothing is posted until you send it.') === true, 'A review has nothing to automate');
-    dialogButton('Start a review').click();
+    dialogButton('Ask an agent to review').click();
     await settle();
     assert(count(reviewed) === 1 && reviewed[0][4]?.model !== undefined && count(assigned) === 2 && route === `review/${review.id}`, 'A review starts on the chosen model and assigns no developer');
     render(false, 'workspace', review, 'other');
@@ -1900,9 +1923,9 @@ export async function runAssignedPrActions(): Promise<string> {
     window.bridge.findPullRequestTask = async () => { throw new Error('Task lookup failed'); };
     render(true, 'workspace', null, 'lookup-error');
     await settle();
-    button('Start a review').click();
+    button('Ask an agent to review').click();
     await settle();
-    assert(document.querySelector('.sh-toast')?.textContent === 'Task lookup failed' && !button('Start a review').disabled && count(reviewed) === 1,
+    assert(document.querySelector('.sh-toast')?.textContent === 'Task lookup failed' && !button('Ask an agent to review').disabled && count(reviewed) === 1,
       'A failed lookup reports the error and allows retry without starting a duplicate');
     return 'Open distinct development and review task conversations';
   }
@@ -2201,7 +2224,7 @@ export async function runAskBarRoom(): Promise<string> {
       const close = fixtureElement<HTMLElement>('[aria-label="Close review dialog"]', content);
       const box = close.getBoundingClientRect();
       const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      assert(hit === close, `The Assistant's mark must not cover the review sheet's close button: ${hit?.outerHTML.slice(0, 80)}`);
+      assert(close.contains(hit), `The Assistant's mark must not cover the review sheet's close button: ${hit?.outerHTML.slice(0, 80)}`);
     }
     finally { flushSync(() => crowdedRoot.unmount()); }
     return 'The header makes room for the Assistant';
@@ -2676,7 +2699,7 @@ export async function runFixComments(): Promise<string> {
 
     // The page is about the pull request, so its task's row says only when the task ended.
     await until(() => host.querySelector('.pull-details .task-end') !== null, 'The details say how the task ended');
-    assert(fixtureElement('.pull-details .task-end', host).textContent === 'Codex · ended 3 Oct', `The task ended: ${host.querySelector('.pull-details .task-end')?.textContent}`);
+    assert(fixtureElement('.pull-details .task-end', host).textContent === 'Codex · ended Oct 3', `The task ended: ${host.querySelector('.pull-details .task-end')?.textContent}`);
 
     // The last task is completed, so a fix starts another, on an agent chosen first.
     buttons('Fix')[0].click();
@@ -2727,14 +2750,14 @@ export async function runFixComments(): Promise<string> {
     await settle();
     host.querySelector<HTMLButtonElement>('[aria-label="Hide details"]')?.click(); await settle();
     assert(host.querySelector('.pull-details') === null, 'The details are put away');
-    for (const label of ['Start development', 'Start a review']) {
+    for (const label of ['Start development', 'Ask an agent to review']) {
       fixtureElement<HTMLButtonElement>(`.task-buttons [aria-label="${label}"]`, host).click();
       await until(() => dialog()?.querySelector('select') != null, `${label} asks which agent takes it without the details open`);
       buttons('Cancel').at(-1)?.click();
       await until(() => dialog() === null, 'Cancel closes the question');
     }
     bridge.findPullRequestTask = async () => { throw new Error('Task lookup failed'); };
-    fixtureElement<HTMLButtonElement>('.task-buttons [aria-label="Start a review"]', host).click();
+    fixtureElement<HTMLButtonElement>('.task-buttons [aria-label="Ask an agent to review"]', host).click();
     await until(() => document.querySelector('.sh-toast')?.textContent === 'Task lookup failed', 'A start that failed says why without the details open');
     return 'Fix starts or reuses the development task of your own pull request';
   }

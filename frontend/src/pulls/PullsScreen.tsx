@@ -11,12 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Failure, Loading, RefreshMark } from '@shifting/ui/slate';
+import { Button, Failure, Loading, NothingFound, RefreshMark, wordsAlone } from '@shifting/ui/slate';
 import { PullRequestWorkspaceProvider, useHostingPresentation, usePullRequestBridge, usePullRequestRoute } from './PullRequestWorkspace';
 import { shortSha } from '@shifting/ui/displayText';
 import { useListMotion, useStillRows } from '@shifting/ui/lists';
 import type { LucideIcon } from 'lucide-react';
-import { Bell, Check, CircleSlash, Ellipsis, Eye, GitPullRequest, Maximize2, MessageCircle, MessageSquareCheck, PanelRight, UserRound, X } from 'lucide-react';
+import { Bell, Check, CircleSlash, Ellipsis, Eye, GitPullRequest, Maximize2, MessageCircle, MessageSquareCheck, PanelRight, Search, UserRound, X } from 'lucide-react';
 import { startTransition, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { findConversationReview, followAgentReview } from '../agents/agentConversations';
 import type { ReviewCardFocus } from '../agents/InstructionCard';
@@ -51,7 +51,7 @@ import { PullRunContext } from './pullRun';
 import type { AgentReviewDto, ReviewDraftDto, ReviewEvent } from './agent-review/contracts';
 import { draftCommentCommit, latestReviewDraft, mergeReviewFindings, pendingDraftCount, reviewWithDraft } from './agent-review/model';
 import { tabKeyTarget } from '../tabNavigation';
-import PullRequestViews, { ChangesTools, viewCounts, type HeaderTab } from './PullRequestViews';
+import PullRequestViews, { viewCounts, type HeaderTab } from './PullRequestViews';
 import { LostMark, PageTabs, TaskBar } from '../agents/TaskTopBar';
 import { reviewerOf } from './reviewerOf';
 import { usePullWork } from './usePullWork';
@@ -101,7 +101,7 @@ import { usePullRequestTaskActions } from './PullRequestTaskActions';
 import PullRowItem from './PullRowItem';
 import { changeTo, PendingReviewComments, settleChange, useReviewDraft as useUnsentWords, wordsOf, type PendingReviewCommentChange } from './ReviewDrafts';
 import { usePendingReviewComments, useReviewDraft } from './usePendingReviewComments';
-import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
+import { PendingBadge, PendingFoot, ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
 import { useKeptKeyboard } from './useKeptKeyboard';
 import { useLanding } from './useLanding';
 import { useNextTask } from './useNextTask';
@@ -207,20 +207,23 @@ export function pullRequestSyncNotice(failure: unknown): string | null {
 }
 
 /** Holds the typed text itself: kept in the screen, every letter would redraw the list and the open pull request. */
-function PullListSearch({ inputRef, compact, clears, onQuery }: {
+function PullListSearch({ inputRef, compact, put, onQuery, onClose }: {
   inputRef: RefObject<HTMLInputElement | null>;
   compact: boolean;
-  /** Each new count empties the box. */
-  clears: number;
+  /** What the page itself puts into the box: nothing, or one word of those that found nothing. */
+  put: { text: string };
   onQuery: (query: string) => void;
+  /** Escape puts it away, and leaving it without words does too. */
+  onClose: (byKey: boolean) => void;
 }) {
   const [text, setText] = useState('');
-  useEffect(() => setText(''), [clears]);
+  useEffect(() => setText(put.text), [put]);
   useEffect(() => {
     const timeout = window.setTimeout(() => startTransition(() => onQuery(text.trim())), 250);
     return () => window.clearTimeout(timeout);
   }, [text, onQuery]);
-  return <PullSearchBar inputRef={inputRef} value={text} compact={compact} onChange={setText} />;
+  return <PullSearchBar inputRef={inputRef} value={text} compact={compact} autoFocus onChange={setText} onBlur={() => { if (text === '') onClose(false); }}
+    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); onClose(true); } }} />;
 }
 
 /** The list's rows. They hold still while a hand is at work among them, and slide to their places once it is done. */
@@ -298,7 +301,8 @@ export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelec
   tab: PullTab;
   /** A search overrides the filter, so no tab reads as selected while one runs. */
   searching: boolean;
-  counts: string[];
+  /** One for each filter; null where there is nothing to count. */
+  counts: (string | null)[];
   /** Available after the window controls and Assistant have taken their space. */
   width: number;
   panelId: string;
@@ -372,7 +376,7 @@ export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelec
                 <span className="slate-menu__label">{item.label}</span>
                 {/* Counts live here rather than on the tabs: the menu has the
                     room to show them whole. */}
-                <span className="slate-menu__note">{counts[index]}</span>
+                {counts[index] !== null && <span className="slate-menu__note">{counts[index]}</span>}
                 <span className="slate-menu__note" aria-hidden="true">{FILTER_SHORTCUTS[index].hint}</span>
               </button>
             );
@@ -513,8 +517,8 @@ function PullsContent({
   const [syncError, setSyncError] = useState<string | null | undefined>(null);
   const [monitoringIds, setMonitoringIds] = useState<number[]>([]);
   const [monitorChanges, setMonitorChanges] = useState(0);
-  const [searchClears, setSearchClears] = useState(0);
   const [query, setQuery] = useState('');
+  const [put, setPut] = useState({ text: '' });
   /** Ordinary searches filter loaded pages; a complete #number can look beyond them. */
   const exactNumber = exactPullNumber(query);
   const [numberLookup, setNumberLookup] = useState<{ repo: string; number: number; loading: boolean; error: string | null } | null>(null);
@@ -526,6 +530,19 @@ function PullsContent({
   const [toolbarWidth, setToolbarWidth] = useState(Number.POSITIVE_INFINITY);
   const toolbar = useRef<HTMLElement | null>(null);
   const searchInput = useRef<HTMLInputElement | null>(null);
+  const searchButton = useRef<HTMLButtonElement | null>(null);
+  /** Search is an icon in the list's one bar until it is asked for, and its box stays while it has words. */
+  const [finding, setFinding] = useState(false);
+  const startFinding = useCallback(() => {
+    if (searchInput.current === null) setFinding(true);
+    else searchInput.current.select();
+  }, []);
+  const stopFinding = useCallback((byKey: boolean) => {
+    setFinding(false);
+    setQuery('');
+    setPut({ text: '' });
+    if (byKey) searchButton.current?.focus();
+  }, []);
   const viewerLoginRef = useRef(viewerLogin);
   const rowsId = useId();
   const loadingMoreRequest = useRef(false);
@@ -560,6 +577,7 @@ function PullsContent({
       reviewers: selectedDetail.reviewers,
       // The detail carries the card's CI, GitHub's combined status, as of its latest read.
       ciStatus: selected.paneOpen ? selectedDetail.ciStatus : undefined,
+      checkRuns: selected.paneOpen ? selectedDetail.checkRuns : undefined,
       mergeable: selected.paneOpen ? selectedDetail.mergeable : undefined,
       mergeableState: selected.paneOpen ? selectedDetail.mergeableState : undefined,
       unavailableSections: selectedDetail.unavailableSections,
@@ -691,9 +709,8 @@ function PullsContent({
 
   const selectTab = useCallback((next: PullTab) => {
     setTab(next);
-    setSearchClears(count => count + 1);
-    setQuery('');
-  }, []);
+    stopFinding(false);
+  }, [stopFinding]);
 
   useEffect(() => {
     const node = toolbar.current;
@@ -715,12 +732,12 @@ function PullsContent({
       if (shortcut !== null) selectTab(shortcut);
       else {
         event.stopPropagation();
-        searchInput.current?.select();
+        startFinding();
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [singlePullRequest, selectTab, browserOpen]);
+  }, [singlePullRequest, selectTab, startFinding, browserOpen]);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMoreRequest.current) return;
@@ -809,7 +826,10 @@ function PullsContent({
   // ever holds thousands of rows. Unloaded pages make each count a floor. The
   // counts stay unfiltered, because rows are filtered below by a page-scoped search.
   const tabCounts = useMemo(
-    () => PULL_TABS.map(item => `${rowsForTab(prs, item.key, viewerLogin).length}${hasMore ? '+' : ''}`),
+    () => PULL_TABS.map(item => {
+      const { length } = rowsForTab(prs, item.key, viewerLogin);
+      return length === 0 ? null : `${length}${hasMore ? '+' : ''}`;
+    }),
     [hasMore, prs, viewerLogin],
   );
   // A route or a notification names a pull request the loaded page may not hold, and resolving
@@ -1118,6 +1138,7 @@ function PullsContent({
   const reviewable = selectedPr !== null && detail?.state?.toLowerCase() === 'open';
   const reviewProps = { pr: selectedPr, detail, review, onReviewChange: updateReview, pendingComments: pendingReviewComments, onReviewSubmitted: applySubmittedReview };
   const reviewReady = reviewWaits(pendingReviewComments, review);
+  const ownReview = selectedPr === null || authored ? null : reviewStanding(selectedPr, detail, viewerLogin, run !== null);
   // The review's conversation stands beside its pull request, whose page then opens as a tab.
   const beside = reviewWorkspace !== undefined && talkShown;
   const details = usePullDetails(agentView ? null : detailTab, selectedPr === null ? '' : `${selectedPr.repo}#${selectedPr.number}`);
@@ -1125,6 +1146,8 @@ function PullsContent({
   const nextTask = useNextTask({ pr: selectedPr, detail, workspaceId, mine: authored || developerTask !== null || review !== null, developerTask, leave });
   const work = usePullWork({ developerTask, review, actions: nextTask.shown ? { ...taskActions, choices: nextTask.choices } : taskActions, onOpen: target => leave(() => openInPlace(target, asPage)),
     ...reviewWorkspace === undefined ? {} : { reviewOpen: talkShown, onShowReview: () => setTalkOpen(true) } });
+  // In a run the header is for the review. Developing it is the rare case, which its menu has.
+  const [headerStarts, menuStarts] = run === null ? [work.start, []] : [work.start.filter(choice => choice.id !== 'development'), work.start.filter(choice => choice.id === 'development')];
   const openLarger = () => resizeCard(overlayRef.current?.querySelector<HTMLElement>('.pull-detail') ?? null, () => setDetailZoomed(true));
   const actions = reviewWorkspace !== undefined ? reviewWorkspace.actions : zoomLayer ? !asPage && <ZoomActions {...zoom} label="pull request details" className="work-head__action" />
     : <span className="work-head__larger"><Button variant="ghost" size="icon-sm" type="button" title="Open larger · Esc returns" aria-label="Zoom pull request details" onClick={openLarger}><Maximize2 aria-hidden="true" /></Button></span>;
@@ -1133,9 +1156,9 @@ function PullsContent({
     threads={privateThreadsChoice} refreshing={detailLoading} onRefresh={refresh} onDetailUpdate={updateSelectedDetail}
     act={<>
       {run?.tools}
-      <TaskButtons tasks={work.tasks} start={work.start} />
-      {(reviewReady || !authored) && (detail ?? selectedPr).state?.toLowerCase() === 'open' && <SubmitReviewButton {...reviewProps} pr={selectedPr} />}
-      {detail === null ? <MergePlace pr={selectedPr} /> : <MergeButton key={detail.id} pr={selectedPr} detail={detail} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} mergeVerdict={review?.mergeVerdict}
+      <TaskButtons tasks={work.tasks} start={headerStarts} />
+      {(reviewReady || !authored) && (detail ?? selectedPr).state?.toLowerCase() === 'open' && <SubmitReviewButton {...reviewProps} pr={selectedPr} quiet={ownReview === 'approved' && !reviewReady} />}
+      {detail === null ? <MergePlace pr={selectedPr} quiet={ownReview === 'awaited'} /> : <MergeButton key={detail.id} pr={selectedPr} detail={detail} quiet={ownReview === 'awaited'} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} mergeVerdict={review?.mergeVerdict}
         conflictFix={reviewWorkspace === undefined && workspaceId !== undefined ? { workspaceId, developerTask: currentReviewContext?.developerTask ?? null, authored } : undefined} />}
       {nextTask.button}
     </>}
@@ -1145,8 +1168,12 @@ function PullsContent({
       onTab={next => {
         if (next === 'files' && detailTab !== 'files') recordDiffOpened();
         setDetailTab(next);
-      }} end={<LineDelta additions={(detail ?? selectedPr).additions} deletions={(detail ?? selectedPr).deletions} />} />}
+      }} end={<>
+        {detailTab === 'files' && <span className="pull-detail__changes-inline" ref={setChangesToolbar} />}
+        <LineDelta additions={(detail ?? selectedPr).additions} deletions={(detail ?? selectedPr).deletions} />
+      </>} />}
     choices={[
+      ...menuStarts,
       // A narrow header has no room for its button.
       ...zoomLayer || reviewWorkspace !== undefined ? [] : [{ id: 'larger', label: 'Open larger', icon: <Maximize2 aria-hidden="true" />, hint: '', run: openLarger }],
       ...reviewable && authored && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(selectedPr.id) }] : nextTask.choices,
@@ -1178,6 +1205,18 @@ function PullsContent({
           {/* The only element allowed to give: everything around it is
               flex: none, so the row can never scroll sideways. */}
           <div className="pulls-toolbar__spacer" />
+          {/* Its press leaves the box the keyboard, or the empty box would be gone before the click that puts it away. */}
+          <Button ref={searchButton} variant="ghost" size="icon-sm"
+            className="pulls-toolbar-button"
+            type="button"
+            title="Find a pull request (⌘F)"
+            aria-label="Find a pull request"
+            aria-pressed={finding}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => { if (searchInput.current?.value === '') stopFinding(true); else startFinding(); }}
+          >
+            <Search aria-hidden="true" />
+          </Button>
           <Button variant="ghost" size="icon-sm"
             className="pulls-toolbar-button"
             type="button"
@@ -1201,24 +1240,28 @@ function PullsContent({
             <PaneIcon />
           </Button>
         </header>
-        <PullListSearch inputRef={searchInput} compact={compact} clears={searchClears} onQuery={setQuery} />
+        {finding && <PullListSearch inputRef={searchInput} compact={compact} put={put} onQuery={setQuery} onClose={stopFinding} />}
         <PullRows id={rowsId} aria-labelledby={`${rowsId}-${tab}`} rows={rows} view={`${tab} ${query}`} changes={tab === 'monitored' ? monitorChanges : 0}
           lead={loading ? <Loading>Loading…</Loading> : currentNumberLookup?.loading ? <Loading>Looking up #{exactNumber}…</Loading>
             : currentNumberLookup?.error && <Unread title={`Couldn’t load #${exactNumber} from ${scopedRepository}`} why={currentNumberLookup.error} onRetry={() => setLookupTries(count => count + 1)} />}
           empty={!loading && (error !== null ? <Unread title="Couldn’t load pull requests" why={error} onRetry={() => loadList()} />
             : syncError && prs.length === 0 ? <Unread title="Couldn’t sync pull requests" why={syncError} onRetry={refreshList} />
-              : !hasMore && !currentNumberLookup?.loading && !currentNumberLookup?.error && <div className="hp-empty">
+              : !hasMore && !currentNumberLookup?.loading && !currentNumberLookup?.error && (query !== '' && exactNumber === null ? <NothingFound title={`No pull requests match “${query}”`} field={searchInput} onClear={() => setPut({ text: '' })}
+                ways={[...PULL_TABS.filter(item => item.key !== tab).map(item => ({ label: `In ${item.label}`, count: rowsForPullSearch(prs, item.key, query, viewerLogin).length, run: () => setTab(item.key) })),
+                  ...wordsAlone(query).map(word => ({ label: `“${word}”`, count: rowsForPullSearch(prs, tab, word, viewerLogin).length, run: () => setPut({ text: word }) }))]} />
+                : <div className="hp-empty">
                 {query
                   ? `No pull requests match “${query}”.`
                   : `No ${PULL_TABS.find(item => item.key === tab)?.empty ?? 'pull requests'}`
                     + `${repositoryScope ? ` for ${repositoryScope.repository}` : ''}.`}
-              </div>)}
+              </div>))}
           draw={row => (
             <PullRowItem
               key={row.id}
               row={row}
-              wide={!paneShown}
               selected={row.id === visibleSelected}
+              repo={repositoryScope === undefined}
+              by={tab !== 'active' || exactNumber !== null}
               monitoring={monitoringIds.includes(row.id)}
               onPick={() => pick(row)}
               onMonitor={() => { void toggleMonitor(row); }}
@@ -1290,7 +1333,6 @@ function PullsContent({
           {!(beside && agentView) && header}
           {taskActions.dialog}
           {nextTask.toast}
-          {detailTab === 'files' && <ChangesTools onToolbar={setChangesToolbar} />}
           {reviewWorkspace !== undefined && <div className="agt-panel__scroll" ref={setAgentBodyTarget} hidden={!agentView} />}
           {detail !== null && pendingReview.error !== null && <Unread line title="Couldn’t load all of this pull request" why={pendingReview.error} onRetry={pendingReview.refresh} />}
           <PullColumns details={details} hidden={agentView} aside={detail === null ? <DetailsSkeleton lines={lines} /> : <PullDetails key={detail.id} pr={selectedPr} detail={detail} work={work}
@@ -1444,25 +1486,41 @@ export function reviewWaits(pendingComments: InlineReviewCommentDto[], review: A
   return waitingComments(pendingComments, review) > 0 || !!review?.draft?.body.trim();
 }
 
+/** Where the user stands with somebody else's pull request: their review is waited for, or they approved it. Null when nobody asked for one. */
+export function reviewStanding(pr: PullRequestDto, detail: PullRequestDetailDto | null, viewer: string | null | undefined, asked = false): 'awaited' | 'approved' | null {
+  const own = viewer == null ? undefined : detail?.reviewers.find(reviewer => reviewer.login.toLowerCase() === viewer.toLowerCase())?.state.toUpperCase();
+  // The list knows a verdict before the page is read.
+  const state = own ?? pr.handledAction;
+  if (state === 'APPROVED') return 'approved';
+  // A comment can be a reply in the talk, which nobody has to follow with a review.
+  return state !== null && state !== 'COMMENTED' || asked || pr.origin === 'REVIEW_REQUESTED' ? 'awaited' : null;
+}
+
 /** Opens the review sheet over the page, and says how many comments it would send. Until the detail is read it only has its place. */
-export function SubmitReviewButton({ detail, ...sheet }: Omit<ReviewSheetProps, 'detail'> & { detail: PullRequestDetailDto | null }) {
+export function SubmitReviewButton({ detail, quiet = false, ...sheet }: Omit<ReviewSheetProps, 'detail'> & {
+  detail: PullRequestDetailDto | null;
+  /** The user approved it already, so another review is no main action any more. */
+  quiet?: boolean;
+}) {
   const { pr } = sheet;
   const [open, setOpen] = useState<number | null>(null);
   if (open !== null && open !== pr.id) setOpen(null);
   const count = waitingComments(sheet.pendingComments, sheet.review);
   return <>
-    <Button size="sm" type="button" className="submit-review" disabled={detail === null} onClick={() => setOpen(pr.id)}
+    <Button size="sm" type="button" variant={quiet ? 'ghost' : 'default'} className="submit-review" disabled={detail === null} onClick={() => setOpen(pr.id)}
       aria-label={count === 0 ? 'Submit review' : `Submit review, ${count} pending review comment${count === 1 ? '' : 's'}`}>
-      Submit
+      {reviewWaits(sheet.pendingComments, sheet.review) ? 'Submit review' : 'Review'}
       {count > 0 && <span className="pull-detail__review-count" aria-hidden="true">{count}</span>}
     </Button>
     {open === pr.id && detail !== null && <ReviewDialog {...sheet} detail={detail} onClose={() => setOpen(null)} />}
   </>;
 }
 
-function PullActionSheet({ number, busy, onClose, children, footer }: {
+function PullActionSheet({ number, busy, closing, onClose, children, footer }: {
   number: number;
   busy: boolean;
+  /** What was written is being kept, after which it closes. */
+  closing: boolean;
   onClose: () => void | Promise<void>;
   children: ReactNode;
   footer: ReactNode;
@@ -1483,7 +1541,7 @@ function PullActionSheet({ number, busy, onClose, children, footer }: {
     <section className="pr-review-sheet">
       <div className="pr-review-sheet__header">
         <h2 id="pr-review-title">Submit review <span>#{number}</span></h2>
-        <button type="button" aria-label="Close review dialog" disabled={busy} onClick={() => { void onClose(); }}><X size={16} aria-hidden="true" /></button>
+        <Button variant="ghost" size="icon" type="button" aria-label="Close review dialog" title="Close" pending={closing} disabled={busy && !closing} onClick={() => { void onClose(); }}><X aria-hidden="true" /></Button>
       </div>
       <div className="pr-review-sheet__content">{children}</div>
       <footer className="pr-review-sheet__footer">{footer}</footer>
@@ -1493,7 +1551,7 @@ function PullActionSheet({ number, busy, onClose, children, footer }: {
 
 /** A small button of the sheet that changes the draft, and waits while its own `action` is being saved. */
 function DraftButton({ action, saving, disabled, ...props }: ComponentProps<typeof Button> & { action: string; saving: string | null }) {
-  return <Button variant="ghost" size="sm" type="button" className="pr-review-sheet__edit" pending={saving === action} disabled={saving !== action && disabled} {...props} />;
+  return <Button variant="ghost" size="sm" type="button" className="pr-review-sheet__confirm" pending={saving === action} disabled={saving !== action && disabled} {...props} />;
 }
 
 const VERDICTS = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' } as const;
@@ -1850,10 +1908,10 @@ export function ReviewDialog({
   };
 
   // A restored verdict must stay visible even when a long list of pending threads fills the sheet.
-  const verdict = event === 'APPROVE' ? 'Approve' : event === 'REQUEST_CHANGES' ? 'Request changes' : 'Post review';
+  const verdict = event === 'APPROVE' ? 'Approve' : event === 'REQUEST_CHANGES' ? 'Request changes' : 'Submit review';
   const submitLabel = run?.then === undefined ? verdict : `${verdict} and ${run.then}`;
   return (
-    <PullActionSheet number={detail.number} busy={busy} onClose={close} footer={<>
+    <PullActionSheet number={detail.number} busy={busy} closing={saving === 'close'} onClose={close} footer={<>
         {error && <p className="dialog-error" role="alert">{notSent && !unconfirmed && 'Not sent. '}{error}</p>}
         {(unconfirmed || status === 'restored' || status === 'moved' || status === 'posted') && <div className="pr-review-sheet__delivery">
           <span role="status">{deliveryMessage}</span>
@@ -1865,10 +1923,9 @@ export function ReviewDialog({
           {manual && !sending && detail.htmlUrl && <a href={detail.htmlUrl}>View pull request</a>}
         </div>}
         {hasOutgoing && !unconfirmed && <span className="pr-review-sheet__count" role="status">
-          {outgoing.length} pending {outgoing.length === 1 ? 'comment' : 'comments'}
+          {outgoing.length === 1 ? '1 comment goes with it' : `${outgoing.length} comments go with it`}
         </span>}
         {unsavedClose && <button className="pr-review-sheet__discard" type="button" disabled={busy} onClick={() => { reloadReview(); finish(); }}>Close without saving</button>}
-        <Button variant="ghost" type="button" pending={saving === 'close'} disabled={saving !== 'close' && busy} onClick={() => { void close(); }}>Close</Button>
         <Button className="is-primary" type="button" pending={submitting}
           disabled={!submitting && (busy || unconfirmed || commentEdit !== null || (bodyRequired && !body.trim()))}
           title={commentEdit !== null ? 'Save or cancel the comment edit before submitting.' : undefined}
@@ -1899,7 +1956,7 @@ export function ReviewDialog({
             disabled={busy || reviewSend !== null || bodyPreview} onError={value => setError(value === null ? null : errorMessage(value))} />} />
         {earlierCommentsNeedText && !body.trim() && <p>Add review text to request changes when your comments are on earlier commits.</p>}
         {reviewSend !== null && <div className="pr-review-sheet__review-delivery">
-          <span className="pull-diff-pending__badge">{reviewSend === 'UNCERTAIN' ? 'Delivery unconfirmed' : 'Sending…'}</span>
+          <PendingBadge delivery={reviewSend} />
           {manual && reviewSend === 'UNCERTAIN' && <>
             <DraftButton action="posted:review" saving={saving} disabled={busy || commentEdit !== null}
               title="I found this review on the remote. Mark it posted so it is never sent again."
@@ -1937,35 +1994,28 @@ export function ReviewDialog({
               const lines = findingPatch ? commentedCodeLines(findingPatch, comment.side, comment.startLine, comment.line)
                 : reviewCommentDiffLines(snapshot, comment);
               const publication = 'publication' in comment ? comment.publication : null;
-              const locked = publication !== null;
-              return <ReviewThreadCard key={key} resolved={false} controls={null}
+              return <ReviewThreadCard key={key} resolved={false}
+                controls={publication === null && commentEdit?.key !== key && <PendingFoot removing={saving === `remove:${key}`} disabled={busy || commentEdit !== null} onRemove={remove}
+                  onEdit={() => {
+                    const change = changeTo(comment);
+                    setError(null); setCommentPreview(false); setCommentEdit({ key, body: change ?? comment.body, from: comment.body, change });
+                  }} />}
                 title={comment.source === 'MANUAL' && comment.replyToCommentId == null
                   ? <ReviewThreadCodeTitle path={comment.path} line={comment.line} startLine={comment.startLine} />
                   : <span className="lrc__title"><code title={comment.path}>{comment.path}</code>
                   {comment.replyToCommentId != null && <span> · Reply to thread</span>}
                   {comment.replyToCommentId == null && comment.commitId !== null && <span> · commit {shortSha(comment.commitId)}</span>}</span>}
-                badges={comment.source === 'MANUAL' && comment.replyToCommentId == null && comment.commitId !== null
-                  && <span className="lrc__badge" title={comment.commitId}>commit {shortSha(comment.commitId)}</span>}
+                badges={<>{comment.source === 'MANUAL' && comment.replyToCommentId == null && comment.commitId !== null
+                  && <span className="lrc__badge" title={comment.commitId}>commit {shortSha(comment.commitId)}</span>}<PendingBadge delivery={publication?.state} /></>}
                 code={lines.length > 0 && <CodeExcerpt path={comment.path} lines={lines} />}>
-                <ReviewThreadMessage timestamp={null}
-                  author={<>{viewer && <UserAvatar login={viewer.login} avatarUrl={viewer.avatarUrl} size={22} showLogin />}
-                    <span className="pull-diff-pending__badge">{publication?.state === 'UNCERTAIN' ? 'Delivery unconfirmed'
-                      : publication?.state === 'RESERVED' ? 'Sending…' : 'Pending'}</span></>}
-                  menu={<>
-                    {manual && publication?.state === 'UNCERTAIN' && <>
-                      <DraftButton action={`posted:${key}`} saving={saving} disabled={busy || commentEdit !== null}
-                        title="I found this comment on the remote. Mark it posted so it is never sent again."
-                        onClick={() => { void confirmDelivery(key, true); }}>Confirmed posted</DraftButton>
-                      <DraftButton action={`missing:${key}`} saving={saving} disabled={busy || commentEdit !== null}
-                        title="I checked the remote and this comment is not there. Return it to pending without sending it."
-                        onClick={() => { void confirmDelivery(key, false); }}>Confirmed not posted</DraftButton>
-                    </>}
-                    <button className="pr-review-sheet__edit" type="button" disabled={busy || locked || commentEdit !== null}
-                      onClick={() => {
-                        const change = changeTo(comment);
-                        setError(null); setCommentPreview(false); setCommentEdit({ key, body: change ?? comment.body, from: comment.body, change });
-                      }}>Edit</button>
-                    <DraftButton className="pr-review-sheet__remove" action={`remove:${key}`} saving={saving} disabled={busy || locked || commentEdit !== null} onClick={remove}>Remove</DraftButton>
+                <ReviewThreadMessage timestamp={null} author={viewer && <UserAvatar login={viewer.login} avatarUrl={viewer.avatarUrl} size={22} showLogin />}
+                  menu={manual && publication?.state === 'UNCERTAIN' && <>
+                    <DraftButton action={`posted:${key}`} saving={saving} disabled={busy || commentEdit !== null}
+                      title="I found this comment on the remote. Mark it posted so it is never sent again."
+                      onClick={() => { void confirmDelivery(key, true); }}>Confirmed posted</DraftButton>
+                    <DraftButton action={`missing:${key}`} saving={saving} disabled={busy || commentEdit !== null}
+                      title="I checked the remote and this comment is not there. Return it to pending without sending it."
+                      onClick={() => { void confirmDelivery(key, false); }}>Confirmed not posted</DraftButton>
                   </>}>
                   {commentEdit?.key === key ? <MarkdownEditor
                     textareaRef={commentRef} preview={commentPreview} onPreviewChange={setCommentPreview}
@@ -2053,14 +2103,14 @@ function DetailBody({
 }) {
   if (tab === 'files') {
     return <div className="pull-detail__body pull-detail__changes"><PullChanges
-      toolbarTarget={toolbarTarget} defaultTreeOpen={defaultTreeOpen}
+      toolbarTarget={toolbarTarget} toolbarInViews defaultTreeOpen={defaultTreeOpen}
       localReview={localReview}
       onAskAgent={onAskAgent}
       onAskAgentDisabled={review?.task.mutationClaim === 'LOCAL_RUN' ? 'A run is using this working copy' : null}
       id={detail.id} repo={detail.repo} number={detail.number} workspaceId={contributorsWorkspaceId}
       canReview={canSubmitReview(pr, detail)}
       reviewThreads={pullReviewThreads(pr, detail, contributorsWorkspaceId, onRefresh, onDetailUpdate)}
-      changes={changes} counts={{ files: detail.changedFiles, additions: detail.additions, deletions: detail.deletions }}
+      changes={changes}
       reviewDraft={reviewDraft}
       pendingComments={pendingComments}
       agentReview={review === null ? undefined : {

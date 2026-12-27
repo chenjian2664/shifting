@@ -95,7 +95,7 @@ describe('rowsForTab', () => {
 
   it('orders the filters the way the shortcuts and the tab slots read them', () => {
     expect(PULL_TABS.map(tab => tab.key)).toEqual(['all', 'req', 'active', 'monitored', 'reviewed', 'done']);
-    expect(PULL_TABS.map(tab => tab.label)).toEqual(['Open', 'Review', 'My work', 'Monitored', 'Reviewed', 'Closed']);
+    expect(PULL_TABS.map(tab => tab.label)).toEqual(['Open', 'Review', 'Mine', 'Monitored', 'Reviewed', 'Closed']);
   });
 
   it('preserves monitoring state in pull request cards', () => {
@@ -190,7 +190,8 @@ describe('rowsForTab', () => {
       state: current.state, updatedAt: current.updatedAt, ciStatus: 'PASSING', mergeable: true, mergeableState: 'clean',
     });
 
-    expect(rowsForTab([updated], 'all')[0].status).toBe('passing');
+    expect(rowsForTab([current], 'all')[0].standing?.text).toBe('Checks failing');
+    expect(rowsForTab([updated], 'all')[0].standing).toBeNull();
     expect(updated).toMatchObject({ ciStatus: 'PASSING', mergeable: true, mergeableState: 'clean' });
   });
 
@@ -202,8 +203,20 @@ describe('rowsForTab', () => {
       state: current.state, updatedAt: current.updatedAt, ciStatus: 'NONE', mergeable: null, mergeableState: null,
     });
 
-    expect(rowsForTab([updated], 'all')[0].status).toBeNull();
     expect(updated).toMatchObject({ ciStatus: 'NONE', mergeable: null, mergeableState: null });
+  });
+
+  it('counts running checks as the last read of the list or of the detail found them', () => {
+    const run = (category: 'successful' | 'skipped' | 'pending') => ({ remoteId: 1, name: 'build', status: null, conclusion: null, detailsUrl: null, source: null, startedAt: null, completedAt: null, category });
+    const listed = pr({ ciStatus: 'PENDING', checks: { passed: 1, total: 3 } });
+    expect(rowsForTab([listed], 'all')[0].running).toEqual({ passed: 1, total: 3 });
+    expect(rowsForTab([pr({ ciStatus: 'PENDING' })], 'all')[0].running).toEqual({ passed: 0, total: 0 });
+    // Once none runs any more, there is no ring.
+    expect(rowsForTab([{ ...listed, ciStatus: 'PASSING' }], 'all')[0].running).toBeNull();
+
+    const read = { state: listed.state, updatedAt: listed.updatedAt, ciStatus: 'PENDING' as const, checkRuns: [run('successful'), run('skipped'), run('pending')] };
+    expect(rowsForTab([reconcilePullRequestDetail(listed, read)], 'all')[0].running).toEqual({ passed: 2, total: 3 });
+    expect(reconcilePullRequestDetail(listed, { ...read, checkRuns: [], unavailableSections: ['checks'] })).toBe(listed);
   });
 
   it('preserves known check status when detailed checks are unavailable', () => {

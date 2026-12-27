@@ -18,6 +18,7 @@ import { useRelatedPullRequests } from '../agents/RelatedPullRequests';
 import { TaskEndLine } from '../agents/TaskEnd';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { zoomReference } from '../githubReference';
+import { laneLabel } from '../settings/model';
 import type { AgentTaskDto, PullRequestTaskLink } from '../types';
 import type { PageTarget } from '../workListOpening';
 import type { AgentReviewDto } from './agent-review/contracts';
@@ -28,11 +29,11 @@ import type { usePullRequestTaskActions } from './PullRequestTaskActions';
 const STATUS = { 'Needs you': 'needs-you', Running: 'running', Failed: 'failed' } as const;
 
 /** A development task as a page lists it: what it is called and what it is doing. */
-export function useDevelopmentTask(link: PullRequestTaskLink | null): { task: AgentTaskDto | null; row: Pick<PullTask, 'kind' | 'title' | 'status' | 'says'> | null } {
+export function useDevelopmentTask(link: PullRequestTaskLink | null): { task: AgentTaskDto | null; row: Pick<PullTask, 'kind' | 'title' | 'agent' | 'status' | 'says'> | null } {
   const card = useTaskCardState(link?.workspaceId ?? null, link?.taskId ?? null);
   const { task } = useAgentTask(link?.taskId ?? null, link?.workspaceId ?? '');
   const status = card !== null && card.label in STATUS ? STATUS[card.label as keyof typeof STATUS] : null;
-  return { task, row: link === null ? null : { kind: 'development', title: task?.title ?? 'Development task', status,
+  return { task, row: link === null ? null : { kind: 'development', title: task?.title ?? 'Development task', agent: task === null ? undefined : laneLabel(task.laneId), status,
     says: status === 'running' ? 'Working' : status === null ? task === null ? null : relativeTime(task.updatedAt) : card?.label ?? null } };
 }
 

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import type { PullRequestDetailDto, PullRequestDto, PullTimelinePayloadDto } from '../types';
-import { relativeTime } from '@shifting/ui/relativeTime';
+import { standing, type Standing } from './standing';
 
 export function canSubmitReview(pr: PullRequestDto, detail: PullRequestDetailDto | null) {
   return pr.origin !== 'AUTHORED' && detail?.state?.toLowerCase() === 'open';
@@ -60,7 +60,7 @@ export type PullTab = 'all' | 'active' | 'req' | 'monitored' | 'reviewed' | 'don
 export const PULL_TABS: { key: PullTab; label: string; empty: string }[] = [
   { key: 'all', label: 'Open', empty: 'open pull requests' },
   { key: 'req', label: 'Review', empty: 'pull requests needing your review' },
-  { key: 'active', label: 'My work', empty: 'open pull requests you authored' },
+  { key: 'active', label: 'Mine', empty: 'open pull requests you authored' },
   { key: 'monitored', label: 'Monitored', empty: 'monitored pull requests' },
   { key: 'reviewed', label: 'Reviewed', empty: 'pull requests you reviewed' },
   { key: 'done', label: 'Closed', empty: 'closed pull requests' },
@@ -72,18 +72,23 @@ export type PullRow = {
   num: number;
   title: string;
   author: string;
-  time: string;
   kind: 'open' | 'merged' | 'closed';
   /** An open pull request still in draft, drawn with the draft icon. */
   draft: boolean;
   labels: string[];
   labelColors: Record<string, string> | null;
-  status: 'passing' | 'failing' | 'pending' | null;
   additions: number;
   deletions: number;
   comments: number;
-  review: string | null;
+  /** What stops it, or that it was approved. */
+  standing: Standing | null;
+  /** What the viewer answered it with. */
+  review: 'You approved' | 'You asked for changes' | 'You commented' | null;
+  /** How many of its checks passed while they still run; of none where that is not known yet. */
+  running: { passed: number; total: number } | null;
   monitored: boolean;
+  /** When it last changed, or in the list of reviewed ones was reviewed. */
+  at: string;
 };
 
 function toRow(pr: PullRequestDto, reviewedTime = false): PullRow {
@@ -95,20 +100,17 @@ function toRow(pr: PullRequestDto, reviewedTime = false): PullRow {
     title: pr.title,
     draft: kind === 'open' && pr.draft,
     author: (pr.author ?? 'unknown').replace(/^@/, ''),
-    time: reviewedTime && pr.reviewedAt
-      ? `Reviewed ${relativeTime(pr.reviewedAt)}`
-      : relativeTime(pr.updatedAt),
     kind,
     labels: pr.labels,
     labelColors: pr.labelColors,
-    status: pr.ciStatus === 'PASSING' ? 'passing'
-      : pr.ciStatus === 'FAILING' ? 'failing'
-        : pr.ciStatus === 'PENDING' ? 'pending' : null,
     additions: pr.additions,
     deletions: pr.deletions,
     comments: pr.commentCount,
+    standing: standing(pr),
     review: reviewLabel(pr),
+    running: kind === 'open' && pr.ciStatus === 'PENDING' ? pr.checks ?? { passed: 0, total: 0 } : null,
     monitored: kind !== 'merged' && pr.monitoredAt != null,
+    at: reviewedTime && pr.reviewedAt ? pr.reviewedAt : pr.updatedAt,
   };
 }
 
@@ -208,10 +210,15 @@ export function rowsForPullSearch(prs: PullRequestDto[], tab: PullTab, query: st
     : prs.filter(pr => pr.number === number).map(pr => toRow(pr));
 }
 
+/** Counted as the list counts them: a skipped check passed. */
+function passedChecks(runs: PullRequestDetailDto['checkRuns']): PullRequestDto['checks'] {
+  return { passed: runs.filter(run => !['failing', 'cancelled', 'pending'].includes(run.category)).length, total: runs.length };
+}
+
 export function reconcilePullRequestDetail(
   pr: PullRequestDto,
   detail: Pick<PullRequestDetailDto, 'state' | 'updatedAt'>
-    & Partial<Pick<PullRequestDetailDto, 'title' | 'author' | 'labels' | 'reviewers' | 'ciStatus' | 'mergeable' | 'mergeableState' | 'unavailableSections'>>,
+    & Partial<Pick<PullRequestDetailDto, 'title' | 'author' | 'labels' | 'reviewers' | 'ciStatus' | 'checkRuns' | 'mergeable' | 'mergeableState' | 'unavailableSections'>>,
   viewerLogin?: string | null,
 ): PullRequestDto {
   if (detail.updatedAt !== null && Date.parse(detail.updatedAt) < Date.parse(pr.updatedAt)) return pr;
@@ -219,7 +226,9 @@ export function reconcilePullRequestDetail(
   const monitoredAt = state === 'merged' ? null : pr.monitoredAt;
   const title = detail.title ?? pr.title;
   const updatedAt = detail.updatedAt ?? pr.updatedAt;
-  const ciStatus = detail.unavailableSections?.includes('checks') ? pr.ciStatus : detail.ciStatus ?? pr.ciStatus;
+  const unread = detail.unavailableSections?.includes('checks');
+  const ciStatus = unread ? pr.ciStatus : detail.ciStatus ?? pr.ciStatus;
+  const checks = unread || detail.checkRuns === undefined ? pr.checks : passedChecks(detail.checkRuns);
   const mergeable = detail.mergeable === undefined ? pr.mergeable : detail.mergeable;
   const mergeableState = detail.mergeableState === undefined ? pr.mergeableState : detail.mergeableState;
   const labels = detail.labels?.map(label => label.name) ?? pr.labels;
@@ -236,11 +245,11 @@ export function reconcilePullRequestDetail(
         : 'OTHER'
     : pr.origin;
   return state === pr.state && title === pr.title && updatedAt === pr.updatedAt
-      && ciStatus === pr.ciStatus && mergeable === pr.mergeable && mergeableState === pr.mergeableState
+      && ciStatus === pr.ciStatus && checks?.passed === pr.checks?.passed && checks?.total === pr.checks?.total && mergeable === pr.mergeable && mergeableState === pr.mergeableState
       && labels === pr.labels && labelColors === pr.labelColors && requestedReviewers === pr.requestedReviewers
       && origin === pr.origin && monitoredAt === pr.monitoredAt
     ? pr
-    : { ...pr, state, title, updatedAt, ciStatus, mergeable, mergeableState, labels, labelColors, requestedReviewers, origin, monitoredAt };
+    : { ...pr, state, title, updatedAt, ciStatus, checks, mergeable, mergeableState, labels, labelColors, requestedReviewers, origin, monitoredAt };
 }
 
 export function reconcilePostedComment(
@@ -273,12 +282,12 @@ function pullRequestKind(state: string | null): PullRow['kind'] {
   return normalized === 'merged' ? 'merged' : normalized === 'closed' ? 'closed' : 'open';
 }
 
-function reviewLabel(pr: PullRequestDto) {
+function reviewLabel(pr: PullRequestDto): PullRow['review'] {
   if (pullRequestKind(pr.state) !== 'open') return null;
   switch (pr.handledAction) {
-    case 'APPROVED': return 'Approved';
-    case 'CHANGES_REQUESTED': return 'Changes requested';
-    case 'COMMENTED': return 'Reviewed';
+    case 'APPROVED': return 'You approved';
+    case 'CHANGES_REQUESTED': return 'You asked for changes';
+    case 'COMMENTED': return 'You commented';
     default: return null;
   }
 }
@@ -315,6 +324,7 @@ export function remotePullRequest(detail: PullRequestDetailDto, viewerLogin?: st
     handledAction: null,
     requestedReviewers: detail.reviewers.map(reviewer => reviewer.login),
     ciStatus: detail.ciStatus,
+    checks: passedChecks(detail.checkRuns),
     additions: detail.additions,
     deletions: detail.deletions,
     commentCount: detail.recentActivity.filter(item =>
