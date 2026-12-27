@@ -145,6 +145,9 @@ class TestJiraService
             if (path.contains("/transitions")) {
                 return json("{\"transitions\":[]}");
             }
+            if (path.endsWith("/remotelink")) {
+                return json("[]");
+            }
             if (path.endsWith("/editmeta")) {
                 return json("{\"fields\":{\"assignee\":{\"schema\":{\"type\":\"user\"},\"allowedValues\":[{\"accountId\":\"alice\",\"displayName\":\"Alice\"}]}}}");
             }

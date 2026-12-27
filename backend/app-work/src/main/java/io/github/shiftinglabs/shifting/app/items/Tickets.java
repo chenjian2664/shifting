@@ -295,6 +295,13 @@ class Tickets
         service.linkedTickets(issue, detail.links()).forEach(linked -> links.add(new Item.Link(capital(linked.relation()), name(ticket, site + linked.key()),
                 Optional.ofNullable(told.get(linked.key())))));
         detail.children().forEach(child -> links.add(new Item.Link("Parts", name(ticket, site + child.key()), Optional.of(related(ticket, site, child)))));
+        // One that is an issue or a ticket opens as that.
+        detail.webLinks().stream().flatMap(List::stream).forEach(page -> {
+            // The user can keep the website out of the repository, and then the ticket gives no title of it away.
+            boolean open = access.pageRefusal(viewer.workspaceId(), page.url()).isEmpty();
+            links.add(new Item.Link("Web links", page.url(), Optional.of(new WorkRef(WorkRef.LINK, page.url(), open ? page.title() : "", open ? "" : NOT_ALLOWED, "",
+                    Optional.of(page.url()), Optional.empty()))));
+        });
         naming(viewer, ImmutableSet.of(issue.key(), ticket.key())).forEach(request -> links.add(new Item.Link(LookUp.NAMED_BY,
                 HostedItems.name(viewer, path(request), true, request.number()))));
         String fields = detail.fieldValues().stream().map(field -> field.name() + ": " + field.value()).collect(joining("\n"));
@@ -303,7 +310,8 @@ class Tickets
                 ImmutableSet.copyOf(starts.findTaskIds(issue.cloudId(), issue.id())), Optional.empty(),
                 Stream.of(issue.type() + " · for " + issue.assignee().map(person -> quoted(person.displayName())).orElse("nobody")
                                 + issue.priority().map(choice -> " · priority " + choice.name()).orElse("") + labels(issue.labels()),
-                        issue.url(), detail.commentsTruncated() ? "Its oldest comments are not here" : "", detail.childrenTruncated() ? "It has more parts than are here" : "")
+                        issue.url(), detail.commentsTruncated() ? "Its oldest comments are not here" : "", detail.childrenTruncated() ? "It has more parts than are here" : "",
+                        detail.webLinks().isEmpty() ? "What stands under its web links was not read" : "")
                         .filter(fact -> !fact.isEmpty()).collect(toImmutableList()),
                 (unescape(issue.body()) + (fields.isEmpty() ? "" : "\n\nFields\n" + fields)).strip(),
                 // A link to a comment ends in its id.

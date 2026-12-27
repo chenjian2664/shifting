@@ -535,6 +535,7 @@ class ItemsFixture
         private List<JiraDtos.FieldValue> fields = ImmutableList.of(new JiraDtos.FieldValue("created", "Created", "1 Dec 2026"));
         private List<JiraDtos.Attachment> files = ImmutableList.of();
         private List<JiraDtos.IssueLink> tied = ImmutableList.of();
+        private Optional<List<JiraDtos.WebLink>> pages = Optional.of(ImmutableList.of());
 
         private Ticket(JiraIssue issue)
         {
@@ -562,6 +563,13 @@ class ItemsFixture
         Ticket linked(String relation, String key, String title)
         {
             tied = ImmutableList.of(new JiraDtos.IssueLink("1", relation, related(key, title)));
+            return save();
+        }
+
+        /** What stands under its web links; none of it was read without any. */
+        Ticket pages(JiraDtos.WebLink... found)
+        {
+            pages = found.length == 0 ? Optional.empty() : Optional.of(ImmutableList.copyOf(found));
             return save();
         }
 
@@ -604,7 +612,7 @@ class ItemsFixture
         Ticket save()
         {
             JiraDtos.Detail detail = JiraDtos.Detail.builder().issue(issue).comments(comments).fetchedAt(Optional.of(NOW.minus(Duration.ofHours(3)))).children(children)
-                    .links(tied).fieldValues(fields).attachments(files).build();
+                    .links(tied).fieldValues(fields).attachments(files).webLinks(pages).build();
             doReturn(detail).when(jira).detail(anyString(), eq(issue.cloudId()), eq(issue.id()), anyBoolean());
             return this;
         }

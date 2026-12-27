@@ -200,13 +200,19 @@ public final class JiraDtos
     /** An Atlassian team field and the team it names. */
     public record TeamField(String id, String name, String team) {}
 
-    /** {@code hierarchyLevel} is Jira's: subtasks are -1, standard tickets 0 and epics 1. */
+    /** A page that a ticket links to under its "Web links", which is no part of its text. */
+    public record WebLink(String title, String url) {}
+
+    /**
+     * {@code hierarchyLevel} is Jira's: subtasks are -1, standard tickets 0 and epics 1. {@code webLinks} are missing when they were not read, as in a
+     * copy from before they were.
+     */
     @Builder(toBuilder = true)
     public record Detail(JiraIssue issue, List<Comment> comments, List<Transition> transitions, List<Field> editableFields,
             List<Person> assignees, Optional<Instant> fetchedAt, Optional<String> error, boolean commentsTruncated,
             int hierarchyLevel, List<RelatedIssue> children, boolean childrenTruncated, List<IssueLink> links, List<RichTextField> richTextFields,
             Optional<String> project, Optional<Person> reporter, List<PeopleField> peopleFields, List<TeamField> teamFields, List<FieldValue> fieldValues,
-            List<Attachment> attachments, List<TicketField> fields, List<JiraChange> changes)
+            List<Attachment> attachments, List<TicketField> fields, List<JiraChange> changes, Optional<List<WebLink>> webLinks)
     {
         public Detail
         {
@@ -228,6 +234,7 @@ public final class JiraDtos
             attachments = attachments == null ? ImmutableList.of() : ImmutableList.copyOf(attachments);
             fields = fields == null ? ImmutableList.of() : ImmutableList.copyOf(fields);
             changes = changes == null ? ImmutableList.of() : ImmutableList.copyOf(changes);
+            webLinks = webLinks == null ? Optional.empty() : webLinks.map(ImmutableList::copyOf);
         }
     }
 

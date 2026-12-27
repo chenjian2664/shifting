@@ -183,11 +183,14 @@ class TestJiraMapping
         assertThat(JiraMapping.markdown("https://example.atlassian.net", mapper.readTree("""
                 {"type":"doc","content":[
                   {"type":"paragraph","content":[{"type":"inlineCard","attrs":{"url":"https://example.atlassian.net/browse/ENG-7"}}]},
+                  {"type":"embedCard","attrs":{"url":"https://draw.example.com/board"}},
                   {"type":"paragraph","content":[{"type":"text","text":"Unsafe","marks":[
                     {"type":"code"},{"type":"link","attrs":{"href":"javascript:alert(1)"}}]}]}
                 ]}
                 """)).strip()).isEqualTo("""
                 [https://example\\.atlassian\\.net/browse/ENG\\-7](https://example.atlassian.net/browse/ENG-7)
+
+                [https://draw\\.example\\.com/board](https://draw.example.com/board)
 
                 `Unsafe`
                 """.strip());

@@ -340,6 +340,29 @@ class TestTickets
     }
 
     @Test
+    void whatStandsUnderTheWebLinksOpensLikeAnyOtherLink()
+    {
+        items.ticket("9", "DEMO-9", "Raise the limit", "");
+        items.ticket("10042", "DEMO-7", "Uploads fail over 10 MB", "").pages(new JiraDtos.WebLink("Upload limits", "https://wiki.demo.example/limits"),
+                new JiraDtos.WebLink("The report", "https://github.com/owner/repo/issues/31"), new JiraDtos.WebLink("", "https://demo.atlassian.net/browse/DEMO-9"));
+
+        assertThat(items.open("DEMO-7")).contains("Web links: https://wiki.demo.example/limits “Upload limits” · link; owner/repo#31 “The report” · issue; "
+                + "DEMO-9 “Raise the limit” · ticket, In progress\n").doesNotContain("was not read");
+        // The address stands in the ticket, which this repository may read. What the page is called is the page's.
+        when(items.limits.pageRefusal("workspace", "https://wiki.demo.example/limits")).thenReturn(Optional.of("demo.example is not allowed in owner/repo"));
+        assertThat(items.open("DEMO-7")).contains("Web links: https://wiki.demo.example/limits · not allowed in this repository; owner/repo#31 “The report” · issue; ")
+                .doesNotContain("Upload limits");
+    }
+
+    @Test
+    void webLinksThatWereNotReadAreMissed()
+    {
+        items.ticket("10042", "DEMO-7", "Uploads fail over 10 MB", "").pages();
+
+        assertThat(items.open("DEMO-7")).contains("What stands under its web links was not read\n");
+    }
+
+    @Test
     void aLinkWithoutWordsIsStillOne()
     {
         items.ticket("10042", "DEMO-7", "Uploads fail over 10 MB", "").linked("", "DEMO-9", "Blank error");

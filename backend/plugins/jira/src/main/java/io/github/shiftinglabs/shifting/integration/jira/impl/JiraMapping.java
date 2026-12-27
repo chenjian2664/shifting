@@ -174,6 +174,13 @@ final class JiraMapping
                 fields.priority().map(ChoiceRow::choice), fields.assignee().map(JiraMapping::person));
     }
 
+    /** The pages under a ticket's "Web links". A site can keep one without an address that opens. */
+    static List<JiraDtos.WebLink> webLinks(JsonNode values)
+    {
+        return nodes(values).stream().map(value -> value.path("object")).filter(page -> page.path("url").asText().matches("https?://\\S+"))
+                .map(page -> new JiraDtos.WebLink(text(page, "title").orElse(""), page.path("url").asText())).collect(toImmutableList());
+    }
+
     static List<JiraDtos.IssueLink> links(JsonNode values)
     {
         // Each link names only the other ticket, on the side that says how this ticket reads it.
@@ -668,7 +675,8 @@ final class JiraMapping
             case "codeBlock" -> codeBlock(node);
             case "mention" -> mention(siteUrl, node.path("attrs"));
             case "emoji" -> node.path("attrs").path("shortName").asText();
-            case "inlineCard", "blockCard" -> link(escape(node.path("attrs").path("url").asText()), node.path("attrs").path("url").asText());
+            case "inlineCard" -> link(escape(node.path("attrs").path("url").asText()), node.path("attrs").path("url").asText());
+            case "blockCard", "embedCard" -> link(escape(node.path("attrs").path("url").asText()), node.path("attrs").path("url").asText()) + "\n\n";
             case "table" -> table(siteUrl, node);
             case "media", "mediaSingle", "mediaGroup" -> "[Attachment: open in Jira]";
             default -> markdownChildren(siteUrl, node);

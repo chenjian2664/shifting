@@ -142,6 +142,9 @@ class TestDefaultJiraClient
             if (path.contains("/transitions")) {
                 return json("{\"transitions\":[]}");
             }
+            if (path.endsWith("/remotelink")) {
+                return json("[]");
+            }
             if (path.equals("/rest/api/3/field")) {
                 return json("""
                         [{"id":"customfield_20","name":"Sprint","schema":{"type":"array","items":"json","custom":"com.pyxis.greenhopper.jira:gh-sprint"}},
@@ -347,6 +350,29 @@ class TestDefaultJiraClient
         assertThat(jira.issue("connection", "cloud", "1001").key()).isEqualTo("ENG-7");
         assertThatThrownBy(() -> jira.issue("connection", "cloud", "ENG-7")).isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> jira.refreshIssueByKey("connection", "cloud", "1001")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aTicketsWebLinksComeWithItAndNeverCostTheTicket()
+            throws Exception
+    {
+        doReturn(json("""
+                [{"id":1,"relationship":"mentioned in","object":{"url":"https://wiki.example.com/limits","title":"Upload limits"}},
+                 {"id":2,"object":{"url":"https://github.com/owner/repo/issues/31"}},{"id":3,"object":{"url":"","title":"Nowhere"}},{"id":4}]
+                """)).when(remote).request("connection", "cloud", "/rest/api/3/issue/1001/remotelink", "GET", Optional.empty());
+
+        ImmutableList<JiraDtos.WebLink> pages = ImmutableList.of(new JiraDtos.WebLink("Upload limits", "https://wiki.example.com/limits"),
+                new JiraDtos.WebLink("", "https://github.com/owner/repo/issues/31"));
+        assertThat(jira.detail("connection", "cloud", "1001", true).webLinks()).contains(pages);
+        assertThat(jira.detail("connection", "cloud", "1001", false).webLinks()).as("as it was saved").contains(pages);
+
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(remote).request("connection", "cloud", "/rest/api/3/issue/1001/remotelink", "GET", Optional.empty());
+        JiraDtos.Detail without = jira.detail("connection", "cloud", "1001", true);
+        assertThat(without.webLinks()).isEmpty();
+        assertThat(without.issue().title()).isEqualTo("A ticket");
+        // A copy from before they were read says so, too.
+        saved.computeIfPresent("jira.connection.cloud.issue.1001.detail", (_, copy) -> copy.replaceFirst(",\"webLinks\":[^,}]*", ""));
+        assertThat(jira.detail("connection", "cloud", "1001", false).webLinks()).isEmpty();
     }
 
     @Test

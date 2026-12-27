@@ -532,7 +532,8 @@ public class DefaultJiraClient
         // This listing also tells a ticket without subtasks from a parent, which the board's own ticket does not.
         FutureTask<JsonNode> childRead = new FutureTask<>(() -> get(connectionId, cloudId, query("/rest/api/3/search/jql", ImmutableMap.of(
                 "jql", "parent = " + segment(issueId) + " ORDER BY created ASC", "maxResults", 100, "fields", "summary,issuetype,status,priority,assignee"))));
-        List<FutureTask<?>> pending = ImmutableList.of(ticketRead, commentRead, transitionRead, fieldRead, assigneeRead, childRead);
+        FutureTask<JsonNode> webLinkRead = new FutureTask<>(() -> get(connectionId, cloudId, path + "/remotelink"));
+        List<FutureTask<?>> pending = ImmutableList.of(ticketRead, commentRead, transitionRead, fieldRead, assigneeRead, childRead, webLinkRead);
         try {
             pending.forEach(reads::execute);
             JsonNode value = join(ticketRead);
@@ -554,6 +555,16 @@ public class DefaultJiraClient
                 }
                 error = Optional.of("Some editing options are unavailable. Open in Jira for additional fields or assignees.");
             }
+            Optional<List<JiraDtos.WebLink>> webLinks = Optional.empty();
+            try {
+                webLinks = Optional.of(JiraMapping.webLinks(join(webLinkRead)));
+            }
+            catch (ResponseStatusException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw e;
+                }
+                // The ticket is worth more than what it links to. Whoever tells it says that these were not read.
+            }
             JsonNode children = join(childRead);
             List<JiraDtos.RelatedIssue> related = nodes(children.path("issues")).stream().map(JiraMapping::related).collect(toImmutableList());
             JiraIssue complete = saveIssue(issue.withChildren(issue.hasChildren() || !related.isEmpty()).withComments(comments, commentPage.partial()), true, false);
@@ -566,7 +577,7 @@ public class DefaultJiraClient
                     .reporter(JiraMapping.reporter(value))
                     .peopleFields(JiraMapping.peopleFields(value)).teamFields(JiraMapping.teamFields(value)).fieldValues(JiraMapping.fieldValues(siteUrl, value))
                     .attachments(JiraMapping.attachments(value)).fields(JiraMapping.ticketFields(value, editable))
-                    .changes(JiraMapping.changes(value.path("changelog").path("histories")))
+                    .changes(JiraMapping.changes(value.path("changelog").path("histories"))).webLinks(webLinks)
                     .build();
             cache.write(issueKey(connectionId, cloudId, issueId) + ".detail", detail);
             return detail;
