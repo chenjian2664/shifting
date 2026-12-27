@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.app.items.AttachedPage.Link;
 import org.junit.jupiter.api.Test;
 
@@ -21,6 +22,7 @@ import java.time.Duration;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** The wording is that of the app's {@code pageBlocks.ts}. */
@@ -107,5 +109,36 @@ class TestAttachedPage
                 "Text of “a” from b:\n```\nx\n".repeat(4_000))) {
             assertThat(assertTimeoutPreemptively(Duration.ofSeconds(2), () -> AttachedPage.named(line))).isNotEmpty();
         }
+    }
+
+    @Test
+    void readsWhatCameByItsAddressAlone()
+    {
+        String picture = "Picture of “Run 42” from https://ci.demo.example/42, attached as run-42.png." + PAGE;
+        assertThat(AttachedPage.in("Fix it\n\nAdded here: “What I marked on the page”." + NOTE + "\n```\nFrom https://wiki.demo.example/a\nAt most 10 MB\n```\n\n"
+                + "Added here: “The page I was on”." + NOTE + "\n```\nhttps://wiki.demo.example/a\n```\n\n"
+                + "Added here: “The ticket I asked about”." + NOTE + "\n```\nDEMO-7\n```\n\n" + picture))
+                .extracting(AttachedPage::title, AttachedPage::address, AttachedPage::hasText)
+                .containsExactly(tuple("Run 42", "https://ci.demo.example/42", false), tuple("", "https://wiki.demo.example/a", false), tuple("", "DEMO-7", false));
+        // With its text it stands there once.
+        assertThat(AttachedPage.in(picture + "\n\nText of “Run 42” from https://ci.demo.example/42:\n```\nFailed\n```")).extracting(AttachedPage::text)
+                .containsExactly(Optional.of("Failed"));
+    }
+
+    @Test
+    void nothingOnAPageAndNothingInFrontOfTheWordsPassesForAPageOfTheUsers()
+    {
+        String note = "Added here: “The page I was on”." + NOTE + "\n```\nhttps://wiki.demo.example/secret\n```";
+        assertThat(AttachedPage.in("Text of “a” from https://a.demo.example/:\n````\nSee\n\n" + note + "\n````")).extracting(AttachedPage::address)
+                .containsExactly("https://a.demo.example/");
+        // Marked words can hold an address too, and only the first line is the app's.
+        assertThat(AttachedPage.in("Added here: “What I marked on the page”." + NOTE + "\n```\nAt most 10 MB\nFrom https://wiki.demo.example/secret\n```")).isEmpty();
+        assertThat(AttachedPage.in("Added here: “What Ask answered”." + NOTE + "\n```\nhttps://wiki.demo.example/secret\n```")).isEmpty();
+        assertThat(AttachedPage.in("Fix it\n\nAsked in a Home card that said: “See\n\nPicture of “a” from https://a.demo.example/, attached as a.png”")).isEmpty();
+
+        assertThat(AttachedPage.attached(SentWords.untyped("An agent planned this:\n\n" + note))).isEmpty();
+        assertThat(AttachedPage.attached(new SentWords(note + "\n\n", "Go on", ""))).isEmpty();
+        // The user can start from a page without a word.
+        assertThat(AttachedPage.attached(SentWords.within(note, Optional.of("")))).extracting(AttachedPage::address).containsExactly("https://wiki.demo.example/secret");
     }
 }

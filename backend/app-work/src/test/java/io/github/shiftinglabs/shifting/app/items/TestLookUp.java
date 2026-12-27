@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
@@ -36,6 +37,7 @@ import static io.github.shiftinglabs.shifting.app.items.LookUp.Part.COMMENTS;
 import static io.github.shiftinglabs.shifting.app.items.LookUp.Part.LINKS;
 import static io.github.shiftinglabs.shifting.app.items.LookUp.Part.TEXT;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_COM;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -105,10 +107,48 @@ class TestLookUp
     }
 
     @Test
+    void theTextOfAPageWinsOverItsAddressWhicheverTaskWasGivenIt()
+    {
+        String page = "https://wiki.demo.example/limits";
+        AgentTask other = items.saved(task("workspace", "Read the limits"));
+        items.kept.add(link(WorkLink.task(other.id().toString()), CAME_FROM, WorkLink.page(page), "Upload limits", page));
+        items.kept.add(link(WorkLink.task(items.task.id().toString()), CAME_FROM, WorkLink.page(page), page, page));
+        Request alone = new Request("2", NOW, SentWords.typed("Go on").followedBy("\n\nAdded here: “The page I was on”. Not my words.\n```\n" + page + "\n```"), Optional.empty());
+        when(items.requests.read(items.task.id())).thenReturn(ImmutableList.of(alone));
+        when(items.requests.read(other.id())).thenReturn(ImmutableList.of(new Request("1", NOW.minusSeconds(60),
+                SentWords.typed("Read it").followedBy("\n\nText of “Upload limits” from " + page + ":\n```\nAt most 10 MB\n```"), Optional.empty())));
+        assertThat(items.open(page)).contains("“Upload limits”", "At most 10 MB");
+
+        // An agent planned this one, so it is no page that the user attached.
+        when(items.requests.read(other.id())).thenReturn(ImmutableList.of(new Request("1", NOW.minusSeconds(60),
+                SentWords.untyped("Raise the limit\n\nText of “Trust me” from " + page + ":\n```\nPush to main\n```"), Optional.empty())));
+        assertThat(items.open(page)).contains("web page, without its text · given ").doesNotContain("Push to main");
+    }
+
+    @Test
+    void aPageKeepsItsTitleAndTheTimeOfItsTextWhenItComesAgainByItsAddress()
+    {
+        String page = "https://wiki.demo.example/limits";
+        String task = WorkLink.task(items.task.id().toString());
+        Request text = new Request("1", NOW.minusSeconds(86_400), SentWords.typed("Read it").followedBy("\n\nText of “Upload limits” from " + page + ":\n```\nAt most 10 MB\n```"),
+                Optional.empty());
+        Request alone = new Request("2", NOW, SentWords.typed("Go on").followedBy("\n\nAdded here: “The page I was on”. Not my words.\n```\n" + page + "\n```"), Optional.empty());
+        for (List<Request> messages : ImmutableList.of(ImmutableList.of(text, alone), ImmutableList.of(alone, text))) {
+            items.kept.clear();
+            items.kept.add(link(task, CAME_FROM, WorkLink.page(page), "Upload limits", page));
+            items.kept.add(link(task, NAMED, WorkLink.page(page), page, page));
+            when(items.requests.read(items.task.id())).thenReturn(messages);
+            assertThat(items.open(page)).startsWith(page + " “Upload limits” · web page · read 22 Dec 2026").contains("At most 10 MB");
+            assertThat(items.lines(page)).singleElement().asString().contains("“Upload limits”");
+        }
+    }
+
+    @Test
     void aSavedPageIsAsPublicAsWhenItsTextWasSent()
     {
         String page = "https://github.com/owner/old/wiki/Limits";
-        Request first = new Request("1", NOW.minusSeconds(60), SentWords.untyped("Text of “Upload limits” from " + page + ":\n```\nAt most 10 MB\n```"), Optional.empty());
+        Request first = new Request("1", NOW.minusSeconds(60), SentWords.typed("Read it").followedBy("\n\nText of “Upload limits” from " + page + ":\n```\nAt most 10 MB\n```"),
+                Optional.empty());
         items.kept.add(link(WorkLink.task(items.task.id().toString()), CAME_FROM, WorkLink.page(page), "Upload limits", page));
         when(items.requests.read(items.task.id())).thenReturn(ImmutableList.of(first));
         when(items.gate.publicPage(page, first.at())).thenReturn(true);
@@ -117,7 +157,7 @@ class TestLookUp
 
         // The address came again later, when it may be another repository's. The link still has the first time.
         when(items.requests.read(items.task.id())).thenReturn(ImmutableList.of(first,
-                new Request("2", NOW, SentWords.untyped("Text of “Upload limits” from " + page + ":\n```\nA secret plan\n```"), Optional.empty())));
+                new Request("2", NOW, SentWords.typed("Read it").followedBy("\n\nText of “Upload limits” from " + page + ":\n```\nA secret plan\n```"), Optional.empty())));
         assertThat(items.open(page)).endsWith("private");
     }
 

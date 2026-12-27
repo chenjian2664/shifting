@@ -40,8 +40,10 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.time;
 import static io.github.shiftinglabs.shifting.app.service.settings.SourceAccess.NOT_ALLOWED;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
+import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 
 /** Web pages and the Slack messages of a card, as the task that the user gave them to holds them. Nobody is asked for them again. */
@@ -51,6 +53,7 @@ class Pages
 {
     /** The most of a page's saved text that is opened, in bytes. */
     private static final int LIMIT = 1_000_000;
+    private static final int TITLE = 200;
     private static final Pattern SLACK_CARD = Pattern.compile("slack:\\S+");
     private static final Pattern SLACK_MESSAGES = Pattern.compile("(?s)<slack-messages>\\n(.*?)\\n</slack-messages>");
 
@@ -108,20 +111,22 @@ class Pages
     @Override
     public boolean isPublic(Viewer viewer, String name)
     {
-        return viewer.gate().publicPage(name, sent(viewer, name));
+        return viewer.gate().publicPage(name, held(viewer, name).map(Held::at).orElse(Instant.MAX));
     }
 
-    /** When the user sent the text that opens: the name of a repository in the address is as old as that, and a link has only the first time. */
-    private Instant sent(Viewer viewer, String name)
+    /**
+     * A page in a message of a task.
+     *
+     * @param at when that was sent: the name of a repository in the address is as old as that, and a link has only the first time
+     */
+    private record Held(WorkLink link, AgentTask holder, AttachedPage page, Instant at) {}
+
+    /** The page as it was last sent with its text. One that came by its address alone takes nothing away from that. */
+    private Optional<Held> held(Viewer viewer, String name)
     {
-        try {
-            return newest(given(viewer, name)).flatMap(this::holder).stream().flatMap(holder -> requests.read(holder.id()).stream())
-                    .filter(request -> AttachedPage.in(request.message().text()).stream().anyMatch(page -> page.address().equals(name)))
-                    .map(TaskRequests.Request::at).reduce((_, later) -> later).orElse(Instant.MAX);
-        }
-        catch (AgentStorageException gone) {
-            return Instant.MAX;
-        }
+        return given(viewer, name).reversed().stream().flatMap(link -> holder(link).stream().flatMap(holder -> messages(holder).reversed().stream()
+                .flatMap(sent -> AttachedPage.attached(sent.message()).stream().filter(page -> page.address().equals(name)).limit(1)
+                        .map(page -> new Held(link, holder, page, sent.at()))))).sorted(comparing(held -> !held.page().hasText())).findFirst();
     }
 
     /** What a deleted task came from is still known, but its messages are gone. */
@@ -145,7 +150,9 @@ class Pages
     @Override
     public Optional<WorkRef> line(Viewer viewer, String name)
     {
-        return given(viewer, name).stream().reduce((_, newer) -> newer).map(link -> ref(viewer, name, link, ""));
+        List<WorkLink> given = given(viewer, name).reversed();
+        // One that came by its address alone does not say what the page is called.
+        return given.stream().filter(link -> !link.title().equals(name)).findFirst().or(() -> given.stream().findFirst()).map(link -> ref(viewer, name, link.title(), link, ""));
     }
 
     @Override
@@ -154,9 +161,9 @@ class Pages
         return SLACK_CARD.matcher(name).matches() ? WorkRef.SLACK : WorkRef.PAGE;
     }
 
-    private WorkRef ref(Viewer viewer, String name, WorkLink link, String facts)
+    private WorkRef ref(Viewer viewer, String name, String title, WorkLink link, String facts)
     {
-        return new WorkRef(kind(viewer, name), name, link.title(), facts, "", link.address(), Optional.empty());
+        return new WorkRef(kind(viewer, name), name, title, facts, "", link.address(), Optional.empty());
     }
 
     @Override
@@ -166,11 +173,9 @@ class Pages
             own(viewer, name).check(name, names(name));
         }
         List<WorkLink> given = given(viewer, name);
-        WorkLink newest = newest(given).orElseThrow(() -> new ItemUnavailableException("no longer kept"));
-        AgentTask holder = holder(newest).orElseThrow();
-        List<String> messages = messages(holder);
         Set<String> started = given.stream().filter(link -> link.kind() == CAME_FROM).flatMap(link -> WorkLink.taskId(link.from()).stream()).collect(toImmutableSet());
-        return kind(viewer, name).equals(WorkRef.SLACK) ? slack(viewer, name, newest, started, messages) : page(viewer, name, newest, started, messages, holder);
+        return (kind(viewer, name).equals(WorkRef.SLACK) ? newest(given).map(link -> slack(viewer, name, link, started, messages(holder(link).orElseThrow())))
+                : held(viewer, name).map(held -> page(viewer, name, held, started))).orElseThrow(() -> new ItemUnavailableException("no longer kept"));
     }
 
     private Optional<AgentTask> holder(WorkLink link)
@@ -178,38 +183,41 @@ class Pages
         return WorkLink.taskId(link.from()).map(TaskId::valueOf).flatMap(tasks::find);
     }
 
-    private Item page(Viewer viewer, String name, WorkLink link, Set<String> started, List<String> messages, AgentTask holder)
+    private Item page(Viewer viewer, String name, Held held, Set<String> started)
     {
-        AttachedPage page = messages.reversed().stream().flatMap(message -> AttachedPage.in(message).stream()).filter(each -> each.address().equals(name)).findFirst()
-                .orElseThrow(() -> new ItemUnavailableException("no longer kept"));
-        Optional<String> text = page.text().or(() -> page.file().flatMap(file -> TaskFiles.read(holder, file, LIMIT)));
-        String facts = page.linkCount() == 0 ? "" : page.linkCount() == 1 ? "1 link" : page.linkCount() + " links";
-        return new Item(link.to(), ref(viewer, name, link, facts), "read " + time(link.at()), !isPublic(viewer, name), started, Optional.empty(),
-                ImmutableList.of(text.isPresent() ? "" : "Its text went with the task's folder",
+        AttachedPage page = held.page();
+        WorkLink link = held.link();
+        Optional<String> text = page.text().or(() -> page.file().flatMap(file -> TaskFiles.read(held.holder(), file, LIMIT)));
+        String facts = !page.hasText() ? "without its text" : page.linkCount() == 0 ? "" : page.linkCount() == 1 ? "1 link" : page.linkCount() + " links";
+        String missing = !page.hasText() ? "Its text did not come along. If you need it, ask the user to attach the page" : "Its text went with the task's folder";
+        String title = page.title().isBlank() ? link.title() : clip(page.title(), TITLE);
+        return new Item(link.to(), ref(viewer, name, title, link, facts), (page.hasText() ? "read " : "given ") + time(held.at()), !isPublic(viewer, name), started,
+                Optional.empty(), ImmutableList.of(text.isPresent() ? "" : missing,
                         page.links().size() < page.linkCount() ? "Only its first " + page.links().size() + " links are here" : "").stream().filter(fact -> !fact.isEmpty())
                         .collect(toImmutableList()), text.orElse(""), ImmutableList.of(),
                 page.links().stream().map(to -> new Item.Link("Its links", to.address(), Optional.of(new WorkRef(WorkRef.LINK, to.address(), to.words(), "", "",
                         Optional.of(to.address()), Optional.empty())))).collect(toImmutableList()), ImmutableList.of());
     }
 
-    private Item slack(Viewer viewer, String name, WorkLink link, Set<String> started, List<String> messages)
+    private Item slack(Viewer viewer, String name, WorkLink link, Set<String> started, List<TaskRequests.Request> messages)
     {
-        String said = messages.stream().map(SLACK_MESSAGES::matcher).filter(Matcher::find).map(found -> found.group(1)).findFirst()
+        String said = messages.stream().map(sent -> SLACK_MESSAGES.matcher(sent.message().text())).filter(Matcher::find).map(found -> found.group(1)).findFirst()
                 .orElseThrow(() -> new ItemUnavailableException("no longer kept"));
         // A card can also stand for a day of a channel, of which its address is only the first message.
         List<String> now = link.address().flatMap(SlackAddress::of).filter(thread -> thread.card().equals(name)).map(SlackAddress::link).stream()
                 .map(thread -> "The thread as it is now opens at " + thread).collect(toImmutableList());
-        return new Item(link.to(), ref(viewer, name, link, ""), "read " + time(link.at()), true, started, Optional.empty(), now, said, ImmutableList.of(), ImmutableList.of(),
-                ImmutableList.of());
+        return new Item(link.to(), ref(viewer, name, link.title(), link, ""), "read " + time(link.at()), true, started, Optional.empty(), now, said, ImmutableList.of(),
+                ImmutableList.of(), ImmutableList.of());
     }
 
-    private List<String> messages(AgentTask holder)
+    /** None once the task's log is gone. */
+    private List<TaskRequests.Request> messages(AgentTask holder)
     {
         try {
-            return requests.read(holder.id()).stream().map(request -> request.message().text()).collect(toImmutableList());
+            return requests.read(holder.id());
         }
-        catch (AgentStorageException e) {
-            throw new ItemUnavailableException("no longer kept");
+        catch (AgentStorageException gone) {
+            return ImmutableList.of();
         }
     }
 }

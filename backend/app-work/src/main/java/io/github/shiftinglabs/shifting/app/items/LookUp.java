@@ -210,6 +210,13 @@ public class LookUp
         return viewer.following(reached.getUnchecked(viewer.task().id()));
     }
 
+    /** The same, once the user put these beside their words, each by its address or its key. That is as good as a name that they typed. */
+    Viewer bringing(Viewer viewer, Stream<AttachedPage> attached)
+    {
+        attached.flatMap(page -> called(viewer, page.address()).stream()).map(LookUp::lower).forEach(reached.getUnchecked(viewer.task().id())::add);
+        return reaching(viewer);
+    }
+
     /** The key by which saved links and work items know what a name means; empty for what is no name. */
     public Optional<String> key(Viewer viewer, String asked)
     {

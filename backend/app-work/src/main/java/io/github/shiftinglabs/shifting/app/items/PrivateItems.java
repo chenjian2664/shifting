@@ -570,9 +570,19 @@ public class PrivateItems
     {
         return messages(task).map(messages -> {
             List<String> words = words(task, messages);
-            return messages.stream().anyMatch(sent -> attached(task, sent.message(), sent.at()) || picksPrivate(task, sent.message().words())) || namesPrivate(task, words)
+            Stream<String> beside = messages.stream().flatMap(sent -> AttachedPage.attached(sent.message()).stream().map(AttachedPage::address)
+                    .filter(address -> isName(address, sent.at()))).map(SlackAddress::toThreads);
+            return messages.stream().anyMatch(sent -> attached(task, sent.message(), sent.at()) || picksPrivate(task, sent.message().words()))
+                    || namesPrivate(task, Stream.concat(words.stream(), beside).collect(toImmutableList()))
                     || backports(task, words).anyMatch(workspaceId -> hosting.visibility(workspaceId) != PUBLIC);
         }).orElse(true);
+    }
+
+    /** Whether what stands beside the words names a thing, as a typed name does. What any other address holds, such as a ticket's key in a path, is no name. */
+    private boolean isName(String address, Instant at)
+    {
+        return !publicPage(address, at) && (!address.startsWith("http") || onJira(address) || SlackAddress.of(address).isPresent()
+                || identities.listInstances().stream().anyMatch(host -> address.startsWith(host.webBaseUrl() + "/")));
     }
 
     /** What Shifting keeps about a task's work is the user's alone: a ticket, their text, an Epic with its order, and links to such things. */

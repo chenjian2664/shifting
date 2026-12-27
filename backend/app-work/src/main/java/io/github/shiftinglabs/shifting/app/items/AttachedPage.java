@@ -15,20 +15,28 @@ package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import static com.google.common.base.MoreObjects.firstNonNull;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.toCollection;
 
 /**
- * A web page in a message, as the app's {@code pageBlocks.ts} writes it behind the user's words.
+ * A web page in a message, as the app's {@code pageBlocks.ts} writes it behind the user's words. One without a text and a file came by its address
+ * alone: with a picture, with words that the user marked on it, or because it could not be read. A ticket can stand there by its key.
  *
+ * @param title blank when only the address is known
  * @param text its visible text, when the message holds it
  * @param file where the task's folder has the text, when it was too long for the message
  * @param links the first links on it
@@ -53,6 +61,11 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
     private static final Pattern LINKS_FOLLOW = Pattern.compile("Added here: “\\d{1,9} links? on ");
     private static final Pattern NOTE = Pattern.compile("(?d)Added here: “(.*?)”\\. .*\\n(`{3,})\\n");
     private static final Pattern OTHER = Pattern.compile("(?d)(?:Picture of|File|Pull request) “.*”.*");
+    // A card's text can end with such a line inside its quotation marks, and then it is that card's.
+    private static final Pattern PICTURE = Pattern.compile("(?d)Picture of “(.*?)” from (\\S+), attached as [^\\s”]+(?: [^”]*)?");
+    // The title of a note and what it holds. Of a page's own text only what comes after the first line can be in there.
+    private static final Pattern SUBJECT = Pattern.compile("(?d)What I marked on the page\\nFrom (https?://\\S+)(?:\\n(?s:.*))?"
+            + "|The (?:page|ticket) I .*\\n(https?://\\S+|[A-Za-z]\\w*-\\d+)");
     private static final Pattern LINKS = Pattern.compile("(?d)(\\d{1,9}) links? on (.*)");
     private static final Pattern LINK = Pattern.compile("(?dm)^- (?:(.*) · )?(https?://\\S+)$");
 
@@ -98,6 +111,26 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
         return ANSWERED.matcher(beside).results().map(answer -> answer.group(1)).collect(toImmutableList());
     }
 
+    private static AttachedPage bare(String title, String address)
+    {
+        return new AttachedPage(title, address, Optional.empty(), Optional.empty(), ImmutableList.of(), 0);
+    }
+
+    /** Whether its text came along, in the message or as a file. */
+    boolean hasText()
+    {
+        return text.isPresent() || file.isPresent();
+    }
+
+    /**
+     * The pages that the user put beside their words. The app writes them behind these: what stands in front of them, or in a message that nobody
+     * typed, is Shifting's or another agent's. A message from before messages said what was typed is one text.
+     */
+    static List<AttachedPage> attached(SentWords message)
+    {
+        return in(message.typed().map(part -> message.text().substring(part.to())).orElse(message.text()));
+    }
+
     /** The pages of a message. Only blocks that end it count, so nothing that a message quotes is taken for one. */
     static List<AttachedPage> in(String message)
     {
@@ -136,6 +169,7 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
     private static Optional<List<AttachedPage>> blocks(String message, int start)
     {
         ImmutableList.Builder<AttachedPage> found = ImmutableList.builder();
+        List<AttachedPage> bare = new ArrayList<>();
         Optional<AttachedPage> last = Optional.empty();
         int at = start;
         while (true) {
@@ -159,6 +193,10 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
                 }
                 else {
                     last = last.map(before -> before.with(note.group(1), inside));
+                    Matcher subject = SUBJECT.matcher(note.group(1) + "\n" + inside);
+                    if (subject.matches()) {
+                        bare.add(bare("", firstNonNull(subject.group(1), subject.group(2))));
+                    }
                 }
             }
             else if (saved.lookingAt()) {
@@ -171,6 +209,11 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
                     return Optional.empty();
                 }
                 end = other.end();
+                Matcher picture = PICTURE.matcher(other.group());
+                if (picture.matches()) {
+                    // It alone knows what the page is called.
+                    bare.addFirst(bare(picture.group(1), picture.group(2)));
+                }
             }
             if (page.isPresent()) {
                 last.ifPresent(found::add);
@@ -178,7 +221,9 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
             }
             if (end == message.length()) {
                 last.ifPresent(found::add);
-                return Optional.of(found.build());
+                List<AttachedPage> pages = found.build();
+                Set<String> known = pages.stream().map(AttachedPage::address).collect(toCollection(HashSet::new));
+                return Optional.of(Stream.concat(pages.stream(), bare.stream().filter(each -> known.add(each.address()))).collect(toImmutableList()));
             }
             if (!message.startsWith("\n\n", end)) {
                 return Optional.empty();
