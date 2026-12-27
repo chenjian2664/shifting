@@ -306,7 +306,9 @@ class Tickets
                         issue.url(), detail.commentsTruncated() ? "Its oldest comments are not here" : "", detail.childrenTruncated() ? "It has more parts than are here" : "")
                         .filter(fact -> !fact.isEmpty()).collect(toImmutableList()),
                 (unescape(issue.body()) + (fields.isEmpty() ? "" : "\n\nFields\n" + fields)).strip(),
-                detail.comments().reversed().stream().map(comment -> comment.author().displayName() + " · " + when(comment.created()) + "\n" + said(unescape(comment.body())))
+                // A link to a comment ends in its id.
+                detail.comments().reversed().stream().map(comment -> comment.author().displayName() + " · " + when(comment.created()) + " · comment " + comment.id() + "\n"
+                                + said(unescape(comment.body())))
                         .collect(toImmutableList()),
                 links.build(),
                 detail.attachments().stream().map(file -> file.id() + " · " + file.filename() + " · " + file.mimeType() + " · " + Math.max(1, file.size() / 1024) + " KB")

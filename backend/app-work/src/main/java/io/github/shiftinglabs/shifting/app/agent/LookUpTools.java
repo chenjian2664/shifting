@@ -88,7 +88,9 @@ public class LookUpTools
             as you found it: an address, owner/repo#12, owner/repo!12 for a merge request, DEMO-7, task:… . When the user names a Slack
             channel in a message, its name, such as #uploads, opens its last messages. Without item, OPEN shows what this task came from,
             made and read. What the work started from stands before the user's first message. part is text (default), comments, links or file;
-            offset gives the next part. An email that the work came from opens as mail:… , with the answers to it as its comments.
+            offset gives the next part. A link to one comment, such as …#issuecomment-12, #discussion_r12, #note_12 or ?focusedCommentId=12, means that
+            one: it opens the whole thing, and part=comments shows each comment with its id. An email that the work came from opens as mail:… , with
+            the answers to it as its comments.
             SEARCH finds saved items, and pull requests on the host, by words or number: open ones, or merged
             ones with merged=true. COMMIT finds the merged pull requests of a commit. READ gives a pull request's exact description in
             pages; follow nextOffset to its end before you edit it. Follow a link when it could change what you do. Each answer says how

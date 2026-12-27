@@ -610,6 +610,30 @@ class TestHostedItems
         PullRequest pull = items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", "");
         items.read(pull, "", event("review_thread", null, PrTimelinePayload.builder().path("src/Upload.java").line(12).outdated(true).comments(ImmutableList.of(comment)).build()));
         assertThat(items.open("#12", COMMENTS, 0)).contains("src/Upload.java:12 · open thread on older code\n");
+    }
+
+    /** A link to one comment opens the whole request, whose comments say which one is meant. */
+    @Test
+    void eachCommentHasWhatALinkToItEndsIn()
+    {
+        String address = "https://github.com/owner/repo/pull/12";
+        PrTimelineComment comment = new PrTimelineComment(1L, "ben", "", false, NOW, "It still leaks", address + "#discussion_r77", null, null, ImmutableList.of());
+        items.read(items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""), "",
+                event("review_thread", null, PrTimelinePayload.builder().path("src/Upload.java").line(12).comments(ImmutableList.of(comment)).build()),
+                event("commented", "Same here", PrTimelinePayload.builder().htmlUrl(address + "#issuecomment-12").build()),
+                event("reviewed", "Close the file", PrTimelinePayload.builder().state("changes_requested").htmlUrl(address + "#pullrequestreview-5").build()),
+                event("commented", "Odd", PrTimelinePayload.builder().htmlUrl(address + "#not a\nplace").build()));
+
+        String time = ItemText.time(NOW);
+        assertThat(items.open(address + "#discussion_r77", COMMENTS, 0)).contains("src/Upload.java:12 · open thread\nben, " + time + " · discussion_r77:\n  It still leaks",
+                "ana · " + time + " · issuecomment-12\n  Same here", "ana · " + time + " · changes_requested · pullrequestreview-5\n  Close the file", "ana · " + time + "\n  Odd");
+    }
+
+    @Test
+    void aMergeThatTheCopyDoesNotKnowIsTold()
+    {
+        PullRequest pull = items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", "");
+        items.read(pull, "");
 
         // The row knows of the merge, the copy does not, and the host cannot be asked.
         when(pull.updatedAt()).thenReturn(NOW);

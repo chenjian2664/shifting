@@ -139,10 +139,10 @@ class TestStartList
 
                 DEMO-7, its comments, newest first:
                 [mark begins]
-                Ana · %2$s
+                Ana · %2$s · comment 1
                   Also on the phone
 
-                Ana · %3$s
+                Ana · %3$s · comment 0
                   Same here
                 [mark ends]
 
