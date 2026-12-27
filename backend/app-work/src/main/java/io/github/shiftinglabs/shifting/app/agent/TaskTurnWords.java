@@ -104,8 +104,7 @@ public class TaskTurnWords
         }
         return words.filter(said -> messages(taskId, turnId)
                 .filter(message -> message.typed().isPresent() || !wrapsItem(taskId, turnId))
-                .anyMatch(message -> request.test(message.words()) && UserWords.unsaid(message.words(), said).isEmpty()
-                        && UserWords.names(UserWords.withoutPastes(message.words()), action)));
+                .anyMatch(message -> request.test(message.words()) && UserWords.unsaid(message.words(), said).isEmpty()));
     }
 
     /** Whether the user started this turn, not Shifting for them, and has not stopped it. */

@@ -191,7 +191,7 @@ class AssistantHandoff
         AtomicBoolean started = new AtomicBoolean();
         Map<String, Object> schema = object(ImmutableMap.<String, Object>builder()
                 .put("op", ImmutableMap.of("type", "string", "enum", ImmutableList.of("start")))
-                .put("words", ImmutableMap.of("type", "string", "description", "The user's exact words in their message that ask for this"))
+                .put("words", ImmutableMap.of("type", "string", "description", "The user's exact words in their message that ask for this" + AssistantActions.PASTES))
                 .put("workspace", ImmutableMap.of("type", "string", "description", "the ws: ref from start_options of the repository the question is about"))
                 .put("agent", ImmutableMap.of("type", "string", "description", "an agent id from start_options; the repository's default when absent"))
                 .put("questions", ImmutableMap.of("type", "array", "items", ImmutableMap.of("type", "string"), "description", "each question, one line"))

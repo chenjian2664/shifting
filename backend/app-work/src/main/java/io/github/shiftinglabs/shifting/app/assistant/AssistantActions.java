@@ -105,12 +105,16 @@ class AssistantActions
     private static final int OFFERS = 3;
     private static final int MAXIMUM_ARGUMENTS = 16 * 1024;
     private static final int REASON = 200;
+    /** Ends what a tool says of the user's exact words. */
+    static final String PASTES = ". What stands in “quotation marks” there goes whole and with its marks, or stays out";
     /** The most the notes a started task reads before the user's words may hold. */
     static final int NOTES = 4000;
     /** How a ref is served whose card the prompt told. */
     private static final String ON_CARD = "card";
     private static final String NOTE = "\n\nNote from the user, in their words to the assistant: “";
     private static final String CARD = "\n\nAsked in a Home card that said: “%s”";
+    /** What sends the user's words on to somebody who reads the marks of a paste in them, so that a paste alone is enough. */
+    private static final Set<Operation> PASS_WORDS_ON = ImmutableSet.of(Operation.START_TASK, Operation.REPLY_TO_TASK, Operation.CREATE_WORK_ITEM, Operation.ANSWER_QUESTION);
     private static final Set<Kind> START_FROM = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA, Kind.PR);
     private static final Set<Kind> MARKABLE = ImmutableSet.of(Kind.ISSUE, Kind.JIRA, Kind.WORK);
     private static final Set<Kind> JOINABLE = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA, Kind.PR, Kind.TASK);
@@ -269,7 +273,7 @@ class AssistantActions
         Run run = new Run(message, context, receipts);
         Map<String, Object> schema = object(ImmutableMap.<String, Object>builder()
                 .put("op", ImmutableMap.of("type", "string", "enum", ImmutableList.copyOf(operations.keySet())))
-                .put("words", ImmutableMap.of("type", "string", "description", "The user's exact words in their latest message that ask for this action"))
+                .put("words", ImmutableMap.of("type", "string", "description", "The user's exact words in their latest message that ask for this action" + PASTES))
                 .put("workspace", ImmutableMap.of("type", "string", "description", "start_task without from, start_task from a jira: ref whose ticket has "
                         + "no repository yet, and create_work_item outside an Epic: a ws: ref from start_options"))
                 .put("from", ImmutableMap.of("type", "string", "description", "start_task: the work:, issue: or jira: ref of the item to start, "
@@ -633,7 +637,7 @@ class AssistantActions
                 return refused(terms.needed().off, Fix.SETTINGS);
             }
             // Every action must rest on words the user actually wrote.
-            Optional<String> unsaid = UserWords.unsaid(message.said(), call.words());
+            Optional<String> unsaid = PASS_WORDS_ON.contains(call.operation()) ? UserWords.unsaid(message.said(), call.words()) : UserWords.unasked(message.said(), call.words());
             if (unsaid.isPresent()) {
                 return refused(unsaid.orElseThrow());
             }
@@ -675,10 +679,10 @@ class AssistantActions
             return (kind == Kind.TASK || kind == Kind.REVIEW) && sees(call.target());
         }
 
-        /** What a call puts on a pull request must be the user's own text, and nothing their message says not to do. */
+        /** What a call puts on a pull request must be in the user's message, where they may have pasted it, and nothing that it says not to do. */
         private Optional<Refusal> wrote(Stream<String> texts)
         {
-            return texts.flatMap(text -> UserWords.unsaid(message.said(), text)
+            return texts.flatMap(text -> UserWords.unwritten(message.said(), text)
                     .map(unsaid -> unsaid.equals("Those words aren't in your message") ? notWritten(text) : unsaid).stream()).findFirst().flatMap(AssistantApprovals::refused);
         }
 

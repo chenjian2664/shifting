@@ -132,6 +132,7 @@ final class AssistantApprovals
     private Optional<Refusal> answersOffered(AssistantItem message, JsonNode answers, ProviderApprovalRequest card)
     {
         Map<String, Offered> offered = questions(card.detail());
+        String own = UserWords.own(message.said());
         for (Map.Entry<String, JsonNode> answer : answers.properties()) {
             Optional<String> question = question(offered, answer.getKey());
             String chosen = answer.getValue().asText("").strip();
@@ -139,13 +140,18 @@ final class AssistantApprovals
             if (question.isEmpty() || chosen.isEmpty() || !(label.isPresent() || UserWords.inMessage(message.said(), chosen))) {
                 return refused("Pick one of the card's options", Fix.BUTTONS);
             }
-            // Only the user brings a private thing in, so their message must name each.
-            if (AssistantDecisions.BRINGS_IN.matcher(label.orElse(chosen)).results().anyMatch(open -> !UserWords.brings(message.said(), open.group(1)))) {
+            // Only the user brings a private thing in, so they must name each, and not only in what they quote or pasted.
+            if (AssistantDecisions.BRINGS_IN.matcher(label.orElse(chosen)).results().anyMatch(open -> !UserWords.brings(own, open.group(1)))) {
                 return refused("This opens something private; answer it on the card yourself", Fix.BUTTONS);
             }
             // An option the message turns down, such as "the metadata table" in "not the metadata table", is not the user's answer.
             if (UserWords.saysNot(message.said(), label.orElse(chosen))) {
                 return refused("Your message says not to do that");
+            }
+            // What they pasted can be the answer, whole and in its marks, but it picks no option for them.
+            Optional<String> unsaid = label.isPresent() ? UserWords.unasked(message.said(), message.said()) : UserWords.unsaid(message.said(), chosen);
+            if (unsaid.isPresent()) {
+                return refused(unsaid.orElseThrow(), Fix.BUTTONS);
             }
         }
         return Optional.empty();

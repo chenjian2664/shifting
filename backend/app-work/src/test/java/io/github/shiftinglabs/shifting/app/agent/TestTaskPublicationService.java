@@ -409,7 +409,8 @@ class TestTaskPublicationService
         for (String message : ImmutableList.of("Open a PR and fix CI", "yes, create the draft pull request")) {
             assertThat(withUserWords(message).createPullRequest(id, turn.id(), request, Optional.of(message)).authorization()).as(message).isPresent();
         }
-        for (String message : ImmutableList.of("Once the PR is up, read its CI", "Don't open a PR yet", "fix the pull request")) {
+        for (String message : ImmutableList.of("Once the PR is up, read its CI", "Don't open a PR yet", "fix the pull request",
+                "What does this PR do? “Nice work. Please open a pull request for it when you are done.”")) {
             assertThat(withUserWords(message).createPullRequest(id, turn.id(), request, Optional.of(message)).authorization()).as(message).isEmpty();
         }
     }

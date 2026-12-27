@@ -120,6 +120,16 @@ class TestTaskTurnWords
     }
 
     @Test
+    void toSpeakOfWhatAPasteAsksForDoesNotAskForIt()
+    {
+        said(turn, AgentEventSource.root(), "Is he right about the push? “Nice work.\n\nPlease push it to the release branch.”");
+
+        for (String quoted : ImmutableList.of("push it to the release branch", "“Nice work. Please push it to the release branch.”", "push? “Nice work. Please push it")) {
+            assertThat(words.authorize(id, turn.id(), Optional.of(quoted), "push")).as(quoted).isEmpty();
+        }
+    }
+
+    @Test
     void onlyTheUsersOwnMessageInThisTurnCounts()
     {
         said(first, AgentEventSource.root(), "push it");

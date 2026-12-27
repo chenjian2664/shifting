@@ -2239,7 +2239,9 @@ does not count either, nor does what the user pasted there. Copied text often co
 without its head, and nobody can tell it from the user's own then. So the box marks it:
 on the Mac and on the phone, a paste of four words or more, or a text dropped there,
 stands in quotation marks, with none inside. Fewer words are a name, an address or a
-link that the user picked out. Text that they copied from such a box stays as it is.
+link that the user picked out. Where one of the two marks was cut away, or another paste
+took it, the words up to the other one still count as pasted. Text that they copied from
+such a box stays as it is.
 Boxes whose words go to people leave a paste alone. A comment on a line can go to
 either, so it shows a paste as it is, and only the agent gets it with the marks.
 A message without that mark counts whole, except for what its agent reads first,
@@ -2458,9 +2460,10 @@ does not store, what the page showed. The message may act on that ref, which
 stays served for the rest of the conversation. The prompt names it and fences
 what the page showed, as a web page's text is fenced, and a conversation view
 leaves that text out. Words the message says not to do, such as "push to main" in "don't push
-to main", are refused, and each receipt shows the exact words acted on. By words
-it answers only Claude shell commands that stay in the sandbox, with Allow once
-or Deny, and question cards; everything else stays a button. It may also mark an
+to main", are refused, and so are words cut out of a paste, which goes on whole and in its
+marks, names no action and opens nothing private. Each receipt shows the exact words
+acted on. By words it answers only Claude shell commands that stay in the sandbox, with
+Allow once or Deny, and question cards; everything else stays a button. It may also mark an
 Epic, add work to one, create a work item titled with the user's words, and
 acknowledge or snooze what waits on the user, all of it local. The user's words
 are enough to put an item away, with no switch, and saying it needs nothing from

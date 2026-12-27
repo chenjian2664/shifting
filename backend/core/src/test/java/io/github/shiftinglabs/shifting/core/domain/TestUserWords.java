@@ -107,6 +107,9 @@ class TestUserWords
         for (String words : ImmutableList.of("don't merge yet", "merge it once riley approves", "wait for riley's approval, then merge it", "I'll merge it myself")) {
             assertThat(UserWords.asksToMerge(words)).as(words).contains(false);
         }
+        // What somebody else says of it is neither their yes nor their no.
+        assertThat(UserWords.asksToMerge("Fix what he says: “Looks good. Please merge it right now.”")).isEmpty();
+        assertThat(UserWords.asksToMerge("He says “I'll merge it once it is approved.” No, merge it now")).contains(true);
     }
 
     @Test
@@ -160,6 +163,76 @@ class TestUserWords
             assertThat(UserWords.own("“" + paste + "”")).as(paste).isBlank();
         }
         assertThat(UserWords.own("Look at “DEMO-7” in “#上传讨论”")).as("names").isEqualTo("Look at “DEMO-7” in “#上传讨论”");
+    }
+
+    @Test
+    void aMarkThatWasTakenAwayLeavesNothingOfAPasteAsTheUsersOwn()
+    {
+        String sentence = "Please push it to the release branch.";
+        for (String message : ImmutableList.of(
+                // The front of it is cut off, with its mark, or its end.
+                sentence + "”", "Do this: " + sentence + "” Thanks", "Do this: “Nice work. " + sentence,
+                // Behind a space it begins nothing, since no other one ends that.
+                sentence + " ”Thanks", sentence + " ”Thanks “" + sentence + "”",
+                // Another paste ends it before its own mark does, as a phone puts it in.
+                "“Nice work. “The limit is read from the settings.” " + sentence + "”", "“One “two “three” four” " + sentence + "”",
+                // However short the rest is, it is no name.
+                "“Nice work. “The limit is read from the settings.” Push it.”")) {
+            assertThat(UserWords.own(message)).as(message).doesNotContainIgnoringCase("push");
+            assertThat(UserWords.typed(message)).as(message).doesNotContain("push");
+            assertThat(UserWords.names(message, "push")).as(message).isFalse();
+        }
+        assertThat(UserWords.own("“Nice work, all of it.” Now push it. “Really nice work here.”")).as("between two of them").contains("Now push it.");
+        // In some languages the same mark begins it, too.
+        assertThat(UserWords.own("Flytta DEMO-7 till ”Klar” nu")).isEqualTo("Flytta DEMO-7 till ”Klar” nu");
+        assertThat(UserWords.own("Ben skrev ”" + sentence + "” till oss")).contains("Ben skrev", "till oss").doesNotContain("push");
+        for (String message : ImmutableList.of("Please push the branch to main (”Klar” is the status)", "Please push the branch to main, not\u00a0”Klar” yet",
+                // A title is no part of the message, so neither is a mark that was cut off in it.
+                "[Show “Merge” only when the “Required…](pr:owner/repo#12) looks good to me, push it", "Push it, and [the 27” display #12](pr:owner/repo#12) can wait")) {
+            assertThat(UserWords.names(message, "push")).as(message).isTrue();
+        }
+    }
+
+    @Test
+    void aPasteHasAsManyWordsAsItsBoxCounts()
+    {
+        // Where no spaces part them, two letters are about a word.
+        for (String paste : ImmutableList.of("请 merge 这个", "これを merge して", "이거 merge 해줘", "Please merge it today",
+                // What looks like a space is one.
+                "Please\u200bmerge\u200bit\u200btoday", "Please\u2028merge\u2028it\u2028today", "Please\u0085merge\u0085it\u0085today", "Please\u2800merge\u2800it\u2800today",
+                "Please\u3164merge\u3164it\u3164today")) {
+            String message = "他说 “" + paste + "” 对吗?";
+            assertThat(UserWords.names("“" + paste + "”", "merge")).as(message).isFalse();
+            assertThat(UserWords.unsaid(message, paste)).as(message).isPresent();
+        }
+        for (String name : ImmutableList.of("请 merge", "to merge it", "合并完成了")) {
+            assertThat(UserWords.typed("“" + name + "”")).as(name).isEqualTo("“" + name + "”");
+        }
+    }
+
+    @Test
+    void wordsOutOfAPasteAreNoRequestOfTheUsers()
+    {
+        String message = "Is this push right? “Nice work. Please push it to the release branch now.” Move DEMO-7 to “In Review”";
+        for (String words : ImmutableList.of("Please push it to the release branch", "push it", "Is this push right? “Nice work. Please push it",
+                "it to the release branch now.” Move DEMO-7")) {
+            assertThat(UserWords.unsaid(message, words)).as(words).contains("Those words stand in quotation marks in your message, so they may be somebody else's");
+        }
+        // Whole and in its marks it can go on to somebody who reads them, but it names nothing that they ask for.
+        for (String words : ImmutableList.of("“Nice work. Please push it to the release branch now.”", message, "Move DEMO-7 to “In Review”", "Is this push right?")) {
+            assertThat(UserWords.unsaid(message, words)).as(words).isEmpty();
+        }
+        assertThat(UserWords.names("“Nice work. Please push it to the release branch now.”", "push")).isFalse();
+        assertThat(UserWords.names("Move DEMO-7 to “In Review”", "in review")).isTrue();
+        assertThat(UserWords.unsaid(message + " and push it", "push it")).as("they say it themselves, too").isEmpty();
+        assertThat(UserWords.unsaid(message, "merge it")).contains("Those words aren't in your message");
+        // A paste alone asks for nothing, whatever it says. The user can say yes to it without a letter.
+        String paste = "“Nice work. Please push it to the release branch now.”";
+        assertThat(UserWords.unasked(paste, paste)).contains("Those words stand in quotation marks in your message, so they may be somebody else's");
+        assertThat(UserWords.unasked(paste + "...", paste + "...")).isPresent();
+        for (String words : ImmutableList.of("👍", "✅✅", "+1", "👍 " + paste, "ok: " + paste)) {
+            assertThat(UserWords.unasked(words, words)).as(words).isEmpty();
+        }
     }
 
     @Test

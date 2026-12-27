@@ -153,7 +153,7 @@ class AssistantShow
                 .put("tab", ImmutableMap.of("type", "string", "enum", ImmutableList.copyOf(TABS.keySet()), "description", "open with a ws: ref: the repository's tab, home "
                         + "by default; prs is Pull requests, issues is Work items, context is Memory"))
                 .put("words", ImmutableMap.of("type", "string", "description", "open: the user's exact words in their latest message that ask for it; draft_task: "
-                        + "their exact words that say what the task is to do"))
+                        + "their exact words that say what the task is to do" + AssistantActions.PASTES))
                 .put("workspace", ImmutableMap.of("type", "string", "description", "draft_epic: the ws: ref from start_options of the repository the issue goes to; "
                         + "draft_task: the repository the task runs in; standards: that ref only when the user named one repository, left out for every repository"))
                 .put("notes", ImmutableMap.of("type", "string", "description", "draft_task: your notes for the task, as start_task takes them, for the user to edit"))

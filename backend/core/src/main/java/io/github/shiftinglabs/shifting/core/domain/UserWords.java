@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntPredicate;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -57,13 +59,20 @@ public final class UserWords
     private static final Pattern QUOTED = Pattern.compile("(?s)(`{3,}|~{3,}).*?(?:\\1|$)|(?m:^)[ \\t]*(?:" + LIST_MARK + ")*>.*?(?=\\R[ \\t]*(?:\\R|$)|$)"
             + "|„[^“”]*(?:[“”]|$)|“[^”]*(?:”|$)|«[^»]*(?:»|$)|[「『][^」』]*(?:[」』]|$)|\"[^\"]*(?:\"|$)|`(?!`)[^`\\n]*`"
             + "|‘[^\\n]*?’(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])'(?=\\S)[^\\n]*?'(?![\\p{L}\\p{N}])");
+    // What parts two words: all that looks like a space, or like nothing. The app's boxes have the same.
+    private static final String BLANK = "\\p{Z}\\p{Cc}\\p{Cf}\\u034f\\u115f\\u1160\\u2800\\u3164\\uffa0";
+    private static final Pattern GAP = Pattern.compile("[" + BLANK + "]+");
     // The app's boxes put what the user pastes between “ and ”, with none of them inside, so these count before any mark that stands alone in front of them.
-    private static final Pattern PASTED = Pattern.compile("„[^“”]*(?:[“”]|$)|“[^”]*(?:”|$)");
-    // A space that no eye sees parts words, too.
-    private static final Pattern GAP = Pattern.compile("[\\s\\h\\p{Cf}]+");
+    // Where the first mark is gone, or another paste inside took the last one, it goes back to where the one before ended. Some languages begin a quotation
+    // with that same mark: in front of a word, behind a space or a bracket, and with another to end it.
+    private static final Pattern PASTED = Pattern.compile("„[^“”]*(?:[“”]|$)|“[^”]*(?:”|$)|(?<![^“”])[^“”„]++(?:(?<=[^" + BLANK + "(\\[{])”|”(?![^" + BLANK + "])|”(?![^“”„]*+”))");
+    private static final Pattern NOTHING_SAID = Pattern.compile("[\\p{P}" + BLANK + "]*");
+    private static final String SOMEBODY_ELSES = "Those words stand in quotation marks in your message, so they may be somebody else's";
+    /** The boxes leave fewer words than these as they are. */
+    private static final int SENTENCE = 4;
     // Scripts that set no spaces between words, with about two letters to a word.
     private static final String UNSPACED = "\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsThai}\\p{IsLao}\\p{IsKhmer}\\p{IsMyanmar}";
-    private static final Pattern UNSPACED_WORDS = Pattern.compile("(?:[" + UNSPACED + "][^" + UNSPACED + "]*){6}");
+    private static final Pattern UNSPACED_LETTER = Pattern.compile("[" + UNSPACED + "]");
     // A line that ends so goes on in the next one, unless a list begins there.
     private static final Pattern WRAPPED = Pattern.compile("(?<=[,:])[ \\t]*\\R[ \\t]*+(?!" + LIST_MARK + ")");
     private static final Pattern ITEM = Pattern.compile("[ \\t]*" + LIST_MARK);
@@ -115,13 +124,37 @@ public final class UserWords
 
     private UserWords() {}
 
-    /** Why the words are not the user's to act on, or empty when they are. */
+    /**
+     * Why the words are not the user's to act on, or empty when they are. What they pasted may be among them, whole and in its marks, but a piece of it would pass
+     * for their own.
+     */
     public static Optional<String> unsaid(String message, String words)
     {
-        if (!inMessage(message, words)) {
+        return unwritten(message, words).or(() -> isPiece(normal(message), normal(words)) ? Optional.of(SOMEBODY_ELSES) : Optional.empty());
+    }
+
+    /** The same for words that have to ask for something themselves, which a paste alone never does. */
+    public static Optional<String> unasked(String message, String words)
+    {
+        return unsaid(message, words).or(() -> !pastes(withoutTitles(words), SENTENCE).isEmpty() && NOTHING_SAID.matcher(typed(words)).matches() ? Optional.of(SOMEBODY_ELSES)
+                : Optional.empty());
+    }
+
+    /** Why a text is not the user's to have sent as it is, or empty when it is. They may have pasted it, since another part of their message asks for that. */
+    public static Optional<String> unwritten(String message, String text)
+    {
+        if (!inMessage(message, text)) {
             return Optional.of("Those words aren't in your message");
         }
-        return saysNot(message, words) ? Optional.of("Your message says not to do that") : Optional.empty();
+        return saysNot(message, text) ? Optional.of("Your message says not to do that") : Optional.empty();
+    }
+
+    /** Whether each place where the message has the words begins or ends inside of something that the user pasted. Both are normalized. */
+    private static boolean isPiece(String message, String words)
+    {
+        List<MatchResult> pastes = pastes(message, SENTENCE);
+        IntPredicate inside = at -> pastes.stream().anyMatch(paste -> paste.start() < at && at < paste.end());
+        return IntStream.iterate(message.indexOf(words), at -> at >= 0, at -> message.indexOf(words, at + 1)).allMatch(at -> inside.test(at) || inside.test(at + words.length()));
     }
 
     /**
@@ -147,12 +180,13 @@ public final class UserWords
 
     /**
      * Whether the words name the action as a whole word and do not themselves say not to do it: "push" in "push it", but not in "pushed",
-     * "push-back" or "don't push". Words that only need to appear in a message could otherwise be any two letters of it.
+     * "push-back" or "don't push", nor in something that the user pasted. Words that only need to appear in a message could otherwise be any two letters of it.
      */
     public static boolean names(String words, String action)
     {
         String named = normal(action);
-        String said = PLAIN.matcher(named).matches() ? PLACE.matcher(normal(words)).replaceAll(" ") : normal(words);
+        String own = typed(words);
+        String said = PLAIN.matcher(named).matches() ? PLACE.matcher(own).replaceAll(" ") : own;
         return Pattern.compile("(?<![\\w-])" + Pattern.quote(named) + "(?![\\w-])").matcher(said).find() && !negated(said, named);
     }
 
@@ -162,7 +196,7 @@ public final class UserWords
      */
     public static Optional<Boolean> asksToMerge(String words)
     {
-        String said = OTHER_MERGE.matcher(normal(words)).replaceAll(" ");
+        String said = OTHER_MERGE.matcher(typed(words)).replaceAll(" ");
         return mentions(said, "merge") ? Optional.of(names(said, "merge") && !MERGED_LATER.matcher(said).find()) : Optional.empty();
     }
 
@@ -339,19 +373,51 @@ public final class UserWords
     /** The text without what it quotes or the user pasted, which may be anybody's words. One word in quotation marks is only a name, so it stays. */
     public static String withoutQuotes(String text)
     {
-        return without(QUOTED, 2, without(PASTED, 2, withoutTitles(text)));
+        return QUOTED.matcher(withoutPastes(withoutTitles(text), 2)).replaceAll(quoted -> isName(quoted.group(), 2) ? Matcher.quoteReplacement(quoted.group()) : " ");
     }
 
-    /** The text without what the app's boxes marked as pasted. Fewer words in such marks are a name that the user typed, such as a status. */
-    public static String withoutPastes(String text)
+    /** The words as the checks compare text, without what the user pasted there. A mark in the title of a picked item begins or ends no paste. */
+    public static String typed(String words)
     {
-        return without(PASTED, 4, text);
+        return normal(withoutPastes(withoutTitles(words), SENTENCE));
     }
 
-    private static String without(Pattern marked, int words, String text)
+    private static String withoutPastes(String text, int words)
     {
-        return marked.matcher(text).replaceAll(quoted -> GAP.split(quoted.group().strip()).length < words && !UNSPACED_WORDS.matcher(quoted.group()).find()
-                && !quoted.group().strip().startsWith(">") ? Matcher.quoteReplacement(quoted.group()) : " ");
+        StringBuilder own = new StringBuilder();
+        int end = 0;
+        for (MatchResult paste : pastes(text, words)) {
+            own.append(text, end, paste.start()).append(' ');
+            end = paste.end();
+        }
+        return own.append(text, end, text.length()).toString();
+    }
+
+    /**
+     * What the app's boxes marked as pasted. Fewer words than these in such marks are a name that the user typed, such as a status. Right behind a paste they
+     * are not: there another one goes on, which that one was put into.
+     */
+    private static List<MatchResult> pastes(String text, int words)
+    {
+        ImmutableList.Builder<MatchResult> pastes = ImmutableList.builder();
+        Matcher marked = PASTED.matcher(text);
+        int end = -1;
+        while (marked.find()) {
+            boolean goesOn = marked.start() == end && !marked.group().startsWith("“") && !marked.group().startsWith("„");
+            if (goesOn || !isName(marked.group(), words)) {
+                pastes.add(marked.toMatchResult());
+                end = marked.end();
+            }
+        }
+        return pastes.build();
+    }
+
+    /** Whether marked words are fewer than these, so that they are only a name. The boxes count two letters as a word where no spaces part them. */
+    private static boolean isName(String marked, int words)
+    {
+        String text = marked.strip();
+        int parted = GAP.split(text).length;
+        return parted < words && parted + UNSPACED_LETTER.matcher(text).results().count() / 2.0 < SENTENCE && !text.startsWith(">");
     }
 
     /** The text with each picked item as its ref alone, since its title is other people's. */

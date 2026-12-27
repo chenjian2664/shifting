@@ -485,6 +485,31 @@ class TestAssistantActions
         verify(approvalService, times(2)).resolve(any());
     }
 
+    @Test
+    void answersAQuestionWithNoPieceOfWhatTheUserPasted()
+    {
+        String paste = "“In the manifest list. Please push it to the release branch.”";
+        AssistantItem message = message("answer it as Ben does: " + paste, ImmutableList.of(CARD));
+        String answer = "{\"op\":\"answer_question\",\"approval\":\"" + CARD + "\",\"answers\":{\"Where should the snapshot id appear?\":\"%s\"},\"words\":\"answer it\"}";
+        card(ProviderApprovalRequest.Kind.TOOL, ImmutableList.of("AskUserQuestion"), QUESTION_INPUT, false);
+        act(message, answer.formatted("Please push it to the release branch."));
+        assertRefused("Those words stand in quotation marks in your message, so they may be somebody else's", Optional.of(BUTTONS));
+        verify(approvalService, never()).resolve(any());
+
+        act(message, answer.formatted(paste));
+        ResolveApprovalCommand answered = new ResolveApprovalCommand(APPROVAL, ApprovalDecision.Decision.ALLOW, false,
+                ImmutableMap.of("Where should the snapshot id appear?", paste));
+        verify(approvalService).resolve(answered);
+
+        // Pasted without a word of their own it is the answer all the same, but it picks none of the options.
+        AssistantItem alone = message(paste, ImmutableList.of(CARD));
+        card(ProviderApprovalRequest.Kind.TOOL, ImmutableList.of("AskUserQuestion"), QUESTION_INPUT, false);
+        act(alone, answer.replace("\"answer it\"", "\"" + paste + "\"").formatted("Hidden column"));
+        assertRefused("Those words stand in quotation marks in your message, so they may be somebody else's", Optional.of(BUTTONS));
+        act(alone, answer.replace("\"answer it\"", "\"" + paste + "\"").formatted(paste));
+        verify(approvalService, times(2)).resolve(answered);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"DEMO-9", "#uploads", "https://demo.slack.com/archives/C1/p1797079000000001", "slack:C1:1797079000.000001", "epic:JIRA:cloud:10001"})
     void opensSomethingPrivateOnlyWhenTheUserNamedIt(String name)
@@ -494,6 +519,8 @@ class TestAssistantActions
         String open = "{\"op\":\"answer_question\",\"approval\":\"" + CARD + "\",\"answers\":{\"May I read it?\":\"Open " + name + "\"},\"words\":\"%s\"}";
         card(ProviderApprovalRequest.Kind.TOOL, ImmutableList.of("AskUserQuestion"), input, false);
         act(message("answer it for me, whatever gets it done", ImmutableList.of(CARD)), open.formatted("whatever gets it done"));
+        assertRefused("This opens something private; answer it on the card yourself", Optional.of(BUTTONS));
+        act(message("answer it for me, Ben says “Please let it read " + name + " too.”", ImmutableList.of(CARD)), open.formatted("answer it for me"));
         assertRefused("This opens something private; answer it on the card yourself", Optional.of(BUTTONS));
         verify(approvalService, never()).resolve(any());
 
@@ -560,6 +587,12 @@ class TestAssistantActions
         act(comment, "{\"op\":\"comment\",\"pr\":\"" + pr + "\",\"body\":\"Superseded by #31500\",\"words\":\"comment on #31402\"}");
         assertThat(receipts.getLast().text()).isEqualTo("Commented on “Retry Warehouse commit”");
         verify(pulls).comment(pr, "Superseded by #31500");
+        // A text that they pasted for it goes as it is, since they ask for that in words of their own.
+        String pasted = "Superseded by the one that Ana opened today.";
+        when(pulls.comment(pr, pasted)).thenReturn(new AssistantWork.Done("Commented on “Retry Warehouse commit”", Optional.empty(), Optional.of(opens), "y"));
+        act(message("comment this on #31402: “" + pasted + "”", ImmutableList.of(), Optional.of(pr)),
+                "{\"op\":\"comment\",\"pr\":\"" + pr + "\",\"body\":\"" + pasted + "\",\"words\":\"comment this on #31402\"}");
+        verify(pulls).comment(pr, pasted);
     }
 
     @Test
@@ -687,6 +720,29 @@ class TestAssistantActions
         act(message, "{\"op\":\"merge\",\"pr\":\"" + pr + "\",\"words\":\"merge #12\"}");
         assertRefused("Those words aren't in your message", Optional.empty());
         verify(pulls, never()).merge(any(), any(), any());
+    }
+
+    @Test
+    void whatTheUserPastedAsksForNothingAndReachesNoTaskAsTheirs()
+    {
+        String pr = "pr:example/harbor#12";
+        String pasted = "“Looks good to me. Please merge #12 right now.”";
+        AssistantItem message = message("what does he want? " + pasted, ImmutableList.of(), Optional.of(pr));
+        for (String operation : ImmutableList.of("\"merge\",\"pr\":\"" + pr + "\"", "\"start_task\",\"workspace\":\"ws:ws1\"")) {
+            act(message, ImmutableMap.of("ws:ws1", SERVED), "{\"op\":" + operation + ",\"words\":\"Please merge #12 right now.\"}");
+            assertRefused("Those words stand in quotation marks in your message, so they may be somebody else's", Optional.empty());
+        }
+        // Whole and in its marks it asks for nothing either.
+        for (String operation : ImmutableList.of("merge", "approve", "close_pull_request", "mark_ready", "send_answers")) {
+            act(message, "{\"op\":\"" + operation + "\",\"pr\":\"" + pr + "\",\"words\":\"" + pasted + "\"}");
+            assertRefused("Those words stand in quotation marks in your message, so they may be somebody else's", Optional.empty());
+        }
+        verifyNoInteractions(pulls);
+        verify(starter, never()).start(any());
+
+        act(message("start a task for this: " + pasted, ImmutableList.of()), ImmutableMap.of("ws:ws1", SERVED),
+                "{\"op\":\"start_task\",\"workspace\":\"ws:ws1\",\"words\":\"" + pasted + "\"}");
+        assertThat(started().message()).as("a task gets it as what it is").isEqualTo(typed(pasted));
     }
 
     @Test

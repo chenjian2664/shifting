@@ -241,7 +241,7 @@ public class TaskPublicationService
         String where = route.headRepository().fullName() + ":" + route.headBranch();
         String preview = "Open a draft pull request from " + where + " into " + route.baseRepository().fullName() + ":" + route.baseBranch() + " as "
                 + hosting.captureRead(baseline.worktree().workspaceId()).login() + (pushed ? "" : ", pushing " + abbreviate(head) + " first") + ":\n\n" + title + "\n\n" + body;
-        Optional<String> authorization = said.filter(text -> PULL_REQUEST_REQUEST.matcher(UserWords.normal(text)).find())
+        Optional<String> authorization = said.filter(text -> PULL_REQUEST_REQUEST.matcher(UserWords.typed(text)).find())
                 .flatMap(_ -> authorization(id, turnId, said, "pr", "pull request"));
         if (authorization.isEmpty() && publishesAfterTurn(id, turnId)) {
             return leftToDelivery(id, turnId, preview, "Nothing was created now. This task's automation opens the draft pull request");

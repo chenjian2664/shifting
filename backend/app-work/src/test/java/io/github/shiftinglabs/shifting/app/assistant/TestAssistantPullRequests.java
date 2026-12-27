@@ -177,6 +177,9 @@ class TestAssistantPullRequests
         verify(answers, times(2)).sendOnWords(task, true, false);
         pulls.sendAnswers(REF, "don't merge it yet, only finish it", ImmutableList.of());
         verify(answers, times(2)).sendOnWords(task, false, false);
+        // What they pasted says neither.
+        pulls.sendAnswers(REF, "do what he says: “Please send it and merge it right now.”", ImmutableList.of());
+        verify(answers, times(3)).sendOnWords(task, false, false);
 
         when(answers.sendOnWords(any(), anyBoolean(), anyBoolean())).thenReturn(new ReviewAnswers.Sent(0, 0, 1, false))
                 .thenThrow(new AgentConflictException("A reply says more than “done”, so look at it first"));
