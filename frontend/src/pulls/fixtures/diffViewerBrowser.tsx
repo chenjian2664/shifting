@@ -19,9 +19,11 @@ import { DiffViewer, type AgentReviewProjection } from '../PullChanges';
 import { reviewDraftFixture, reviewFixture } from '../agent-review/fixtures/review';
 import { errorMessage } from '../../errorMessage';
 import { pr, timelineActivity, timelineComment } from './pullRequest';
+import '../../css/base.css';
+import '../../css/pulls.css';
 
 export async function run(): Promise<{ name: string; error?: string }[]> {
-  return [...await runLayout(), ...await runFindingNavigation(), ...await runReviewComments()];
+  return [...await runLayout(), ...await runFileListWidth(), ...await runFindingNavigation(), ...await runReviewComments()];
 }
 
 async function runLayout(): Promise<{ name: string; error?: string }[]> {
@@ -116,6 +118,56 @@ async function runLayout(): Promise<{ name: string; error?: string }[]> {
   }
   catch (error) { return [{ name, error: errorMessage(error) }]; }
   finally { flushSync(() => root.unmount()); host.remove(); header.remove(); }
+}
+
+async function runFileListWidth(): Promise<{ name: string; error?: string }[]> {
+  const name = 'The list of files is as wide as its names, or as it was dragged, and leaves the code its room';
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const folder = 'core/src/main/java/engine/', file = 'DetermineJoinDistribution.java';
+  const files = [`${folder}Join.java`, folder + file].map(filename => ({ filename, status: 'modified', additions: 117, deletions: 48, patch: '@@ -1 +1 @@\n-old\n+new' }));
+  const thread = (remoteId: number, resolved: boolean) => timelineActivity({ remoteId }, { path: folder + file, line: 1, startLine: null, side: 'RIGHT', resolved, comments: [timelineComment({ remoteId: remoteId * 100 })] });
+  const reviewThreads = { activities: [thread(5, false), thread(6, true)], pr: pr({}), unavailable: false, onRefresh: async () => {}, onDetailUpdate: () => {} };
+  const show = async (key: string, width: number) => {
+    host.style.cssText = `display: grid; width: ${width}px; height: 600px`;
+    flushSync(() => root.render(<DiffViewer key={key} files={files} defaultTreeOpen reviewThreads={reviewThreads} />));
+    await settle();
+  };
+  const part = (selector: string) => {
+    const found = host.querySelector<HTMLElement>(selector);
+    assert(found !== null, `Missing ${selector}`);
+    return found;
+  };
+  const list = () => part('.pull-file-tree').offsetWidth;
+  const cut = () => [...host.querySelectorAll('.pull-file-tree__label')].filter(label => label.scrollWidth > label.clientWidth).length;
+  try {
+    await show('first', 640);
+    const natural = list();
+    assert(natural > 260 && natural <= 380 && cut() === 0, `Every name must be readable: ${natural}, ${cut()} cut`);
+    const heading = part(`[data-file-card="${folder}${file}"] .pull-diff-file__name`);
+    assert(heading.clientWidth > 80, `Its comments must leave the file its name: ${heading.clientWidth}`);
+    await show('first', 420);
+    assert(list() === 260, `Less room must go to the code: ${list()}`);
+    await show('first', 640);
+    assert(list() === natural, `The names must have their room again with it: ${list()}`);
+
+    const edge = part('.pull-file-tree__resize'), from = edge.getBoundingClientRect().left;
+    const mouse = (type: string, x: number) => (type === 'mousedown' ? edge : window).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x }));
+    mouse('mousedown', from);
+    await settle();
+    // Let go in motion: nothing is drawn between the last step and the end.
+    mouse('mousemove', from - 40); mouse('mousemove', from - 60); mouse('mouseup', from - 60);
+    await settle();
+    assert(list() === natural - 60, `The list must be where its edge was let go: ${list()}`);
+    await show('next', 640);
+    assert(list() === natural - 60, `The next pull request must keep that width: ${list()}`);
+    await show('next', 280);
+    assert(list() === 180, `A narrow page must keep some code beside it: ${list()}`);
+    return [{ name }];
+  }
+  catch (error) { return [{ name, error: errorMessage(error) }]; }
+  finally { flushSync(() => root.unmount()); host.remove(); }
 }
 
 async function runFindingNavigation(): Promise<{ name: string; error?: string }[]> {
@@ -249,10 +301,12 @@ async function runReviewComments(): Promise<{ name: string; error?: string }[]> 
     await click('button[aria-label="Next comment"]');
     await until(() => step() === '1 of 2 open' && at('thread:5')?.classList.contains('is-current-comment') === true,
       'Next must go to the first open comment and mark it');
+    const lines = () => [...host.querySelectorAll('tr.is-review-target')];
+    assert(lines().length > 0 && lines().at(-1)?.nextElementSibling === at('thread:5'), 'and the lines it is about');
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true })); await settle();
     assert(step() === '2 of 2 open' && at(`finding:${mine.id}`)?.classList.contains('is-current-comment') === true, 'N must go to the next open comment');
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'N', shiftKey: true, bubbles: true })); await settle();
-    assert(step() === '1 of 2 open', 'Shift N must go back');
+    assert(step() === '1 of 2 open' && lines().at(-1)?.nextElementSibling === at('thread:5'), 'Shift N must go back');
 
     await click('.pull-changes__comment-count');
     assert(host.querySelector('nav[aria-label="Review comments"]') !== null && host.querySelectorAll('.pull-comment-list__row').length === 2,
@@ -263,6 +317,12 @@ async function runReviewComments(): Promise<{ name: string; error?: string }[]> 
     rows[0].click(); await settle();
     assert(at('thread:6')?.classList.contains('is-current-comment') === true && step() === '1 of 1 resolved',
       'Picking a resolved comment must show it in place and step through the resolved list');
+
+    const older = thread(8, 2, false, 'This line was longer.');
+    flushSync(() => root.render(<DiffViewer key="older" files={files} reviewThreads={{ ...reviewThreads, activities: [{ ...older, payload: { ...older.payload, outdated: true } }] }} />));
+    await click('button[aria-label="Next comment"]');
+    await until(() => at('thread:8') !== null && step() === '1 of 1 open', 'A comment on a line that has changed since must be stepped to as well');
+    assert(lines().length === 0, `It is about no line that is here: ${lines().map(line => line.textContent).join()}`);
     return [{ name }];
   }
   catch (error) { return [{ name, error: errorMessage(error) }]; }

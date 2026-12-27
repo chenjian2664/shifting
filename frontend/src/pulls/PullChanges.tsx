@@ -13,8 +13,8 @@
  */
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
-import { plural, shortSha } from '@shifting/ui/displayText';
-import { Bot, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
+import { exactTime, lineCount, plural, shortSha } from '@shifting/ui/displayText';
+import { Bot, Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
 import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { NOTHING_PASTED, usePasted } from '../agents/usePasted';
@@ -65,7 +65,7 @@ import { useNearView } from './useNearView';
 import { useViewer } from './useViewer';
 import type { PullDetailUpdater } from './pullDetail';
 import { errorMessage } from '../errorMessage';
-import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
+import { PendingBadge, PendingFoot, ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
 import { ReviewDraftStorage, usePendingCommentEdit, useReviewDraft, wordsOf, type PendingReviewCommentChange } from './ReviewDrafts';
 import type { NewerChanges, PullRequestChangesSource } from './usePullRequestChanges';
 import { captureReviewCodeLines, reviewCommentDiffLines, useReviewCommentDiff, type ReviewCommentDiff } from './reviewCommentDiff';
@@ -102,6 +102,11 @@ const jumped = new WeakSet<ReviewNavigationTarget>();
 const SINGLE_FILE_MODE_THRESHOLD = 20;
 const MULTI_FILE_LINE_LIMIT = 1000;
 const MULTI_FILE_CHARACTER_LIMIT = 128_000;
+
+/** How wide the list of files is by itself: as its longest name, but for names that are too long and for the least a line of code needs beside it. */
+const FILES_WIDTH = { least: 260, most: 380, besideCode: 240 };
+/** The width the user dragged it to, for every pull request until the app ends. */
+let draggedWidth: number | null = null;
 
 /** Whether these files are too many to show together; `room` stretches the limits. */
 function usesSingleFileMode(files: DiffFileDto[], room = 1): boolean {
@@ -150,7 +155,7 @@ export type ReviewThreads = {
   onDetailUpdate: PullDetailUpdater;
 };
 
-type PullChangesProps = Pick<DiffViewerProps, 'toolbarTarget' | 'defaultTreeOpen' | 'counts' | 'reviewThreads' | 'agentReview' | 'localReview' | 'onAskAgent' | 'onAskAgentDisabled'>
+type PullChangesProps = Pick<DiffViewerProps, 'toolbarTarget' | 'toolbarInViews' | 'defaultTreeOpen' | 'counts' | 'reviewThreads' | 'agentReview' | 'localReview' | 'onAskAgent' | 'onAskAgentDisabled'>
   & ReviewOptions & { id: number; changes: Omit<PullRequestChangesSource, 'selectCommit' | 'retryFailedRead'> };
 
 type ReviewOptions = {
@@ -190,6 +195,8 @@ export type DiffViewerProps = {
   /** Told when the reader starts to use the files. */
   onUse?: () => void;
   toolbarTarget?: HTMLElement | null;
+  /** The tools stand in the row of the page's views, whose tab and end say already how many files and lines changed. */
+  toolbarInViews?: boolean;
   toolbarStart?: ReactNode;
   toolbarVisible?: boolean;
   defaultTreeOpen?: boolean;
@@ -279,6 +286,7 @@ export function DiffViewer({
   newer = null,
   onUse,
   toolbarTarget,
+  toolbarInViews = false,
   toolbarStart,
   toolbarVisible = true,
   defaultTreeOpen = false,
@@ -315,7 +323,6 @@ export function DiffViewer({
   useKeptKeyboard(scrollRef);
   usePlaceBehind(scrollRef, readerAt);
   const fileTreeId = useId();
-  const filePane = useResizablePane(260, 160, 480);
   const treeItems = useMemo(() => buildFileTree(files, file => file.filename), [files]);
   const totals = useMemo(() => files.reduce((sum, file) => ({
     additions: sum.additions + file.additions,
@@ -397,7 +404,6 @@ export function DiffViewer({
     requestAnimationFrame(() => requestAnimationFrame(scroll));
   }, [files, navigation, navigationPath, openFile]);
 
-  const [sidePane, setSidePane] = useState<'files' | 'comments'>('files');
   const [commentFilter, setCommentFilter] = useState<CommentFilter>('open');
   /** The comment picked in the list or by a step. */
   const [focus, setFocus] = useState<string | null>(null);
@@ -407,6 +413,17 @@ export function DiffViewer({
   const localThreads = localReview?.threads;
   const comments = useMemo(() => diffComments({ activities: threadActivities ?? [], review: reviewResult, localThreads: localThreads ?? [],
     paths: files.map(file => file.filename) }), [threadActivities, reviewResult, localThreads, files]);
+  const [sidePane, setSidePane] = useState<'files' | 'comments'>('files');
+  const dragged = useResizablePane(draggedWidth, 160, 480);
+  const [namesWidth, setNamesWidth] = useState(FILES_WIDTH.least);
+  const tree = useRef<HTMLElement>(null);
+  useEffect(() => { if (dragged.width !== null) draggedWidth = dragged.width; }, [dragged.width]);
+  const listsFiles = treeOpen && (sidePane === 'files' || comments.length === 0);
+  useLayoutEffect(() => {
+    if (!listsFiles || tree.current === null) return;
+    const cut = Math.max(0, ...[...tree.current.querySelectorAll('.pull-file-tree__label')].map(label => label.scrollWidth - label.clientWidth));
+    if (cut > 0) setNamesWidth(Math.min(FILES_WIDTH.most, tree.current.offsetWidth + cut + 1));
+  }, [listsFiles, treeItems]);
   const listedComments = filterComments(comments, commentFilter);
   const commentAt = listedComments.findIndex(comment => comment.key === focus);
   const commentCounts = useMemo(() => {
@@ -475,32 +492,25 @@ export function DiffViewer({
   const total = !unread ? { files: files.length, ...totals } : commitRange === null ? counts : undefined;
   const news = newer === null ? '' : newer.commits === 0 ? 'New changes' : plural(newer.commits, 'new commit');
 
+  const treeTitle = `${treeOpen ? 'Hide' : 'Show'} changed files`, foldTitle = `${everyFileOpen ? 'Collapse' : 'Expand'} all file diffs`;
+  const treeToggle = { type: 'button' as const, 'aria-expanded': treeOpen, 'aria-controls': fileTreeId, title: treeTitle,
+    onClick: () => setTreeOpenByMode(previous => ({ ...previous, [treeMode]: !treeOpen })) };
+  const foldToggle = { type: 'button' as const, className: 'pull-changes__bulk-toggle', 'aria-label': foldTitle, title: foldTitle,
+    onClick: () => setReading(now => ({ ...now, all: !everyFileOpen, closed: new Set(everyFileOpen ? files.map(file => file.filename) : []) })) };
   const toolbar = toolbarVisible ? (
     <div className="pull-changes__toolbar">
-      <button
-        type="button"
-        className={`pull-changes__files-toggle${treeOpen ? ' is-active' : ''}`}
-        onClick={() => setTreeOpenByMode(previous => ({ ...previous, [treeMode]: !treeOpen }))}
-        aria-expanded={treeOpen}
-        aria-controls={fileTreeId}
-        title={`${treeOpen ? 'Hide' : 'Show'} changed files`}
-      >
-        <PanelLeft size={14} aria-hidden="true" />
-        <span>{total === undefined ? 'Changed files' : plural(total.files, 'changed file')}</span>
-      </button>
-      {files.length > 0 && (
-        <button
-          type="button"
-          className="pull-changes__bulk-toggle"
-          onClick={() => {
-            setReading(now => ({ ...now, all: !everyFileOpen, closed: new Set(everyFileOpen ? files.map(file => file.filename) : []) }));
-          }}
-          aria-label={`${everyFileOpen ? 'Collapse' : 'Expand'} all file diffs`}
-          title={`${everyFileOpen ? 'Collapse' : 'Expand'} all file diffs`}
-        >
-          {everyFileOpen ? 'Collapse all' : 'Expand all'}
+      {toolbarInViews ? <span className="pull-changes__actions">
+        <Button variant="ghost" size="icon-sm" className="pull-changes__files-toggle" aria-label={treeTitle} {...treeToggle}><PanelLeft aria-hidden="true" /></Button>
+        {files.length > 0 && <Button variant="ghost" size="icon-sm" {...foldToggle}>{everyFileOpen ? <ChevronsDownUp aria-hidden="true" /> : <ChevronsUpDown aria-hidden="true" />}</Button>}
+      </span> : <>
+        <button className={`pull-changes__files-toggle${treeOpen ? ' is-active' : ''}`} {...treeToggle}>
+          <PanelLeft size={14} aria-hidden="true" />
+          <span>{total === undefined ? 'Changed files' : plural(total.files, 'changed file')}</span>
         </button>
-      )}
+        {files.length > 0 && <button {...foldToggle}>
+          {everyFileOpen ? <ChevronsDownUp size={14} aria-hidden="true" /> : <ChevronsUpDown size={14} aria-hidden="true" />}<span>{everyFileOpen ? 'Collapse all' : 'Expand all'}</span>
+        </button>}
+      </>}
       {toolbarStart}
       {onCommitRangeChange && (
         <CommitPicker commits={commits} range={commitRange} onChange={onCommitRangeChange} />
@@ -512,10 +522,11 @@ export function DiffViewer({
         <Button variant="outline" size="xs" type="button" aria-label={`Show ${news.toLowerCase()}`} title="Show the newest files. You stay at the same line."
           onMouseDown={event => event.preventDefault()} onClick={newer.show}>Show<span className="pull-changes__newer-few"> {newer.commits || ''} new</span></Button>
       </span>}
-      {total !== undefined && <span className="pull-changes__totals">
-        <span>+{total.additions}</span>
-        <span>−{total.deletions}</span>
-      </span>}
+      {toolbarInViews ? commitRange !== null && !unread && <span className="pull-changes__picked">{plural(files.length, 'file')}</span>
+        : total !== undefined && <span className="pull-changes__totals">
+          <span>+{lineCount(total.additions)}</span>
+          <span>−{lineCount(total.deletions)}</span>
+        </span>}
       {comments.length > 0 && <div className="pull-changes__comment-step" role="group" aria-label="Step through review comments">
         <button type="button" className="pull-changes__comment-count" aria-pressed={treeOpen && sidePane === 'comments'}
           title={treeOpen && sidePane === 'comments' ? 'Hide the comment list' : 'Show the comment list'} onClick={() => openSidePane('comments')}>
@@ -537,10 +548,11 @@ export function DiffViewer({
       <div className="pull-changes__panes">
         {treeOpen && <>
           <nav
+            ref={tree}
             id={fileTreeId}
             className="pull-file-tree"
             aria-label={sidePane === 'comments' && comments.length > 0 ? 'Review comments' : 'Changed files'}
-            style={{ width: filePane.width, flexBasis: filePane.width }}
+            style={{ flexBasis: dragged.width ?? `max(${FILES_WIDTH.least}px, min(${namesWidth}px, 100% - ${FILES_WIDTH.besideCode}px))` }}
           >
             {comments.length > 0 && <div className="pull-side-switch" data-tabs="choice" role="group" aria-label="Show in this pane">
               <button type="button" aria-pressed={sidePane === 'files'} onClick={() => setSidePane('files')}>
@@ -553,12 +565,12 @@ export function DiffViewer({
               : <FileTreeItems items={treeItems} selected={selected} onPick={pick} openCounts={openCounts} />}
           </nav>
           <div
-            className={`pull-file-tree__resize${filePane.resizing ? ' is-resizing' : ''}`}
+            className={`pull-file-tree__resize${dragged.resizing ? ' is-resizing' : ''}`}
             role="separator"
             aria-label="Resize changed files"
             aria-orientation="vertical"
             title="Drag to resize"
-            onMouseDown={filePane.startResize}
+            onMouseDown={event => dragged.startResize(event, tree.current?.offsetWidth)}
           />
         </>}
         <div className="pull-changes__scroll" ref={scrollRef}>
@@ -570,8 +582,8 @@ export function DiffViewer({
             <footer>
               <Avatar login={selectedCommit.author ?? ''} size={20} />
               <span><strong>{selectedCommit.author || 'Unknown author'}</strong> authored
-                {selectedCommit.authoredAt && <> <time dateTime={selectedCommit.authoredAt} title={new Date(selectedCommit.authoredAt).toLocaleString()}>
-                  {relativeTime(selectedCommit.authoredAt, { style: 'long' })}
+                {selectedCommit.authoredAt && <> <time dateTime={selectedCommit.authoredAt} title={exactTime(selectedCommit.authoredAt)}>
+                  {relativeTime(selectedCommit.authoredAt)}
                 </time></>}
               </span>
             </footer>
@@ -740,6 +752,9 @@ function useSwappedInPlace(scroller: RefObject<HTMLElement | null>, files: DiffF
   }, [files, scroller, wait]);
 }
 
+/** How far each level of folders stands in, in pixels. */
+const TREE_STEP = 12;
+
 function FileTreeItems({ items, selected, onPick, openCounts, depth = 0 }: {
   items: FileTreeItem<DiffFileDto>[];
   selected: string | null;
@@ -750,8 +765,8 @@ function FileTreeItems({ items, selected, onPick, openCounts, depth = 0 }: {
 }) {
   const branchStyle = depth === 0
     ? undefined
-    : { '--tree-line-left': `${13 + (depth - 1) * 18}px` } as CSSProperties;
-  const rowStyle = { paddingLeft: 7 + depth * 18 };
+    : { '--tree-line-left': `${13 + (depth - 1) * TREE_STEP}px` } as CSSProperties;
+  const rowStyle = { paddingLeft: 7 + depth * TREE_STEP };
 
   return (
     <ul className={`pull-file-tree__list${depth > 0 ? ' is-branch' : ''}`} style={branchStyle}>
@@ -1216,7 +1231,7 @@ function DiffFileCard({
   // GitHub counts the changes of a very large file but leaves its diff out of the list, so it comes with the file's text, on a click.
   const file = useMemo(() => ({ ...listed, patch: listed.patch ?? content?.patch ?? null }), [listed, content]);
   const leftOut = file.patch === null && file.additions + file.deletions > 0 && loadFileContent !== undefined && content === null;
-  const blocks = changeBlocks(file.additions, file.deletions);
+  const changed = fileStatusBadge(file.status).kind;
   const filenameStart = file.filename.lastIndexOf('/') + 1;
   const directory = file.filename.slice(0, filenameStart);
   const filename = file.filename.slice(filenameStart);
@@ -1323,24 +1338,29 @@ function DiffFileCard({
       && sideLines(lines.side, lines.startLine, lines.endLine)?.join('\n') === finding.excerpt.join('\n');
   });
 
+  /** The lines each comment is about; one whose line has changed since is about none that is here. */
+  const places = [
+    ...anchoredThreads.filter(({ payload }) => !payload.outdated).map(activity => {
+      const { side, startLine, line, resolved } = activity.payload;
+      return { key: threadKey(activity), side, start: startLine ?? line, end: line, open: !resolved };
+    }),
+    ...anchoredLocalThreads.map(thread => ({ key: localKey(thread), side: thread.side, start: thread.startLine ?? thread.line, end: thread.line, open: !thread.resolved })),
+    ...anchoredFindings.map(finding => ({ key: findingKey(finding), side: finding.side, start: finding.startLine ?? finding.endLine, end: finding.endLine, open: finding.state === 'OPEN' })),
+  ];
   const ranges: Record<ReviewSide, Array<{ start: number; end: number }>> = { LEFT: [], RIGHT: [] };
-  const mark = (side: string | null, start: number | null, end: number | null) => {
-    if (start !== null && end !== null) ranges[side === 'LEFT' ? 'LEFT' : 'RIGHT'].push({ start, end });
-  };
-  for (const { payload } of anchoredThreads) {
-    if (!payload.outdated && !payload.resolved) mark(payload.side, payload.startLine ?? payload.line, payload.line);
-  }
-  for (const thread of anchoredLocalThreads) {
-    if (!thread.resolved) mark(thread.side, thread.startLine ?? thread.line, thread.line);
-  }
-  for (const finding of anchoredFindings) {
-    if (finding.state === 'OPEN') mark(finding.side, finding.startLine ?? finding.endLine, finding.endLine);
-  }
+  for (const { side, start, end, open } of places) if (open && start !== null && end !== null) ranges[side === 'LEFT' ? 'LEFT' : 'RIGHT'].push({ start, end });
   ranges.LEFT.sort((a, b) => a.start - b.start);
   ranges.RIGHT.sort((a, b) => a.start - b.start);
   const threadsAt = indexReviewLines(anchoredThreads, ({ payload }) => payload.outdated ? null : payload);
   const localThreadsAt = indexReviewLines(anchoredLocalThreads, thread => thread);
   const findingsAt = indexReviewLines(anchoredFindings, finding => ({ side: finding.side, line: finding.endLine }));
+  /** The comment that is stepped to. */
+  const stepped = places.find(({ key }) => key === focusKey);
+  const isStepped = (oldLine: number | null, newLine: number | null) => {
+    if (stepped === undefined) return false;
+    const line = stepped.side === 'LEFT' ? oldLine : newLine;
+    return line !== null && stepped.start !== null && stepped.end !== null && line >= stepped.start && line <= stepped.end;
+  };
   const commentedLeft = rangeCursor(ranges.LEFT);
   const commentedRight = rangeCursor(ranges.RIGHT);
   const placedThreads = new Set<PullRequestDetailDto['recentActivity'][number]>();
@@ -1615,7 +1635,7 @@ function DiffFileCard({
     return (
       <Fragment key={displayRow.key}>
         <tr
-          className={`is-${displayRow.kind}${rowSelected ? ' is-selected' : ''}${inNavigatedRange ? ' is-review-target' : ''}${commented ? ' is-commented' : ''}`}
+          className={`is-${displayRow.kind}${rowSelected ? ' is-selected' : ''}${inNavigatedRange || isStepped(oldLine, newLine) ? ' is-review-target' : ''}${commented ? ' is-commented' : ''}`}
           data-diff-row={rowSide === null || rowLine === null ? undefined : `${file.filename}:${rowSide}:${rowLine}`}
           // Moves count too: an enter dropped inside the 3px press slop fires only once, so the row would otherwise stay unselected.
           onMouseEnter={selectingRange ? dragOverRow(oldLine, newLine) : undefined}
@@ -1636,13 +1656,13 @@ function DiffFileCard({
           </td>
         </tr>
         {agentReview !== undefined && rowFindings.filter(findingShown).map(finding => (
-          <tr className={`is-review-thread is-review-finding is-${displayRow.kind}${isPrivateFinding(finding) ? ' is-private-finding' : ''}${current(findingKey(finding))}`}
+          <tr className={`is-review-thread is-review-finding${isPrivateFinding(finding) ? ' is-private-finding' : ''}${current(findingKey(finding))}`}
             key={`finding:${finding.id}`} data-comment-key={findingKey(finding)}><CommentCells>
             <DiffFindingCard agentReview={agentReview} finding={finding} open={finding.state === 'RESOLVED' || undefined} />
           </CommentCells></tr>
         ))}
         {reviewThreads && rowThreads.filter(threadShown).map(activity => (
-          <tr className={`is-review-thread is-${displayRow.kind}${current(threadKey(activity))}`} key={threadKey(activity)}
+          <tr className={`is-review-thread${current(threadKey(activity))}`} key={threadKey(activity)}
             data-comment-key={threadKey(activity)} data-finding-id={findingOf(activity)?.id}><CommentCells>
             <DiffReviewThread reviewThreads={reviewThreads} activity={activity} viewer={viewer} review={review} agentReview={agentReview}
               finding={findingOf(activity)} showCode={false} open={activity.payload.resolved || undefined} takeBack={takeBack} />
@@ -1656,7 +1676,6 @@ function DiffFileCard({
           <PendingReviewCommentRow
             key={comment.draftItemId ?? `${comment.side}:${comment.startLine ?? comment.line}:${comment.line}:${index}`}
             comment={comment}
-            rowKind={displayRow.kind}
             viewer={viewer}
             repository={review.repo}
             suggestion={comment.side === 'RIGHT' ? {
@@ -1667,7 +1686,7 @@ function DiffFileCard({
           />
         ))}
         {composerAfter && !selectingRange && (
-          <tr ref={picked} className={`is-review-composer is-${displayRow.kind}`} data-comment-key={wordsKey}><CommentCells>
+          <tr ref={picked} className="is-review-composer" data-comment-key={wordsKey}><CommentCells>
             {composer}
           </CommentCells></tr>
         )}
@@ -1716,17 +1735,14 @@ function DiffFileCard({
           </span>
         </button>
         <CopyLinkButton value={file.filename} label="file path" />
-        <span className="pull-diff-file__status">{file.status}</span>
+        {changed !== 'modified' && <span className="pull-diff-file__status">{file.status}</span>}
         {commentCount !== undefined && <span className="pull-diff-file__comments">
           {commentCount.open > 0 && <span aria-label={`${commentCount.open} open comments`}><MessageSquare size={14} aria-hidden="true" />{commentCount.open} open</span>}
           {open && commentCount.resolved > 0 && <button type="button" aria-pressed={showResolved} onClick={() => setShowResolved(value => !value)}>
             <CircleCheck size={14} aria-hidden="true" />{showResolved ? 'Hide resolved' : 'Show resolved'} {commentCount.resolved}</button>}
         </span>}
         <span className="pull-diff-file__stats">
-          <span>+{file.additions}</span><span>−{file.deletions}</span>
-        </span>
-        <span className="pull-diff-file__blocks" aria-hidden="true">
-          {blocks.map((kind, index) => <i className={`is-${kind}`} key={index} />)}
+          <span>+{lineCount(file.additions)}</span><span>−{lineCount(file.deletions)}</span>
         </span>
       </div>
       {drawn && file.patch === null && !ghost && (
@@ -1941,9 +1957,9 @@ type PendingReviewCardProps = {
   onChange: PendingReviewCommentChange;
 };
 
-export function PendingReviewCommentRow({ rowKind, ...card }: PendingReviewCardProps & { rowKind: DisplayRow['kind'] }) {
+export function PendingReviewCommentRow(card: PendingReviewCardProps) {
   return (
-    <tr className={`is-pending-review is-${rowKind}`}>
+    <tr className="is-pending-review">
       <CommentCells>
         <PendingReviewCard {...card} />
       </CommentCells>
@@ -1971,12 +1987,8 @@ export function PendingReviewCard({ comment, viewer, repository, suggestion, sho
   return (
     <ReviewThreadCard className="pull-diff-pending" resolved={false} title={title}
       code={hasCode && <CodeExcerpt path={comment.path} lines={codeLines} />}
-      badges={<span className="pull-diff-pending__badge">{delivery === 'RESERVED' ? 'Sending…' : delivery === 'UNCERTAIN' ? 'Delivery unconfirmed' : 'Pending'}</span>}
-      controls={edit.body === null && delivery === undefined && <footer className="lrc__foot pull-diff-pending__actions">
-        <button type="button" className="lrc__action" disabled={busy} onClick={edit.open}>Edit</button>
-        <Button variant="ghost" size="sm" type="button" className="font-normal text-destructive hover:text-destructive" pending={busy} onClick={() => { void run(edit.discard); }}>Discard</Button>
-        {error && <span role="alert">{error}</span>}
-      </footer>}>
+      badges={<PendingBadge delivery={delivery} />}
+      controls={edit.body === null && delivery === undefined && <PendingFoot removing={busy} error={error} onEdit={edit.open} onRemove={() => { void run(edit.discard); }} />}>
       <ReviewThreadMessage timestamp={null} author={<strong>{viewer?.login || 'You'}</strong>}
         avatar={<Avatar login={viewer?.login ?? ''} avatarUrl={viewer?.avatarUrl} size={22} />}>
         {edit.body === null || delivery !== undefined ? <MarkdownBody body={comment.body} repository={repository} suggestion={suggestionBase} />
@@ -2059,13 +2071,6 @@ function sourceLines(content: string | null | undefined) {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
   return lines;
-}
-
-function changeBlocks(additions: number, deletions: number): Array<'add' | 'del' | 'empty'> {
-  const total = additions + deletions;
-  if (total === 0) return Array.from({ length: 5 }, () => 'empty');
-  const added = Math.round((additions / total) * 5);
-  return Array.from({ length: 5 }, (_, index) => index < added ? 'add' : 'del');
 }
 
 /** Normalizes both git letter statuses (M/A/D/R) and GitHub word statuses

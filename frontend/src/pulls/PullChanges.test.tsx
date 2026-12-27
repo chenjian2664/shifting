@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { changeSavedComment } from './pendingReviewComment';
+import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { timelineActivity, timelineComment, pr as pullRequest } from './fixtures/pullRequest';
@@ -153,13 +154,32 @@ describe('DiffViewer', () => {
 
   it('offers a copy button for the file path outside the collapse toggle', () => {
     const html = renderToStaticMarkup(<DiffViewer files={[file]} />);
-    const header = html.match(/<div class="pull-diff-file__header">[\s\S]*?<span class="pull-diff-file__status"/)?.[0] ?? '';
+    const header = html.match(/<div class="pull-diff-file__header">[\s\S]*?<span class="pull-diff-file__stats"/)?.[0] ?? '';
 
     expect(header).toContain('class="pull-diff-file__toggle"');
     expect(header).toContain('aria-label="Copy file path"');
     const toggle = header.match(/<button [^>]*class="pull-diff-file__toggle"[\s\S]*?<\/button>/)?.[0] ?? '';
     expect(toggle).toContain('pull-diff-file__name');
     expect(toggle).not.toContain('pr-copy-button');
+  });
+
+  it('says what happened to a file only when it is more than a change', () => {
+    const status = (value: string) => renderToStaticMarkup(<DiffViewer files={[{ ...file, status: value }]} />).match(/pull-diff-file__status">([^<]*)/)?.[1];
+    expect(['modified', 'M', 'changed', 'added', 'renamed', 'removed'].map(status)).toEqual([undefined, undefined, undefined, 'added', 'renamed', 'removed']);
+  });
+
+  it('leaves the counts to the row of views when its tools stand there, but for chosen commits', () => {
+    const tools = (props: Partial<ComponentProps<typeof DiffViewer>>) => {
+      const html = renderToStaticMarkup(<DiffViewer files={[file]} commits={commits} onCommitRangeChange={() => {}} {...props} />);
+      return html.slice(html.indexOf('pull-changes__toolbar'), html.indexOf('pull-changes__panes'));
+    };
+    expect(tools({})).toContain('1 changed file');
+    expect(tools({})).toContain('pull-changes__totals');
+    const inViews = tools({ toolbarInViews: true });
+    expect(inViews).toContain('aria-label="Show changed files"');
+    expect(inViews).toMatch(/aria-label="(?:Expand|Collapse) all file diffs"/);
+    expect(inViews).not.toMatch(/1 changed file|pull-changes__totals|pull-changes__picked/);
+    expect(tools({ toolbarInViews: true, commitRange: { start: 0, end: 0 } })).toContain('<span class="pull-changes__picked">1 file</span>');
   });
 
   it('keeps the changed-files column closed by default', () => {
@@ -191,10 +211,10 @@ describe('DiffViewer', () => {
     expect(largeHtml.match(/<article class="pull-diff-file"/g)).toHaveLength(21);
     expect(largeHtml.match(/<table class="pull-diff-code"/g)).toHaveLength(1);
     expect(largeHtml).toContain('aria-label="Expand all file diffs"');
-    expect(largeHtml).toContain('>Expand all</button>');
+    expect(largeHtml).toContain('<span>Expand all</span></button>');
     expect(smallHtml.match(/<table class="pull-diff-code"/g)).toHaveLength(2);
     expect(smallHtml).toContain('aria-label="Collapse all file diffs"');
-    expect(smallHtml).toContain('>Collapse all</button>');
+    expect(smallHtml).toContain('<span>Collapse all</span></button>');
   });
 
   it('bounds the initial diff by patch lines even with fewer than twenty files', () => {
@@ -333,10 +353,12 @@ describe('DiffViewer', () => {
     ])} />);
 
     // The resolved thread takes no row: a check on its line number shows it.
-    expect(html.match(/<tr class="is-review-thread is-/g)).toHaveLength(3);
-    expect(html.match(/<tr class="is-review-thread is-context"/g)).toHaveLength(1);
-    expect(html).toContain('<tr class="is-review-thread is-add" data-comment-key="thread:102"');
-    expect(html).toContain('<tr class="is-review-thread is-del" data-comment-key="thread:101"');
+    expect(html.match(/<tr class="is-review-thread"/g)).toHaveLength(3);
+    const kindOver = (key: string) => [...html.slice(0, html.indexOf(`data-comment-key="${key}"`)).matchAll(/<tr class="is-(\w+)[^"]*" data-diff-row/g)].at(-1)?.[1];
+    expect(['thread:101', 'thread:102', 'thread:104'].map(kindOver)).toEqual(['del', 'add', 'context']);
+    // The lines they are about stay added and removed: only their numbers stand out.
+    expect(html).toMatch(/<tr class="is-add is-commented"/);
+    expect(html).not.toContain('is-review-target');
     expect(html.indexOf('Old-side discussion')).toBeGreaterThan(html.indexOf('old value'));
     expect(html.indexOf('Old-side discussion')).toBeLessThan(html.indexOf('aVeryLongReplacementValue'));
     expect(html.indexOf('New-side discussion')).toBeGreaterThan(html.indexOf('aVeryLongReplacementValue'));
@@ -377,7 +399,7 @@ describe('DiffViewer', () => {
       reviewActivity(105, 'Binary-file discussion', { path: binary.filename }),
     ])} />);
 
-    expect(html).not.toContain('<tr class="is-review-thread ');
+    expect(html).not.toContain('<tr class="is-review-thread');
     expect(html.match(/aria-label="Review comments outside the visible lines"/g)).toHaveLength(2);
     expect(html).toContain('Outdated</span>');
     for (const body of ['Outdated discussion', 'Hidden-line discussion', 'Unknown-side discussion', 'Missing-line discussion', 'Binary-file discussion']) {
@@ -505,7 +527,7 @@ describe('DiffViewer', () => {
     const html = renderToStaticMarkup(<DiffViewer files={[file]} commits={commits} commitRange={{ start: 1, end: 1 }}
       reviewThreads={reviewThreads([reviewActivity(101, 'Anchored discussion'), moved])} />);
 
-    expect(html).toContain('<tr class="is-review-thread ');
+    expect(html).toContain('<tr class="is-review-thread');
     expect(html.indexOf('Anchored discussion')).toBeLessThan(html.indexOf('</table>'));
     expect(html).toContain('aria-label="Review comments on the full pull request"');
     expect(html.indexOf('Moved discussion')).toBeGreaterThan(html.indexOf('</table>'));
@@ -608,15 +630,15 @@ describe('pending review comments', () => {
     expect(() => changeSavedComment(reviewComment(), null)).toThrow('Reload the saved review comment');
   });
 
-  it('shows the signed-in avatar and edit/discard controls on the pending card', () => {
+  it('shows the signed-in avatar, Edit and Remove on the pending card', () => {
     const html = renderToStaticMarkup(<table><tbody><PendingReviewCommentRow
-      comment={reviewComment({ body: '**Pending feedback**' })} rowKind="add" viewer={viewer} repository="owner/repo" onChange={() => {}}
+      comment={reviewComment({ body: '**Pending feedback**' })} viewer={viewer} repository="owner/repo" onChange={() => {}}
     /></tbody></table>);
 
     expect(html).toContain('src="https://example.com/alice.png" alt="alice"');
     expect(html).toContain('<strong>Pending feedback</strong>');
     expect(html).toContain('>Edit</button>');
-    expect(html).toContain('>Discard</span>');
+    expect(html).toContain('>Remove</span>');
     expect(html).not.toContain('<textarea');
   });
 
@@ -627,14 +649,14 @@ describe('pending review comments', () => {
     const comment = reviewComment({ draftItemId: 'item-2' });
     unsentWords('card', 'item-2').write('pending:item-2:edit', { comment, body });
     const html = renderToStaticMarkup(<table><tbody><PendingReviewCommentRow
-      comment={comment} rowKind="add" viewer={viewer} repository="owner/repo" onChange={() => {}}
+      comment={comment} viewer={viewer} repository="owner/repo" onChange={() => {}}
     /></tbody></table>);
 
     expect(html).toContain('aria-label="Edit pending review comment"');
     expect(html).toContain('>Cancel</button>');
     expect(/<button[^>]*><span class="slate-wait__label">Save</.exec(html)?.[0].includes('disabled=""')).toBe(disabled);
     expect(html).not.toContain('>Edit</button>');
-    expect(html).not.toContain('>Discard<');
+    expect(html).not.toContain('>Remove<');
   });
 });
 

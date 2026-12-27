@@ -2,14 +2,16 @@
 .wb-changes__selection { display: flex; flex: 1 1 140px; min-width: 100px; max-width: 320px; font: var(--menu-font); }
 .wb-changes__selection select { width: 100%; min-width: 0; min-height: var(--control-height-sm); color: inherit; background: var(--background); border: 1px solid var(--input); border-radius: var(--control-radius); padding: 0 var(--space-1-5); font: inherit; cursor: pointer; text-overflow: ellipsis; }
 .wb-changes__details { position: static; min-width: 0; max-width: 190px; }
-.wb-changes__details > button[aria-expanded] { display: flex; width: auto; max-width: 100%; height: auto; min-height: var(--control-height-sm); align-items: center; gap: var(--space-1); padding: 0 var(--space-1-5); cursor: pointer; border: 0; border-radius: var(--control-radius); background: none; color: var(--action-foreground); font: inherit; font-size: var(--font-size-sm); }
+.wb-changes__details > button[aria-expanded] { display: flex; width: auto; max-width: 100%; height: auto; min-height: var(--control-height-sm); align-items: center; gap: var(--space-1); padding: 0 var(--space-1-5); cursor: pointer; border: 0; border-radius: var(--control-radius); background: none; color: var(--action-foreground); font: inherit; font-size: var(--font-size-sm); line-height: 16px; }
 :is(.wb-changes__selection select, .wb-changes__details > button[aria-expanded]):hover, .wb-changes__details > button[aria-expanded="true"] { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
+.wb-changes__selection select:hover { background-image: linear-gradient(var(--hover) 0 0), var(--select-arrow); }
 .wb-changes__details > button code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-changes__details > button svg { flex: none; width: 14px; height: 14px; }
-.wb-changes__details > button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.wb-changes__details > button > .wb-changes__revision { display: none; }
+.wb-changes__details > button[aria-expanded="true"] > .lucide-chevron-down { transform: rotate(180deg); }
 .slate-menu.wb-changes__details-body { position: absolute; right: 0; top: calc(100% + 5px); z-index: 20; width: min(400px, 100%); max-height: min(440px, 65vh); padding: 0; overflow: auto; }
-.wb-changes__source { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); font-size: var(--font-size-sm); color: var(--muted-foreground); overflow-wrap: anywhere; }
+.wb-changes__source { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); font-size: var(--font-size-sm); line-height: 16px; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .wb-changes__source code { overflow-wrap: anywhere; }
-.wb-changes__commit { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); font-size: var(--font-size-sm); border-top: 1px solid var(--border); }
+.wb-changes__commit { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); font-size: var(--font-size-sm); line-height: 16px; border-top: 1px solid var(--border); }
 .wb-changes__commit pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-1) 0; font: inherit; }
 .wb-changes > .pull-changes { flex: 1; min-height: 0; }
