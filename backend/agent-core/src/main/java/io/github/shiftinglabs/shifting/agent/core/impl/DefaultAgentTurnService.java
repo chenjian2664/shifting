@@ -1058,6 +1058,7 @@ public final class DefaultAgentTurnService
         synchronized (runtimeRegistry.steerLock(taskId)) {
             SteerAcceptance acceptance;
             RunningTurn running;
+            SentWords message;
             synchronized (runtimeRegistry.taskLock(taskId)) {
                 drainPending(outboxStore, eventService, taskId);
                 Optional<AgentInputDelivery> repeated = steerStore.findSteerByIdempotencyKey(taskId, idempotencyKey);
@@ -1096,7 +1097,7 @@ public final class DefaultAgentTurnService
                 else {
                     acceptance = accept.apply(task, turn);
                 }
-                eventService.drain(acceptance.messageEventId());
+                message = ((AgentEventPayload.UserMessage) eventService.drain(acceptance.messageEventId()).payload()).sent();
                 drainPending(outboxStore, eventService, taskId);
                 steerStore.update(acceptance.delivery().sending(Instant.now(clock)));
             }
@@ -1105,12 +1106,25 @@ public final class DefaultAgentTurnService
                 running.steer(acceptance.input());
             }
             catch (AgentDeliveryUncertainException uncertain) {
+                added(taskId, message);
                 return settleSteer(acceptance.delivery(), AgentInputDelivery.State.UNKNOWN, Optional.of(message(uncertain)));
             }
             catch (RuntimeException refused) {
+                // The user has it back, and may send it without what came along.
                 return settleSteer(acceptance.delivery(), AgentInputDelivery.State.FAILED, Optional.of(message(refused)));
             }
+            added(taskId, message);
             return settleSteer(acceptance.delivery(), AgentInputDelivery.State.DELIVERED, Optional.empty());
+        }
+    }
+
+    private void added(TaskId taskId, SentWords message)
+    {
+        try {
+            reviewTurnInput.added(taskStore.require(taskId), message);
+        }
+        catch (RuntimeException failure) {
+            log.warn("A message into the running turn of task {} was not reported to the reference resolver", taskId, failure);
         }
     }
 

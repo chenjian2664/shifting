@@ -4058,6 +4058,45 @@ class TestDefaultAgentTurnService
     }
 
     @Test
+    void whatTheUserAddsToARunningTurnIsReportedOnceTheAgentHasItAndNeverWhenItWasRefused()
+    {
+        List<String> added = new ArrayList<>();
+        reviewTurnInput = new ReviewTurnInputResolver()
+        {
+            @Override
+            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message, String words)
+            {
+                return message;
+            }
+
+            @Override
+            public void added(AgentTask runningTask, SentWords message)
+            {
+                assertThat(driver.steers()).extracting(Input::text).contains(message.text());
+                assertThat(events.readAfter(runningTask.id(), 0, 100)).filteredOn(event -> event.type() == AgentEventPayload.Kind.USER_MESSAGE)
+                        .extracting(event -> ((AgentEventPayload.UserMessage) event.payload()).text()).endsWith(message.text());
+                added.add(message.words());
+                throw new IllegalStateException("The database is locked");
+            }
+        };
+        AgentTurn first = service.start(command("first", "key-1"));
+        SentWords page = typed("Follow this").followedBy("\n\nText of “Limits” from https://wiki.demo.example/limits:\n```\n10 MB\n```");
+        SteerAgentTurnCommand steer = new SteerAgentTurnCommand(first.id(), page, ImmutableList.of(), "steer-1");
+
+        assertThat(service.steer(steer).state()).isEqualTo(AgentInputDelivery.State.DELIVERED);
+        // The same key is the same message.
+        service.steer(steer);
+        QueuedAgentInput waiting = service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("And this now"), ImmutableList.of(),
+                "queue-1", Optional.empty()));
+        service.steerQueued(task.id(), first.id(), waiting.id());
+        assertThat(added).containsExactly("Follow this", "And this now");
+
+        driver.failNextSteer(new AgentUnavailableException("provider refused the input"));
+        assertThat(service.steer(new SteerAgentTurnCommand(first.id(), typed("Refused"), ImmutableList.of(), "steer-2")).state()).isEqualTo(AgentInputDelivery.State.FAILED);
+        assertThat(added).hasSize(2);
+    }
+
+    @Test
     void steersTheFullQueuedInputOnceWithoutStartingItAgain()
     {
         AgentTurn first = service.start(command("first", "key-1"));
@@ -5103,6 +5142,12 @@ class TestDefaultAgentTurnService
                     public void checkSteer(AgentTask acceptedTask, SentWords words)
                     {
                         reviewTurnInput.checkSteer(acceptedTask, words);
+                    }
+
+                    @Override
+                    public void added(AgentTask runningTask, SentWords message)
+                    {
+                        reviewTurnInput.added(runningTask, message);
                     }
 
                     @Override

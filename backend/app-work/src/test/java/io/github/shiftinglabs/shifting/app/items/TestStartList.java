@@ -1167,6 +1167,48 @@ class TestStartList
     }
 
     @Test
+    void whatTheUserAddsToARunningTurnIsSavedLikeWhatStartsOne()
+    {
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "Long text");
+        answered(sent(SentWords.typed("Tidy up")), false);
+        SentWords added = new SentWords("", "Fix DEMO-7 as this says", "\n\n" + page("Upload limits", WIKI, "At most 10 MB"));
+        requests.add(new Request(turns.getLast().id().toString(), items.now, added, Optional.empty()));
+        when(items.requests.read(task.id())).thenReturn(ImmutableList.copyOf(requests));
+
+        items.list().added(task, added);
+
+        assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(NAMED, WorkLink.page(WIKI)), tuple(NAMED, ticket.key()));
+        verify(items.jira, never()).detail(anyString(), anyString(), anyString(), eq(true));
+        assertThat(items.open(WIKI)).contains("At most 10 MB");
+
+        // From then on it is a ticket of the task.
+        items.commented.put("7", NOW.plusSeconds(60));
+        items.now = NOW.plusSeconds(600);
+        assertThat(sent(SentWords.typed("Go on")).before()).contains("- DEMO-7 has 1 new comment\n");
+    }
+
+    @Test
+    void whatTheUserAddsToARunningTurnGoesByTheSameRules()
+    {
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "Long text");
+        items.list().added(items.saved(repair()), SentWords.typed("Fix DEMO-7"));
+        assertThat(items.kept).as("a repair has its brief").isEmpty();
+
+        items.publicWith();
+        items.list().added(task, SentWords.typed("Fix DEMO-7"));
+        assertThat(items.kept).as("private, and nobody brought it").isEmpty();
+
+        items.publicWith("DEMO-7");
+        when(items.limits.refusal(anyString(), eq(CLOUD))).thenReturn(Optional.of("The Jira site is not allowed in owner/repo"));
+        items.list().added(task, SentWords.typed("Fix DEMO-7"));
+        assertThat(items.kept).as("the user keeps the site out").isEmpty();
+
+        when(items.limits.refusal(anyString(), eq(CLOUD))).thenReturn(Optional.empty());
+        items.list().added(task, SentWords.typed("Fix DEMO-7"));
+        assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(NAMED, ticket.key()));
+    }
+
+    @Test
     void neverFailsTheTurn()
     {
         when(items.gate.given(any())).thenThrow(new IllegalStateException("database is locked"));

@@ -68,6 +68,9 @@ public interface ReviewTurnInputResolver
      */
     default void checkSteer(AgentTask task, SentWords words) {}
 
+    /** Called once the agent has a message that the user added to its running turn, or may have it, and the log holds it. A failure here changes nothing. */
+    default void added(AgentTask task, SentWords message) {}
+
     /** Called after the provider acknowledged the exact prepared input; usage bookkeeping must not affect the running turn. */
     default void delivered(AgentTask task, AgentTurn turn) {}
 

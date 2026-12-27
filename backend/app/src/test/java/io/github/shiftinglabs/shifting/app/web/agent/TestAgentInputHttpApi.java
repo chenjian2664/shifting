@@ -22,7 +22,9 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ClosedFiles;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
@@ -61,6 +63,9 @@ class TestAgentInputHttpApi
     @Autowired
     private ClosedFiles closedFiles;
 
+    @Autowired
+    private WorkLinkStore links;
+
     private String uploadImage(String taskId, String name)
             throws Exception
     {
@@ -92,6 +97,24 @@ class TestAgentInputHttpApi
                 new HttpEntity<>(headers()),
                 JsonNode.class);
         assertThat(deleted.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void aPageSentIntoARunningTurnIsSavedWithTheTask()
+            throws Exception
+    {
+        String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
+        driver.reportNextTurn(new DevelopmentResultReport(true, Optional.empty()));
+        driver.holdNextTurn();
+        String turnId = startTurn(taskId, "Raise the limit", "before-the-page").required("id").asText();
+        Map<String, Object> page = ImmutableMap.of("message", "Use this\n\nText of “Limits” from https://wiki.demo.example/limits:\n```\n10 MB\n```", "typed", "Use this");
+
+        assertThat(post("/agent/turns/" + turnId + "/steer", page, "steered-page").getBody().required("state").asText()).isEqualTo("DELIVERED");
+
+        assertThat(links.from(WorkLink.task(taskId))).filteredOn(link -> link.kind() == WorkLink.Kind.NAMED).extracting(WorkLink::to)
+                .containsExactly(WorkLink.page("https://wiki.demo.example/limits"));
+        driver.completeHeldTurn();
+        awaitContinuationSettled(taskId);
     }
 
     @Test

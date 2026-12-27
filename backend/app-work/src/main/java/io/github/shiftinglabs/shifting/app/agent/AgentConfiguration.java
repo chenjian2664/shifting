@@ -340,6 +340,12 @@ public class AgentConfiguration
                     }
 
                     @Override
+                    public void added(AgentTask task, SentWords message)
+                    {
+                        startLists.getObject().added(task, message);
+                    }
+
+                    @Override
                     public void delivered(AgentTask task, AgentTurn turn)
                     {
                         memoryDelivery.delivered(turn);

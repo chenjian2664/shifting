@@ -191,6 +191,22 @@ class TestWholeChain
         assertThat(items.open("DEMO-7")).contains("Uploads fail over 10 MB", "What else names it: " + THREAD + " “ben in #uploads” · Slack messages\n");
     }
 
+    /** What the user adds while an agent works is as much a part of the work as what it began with. */
+    @Test
+    void whatWasAddedWhileAnAgentWorkedOpensForTheNextTask()
+    {
+        AgentTask other = items.saved(task("workspace", "Raise the limit"));
+        SentWords added = new SentWords("", "Fix DEMO-7 as this says", "\n\nText of “Upload limits” from " + WIKI + ":\n```\nThe largest upload is 10 MB.\n```");
+        when(items.requests.read(other.id())).thenReturn(ImmutableList.of(new Request("1", NOW, SentWords.typed("Raise the limit"), Optional.of("Done.")),
+                new Request("1", NOW, added, Optional.of("Done."))));
+
+        items.list().added(other, added);
+
+        assertThat(items.open("DEMO-7")).contains("Named in: task:" + other.id() + " “Raise the limit”");
+        assertThat(items.open("task:" + other.id())).contains("The user named: " + WIKI + " “Upload limits”");
+        assertThat(items.open(WIKI)).contains("The largest upload is 10 MB.");
+    }
+
     /** A private thing that the user brought in leads on to what it names, also when that names it back, and not to what only names it. */
     @Test
     void inAPublicRepositoryTwoThingsThatNameEachOtherBothOpen()

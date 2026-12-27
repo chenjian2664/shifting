@@ -185,6 +185,15 @@ public class StartList
         }
     }
 
+    /**
+     * Saves what the user brings along with a message into a running turn, as for one that starts a turn. Its agent gets the message alone, and
+     * opens with look_up what that names.
+     */
+    public void added(AgentTask task, SentWords message)
+    {
+        lines(items.reaching(viewers.viewer(task.id())), Optional.of(message), ImmutableList.of());
+    }
+
     /** Another agent wrote the request of a split, so nothing in it is the user's. */
     private static boolean isSplit(AgentTurn turn)
     {
