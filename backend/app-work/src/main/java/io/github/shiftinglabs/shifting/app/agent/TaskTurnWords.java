@@ -121,8 +121,14 @@ public class TaskTurnWords
      */
     public boolean startedByUser(TaskId taskId, TurnId turnId)
     {
-        return turns.findActive(taskId).filter(active -> active.id().equals(turnId) && attended(active)).map(this::key)
-                .filter(key -> STARTED_FOR_THE_USER.stream().noneMatch(key::startsWith)).isPresent();
+        return turns.findActive(taskId).filter(active -> active.id().equals(turnId) && startedByUser(active)).isPresent();
+    }
+
+    /** The same of a turn that may have ended. */
+    public boolean startedByUser(AgentTurn turn)
+    {
+        String key = key(turn);
+        return attended(turn) && STARTED_FOR_THE_USER.stream().noneMatch(key::startsWith);
     }
 
     /**

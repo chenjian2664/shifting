@@ -46,6 +46,7 @@ import io.github.shiftinglabs.shifting.app.agent.RunningTaskReader;
 import io.github.shiftinglabs.shifting.app.agent.TaskActivity;
 import io.github.shiftinglabs.shifting.app.agent.TaskActivityReader;
 import io.github.shiftinglabs.shifting.app.agent.TaskMessage;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.notices.AppNotice;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
@@ -135,6 +136,7 @@ class AssistantReader
     private final Growth growth;
     private final ActivityStore ledger;
     private final EventReadStore reads;
+    private final ReviewAnswers answers;
     private final Clock clock;
 
     AssistantReader(
@@ -161,6 +163,7 @@ class AssistantReader
             Growth growth,
             ActivityStore ledger,
             EventReadStore reads,
+            ReviewAnswers answers,
             Clock clock)
     {
         this.agenda = requireNonNull(agenda, "agenda is null");
@@ -186,6 +189,7 @@ class AssistantReader
         this.growth = requireNonNull(growth, "growth is null");
         this.ledger = requireNonNull(ledger, "ledger is null");
         this.reads = requireNonNull(reads, "reads is null");
+        this.answers = requireNonNull(answers, "answers is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -422,9 +426,17 @@ class AssistantReader
             PullRequestFacts facts = new PullRequestFacts(canonical, clip(pr.title(), TITLE), pr.author(), pr.mine(credentials.cachedLogin()),
                     AssistantRows.state(pr), Optional.ofNullable(pr.ciStatus()).map(AssistantReader::lower),
                     Optional.ofNullable(pr.reviewDecision()).map(decision -> decision.toLowerCase(Locale.ROOT)), merge, pr.requestedReviewers(),
-                    Optional.ofNullable(pr.activityAt()).or(() -> Optional.ofNullable(pr.updatedAt())));
+                    answers.prepared(pr).map(AssistantReader::prepared), Optional.ofNullable(pr.activityAt()).or(() -> Optional.ofNullable(pr.updatedAt())));
             return new Page(new Entries(kind, ImmutableList.of(facts)), ImmutableMap.of(canonical, Optional.of(AgendaTarget.pull(pr.id(), pr.repo(), pr.number(), workspace))));
         });
+    }
+
+    private static Prepared prepared(ReviewAnswers.Prepared work)
+    {
+        return new Prepared(lower(work.state()), work.since(), work.fix().map(chore -> switch (chore) {
+            case FAILING_CHECKS -> "its failing checks";
+            case CONFLICT -> "its merge conflict";
+        }), work.replies().stream().map(reply -> clip(reply, LINE)).collect(toImmutableList()), work.look());
     }
 
     /**
@@ -620,7 +632,18 @@ class AssistantReader
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     record PullRequestFacts(String ref, String title, String author, boolean mine, String state, Optional<String> ci, Optional<String> review, Optional<String> merge,
-            List<String> pendingReviewers, Optional<Instant> lastActivity) {}
+            List<String> pendingReviewers, Optional<Prepared> prepared, Optional<Instant> lastActivity) {}
+
+    /**
+     * What an agent did for it on this Mac that is not on it yet.
+     *
+     * @param state working, stopped, ready, failed or moved
+     * @param fixes what it mends beside what reviewers wrote
+     * @param replies what it answers each of them, by who asked
+     * @param look why the user has to look at it before it is sent
+     */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    record Prepared(String state, Instant since, Optional<String> fixes, List<String> replies, Optional<String> look) {}
 
     /**
      * @param findings a review's open findings, which its result card lists

@@ -166,6 +166,11 @@ public class AssistantService
             Work on the user's own pull request goes to its development task: start_task from its pr: ref opens or makes that task, checked out
             at the PR's head and linked to it, and sends it the user's words, with the card's ask when they asked inside one. A task already
             started elsewhere cannot be linked to a PR.
+            Read a PR of the user's own before you start work on it. Its prepared says what an agent already changed and answered on this Mac,
+            none of which was sent. When that is ready, words that ask to fix the comments, finish, answer, push, send or merge it ask for this
+            work to go out: use send_answers, with all they said about that PR in words, and start no task for it. When it needs the user's look,
+            or the app refuses, say what they have to look at. When they want it done differently, or it is not ready, start_task gives its task
+            their words.
             To find and fix one small, worthwhile problem in a repository, start_task with its workspace and command contribute.
             To backport a pull request, start_task with the workspace it goes to and command backport. It need not be merged yet: Shifting
             waits for it to merge, then opens the backport pull request.

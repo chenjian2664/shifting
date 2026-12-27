@@ -14,8 +14,10 @@
 package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 
 import java.util.List;
+import java.util.Set;
 
 import static java.util.Objects.requireNonNull;
 
@@ -36,6 +38,8 @@ public record StoredPrDetail(
     public static final String REACTIONS = "reactions";
 
     private static final List<String> TIMELINE_SOURCES = ImmutableList.of(TIMELINE, COMMENTS, COMMITS, REVIEW_THREADS, REACTIONS);
+    private static final Set<String> MERGE_ASKED = ImmutableSet.of("auto_merge_enabled", "auto_rebase_enabled", "auto_squash_enabled", "added_to_merge_queue");
+    private static final Set<String> MERGE_TAKEN_BACK = ImmutableSet.of("auto_merge_disabled", "removed_from_merge_queue", "closed", "merged", "convert_to_draft");
 
     /** A request of which only its metadata was read. */
     public static StoredPrDetail unread(PrRawDetail raw)
@@ -72,5 +76,15 @@ public record StoredPrDetail(
     public boolean checkRunsComplete()
     {
         return !unavailableSections.contains(CHECKS);
+    }
+
+    /**
+     * Whether the host may merge it without another click: somebody told it to, by itself or through the merge queue, and nothing took that back
+     * since, or the timeline that would tell could not be read.
+     */
+    public boolean mayMergeByItself()
+    {
+        return unavailableSections.contains(TIMELINE) || timeline.stream().filter(event -> MERGE_ASKED.contains(event.event()) || MERGE_TAKEN_BACK.contains(event.event()))
+                .reduce((_, later) -> later).filter(event -> MERGE_ASKED.contains(event.event())).isPresent();
     }
 }

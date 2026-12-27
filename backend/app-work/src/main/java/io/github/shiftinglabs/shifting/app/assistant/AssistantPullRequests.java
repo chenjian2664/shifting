@@ -14,9 +14,15 @@
 package io.github.shiftinglabs.shifting.app.assistant;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
+import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.notices.ResultDigest;
 import io.github.shiftinglabs.shifting.app.review.ReviewPublicationService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
@@ -28,6 +34,7 @@ import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.MergeResult;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.RepoUser;
@@ -84,9 +91,12 @@ class AssistantPullRequests
     private final HostingIntegrations integrations;
     private final TaskPullRequestOwnership ownership;
     private final WorkItemService work;
+    private final PullRequestTaskService pullRequestTasks;
+    private final ReviewAnswers answers;
 
     AssistantPullRequests(PullRequestService service, ReviewPublicationService reviews, PullRequestStore pullRequests, PrDetailStore details, WorkspaceStore workspaces,
-            AgentTaskStore tasks, HostingIntegrations integrations, TaskPullRequestOwnership ownership, WorkItemService work)
+            AgentTaskStore tasks, HostingIntegrations integrations, TaskPullRequestOwnership ownership, WorkItemService work, PullRequestTaskService pullRequestTasks,
+            ReviewAnswers answers)
     {
         this.service = requireNonNull(service, "service is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -97,6 +107,8 @@ class AssistantPullRequests
         this.integrations = requireNonNull(integrations, "integrations is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.work = requireNonNull(work, "work is null");
+        this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
+        this.answers = requireNonNull(answers, "answers is null");
     }
 
     @FunctionalInterface
@@ -271,6 +283,38 @@ class AssistantPullRequests
         ReviewPublicationService.Publication sent = reviews.submit(found.route(), saved.version(), saved.body().strip(), "COMMENT", reviewedHead);
         String labels = findings.stream().map(ResultDigest.Finding::label).collect(joining(", "));
         return pr.done("Posted " + labels + " on", Optional.of(sent.uncertainReason().orElse(findings.size() == 1 ? "1 comment" : findings.size() + " comments")));
+    }
+
+    /**
+     * Sends what an agent prepared for it on this Mac, its commits and its replies. Words the user typed on its card, or that say to send it, are
+     * that card's click. Any others may have meant the work and not its words, so they send only what leaves nothing to read.
+     *
+     * @param cards the cards the words were typed on
+     */
+    AssistantWork.Done sendAnswers(String ref, String words, List<String> cards)
+    {
+        Found found = resolve(ref);
+        Optional<AgendaTarget> opens = Optional.of(found.target());
+        AgentTask task = pullRequestTasks.find(found.workspace().id(), found.repo(), found.number())
+                .orElseThrow(() -> new AssistantWork.Refused("Nothing is prepared for it", opens));
+        boolean seen = cards.stream().anyMatch(card -> card.startsWith(AppNoticeService.ANSWERS_NOTICE + task.id() + ":"))
+                || UserWords.names(words, "send") || UserWords.names(words, "post");
+        boolean merges = UserWords.names(words, "merge");
+        ReviewAnswers.Sent sent;
+        try {
+            sent = answers.sendOnWords(task, seen, merges);
+        }
+        catch (AgentConflictException waits) {
+            throw new AssistantWork.Refused(waits.getMessage(), opens);
+        }
+        String title = pullRequests.findById(found.id()).map(PullRequest::title).orElse(found.key());
+        boolean itself = task.defaults().developmentAutomation().filter(DevelopmentAutomation::autoMerge).isPresent();
+        return new AssistantWork.Done("Sent what was prepared for “" + clip(title, TITLE) + "”", Optional.of(Stream.of(found.key(),
+                sent.commits() == 0 ? "" : sent.commits() + (sent.commits() == 1 ? " commit pushed" : " commits pushed"),
+                sent.replies() == 0 ? "" : sent.replies() + (sent.replies() == 1 ? " reply posted" : " replies posted"),
+                sent.failed() == 0 ? "" : sent.failed() + (sent.failed() == 1 ? " reply may be missing" : " replies may be missing"),
+                !merges ? "" : itself ? "its task merges it once it can" : "ask again to merge it once its checks pass")
+                .filter(part -> !part.isEmpty()).collect(joining(" · "))), opens, found.key());
     }
 
     /**

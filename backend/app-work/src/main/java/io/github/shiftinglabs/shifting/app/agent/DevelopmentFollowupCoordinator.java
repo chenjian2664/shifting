@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
+import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
 import io.github.shiftinglabs.shifting.app.service.ai.AgentAttribution;
@@ -86,6 +87,8 @@ public class DevelopmentFollowupCoordinator
     private final TextOnlyHelper textOnly;
     private final ReviewRound reviewRound;
     private final TaskPullRequestOwnership ownership;
+    private final HeldAnswers held;
+    private final TaskTurnWords words;
     private final ConcurrentMap<TaskId, Accepted> accepted = new ConcurrentHashMap<>();
     private final ConcurrentMap<TaskId, PendingPublication> publications = new ConcurrentHashMap<>();
 
@@ -93,10 +96,12 @@ public class DevelopmentFollowupCoordinator
             CiAutofixService ciAutofix, WorkspaceHostingService hosting, HostingIntegrations integrations, Clock clock,
             DevelopmentBranchService branches, ReviewFixService reviewFixes,
             HostingConnectionService connections, PullRequestReplacementStore replacements, IssueDevelopmentService development, TextOnlyHelper textOnly, ReviewRound reviewRound,
-            TaskPullRequestOwnership ownership)
+            TaskPullRequestOwnership ownership, HeldAnswers held, TaskTurnWords words)
     {
         this.reviewRound = requireNonNull(reviewRound, "reviewRound is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
+        this.held = requireNonNull(held, "held is null");
+        this.words = requireNonNull(words, "words is null");
         this.development = requireNonNull(development, "development is null");
         this.textOnly = requireNonNull(textOnly, "textOnly is null");
         this.reviewFixes = requireNonNull(reviewFixes, "reviewFixes is null");
@@ -368,6 +373,10 @@ public class DevelopmentFollowupCoordinator
                 updateSource(published.orElseThrow());
                 if (newWork && automation.autoCiFix()) {
                     startCi(automation, published.orElseThrow());
+                }
+                if (newWork && words.startedByUser(completion.turn())) {
+                    // What Shifting held for the user on this branch went out with their own turn, so its replies go after it.
+                    held.approve(completion.task().id(), local.headSha(), changed(baseline.local(), local), requireResult(completion).reviewReplies());
                 }
             }
             publishReviewReplies(baseline, automation);

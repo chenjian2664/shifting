@@ -15,12 +15,18 @@ package io.github.shiftinglabs.shifting.app.assistant;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
+import io.github.shiftinglabs.shifting.agent.core.AutomationLevel;
+import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.notices.ResultDigest;
 import io.github.shiftinglabs.shifting.app.review.ReviewPublicationService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures;
@@ -113,7 +119,10 @@ class TestAssistantPullRequests
     private final PullRequestWriter writer = mock(PullRequestWriter.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final WorkItemService work = mock(WorkItemService.class);
-    private final AssistantPullRequests pulls = new AssistantPullRequests(service, reviews, pullRequests, details, workspaces, tasks, integrations, ownership, work);
+    private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class);
+    private final ReviewAnswers answers = mock(ReviewAnswers.class);
+    private final AssistantPullRequests pulls = new AssistantPullRequests(service, reviews, pullRequests, details, workspaces, tasks, integrations, ownership, work,
+            pullRequestTasks, answers);
 
     @BeforeEach
     void setUp()
@@ -141,6 +150,41 @@ class TestAssistantPullRequests
         assertThatThrownBy(() -> pulls.close("pr:owner/repository#59", ALLOW_WRITE)).hasMessage("Shifting no longer holds that pull request");
         when(workspaces.isWatched("ws1")).thenReturn(false);
         assertThatThrownBy(() -> pulls.close(REF, ALLOW_WRITE)).hasMessage("That pull request's repository is not watched");
+    }
+
+    @Test
+    void sendsWhatAnAgentPreparedAsFarAsTheWordsGo()
+    {
+        assertThatThrownBy(() -> pulls.sendAnswers(REF, "send it", ImmutableList.of())).isInstanceOf(AssistantWork.Refused.class).hasMessage("Nothing is prepared for it");
+
+        AgentTaskDefaults merging = AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO)
+                .withDevelopmentAutomation(new DevelopmentAutomation(true, AutomationLevel.MERGE, Optional.empty()));
+        AgentTask task = created(TaskId.random(), Optional.of("ws1"), true, "Fix the cache", AgentLaneId.CODEX_CLI, new RepositoryIdentity("owner", "repository"),
+                Path.of("/tmp"), merging, NOW);
+        when(pullRequestTasks.find("ws1", REPO, 58)).thenReturn(Optional.of(task));
+        when(answers.sendOnWords(eq(task), anyBoolean(), anyBoolean())).thenReturn(new ReviewAnswers.Sent(1, 2, 0, false));
+
+        // They ask for work that is done already, which says nothing about its words.
+        assertThat(pulls.sendAnswers(REF, "fix the comments", ImmutableList.of())).isEqualTo(new AssistantWork.Done("Sent what was prepared for “owner/repository#58”",
+                Optional.of("owner/repository#58 · 1 commit pushed · 2 replies posted"), Optional.of(TARGET), "owner/repository#58"));
+        verify(answers).sendOnWords(task, false, false);
+        assertThat(pulls.sendAnswers(REF, "fix the comments and merge it", ImmutableList.of("answers:" + TaskId.random() + ":READY:1")).detail().orElseThrow())
+                .endsWith("2 replies posted · its task merges it once it can");
+        verify(answers).sendOnWords(task, false, true);
+        // These mean the replies as they are: they say so, or stand on their card.
+        pulls.sendAnswers(REF, "send the answers", ImmutableList.of());
+        pulls.sendAnswers(REF, "ok, go", ImmutableList.of("answers:" + task.id() + ":READY:1"));
+        verify(answers, times(2)).sendOnWords(task, true, false);
+        pulls.sendAnswers(REF, "don't merge it yet, only finish it", ImmutableList.of());
+        verify(answers, times(2)).sendOnWords(task, false, false);
+
+        when(answers.sendOnWords(any(), anyBoolean(), anyBoolean())).thenReturn(new ReviewAnswers.Sent(0, 0, 1, false))
+                .thenThrow(new AgentConflictException("A reply says more than “done”, so look at it first"));
+        assertThat(pulls.sendAnswers(REF, "send it", ImmutableList.of()).detail()).contains("owner/repository#58 · 1 reply may be missing");
+        assertThatThrownBy(() -> pulls.sendAnswers(REF, "finish it", ImmutableList.of())).isInstanceOfSatisfying(AssistantWork.Refused.class, refused -> {
+            assertThat(refused).hasMessage("A reply says more than “done”, so look at it first");
+            assertThat(refused.opens()).contains(TARGET);
+        });
     }
 
     @Test

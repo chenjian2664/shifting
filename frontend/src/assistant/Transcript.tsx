@@ -274,7 +274,7 @@ const ACTED: Record<AssistantReceiptDto['operation'], LucideIcon> = {
   REQUEST_REVIEW: UserPlus, SET_LABELS: Tag, COMMENT: MessageSquare, APPROVE: CircleCheck, EDIT_PULL_REQUEST: Pencil, MERGE: GitMerge,
   REOPEN_PULL_REQUEST: GitPullRequest, MARK_DRAFT: GitPullRequestDraft, UPDATE_BRANCH: GitCompareArrows, RENAME_BRANCH: GitBranch,
   POST_FINDINGS: MessageSquarePlus, FIX_FINDINGS: Wrench, DISMISS_FINDINGS: EyeOff, SEND_INVITE: CalendarPlus, MOVE_EVENT: CalendarClock, SEND_MAIL: Mail,
-  REMIND: AlarmClock,
+  REMIND: AlarmClock, SEND_ANSWERS: Send,
 };
 
 /**

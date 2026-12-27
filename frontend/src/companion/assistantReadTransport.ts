@@ -36,7 +36,7 @@ const reportState = oneOf('APPROVAL_REQUIRED', 'ANSWER_REQUIRED', 'PROPOSAL', 'R
 const proposal = fields({ kind: oneOf('DRAFT', 'RULE'), body: text(8192), repository: nullable(text(1600)), workspaceID: nullable(id), workItemID: nullable(id), truncated: flag });
 const result = fields({ operation: oneOf('START_TASK', 'ANSWER_APPROVAL', 'ANSWER_QUESTION', 'REPLY_TO_TASK', 'OPEN', 'MARK_EPIC', 'ADD_TO_EPIC', 'CREATE_WORK_ITEM',
   'CREATE_EPIC', 'ACKNOWLEDGE', 'SNOOZE', 'MAKE_AGENDA', 'SAVE_RULE', 'SAVE_PREFERENCE', 'CLOSE_PULL_REQUEST', 'MARK_READY', 'RERUN_CHECKS', 'REQUEST_REVIEW', 'SET_LABELS', 'COMMENT',
-  'APPROVE', 'EDIT_PULL_REQUEST', 'MERGE', 'REOPEN_PULL_REQUEST', 'MARK_DRAFT', 'UPDATE_BRANCH', 'RENAME_BRANCH', 'POST_FINDINGS', 'FIX_FINDINGS', 'DISMISS_FINDINGS'),
+  'APPROVE', 'EDIT_PULL_REQUEST', 'MERGE', 'REOPEN_PULL_REQUEST', 'MARK_DRAFT', 'UPDATE_BRANCH', 'RENAME_BRANCH', 'POST_FINDINGS', 'FIX_FINDINGS', 'DISMISS_FINDINGS', 'SEND_ANSWERS'),
   outcome: oneOf('DONE', 'REFUSED', 'FAILED'), detail: nullable(text(2000)) });
 const report = fields({ state: reportState, assessment: nullable(text(4000)), outcome: nullable(text(2000)), offer: nullable(oneOf('PUSH', 'CLOSE')), sourceTurnID: nullable(id) });
 const details = fields({ references: list(reference, 10), proposal: nullable(proposal), result: nullable(result), report: nullable(report) });

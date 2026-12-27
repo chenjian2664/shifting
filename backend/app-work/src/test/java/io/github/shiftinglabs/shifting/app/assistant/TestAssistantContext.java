@@ -56,6 +56,8 @@ import io.github.shiftinglabs.shifting.app.agent.RunningTaskReader;
 import io.github.shiftinglabs.shifting.app.agent.TaskActivity;
 import io.github.shiftinglabs.shifting.app.agent.TaskActivityReader;
 import io.github.shiftinglabs.shifting.app.agent.TaskMessage;
+import io.github.shiftinglabs.shifting.app.answers.AnswersView;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.notices.AppNotice;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
@@ -66,6 +68,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.Activity;
 import io.github.shiftinglabs.shifting.core.domain.AgendaCalendar;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
@@ -121,6 +124,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -171,8 +175,10 @@ class TestAssistantContext
     private final Gains gains = mock(Gains.class);
     private final Growth growth = mock(Growth.class);
     private final EventReadStore reads = mock(EventReadStore.class);
+    private final ReviewAnswers answers = mock(ReviewAnswers.class);
     private final AssistantReader reader = new AssistantReader(agenda, agendas, agendaService, running, notices, approvals, tasks, activities, reviews, digests, discussions,
-            pullRequests, workItems, workspaces, rows, credentials, models, settings, areas, gains, growth, ledger, reads, Clock.fixed(NOW, ZoneOffset.UTC));
+            pullRequests, workItems, workspaces, rows, credentials, models, settings, areas, gains, growth, ledger, reads, answers,
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void storesHoldOneDay()
@@ -421,6 +427,14 @@ class TestAssistantContext
         // Until the login is known, how the pull request was found says whose it is; once known, the login decides, as the pull request list does.
         assertThat(pull.path("mine").asBoolean()).isTrue();
         assertThat(pull.path("merge").asText()).isEqualTo("clean");
+        // What an agent did for it on this Mac, so that nobody starts the same work again.
+        when(answers.prepared(argThat(pr -> pr.number() == 31402))).thenReturn(Optional.of(new ReviewAnswers.Prepared(AnswersView.State.READY, NOW, ImmutableList.of("riley: done"),
+                Optional.empty(), Optional.empty())), Optional.of(new ReviewAnswers.Prepared(AnswersView.State.READY, NOW, ImmutableList.of("riley: on purpose"),
+                Optional.of(Chore.CONFLICT), Optional.of("A reply says more than “done”"))));
+        assertThat(named(tool, "lookup", "pr:owner/repository#31402").path("entries").path(0).path("prepared").toString())
+                .isEqualTo("{\"state\":\"ready\",\"since\":\"" + NOW + "\",\"replies\":[\"riley: done\"]}");
+        assertThat(named(tool, "lookup", "pr:owner/repository#31402").path("entries").path(0).path("prepared").toString()).contains("\"fixes\":\"its merge conflict\"",
+                "\"look\":\"A reply says more than “done”\"");
         when(credentials.cachedLogin()).thenReturn(Optional.of("marlo-t"));
         assertThat(named(tool, "lookup", "pr:owner/repository#31402").path("entries").path(0).path("mine").asBoolean()).isFalse();
         JsonNode work = named(tool, "lookup", "work:w22").path("entries").path(0);

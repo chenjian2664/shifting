@@ -41,7 +41,7 @@ public class CompanionAssistantGuard
     private static final Set<Operation> PHONE_WRITES = ImmutableSet.of(Operation.MERGE, Operation.APPROVE, Operation.CLOSE_PULL_REQUEST);
     private static final Set<Operation> OTHER_HOST_WRITES = ImmutableSet.of(Operation.REOPEN_PULL_REQUEST, Operation.MARK_READY, Operation.MARK_DRAFT,
             Operation.RERUN_CHECKS, Operation.REQUEST_REVIEW, Operation.SET_LABELS, Operation.COMMENT, Operation.EDIT_PULL_REQUEST,
-            Operation.UPDATE_BRANCH, Operation.RENAME_BRANCH, Operation.POST_FINDINGS);
+            Operation.UPDATE_BRANCH, Operation.RENAME_BRANCH, Operation.POST_FINDINGS, Operation.SEND_ANSWERS);
     private final CompanionRequestLedger ledger;
     private final CompanionPairingService pairing;
     private final Clock clock;

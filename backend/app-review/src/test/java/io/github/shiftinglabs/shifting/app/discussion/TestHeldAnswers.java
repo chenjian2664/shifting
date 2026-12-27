@@ -109,13 +109,14 @@ class TestHeldAnswers
         List<ReviewThreadItem> open = answers.unasked(pr, Optional.of(task.id()));
         assertThat(open).extracting(ReviewThreadItem::latestCommentId).containsExactly(11L);
 
-        answers.prepare(task, pr, open, "Keep the replies short.");
+        answers.prepare(task, pr, open, "Keep the replies short.", true);
 
         StartAgentTurnCommand started = lastRound();
         assertThat(started.idempotencyKey()).startsWith(AgentTurn.HELD_PREFIX);
         assertThat(started.developmentAutomation()).contains(DevelopmentAutomation.COMMIT_ONLY);
-        assertThat(started.message().text()).contains("Keep the replies short.", "commentId 11: ", "Rename it.", "\n- static import\n")
+        assertThat(started.message().text()).contains("Keep the replies short.", "commentId 11: ", "Rename it.", "\n- static import\n", "Everyone may read the repository")
                 .doesNotContain("Null check missing.", "Answered.");
+        assertThat(HeldAnswers.looked(row(11))).isTrue();
         assertThat(row(11).waiting()).isTrue();
         assertThat(row(11).rootCommentId()).isEqualTo(10);
         assertThat(row(11).head()).isEmpty();
@@ -156,7 +157,7 @@ class TestHeldAnswers
 
         assertThat(row(11).waiting()).isTrue();
         assertThat(row(11).head()).isEmpty();
-        assertThat(answers.post(task.id(), pr, ImmutableMap.of(11L, "done"))).isEqualTo(new HeldAnswers.Sent(0, 0));
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(11L, "done"), false)).isEqualTo(new HeldAnswers.Sent(0, 0));
         verify(pullRequests, never()).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
     }
 
@@ -171,14 +172,14 @@ class TestHeldAnswers
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")),
                 thread(30, comment(31L, "bob", false, "Test it."), comment(32L, "bob", false, "And the docs?")));
 
-        assertThat(answers.post(task.id(), pr, ImmutableMap.of(11L, "done, thanks"))).isEqualTo(new HeldAnswers.Sent(3, 0));
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(11L, "done, thanks"), false)).isEqualTo(new HeldAnswers.Sent(3, 0));
 
         verify(pullRequests).replyToReviewComment(REPO, 12, 10, "done, thanks");
         verify(pullRequests).replyToReviewComment(REPO, 12, 20, "on purpose");
         verify(pullRequests).replyToReviewComment(REPO, 12, 30, "added one");
         verify(pullRequests).setReviewThreadResolved(REPO, 12, 10, true);
         verify(pullRequests, times(1)).setReviewThreadResolved(anyString(), anyInt(), anyLong(), anyBoolean());
-        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 0));
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(), false)).isEqualTo(new HeldAnswers.Sent(0, 0));
         verify(pullRequests, times(3)).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
     }
 
@@ -193,8 +194,8 @@ class TestHeldAnswers
         // The app stopped in the middle of an earlier post.
         store.update(row(21).postStarted(NOW));
 
-        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 1));
-        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 0));
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(), false)).isEqualTo(new HeldAnswers.Sent(0, 1));
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(), false)).isEqualTo(new HeldAnswers.Sent(0, 0));
 
         verify(pullRequests, times(1)).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
         assertThat(row(11).failure().orElseThrow()).startsWith("The reply may not have been posted");
@@ -217,7 +218,7 @@ class TestHeldAnswers
 
         answers.drop(task.id(), "You did not send it");
         assertThat(answers.waiting(task.id())).isEmpty();
-        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 0));
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(), false)).isEqualTo(new HeldAnswers.Sent(0, 0));
         verify(pullRequests, never()).replyToReviewComment(eq(REPO), eq(12), anyLong(), anyString());
     }
 
@@ -236,7 +237,7 @@ class TestHeldAnswers
             assertThat(row.head()).isEmpty();
             assertThat(HeldAnswers.changed(row)).isTrue();
         });
-        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 0));
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(), false)).isEqualTo(new HeldAnswers.Sent(0, 0));
         assertThatThrownBy(() -> answers.change(task, 99, "Anything")).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("no longer waits");
 
         // What it reports next replaces the change; a comment it does not mention keeps its reply.
@@ -256,6 +257,7 @@ class TestHeldAnswers
         answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"), true);
 
         assertThat(HeldAnswers.looked(row(11))).isTrue();
+        assertThat(HeldAnswers.picked(row(11))).isTrue();
         // The question is the agent's own, so none of it counts as what the user typed.
         assertThat(lastRound().message().words()).isEqualTo("“Drop it” for comment 11");
         assertThat(lastRound().message().beside()).contains("You had asked about comment 11: Drop the option?");
@@ -279,6 +281,92 @@ class TestHeldAnswers
         assertThat(row(11).postAt()).isEmpty();
         assertThat(row(11).reply()).contains("one caller still needs it");
         assertThat(row(11).fixed()).isFalse();
+    }
+
+    @Test
+    void theUsersOwnTurnLetsOutWhatItLeftAsItWasAndWhatItsAgentAnsweredAgain()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Test it.")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "done", true)), Optional.of(HEAD), Optional.of(ON));
+
+        // The turn changed the work, and its agent said of one comment alone how it is answered now.
+        answers.approve(task.id(), LATER, true, ImmutableList.of(new ReviewThreadReply(21, "added one", true)));
+        assertThat(row(11).postAt()).isEmpty();
+        assertThat(row(11).reply()).contains("done");
+        assertThat(row(21).postAt()).isPresent();
+        assertThat(row(21).reply()).contains("added one");
+        // Both stand on what the pull request has now, so one click can still send them.
+        assertThat(answers.waiting(task.id())).allSatisfy(row -> assertThat(row.head()).contains(LATER));
+
+        answers.approve(task.id(), LATER, false, ImmutableList.of());
+        assertThat(row(11).postAt()).isPresent();
+    }
+
+    @Test
+    void aRoundThatIsNotSavedYetGoesOutOnceItIs()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")));
+        prepare();
+        answers.approve(task.id(), HEAD, false, ImmutableList.of());
+        assertThat(row(11).head()).isEmpty();
+
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD), Optional.of(ON));
+
+        assertThat(row(11).postAt()).isPresent();
+        assertThat(row(11).reply()).contains("done");
+    }
+
+    @Test
+    void whatCameOfAPickWaitsForTheirClick()
+    {
+        show(thread(10, comment(11L, "bob", false, "Drop this option?")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "Drop it, or keep it?", false)), Optional.of(HEAD), Optional.of(ON));
+        answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"), true);
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(LATER), Optional.of(ON));
+        answers.askUser(task.id());
+
+        answers.approve(task.id(), LATER, false, ImmutableList.of());
+
+        assertThat(row(11).postAt()).isEmpty();
+    }
+
+    @Test
+    void aCommitThatWentOutUnreadIsToldFromOneTheUserSent()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")));
+        prepare();
+        Instant asked = row(11).requestedAt();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD), Optional.of(ON));
+        answers.approve(task.id(), HEAD, false, ImmutableList.of());
+        // Nothing went out yet.
+        assertThat(answers.unread(task.id(), HEAD)).isEmpty();
+
+        answers.post(task.id(), pr, ImmutableMap.of(), true);
+        assertThat(answers.unread(task.id(), HEAD)).contains(asked);
+        assertThat(answers.unread(task.id(), LATER)).isEmpty();
+
+        show(thread(20, comment(21L, "bob", false, "Test it.")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(21, "done", true)), Optional.of(LATER), Optional.of(HEAD));
+        // The user's click takes back that it may go out by itself.
+        answers.approve(task.id(), LATER, false, ImmutableList.of());
+        answers.post(task.id(), pr, ImmutableMap.of(21L, "done"), false);
+        assertThat(row(21).postedAt()).isPresent();
+        assertThat(answers.unread(task.id(), LATER)).isEmpty();
+    }
+
+    @Test
+    void anAnswerMayNotFitOnceSomebodyWroteAfterItsComment()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD), Optional.of(ON));
+        assertThat(answers.wentOn(pr, answers.waiting(task.id()))).isFalse();
+
+        show(thread(10, comment(11L, "bob", false, "Rename it."), comment(12L, "bob", false, "Never mind, keep it.")));
+        assertThat(answers.wentOn(pr, answers.waiting(task.id()))).isTrue();
     }
 
     @Test
@@ -314,7 +402,7 @@ class TestHeldAnswers
         assertThat(HeldAnswers.changed(row(id))).isTrue();
 
         // Its push is all it needs, so nothing is posted for it.
-        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(1, 0));
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(), false)).isEqualTo(new HeldAnswers.Sent(1, 0));
         assertThat(row(id).postedAt()).isPresent();
         verify(pullRequests, times(1)).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
     }
@@ -376,7 +464,7 @@ class TestHeldAnswers
 
     private void prepare()
     {
-        answers.prepare(task, pr, answers.unasked(pr, Optional.of(task.id())), "Answer them.");
+        answers.prepare(task, pr, answers.unasked(pr, Optional.of(task.id())), "Answer them.", false);
     }
 
     private AgentTurn ended(TurnState state, boolean ready, ReviewThreadReply... replies)

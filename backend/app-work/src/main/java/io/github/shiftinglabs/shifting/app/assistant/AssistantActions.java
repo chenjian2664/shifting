@@ -93,8 +93,9 @@ import static java.util.Objects.requireNonNull;
  * marks Epics, adds work to them, creates work items, and acknowledges or snoozes Needs attention items, all of which stay local, and
  * acts on a pull request the user names: close or reopen, ready for review or back to draft, rerun failed checks, reviewers, labels, a
  * comment or title in their own words, approval, updating its branch with its base, moving it to a new branch, and merging it once it is
- * ready when the user's words say merge. It acts on a private review's findings too, as their result card does: posting them to the pull
- * request, sending them to the development task to fix, or dismissing them.
+ * ready when the user's words say merge. It also sends what an agent prepared for the user's own pull request on this Mac. It acts on a
+ * private review's findings too, as their result card does: posting them to the pull request, sending them to the development task to fix,
+ * or dismissing them.
  */
 @Component
 class AssistantActions
@@ -251,6 +252,7 @@ class AssistantActions
                         .allowedBy((run, call) -> run.wrote(Stream.of("title", "body").flatMap(field -> call.optional(field).stream())))
                         .does((_, call) -> pulls.edit(call.target(), call.optional("title"), call.optional("body"))))
                 .put(Operation.MERGE, pull.allowedBy((_, call) -> saysMerge(call)).does((run, call) -> pulls.merge(call.target(), call.words(), run.guarding(call))))
+                .put(Operation.SEND_ANSWERS, pull.does((run, call) -> pulls.sendAnswers(call.target(), call.words(), run.message.visible())))
                 .put(Operation.POST_FINDINGS, review.does((_, call) -> findings.post(call.text("review"), call.names("findings"))))
                 .put(Operation.FIX_FINDINGS, review.does((run, call) -> findings.fix(call.text("review"), call.names("findings"), run.identity(call))))
                 .put(Operation.DISMISS_FINDINGS, review.does((_, call) -> findings.dismiss(call.text("review"), call.names("findings"))))
@@ -313,7 +315,8 @@ class AssistantActions
                 + "into a draft, rerun its failed checks, request or take back reviews, add or remove labels, comment (shown as a card for the user to post "
                 + "when the text isn't theirs), set its title or description in the user's own words, approve it, update its branch with its base (a "
                 + "rebase when the user's words say rebase), or move it to a "
-                + "new branch the user named, or merge it when the user's words say merge (squash, rebase or a merge commit when they name one); "
+                + "new branch the user named, merge it when the user's words say merge (squash, rebase or a merge commit when they name one), or send what an agent "
+                + "prepared for the user's own one, its commits and its replies to reviewers; "
                 + "or act on a private review's open findings: post them to its pull request as comments, send them to the development task as fix "
                 + "requests, or dismiss them privately. The app checks every call and shows the user a receipt.", schema, run::call);
     }

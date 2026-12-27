@@ -23,11 +23,15 @@ import io.github.shiftinglabs.shifting.agent.core.AgentResourceService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.agent.spi.TestRun;
+import io.github.shiftinglabs.shifting.app.agent.DevelopmentFollowupCoordinator;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
+import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService;
+import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.answers.AnswersView;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
@@ -37,6 +41,7 @@ import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.rules.RuleObserver;
 import io.github.shiftinglabs.shifting.app.scheduler.WorkflowMonitorJob;
 import io.github.shiftinglabs.shifting.app.service.github.GhCliService;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -59,6 +64,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.store.HostingCredentialStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
@@ -103,6 +109,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 import static com.google.common.collect.MoreCollectors.onlyElement;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -162,6 +169,15 @@ class TestReviewAnswersEndToEnd
     private AgentTurnService turns;
 
     @Autowired
+    private AgentTurnStore turnStore;
+
+    @Autowired
+    private TaskPublicationService publications;
+
+    @Autowired
+    private DevelopmentFollowupCoordinator deliveries;
+
+    @Autowired
     private ScriptedAgent agent;
 
     @Autowired
@@ -190,6 +206,9 @@ class TestReviewAnswersEndToEnd
 
     @MockitoSpyBean
     private WorkspaceHostingService hosting;
+
+    @MockitoSpyBean
+    private HostingConnectionService connections;
 
     @MockitoSpyBean
     private ModelSettingsService models;
@@ -225,6 +244,7 @@ class TestReviewAnswersEndToEnd
         // The saved sign-in, which nothing checks with the host.
         doAnswer(call -> hosting.storedRead(call.getArgument(0))).when(hosting).captureRead(anyString());
         doReturn(Optional.of("author")).when(hosting).viewerLogin(anyString());
+        doReturn(RepositoryVisibility.PUBLIC).when(connections).visibility(any(), anyString());
         doReturn(new AgentModelSetting(AgentModelType.DEVELOPMENT, false, ScriptedAgent.LANE.value(), "Scripted", "scripted", "Scripted", Optional.empty()))
                 .when(models).agentModel(any(), any());
         doNothing().when(models).validateSelection(anyString(), anyString(), any(), any());
@@ -308,6 +328,39 @@ class TestReviewAnswersEndToEnd
         await(() -> {
             observer.check();
             return judged(RULE, RuleRun.Verdict.EDITED);
+        });
+    }
+
+    @Test
+    void whatWaitsGoesOutWithTheUsersOwnWordsToItsTask()
+            throws Exception
+    {
+        agent.enqueueReported(pr, worktree -> commit(worktree, "their target\n", "Say whose target it is"), report(
+                new ReviewThreadReply(RENAME, "done", true), new ReviewThreadReply(WHY, "done", true)));
+        prepared();
+        AgentTask task = task().orElseThrow();
+        String head = card().orElseThrow().get("head").asText();
+
+        // The agent finds nothing left to change, and is told that the push comes after its turn.
+        String words = "fix the comments and merge it";
+        agent.enqueueReported(pr, _ -> assertThat(publications.push(task.id(), turnStore.findActive(task.id()).orElseThrow().id(), Optional.of(words)).execute().get())
+                .startsWith("Nothing was pushed now"), new DevelopmentResultReport(true, Optional.empty()));
+        agent.enqueueReported(pr, _ -> deliveries.publishDraftPullRequest(task.id().toString(), "Add the target", ""), new DevelopmentResultReport(true, Optional.empty()));
+        TaskInput.send(turns, task.id(), tasks.get(task.id()).version(), typed(words), "user:words", false, Optional.empty());
+        await(() -> {
+            answers.check();
+            return replies.size() == 2;
+        });
+
+        assertThat(agent.turns().get(1).instructions()).contains("has not sent it yet: comment " + RENAME + " answered with “done”; comment " + WHY + " answered with “done”");
+        assertThat(repository.remoteHead()).isEqualTo(head);
+        assertThat(replies).containsExactlyInAnyOrderEntriesOf(ImmutableMap.of(RENAME, "done", WHY, "done"));
+        await(() -> resolved.keySet().equals(ImmutableSet.of(RENAME, WHY)));
+        assertThat(card()).isEmpty();
+        assertThat(notices()).noneMatch(notice -> notice.get("id").asText().startsWith("answers:"));
+        await(() -> {
+            observer.check();
+            return judged(RULE, RuleRun.Verdict.AGREED);
         });
     }
 

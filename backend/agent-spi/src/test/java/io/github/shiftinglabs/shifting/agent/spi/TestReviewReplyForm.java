@@ -48,6 +48,21 @@ class TestReviewReplyForm
         assertThat(ReviewReplyForm.problem(body, false)).hasValueSatisfying(problem -> assertThat(problem).contains("retells the change"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"done", "Done.", "fixed!", "Good catch, fixed", "done, thanks", "Yes, removed. Thank you!", "done \uD83D\uDC4D", " updated\n"})
+    void aReplyThatOnlySaysItIsDoneNeedsNoReading(String body)
+    {
+        assertThat(ReviewReplyForm.onlyDone(body)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "not done", "partly done", "done, but the retry stays", "Done: the cache drops the entry", "renamed to retryCount", "Fixed in 1a2b3c4d.", "yes",
+            "done, \u4F46\u6CA1\u6709\u6D4B\u8BD5", "done\n```java\nclose();\n```", "on purpose", "why not throw?"})
+    void aReplyThatSaysMoreIsReadFirst(String body)
+    {
+        assertThat(ReviewReplyForm.onlyDone(body)).isFalse();
+    }
+
     @Test
     void givesAnAnswerMoreRoomThanAChangeThatWasMade()
     {

@@ -223,6 +223,7 @@ class TestTaskTurnWords
     {
         assertThat(words.startedByUser(id, turn.id())).isTrue();
         assertThat(words.startedByUser(id, first.id())).as("not the active turn").isFalse();
+        assertThat(words.startedByUser(first)).as("one that ended").isTrue();
         for (String key : ImmutableList.of("rule:check:task", "related-work:" + id, "split-resume:" + id, TaskTurnWords.STEP_PREFIX + "s1")) {
             active(AgentTurn.accepted(turn.id(), id, key, SETTINGS, Instant.EPOCH));
             assertThat(words.startedByUser(id, turn.id())).as(key).isFalse();

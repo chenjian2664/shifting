@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
+import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.agent.spi.TestRun;
 import io.github.shiftinglabs.shifting.app.agent.DevelopmentGitInspector;
@@ -56,6 +57,7 @@ import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
+import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -75,7 +77,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -92,8 +97,9 @@ import static java.util.stream.Collectors.joining;
 
 /**
  * What an agent prepares on this Mac for the user's own pull request, from the rule's start to the user's click: answers to its reviewers
- * and fixes of what keeps it from merging, all on one card. It leaves this Mac only through {@link #send}, or through the pass that finds it
- * ready, when the user approved it to go out once a change they picked is made or handed the push of fixes to the rule that asked for one.
+ * and fixes of what keeps it from merging, all on one card. It leaves this Mac through {@link #send}, or without a click where the user let it:
+ * once a change they picked is made, once their own words to the task brought its commit to the pull request, or from a rule they handed the push.
+ * What nobody read goes out only while there is nothing in it for the user to read, as {@link #toRead} and {@link #staysHere} tell.
  */
 @Service
 public class ReviewAnswers
@@ -103,6 +109,8 @@ public class ReviewAnswers
     private static final Duration QUIET = Duration.ofMinutes(5);
     private static final Duration DETAIL_FRESHNESS = Duration.ofMinutes(5);
     private static final int SAID = 4000;
+    // Prose, which no test covers.
+    private static final Pattern PROSE = Pattern.compile("(?i).*\\.(?:md|markdown|adoc|asciidoc|rst)");
 
     private final AgentTaskStore tasks;
     private final AgentTurnStore turnStore;
@@ -248,7 +256,7 @@ public class ReviewAnswers
         }
         return begin(workspaceId, pr, task -> {
             List<ReviewThreadItem> asked = withUnfinished(task, pr, threads);
-            answers.prepare(task, pr, asked, rule);
+            answers.prepare(task, pr, asked, rule, !hosting.publishesPrivately(workspaceId));
             return new Given(task.id(), threads.getFirst().latestCommentId(), comments(asked));
         });
     }
@@ -274,7 +282,7 @@ public class ReviewAnswers
                 case CONFLICT -> "It conflicts with its base branch. Rebase " + conflict + ". Then run the tests that cover the files in conflict.";
             };
             answers.mend(task, pr, chore, seen, what, rule, sends.map(by -> new HeldAnswers.Sender(by.ruleId(), by.ruleVersion())),
-                    sends.isPresent() && !hosting.publishesPrivately(workspaceId));
+                    !hosting.publishesPrivately(workspaceId));
             return new Given(task.id(), seen.getEpochSecond(), chore == Chore.CONFLICT ? "its conflict with " + route.baseBranch() : "its failing checks");
         });
     }
@@ -379,7 +387,12 @@ public class ReviewAnswers
     /** The same by pull request, whose merge would leave out what the user is about to send. */
     public boolean waiting(PullRequest pr)
     {
-        return answers.waiting().stream().anyMatch(row -> row.repo().equalsIgnoreCase(pr.repo()) && row.number() == pr.number());
+        return answers.waiting().stream().anyMatch(row -> belongs(row, pr));
+    }
+
+    private static boolean belongs(ReviewFixReply row, PullRequest pr)
+    {
+        return row.repo().equalsIgnoreCase(pr.repo()) && row.number() == pr.number();
     }
 
     /** Whether the user pushed a change or answered on the pull request themselves after the comment was written. */
@@ -412,6 +425,36 @@ public class ReviewAnswers
             long decisions = replies(round.task().id(), shown).values().stream().filter(reply -> reply.decision().isPresent()).count();
             return new Asking(standing.state(), (int) shown.stream().filter(row -> row.chore().isEmpty()).count(), (int) decisions, chore(shown), standing.since());
         }));
+    }
+
+    /**
+     * What an agent did for a pull request that is not on it yet, for who talks with the user about it.
+     *
+     * @param replies each reply after the name of the one it answers
+     * @param fix what it mends beside the answers
+     * @param look why the user has to look at it before it is sent; empty when their words are enough
+     */
+    public record Prepared(State state, Instant since, List<String> replies, Optional<Chore> fix, Optional<String> look)
+    {
+        public Prepared
+        {
+            requireNonNull(state, "state is null");
+            requireNonNull(since, "since is null");
+            replies = ImmutableList.copyOf(replies);
+            requireNonNull(fix, "fix is null");
+            requireNonNull(look, "look is null");
+        }
+    }
+
+    public Optional<Prepared> prepared(PullRequest pr)
+    {
+        return rounds().filter(round -> belongs(round.rows().getFirst(), pr)).findFirst().map(round -> {
+            List<ReviewFixReply> ready = ready(round.rows());
+            Map<Long, ReviewThreadItem> comments = answers.comments(pr, ready);
+            return new Prepared(round.standing().state(), round.standing().since(), ready.stream().filter(row -> row.chore().isEmpty())
+                    .map(row -> author(Optional.ofNullable(comments.get(row.commentId()))) + ": " + row.reply().orElseThrow()).collect(toImmutableList()), chore(round.rows()),
+                    ready.isEmpty() ? Optional.empty() : toRead(round.task().id(), ready).or(() -> untested(new Open(round.task(), pr), ready)));
+        });
     }
 
     private static Optional<Chore> chore(List<ReviewFixReply> rows)
@@ -545,12 +588,17 @@ public class ReviewAnswers
     private static Answer answer(ReviewFixReply row, Optional<ReviewThreadItem> comment, Optional<ReviewThreadReply> written, Optional<AnswersView.Change> change)
     {
         boolean ready = row.head().isPresent();
-        return new Answer(row.commentId(), row.rootCommentId(), comment.map(found -> found.latest().author()).filter(not(String::isEmpty)).orElse("A reviewer"),
+        return new Answer(row.commentId(), row.rootCommentId(), author(comment),
                 comment.map(ReviewThreadItem::body).orElse(""), comment.flatMap(found -> found.latest().createdAt()), comment.flatMap(ReviewThreadItem::url),
                 comment.flatMap(ReviewThreadItem::path), comment.flatMap(ReviewThreadItem::line), comment.flatMap(ReviewThreadItem::code),
                 ready, row.reply(), row.fixed(), written.flatMap(ReviewThreadReply::test).filter(_ -> ready), change,
                 // Once the user picked an answer, the question is settled.
                 written.flatMap(ReviewThreadReply::decision).filter(_ -> ready && row.postAt().isEmpty()));
+    }
+
+    private static String author(Optional<ReviewThreadItem> comment)
+    {
+        return comment.map(found -> found.latest().author()).filter(not(String::isEmpty)).orElse("A reviewer");
     }
 
     private static List<ReviewFixReply> ready(List<ReviewFixReply> rows)
@@ -691,17 +739,69 @@ public class ReviewAnswers
                 answers.changeAndSend(tasks.require(task.id()), picked, replies, !hosting.publishesPrivately(task.workspaceId().orElseThrow()));
                 return new Sent(0, 0, 0, true);
             }
-            try {
-                return deliver(task, pr, click.head(), replies);
-            }
-            catch (IllegalStateException refused) {
-                throw new AgentConflictException(refused.getMessage());
-            }
+            return delivered(() -> deliver(task, pr, click.head(), replies, false));
         });
     }
 
+    /**
+     * Sends what waits, on the user's words to the Assistant. Words that mean the card before them count as its click. Any others, such as to fix
+     * the comments, let out only what leaves nothing for them to read.
+     *
+     * @param seen whether the words mean what the user has before them, or say themselves that it is to be sent
+     * @param merges whether they also say to merge the pull request, which then waits for nobody to read the change
+     * @throws AgentConflictException when it waits for their click after all, with the reason
+     */
+    public Sent sendOnWords(AgentTask task, boolean seen, boolean merges)
+    {
+        return withLock(operations.get(task.id()), () -> {
+            checkOne(task.id());
+            List<ReviewFixReply> rows = answers.waiting(task.id());
+            if (rows.isEmpty()) {
+                throw new AgentConflictException("Nothing waits to be sent any more");
+            }
+            requireReady(standing(task, rows).state());
+            List<ReviewFixReply> ready = ready(rows);
+            String head = ready.getFirst().head().orElseThrow();
+            toDecide(task.id(), ready).ifPresent(ReviewAnswers::keep);
+            if (seen) {
+                return send(task, new Click(head, ImmutableMap.of(), ImmutableMap.of()));
+            }
+            requireFree(task);
+            Open open = settle(task.id(), refresh::refreshDetail).orElseThrow(() -> new AgentConflictException("Nothing waits to be sent any more"));
+            toRead(task.id(), ready).or(() -> staysHere(open, ready, ready, merges)).ifPresent(ReviewAnswers::keep);
+            return delivered(() -> deliver(open.task(), open.pr(), head, ImmutableMap.of(), !merges));
+        });
+    }
+
+    private static void requireReady(State state)
+    {
+        switch (state) {
+            case READY -> {}
+            case WORKING -> throw new AgentConflictException("The agent is still at it");
+            case STOPPED -> throw new AgentConflictException("You stopped the agent before it was done");
+            case FAILED -> throw new AgentConflictException("The agent did not finish it");
+            case MOVED -> throw new AgentConflictException("The branch has new commits it does not stand on");
+        }
+    }
+
+    private static void keep(String reason)
+    {
+        throw new AgentConflictException(reason + ", so look at it first");
+    }
+
+    /** What went out; a refusal of the delivery is one the user reads. */
+    private static Sent delivered(Supplier<Sent> delivery)
+    {
+        try {
+            return delivery.get();
+        }
+        catch (IllegalStateException refused) {
+            throw new AgentConflictException(refused.getMessage());
+        }
+    }
+
     /** The two writes: exactly {@code head}, on nothing but what the task knows of the branch, and then the replies. */
-    private Sent deliver(AgentTask task, PullRequest pr, String head, Map<Long, String> replies)
+    private Sent deliver(AgentTask task, PullRequest pr, String head, Map<Long, String> replies, boolean unread)
     {
         TaskWorktree worktree = task.taskWorktree().orElseThrow();
         if (git.unfinished(worktree).isPresent()) {
@@ -721,7 +821,7 @@ public class ReviewAnswers
                         "GitHub did not confirm the push, so no reply was posted; look at the pull request");
             }
         }
-        HeldAnswers.Sent sent = answers.post(task.id(), pr, replies);
+        HeldAnswers.Sent sent = answers.post(task.id(), pr, replies, unread);
         worker.attempt("The pull request could not be read after its answers were sent", () -> refresh.refreshDetail(read(task, pr)));
         return new Sent(commits, sent.posted(), sent.failed(), false);
     }
@@ -811,59 +911,126 @@ public class ReviewAnswers
         waiting.forEach(id -> worker.attempt("The answers of task " + id + " could not be checked", () -> withLock(operations.get(id), () -> checkOne(id))));
     }
 
-    /** Lets go of what the user settled themself, saves the answers of a round that ended, and sends the ones they approved for that. */
-    private void checkOne(TaskId id)
+    /** What waits in a task for its open pull request. */
+    private record Open(AgentTask task, PullRequest pr) {}
+
+    /** Lets go of what the user settled themself on the pull request, as {@code refreshing} it shows; empty when nothing waits any more. */
+    private Optional<Open> settle(TaskId id, Consumer<PullRequestRead> refreshing)
     {
         Optional<AgentTask> found = tasks.find(id).filter(task -> task.state() == TaskState.OPEN && task.archivedAt().isEmpty());
+        found.flatMap(this::pullRequest).ifPresent(pr -> refreshing.accept(read(found.orElseThrow(), pr)));
         Optional<PullRequest> open = found.flatMap(this::pullRequest);
         if (open.isEmpty()) {
             leave(id, "The pull request or its task was closed");
-            return;
+            return Optional.empty();
         }
         AgentTask task = found.orElseThrow();
         PullRequest pr = open.orElseThrow();
-        pullRequests.warmDetail(read(task, pr), DETAIL_FRESHNESS);
         if (answers.settled(id, pr).isEmpty()) {
             stopAgent(id);
-            return;
+            return Optional.empty();
         }
         if (look(task, pr)) {
             leave(id, "You pushed your own change");
+            return Optional.empty();
+        }
+        return Optional.of(new Open(task, pr));
+    }
+
+    /** Lets go of what the user settled themself, saves the answers of a round that ended, and sends the ones they let go out by themselves. */
+    private void checkOne(TaskId id)
+    {
+        Optional<Open> open = settle(id, read -> pullRequests.warmDetail(read, DETAIL_FRESHNESS)).filter(each -> !busy(each.task()));
+        if (open.isEmpty()) {
             return;
         }
-        if (busy(task)) {
-            return;
-        }
+        AgentTask task = open.orElseThrow().task();
         answers.waiting(id).stream().filter(row -> row.head().isEmpty()).map(ReviewFixReply::requestKey).distinct()
                 .flatMap(key -> turnStore.findByIdempotencyKey(id, key).stream()).filter(turn -> turn.state().terminal())
-                .forEach(turn -> answers.ended(turn, git.committedHead(task.taskWorktree().orElseThrow()), pullRequestHead(pr)));
-        List<ReviewFixReply> ready = ready(answers.waiting(id));
-        if (ready.stream().noneMatch(row -> row.postAt().isPresent())) {
-            return;
+                .forEach(turn -> answers.ended(turn, git.committedHead(task.taskWorktree().orElseThrow()), pullRequestHead(open.orElseThrow().pr())));
+        if (ready(answers.waiting(id)).stream().anyMatch(row -> row.postAt().isPresent())) {
+            // Nobody looks at the pull request before this goes out, so what happened there a moment ago counts as well.
+            settle(id, refresh::refreshDetail).ifPresent(this::sendByItself);
         }
-        // They approved what they read, to go out once the tests of the change pass. With anything else in it, they look first.
-        if (!ready.stream().allMatch(row -> approved(task, row)) || tested(id, ready, State.READY).filter(ReviewAnswers::passed).isEmpty()) {
+    }
+
+    private void sendByItself(Open open)
+    {
+        TaskId id = open.task().id();
+        List<ReviewFixReply> ready = ready(answers.waiting(id));
+        // They read the replies that go with what they picked, and said to push it. With anything else in it to read, they look first.
+        List<ReviewFixReply> unread = ready.stream().filter(not(HeldAnswers::picked)).collect(toImmutableList());
+        if (!ready.stream().allMatch(this::approved) || toRead(id, unread).or(() -> staysHere(open, ready, unread, false)).isPresent()) {
             answers.askUser(id);
             return;
         }
         try {
-            deliver(task, pr, ready.getFirst().head().orElseThrow(), ImmutableMap.of());
+            deliver(open.task(), open.pr(), ready.getFirst().head().orElseThrow(), ImmutableMap.of(), true);
         }
         catch (RuntimeException failure) {
-            log.warn("The approved answers of task {} could not be sent, so the user is asked again", id, failure);
+            log.warn("What the user let go out of task {} could not be sent, so they are asked again", id, failure);
             answers.askUser(id);
         }
     }
 
-    /**
-     * Whether it may go out by itself: the user approved it, or handed that to the rule that asked for it, which still stands as they left it.
-     * Either way nobody read the change itself, so where everyone may read it, the agent has looked for private text. A repository can become
-     * public meanwhile.
-     */
-    private boolean approved(AgentTask task, ReviewFixReply row)
+    /** Whether it may go out by itself: the user let it, or handed that to the rule that asked for it, which still stands as they left it. */
+    private boolean approved(ReviewFixReply row)
     {
-        return row.postAt().isPresent() && HeldAnswers.sender(row).map(rule -> rules.authorization(rule.ruleId(), rule.version()).isPresent()).orElse(true)
-                && (HeldAnswers.looked(row) || hosting.publishesPrivately(task.workspaceId().orElseThrow()));
+        return row.postAt().isPresent() && HeldAnswers.sender(row).map(rule -> rules.authorization(rule.ruleId(), rule.version()).isPresent()).orElse(true);
+    }
+
+    /** What there is for the user to read before an answer goes out under their name: a choice that is theirs, or words that say more than that it is done. */
+    private Optional<String> toRead(TaskId taskId, List<ReviewFixReply> answered)
+    {
+        return toDecide(taskId, answered).or(() -> answered.stream()
+                .anyMatch(row -> row.chore().isEmpty() && !(row.fixed() && ReviewReplyForm.onlyDone(row.reply().orElseThrow())))
+                ? Optional.of("A reply says more than “done”") : Optional.empty());
+    }
+
+    private Optional<String> toDecide(TaskId taskId, List<ReviewFixReply> answered)
+    {
+        return replies(taskId, answered).values().stream().anyMatch(reply -> reply.decision().isPresent())
+                ? Optional.of("A reviewer asks something that only you can decide") : Optional.empty();
+    }
+
+    /**
+     * What keeps a change that nobody read on this Mac: a reviewer wrote again, its tests did not show that it works, nobody looked for private
+     * text in it, or the host would merge it by itself. All but the first are past once its commit is on the pull request. A repository can
+     * become public meanwhile.
+     *
+     * @param unread those of {@code ready} the user said nothing about
+     * @param merges whether they said to merge the pull request
+     */
+    private Optional<String> staysHere(Open open, List<ReviewFixReply> ready, List<ReviewFixReply> unread, boolean merges)
+    {
+        AgentTask task = open.task();
+        PullRequest pr = open.pr();
+        if (answers.wentOn(pr, unread)) {
+            return Optional.of("A reviewer wrote again");
+        }
+        TaskWorktree worktree = task.taskWorktree().orElseThrow();
+        String commit = ready.getFirst().head().orElseThrow();
+        if (pullRequestHead(pr).filter(on -> on.equals(commit) || git.branchHeld(worktree, on) && git.isAncestor(worktree, commit, on)).isPresent()) {
+            return Optional.empty();
+        }
+        Optional<String> untested = untested(open, ready);
+        if (untested.isPresent()) {
+            return untested;
+        }
+        if (!ready.stream().allMatch(HeldAnswers::looked) && !hosting.publishesPrivately(task.workspaceId().orElseThrow())) {
+            return Optional.of("Everyone may read it, and nobody looked for private text in it yet");
+        }
+        return merges || unread.isEmpty() ? Optional.empty() : details.find(pr.id()).filter(StoredPrDetail::mayMergeByItself).map(_ -> "The pull request may merge by itself");
+    }
+
+    private Optional<String> untested(Open open, List<ReviewFixReply> ready)
+    {
+        if (tested(open.task().id(), ready, State.READY).filter(ReviewAnswers::passed).isPresent()) {
+            return Optional.empty();
+        }
+        List<GitBrowseService.DiffFile> files = pullRequestHead(open.pr())
+                .map(on -> sending(open.task().taskWorktree().orElseThrow(), on, ready.getFirst().head().orElseThrow()).files()).orElse(ImmutableList.of());
+        return !files.isEmpty() && files.stream().allMatch(file -> PROSE.matcher(file.path()).matches()) ? Optional.empty() : Optional.of("The tests of the change did not run");
     }
 
     /**

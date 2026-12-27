@@ -776,10 +776,10 @@ class TestReviewAnswers
         mendedAndReady(now.plusSeconds(100), Optional.of(rule));
         verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
 
-        // What the user pushes themself, they read.
+        // One the user is to push is looked at as well, since their words may send it unread.
         remote = ON;
         mendedAndReady(now.plusSeconds(200), Optional.empty());
-        assertThat(asked.getLast().message().text()).doesNotContain("private source");
+        assertThat(asked.getLast().message().text()).contains("private source information");
     }
 
     @Test
@@ -798,6 +798,160 @@ class TestReviewAnswers
         verify(git, times(1)).pushDevelopmentHead(any(), any(), any(), any());
         assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.READY);
         assertThat(answers.send(task, click(HEAD))).isEqualTo(new ReviewAnswers.Sent(2, 0, 0, false));
+    }
+
+    @Test
+    void theUsersWordsSendWhatLeavesThemNothingToRead()
+    {
+        for (boolean merges : new boolean[] {false, true}) {
+            anew();
+            ready(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "Fixed, thanks", true));
+
+            assertThat(answers.sendOnWords(task, false, merges)).isEqualTo(new ReviewAnswers.Sent(2, 2, 0, false));
+
+            assertThat(remote).isEqualTo(HEAD);
+            assertThat(answers.view(task)).isEmpty();
+            // It was sent as the agent made it, which counts for the rule that prepared it.
+            assertThat(answers.outcome(task.id(), 11)).contains(new ReviewAnswers.Outcome(true, false, Optional.empty()));
+            // A merge then waits for somebody who read the change, unless they said to merge it.
+            assertThat(held.unread(task.id(), HEAD).isPresent()).isEqualTo(!merges);
+        }
+        verify(pullRequests, times(2)).replyToReviewComment(REPO, 12, 10, "done");
+        assertThatThrownBy(() -> answers.sendOnWords(task, false, false)).isInstanceOf(AgentConflictException.class).hasMessage("Nothing waits to be sent any more");
+    }
+
+    @Test
+    void whatThereIsToReadWaitsForTheUserWhateverTheirWords()
+    {
+        ReviewThreadReply done = new ReviewThreadReply(11, "done", true);
+        ReviewThreadReply other = new ReviewThreadReply(21, "done", true);
+
+        ready(done, new ReviewThreadReply(21, "on purpose", false));
+        keptBack("A reply says more than “done”, so look at it first");
+        ready(done, new ReviewThreadReply(21, "done, but the retry stays", true));
+        keptBack("A reply says more than “done”, so look at it first");
+        // It did not make the change it says is done.
+        ready(done, new ReviewThreadReply(21, "done", false));
+        keptBack("A reply says more than “done”, so look at it first");
+        ready(decision(), other);
+        keptBack("A reviewer asks something that only you can decide, so look at it first");
+
+        started();
+        local = HEAD;
+        finish(new DevelopmentResultReport(true, Optional.of("No test covers it"), ImmutableList.of(done, other), Optional.empty(),
+                Optional.of(new TestRun(TestRun.Result.NOT_RUN, Optional.empty()))));
+        answers.checkAll();
+        keptBack("The tests of the change did not run, so look at it first");
+
+        // Its repository became public after the agent worked without a look.
+        when(hosting.publishesPrivately(WORKSPACE)).thenReturn(true);
+        ready(done, other);
+        when(hosting.publishesPrivately(WORKSPACE)).thenReturn(false);
+        keptBack("Everyone may read it, and nobody looked for private text in it yet, so look at it first");
+
+        ready(done, other);
+        show(thread(10, comment(11L, "bob", false, "Rename it."), comment(12L, "bob", false, "Never mind, keep it.")), thread(20, comment(21L, "bob", false, "Why?")));
+        keptBack("A reviewer wrote again, so look at it first");
+
+        // The host would merge the change before anybody read it.
+        ready(done, other);
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")),
+                new PrTimelineEvent(1L, "auto_squash_enabled", "me", CREATED, "", Optional.empty()));
+        keptBack("The pull request may merge by itself, so look at it first");
+        // That is what they want once they say to merge it, and their click sends it all the same.
+        ready(done, other);
+        assertThat(answers.sendOnWords(task, false, true).commits()).isEqualTo(2);
+        anew();
+        ready(done, other);
+        assertThat(answers.send(task, click(HEAD)).commits()).isEqualTo(2);
+    }
+
+    @Test
+    void aChangeOfProseAloneNeedsNoTests()
+    {
+        when(browse.diff(any(), eq(ON), any()))
+                .thenReturn(ImmutableList.of(new GitBrowseService.DiffFile("docs/Guide.md", "modified", 1, 1, Optional.of("@@ -1 +1 @@\n-teh\n+the"))));
+        started();
+        local = HEAD;
+        finish(new DevelopmentResultReport(true, Optional.empty(), ImmutableList.of(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "done", true))));
+        assertThat(answers.sendOnWords(task, false, false)).isEqualTo(new ReviewAnswers.Sent(2, 2, 0, false));
+    }
+
+    @Test
+    void whoTalksWithTheUserHearsWhatIsPreparedAndWhatItLacks()
+    {
+        assertThat(answers.prepared(pr)).isEmpty();
+        started();
+        assertThat(answers.prepared(pr).orElseThrow()).satisfies(work -> {
+            assertThat(work.state()).isEqualTo(State.WORKING);
+            assertThat(work.replies()).isEmpty();
+            assertThat(work.look()).isEmpty();
+        });
+        anew();
+        ready(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false));
+        assertThat(answers.prepared(pr)).contains(new ReviewAnswers.Prepared(State.READY, now, ImmutableList.of("bob: done", "bob: on purpose"), Optional.empty(),
+                Optional.of("A reply says more than “done”")));
+    }
+
+    @Test
+    void wordsThatMeanTheCardBeforeThemCountAsItsClick()
+    {
+        ready(decision(), new ReviewThreadReply(21, "on purpose", false));
+        assertThatThrownBy(() -> answers.sendOnWords(task, true, false)).isInstanceOf(AgentConflictException.class).hasMessageContaining("only you can decide");
+        nothingSent();
+
+        anew();
+        ready(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false));
+        assertThat(answers.sendOnWords(task, true, false)).isEqualTo(new ReviewAnswers.Sent(2, 2, 0, false));
+        verify(pullRequests).replyToReviewComment(REPO, 12, 20, "on purpose");
+        assertThat(held.unread(task.id(), HEAD)).isEmpty();
+    }
+
+    @Test
+    void theirWordsSendNothingBeforeTheAgentIsDone()
+    {
+        started();
+        assertThatThrownBy(() -> answers.sendOnWords(task, true, false)).isInstanceOf(AgentConflictException.class).hasMessage("The agent is still at it");
+        finish(new DevelopmentResultReport(false, Optional.of("ATest still fails")));
+        assertThatThrownBy(() -> answers.sendOnWords(task, true, false)).isInstanceOf(AgentConflictException.class).hasMessage("The agent did not finish it");
+        nothingSent();
+
+        // What it just finished is saved and goes out, though no pass came by yet.
+        anew();
+        started();
+        local = HEAD;
+        finish(passed(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "done", true)));
+        assertThat(answers.sendOnWords(task, false, false)).isEqualTo(new ReviewAnswers.Sent(2, 2, 0, false));
+    }
+
+    @Test
+    void whatTheUsersTurnBroughtToThePullRequestOnlyLacksItsReplies()
+    {
+        started();
+        local = HEAD;
+        finish(new DevelopmentResultReport(true, Optional.empty(), ImmutableList.of(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "done", true)),
+                Optional.empty(), Optional.of(new TestRun(TestRun.Result.NOT_RUN, Optional.empty()))));
+        answers.checkAll();
+        // The delivery of their turn pushed it, and says so here.
+        shown = HEAD;
+        remote = HEAD;
+        held.approve(task.id(), HEAD, false, ImmutableList.of());
+        answers.checkAll();
+
+        verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
+        verify(pullRequests).replyToReviewComment(REPO, 12, 10, "done");
+        verify(pullRequests).replyToReviewComment(REPO, 12, 20, "done");
+        assertThat(held.unread(task.id(), HEAD)).isPresent();
+
+        // One that says more waits on its card, which posts it with a click.
+        anew();
+        ready(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false));
+        shown = HEAD;
+        remote = HEAD;
+        held.approve(task.id(), HEAD, false, ImmutableList.of());
+        answers.checkAll();
+        assertThat(answers.asking().get(task.id().toString()).answers()).isEqualTo(2);
+        assertThat(answers.send(task, click(HEAD))).isEqualTo(new ReviewAnswers.Sent(0, 2, 0, false));
     }
 
     @Test
@@ -857,6 +1011,27 @@ class TestReviewAnswers
         verify(turns).cancelActive(history.getLast().id());
         assertThat(answers.waiting(pr)).isFalse();
         nothingSent();
+    }
+
+    /** Nothing was asked or sent yet. */
+    private void anew()
+    {
+        store.rows().clear();
+        history.clear();
+        local = ON;
+        remote = ON;
+        shown = ON;
+    }
+
+    private void keptBack(String reason)
+    {
+        assertThatThrownBy(() -> answers.sendOnWords(task, false, false)).isInstanceOf(AgentConflictException.class).hasMessage(reason);
+        // The pass that sends what may go out by itself leaves it to them, too.
+        held.approve(task.id(), HEAD, false, ImmutableList.of());
+        answers.checkAll();
+        nothingSent();
+        assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.READY);
+        anew();
     }
 
     /** The agent was given comments 11 and 21. */

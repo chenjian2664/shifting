@@ -45,13 +45,22 @@ public final class ReviewReplyForm
             """.formatted(MAX_DONE_WORDS, MAX_WORDS);
 
     // A reply that says the change was made, after any courtesy in front of it.
-    private static final Pattern DONE = Pattern.compile("^\\W*(?:(?:thanks|thank you|good catch|good point|agreed|confirmed|yes|right|and)\\W+)*"
-            + "(?:done|fixed|applied|updated|addressed|added|removed|dropped|deleted|renamed|reworded|moved|changed|replaced|trimmed)\\b", Pattern.CASE_INSENSITIVE);
+    private static final String SAYS_DONE = "^\\W*(?:(?:thanks|thank you|good catch|good point|agreed|confirmed|yes|right|and)\\W+)*"
+            + "(?:done|fixed|applied|updated|addressed|added|removed|dropped|deleted|renamed|reworded|moved|changed|replaced|trimmed)\\b";
+    private static final Pattern DONE = Pattern.compile(SAYS_DONE, Pattern.CASE_INSENSITIVE);
+    // Nothing follows it but thanks: what stands there in another script is a word, too.
+    private static final Pattern ONLY_DONE = Pattern.compile(SAYS_DONE + "(?:\\W+(?:thanks|thank you))?\\W*$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
     // "Done: ..." or "Fixed in 1a2b3c4. ...": the word that was the whole reply, then the retelling.
     private static final Pattern RETOLD = Pattern.compile("^\\W*(?:done|fixed|applied|updated|addressed)(?:\\s+in\\s+`?[0-9a-f]{7,40}`?)?\\s*(?:[:.;!\\n—–]|\\s-\\s)\\s*\\w",
             Pattern.CASE_INSENSITIVE);
 
     private ReviewReplyForm() {}
+
+    /** Whether the reply says nothing but that the change was made, as "done" does, so that whoever sends it learns nothing from reading it. */
+    public static boolean onlyDone(String body)
+    {
+        return ONLY_DONE.matcher(body).find();
+    }
 
     /**
      * What to change before the reply is posted, or empty when it can go as it is.

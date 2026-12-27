@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionScope;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
+import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
 import io.github.shiftinglabs.shifting.app.discussion.MemoryTalkShareStore;
 import io.github.shiftinglabs.shifting.app.localreview.LocalReviewService;
 import io.github.shiftinglabs.shifting.app.memory.MemoryService;
@@ -233,7 +234,7 @@ class TestSessionTools
                         new MemoryTools(tasks, reviews, memories, mock(MemorySources.class), mapper, mock(WorkspaceRelationships.class), mock(ReviewToolAssignment.class), mock()),
                         new LookUpTools(tasks, turns, mock(TaskTurnWords.class), workspaces, mock(HostingIntegrations.class), nothingClosed(), mock(), mock(), mock(), mapper,
                                 Clock.systemUTC()),
-                        new DevelopmentTools(tasks, turns, reviews, provider(naming), mock()),
+                        new DevelopmentTools(tasks, turns, reviews, provider(naming), mock(), provider(mock(HeldAnswers.class))),
                         new RelatedWorkTools(provider(related), tasks, turns, mapper, mock(), nothingClosed(), mock()),
                         jira,
                         new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class), mock()),

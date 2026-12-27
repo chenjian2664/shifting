@@ -64,6 +64,8 @@ public class HeldAnswers
     // The rounds the user's own words start; what they change says that the first answers were not what they wanted.
     private static final String CHANGE = AgentTurn.HELD_PREFIX + "change:";
     private static final String PREPARE = AgentTurn.HELD_PREFIX + "prepare:";
+    // The rounds that make what the user picked, once they approved the replies word by word.
+    private static final String PICKED = AgentTurn.HELD_PREFIX + "picked:";
     // Followed by the rule that sends what it mends, where the user handed it that.
     private static final String MEND = AgentTurn.HELD_PREFIX + "mend:";
     private static final Pattern SENDS = Pattern.compile(Pattern.quote(MEND) + "([^:@]+)@(\\d+):.*");
@@ -119,6 +121,12 @@ public class HeldAnswers
         return answer.requestKey().startsWith(CHANGE);
     }
 
+    /** Whether the round makes what the user picked, whose replies they read before they let them go out. */
+    public static boolean picked(ReviewFixReply answer)
+    {
+        return answer.requestKey().startsWith(PICKED);
+    }
+
     /**
      * The rule that sends what was mended as soon as it is ready.
      *
@@ -164,6 +172,18 @@ public class HeldAnswers
                 .anyMatch(reply -> isHeld(reply) && reply.head().filter(commit::equals).isPresent() && reply.failure().filter(NOT_SENT::equals).isEmpty());
     }
 
+    /**
+     * Whether the commit went out without the user's look at it, and if so, when its work was asked for. Nobody has read that change before
+     * a reviewer approves it.
+     */
+    public Optional<Instant> unread(TaskId taskId, String commit)
+    {
+        return store.listByTask(taskId.toString()).stream()
+                .filter(reply -> isHeld(reply) && reply.postAt().isPresent() && (reply.postedAt().isPresent() || reply.postStartedAt().isPresent())
+                        && reply.head().filter(commit::equals).isPresent())
+                .map(ReviewFixReply::requestedAt).min(Comparator.naturalOrder());
+    }
+
     /** What an agent is at or waits for the user with, in every task. */
     public List<ReviewFixReply> waiting()
     {
@@ -195,13 +215,18 @@ public class HeldAnswers
                 .sorted(Comparator.comparing((ReviewThreadItem thread) -> thread.latest().createdAt().orElse(Instant.EPOCH)).reversed()).collect(toImmutableList()));
     }
 
-    /** Asks the task's agent to answer the comments, by the rule that starts it. */
-    public synchronized void prepare(AgentTask task, PullRequest pr, List<ReviewThreadItem> threads, String rule)
+    /**
+     * Asks the task's agent to answer the comments, by the rule that starts it.
+     *
+     * @param look whether the agent looks for private text first, since the user may let its work go out without reading it, and everyone may
+     */
+    public synchronized void prepare(AgentTask task, PullRequest pr, List<ReviewThreadItem> threads, String rule, boolean look)
     {
         makeWay(task.id());
-        String key = key(PREPARE, task.id());
+        String key = key(PREPARE + (look ? LOOKED : ""), task.id());
         send(task, key, untyped("# Answer reviewers\n\nReviewers left new comments on pull request #" + pr.number() + ". Answer every one of them, and hold your work here for "
-                + "the user: they send it.\n\n" + rule + "\n\n" + ReviewFixService.comments(threads, words.samples(task.workspaceId(), pr.repo(), pr.number()))));
+                + "the user: they send it.\n\n" + rule + (look ? "\n\n" + LOOK : "") + "\n\n"
+                + ReviewFixService.comments(threads, words.samples(task.workspaceId(), pr.repo(), pr.number()))));
         Instant now = clock.instant();
         threads.forEach(thread -> ask(ReviewFixReply.requested(task.id().toString(), pr.repo(), pr.number(), thread.rootCommentId(), thread.latestCommentId(), key, now)));
     }
@@ -270,7 +295,7 @@ public class HeldAnswers
         Set<Long> seen = rows.stream().filter(row -> row.head().isPresent()).map(ReviewFixReply::commentId).collect(toImmutableSet());
         Set<Long> changes = picked.stream().map(Picked::commentId).collect(toImmutableSet());
         // An agent wrote the questions, so they stand beside what the user picked.
-        askAgain(task, PREPARE + (look ? LOOKED : ""), rows, new SentWords("The user decided and approved the replies. They picked: ",
+        askAgain(task, PICKED + (look ? LOOKED : ""), rows, new SentWords("The user decided and approved the replies. They picked: ",
                 picked.stream().map(pick -> "“" + pick.label() + "” for comment " + pick.commentId()).collect(joining("; ")),
                 ".\n\n" + picked.stream().map(pick -> "You had asked about comment " + pick.commentId() + ": " + pick.question()).collect(joining("\n"))
                         + "\n\nMake that change and nothing else, run the tests that cover it, commit it, and " + report(rows)
@@ -278,6 +303,27 @@ public class HeldAnswers
         Instant now = clock.instant();
         waiting(task.id()).stream().filter(row -> seen.contains(row.commentId())).forEach(row -> store.update(
                 row.answered(approved.getOrDefault(row.commentId(), row.reply().orElseThrow()), row.fixed() || changes.contains(row.commentId())).heldUntil(now)));
+    }
+
+    /**
+     * Lets go out what waits, once the user's own words to the task brought its work to the pull request. What came of a pick waits for their
+     * click, since something kept it from going out before.
+     *
+     * @param commit the task's newest commit, which the pull request has now
+     * @param changed whether the turn those words started changed the work, so that only what its agent answered again is known to fit
+     * @param again what that agent answered
+     */
+    public synchronized void approve(TaskId taskId, String commit, boolean changed, List<ReviewThreadReply> again)
+    {
+        Map<Long, ReviewThreadReply> answered = again.stream().collect(toImmutableMap(ReviewThreadReply::commentId, Function.identity(), (first, _) -> first));
+        Instant now = clock.instant();
+        for (ReviewFixReply row : waiting(taskId)) {
+            Optional<ReviewThreadReply> answer = Optional.ofNullable(answered.get(row.commentId()));
+            // One the round so far has not reported on is saved when that is read.
+            ReviewFixReply stands = answer.map(said -> row.answeredAt(commit, said.body(), said.fixed()))
+                    .orElseGet(() -> row.head().isEmpty() ? row : row.answeredAt(commit, row.reply().orElseThrow(), row.fixed()));
+            store.update(!picked(row) && (answer.isPresent() || !changed) ? stands.heldUntil(now) : stands);
+        }
     }
 
     /** Has what is ready wait for the user's click again, after what they approved could not go out by itself. */
@@ -374,25 +420,41 @@ public class HeldAnswers
         waiting(taskId).forEach(row -> store.update(row.failed(reason)));
     }
 
+    /** Whether somebody wrote in the thread of a comment after it, so that an answer to that comment alone may not fit any more. */
+    public boolean wentOn(PullRequest pr, List<ReviewFixReply> answers)
+    {
+        Set<Long> latest = latest(pr);
+        return answers.stream().anyMatch(row -> row.chore().isEmpty() && !latest.contains(row.commentId()));
+    }
+
+    /** The newest comment of every open thread. */
+    private Set<Long> latest(PullRequest pr)
+    {
+        return comments.openThreads(pr.repo(), pr.number()).stream().map(ReviewThreadItem::latestCommentId).collect(toImmutableSet());
+    }
+
     /**
      * Posts the answers with the replies the user approved, once the change they describe is on the pull request, and resolves the threads
      * the change settled. A comment written since keeps its thread open. What was mended is sent with that change, so nothing is posted for it.
+     *
+     * @param unread whether the user did not look at it first, which {@link #unread(TaskId, String)} then tells
      */
-    public synchronized Sent post(TaskId taskId, PullRequest pr, Map<Long, String> approved)
+    public synchronized Sent post(TaskId taskId, PullRequest pr, Map<Long, String> approved, boolean unread)
     {
-        Set<Long> latest = comments.openThreads(pr.repo(), pr.number()).stream().map(ReviewThreadItem::latestCommentId).collect(toImmutableSet());
+        Set<Long> latest = latest(pr);
         int posted = 0;
         int failed = 0;
         for (ReviewFixReply row : settled(taskId, pr)) {
             if (row.head().isEmpty()) {
                 continue;
             }
+            ReviewFixReply said = row.answered(approved.getOrDefault(row.commentId(), row.reply().orElseThrow()), row.fixed());
+            ReviewFixReply going = unread ? said.heldUntil(clock.instant()) : said;
             if (row.chore().isPresent()) {
-                store.update(row.posted(clock.instant()));
+                store.update(going.posted(clock.instant()));
                 continue;
             }
-            String text = approved.getOrDefault(row.commentId(), row.reply().orElseThrow());
-            if (poster.post(row.answered(text, row.fixed()), latest.contains(row.commentId())).postedAt().isPresent()) {
+            if (poster.post(going, latest.contains(row.commentId())).postedAt().isPresent()) {
                 posted++;
             }
             else {

@@ -305,6 +305,24 @@ class TestAssistantActions
     }
 
     @Test
+    void sendsWhatAnAgentPreparedOnWordsTheUserWrote()
+            throws Exception
+    {
+        AssistantItem message = message("fix the comments on #58 and merge it", ImmutableList.of("answers:t1:READY:1"), Optional.of("pr:owner/repository#58"));
+        when(pulls.sendAnswers(any(), any(), any()))
+                .thenReturn(new AssistantWork.Done("Sent what was prepared for “Fix the cache”", Optional.empty(), Optional.empty(), "owner/repository#58"));
+
+        String call = "{\"op\":\"send_answers\",\"pr\":\"pr:owner/repository#58\",\"words\":\"%s\"}";
+        assertThat(act(message, call.formatted("fix the comments on #58 and merge it"))).contains("Sent what was prepared");
+        verify(pulls).sendAnswers("pr:owner/repository#58", "fix the comments on #58 and merge it", ImmutableList.of("answers:t1:READY:1"));
+
+        assertThat(act(message, call.formatted("send it"))).contains("Those words aren't in your message");
+        AssistantItem elsewhere = message("fix the comments on #58 and merge it", ImmutableList.of(), Optional.of("pr:owner/repository#59"));
+        assertThat(act(elsewhere, call.replace("repository#58", "repository#59").formatted("fix the comments on #58"))).contains("Your words name another pull request");
+        verify(pulls, times(1)).sendAnswers(any(), any(), any());
+    }
+
+    @Test
     void allowsOnceASandboxedCommandFromTheUsersWords()
             throws Exception
     {

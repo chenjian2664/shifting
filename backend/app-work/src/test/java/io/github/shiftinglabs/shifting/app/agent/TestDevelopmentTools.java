@@ -33,10 +33,15 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
+import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -58,6 +63,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestDevelopmentTools
 {
@@ -72,7 +78,8 @@ class TestDevelopmentTools
     private final AgentReviewStore reviews = mock(AgentReviewStore.class);
     private final InteractiveTaskNaming naming = mock(InteractiveTaskNaming.class);
     private final DevelopmentFollowupCoordinator development = mock(DevelopmentFollowupCoordinator.class);
-    private final DevelopmentTools feature = new DevelopmentTools(tasks, turns, reviews, provider(naming), provider(development));
+    private final HeldAnswers held = mock(HeldAnswers.class);
+    private final DevelopmentTools feature = new DevelopmentTools(tasks, turns, reviews, provider(naming), provider(development), provider(held));
 
     @BeforeEach
     void setUp()
@@ -149,6 +156,32 @@ class TestDevelopmentTools
 
         accept(task, Optional.empty());
         assertThat(feature.offer(attended(task.id().toString()))).isEmpty();
+    }
+
+    @Test
+    void theAgentHearsOfFinishedWorkThatWaitsForTheUser()
+    {
+        AgentTask task = task(true, Optional.of(AUTOMATION));
+        String key = AgentTurn.HELD_PREFIX + "prepare:1";
+        ReviewFixReply asked = ReviewFixReply.requested(task.id().toString(), "owner/repo", 12, 10, 11, key, Instant.EPOCH);
+        when(held.waiting(task.id())).thenReturn(ImmutableList.of(asked));
+        accept(task, Optional.of(AUTOMATION));
+        // An agent was asked, but there is nothing to send yet.
+        assertThat(offered(task).instructions()).doesNotContain("that Shifting holds");
+
+        // Its round just ended, and is not saved yet.
+        AgentTurn round = mock(AgentTurn.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(round.developmentResult()).thenReturn(Optional.of(new DevelopmentResultReport(true, Optional.empty())));
+        when(turns.findByIdempotencyKey(task.id(), key)).thenReturn(Optional.of(round));
+        assertThat(offered(task).instructions()).contains("has not sent it yet: comment 11 answered.", "call push_task_branch");
+
+        ReviewFixReply conflict = ReviewFixReply.requested(task.id().toString(), "owner/repo", 12, Chore.CONFLICT, Instant.EPOCH.plusSeconds(1), key, Instant.EPOCH);
+        when(held.waiting(task.id())).thenReturn(ImmutableList.of(asked.answeredAt("c".repeat(40), "done", true), conflict.answeredAt("c".repeat(40), "Solved.", true)));
+        assertThat(offered(task).instructions()).contains("has not sent it yet: comment 11 answered with “done”; a solved merge conflict.");
+
+        // The round that prepares it is told how to hold it instead.
+        accept(task, Optional.of(DevelopmentAutomation.COMMIT_ONLY), key);
+        assertThat(offered(task).instructions()).contains(HOLDS_ITS_ANSWERS).doesNotContain("has not sent it yet");
     }
 
     @Test

@@ -39,6 +39,7 @@ import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
+import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
 import io.github.shiftinglabs.shifting.app.service.ai.OutgoingPrivacy;
@@ -139,8 +140,10 @@ class TestDevelopmentFollowupCoordinator
     private final ReviewRound reviewRound = mock(ReviewRound.class);
     private List<ReviewThreadReply> reviewReplies = ImmutableList.of();
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
-    private final DevelopmentFollowupCoordinator coordinator = new DevelopmentFollowupCoordinator(
-            turns, turnStore, git, pending::add, ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership);
+    private final HeldAnswers heldAnswers = mock(HeldAnswers.class);
+    private final TaskTurnWords words = mock(TaskTurnWords.class);
+    private final DevelopmentFollowupCoordinator coordinator = new DevelopmentFollowupCoordinator(turns, turnStore, git, pending::add, ci, hosting, dispatch, clock, branches,
+            reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words);
     private final TaskId taskId = TaskId.random();
     private final TaskWorktree worktree = new TaskWorktree(taskId, "workspace", new RepositoryIdentity("owner", "repo"),
             Path.of("/tmp", taskId.toString()), "shifting/task/" + taskId, BASE);
@@ -637,6 +640,43 @@ class TestDevelopmentFollowupCoordinator
 
         verify(turns).startGeneratedTurn(eq(taskId), eq(origin(CREATE_DRAFT_PR)), contains(DevelopmentTools.PUBLISH_TOOL_NAME));
         verify(turns).finishDevelopmentContinuation(taskId, source.id());
+    }
+
+    @Test
+    void whatWaitsForTheUserGoesOutWithTheWorkOfTheirOwnTurn()
+    {
+        when(words.startedByUser(any())).thenReturn(true);
+        held.add(BASE);
+        List<ReviewThreadReply> again = ImmutableList.of(new ReviewThreadReply(11, "done", true));
+        for (boolean changed : new boolean[] {false, true}) {
+            String head = changed ? NEXT : HEAD;
+            reviewReplies = changed ? again : ImmutableList.of();
+            when(git.inspectPublication(worktree, route)).thenReturn(publication(Optional.of(BASE), Optional.of(pr(BASE, true))));
+            prepare(local(HEAD, false), local(head, false), DRAFT_ONLY, true);
+            coordinator.publicationLeft(taskId, source.id());
+            when(git.inspectPublication(worktree, route)).thenReturn(publication(Optional.of(BASE), Optional.of(pr(BASE, true))),
+                    publication(Optional.of(head), Optional.of(pr(head, true))));
+            generated(CREATE_DRAFT_PR, true);
+
+            advance();
+
+            verify(heldAnswers).approve(taskId, head, changed, reviewReplies);
+        }
+        clearInvocations(heldAnswers);
+
+        // Nothing of it reached the pull request, so it waits on.
+        prepare(local(HEAD, false), local(HEAD, false), DRAFT_ONLY, true);
+        advance();
+        // Nor is it for a turn that Shifting started to send it.
+        when(words.startedByUser(any())).thenReturn(false);
+        when(git.inspectPublication(worktree, route)).thenReturn(publication(Optional.of(HEAD), Optional.of(pr(HEAD, true))));
+        prepare(local(HEAD, false), local(NEXT, false), DRAFT_ONLY, true);
+        when(git.inspectPublication(worktree, route)).thenReturn(publication(Optional.of(HEAD), Optional.of(pr(HEAD, true))),
+                publication(Optional.of(NEXT), Optional.of(pr(NEXT, true))));
+        generated(CREATE_DRAFT_PR, true);
+        advance();
+        verify(turns).finishDevelopmentContinuation(taskId, source.id());
+        verifyNoInteractions(heldAnswers);
     }
 
     @Test
@@ -1194,7 +1234,7 @@ class TestDevelopmentFollowupCoordinator
         var rejected = new DevelopmentFollowupCoordinator(turns, turnStore, git, ignored -> {
             throw new RejectedExecutionException("stopped");
         },
-                ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership);
+                ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words);
         rejected.completed(outcome);
         verify(turns).failDevelopmentContinuation(eq(taskId), eq(source.id()), contains("Could not start"));
     }

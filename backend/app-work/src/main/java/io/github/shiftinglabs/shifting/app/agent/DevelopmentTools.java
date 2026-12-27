@@ -34,6 +34,8 @@ import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
 import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
+import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -50,8 +52,10 @@ import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.require;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.text;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.json;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.lineExcerpt;
 import static io.github.shiftinglabs.shifting.core.domain.Failures.naming;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
 
 /** Offers the running turn of an attended task the report on its work, a name for the task, and the task's draft pull request when Shifting asks for it. */
 @Component
@@ -161,6 +165,14 @@ public class DevelopmentTools
             The replies go out under the user's name, so they carry no attribution or generated-with note.
 
             """ + ReviewReplyForm.RULES;
+    private static final String HELD_WORK_INSTRUCTION = """
+
+            An earlier turn finished work on this branch that Shifting holds, since the user has not sent it yet: %s.
+            When their message asks for what it already does, or to finish, send, push or merge it, leave it as it is, call push_task_branch with
+            their words and report readyForDelivery=true. Shifting then pushes it and posts the replies that only say it is done; tell the user when
+            one says more, since it waits for them. When they only ask about it, push nothing. When you change it for one of those comments, include
+            that comment in reviewReplies if the report takes them.
+            """;
     private static final String REPORT_DESCRIPTION = "Report current root development readiness; the user's accepted automation settings control delivery";
     private static final String RENAME_DESCRIPTION = "Name the task while its names are provisional: the title shows at once; "
             + "the optional branch is applied after verified provider shutdown. Keep using the current branch during this turn";
@@ -181,15 +193,17 @@ public class DevelopmentTools
     private final AgentReviewStore reviews;
     private final ObjectProvider<InteractiveTaskNaming> names;
     private final ObjectProvider<DevelopmentFollowupCoordinator> development;
+    private final ObjectProvider<HeldAnswers> held;
 
     public DevelopmentTools(AgentTaskStore tasks, AgentTurnStore turns, AgentReviewStore reviews, ObjectProvider<InteractiveTaskNaming> names,
-            ObjectProvider<DevelopmentFollowupCoordinator> development)
+            ObjectProvider<DevelopmentFollowupCoordinator> development, ObjectProvider<HeldAnswers> held)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
         this.names = requireNonNull(names, "names is null");
         this.development = requireNonNull(development, "development is null");
+        this.held = requireNonNull(held, "held is null");
     }
 
     @Override
@@ -213,8 +227,29 @@ public class DevelopmentTools
                 case NONE -> "";
                 case POSTED -> REVIEW_REPLY_INSTRUCTION;
                 case HELD -> HELD_REPLY_INSTRUCTION;
-            });
+            } + heldWork(running));
         });
+    }
+
+    /** What the branch holds for the user already, for the agent of a turn that may be about it. */
+    private String heldWork(Running running)
+    {
+        if (running.turn().developmentOrigin().isPresent() || running.turn().publicationHeld() || running.automation().filter(DevelopmentAutomation::autoDraftPr).isEmpty()) {
+            return "";
+        }
+        TaskId id = running.task().id();
+        // A round that ended a moment ago is saved only with the next look at it.
+        String work = held.getObject().waiting(id).stream().filter(row -> row.head().isPresent() || turns.findByIdempotencyKey(id, row.requestKey())
+                .flatMap(AgentTurn::developmentResult).filter(DevelopmentResultReport::readyForDelivery).isPresent()).map(DevelopmentTools::heldWork).collect(joining("; "));
+        return work.isEmpty() ? "" : HELD_WORK_INSTRUCTION.formatted(work);
+    }
+
+    private static String heldWork(ReviewFixReply row)
+    {
+        return row.chore().map(chore -> switch (chore) {
+            case FAILING_CHECKS -> "a fix of the failing checks";
+            case CONFLICT -> "a solved merge conflict";
+        }).orElseGet(() -> "comment " + row.commentId() + " answered" + row.reply().map(reply -> " with “" + lineExcerpt(reply, 200) + "”").orElse(""));
     }
 
     /** Returns a receipt rather than recording the report, which Shifting does once it sees whose call it was. */

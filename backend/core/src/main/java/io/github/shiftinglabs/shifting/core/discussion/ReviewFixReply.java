@@ -32,8 +32,8 @@ import static java.util.Objects.requireNonNull;
  * @param requestKey the idempotency key of the input that asked the agent to fix this comment
  * @param rootCommentId the comment that opens the review thread, which replies and resolution address
  * @param commentId the comment to answer; for a chore, the second it was seen, so that each has a row of its own
- * @param postAt when a held reply posts, unless the user posts it sooner or keeps it back; for held work, when the user approved the reply
- *     to go out as soon as the change they asked for is ready
+ * @param postAt when a held reply posts, unless the user posts it sooner or keeps it back; for held work, when it was let go out by itself,
+ *     which it still says of work that did, and no longer of work the user then sent with a click
  * @param head the newest commit on this Mac when a held answer was saved, which the user's click pushes with it; empty while an agent works on it
  * @param chore what the agent mends, where no comment asked for it
  */
