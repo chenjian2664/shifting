@@ -41,15 +41,32 @@ it('keeps one array while the list is unchanged and names the copy it holds', as
   expect(fetchAttentionPrs).toHaveBeenLastCalledWith('v2');
 });
 
-it('answers from an update main sent, and gives a slow read its own rows', async () => {
-  const { holdAttentionPrs, readAttentionPrs } = await import('./attentionPrs');
+it('gives a slow read its own rows without rolling back a push or its ETag', async () => {
+  const { heldAttentionPrs, holdAttentionPrs, readAttentionPrs } = await import('./attentionPrs');
   const old = [pr({ id: 1 })];
   holdAttentionPrs(old, 'v1');
-  let answer: (read: PrAttentionRead) => void = () => {};
-  fetchAttentionPrs.mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
+  const pending = Promise.withResolvers<PrAttentionRead>();
+  fetchAttentionPrs.mockReturnValueOnce(pending.promise);
   const slow = readAttentionPrs();
   const sent = [pr({ id: 1 }), pr({ id: 2 })];
   holdAttentionPrs(sent, 'v2');
-  answer({ etag: 'v1', prs: null });
+  pending.resolve({ etag: 'v1', prs: null });
   expect(await slow).toBe(old);
+  expect(heldAttentionPrs()).toBe(sent);
+  fetchAttentionPrs.mockResolvedValueOnce({ etag: 'v2', prs: null });
+  expect(await readAttentionPrs()).toBe(sent);
+  expect(fetchAttentionPrs).toHaveBeenLastCalledWith('v2');
+});
+
+it('keeps the newer read when two responses arrive out of order', async () => {
+  const { heldAttentionPrs, readAttentionPrs } = await import('./attentionPrs');
+  const pending = Promise.withResolvers<PrAttentionRead>();
+  fetchAttentionPrs.mockReturnValueOnce(pending.promise);
+  const slow = readAttentionPrs();
+  const latest = [pr({ id: 2 })];
+  fetchAttentionPrs.mockResolvedValueOnce({ etag: 'v2', prs: latest });
+  await readAttentionPrs();
+  pending.resolve({ etag: 'v1', prs: [pr({ id: 1 })] });
+  await slow;
+  expect(heldAttentionPrs()).toBe(latest);
 });

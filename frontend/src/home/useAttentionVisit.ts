@@ -15,7 +15,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { handledEntry, issueAttentionItem, loadHandled, pullRequestItem, pullRoute, saveHandled, type AttentionItem } from './attention';
 import { notifyIssueDevelopmentChanged } from '../workspaces/issueDevelopment';
 import { createListeners } from '../listeners';
-import { readAttentionPrs } from './attentionPrs';
+import { heldAttentionPrs, readAttentionPrs } from './attentionPrs';
 
 export type AttentionAction = 'comment' | 'review' | 'prompt' | 'update';
 type Visit = { item: AttentionItem; readers: number; actions: Record<AttentionAction, number>; pending: Promise<void> | null };
@@ -34,7 +34,7 @@ function readStoredItem(visit: Visit, afterWrite = false): void {
       const row = rows.find(pr => pr.id === item.pr?.id);
       if (row !== undefined && Date.parse(row.updatedAt) >= Date.parse(visit.item.updatedAt)) {
         visit.item = pullRequestItem(row, item.kind, item.workspaceId);
-        window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: item.workspaceId === null ? rows : undefined }));
+        window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: item.workspaceId === null ? heldAttentionPrs() : undefined }));
       }
     }
     else if (item.type === 'issue' && item.workspaceId !== null && window.bridge.fetchWorkspaceIssue !== undefined) {

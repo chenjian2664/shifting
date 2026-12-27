@@ -27,7 +27,7 @@ import {
   type AttentionItem,
   type Handled,
 } from '../home/attention';
-import { heldAttentionPrs } from '../home/attentionPrs';
+import { heldAttentionPrs, watchAttentionPrs } from '../home/attentionPrs';
 import { useHandled } from '../home/useHandled';
 import type { PullRequestDto, WorkspaceHostingAttentionDto } from '../types';
 import { ISSUE_DEVELOPMENT_CHANGED } from './issueDevelopment';
@@ -72,34 +72,24 @@ export function useWorkspaceAttention(workspaceId: string, repository: string, t
   const jira = useJiraAttention();
   const tickets = useMemo(() => jira.items.filter(item => item.jira?.workspace?.id === workspaceId), [jira.items, workspaceId]);
   useEffect(() => {
-    let active = true;
     let request = 0;
     const read = readPulls.current = async () => {
       const current = ++request;
       try {
         const snapshot = await window.bridge.fetchWorkspaceHostingAttention(workspaceId);
-        if (!active || current !== request) return;
+        if (current !== request) return;
         setCached(cacheKey, snapshot);
         setPrs(snapshot.pullRequests);
         setLogin(snapshot.login);
         setPullsRead(true);
       }
-      catch (failure) { if (active && current === request) setPullsRead(unlessKnown(failure)); }
+      catch (failure) { if (current === request) setPullsRead(unlessKnown(failure)); }
     };
     const reload = () => { void read(); };
     const repo = repository.toLowerCase();
     const pushed = pushedRows(pr => pr.repo.toLowerCase() === repo, heldAttentionPrs());
-    const updated = (event: Event) => { if (pushed(event).changed) reload(); };
-    reload();
-    const stopSync = window.bridge.onPullRequestsSynced(reload);
-    window.addEventListener('shifting:pr-attention-updated', updated);
-    window.addEventListener('shifting:pr-monitor-changed', reload);
-    return () => {
-      active = false;
-      stopSync();
-      window.removeEventListener('shifting:pr-attention-updated', updated);
-      window.removeEventListener('shifting:pr-monitor-changed', reload);
-    };
+    const stop = watchAttentionPrs(reload, event => { if (pushed(event).changed) reload(); });
+    return () => { request++; stop(); };
   }, [cacheKey, repository, workspaceId]);
   useEffect(() => {
     if (!login) return;

@@ -17,7 +17,7 @@ import { errorMessage } from '../errorMessage';
 import { useMerges } from '../pulls/merges';
 import type { PullRequestDto } from '../types';
 import { ATTENTION_SEED } from './attention';
-import { readAttentionPrs } from './attentionPrs';
+import { readAttentionPrs, watchAttentionPrs } from './attentionPrs';
 
 /** The pull requests that may ask for the viewer, as stored: read on mount, after a sync, and as main sends changed rows. Null until the first read. */
 export function useAttentionPrs(): {
@@ -44,23 +44,14 @@ export function useAttentionPrs(): {
   }, [show]);
   useEffect(() => {
     const reload = () => { void read(); };
-    const updated = (event: Event) => {
+    const stop = watchAttentionPrs(reload, event => {
       // A CustomEvent sent without rows carries null, a plain Event none at all.
       const rows = (event as CustomEvent<PullRequestDto[] | null | undefined>).detail;
       if (rows == null) { reload(); return; }
       request.current++;
       show(rows);
-    };
-    reload();
-    const stopSync = window.bridge.onPullRequestsSynced(reload);
-    window.addEventListener('shifting:pr-attention-updated', updated);
-    window.addEventListener('shifting:pr-monitor-changed', reload);
-    return () => {
-      request.current += 1;
-      stopSync();
-      window.removeEventListener('shifting:pr-attention-updated', updated);
-      window.removeEventListener('shifting:pr-monitor-changed', reload);
-    };
+    });
+    return () => { request.current += 1; stop(); };
   }, [read, show]);
   const merges = useMerges();
   return { prs: useMemo(() => prs?.map(merges.of) ?? null, [prs, merges]), error: prs === null ? error : null, read };
