@@ -1916,21 +1916,19 @@ class TestPullRequestService
     }
 
     @Test
-    void routesAttentionRowsThroughAWorkspaceOnTheirRepositoryWatchedFirstElseAnUnwatchedOne()
+    void routesAttentionRowsInOneWorkspaceLookupWithoutReadingAccounts()
     {
-        Workspace unwatched = workspace("unwatched");
         Workspace watched = workspace("watched");
         Workspace alone = workspace("alone");
-        when(workspaces.findByHostingRepositoryId(anyLong())).thenCallRealMethod();
-        when(workspaces.findAllRetained()).thenReturn(ImmutableList.of(unwatched, watched, alone));
-        when(workspaces.isWatched("watched")).thenReturn(true);
-        when(workspaces.findHostingRepositoryId("unwatched")).thenReturn(Optional.of(30L));
-        when(workspaces.findHostingRepositoryId("watched")).thenReturn(Optional.of(30L));
-        when(workspaces.findHostingRepositoryId("alone")).thenReturn(Optional.of(31L));
-        when(store.findHostingIdentities(ImmutableSet.of(1L, 2L))).thenReturn(ImmutableMap.of(1L, new HostingPullRequest(101, 30, 1), 2L, new HostingPullRequest(102, 31, 2)));
+        when(workspaces.findByHostingRepositoryIds(ImmutableSet.of(30L, 31L))).thenReturn(ImmutableMap.of(30L, watched, 31L, alone));
+        when(store.findHostingIdentities(ImmutableSet.of(1L, 2L, 3L))).thenReturn(ImmutableMap.of(
+                1L, new HostingPullRequest(1, 30, 1), 2L, new HostingPullRequest(2, 31, 2), 3L, new HostingPullRequest(3, 30, 3)));
 
-        assertThat(service.attentionRoutes(ImmutableList.of(rowWithId(1), rowWithId(2))))
-                .containsExactlyInAnyOrderEntriesOf(ImmutableMap.of(1L, PullRequestRoute.of("watched", null), 2L, PullRequestRoute.of("alone", null)));
+        assertThat(service.attentionRoutes(ImmutableList.of(rowWithId(1), rowWithId(2), rowWithId(3)))).containsExactlyInAnyOrderEntriesOf(ImmutableMap.of(
+                1L, PullRequestRoute.of("watched", null), 2L, PullRequestRoute.of("alone", null), 3L, PullRequestRoute.of("watched", null)));
+        verify(workspaces).findByHostingRepositoryIds(ImmutableSet.of(30L, 31L));
+        verifyNoMoreInteractions(workspaces);
+        verifyNoInteractions(connections, requests);
         verify(store, never()).findHostingIdentity(anyLong());
     }
 

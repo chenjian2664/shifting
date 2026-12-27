@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.core.domain.CompanionSourceDeletion;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccount;
@@ -32,10 +33,13 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
@@ -126,11 +130,14 @@ public class SqliteWorkspaceStore
         return repository.findById(checkText(workspaceId, "workspaceId")).flatMap(WorkspaceEntity::hostingBinding);
     }
 
-    // Redeclared so this class's transaction covers it: the workspaces it reads first then answer the lookup of each one's binding.
     @Override
-    public Optional<Workspace> findByHostingRepositoryId(long repositoryId)
+    public Map<Long, Workspace> findByHostingRepositoryIds(Set<Long> repositoryIds)
     {
-        return WorkspaceStore.super.findByHostingRepositoryId(repositoryId);
+        if (repositoryIds.isEmpty()) {
+            return ImmutableMap.of();
+        }
+        return repository.findMonitoring(repositoryIds).stream()
+                .collect(toImmutableMap(row -> row.hostingBinding().orElseThrow().monitoredRepositoryId(), WorkspaceEntity::toDomain, (first, ignored) -> first));
     }
 
     @Override

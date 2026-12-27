@@ -99,7 +99,8 @@ class TestWorkspaceIssueRefresh
         when(workspaceStore.findAll()).thenAnswer(invocation -> ImmutableList.copyOf(workspaces.values()));
         when(workspaceStore.findAllRetained()).thenAnswer(invocation -> ImmutableList.copyOf(workspaces.values()));
         when(workspaceStore.isWatched(anyString())).thenReturn(true);
-        when(workspaceStore.findByHostingRepositoryId(anyLong())).thenCallRealMethod();
+        when(workspaceStore.findByHostingRepositoryId(anyLong()))
+                .thenAnswer(invocation -> workspaces.values().stream().filter(workspace -> workspace.monitoredRepositoryId() == invocation.<Long>getArgument(0)).findFirst());
         when(workspaceStore.findById(ArgumentMatchers.anyString()))
                 .thenAnswer(invocation -> Optional.ofNullable(workspaces.get(invocation.getArgument(0))));
         when(workspaceStore.findHostingRepositoryId(ArgumentMatchers.anyString()))

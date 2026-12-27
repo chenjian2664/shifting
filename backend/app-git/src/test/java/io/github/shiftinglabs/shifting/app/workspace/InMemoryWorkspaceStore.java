@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ import java.util.Set;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 
 final class InMemoryWorkspaceStore
         implements WorkspaceStore
@@ -90,6 +92,16 @@ final class InMemoryWorkspaceStore
     public synchronized Optional<Workspace> findBySelectedHostingRepositoryId(long repositoryId)
     {
         return bindings.values().stream().filter(binding -> binding.selectedRepositoryId() == repositoryId).findFirst().flatMap(binding -> findById(binding.workspaceId()));
+    }
+
+    @Override
+    public synchronized Map<Long, Workspace> findByHostingRepositoryIds(Set<Long> repositoryIds)
+    {
+        return byId.values().stream()
+                .filter(workspace -> findHostingRepositoryId(workspace.id()).filter(repositoryIds::contains).isPresent())
+                .sorted(Comparator.comparing((Workspace workspace) -> !isWatched(workspace.id())).thenComparingInt(Workspace::displayOrder).thenComparing(Workspace::createdAt)
+                        .thenComparing(Workspace::id))
+                .collect(toImmutableMap(workspace -> bindings.get(workspace.id()).monitoredRepositoryId(), workspace -> workspace, (first, ignored) -> first));
     }
 
     @Override

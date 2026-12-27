@@ -13,7 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.core.store;
 
-import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.domain.Workspace.Topology;
@@ -33,22 +34,14 @@ class TestWorkspaceStore
     private static final Instant NOW = Instant.parse("2026-08-21T00:00:00Z");
 
     @Test
-    void findsTheWorkspaceOnAHostingRepositoryPreferringAWatchedOne()
+    void singleRepositoryLookupUsesTheSameRouteAsTheBatch()
     {
         WorkspaceStore workspaces = mock(WorkspaceStore.class, CALLS_REAL_METHODS);
-        Workspace unwatched = workspace("unwatched");
         Workspace watched = workspace("watched");
-        Workspace other = workspace("other");
-        doReturn(ImmutableList.of(unwatched, other, watched)).when(workspaces).findAllRetained();
-        doReturn(Optional.of(20L)).when(workspaces).findHostingRepositoryId("unwatched");
-        doReturn(Optional.of(20L)).when(workspaces).findHostingRepositoryId("watched");
-        doReturn(Optional.of(30L)).when(workspaces).findHostingRepositoryId("other");
-        doReturn(false).when(workspaces).isWatched("unwatched");
-        doReturn(true).when(workspaces).isWatched("watched");
-        doReturn(false).when(workspaces).isWatched("other");
+        doReturn(ImmutableMap.of(20L, watched)).when(workspaces).findByHostingRepositoryIds(ImmutableSet.of(20L));
+        doReturn(ImmutableMap.of()).when(workspaces).findByHostingRepositoryIds(ImmutableSet.of(40L));
 
         assertThat(workspaces.findByHostingRepositoryId(20)).contains(watched);
-        assertThat(workspaces.findByHostingRepositoryId(30)).contains(other);
         assertThat(workspaces.findByHostingRepositoryId(40)).isEmpty();
     }
 

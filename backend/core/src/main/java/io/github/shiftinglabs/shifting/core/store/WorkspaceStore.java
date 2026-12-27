@@ -13,13 +13,15 @@
  */
 package io.github.shiftinglabs.shifting.core.store;
 
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 
-import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /** Persists the single authoritative watched-repository workspace model. */
 public interface WorkspaceStore
@@ -54,13 +56,12 @@ public interface WorkspaceStore
         return findHostingBinding(workspaceId).map(WorkspaceHostingBinding::monitoredRepositoryId);
     }
 
-    /** The workspace that monitors this hosting repository, a watched one first. */
+    /** One workspace per monitored hosting repository, preferring watched workspaces and then display order. */
+    Map<Long, Workspace> findByHostingRepositoryIds(Set<Long> repositoryIds);
+
     default Optional<Workspace> findByHostingRepositoryId(long repositoryId)
     {
-        return findAllRetained().stream()
-                .filter(workspace -> findHostingRepositoryId(workspace.id()).filter(id -> id == repositoryId).isPresent())
-                .sorted(Comparator.comparing(workspace -> !isWatched(workspace.id())))
-                .findFirst();
+        return Optional.ofNullable(findByHostingRepositoryIds(ImmutableSet.of(repositoryId)).get(repositoryId));
     }
 
     /** Selects an account and retained repository identities on the workspace's hosting server. */

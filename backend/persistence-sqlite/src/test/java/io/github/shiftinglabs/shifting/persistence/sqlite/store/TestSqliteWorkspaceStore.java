@@ -171,20 +171,35 @@ class TestSqliteWorkspaceStore
     @Test
     // Callers read outside a transaction, where each lookup of its own would be another statement.
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void findsTheWorkspaceOfARepositoryInOneRead()
+    void routesRepositoriesInOneReadPreferringWatchedWorkspacesThenDisplayOrder()
     {
-        create(direct("direct", 100, 0));
-        Workspace fork = create(fork("fork", 200, 300, 1));
+        Statistics statistics = entities.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
         try {
-            long monitored = store.findHostingRepositoryId(fork.id()).orElseThrow();
-            Statistics statistics = entities.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+            Workspace direct = create(direct("direct", 100, 0));
+            Workspace first = create(fork("first", 200, 300, 1));
+            Workspace second = create(fork("second", 400, 300, 2));
+            long directId = store.findHostingRepositoryId(direct.id()).orElseThrow();
+            long upstreamId = store.findHostingRepositoryId(first.id()).orElseThrow();
+            long forkId = store.findHostingBinding(first.id()).orElseThrow().selectedRepositoryId();
             statistics.setStatisticsEnabled(true);
-            statistics.clear();
+            long before = statistics.getPrepareStatementCount();
+            assertThat(store.findByHostingRepositoryId(upstreamId)).contains(first);
+            assertThat(statistics.getPrepareStatementCount() - before).isOne();
 
-            assertThat(store.findByHostingRepositoryId(monitored)).contains(fork);
-            assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
+            store.setWatched(direct.id(), false);
+            store.setWatched(first.id(), false);
+            before = statistics.getPrepareStatementCount();
+            assertThat(store.findByHostingRepositoryIds(ImmutableSet.of(directId, upstreamId, forkId)))
+                    .containsExactlyInAnyOrderEntriesOf(ImmutableMap.of(directId, direct, upstreamId, second));
+            assertThat(store.findByHostingRepositoryIds(ImmutableSet.of())).isEmpty();
+            assertThat(statistics.getPrepareStatementCount() - before).isOne();
+            assertThat(store.findByHostingRepositoryId(upstreamId)).contains(second);
+            assertThat(store.findByHostingRepositoryId(directId)).contains(direct);
+            assertThat(store.findByHostingRepositoryId(forkId)).isEmpty();
         }
         finally {
+            statistics.setStatisticsEnabled(enabled);
             repository.deleteAll();
         }
     }

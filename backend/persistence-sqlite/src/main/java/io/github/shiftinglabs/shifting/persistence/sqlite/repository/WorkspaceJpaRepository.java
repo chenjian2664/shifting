@@ -15,9 +15,12 @@ package io.github.shiftinglabs.shifting.persistence.sqlite.repository;
 
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.WorkspaceEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public interface WorkspaceJpaRepository
         extends JpaRepository<WorkspaceEntity, String>
@@ -25,6 +28,13 @@ public interface WorkspaceJpaRepository
     List<WorkspaceEntity> findAllByWatchedTrueOrderByDisplayOrderAscCreatedAtAsc();
 
     List<WorkspaceEntity> findAllByOrderByDisplayOrderAscCreatedAtAsc();
+
+    @Query("""
+            SELECT w FROM WorkspaceEntity w
+            WHERE w.hostingAccount IS NOT NULL AND COALESCE(w.upstreamHostingRepository.id, w.selectedHostingRepository.id) IN :ids
+            ORDER BY w.watched DESC, w.displayOrder, w.createdAt, w.id
+            """)
+    List<WorkspaceEntity> findMonitoring(@Param("ids") Set<Long> ids);
 
     boolean existsByIdAndWatchedTrue(String workspaceId);
 

@@ -267,8 +267,9 @@ public class PullRequestService
         // A workspace's own list opens through that workspace; the shared list names each row's route.
         Map<Long, PullRequestRoute> routes = workspaceId.isEmpty() ? attentionRoutes(candidates) : ImmutableMap.of();
         PullRequestRoute none = PullRequestRoute.of(null, null);
-        Map<Long, String> avatars = findCachedAuthorAvatarUrls(candidates.stream().map(PullRequest::id).collect(toImmutableSet()));
-        Map<Long, String> heads = findCachedHeadShas(candidates.stream().map(PullRequest::id).collect(toImmutableSet()));
+        Set<Long> ids = candidates.stream().map(PullRequest::id).collect(toImmutableSet());
+        Map<Long, String> avatars = findCachedAuthorAvatarUrls(ids);
+        Map<Long, String> heads = findCachedHeadShas(ids);
         Map<Long, PrActivitySummary> activities = findCachedLatestActivities(candidates);
         Map<Long, Instant> attentionActivities = findCachedAttentionActivities(candidates);
         Map<Long, List<PrCommitLine>> commits = findCachedCommitsSinceReview(candidates);
@@ -731,20 +732,23 @@ public class PullRequestService
      */
     public Map<Long, PullRequestRoute> attentionRoutes(List<PullRequest> rows)
     {
-        Map<Long, Optional<String>> workspaceByRepository = new HashMap<>();
-        List<Long> connected = connectedDiscoveryAccounts();
         Set<Long> ids = rows.stream().map(PullRequest::id).collect(toImmutableSet());
-        Map<Long, Set<Long>> readers = requests.readingAccounts(ids);
         Map<Long, HostingPullRequest> identities = store.findHostingIdentities(ids);
-        return rows.stream().collect(toImmutableMap(PullRequest::id, row -> {
-            Optional<String> workspace = Optional.ofNullable(identities.get(row.id())).flatMap(identity -> workspaceByRepository.computeIfAbsent(identity.repositoryId(),
-                    repositoryId -> workspaces.findByHostingRepositoryId(repositoryId).map(Workspace::id)));
-            if (workspace.isPresent()) {
-                return PullRequestRoute.of(workspace.orElseThrow(), null);
+        Set<Long> repositoryIds = identities.values().stream().map(HostingPullRequest::repositoryId).collect(toImmutableSet());
+        Map<Long, Workspace> byRepository = workspaces.findByHostingRepositoryIds(repositoryIds);
+        Map<Long, PullRequestRoute> routes = new HashMap<>();
+        identities.forEach((id, identity) -> Optional.ofNullable(byRepository.get(identity.repositoryId()))
+                .ifPresent(workspace -> routes.put(id, PullRequestRoute.of(workspace.id(), null))));
+        Set<Long> remaining = ids.stream().filter(id -> !routes.containsKey(id)).collect(toImmutableSet());
+        if (!remaining.isEmpty()) {
+            List<Long> connected = connectedDiscoveryAccounts();
+            Map<Long, Set<Long>> readers = connected.isEmpty() ? ImmutableMap.of() : requests.readingAccounts(remaining);
+            for (long id : remaining) {
+                Set<Long> accounts = readers.getOrDefault(id, ImmutableSet.of());
+                routes.put(id, connected.stream().filter(accounts::contains).findFirst().map(PullRequestRoute::account).orElseGet(() -> PullRequestRoute.of(null, null)));
             }
-            Set<Long> accounts = readers.getOrDefault(row.id(), ImmutableSet.of());
-            return connected.stream().filter(accounts::contains).findFirst().map(PullRequestRoute::account).orElseGet(() -> PullRequestRoute.of(null, null));
-        }));
+        }
+        return ImmutableMap.copyOf(routes);
     }
 
     /** One row the way {@link #attentionRoutes} opens it, so its repository need not be watched. */
