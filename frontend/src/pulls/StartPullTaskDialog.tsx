@@ -68,7 +68,7 @@ export default function StartPullTaskDialog({ kind, workspaceId, repo, title, nu
     }
     catch (failure) { setError(errorMessage(failure)); setBusy(false); }
   };
-  const label = review ? 'Start a review' : 'Start development';
+  const label = review ? 'Ask an agent to review' : 'Start development';
   const field = 'sh-confirm-dialog__choice';
   return <ConfirmDialog title={label} confirmLabel={label} pending={busy} error={error} confirmDisabled={!ready} onConfirm={() => { void start(); }} onCancel={onCancel}>
     <div className="start-item">

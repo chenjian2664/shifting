@@ -158,7 +158,7 @@ const heading = () => [...page.host.querySelectorAll<HTMLElement>('.pull-detail 
   return `${each instanceof HTMLElement ? each.textContent : 'icon'} ${Math.round(left)},${Math.round(top)}`;
 });
 const lines = () => page.host.querySelector('.pull-detail .pull-wait');
-const failure = (within: string) => page.host.querySelector<HTMLElement>(`${within} .slate-state`);
+const failure = (within: string) => page.host.querySelector<HTMLElement>(`${within} .slate-state[role="alert"]`);
 const says = (within: string) => ['title', 'why'].map(part => failure(within)?.querySelector(`.slate-state__${part}`)?.textContent).join(': ');
 /** What a script fades, unlike the styles' own changes. */
 const fades = () => page.host.getAnimations({ subtree: true }).filter(each => !(each instanceof CSSAnimation || each instanceof CSSTransition)).length;
@@ -466,10 +466,18 @@ export const refreshing = () => runScenarios([
     world.details = [detailOf(1, 'First one'), detailOf(2, 'Second one')]; world.synced();
     await until(() => order() === '1 2', 'The next sync by itself brings some'); await settle();
     assert(toast() === null && failure('.pulls-list') === null, 'and nothing speaks of the one before');
+    element<HTMLButtonElement>('[aria-label="Find a pull request"]', page.host).click(); await settle();
     changeInput(element<HTMLInputElement>('.pulls-list input', page.host), 'nowhere');
-    await until(() => page.host.querySelector('.hp-empty')?.textContent === 'No pull requests match “nowhere”.', 'A search can leave them all out');
+    const none = () => page.host.querySelector('.pulls-list .slate-state')?.textContent;
+    await until(() => none() === 'No pull requests match “nowhere”Clear', 'A search can leave them all out');
     sync(); await until(() => toast() !== null, 'One that fails then is said at the foot');
-    assert(failure('.pulls-list') === null && page.host.querySelector('.hp-empty') !== null, 'while the list still says what it found');
+    assert(failure('.pulls-list') === null && none() !== undefined, 'while the list still says what it found');
+    const box = element<HTMLInputElement>('.pulls-list input', page.host);
+    changeInput(box, 'second nowhere');
+    await until(() => none() === 'No pull requests match “second nowhere”“second”1Clear', 'It offers the word that finds something');
+    textButton('“second”1', page.host).click();
+    await until(() => order() === '2', 'which is looked for alone');
+    assert(box.value === 'second' && document.activeElement === box, 'and stands in the box, with the caret');
   }],
 ], () => page.dispose());
 
@@ -777,7 +785,7 @@ export const details = () => runScenarios([
     const waits = check('lint');
     element<HTMLButtonElement>('[aria-label="Show log"]', waits).click(); await until(() => waits.querySelector('[role="alert"]') !== null, 'While that runs there is no log');
     happens(1, { checkRuns: [job(5, 'lint', 'pending'), ...run.slice(1)] });
-    await until(() => !waits.isConnected && check('lint').querySelector('.merge-check__log') === null, 'So nothing is lost when that is run again, and the next takes its place at once');
+    await until(() => !waits.isConnected && check('lint').querySelector('.check-log') === null, 'So nothing is lost when that is run again, and the next takes its place at once');
   }],
   ['Details over the page go with a press beside them, which still does what it is for, or with Escape', async () => {
     start(); await openList();

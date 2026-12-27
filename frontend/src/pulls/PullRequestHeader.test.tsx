@@ -23,7 +23,7 @@ import { remotePullRequest } from './model';
 import PullRequestHeader, { LineDelta, overviewActions, usePullStatus } from './PullRequestHeader';
 import PullRequestViews from './PullRequestViews';
 import { PullRequestWorkspaceProvider } from './PullRequestWorkspace';
-import { SubmitReviewButton, waitingComments } from './PullsScreen';
+import { reviewStanding, SubmitReviewButton, waitingComments } from './PullsScreen';
 
 const detail = (overrides: Parameters<typeof prDetail>[0] = {}) => prDetail({ repo: 'owner/repo', number: 42, title: 'Keep the draft when switching tabs', state: 'open',
   author: 'riley', baseRef: 'main', headRef: 'fix/keep-draft', viewerCanWrite: true, ...overrides });
@@ -165,6 +165,23 @@ describe('the views under the header', () => {
     expect(html.match(/aria-selected="true"/g)).toBeNull();
   });
 
+  it('waits for the user\'s review until it is an approval', () => {
+    const reviewer = (state: string) => detail({ reviewers: [{ login: 'Jordan', avatarUrl: null, state }] });
+    expect(['PENDING', 'CHANGES_REQUESTED', 'DISMISSED', 'APPROVED'].map(state => reviewStanding(pull({ origin: 'OTHER' }), reviewer(state), 'jordan')))
+      .toEqual(['awaited', 'awaited', 'awaited', 'approved']);
+    // Words in the talk are no review: they wait for one only where it was asked.
+    expect((['OTHER', 'REVIEW_REQUESTED'] as const).map(origin => reviewStanding(pull({ origin }), reviewer('COMMENTED'), 'jordan'))).toEqual([null, 'awaited']);
+    // Before the page is read, the list knows.
+    expect(reviewStanding(pull({ origin: 'REVIEW_REQUESTED' }), null, 'jordan')).toBe('awaited');
+    expect(reviewStanding(pull({ origin: 'REVIEW_REQUESTED', handledAction: 'APPROVED' }), null, undefined)).toBe('approved');
+    expect(reviewStanding(pull({ origin: 'OTHER', handledAction: 'CHANGES_REQUESTED' }), null, 'jordan')).toBe('awaited');
+    expect(reviewStanding(pull({ origin: 'OTHER', handledAction: 'COMMENTED' }), null, 'jordan')).toBeNull();
+    // The page is right: one asked for again waits again.
+    expect(reviewStanding(pull({ handledAction: 'APPROVED' }), reviewer('PENDING'), 'jordan')).toBe('awaited');
+    expect(reviewStanding(pull({ origin: 'OTHER' }), detail(), 'jordan')).toBeNull();
+    expect(reviewStanding(pull({ origin: 'OTHER' }), detail(), 'jordan', true)).toBe('awaited');
+  });
+
   it('counts promoted findings in Submit review alongside manual comments', () => {
     const promoted = reviewFixture({ draft: reviewDraftFixture({ items: [{ id: 'item-1', source: 'AGENT_FINDING', findingId: 'finding-1', findingRevision: 1,
       commitId: reviewFixture().findings[0].validatedHeadSha, path: 'a.java', side: 'RIGHT', line: 131, startLine: 118, body: 'text', included: true, published: false, publication: null }] }) });
@@ -173,8 +190,7 @@ describe('the views under the header', () => {
     expect(waitingComments([], reviewFixture())).toBe(0);
     const button = (pendingComments: InlineReviewCommentDto[]) => renderToStaticMarkup(<SubmitReviewButton pr={remotePullRequest(detail())} detail={detail()} pendingComments={pendingComments} onReviewSubmitted={() => {}} />);
     expect(button([comment])).toContain('aria-label="Submit review, 1 pending review comment"');
-    expect(button([comment])).toContain('data-variant="default"');
-    expect(button([])).toContain('aria-label="Submit review"');
-    expect(button([])).toContain('data-variant="default"');
+    expect(button([comment])).toMatch(/data-variant="default".*>Submit review<span/);
+    expect(button([])).toMatch(/data-variant="default".*>Review<\/button>/);
   });
 });

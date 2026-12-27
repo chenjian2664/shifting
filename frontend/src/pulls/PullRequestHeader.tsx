@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { exactTime, lineCount } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button } from '@shifting/ui/slate';
 import { ArrowLeft, Check, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Link, MessageSquareShare, MessagesSquare, Pencil, Pin, PinOff, Users } from 'lucide-react';
@@ -126,8 +127,8 @@ export default function PullRequestHeader({ pr, detail, workspaceId, threads, ch
     menu={[...menu, ...(taskChoices ?? []).map(choice => ({ ...choice, section: 'Task' as const }))]}
     lead={host.beside ? <span className="work-head__lead">
       {author && <UserAvatar login={author} avatarUrl={detail?.authorAvatarUrl ?? pr.authorAvatarUrl} size={20} />}
-      <RepoCrumb repo={pr.repo} size={16} radius={4} className="work-fact work-fact--repo" workspaceId={workspaceId} />
-      {created !== null && <time dateTime={created} title={created}>{relativeTime(created)}</time>}
+      <RepoCrumb repo={pr.repo} size={16} className="work-fact work-fact--repo" workspaceId={workspaceId} />
+      {created !== null && <time dateTime={created} title={exactTime(created)}>{relativeTime(created)}</time>}
     </span> : <span className="work-head__where">
       {mark}<span className="work-head__at"><RepoCrumb repo={pr.repo} label={pr.repo.slice(pr.repo.lastIndexOf('/') + 1)} size={16} className="work-head__repo" workspaceId={workspaceId} />
         <span className="work-head__number">#{pr.number}</span></span>
@@ -146,7 +147,7 @@ export default function PullRequestHeader({ pr, detail, workspaceId, threads, ch
 
 /** How many lines the pull request adds and removes, at the end of its views. */
 export function LineDelta({ additions, deletions }: { additions: number; deletions: number }) {
-  return <span className="work-delta" title="Lines added and removed"><span>+{additions}</span><span>−{deletions}</span></span>;
+  return <span className="work-delta" title={`${additions} lines added, ${deletions} removed`}><span>+{lineCount(additions)}</span><span>−{lineCount(deletions)}</span></span>;
 }
 
 /** The head branch, which a press copies. A long name is cut at its start, so its distinctive end stays in view. */

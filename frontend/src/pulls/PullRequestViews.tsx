@@ -26,7 +26,7 @@ export const viewCounts = (pr: PullRequestDto, detail: PullRequestDetailDto | nu
   : { overview: detail.recentActivity.filter(item => ['commented', 'reviewed', 'review_thread'].includes(item.eventType)).length, changes: detail.changedFiles };
 
 /** The pull request's views as a row of buttons, with how much each holds. */
-export default function PullRequestViews({ tab, changes, counts = {}, onTab, codeDisabled, end, children, label = 'Pull request views' }: {
+export default function PullRequestViews({ tab, changes, counts = {}, onTab, codeDisabled, end, children, without = [], label = 'Pull request views' }: {
   tab: HeaderTab | null;
   changes: 'changes' | 'files';
   counts?: { overview?: Count; changes?: Count };
@@ -36,6 +36,8 @@ export default function PullRequestViews({ tab, changes, counts = {}, onTab, cod
   /** At the row's end on every view, such as the lines added and removed. */
   end?: ReactNode;
   label?: string;
+  /** Views that hold nothing yet and stay out of the row. */
+  without?: readonly HeaderTab[];
 }) {
   const views: { key: HeaderTab; label: string; count?: Count; title?: string; disabled?: string }[] = [
     { key: 'overview', label: 'Overview', count: counts.overview },
@@ -46,7 +48,7 @@ export default function PullRequestViews({ tab, changes, counts = {}, onTab, cod
   const active = tab === 'files' || tab === 'changes' ? changes : tab;
   return <div className="pull-detail__views">
     <div className="pull-detail__tablist" data-tabs="page" data-size="sm" role="tablist" aria-label={label} onKeyDown={moveTab}>
-    {views.map(view => (
+    {views.filter(view => !without.includes(view.key)).map(view => (
       <button key={view.key} type="button" role="tab" className="pull-detail__view"
         aria-selected={active === view.key} aria-label={view.label}
         aria-disabled={view.disabled !== undefined} title={view.disabled ?? view.title}

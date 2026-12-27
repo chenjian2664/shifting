@@ -108,7 +108,7 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
     ? <Spinner size={16} />
     : kind === 'development' ? <CodeXml aria-hidden="true" /> : <Eye aria-hidden="true" />;
   return {
-    choices: !accepting ? [] : kinds.map(kind => ({ id: kind, label: kind === 'development' ? 'Start development' : 'Start a review', icon: icon(kind),
+    choices: !accepting ? [] : kinds.map(kind => ({ id: kind, label: kind === 'development' ? 'Start development' : 'Ask an agent to review', icon: icon(kind),
       hint: '', title: blocked ?? undefined, disabled: blocked !== null || busy !== null && busy !== kind, pending: busy === kind, run: () => { void open(kind); } })),
     notes: contextError !== null && <Failure line title="Couldn’t load its tasks" why={contextError} onRetry={onRetryContext} />,
     dialog: <>
