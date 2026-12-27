@@ -39,7 +39,7 @@ it('assigns Jira workspaces, opens ticket modals and starts a source-bound task 
 testBrowserScenarios([
   {
     name: 'says what could not be read of Jira, calls nothing empty before it was read, and waits where it was asked',
-    expected: 17, timeout: 30_000,
+    expected: 18, timeout: 30_000,
     fixture: { prefix: 'shifting-jira-unread-', entry: 'src/jira/fixtures/jiraUnreadBrowser.tsx', global: 'JiraUnreadTests', styles: true, width: 1280, height: 900 },
   },
 ]);

@@ -12,9 +12,10 @@
  * limitations under the License.
  */
 
-import { Button, Failure, Loading, Prose } from '@shifting/ui/slate';
+import { exactTime, shortDate } from '@shifting/ui/displayText';
+import { Button, EpicIcon, Failure, Loading, Prose } from '@shifting/ui/slate';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { CodeXml, ExternalLink, FileText, Flag, FolderGit2, Link, Pencil, Pin, PinOff, Unlink } from 'lucide-react';
+import { CodeXml, ExternalLink, FileText, FolderGit2, Link, Pencil, Pin, PinOff, Unlink } from 'lucide-react';
 import { ago } from '@shifting/ui/relativeTime';
 import { JiraActivity, JiraAvatar, JiraFields, JiraLinks, JiraPart, JiraStatusButton, JiraSubtasks, JiraTypeIcon, JiraUnread, useJiraStore, useJiraTicket } from '@shifting/jira/renderer';
 import { useAgentAvailability } from '../agents/availability';
@@ -25,14 +26,14 @@ import { setPinned, usePinnedItems } from '../home/pinned';
 import { PullMark } from '../home/WorkRows';
 import { DetailSection } from '../pulls/DetailSection';
 import MarkdownBody from '../pulls/MarkdownBody';
-import { PullColumns, usePullDetails } from '../pulls/PullDetails';
+import { PullColumns, taskName, usePullDetails } from '../pulls/PullDetails';
 import { useUsedName } from '../lastUsed';
 import { useDevelopmentTask } from '../pulls/usePullWork';
 import { fileSize } from '../WebDownloads';
 import WorkHeader, { useHeading, type WorkChoice } from '../WorkHeader';
 import { openInPlace } from '../workListOpening';
 import { copied } from '../said';
-import { EpicBadge } from '../workspaces/IssueRow';
+import { EpicFact, ParentFact } from '../WorkFacts';
 import { LayerCovered, useKeyboardIn, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { JiraLaunch, JiraWorkspaceDialog, canDevelop, useEpic, useEpicMark, useTicketActivity } from './JiraHost';
 import { notifyJiraChanged, type JiraIssue, type JiraIssueDetail, type JiraLocation } from './contracts';
@@ -111,7 +112,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
       : <Failure title="Couldn’t load this ticket" why={error} onRetry={() => store.read(at, 'again')} />}</div></section></>);
   }
 
-  const { task } = issue;
+  const { parent, task } = issue;
   const notice = failed ?? detail?.error ?? null;
   const link = task === null ? null : { workspaceId: task.workspaceId, taskId: task.id };
   const openTask = () => { if (link !== null) openInPlace({ kind: 'task', ...link }, asPage); };
@@ -131,7 +132,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
     { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void copied(issue.url); } },
     { id: 'pin', label: pinned ? 'Unpin' : 'Pin to the work list', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '',
       run: () => setPinned({ key: pinKey, title: issue.title, reference: issue.key, target: { kind: 'jira', ...at } }, !pinned) },
-    ...issue.status.category === 'done' && !issue.isEpic ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', run: () => { void epicMark.mark(); } }],
+    ...issue.status.category === 'done' && !issue.isEpic ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <EpicIcon />, hint: '', run: () => { void epicMark.mark(); } }],
     ...task === null ? [{ id: 'workspace', label: issue.workspace === null ? 'Choose a workspace' : 'Change the workspace', icon: <FolderGit2 aria-hidden="true" />, hint: '', run: () => setAssigning(true) }]
       : [{ id: 'unlink', label: 'Unlink the task', icon: <Unlink aria-hidden="true" />, hint: 'Keeps the task and its pull request', run: () => { void act(() => window.bridge.unlinkJiraTask(at, task.id)).catch(onFailed); } }],
   ].map(choice => ({ ...choice, section: 'Ticket' as const }));
@@ -150,9 +151,8 @@ export default function TicketPage({ location, start = false, draft, replaces, s
           <span className="work-head__here" title={issue.title}>{issue.title}</span></span>}
         facts={<>
           <JiraStatusButton boxed issue={issue} />
-          {issue.isEpic && <EpicBadge />}
-          {issue.parent !== null && <span className="work-fact">Parent <button type="button" className="work-sum issue-parent" title={`${issue.parent.key}: ${issue.parent.title}`} onClick={() => { if (issue.parent !== null) zoomReference({ kind: 'jira', ...at, issueId: issue.parent.id }); }}>
-            <JiraTypeIcon type={issue.parent.type ?? 'Epic'} size={14} /><span>{issue.parent.title}</span></button></span>}
+          {issue.isEpic && <EpicFact />}
+          {parent !== null && <ParentFact mark={<JiraTypeIcon type={parent.type ?? 'Epic'} size={14} />} title={parent.title} tip={`${parent.key}: ${parent.title}`} onOpen={() => zoomReference({ kind: 'jira', ...at, issueId: parent.id })} />}
         </>}
         act={canStart ? <Button variant="outline" size="sm" type="button" onClick={() => setLaunch({ issue })}><CodeXml aria-hidden="true" />Start task</Button>
           : link !== null && <Button variant="outline" size="sm" type="button" onClick={openTask}><CodeXml aria-hidden="true" />Open task</Button>}
@@ -176,7 +176,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
               {detail?.richTextFields.map(field => <section key={field.id} aria-label={field.name}><h3 className="ticket-page__field">{field.name}</h3><MarkdownBody posted body={field.body} /></section>)}</Prose>
           </article>
           {detail !== null && <JiraSubtasks detail={detail} at={at} />}
-          <WorkOnIt link={link} ended={task?.ended === true} onOpen={openTask} />
+          <WorkOnIt link={link} page={issue.title} ended={task?.ended === true} onOpen={openTask} />
           {detail !== null && <JiraLinks detail={detail} at={at} />}
           <JiraActivity at={at} lookedAt={lookedAt} />
         </div></div>
@@ -190,11 +190,11 @@ export default function TicketPage({ location, start = false, draft, replaces, s
 
 function Created({ detail }: { detail: JiraIssueDetail }) {
   const at = detail.fieldValues.find(field => field.id === 'created')?.value;
-  return at === undefined ? null : <time dateTime={at} title={new Date(at).toLocaleString()}>{ago(at)}</time>;
+  return at === undefined ? null : <time dateTime={at} title={exactTime(at)}>{ago(at)}</time>;
 }
 
 /** The agent task on a ticket and the pull request it opened. The last task says how it ended until the next one starts. */
-function WorkOnIt({ link, ended, onOpen }: { link: { workspaceId: string; taskId: string } | null; ended: boolean; onOpen: () => void }) {
+function WorkOnIt({ link, page, ended, onOpen }: { link: { workspaceId: string; taskId: string } | null; page: string; ended: boolean; onOpen: () => void }) {
   const { task, row } = useDevelopmentTask(link);
   if (link === null || row === null) return null;
   const pull = task?.pullRequest ?? null;
@@ -202,7 +202,7 @@ function WorkOnIt({ link, ended, onOpen }: { link: { workspaceId: string; taskId
   return <JiraPart title="Work on it">
     {pull !== null && <button type="button" className="jira-part__row" title={pull.title} disabled={pull.repo === undefined} onClick={() => { if (pull.repo !== undefined) zoomReference({ kind: 'pull', repo: pull.repo, number: pull.number, workspaceId: link.workspaceId }); }}>
       <PullMark state={state} /><span className="jira-cut">{pull.title}</span><span className="jira-part__end">{pull.repo?.slice(pull.repo.indexOf('/') + 1)} #{pull.number}</span></button>}
-    <button type="button" className="jira-part__row" title={row.title} onClick={onOpen}><CodeXml size={16} aria-hidden="true" /><span className="jira-cut">{row.title}</span><span className="jira-part__end">{ended && task !== null ? <TaskEnd task={task} /> : row.says ? `Task · ${row.says}` : 'Task'}</span></button>
+    <button type="button" className="jira-part__row" title={row.title} onClick={onOpen}><CodeXml size={16} aria-hidden="true" /><span className="jira-cut">{taskName(row, page)}</span><span className="jira-part__end">{ended && task !== null ? <TaskEnd task={task} /> : row.says ? `Task · ${row.says}` : 'Task'}</span></button>
   </JiraPart>;
 }
 
@@ -215,7 +215,7 @@ function TicketDetails({ issue, detail, at, lookedAt, onWorkspace }: { issue: Ji
       <JiraFields whole at={at} issue={issue} lookedAt={lookedAt} />
       {detail !== null && <div className="ticket-page__facts">
         <span>Reporter</span><span><JiraAvatar person={detail.reporter} />{detail.reporter?.displayName ?? 'Unknown'}</span>
-        {created !== undefined && <><span>Created</span><span>{new Date(created).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span></>}
+        {created !== undefined && <><span>Created</span><span>{shortDate(created, true)}</span></>}
         <span>Workspace</span>{issue.task === null ? <button type="button" title="The repository an agent works in" onClick={onWorkspace}>{issue.workspace?.name ?? 'Choose one'}</button> : <span title="Set by its task">{issue.workspace?.name ?? 'Unavailable'}</span>}
       </div>}
     </DetailSection>

@@ -31,7 +31,6 @@ export function createJiraBridge(ipcRenderer: Pick<IpcRenderer, 'invoke'>): Jira
     listJiraIssues: (place, query, refresh, nextPageToken) => ipcRenderer.invoke('jira:issues', place, query, refresh, nextPageToken),
     readJiraNews: (place, issueIds, refresh) => ipcRenderer.invoke('jira:news', place, issueIds, refresh),
     markJiraSeen: (place, issueIds) => ipcRenderer.invoke('jira:looks', place, issueIds),
-    listWorkspaceJiraIssues: (workspaceId, refresh) => ipcRenderer.invoke('jira:workspace:issues', workspaceId, refresh),
     getJiraIssue: (location, refresh, automatic) => ipcRenderer.invoke('jira:issue', location, refresh, automatic),
     recordJiraRecentTouch: (location, dwellSeconds) => ipcRenderer.invoke('jira:issue:recent', location, dwellSeconds),
     refreshJiraIssueByKey: (connectionId, cloudId, key) => ipcRenderer.invoke('jira:key:refresh', connectionId, cloudId, key),

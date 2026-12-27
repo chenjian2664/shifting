@@ -21,10 +21,10 @@ import { JiraAvatar, JiraStatusMark, message } from './parts';
 import { useRead } from './reads';
 import { useJiraStore } from './ticketStore';
 
-/** One part of a ticket's page: its name, how much it holds, and what can be added to it. */
-export function JiraPart({ title, count, add, children }: { title: string; count?: string; add?: { label: string; open: boolean; onClick: () => void }; children: ReactNode }) {
+/** One part of a ticket's page: its name, how much it holds or that it is `empty`, and what can be added to it. */
+export function JiraPart({ title, count, empty = false, add, children }: { title: string; count?: string; empty?: boolean; add?: { label: string; open: boolean; onClick: () => void }; children: ReactNode }) {
   return <section className="jira-part" aria-label={title}>
-    <header><h3>{title}</h3>{count !== undefined && <small>{count}</small>}
+    <header><h3>{title}</h3>{count !== undefined && <small>{count}</small>}{empty && <span className="jira-part__none">None</span>}
       {add !== undefined && <Button variant="ghost" size="icon-sm" type="button" aria-label={add.label} title={add.label} aria-expanded={add.open} onClick={add.onClick}><Plus aria-hidden="true" /></Button>}</header>
     {children}
   </section>;
@@ -64,10 +64,9 @@ export function JiraSubtasks({ detail, at }: { detail: JiraIssueDetail; at: Jira
     finally { setCreating(false); }
   };
   const done = children.filter(child => child.status.category === 'done').length;
-  return <JiraPart title={epic ? 'Child tickets' : 'Subtasks'} count={children.length === 0 ? undefined : `${done} of ${children.length} done`} add={{ label: `Add a ${noun}`, open: summary !== null, onClick: () => summary === null ? setSummary('') : close() }}>
+  return <JiraPart title={epic ? 'Child tickets' : 'Subtasks'} count={children.length === 0 ? undefined : `${done} of ${children.length} done`} empty={children.length === 0 && summary === null} add={{ label: `Add a ${noun}`, open: summary !== null, onClick: () => summary === null ? setSummary('') : close() }}>
     {children.map(child => <TicketRow key={child.id} item={child} end={<>{child.status.name}<JiraAvatar person={child.assignee} /></>} onOpen={() => host.openTicket({ ...at, issueId: child.id })} />)}
-    {children.length === 0 && summary === null && <p className="jira-part__none">None</p>}
-    {childrenTruncated && <p className="jira-part__none">Only the first {children.length} are shown. Open Jira to see the rest.</p>}
+    {childrenTruncated && <p className="jira-part__more">Only the first {children.length} are shown. Open Jira to see the rest.</p>}
     {summary !== null && <form className="jira-part__form" onKeyDown={leaves(close)} onSubmit={event => { void create(event); }}>
       <div><input className="jira-field" aria-label={`New ${noun}`} placeholder="What is to be done" maxLength={255} autoFocus value={summary} onChange={event => setSummary(event.target.value)} />
         <Button size="sm" type="submit" pending={creating} disabled={issue.workspace === null || summary.trim() === ''}>Create</Button><Button variant="ghost" size="sm" type="button" disabled={creating} onClick={close}>Cancel</Button></div>
@@ -76,7 +75,7 @@ export function JiraSubtasks({ detail, at }: { detail: JiraIssueDetail; at: Jira
   </JiraPart>;
 }
 
-/** The tickets this one is linked to, each with how. */
+/** The tickets this one is linked to, under how it is: the words read from this ticket to the other, as in “Blocks”, then what it blocks. */
 export function JiraLinks({ detail, at }: { detail: JiraIssueDetail; at: JiraLocation }) {
   const host = useJiraHost();
   const store = useJiraStore();
@@ -106,9 +105,12 @@ export function JiraLinks({ detail, at }: { detail: JiraIssueDetail; at: JiraLoc
     finally { setLinking(false); }
   };
   const said = error ?? wrong;
-  return <JiraPart title="Linked tickets" add={{ label: 'Link a ticket', open, onClick: () => open ? close() : setOpen(true) }}>
-    {links.map(each => <TicketRow key={each.id} item={each.issue} end={each.relation} onOpen={() => host.openTicket({ ...at, issueId: each.issue.id })} />)}
-    {links.length === 0 && !open && <p className="jira-part__none">None</p>}
+  return <JiraPart title="Linked tickets" empty={links.length === 0 && !open} add={{ label: 'Link a ticket', open, onClick: () => open ? close() : setOpen(true) }}>
+    {/* Jira's words read from this ticket, so they stand before the other one. */}
+    {[...new Set(links.map(each => each.relation))].map(relation => <div key={relation} className="jira-part__relation" role="group" aria-label={relation}>
+      <h4>{relation.charAt(0).toUpperCase() + relation.slice(1)}</h4>
+      {links.filter(each => each.relation === relation).map(each => <TicketRow key={each.id} item={each.issue} end={each.issue.status.name} onOpen={() => host.openTicket({ ...at, issueId: each.issue.id })} />)}
+    </div>)}
     {open && <form className="jira-part__form" onKeyDown={leaves(close)} onSubmit={event => { void link(event); }}>
       <div><select className="jira-field" aria-label="How it is linked" value={relation} disabled={linking || types.value === null} onChange={event => setRelation(event.target.value)}>
         <option value="" disabled>{types.value !== null ? 'This ticket…' : types.error === null ? 'Loading…' : 'Not loaded yet'}</option>{relations.map(each => <option key={each.value} value={each.value}>{each.label}</option>)}</select>

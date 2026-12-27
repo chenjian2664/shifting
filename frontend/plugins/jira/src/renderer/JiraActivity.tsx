@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import { exactTime } from '@shifting/ui/displayText';
 import { Button, SegmentedControl, Spinner, Timeline, TimelineItem, TimelineMore } from '@shifting/ui/slate';
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { CalendarDays, CircleX, GitCommitHorizontal, Pencil, Plus, Reply, UserRound } from 'lucide-react';
@@ -135,7 +136,7 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
         {said(root, root.id, parentId)}
         {(replies.length > 0 || pending.length > 0 || reply?.threadId === root.id) && <div className="jira-said__replies">
           {replies.map(value => <article key={value.id} className="jira-said__reply" aria-label={`Reply by ${value.author.displayName}`}><JiraAvatar person={value.author} />
-            <div><p className="slate-tl-text"><span className="slate-tl-actor">{value.author.displayName}</span> <time className="slate-tl-time" dateTime={value.created} title={new Date(value.created).toLocaleString()}>{ago(value.created)}</time>
+            <div><p className="slate-tl-text"><span className="slate-tl-actor">{value.author.displayName}</span> <time className="slate-tl-time" dateTime={value.created} title={exactTime(value.created)}>{ago(value.created)}</time>
               {fresh(value.created) && !fresh(root.created) && <span className="jira-news__dot is-on" role="img" aria-label="New" title="New since you last looked" />}</p>{said(value, root.id, parentId)}</div></article>)}
           {pending.map(each => <article key={each.key} className="jira-said__reply" aria-label="Your reply"><JiraAvatar person={null} label="You" /><div><p className="slate-tl-text"><span className="slate-tl-actor">You</span> {state(each)}</p>{waiting(each)}</div></article>)}
           {reply?.threadId === root.id && <form className="jira-said__edit" onKeyDown={event => leave(event, () => setReply(null))} onSubmit={event => { event.preventDefault(); answer(); }}>

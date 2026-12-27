@@ -41,7 +41,10 @@ type Reason = 'open' | 'again' | 'check' | 'tick';
 
 const NO_TEAM: JiraTeam = { members: [], added: [], out: [], group: null };
 export const FIRST_LIST: JiraListed = { who: 'mine', where: { kind: 'active' }, team: NO_TEAM };
+/** A workspace's list starts with all of its tickets: nobody may be assigned to one yet. */
+export const FIRST_WORKSPACE_LIST: JiraListed = { who: 'everyone', where: { kind: 'any' }, team: NO_TEAM };
 const LISTED_KEY = 'shifting:jira-lists';
+const WORKSPACE_LISTED_KEY = 'shifting:jira-workspace-lists';
 const SITE_KEY = 'shifting:jira-site';
 const EVERYTHING: JiraQuery = { boardId: null, sprintIds: [], sprints: 'ANY', mine: false, people: [], team: null, completed: false };
 const MY_SPRINTS: JiraQuery = { ...EVERYTHING, sprints: 'ACTIVE', mine: true };
@@ -58,9 +61,9 @@ const people = (value: unknown): JiraUser[] => Array.isArray(value)
   ? value.filter(isObject).flatMap(({ accountId, displayName, avatarUrl }) => typeof accountId === 'string' && typeof displayName === 'string' ? [{ accountId, displayName, avatarUrl: typeof avatarUrl === 'string' ? avatarUrl : null }] : []) : [];
 
 /** The list last picked on a site; its sprints, boards and people belong to that site. */
-export function savedList(site: string): JiraListed {
-  const value = stored(LISTED_KEY)[site];
-  if (!isObject(value)) return FIRST_LIST;
+export function savedList(site: string, first = FIRST_LIST, keptAs = LISTED_KEY): JiraListed {
+  const value = stored(keptAs)[site];
+  if (!isObject(value)) return first;
   const { who, where, team } = value;
   const { sprint, board, kind } = isObject(where) ? where : {} as Record<string, unknown>;
   const named = (each: unknown): each is { id: number; name: string } => isObject(each) && typeof each.id === 'number' && typeof each.name === 'string';
@@ -100,13 +103,15 @@ function pickSite(connections: JiraConnection[], chosen: JiraPlace): { connectio
  *
  * @param shown nothing is read while it is false
  * @param finished also reads the list's whole finished history, which the usual read holds only the newest of
+ * @param workspaceId only the tickets that belong to this workspace. What is picked for the workspaces' lists is kept apart from the viewer's own
  */
-export function useJiraTickets(shown: boolean, finished: boolean) {
+export function useJiraTickets(shown: boolean, finished: boolean, workspaceId?: string) {
+  const [first, listedKey, siteKeptAs] = workspaceId === undefined ? [FIRST_LIST, LISTED_KEY, SITE_KEY] : [FIRST_WORKSPACE_LIST, WORKSPACE_LISTED_KEY, `${SITE_KEY}:${workspaceId}`];
   const { bridge, useCovered } = useJiraHost();
   const covered = useCovered();
   const [connections, setConnections] = useState<JiraConnection[] | null>(null);
   const [chosen, setChosen] = useState<JiraPlace>(() => {
-    const { connectionId, cloudId } = stored(SITE_KEY);
+    const { connectionId, cloudId } = { ...stored(SITE_KEY), ...stored(siteKeptAs) };
     return { connectionId: typeof connectionId === 'string' ? connectionId : '', cloudId: typeof cloudId === 'string' ? cloudId : '' };
   });
   const picked = pickSite(connections ?? [], chosen);
@@ -118,7 +123,7 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
   const siteKey = `${connectionId}/${cloudId}`;
   // Each site keeps its own choice, so nothing of another one is read first.
   const [choices, setChoices] = useState<Record<string, JiraListed>>({});
-  const listed = useMemo(() => choices[siteKey] ?? savedList(siteKey), [choices, siteKey]);
+  const listed = useMemo(() => choices[siteKey] ?? savedList(siteKey, first, listedKey), [choices, siteKey, first, listedKey]);
   const [mySprints, setMySprints] = useState<Record<string, JiraSprint[]>>({});
   const mine = mySprints[siteKey] ?? null;
   const [lists, setLists] = useState<Record<string, List>>({});
@@ -136,11 +141,14 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
   const live = useRef({ siteKey, lists, looks, reading });
   live.current = { siteKey, lists, looks, reading };
 
-  // Whoever has a ticket in the viewer's sprints is the team. Until its people are known from there, a list of theirs in another place has those listed first.
+  // Whoever has a ticket in the viewer's sprints is the team. Until its people are known from there, a list of theirs in another place, or of one
+  // workspace, has those listed first.
   const derives = listed.who === 'team' && listed.team.group === null && listed.team.added.length === 0;
-  const unnamed = derives && listed.where.kind !== 'active' && listed.team.members.length === 0;
+  const inSprints = listed.where.kind === 'active' && workspaceId === undefined;
+  const unnamed = derives && !inSprints && listed.team.members.length === 0;
   // What a read teaches, such as the viewer's sprints, must not make the same question a new one: that would read it again.
-  const asked = JSON.stringify(connectionId === '' ? null : listQuery(unnamed ? { ...listed, where: FIRST_LIST.where } : listed, mine, false));
+  const wantedList = connectionId === '' ? null : listQuery(unnamed ? { ...listed, where: FIRST_LIST.where } : listed, mine, false);
+  const asked = JSON.stringify(wantedList === null || unnamed ? wantedList : { ...wantedList, workspaceId });
   const query = useMemo(() => JSON.parse(asked) as JiraQuery | null, [asked]);
   const keyOf = useCallback((each: JiraQuery) => `${siteKey} ${JSON.stringify(each)}`, [siteKey]);
   const key = query === null ? null : keyOf(query);
@@ -162,15 +170,15 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
     window.addEventListener(JIRA_CHANGED, read);
     return () => window.removeEventListener(JIRA_CHANGED, read);
   }, [shown, readConnections]);
-  useEffect(() => { if (connectionId !== '') save(SITE_KEY, place); }, [connectionId, place]);
+  useEffect(() => { if (connectionId !== '') save(siteKeptAs, place); }, [connectionId, place, siteKeptAs]);
   // The next visit starts from what is saved, with the looks of this one counted.
   useEffect(() => { if (!shown) { setLists({}); setUnread({}); setLooks({}); setOpened(new Set()); setSince('look'); } }, [shown]);
 
   const choose = useCallback((change: (now: JiraListed) => JiraListed) => setChoices(now => {
-    const next = change(now[siteKey] ?? savedList(siteKey));
-    save(LISTED_KEY, { ...stored(LISTED_KEY), [siteKey]: next });
+    const next = change(now[siteKey] ?? savedList(siteKey, first, listedKey));
+    save(listedKey, { ...stored(listedKey), [siteKey]: next });
     return { ...now, [siteKey]: next };
-  }), [siteKey]);
+  }), [siteKey, first, listedKey]);
 
   // My team and the menu of sprints start from the viewer's own active ones, whichever list is open.
   const [menuOpened, setMenuOpened] = useState(false);
@@ -215,7 +223,7 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
     try {
       if (live.current.lists[listKey] === undefined) {
         const saved = await bridge.listJiraIssues(place, wanted, false).catch((): null => null);
-        if (saved !== null && saved.fetchedAt !== null) {
+        if (saved !== null && (saved.fetchedAt !== null || saved.issues.length > 0)) {
           const news = await newsOf(saved, false).catch((): null => null);
           if (!current()) return null;
           show(listKey, { page: saved, news, unreadNews: null });
@@ -225,13 +233,13 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
       const answer = await bridge.listJiraIssues(place, wanted, true, nextPageToken);
       if (!current()) return null;
       // Nothing was ever saved to show instead.
-      if (answer.error !== null && answer.fetchedAt === null) throw new Error(answer.error);
+      if (answer.error !== null && answer.fetchedAt === null && answer.issues.length === 0) throw new Error(answer.error);
       const before = live.current.lists[listKey];
       // Jira answers a check with its first page; what the viewer loaded after that stays until they leave.
       const told = new Set(answer.issues.map(issue => issue.id));
       const page = answer.nextPageToken === null || before === undefined ? answer : { ...answer, issues: [...answer.issues, ...before.page.issues.filter(issue => !told.has(issue.id))] };
       if (page.error === null || says(true)) tell(listKey, page.error, nextPageToken !== undefined);
-      if (wanted.mine && wanted.sprints === 'ACTIVE' && !completed) setMySprints(now => ({ ...now, [siteKey]: page.sprints }));
+      if (wanted.mine && wanted.sprints === 'ACTIVE' && wanted.workspaceId === undefined && !completed) setMySprints(now => ({ ...now, [siteKey]: page.sprints }));
       if (before === undefined) show(listKey, { page, news: null, unreadNews: null });
       const seen = before?.news ?? null;
       const { news, why } = await newsOf(page, true).then(read => ({ news: read, why: null }), (cause: unknown) => ({ news: seen, why: message(cause) }));
@@ -272,7 +280,7 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
   const list = key === null || unnamed ? undefined : lists[key];
   const done = doneKey === null || unnamed || !finished ? undefined : lists[doneKey];
   // The people found stay the team for the lists that name people.
-  const derived = key !== null && derives && (unnamed || listed.where.kind === 'active') ? lists[key]?.page.issues : undefined;
+  const derived = key !== null && derives && (unnamed || inSprints) ? lists[key]?.page.issues : undefined;
   useEffect(() => {
     if (derived === undefined || derived.length === 0) return;
     const found = [...new Map(derived.flatMap(issue => issue.assignee === null ? [] : [[issue.assignee.accountId, issue.assignee]])).values()].sort((left, right) => left.displayName.localeCompare(right.displayName));

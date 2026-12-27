@@ -38,19 +38,15 @@ export function registerJiraIpc({ ipc, backend }: JiraMainHost): void {
   ipc.handle('jira:people:find', (_event, place: JiraPlace, words: string) => backend(`${jiraPath(place)}/people?${new URLSearchParams({ name: words })}`));
   ipc.handle('jira:sprints', (_event, place: JiraPlace, boardId: number | null, refresh: boolean) =>
     backend(`${jiraPath(place)}/sprints${refresh ? '/refresh' : ''}${boardId === null ? '' : `?boardId=${encodeURIComponent(String(boardId))}`}`, { method: refresh ? 'POST' : 'GET' }));
-  ipc.handle('jira:issues', (_event, place: JiraPlace, query: JiraQuery, refresh: boolean, nextPageToken: string | undefined) =>
+  ipc.handle('jira:issues', (_event, place: JiraPlace, { workspaceId, ...query }: JiraQuery, refresh: boolean, nextPageToken: string | undefined) =>
     backend(`${jiraPath(place)}/issues${refresh ? '/refresh' : ''}`, {
-      ...jsonInit('POST', { query, nextPageToken: nextPageToken ?? null }),
+      ...jsonInit('POST', { query, workspaceId: workspaceId ?? null, nextPageToken: nextPageToken ?? null }),
       // A page can read custom fields, tickets, and descriptions, with OAuth token refreshes.
       ...(refresh ? { signal: AbortSignal.timeout(3 * 60_000) } : {}),
     }));
   ipc.handle('jira:news', (_event, place: JiraPlace, issueIds: string[], refresh: boolean) =>
     backend(`${jiraPath(place)}/news${refresh ? '?refresh=true' : ''}`, { ...jsonInit('POST', { issueIds }), ...(refresh ? { signal: AbortSignal.timeout(3 * 60_000) } : {}) }));
   ipc.handle('jira:looks', (_event, place: JiraPlace, issueIds: string[]) => backend(`${jiraPath(place)}/looks`, jsonInit('POST', { issueIds })));
-  ipc.handle('jira:workspace:issues', (_event, workspaceId: string, refresh: boolean) =>
-    backend(`/api/jira/workspaces/${encodeURIComponent(workspaceId)}/issues${refresh ? '/refresh' : ''}`, {
-      method: refresh ? 'POST' : 'GET', ...(refresh ? { signal: AbortSignal.timeout(3 * 60_000) } : {}),
-    }));
   ipc.handle('jira:issue', (_event, location: JiraLocation, refresh: boolean, automatic: boolean) =>
     backend(`${jiraIssuePath(location)}${refresh ? '/refresh' : ''}${refresh && automatic ? '?automatic=true' : ''}`, { method: refresh ? 'POST' : 'GET' }));
   ipc.handle('jira:key:refresh', (_event, connectionId: string, cloudId: string, key: string) =>

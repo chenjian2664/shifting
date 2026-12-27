@@ -13,13 +13,14 @@
  */
 
 import type { ComponentProps } from 'react';
-import { JiraScreen as IntegrationScreen } from '@shifting/jira/renderer';
 import { JiraIntegration } from './JiraHost';
 import TicketPage from './TicketPage';
+import WorkspaceTickets from './WorkspaceTickets';
 import type { BrowserNotes } from '../types';
 
-export default function JiraScreen(props: ComponentProps<typeof IntegrationScreen>) {
-  return <JiraIntegration><IntegrationScreen {...props} /></JiraIntegration>;
+/** A workspace's own tickets. */
+export default function JiraScreen({ workspace }: { workspace: { id: string } }) {
+  return <JiraIntegration><WorkspaceTickets key={workspace.id} workspaceId={workspace.id} /></JiraIntegration>;
 }
 
 /** A ticket opened from anywhere, over the page or in its place. */

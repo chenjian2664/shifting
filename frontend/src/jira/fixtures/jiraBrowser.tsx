@@ -18,7 +18,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import JiraScreen, { JiraTicketLayer } from '../JiraScreen';
 import { KeptPage, LayerCovered } from '../../Zoom';
 import { jiraConnection as connection, jiraDetail, jiraFields, jiraIssue, jiraPage } from './jira';
-import { jiraRoute, type JiraIssue, type JiraIssueDetail, type JiraUser } from '../contracts';
+import { jiraRoute, type JiraIssue, type JiraIssueDetail, type JiraQuery, type JiraUser } from '../contracts';
 import type { Bridge, CreateAgentTaskRequest, PullRequestDto, WorkspaceDto } from '../../types';
 import type { WorkItemDto } from '../../workitems/contracts';
 import { ticketEpicId } from '../../workspaces/epics';
@@ -73,16 +73,14 @@ const composer = () => element<HTMLTextAreaElement>('textarea[aria-label="Add a 
 const more = async (label: string, scope: ParentNode = document) => { (await headerChoice(label, scope)).click(); await settle(); };
 const refresh = async () => { const reads = calls.filter(call => call.name === 'detail').length; await more('Refresh'); await until(() => calls.filter(call => call.name === 'detail').length > reads); await settle(); };
 const fact = (name: string) => [...page().querySelectorAll('.ticket-page__facts > :nth-child(odd)')].find(each => each.textContent === name)?.nextElementSibling;
-const cards = () => document.querySelectorAll('.jira-card');
+/** The tickets of a workspace's list. */
+const rows = () => [...document.querySelectorAll<HTMLElement>('.jira-news__row')];
+const row = (key: string) => element<HTMLElement>(`[data-ticket="${key}"]`, document, `${key} is listed`);
+const checkNow = () => button('Check Jira now').click();
 const menuItem = (text: string): HTMLButtonElement => {
   const found = [...document.querySelectorAll<HTMLButtonElement>('.jira-pop .slate-menu__item')].find(value => value.textContent?.includes(text));
   assert(found !== undefined, `Missing menu item: ${text}`); return found;
 };
-const statusFilter = (): HTMLButtonElement => {
-  const found = [...document.querySelectorAll<HTMLButtonElement>('.jira-chip-button')].find(value => value.textContent?.startsWith('Status'));
-  assert(found !== undefined, 'Status filter exists'); return found;
-};
-async function filterStatus(group: string) { statusFilter().click(); await settle(); menuItem(group).click(); await settle(); }
 const press = (element: EventTarget, value: string, init: KeyboardEventInit = {}) => element.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true, ...init }));
 async function keyPress(keyCode: 'Enter' | 'Escape') {
   console.log(`input:${JSON.stringify({ type: 'keyDown', keyCode })}`);
@@ -132,7 +130,7 @@ function Ticket() {
 
 /** Shows one unassigned ticket, or the tickets of a workspace. */
 export async function mountPreview(offline = false, openIssue = true, body = jiraIssue.body) {
-  root?.unmount(); document.body.innerHTML = ''; calls.length = 0; taskRequest = null; commentFails = true; assignmentFails = false;
+  root?.unmount(); document.body.innerHTML = ''; localStorage.removeItem('shifting:jira-workspace-lists'); calls.length = 0; taskRequest = null; commentFails = true; assignmentFails = false;
   issue = { ...jiraIssue, body, workspace: openIssue ? null : assignedTo }; detail = jiraDetail(issue);
   const words = unsentWords(`jira/${issue.cloudId}`, issue.id); for (const key of words.keys()) words.write(key, undefined);
   window.location.hash = jiraRoute(undefined, assignedTo.id);
@@ -142,7 +140,8 @@ export async function mountPreview(offline = false, openIssue = true, body = jir
     // No Epic here holds work, so unmarking needs no confirmation.
     listWorkItems: async () => [],
     listJiraConnections: async () => [connection, { ...connection, id: 'other', account: { accountId: 'sam', displayName: 'Sam Rivera', email: 'sam@example.org' }, sites: [{ id: 'other-site', name: 'Engineering', url: 'https://another.atlassian.net' }] }],
-    listWorkspaceJiraIssues: async (_workspaceId, refresh) => { record('issues', refresh); return jiraPage([...currentIssues(), ...completedIssues()], { fetchedAt: issue.updatedAt }); },
+    listJiraIssues: async (_place, query, refresh, next) => { record('issues', query, refresh, next); return jiraPage(query.completed ? completedIssues() : currentIssues(), { fetchedAt: issue.updatedAt }); },
+    readJiraNews: async () => [],
     recordJiraRecentTouch: async () => {},
     getJiraIssue: async (location, refresh, automatic) => { if (offline && refresh) throw new Error('Jira is offline'); record('detail', location, refresh, automatic); return { ...detail, issue }; },
     assignJiraWorkspace: async (location, workspaceId) => { record('assign', location, workspaceId); if (assignmentFails) { assignmentFails = false; throw new Error('Workspace assignment failed'); } const workspace = workspaces.find(value => value.id === workspaceId); assert(workspace !== undefined, 'Selected workspace exists'); issue = { ...issue, workspace: { id: workspace.id, name: workspace.name } }; return { ...detail, issue }; },
@@ -173,7 +172,7 @@ export async function mountPreview(offline = false, openIssue = true, body = jir
   window.bridge = fake as unknown as Bridge;
   const host = document.createElement('div'); host.style.height = '100vh'; document.body.append(host); root = createRoot(host);
   const mounted = root; flushSync(() => mounted.render(openIssue ? <Ticket /> : <JiraScreen workspace={assignedTo} />));
-  await until(() => openIssue ? titled() : cards().length === 3);
+  await until(() => openIssue ? titled() : rows().length === 3);
 }
 
 export async function run(richDescription: string): Promise<{ name: string; error?: string }[]> {
@@ -594,12 +593,6 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       button('Start task', page()).click(); await until(() => document.querySelector('.start-item__edit:enabled') !== null);
       button('Start task', element('dialog[open]')).click(); await until(() => taskRequest !== null);
       assert((taskRequest as unknown as CreateAgentTaskRequest).jiraSource?.replaces === 'last-task', 'The next task names the one it follows');
-
-      await mountPreview(false, false);
-      reads(); over(); button('Refresh tickets').click(); await until(() => document.querySelector('.jira-card .task-end time') !== null);
-      const card = element('.jira-card:has(.task-end)', document, 'The ticket has a card');
-      assert(card.querySelector<HTMLElement>('.jira-task-line')?.innerText === '#40 merged yesterday', 'A card says how the task ended, beside the ticket’s own title');
-      assert(button('Use agent to develop ENG-1007', card) !== null && card.querySelector('[aria-label="View task for ENG-1007"]') === null, 'The card starts the next task');
     },
     async 'keeps an Epic ticket and its work on one page, opening on Work only from the drawer'() {
       await mountPreview(false, false);
@@ -666,95 +659,72 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       const created = taskRequest as unknown as CreateAgentTaskRequest;
       assert(created.message === `${chip}\n\nKeep the partition column predicates intact.` && created.typed === 'Keep the partition column predicates intact.', 'Only the typed words count as the user’s');
     },
-    async 'shows Jira card metadata, filters and completed tickets'() {
+    async 'lists the tickets of a workspace as My work does'() {
       await mountPreview(false, false);
-      assert(document.querySelector('.jira-header h1')?.textContent === 'Jira', 'Native page is named Jira');
-      const columns = [...document.querySelectorAll('.jira-column .jira-group-head__name')].map(value => value.textContent);
-      assert(JSON.stringify(columns) === '["To do","In progress","In review","Done"]', 'All four groups are visible together');
-      assert([...document.querySelectorAll('.jira-column .jira-status')].map(value => value.textContent).join('|') === 'Awaiting review', 'A card names its actual status only where it differs from its column');
-      const card = element('.jira-card', document, 'Card exists');
-      const title = card.querySelector('.jira-card__title'); assert(title?.textContent === jiraIssue.title && getComputedStyle(title).fontWeight === '400', 'Card title leads, in regular weight');
-      assert(card.querySelector('[aria-label="Priority: High"]') !== null && card.querySelector('[aria-label="Assignee: Alex Chen"]')?.textContent === 'AC', 'Card exposes priority and assigned person');
-      assert(document.querySelector('[aria-label="Priority: Expedite"]')?.classList.contains('is-neutral') ?? false, 'Tenant-specific priority ID never defines severity');
-      const linked = element('.jira-card[aria-label^="ENG-1008:"]', document, 'Linked card exists');
-      await until(() => linked.querySelector('.jira-task-line')?.textContent === 'PR #42· open', 'A card with a task names its pull request');
-      assert(linked.querySelector('[aria-label="View task for ENG-1008"]') !== null, 'A card with a task opens it');
-      await filterStatus('In progress'); assert(cards().length === 1 && statusFilter().textContent?.includes('In progress') === true, 'Status filters by workflow group');
-      await filterStatus('All'); assert(cards().length === 3, 'All shows every group again');
+      const groups = () => [...document.querySelectorAll('.jira-news__group')].map(value => value.getAttribute('aria-label')).join('|');
+      assert(groups() === 'What changed|In progress|In review|To do|Done', `What changed comes first, then what is worked on: ${groups()}`);
+      const first = row('ENG-1007'), title = element('.jira-news__title > .jira-cut', first);
+      assert(title.textContent === jiraIssue.title && getComputedStyle(title).fontWeight === '400' && !first.textContent?.includes('Repository'), 'A row leads with its title, and does not repeat the repository');
+      assert(row('ENG-1009').textContent?.includes('Awaiting review') === true, 'and says its own status');
       const search = element<HTMLInputElement>('input[aria-label="Search tickets"]', document, 'Search exists');
       press(window, '/'); await settle(); assert(document.activeElement === search, 'Slash jumps to search');
-      changeInput(search, 'timestamps'); await settle(); assert(cards().length === 1 && document.querySelector('.jira-count-label')?.textContent === '1 ticket assigned to Repository', 'Search narrows the tickets and their count');
+      changeInput(search, 'timestamps'); await settle(); assert(rows().length === 1 && row('ENG-1009') !== null, 'Search narrows the tickets');
       changeInput(search, ''); await settle();
-      button('Completed').click(); await until(() => document.querySelectorAll('.jira-list__group').length > 0);
-      const groups = [...document.querySelectorAll('.jira-list__group .jira-group-head__name')].map(value => value.textContent);
-      assert(groups.includes('Today') && groups.includes('Yesterday') && groups.includes('Earlier') && groups.includes('Completion date unavailable'), 'Completion groups expose recent and unknown dates');
-      assert(document.querySelectorAll('.jira-row').length === 7 && document.querySelector('.jira-content [aria-label^="Use agent to develop"]') === null && document.querySelector('.jira-count-label')?.textContent === '7 tickets assigned to Repository', 'Completed rows do not offer new development');
-      button('Open').click(); await until(() => document.querySelectorAll('.jira-column').length === 4);
-      button('List view').click(); await settle(); assert(document.querySelector('.jira-list') !== null, 'List remains available');
-      assert(await opened(() => document.querySelector<HTMLElement>('.jira-row[aria-label^="ENG-1009:"]')?.click()) === '1009', 'A row opens its ticket');
+      assert(await opened(() => element('.jira-news__hit', row('ENG-1009')).click()) === '1009', 'A row opens its ticket');
+      assert(await opened(() => { window.location.hash = jiraRoute({ connectionId: 'connection', cloudId: 'site', issueId: '1007' }, assignedTo.id); }) === '1007', 'So does the address of a ticket of this workspace');
+      element('[aria-label="Done"] > button').click(); await until(() => rows().length === 3 + 1 + completedIssues().length, 'Done opens to everything that is finished');
     },
     async 'loads assignee avatars and recovers from unavailable images'() {
       await mountPreview(false, false);
       const assignee = issue.assignee; assert(assignee !== null, 'Fixture has an assignee');
-      const avatar = () => document.querySelector<HTMLElement>('[aria-label^="ENG-1007:"] .jira-avatar');
+      const avatar = () => row('ENG-1007').querySelector<HTMLElement>('.jira-avatar');
       const image = () => avatar()?.querySelector('img');
       const source = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25"><rect width="25" height="25" fill="blue"/></svg>')}`;
       assert(avatar()?.textContent === 'AC' && !image(), 'Missing avatar retains initials without a GitHub request');
       issue = { ...issue, assignee: { ...assignee, avatarUrl: source } };
-      button('Refresh tickets').click(); await until(() => image()?.naturalWidth === 25);
+      checkNow(); await until(() => image()?.naturalWidth === 25);
       const loaded = image(); assert(loaded !== null && loaded !== undefined, 'Jira avatar loads');
       assert(loaded.src === source && loaded.width === 20 && loaded.height === 20 && loaded.referrerPolicy === 'no-referrer', 'Avatar uses the supplied source in the existing circular slot');
-      assert(avatar()?.title === 'Assignee: Alex Chen', 'Full assignee name remains available on hover');
+      assert(avatar()?.title === 'Alex Chen', 'Full assignee name remains available on hover');
       issue = { ...issue, assignee: { ...assignee, avatarUrl: 'data:image/png;base64,broken' } };
-      button('Refresh tickets').click(); await until(() => !image() && avatar()?.textContent === 'AC');
+      checkNow(); await until(() => !image() && avatar()?.textContent === 'AC');
       issue = { ...issue, assignee: { ...assignee, avatarUrl: source } };
-      button('Refresh tickets').click(); await until(() => image()?.naturalWidth === 25);
+      checkNow(); await until(() => image()?.naturalWidth === 25);
       assert(image()?.src === source, 'A changed source retries the same assignee after failure');
-      button('List view').click(); await settle(); assert(image()?.src === source, 'List cards use Jira avatars');
-      button('Completed').click(); await until(() => document.querySelector('.jira-list__group .jira-avatar img') !== null);
-      assert(document.querySelector<HTMLImageElement>('.jira-list__group .jira-avatar img')?.src === source, 'Completed rows use Jira avatars');
-      button('Open').click(); await until(() => avatar() !== null);
       issue = { ...issue, assignee: null };
-      button('Refresh tickets').click(); await until(() => avatar()?.getAttribute('aria-label') === 'Assignee: Unassigned');
+      checkNow(); await until(() => avatar()?.getAttribute('aria-label') === 'Unassigned');
       assert(avatar()?.querySelector('svg') !== null && !image(), 'Unassigned tickets retain the user icon');
     },
-    async 'lists assigned workspace tickets across boards, sites and assignees'() {
+    async 'asks Jira for the tickets of its workspace alone, page by page'() {
       await mountPreview(false, false);
-      const workspace = { id: 'workspace / one', name: 'Repository' };
+      const workspace = { id: 'workspace / one', name: 'Repository' }, person = (accountId: string) => ({ accountId, displayName: accountId, avatarUrl: null });
       issue = { ...issue, workspace, assignee: null };
-      const another = { ...issue, cloudId: 'other-site', connectionId: 'other', key: 'OPS-7', title: 'Work from another site' };
-      let assigned = [issue, another, { ...completedIssues()[0], workspace }];
-      let offline = false;
+      const later = { ...issue, id: '1020', key: 'ENG-1020', title: 'Work from the next page', assignee: person('sam') };
+      let moved = false;
       calls.length = 0;
-      window.bridge.listWorkspaceJiraIssues = async (id, refresh) => {
-        record('workspace-issues', id, refresh);
-        assert(id === workspace.id, 'Tickets are read by workspace identity');
-        return jiraPage(assigned, { fetchedAt: null, error: offline && refresh ? 'Some tickets could not be refreshed. Showing saved tickets.' : null });
+      window.bridge.listJiraIssues = async (_place, query, refresh, next) => {
+        record('issues', query, refresh, next);
+        if (!refresh) return jiraPage([], { fetchedAt: null });
+        const sprints = [{ id: 11, name: 'Sprint 31', state: 'active', startDate: null, endDate: null, boardId: 5 }];
+        // Without the workspace these are the people of the viewer's sprints, whatever repository their tickets belong to.
+        if (query.workspaceId === undefined) return jiraPage(query.mine ? [issue] : [{ ...later, id: '1030', key: 'ENG-1030', workspace: null }], { sprints });
+        return jiraPage(next === undefined ? [issue] : [issue, { ...later, workspace: moved ? assignedTo : workspace }], { nextPageToken: next === undefined && !moved ? 'next' : null, sprints });
       };
-      window.bridge.listJiraIssues = async () => { throw new Error('Workspace must not load filtered board tickets'); };
-      window.location.hash = jiraRoute(undefined, workspace.id); await settle();
+      const asked = () => calls.filter(call => call.name === 'issues' && call.args[1] === true).map(call => call.args[0] as JiraQuery);
       const mounted = root; assert(mounted !== null, 'Screen is mounted');
-      flushSync(() => mounted.render(<JiraScreen key="workspace" workspace={workspace} />));
-      await until(() => cards().length === 2);
-      assert(document.querySelector('.jira-count-label')?.textContent === '2 tickets assigned to Repository', 'All open assigned tickets are counted');
-      assert(document.querySelector('.jira-error') === null && calls.every(call => call.name !== 'issues'), 'No board read is needed');
-      assert(calls.filter(call => call.name === 'workspace-issues').every(call => call.args[1] === false), 'Opening the workspace reads saved tickets');
-      await filterStatus('In progress'); assert(cards().length === 0, 'Status filters within the workspace tickets');
-      await filterStatus('All');
-      button('List view').click(); await settle();
-      assert(document.querySelectorAll('.jira-list .jira-row').length === 2, 'Both sites remain visible in list view');
-      assert(await opened(() => document.querySelector<HTMLElement>('.jira-row[aria-label^="ENG-1007:"]')?.click()) === '1007', 'A row opens its ticket');
-      assert(await opened(() => button('Connector reliability', document.querySelector('.jira-row') ?? document).click()) === '1000', 'A parent opens as its own ticket');
-      assert(await opened(() => { window.location.hash = jiraRoute({ connectionId: 'connection', cloudId: 'site', issueId: '1007' }, workspace.id); }) === '1007', 'So does the address of a ticket of this workspace');
-      button('Completed').click();
-      await until(() => document.querySelectorAll('.jira-row').length === 1 && document.querySelector('.jira-row .card-key')?.textContent === 'ENG-2001', 'Completed workspace tickets are separate');
-      button('Open').click(); await until(() => document.querySelectorAll('.jira-row').length === 2);
-      offline = true;
-      button('Refresh tickets').click(); await until(() => document.querySelector('.slate-state')?.textContent?.includes('Showing saved tickets') === true);
-      assert(document.querySelectorAll('.jira-row').length === 2, 'A failed refresh preserves assigned tickets');
-      offline = false; assigned = [another];
-      button('Refresh tickets').click(); await until(() => document.querySelectorAll('.jira-row').length === 1);
-      assert(document.querySelector('.jira-row .card-key')?.textContent === 'OPS-7' && document.querySelector('.slate-state') === null, 'Reassigned tickets leave the old workspace');
+      flushSync(() => mounted.render(<JiraScreen workspace={workspace} />));
+      await until(() => rows().length === 1);
+      assert(asked().length === 1 && asked()[0].workspaceId === workspace.id && !asked()[0].mine && asked()[0].sprints === 'ANY', `It starts with everyone's, in any sprint: ${JSON.stringify(asked())}`);
+      button('Load more tickets').click(); await until(() => rows().length === 2, 'The next page comes when asked for');
+      assert(asked().length === 2 && asked()[1].workspaceId === workspace.id, 'and is asked for in the same list');
+
+      button('My team').click(); await until(() => asked().length === 5, 'Whose the team is comes first');
+      assert(asked().slice(2).map(query => query.workspaceId ?? 'anywhere').join() === `anywhere,anywhere,${workspace.id}` && asked()[4].people.join() === 'sam', `The team are the people of the viewer's sprints, not only those of the workspace: ${JSON.stringify(asked().slice(2))}`);
+      assert(localStorage.getItem('shifting:jira-workspace-lists')?.includes('team') === true && localStorage.getItem('shifting:jira-lists') === null, 'What is picked here leaves the list of My work alone');
+
+      button('Everyone').click(); await until(() => rows().length === 2);
+      moved = true;
+      checkNow(); await until(() => rows().length === 1, 'A ticket that was given to another workspace leaves the list');
     },
     async 'keeps a cached ticket visible offline'() {
       await mountPreview(true); await until(() => document.body.textContent?.includes('Jira is offline') ?? false);
@@ -771,27 +741,25 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       element('.pull-detail__body', page()).scrollTop = 300;
       await until(named, 'Its name joins the header');
     },
-    async 'shows a retryable failure and clears it on retry'() {
+    async 'shows saved tickets while Jira cannot be reached, and a retryable failure without any'() {
       await mountPreview(false, false);
-      const listIssues = window.bridge.listWorkspaceJiraIssues;
-      window.bridge.listWorkspaceJiraIssues = async (_workspaceId, refresh) => {
-        if (refresh) throw new Error('Jira could not be reached.');
-        return jiraPage([], { fetchedAt: null });
+      const answer = window.bridge.listJiraIssues, mounted = root; assert(mounted !== null, 'Screen is mounted');
+      const list = () => element('.wi-tickets').textContent ?? '';
+      const reopen = (key: string, saved: JiraIssue[]) => {
+        window.bridge.listJiraIssues = async (_place, _query, refresh) => refresh ? jiraPage(saved, { fetchedAt: null, error: 'Jira could not be reached.' }) : jiraPage(saved, { fetchedAt: null });
+        flushSync(() => mounted.render(<JiraScreen key={key} workspace={assignedTo} />));
       };
-      const mounted = root; assert(mounted !== null, 'Screen is mounted');
-      flushSync(() => mounted.render(<JiraScreen key="failing" workspace={assignedTo} />));
-      await until(() => cards().length === 0); button('Refresh tickets').click();
+      reopen('nothing saved', []);
       await until(() => document.querySelector('.slate-state') !== null);
-      assert(document.querySelector('.jira-content')?.textContent === 'Couldn’t load the ticketsJira could not be reached.Try again', `A failure is not mistaken for having no tickets: ${document.querySelector('.jira-content')?.textContent}`);
+      assert(list() === 'Couldn’t load your ticketsJira could not be reached.Try again', `A failure is not mistaken for having no tickets: ${list()}`);
       let finish: (() => void) | undefined;
-      window.bridge.listWorkspaceJiraIssues = async (workspaceId, refresh) => {
-        if (refresh) await new Promise<void>(resolve => { finish = resolve; });
-        return listIssues(workspaceId, refresh);
-      };
+      window.bridge.listJiraIssues = async (...asked) => { await new Promise<void>(resolve => { finish = resolve; }); return answer(...asked); };
       button('Try again').click(); await until(() => finish !== undefined);
-      assert(document.querySelector('.slate-state') === null && cards().length === 3, 'The saved tickets take its place at once');
-      finish?.(); await until(() => document.querySelector('.jira-content')?.getAttribute('aria-busy') === 'false');
-      assert(document.querySelector('.slate-state') === null && cards().length === 3, 'and stay once Jira has answered');
+      assert(button('Try again').ariaBusy === 'true', 'Trying again waits where it was asked');
+      await until(() => { finish?.(); return rows().length === 3 && document.querySelector('.slate-state') === null; }, 'and the tickets take its place');
+
+      reopen('saved', [issue]);
+      await until(() => rows().length === 1 && list().includes('Couldn’t refresh your tickets'), 'What is saved of them shows, and that Jira did not answer');
     },
     async 'marks automatic detail refresh'() {
       const interval = window.setInterval;
@@ -819,32 +787,24 @@ export async function run(richDescription: string): Promise<{ name: string; erro
         if (hidden) Object.defineProperty(document, 'hidden', hidden); else Reflect.deleteProperty(document, 'hidden');
       }
     },
-    async 'opens the whole card and gives the focus back when its ticket closes'() {
+    async 'opens the whole row and gives the focus back when its ticket closes'() {
       await mountPreview(false, false);
-      const card = element<HTMLElement>('.jira-card', document, 'Card exists');
-      assert(card.getAttribute('role') === 'button' && card.tabIndex === 0, 'The whole card is one keyboard control');
-      for (const selector of ['.jira-avatar', '.jira-priority']) {
-        const target = element<HTMLElement>(selector, card, 'Card metadata exists');
-        const bounds = target.getBoundingClientRect();
-        assert(target.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)), 'Whole-card click target preserves native metadata hover tooltips');
-      }
-      const bounds = card.getBoundingClientRect();
+      const hit = element<HTMLElement>('.jira-news__hit', row('ENG-1007'));
+      const bounds = row('ENG-1007').getBoundingClientRect();
       const asked: string[] = [];
       const listen = (event: Event) => { const target = (event as CustomEvent<ZoomedReference>).detail; if (target.kind === 'jira') asked.push(target.issueId); };
       window.addEventListener(ZOOM_REFERENCE, listen);
       const host = document.createElement('div'); document.body.append(host); const layer = createRoot(host);
       try {
-        await clickAt(bounds.left + bounds.width / 2, bounds.bottom - 8);
-        await until(() => asked.join() === '1007', 'Clicking the bottom of the card opens its ticket');
-        card.focus();
+        await clickAt(bounds.left + bounds.width / 2, bounds.bottom - 4);
+        await until(() => asked.join() === '1007', 'Clicking anywhere on the row opens its ticket');
+        hit.focus();
         await keyPress('Enter'); await until(() => asked.join() === '1007,1007', 'Enter does too');
         flushSync(() => layer.render(<JiraTicketLayer location={TICKET} onClose={() => layer.render(null)} />));
         await until(titled);
         assert(page().contains(document.activeElement) && page().getAttribute('role') === 'dialog' && page().getAttribute('aria-label') === 'Ticket ENG-1007', 'The ticket takes the focus and says what it is');
         await keyPress('Escape'); await until(() => document.querySelector('.ticket-page') === null, 'Escape closes it');
-        assert(document.activeElement === card, 'And gives the focus back to the card');
-        button('Connector reliability', card).click(); await settle();
-        assert(asked.at(-1) === '1000' && asked.length === 3, 'Parent ticket action remains independent of card click');
+        assert(document.activeElement === hit, 'And gives the focus back to the row');
       }
       finally { window.removeEventListener(ZOOM_REFERENCE, listen); layer.unmount(); host.remove(); }
     },
@@ -858,7 +818,8 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       const subtasks = element<HTMLElement>('section[aria-label="Subtasks"]', document); const links = element<HTMLElement>('section[aria-label="Linked tickets"]', document);
       const order = [element('[aria-label="Description"]', document), subtasks, links, element('.jira-activity', document)];
       assert(order.every((section, index, all) => index === 0 || Boolean(all[index - 1].compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Subtasks and links sit between the description and the activity');
-      assert([...links.querySelectorAll('.jira-part__end')].map(end => end.textContent).join('|') === 'relates to|is blocked by', 'Each link says how this ticket reads it');
+      const relations = [...links.querySelectorAll('.jira-part__relation')].map(group => `${group.querySelector('h4')?.textContent}: ${[...group.querySelectorAll('.jira-part__row small')].map(key => key.textContent).join()}`).join('|');
+      assert(relations === 'Relates to: ENG-1000|Is blocked by: ENG-1012', `The links stand under how this ticket reads them: ${relations}`);
       const row = element<HTMLElement>('.jira-part__row', subtasks); const name = element<HTMLElement>('.jira-cut', row); const end = element<HTMLElement>('.jira-part__end', row);
       assert(row.textContent?.includes('ENG-1011') === true && end.textContent?.startsWith('In Progress') === true, 'A subtask row shows its key, title and status');
       assert(name.scrollWidth > name.clientWidth && end.getBoundingClientRect().right <= row.getBoundingClientRect().right && row.scrollWidth <= row.clientWidth + 1, 'A long title truncates and keeps the status inside the row');

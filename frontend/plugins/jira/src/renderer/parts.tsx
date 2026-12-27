@@ -13,15 +13,15 @@
  */
 
 import { useState, type ReactNode } from 'react';
-import { Bookmark, Bug, Check, ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, ClipboardList, CornerDownRight, Equal, FolderGit2, Minus, UserRound, Zap } from 'lucide-react';
+import { EpicIcon } from '@shifting/ui/slate';
+import { Bookmark, Bug, Check, ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, ClipboardList, CornerDownRight, Equal, FolderGit2, Minus, UserRound } from 'lucide-react';
 import { useMenu } from '@shifting/ui/useMenu';
 import type { JiraIssue, JiraStatus, JiraUser } from '../contracts';
 import JiraIcon from './JiraIcon';
 import { jiraPriorityLevel, jiraWorkflowGroup } from './presentation';
 
 export const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-export const GROUP_TONES: Record<string, string> = { 'To do': 'todo', 'In progress': 'progress', 'In review': 'review', Done: 'done' };
-const PRIORITY_WORDS: Record<string, string> = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', lowest: 'Lowest' };
+const GROUP_TONES: Record<string, string> = { 'To do': 'todo', 'In progress': 'progress', 'In review': 'review', Done: 'done' };
 const PRIORITY_ICONS = { urgent: ChevronsUp, high: ChevronUp, medium: Equal, low: ChevronDown, lowest: ChevronsDown, neutral: Minus };
 
 /** A menu under the control before it; an outside press or Escape closes it, never the ticket around it. */
@@ -38,10 +38,6 @@ export function JiraWorkspaceBadge({ workspace }: { workspace: JiraIssue['worksp
   return workspace && <span className="jira-workspace" title={`Shifting workspace: ${workspace.name}`}><FolderGit2 size={12} aria-hidden="true" />{workspace.name}</span>;
 }
 
-export function JiraParent({ parent, onOpen }: { parent: NonNullable<JiraIssue['parent']>; onOpen: () => void }) {
-  return <button type="button" className="jira-parent" title={`Parent: ${parent.key} · ${parent.title}`} onClick={event => { event.stopPropagation(); onOpen(); }}><Zap size={12} aria-hidden="true" /><span>{parent.title}</span></button>;
-}
-
 /** How far a ticket is, as a circle that fills: to do, in progress, in review, done. */
 export function JiraStatusMark({ issue }: { issue: { status: JiraStatus } }) {
   const group = jiraWorkflowGroup(issue);
@@ -53,27 +49,12 @@ export function JiraStatusMark({ issue }: { issue: { status: JiraStatus } }) {
   </svg>;
 }
 
-export function StatusPill({ status }: { status: JiraStatus }) {
-  return <span className="jira-status"><JiraStatusMark issue={{ status }} />{status.name}</span>;
-}
-
 export function JiraTypeIcon({ type, size = 14 }: { type: string; size?: number }) {
   const name = type.toLowerCase().replace(/[^a-z]/g, '');
   const kind = name.includes('subtask') ? 'subtask' : ['bug', 'story', 'epic', 'task'].includes(name) ? name : 'other';
   // Outline shapes only: a boxed tick reads as a checkbox.
-  const Icon = kind === 'bug' ? Bug : kind === 'story' ? Bookmark : kind === 'epic' ? Zap : kind === 'task' ? ClipboardList : kind === 'subtask' ? CornerDownRight : JiraIcon;
+  const Icon = kind === 'bug' ? Bug : kind === 'story' ? Bookmark : kind === 'epic' ? EpicIcon : kind === 'task' ? ClipboardList : kind === 'subtask' ? CornerDownRight : JiraIcon;
   return <span className={`jira-type is-${kind}`} title={type} role="img" aria-label={type}><Icon size={size} aria-hidden="true" /></span>;
-}
-
-export function JiraPriority({ priority, detailed = false }: { priority: JiraIssue['priority']; detailed?: boolean }) {
-  if (priority === null) return null;
-  const level = jiraPriorityLevel(priority.name);
-  const Icon = PRIORITY_ICONS[level];
-  // A P-number also says in words how urgent it is; a named priority already does.
-  const word = detailed && /^p\d$/i.test(priority.name.trim()) ? PRIORITY_WORDS[level] : undefined;
-  return <span className={`jira-priority is-${level}`} role="img" title={`Priority: ${priority.name}`} aria-label={`Priority: ${priority.name}`}>
-    <Icon size={12} aria-hidden="true" /><span>{priority.name}</span>{word && <span className="jira-priority__word">{word}</span>}
-  </span>;
 }
 
 export function JiraAvatar({ person, size = 20, label = person?.displayName ?? 'Unassigned' }: { person: JiraUser | null; size?: number; label?: string }) {

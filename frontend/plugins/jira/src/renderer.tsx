@@ -12,7 +12,6 @@
  * limitations under the License.
  */
 
-export { default as JiraScreen } from './renderer/JiraScreen';
 export { JiraAvatar, JiraTypeIcon, JiraWorkspaceBadge, MenuItem, Popover } from './renderer/parts';
 export { JiraConnect, JiraSignedOut, JiraTicketPanel, JiraUnread, jiraHasTickets } from './renderer/JiraTickets';
 export { JiraListBar, JiraListTools } from './renderer/JiraListBar';
@@ -21,8 +20,8 @@ export { JiraActivity } from './renderer/JiraActivity';
 export { JiraFields } from './renderer/JiraFields';
 export { JiraStatusButton } from './renderer/JiraStatusButton';
 export { JiraLinks, JiraPart, JiraSubtasks } from './renderer/JiraWorkItems';
-export { useJiraNote, useJiraStore, useJiraTicket } from './renderer/ticketStore';
+export { useJiraNote, useJiraStore, useJiraTicket, useJiraTicketStates } from './renderer/ticketStore';
 export { useJiraTickets, type JiraTickets } from './renderer/useJiraTickets';
 export { default as JiraPage } from './renderer/JiraPage';
 export { default as JiraIcon } from './renderer/JiraIcon';
-export { JiraHostProvider, type JiraHost, type JiraIssueActionsProps } from './renderer/host';
+export { JiraHostProvider, type JiraHost } from './renderer/host';

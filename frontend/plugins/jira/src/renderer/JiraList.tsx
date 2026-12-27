@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import { exactTime } from '@shifting/ui/displayText';
 import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ArrowUp, Bot, CalendarDays, CheckCheck, ChevronDown, ChevronsUp, CircleDot, GitMerge, MessageSquare, UserRound, type LucideIcon } from 'lucide-react';
@@ -111,7 +112,7 @@ export function JiraList({ tickets, rows, selected, onSelect, finding, doneOpen,
       <span className="jira-news__cell is-status"><JiraStatusButton issue={issue} disabled={disabled} /></span>
       <span className="jira-news__cell is-priority">{issue.priority !== null && <JiraFieldControl at={at} issue={issue} field={listedField(issue, 'priority')} disabled={disabled} />}</span>
       <span className="jira-news__cell is-person"><JiraFieldControl bare at={at} issue={issue} field={listedField(issue, 'assignee')} disabled={disabled} /></span>
-      <time className="jira-news__age" dateTime={lines[0]?.at ?? issue.updatedAt} title={new Date(lines[0]?.at ?? issue.updatedAt).toLocaleString()}>{relativeTime(lines[0]?.at ?? issue.updatedAt, { suffix: false })}</time>
+      <time className="jira-news__age" dateTime={lines[0]?.at ?? issue.updatedAt} title={exactTime(lines[0]?.at ?? issue.updatedAt)}>{relativeTime(lines[0]?.at ?? issue.updatedAt, { suffix: false })}</time>
       {(loud || row.step !== null && !row.quiet) && <div className="jira-news__more">
         <div className="jira-news__lines">{lines.slice(0, LINES).map(line => <NewsLine key={line.key} line={line} />)}
           {note !== null && <div className="jira-news__line">{note}</div>}

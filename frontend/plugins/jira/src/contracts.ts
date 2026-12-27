@@ -105,6 +105,8 @@ export type JiraPlace = { connectionId: string; cloudId: string };
 export type JiraQuery = {
   boardId: number | null; sprintIds: number[]; sprints: 'ACTIVE' | 'BACKLOG' | 'ANY';
   mine: boolean; people: string[]; team: string | null; completed: boolean;
+  /** Only the tickets that belong to this Shifting workspace. */
+  workspaceId?: string;
 };
 export type JiraBridge = {
   getJiraConfig: () => Promise<{ configured: boolean }>;
@@ -123,7 +125,6 @@ export type JiraBridge = {
   readJiraNews: (place: JiraPlace, issueIds: string[], refresh?: boolean) => Promise<JiraTicketNews[]>;
   /** The viewer has seen these tickets as they are; answers with what each said before. */
   markJiraSeen: (place: JiraPlace, issueIds: string[]) => Promise<JiraTicketNews[]>;
-  listWorkspaceJiraIssues: (workspaceId: string, refresh?: boolean) => Promise<JiraIssuePage>;
   getJiraIssue: (location: JiraLocation, refresh?: boolean, automatic?: boolean) => Promise<JiraIssueDetail>;
   recordJiraRecentTouch: (location: JiraLocation, dwellSeconds: number) => Promise<void>;
   /** Looks up the ticket a link's key names now; everything after uses the returned issue id. */

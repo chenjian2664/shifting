@@ -195,11 +195,11 @@ async function pageHeaders(): Promise<void> {
       ['work-items', '.wi-head h1', '.wi-tabs [role="tab"]', '[aria-label="Sync now"]', '.wi-new button'],
       ['home', '.home-top .upfront__tab'],
       ['work', '.mw-bar h1', '.mw-bar [role="tab"]'],
-      ['assistant', '.assistant-page__head .bot-face', '.assistant-page__title'],
+      ['assistant', '.assistant-page__head h1', '.assistant-page__search', '.assistant-page__head [aria-label="New conversation"]'],
       ['calendar', '.cal-top h1', '.cal-top [role="tab"]', '.cal-step'],
       ['jira', '.mw-bar h1', '.mw-bar [role="tab"][aria-selected="true"]'],
-      ['recent', '.rc-head h1'],
-      ['workspaces', '.ws-head h1'],
+      ['recent', '.rc-head h1', '.rc-head [role="tab"]'],
+      ['workspaces', '.ws-head h1', '.ws-head [aria-pressed="true"]', '.ws-watch'],
       ['pulls', '.pulls-toolbar [role="tab"]', '[aria-label="Sync pull requests"]', '[aria-label="Toggle pull request details"]', '.work-head__tools [aria-label="More"]'],
     ];
     const browserEdge = () => element('.inapp-browser-overlay.is-beside').getBoundingClientRect().left;
@@ -243,7 +243,8 @@ async function pageHeaders(): Promise<void> {
     await window.bridge.openInAppBrowser('https://example.com/');
     await until(() => document.querySelector('.inapp-browser') !== null, 'The browser opens');
     button('Show beside the app').click();
-    await until(() => document.querySelector('.browser-workspace.is-beside') !== null, 'The browser moves beside the app');
+    await until(() => document.querySelector('.browser-workspace.is-beside') !== null && workList() === null, 'The browser moves beside the app, and the work list makes room');
+    toggle().click(); await workListArrived();
     const edge = browserEdge();
     for (const page of pages) await check(page, edge);
   }, {
@@ -312,7 +313,11 @@ async function expandedIssueBesideWorkList(): Promise<void> {
     await until(() => document.querySelector('.inapp-browser') !== null, 'The browser opens');
     button('Show beside the app').click();
     await until(() => document.querySelector('.inapp-browser-overlay.is-beside') !== null, 'The browser docks');
-    const edge = element('.inapp-browser-overlay').getBoundingClientRect().left;
+    const docked = () => element('.inapp-browser-overlay').getBoundingClientRect().left;
+    await workListArrived();
+    check(true, docked());
+    toggle.click(); await workListArrived();
+    const edge = docked();
     check(false, edge);
     toggle.click(); await workListArrived();
     check(true, edge);
@@ -498,7 +503,7 @@ async function localWorkAndTasksOverEpic(): Promise<void> {
     assert(localLayer()?.classList.contains('is-full') && onTop(element('[aria-label="Filter work (/)"]')),
       'The work list stays usable above the older card when local detail expands');
     const workCard = localLayer(); assert(workCard !== null, 'Work card exists');
-    const viewTask = [...workCard.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'View task');
+    const viewTask = [...workCard.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Open task');
     assert(viewTask !== undefined, 'Work detail offers its current task'); viewTask.click();
     await until(() => taskLayer()?.querySelector('.agt-screen') != null && loadedTasks.includes('current-attempt'), 'Current task page opens over work');
     assert(onTop(taskLayer()) && !onTop(localLayer()) && onTop(element('[aria-label="Filter work (/)"]')),
@@ -508,7 +513,8 @@ async function localWorkAndTasksOverEpic(): Promise<void> {
     assert(localLayer()?.classList.contains('is-full') && onTop(element('[aria-label="Filter work (/)"]')), 'Escape restores the expanded detail and list');
     localLayer()?.querySelector<HTMLButtonElement>('[aria-label="Close work item"]')?.click(); await settle();
     const links = linkedRow.querySelectorAll<HTMLButtonElement>('.epic-row__task');
-    assert(links.length === 2 && links[0].textContent?.includes('Completed') && links[1].textContent?.includes('Running'), 'Card names both past and current linked tasks');
+    assert(links.length === 2 && links[0].textContent?.includes('Completed') && !links[1].textContent?.includes('Running') && linkedRow.querySelector('.slate-spinner') !== null,
+      'Card names both past and current linked tasks, and its sign says that one runs');
     links[0].click();
     await until(() => taskLayer()?.querySelector('.agt-screen') != null && loadedTasks.includes('old-attempt'), 'Past task link opens the correct task page');
     assert(localLayer() === null && onTop(taskLayer()) && window.location.hash === '#/home', 'Task link does not bubble into opening local work or navigate');

@@ -25,9 +25,9 @@ it('renders settings and ticket surfaces using explicit host services without de
   const host: JiraHost = {
     bridge: createJiraBridge({ invoke }),
     openExternal: vi.fn(), openInAppBrowser: vi.fn(), settingsUrl: '#/jira-settings', generalSettingsUrl: '#/general-settings',
-    route: () => '#/jira', location: () => null, openTicket: vi.fn(), openWorkItem: vi.fn(),
-    createLocalChild: vi.fn(), useCovered: () => false, useUnsent: (_at, _key, initial) => useState(initial), useTasks: () => ({}),
-    acted: vi.fn(), IssueActions: () => null, Launch: () => null, Sites: () => null,
+    openTicket: vi.fn(), openWorkItem: vi.fn(),
+    createLocalChild: vi.fn(), useCovered: () => false, useUnsent: (_at, _key, initial) => useState(initial),
+    acted: vi.fn(), Sites: () => null, Dialog: ({ children }) => <div>{children}</div>,
     Markdown: ({ body }) => <p>{body}</p>, BetterWords: () => <button type="button">Better words</button>,
   };
   const settings = renderToStaticMarkup(<JiraHostProvider host={host}><JiraPage /></JiraHostProvider>);

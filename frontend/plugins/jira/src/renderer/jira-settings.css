@@ -1,36 +1,6 @@
 /* Jira keeps account consent and site identity together in the integration settings. */
-.jira-settings h1 { display: flex; align-items: center; gap: var(--space-2-5); }
-.jira-settings__intro { color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; margin: 0 0 var(--space-4); }
-.jira-settings__toolbar { flex-wrap: wrap; }
-.jira-settings .setw-btn-primary { display: inline-flex; align-items: center; gap: var(--space-1-5); }
-.jira-token-form { display: grid; gap: var(--space-2); padding: var(--card-pad-y) var(--space-4); }
-.jira-token-form h2 { margin: 0 0 var(--space-1-5); font-size: var(--ui-font-size); font-weight: 600; }
-.jira-token-form label { font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); }
-.jira-token-form .setw-input { width: 100%; min-width: 0; }
-.jira-token-form .setw-input:read-only { background: var(--accent); color: var(--foreground); }
-.jira-token-form .setw-footnote { margin: 0; line-height: 1.5; }
-.jira-token-form__label, .jira-token-form__actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-.jira-token-form__label { justify-content: space-between; }
-.jira-token-form__label .setw-link { display: inline-flex; align-items: center; gap: var(--space-1); }
-.jira-token-form__actions { justify-content: flex-end; margin-top: var(--space-2); }
-.jira-token-form__permissions { font-size: var(--font-size-sm); line-height: 1.5; color: var(--foreground); }
-.jira-token-form__permissions summary { cursor: pointer; }
-.jira-token-form__permissions p, .jira-token-form__permissions ul { margin: var(--space-2) 0 0; }
-.jira-account { margin-bottom: var(--space-4); }
-.jira-account .setw-row-sub { margin-left: var(--space-9); }
-.jira-account .setw-row-title { flex-wrap: wrap; }
-.jira-account__avatar { display: inline-flex; width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; align-items: center; justify-content: center; background: var(--muted); color: var(--foreground); font-size: var(--font-size-sm); font-weight: 600; }
-.jira-account__status { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-sm); font-weight: 400; color: var(--muted-foreground); }
-.jira-account__sites { padding: 0 var(--space-4) var(--card-pad-y) var(--space-14); display: grid; gap: var(--space-2); }
-.jira-account__sites > div { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-2-5); font-size: var(--font-size-sm); }
-.jira-account__sites strong { font-weight: 500; }
-.jira-account__sites span { color: var(--muted-foreground); }
-.jira-account__pending, .jira-account__remove { border-top: 1px solid var(--border); padding: var(--card-pad-y) var(--space-4); }
-.jira-account__pending p, .jira-account__remove p { display: flex; align-items: center; gap: var(--space-1-5); margin: 0 0 var(--space-3); color: var(--foreground); font-size: var(--font-size-sm); line-height: 1.5; }
-.jira-account__pairing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--font-size-sm); color: var(--muted-foreground); margin-bottom: var(--space-3); }
+.jira-token-permissions summary { cursor: pointer; }
+.jira-token-permissions ul { margin: var(--space-2) 0 0; }
+.jira-account__avatar { display: inline-flex; width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; align-items: center; justify-content: center; background: var(--muted); color: var(--foreground); font-size: var(--font-size-sm); line-height: 16px; font-weight: 600; }
+.jira-account__pairing { flex-wrap: wrap; font-size: var(--font-size-sm); line-height: 16px; color: var(--muted-foreground); }
 .jira-account__pairing strong { font: 600 var(--font-size-xl) var(--font-mono); letter-spacing: 2px; color: var(--foreground); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--fill); user-select: all; }
-.jira-account__actions, .jira-account__remove > div { display: flex; gap: var(--space-2); }
-.jira-account__notice, .jira-account__error { font-size: var(--font-size-sm); line-height: 1.5; padding: 0 var(--space-4) var(--card-pad-y); }
-.jira-account__notice .setw-badge { margin-right: var(--space-1-5); }
-.jira-account__error { color: var(--destructive); }
-@media (max-width: 800px) { .jira-account .setw-row { flex-wrap: wrap; } .jira-account .setw-row-controls { margin-left: var(--space-9); } }

@@ -15,7 +15,7 @@
 import { createRoot } from 'react-dom/client';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { prDetail } from '../../pulls/fixtures/pullRequest';
-import { arrived, assert, changeInput, press, settle, showPage, until, element } from '../../fixtures/harness';
+import { arrived, assert, changeInput, headerChoice, press, settle, showPage, until, element } from '../../fixtures/harness';
 import { controlClock } from '../../fixtures/reactFixture';
 import type { Bridge } from '../../types';
 import type { EpicRecordDto, GoalItemDto, HostingProviderName, IssueCard, IssueCardPage, WorkDraftReply, WorkDraftRequest, WorkItemDto, UnifiedWorkItem, WorkItemContextLink } from '../contracts';
@@ -56,7 +56,19 @@ function projected(work: WorkItemDto): UnifiedWorkItem {
 }
 const tabs = () => [...document.querySelectorAll('[role="tab"]')].map(value => value.firstChild?.textContent).join('|');
 const selectedTab = () => document.querySelector('[role="tab"][aria-selected="true"]')?.firstChild?.textContent;
-const rows = () => [...document.querySelectorAll<HTMLElement>('.wi-rows .issues-row')];
+const rows = () => [...document.querySelectorAll<HTMLElement>('.wi-rows .wi-item')];
+/** The status button of the local work that is open, and what its list offers. */
+const statusButton = () => element<HTMLButtonElement>('.work-items .status-menu__button');
+const status = () => statusButton().textContent?.trim();
+const statuses = async () => {
+  statusButton().click(); await settle();
+  return [...document.querySelectorAll<HTMLButtonElement>('.status-menu__list:not([data-leaving]) [role="menuitemradio"]')];
+};
+const setStatus = async (name: string) => {
+  const choice = (await statuses()).find(each => each.textContent === name);
+  assert(choice !== undefined, `The status list offers ${name}`); choice.click(); await settle();
+};
+const push = async () => { (await headerChoice('Push to GitHub or Jira…')).click(); await settle(); };
 // A repository with no open issues stored, for scenarios about local work.
 const noIssues = {
   fetchWorkspaceIssues: async () => ({ repositoryId: 1, repository: { owner: 'example-org', repo: 'example-repo' }, issues: [], page: 0, pageSize: 50, totalIssues: 0,
@@ -101,7 +113,6 @@ export async function markdownHistory() {
       return pull;
     },
     listJiraConnections: async () => [],
-    listWorkspaceJiraIssues: async () => ({ issues: [], fetchedAt: null, error: null, nextPageToken: null, sprints: [], teams: [] }),
   } satisfies Partial<Bridge> });
   window.location.hash = workItemRoute(workspace.id, work.id);
   const host = document.createElement('main'); host.style.cssText = 'height:100vh'; document.body.append(host);
@@ -113,10 +124,14 @@ export async function markdownHistory() {
     root.render(<LocalWorkItems workspace={{ ...workspace, selectedOwner: 'fork' }} zoomedItemId={work.id} />);
     await until(() => host.querySelectorAll('a[href$="/pull/42"]').length === 3 && reads.includes(404), 'Description and history resolve pull titles');
     const description = element<HTMLElement>('.pr-description > .markdown-body', host);
-    const history = element<HTMLElement>('.work-items__history', host);
-    const details = [...history.querySelectorAll<HTMLElement>('.work-items__event-detail')];
-    assert(details[0]?.textContent?.startsWith('Checks failed on ') === true && details[1]?.textContent?.includes('Original work title') === true,
-      'History shows the latest event first and creation last');
+    const history = element<HTMLDetailsElement>('.work-items__history', host);
+    assert(!history.open, 'History is folded');
+    history.querySelector('summary')?.click(); await settle();
+    const events = [...history.querySelectorAll<HTMLElement>(':scope > .work-items__event')];
+    assert(events.map(event => event.textContent?.replace(/ · .*/s, '')).join('|').startsWith('Checks failed on Fix example behavior #42: unit-tests|Created this work item'), `History shows the latest event first and creation last: ${history.textContent}`);
+    assert(events.every(event => event.offsetHeight === 28), 'and each is one line');
+    events[1].querySelector('summary')?.click(); await settle();
+    const details = [...history.querySelectorAll<HTMLElement>('.markdown-body')];
     assert(work.history[0].operationId === 'created' && work.history[1].operationId === 'receipt', 'Displaying history does not mutate its saved order');
     assert(description.querySelector('h3')?.textContent === 'Current context', 'The current description renders Markdown');
     assert(history.querySelector('h3')?.textContent === 'Description' && history.textContent?.includes('Original work title') === true
@@ -148,7 +163,7 @@ export async function markdownHistory() {
     button('Delivered example fix').click();
     assert(JSON.stringify(zooms.at(-1)) === JSON.stringify({ kind: 'pull', repo: pull.repo, number: pull.number, workspaceId: workspace.id }),
       'The Development pull request opens the native pull detail');
-    button('Push to remote…').click();
+    await push();
     await until(() => host.querySelector('.work-items__preview a[href$="/pull/42"]') !== null, 'The publication preview resolves the same references');
     return true;
   }
@@ -216,7 +231,7 @@ export async function contextLinks() {
     root.render(<LocalWorkItems workspace={workspace} zoomedItemId={work.id} />);
     await until(() => document.querySelector('.work-items__context-links [role="alert"]') !== null, 'Failed lookup is visible');
     assert(catalogReads.every(localOnly => localOnly), 'Opening local work does not load the remote catalog');
-    assert([...document.querySelectorAll('button')].every(value => value.textContent?.trim() !== 'View task'), 'A deleted task is not the one at work');
+    assert([...document.querySelectorAll('button')].every(value => value.textContent?.trim() !== 'Open task'), 'A deleted task is not the one at work');
     assert(document.querySelector('[aria-label="Unlink Before publication"]') !== null, 'Saved links can still be removed when lookup fails');
     button('Try again').click();
     await until(() => document.querySelector('.work-items__context-links')?.textContent?.includes('Published local reference') === true, 'Retry resolves current titles');
@@ -283,6 +298,7 @@ export async function run() {
     refreshWorkspaceIssues: async () => { syncs++; return stored(); },
     getWorkspaceMetadata: async () => { throw new Error('Metadata is not synchronized'); },
     listJiraConnections: async () => [jiraConnection],
+    listJiraIssues: async () => ({ issues: [], fetchedAt: now, error: null, nextPageToken: null, sprints: [], teams: [] }),
     createWorkItem: async (_workspace, request) => { const work = local(request.id, request.title, request.acceptanceCriteria); items = [...items, projected(work)]; return work; },
     publishWorkItem: async (_workspace, id, request) => {
       assert(request.source === 'ISSUE' && request.expectedRevision === 0, 'Publication uses the selected destination and preview revision');
@@ -310,17 +326,19 @@ export async function run() {
   const state = async (value: string) => { const select = element<HTMLSelectElement>('[aria-label="State"]'); select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); await settle(); };
   assert(tabs() === 'All|Local|GitHub|Jira', `One row of source tabs: ${tabs()}`);
   assert(selectedTab() === 'All' && rows().length === 2, 'All lists the work and the repository\'s open issues together');
+  assert(document.querySelector('.wi-detail') === null && element('.wi-list').offsetWidth === host.offsetWidth, 'The list has the whole page until an item is opened');
   const filters = [...document.querySelectorAll('.wi-filters select')].map(value => value.getAttribute('aria-label')).join('|');
   assert(filters === 'State|Label|Assignee|Kind|Epic', `One filter bar, with no Repository inside a repository: ${filters}`);
   assert(syncs === 1 && document.querySelector('.wi-head')?.textContent?.includes('Synced') === true, 'An old stored copy syncs once on opening, and the header says when');
   tab('GitHub'); await settle(); await settle();
   assert(selectedTab() === 'GitHub' && rows().length === 1 && rows()[0].textContent?.includes('Retry a stalled sync #44') === true
-    && document.querySelector('.issues-search, .pulls-list') === null, 'GitHub lists the issues with the shared card under the page\'s own filter bar');
+    && document.querySelector('.issues-search, .pulls-list') === null, 'GitHub lists the issues under the page\'s own filter bar');
+  assert(rows()[0].textContent?.includes('alice') === true && !rows()[0].textContent?.includes('example-repo'), `A row says who opened it, and not the repository of the whole list: ${rows()[0].textContent}`);
   type('[aria-label="Search work items"]', '#44'); await settle(); await settle();
   assert(issueReads.at(-1) === '0:#44', `The search goes to the stored issues, not only the loaded rows: ${issueReads.join()}`);
   type('[aria-label="Search work items"]', ''); await settle(); await settle();
   tab('Jira'); await settle(); await settle();
-  assert(document.querySelector('.jira-screen .jira-header') !== null && selectedTab() === 'Jira', 'Jira keeps the original screen under its tab');
+  assert(document.querySelector('.wi-tickets__bar .jira-list-bar') !== null && selectedTab() === 'Jira', 'Jira lists the repository\'s tickets under its tab');
   button('New').click(); await settle();
   button('Jira ticket').click();
   await until(() => selectedTab() === 'All' && document.querySelector<HTMLSelectElement>('.new-work [aria-label="Create as"]')?.value === 'JIRA',
@@ -361,11 +379,11 @@ export async function run() {
   assert(publicationCount() === 0 && items.length === 4, 'Creation remains local and never calls publication');
   await until(() => document.querySelector('.wi-detail .pull-detail')?.textContent?.includes('one request is active per workspace') === true, 'Full context survives creation and selection');
   const savedId = items[3].id;
-  button('Push to remote…').click(); await settle();
+  await push();
   assert(publicationCount() === 0 && document.querySelector('.work-items__publish')?.textContent?.includes('one request is active per workspace'), 'Preview is reviewable before the explicit remote action');
   button('Create GitHub issue').click(); await settle(); await settle();
   assert(publicationCount() === 1 && items[3].id === savedId && items[3].source === 'ISSUE', 'Explicit publication keeps the same local identity');
-  await until(() => document.querySelector('.wi-detail .pr-meta')?.textContent?.includes('Local + GitHub #43') === true, 'The pushed item says where it is visible');
+  await until(() => document.querySelector('.wi-detail .work-head__facts')?.textContent?.includes('On GitHub#43') === true, 'The pushed item says where it is visible');
 
   button('New').click(); await settle();
   button('GitHub issueexample-org/example-repo').click(); await settle();
@@ -380,13 +398,13 @@ export async function run() {
   const capture = () => { start = takeEpicStart(workspace.id); };
   window.addEventListener(EPIC_START, capture);
   const inCard = document.querySelector<HTMLElement>('.work-items__dev-row > button');
-  assert(inCard?.textContent === 'Start development' && getComputedStyle(inCard).color === getComputedStyle(document.body).color, 'Its button in the card must not look as if it were off');
-  button('Start development').click();
+  assert(inCard?.textContent === 'Start task' && getComputedStyle(inCard).color === getComputedStyle(document.body).color, 'Its button in the card must not look as if it were off');
+  button('Start task').click();
   await confirmStart(document.body);
   window.removeEventListener(EPIC_START, capture);
   assert(JSON.stringify(start).includes('"itemId":"seed"') && JSON.stringify(start).includes('"sourceId":"seed"'), 'Development is bound to the retained work item instead of a copied title');
-  assert(JSON.stringify(start).includes('"send":true'), 'Start development starts the agent without asking the user to send a generated prompt');
-  button('Close locally').click(); await settle(); await settle();
+  assert(JSON.stringify(start).includes('"send":true'), 'Start task starts the agent without asking the user to send a generated prompt');
+  await setStatus('Closed'); await settle();
   window.dispatchEvent(new CustomEvent(GOALS_CHANGED, { detail: workspace.id })); await settle(); await settle();
   assert(!rows().some(row => row.textContent?.includes('Improve work item context')), 'Closed work leaves Open');
   await state('closed');
@@ -422,8 +440,6 @@ export async function finishLocalWork() {
   window.location.hash = workItemRoute(workspace.id, work.id);
   const host = document.createElement('main'); host.style.cssText = 'height:100vh'; document.body.append(host);
   const root = createRoot(host);
-  const status = () => document.querySelector('.work-items .pr-state')?.textContent?.trim();
-  const rows = () => document.querySelectorAll('.wi-rows .issues-row');
   const state = async (value: string) => { const select = element<HTMLSelectElement>('[aria-label="State"]'); select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); await settle(); };
   const refresh = async () => { window.dispatchEvent(new CustomEvent(GOALS_CHANGED, { detail: workspace.id })); await settle(); await settle(); };
   try {
@@ -431,39 +447,42 @@ export async function finishLocalWork() {
     const pane = element<HTMLElement>('.work-items .pull-detail');
     const width = pane.style.width; pane.style.width = '360px'; await settle();
     const bounds = pane.getBoundingClientRect();
-    assert([...pane.querySelectorAll('.pull-detail__header-actions button')].every(control => {
+    assert([...pane.querySelectorAll<HTMLElement>('.work-head :is(button, select)')].filter(control => control.offsetHeight > 0).every(control => {
       const rectangle = control.getBoundingClientRect(); return rectangle.left >= bounds.left && rectangle.right <= bounds.right;
-    }), 'All detail actions remain inside a narrow work-item pane');
+    }), 'All of the header remains inside a narrow work-item pane');
     pane.style.width = width; await settle();
-    button('Mark finished').click();
+    assert((await statuses()).map(each => each.textContent).join() === 'Planned,Done,Closed', 'Open work can be done or closed');
+    statusButton().click(); await settle();
+    await setStatus('Done');
     await until(() => document.querySelector('[role="alert"]')?.textContent === 'Unable to save finished status', 'Save failures are visible');
-    assert(rows().length === 1 && !button('Mark finished').disabled, 'A failed finish leaves work open and can be retried');
-    button('Mark finished').click(); await settle();
-    assert(button('Mark finished').ariaBusy === 'true' && button('Close locally').disabled, 'Mark finished waits, and the other lifecycle actions are off');
-    button('Mark finished').click(); await settle();
-    assert(decisions.length === 2 && rows().length === 1, 'Pending clicks do not send duplicate decisions or show unsaved completion');
+    assert(rows().length === 1 && status() === 'Planned' && statusButton().ariaDisabled === null, 'A failed finish leaves work open and can be retried');
+    await setStatus('Done');
+    assert(statusButton().ariaBusy === 'true' && element<HTMLSelectElement>('[aria-label="Priority"]').disabled, 'The status waits, and the other choices are off');
+    assert((await statuses()).length === 0 && decisions.length === 2 && rows().length === 1, 'Pending clicks do not send duplicate decisions or show unsaved completion');
     assert(pending.resolve !== undefined, 'The finish request is waiting'); pending.resolve();
-    await until(() => status() === 'Finished', 'Successful completion shows Finished');
+    await until(() => status() === 'Done', 'Successful completion shows Done');
     await refresh();
-    assert(rows().length === 0, 'Finished work leaves Open');
+    assert(rows().length === 0, 'Work that is done leaves Open');
     assert(document.querySelector('[role="alert"]') === null, 'Retry clears the failed save error');
-    assert([...document.querySelectorAll('button')].every(value => value.textContent?.trim() !== 'Mark finished'), 'Finished work does not offer completion again');
-    assert(document.querySelector('.work-items__history')?.textContent?.includes('Marked this finished') === true, 'History names the completion action');
+    assert((await statuses()).map(each => each.textContent).join() === 'Done,Open again', 'Work that is done only opens again');
+    statusButton().click(); await settle();
+    assert(document.querySelector('.work-items__history')?.textContent?.includes('Marked this done') === true, 'History names the completion action');
     assert(element<HTMLSelectElement>('[aria-label="Done when"]').value === 'MERGED_DELIVERY', 'The completion rule remains unchanged');
     await state('done');
-    assert(rows().length === 1, 'Done lists the finished item');
-    button('Reopen local work').click();
-    await until(() => status() === 'Working', 'Finished work can be reopened');
+    assert(rows().length === 1, 'Done lists the item');
+    await setStatus('Open again');
+    await until(() => status() === 'In progress', 'Work that was done can be opened again');
     await refresh(); await state('open');
-    assert(rows().length === 1, 'Reopened work is open again');
-    button('Close locally').click();
+    assert(rows().length === 1, 'and is in Open again');
+    await setStatus('Closed');
     await until(() => status() === 'Closed', 'Closing still records the separate Closed state');
     await refresh();
     assert(rows().length === 0, 'Closed work leaves Open');
     await state('closed');
     assert(rows().length === 1, 'The Closed state lists closed work');
-    button('Mark finished').click();
-    await until(() => status() === 'Finished', 'Closed work can be marked Finished directly');
+    assert(rows()[0].closest('.wi-page')?.querySelector('.wi-chip > .issue-mark.is-draft') !== null, 'and its filter wears the mark of closed work');
+    await setStatus('Done');
+    await until(() => status() === 'Done', 'Closed work can be marked done directly');
     await refresh();
     assert(rows().length === 0, 'Finishing closed work moves it from Closed');
     await state('done');
@@ -494,7 +513,7 @@ export async function localEpicScrolling() {
   const host = document.createElement('main'); host.style.cssText = 'height:100vh'; document.body.append(host);
   const root = createRoot(host);
   const checkScroll = async (surface: string) => {
-    const header = element('.pull-detail__header');
+    const header = element('.work-head');
     const headerTop = header.getBoundingClientRect().top;
     const body = element<HTMLElement>('.pull-detail__body', document, `${surface}: the Work tab has a scrollable body`);
     const end = element('.epic-proposal__section:last-child');
@@ -576,12 +595,13 @@ export async function localEpic() {
   const host = document.createElement('main'); host.style.cssText = 'height:100vh'; document.body.append(host);
   const root = createRoot(host);
   root.render(<WorkItemsPage workspace={workspace} />); await settle(); await settle();
-  await until(() => document.querySelector('[aria-label="Mark as Epic"]') !== null, 'The linked item opens in the detail');
-  button('Mark as Epic').click();
-  await until(() => document.querySelector('.epic-view__title')?.textContent === parent.title, 'Marking a local item opens its Work tab');
+  await until(() => document.querySelector('.work-items .work-head') !== null, 'The linked item opens in the detail');
+  (await headerChoice('Mark as Epic')).click();
+  await until(() => document.querySelector('.epic-view')?.ariaLabel === `Epic: ${parent.title}`, 'Marking a local item opens its Work tab');
   assert(calls.includes('mark parent true') && calls.includes(`read ${epicId}`) && !calls.some(call => call.startsWith('publish')), 'Marking and reading the Epic stay local');
   assert(document.querySelector('[aria-label="Start development of Private connector cleanup"]') === null, 'An Epic is not offered as an executable task');
-  assert([...document.querySelectorAll('button')].every(value => value.textContent?.trim() !== 'Start development'), 'The parent detail cannot start development');
+  assert([...document.querySelectorAll('button')].every(value => value.textContent?.trim() !== 'Start task'), 'The parent detail cannot start a task');
+  assert(document.querySelector('.work-items .work-head__facts') === null || document.querySelector('.work-head .epic-tabs') !== null, 'Its two views stand in the header');
   button('Add existing').click(); await settle();
   const result = element<HTMLElement>('.epic-view__results .goal-result', document, 'Existing local work is available to add');
   assert(result.textContent?.includes('Fix the Hive parser') === true && !document.querySelector('.epic-view__results')?.textContent?.includes('Earlier local Epic'), 'Epics cannot be nested');
@@ -600,13 +620,13 @@ export async function localEpic() {
   window.location.hash = workItemRoute(workspace.id); await settle();
   window.location.hash = workItemRoute(workspace.id, 'parent'); await settle(); await settle();
   await until(() => document.querySelector('.epic-tabs') !== null, 'The local Epic opens again');
-  button('Push to remote…').click(); await settle();
+  await push();
   assert(document.querySelector('.work-items__publish') !== null && !calls.some(call => call.startsWith('publish')), 'Pushing opens the preview even when the Epic Work tab was selected');
   button('Create GitHub issue').click(); await settle(); await settle();
   assert(items.find(item => item.id === 'parent')?.work?.isEpic === true && workItems().filter(item => item.epicId === epicId).length === 2, 'Publication preserves the Epic marker and children');
   const workTab = element<HTMLButtonElement>('.epic-tabs button:last-child', document, 'The published local Epic retains its Work tab');
   workTab.click(); await settle();
-  assert(document.querySelector('.epic-view__counts')?.textContent?.includes('0 of 2 done') === true, 'Publication keeps progress under the local identity');
+  assert(document.querySelector('.epic-tabs__progress')?.textContent === '0/2' && document.querySelector('.epic-view__filters')?.textContent?.startsWith('All2') === true, 'Publication keeps progress under the local identity');
 
   const promptHost = document.createElement('div'); document.body.append(promptHost); const promptRoot = createRoot(promptHost);
   let zoomed: ZoomedReference | null = null;
@@ -622,11 +642,12 @@ export async function localEpic() {
   assert(JSON.stringify(zoomed) === JSON.stringify({ kind: 'work', workspaceId: workspace.id, itemId: 'parent' }), 'The task opens the local Epic instead of its published issue');
   promptRoot.unmount(); promptHost.remove();
   window.location.hash = workItemRoute(workspace.id, 'existing'); await settle(); await settle();
-  const parentLink = [...document.querySelectorAll<HTMLButtonElement>('.work-items__dev-row button')].find(value => value.textContent?.includes(parent.title));
-  assert(parentLink !== undefined, 'A child shows its local Epic'); zoomed = null; parentLink.click();
+  const parentLink = element<HTMLButtonElement>('.work-head .work-fact--parent button');
+  assert(parentLink.textContent === `#50 ${parent.title}0/2`, `A child shows its local Epic and how far that is: ${parentLink.textContent}`); zoomed = null; parentLink.click();
   assert(JSON.stringify(zoomed) === JSON.stringify({ kind: 'work', workspaceId: workspace.id, itemId: 'parent' }), 'The child detail opens its local Epic after publication');
   window.removeEventListener(ZOOM_REFERENCE, onZoom);
-  assert(document.querySelector<HTMLButtonElement>('[aria-label="Mark as Epic"]')?.disabled === true, 'A child cannot itself become an Epic');
+  const own = await headerChoice('Mark as Epic');
+  assert(own.disabled && own.textContent?.includes('Take it out of its Epic first') === true, 'A child cannot itself become an Epic, and its menu says why');
 
   items = items.map(item => item.work?.epicId === epicId ? { ...item, work: { ...item.work, state: 'DONE' } } : item);
   window.dispatchEvent(new CustomEvent(GOALS_CHANGED, { detail: workspace.id }));
@@ -634,11 +655,11 @@ export async function localEpic() {
   button('Conclude Epic').click(); await settle(); button('Conclude').click(); await settle(); await settle();
   assert(calls.includes(`conclude ${epicId}`) && document.querySelector('.epic-view__concluded') !== null, 'Local Epics conclude with an outcome');
   assert(document.querySelector('.epic-view__concluded')?.textContent?.includes('GitHub') === false, 'Concluding a local Epic does not offer an unrelated remote close action');
-  document.querySelector<HTMLButtonElement>('[aria-label="Unmark as Epic"]')?.click(); await settle(); await settle();
+  (await headerChoice('Unmark as Epic')).click(); await settle(); await settle();
   assert(document.querySelector('dialog')?.textContent?.includes('2 work items leave the Epic') === true, 'Unmarking previews the local membership changes');
   button('Unmark').click(); await settle(); await settle();
   assert(calls.includes('mark parent false') && workItems().filter(item => item.epicId === epicId).length === 0 && items.length === 4, 'Unmarking preserves all work and removes only the grouping');
-  assert(document.querySelector('.epic-tabs') === null && document.querySelector('[aria-label="Mark as Epic"]') !== null, 'Unmarked work returns to its normal detail');
+  assert(document.querySelector('.epic-tabs') === null && await headerChoice('Mark as Epic') !== null, 'Unmarked work returns to its normal detail');
   root.unmount(); host.remove();
   return true;
 }
@@ -689,16 +710,19 @@ export async function trackedIssues() {
     type('[aria-label="Search work items"]', '');
     await until(() => titles() === 'Local item,Plain bug,Started bug,Started idea', `Clearing brings all back: ${titles()}`);
 
+    const topOf = (title: string) => rows().find(each => each.textContent?.includes(title))?.getBoundingClientRect().top;
+    const pressedAt = topOf('Plain bug');
     pick('Plain bug');
     await until(() => window.location.hash.endsWith('/issues/45'), 'The issue opens'); await settle(); await settle();
+    assert(element('.wi-list').offsetWidth === 420 && topOf('Plain bug') === pressedAt, `The first press opens the pane, and the pressed row stays where it was: ${pressedAt} then ${topOf('Plain bug')}`);
     assert(selectedTab() === 'All' && titles().includes('Local item'), `Opening an issue from All stays in All: ${selectedTab()}`);
     window.location.hash = '#/workspaces/workspace/issues/46';
     await until(() => selectedTab() === 'GitHub', 'A link to another issue still opens its own tab');
     tab('All'); await until(() => selectedTab() === 'All', 'Back to All');
 
     pick('Local item');
-    await until(() => [...document.querySelectorAll('button')].some(each => each.textContent?.trim() === 'Push to remote…'), 'The local item opens');
-    button('Push to remote…').click(); await settle();
+    await until(() => [...document.querySelectorAll('button')].some(each => each.title === 'Change the status'), 'The local item opens'); await settle();
+    await push();
     button('Create GitHub issue').click();
     await until(() => rows().some(each => each.textContent?.includes('#50')), 'The pushed item shows its issue number');
     document.dispatchEvent(new Event('visibilitychange')); await settle(); await settle();
@@ -771,7 +795,6 @@ export async function slowWork() {
     },
     decideWorkItem: async (_workspace, _id, { priority }) => { await ask(`priority ${priority}`); work = { ...work, revision: work.revision + 1, priority: priority ?? work.priority }; return work; },
     listJiraConnections: () => answer([jiraConnection]), workItemLinkCandidates: () => answer([pull]), workItemJiraTypes: () => answer([{ id: '1', name: 'Task' }]),
-    setWorkspaceIssueEpic: async () => { await ask('epic'); return { isEpic: true, epicId: 'ISSUE:github.com:1', developmentTask: null }; },
     linkWorkItem: async () => { await ask('link'); work = { ...work, revision: 1, links: [pull] }; return work; },
     publishWorkItem: async () => { await ask('publish'); return work; },
     createWorkItem: async (_id, request) => { await ask('create'); return local(request.id, request.title, ''); },
@@ -781,14 +804,6 @@ export async function slowWork() {
   const failure = () => document.querySelector('.slate-state')?.textContent;
   try {
     root.render(<WorkItemsPage workspace={null} />); await settle(); await settle();
-    const flags = () => [...document.querySelectorAll<HTMLButtonElement>('.wi-rows [aria-label="Mark as Epic"]')];
-    press(flags()[0]); await settle(); press(flags()[0]); await settle();
-    assert(asked.length === 1 && flags()[0].ariaBusy === 'true' && document.activeElement === flags()[0] && flags()[1].disabled, 'Only the pressed flag waits, and takes no second press');
-    asked[0].answer.reject(new Error(REFUSED)); await settle();
-    assert(element('.wi-error').textContent === REFUSED && flags()[0].ariaBusy === null, 'A refusal says why');
-    press(flags()[0]); await settle(); asked[1].answer.resolve(); await settle();
-    assert(document.querySelector('.wi-error') === null && document.querySelector('.wi-rows [aria-label="Unmark as Epic"]') !== null, 'The next try marks it');
-
     rows().find(row => row.textContent?.includes('Write the guide'))?.click(); await settle(); await settle();
     offline = true;
     press(button('Link')); await until(() => failure() !== undefined, 'A search that fails says so');
@@ -798,10 +813,10 @@ export async function slowWork() {
     const link = element<HTMLButtonElement>('[aria-label="Link Keep the note"]');
     press(link); await settle();
     assert(link.ariaBusy === 'true' && link.textContent === 'Link', 'Link waits in place');
-    asked[2].answer.resolve(); await until(() => document.querySelector('[aria-label="Unlink Keep the note"]') !== null, 'The pull request is linked');
+    asked[0].answer.resolve(); await until(() => document.querySelector('[aria-label="Unlink Keep the note"]') !== null, 'The pull request is linked');
 
     offline = true;
-    press(button('Push to remote…')); await settle();
+    await push();
     [...document.querySelectorAll<HTMLButtonElement>('.work-items__dests button')][1].click(); await settle();
     assert(failure() === `Couldn’t load your Jira sites${REFUSED}Try again` && document.querySelector('.work-items__fields') === null, `The panel says what it lacks: ${failure()}`);
     offline = false;
@@ -811,7 +826,7 @@ export async function slowWork() {
     [...document.querySelectorAll<HTMLButtonElement>('.work-items__dests button')][0].click(); await settle();
     press(button('Create GitHub issue')); await settle();
     assert(button('Create GitHub issue').ariaBusy === 'true' && button('Cancel').disabled && button('Link', element('.work-items__publish')).disabled, 'Publishing waits on its own button');
-    asked[3].answer.reject(new Error(REFUSED)); await settle(); await settle();
+    asked[1].answer.reject(new Error(REFUSED)); await settle(); await settle();
     assert(element('.work-items__publish .issues-error').textContent === REFUSED && !button('Create GitHub issue').disabled, 'A refusal says why and can be tried again');
 
     // New work: its Create waits, and what its place needs to know is read again.
@@ -820,11 +835,11 @@ export async function slowWork() {
     type('.new-work [aria-label="Title"]', 'Name the note'); await settle();
     press(button('Save work item')); await settle();
     assert(button('Save work item').ariaBusy === 'true' && element('.new-work__draft > footer').textContent?.startsWith('Saving') === true, 'Save waits in place');
-    asked[4].answer.reject(new Error(REFUSED)); await settle();
+    asked[2].answer.reject(new Error(REFUSED)); await settle();
     assert(element('.new-work__refused').textContent === REFUSED, 'A refusal says why');
     press(button('Try again')); await settle();
     assert(button('Try again').ariaBusy === 'true' && document.querySelector('.new-work__refused') === null, 'The next try keeps its words while it waits');
-    asked[5].answer.reject(new Error(REFUSED)); await settle();
+    asked[3].answer.reject(new Error(REFUSED)); await settle();
     offline = true;
     const createAs = element<HTMLSelectElement>('.new-work [aria-label="Create as"]');
     createAs.value = 'JIRA'; createAs.dispatchEvent(new Event('change', { bubbles: true })); await settle();
@@ -842,8 +857,8 @@ export async function slowWork() {
     // The next page comes, though the first was read again while it was on its way.
     paging = true;
     clock.tick(30_000); await settle(); press(button('Load more issues')); await settle();
-    assert(asked.slice(6).map(each => each.what).join() === 'page 0,page 1', `Both are asked for: ${asked.slice(6).map(each => each.what).join()}`);
-    asked[6].answer.resolve(); await settle(); asked[7].answer.resolve(); await settle();
+    assert(asked.slice(4).map(each => each.what).join() === 'page 0,page 1', `Both are asked for: ${asked.slice(4).map(each => each.what).join()}`);
+    asked[4].answer.resolve(); await settle(); asked[5].answer.resolve(); await settle();
     assert(rows().some(row => row.textContent?.includes('Issue 3')) && document.querySelector('.issues-load-more') === null, 'and both are there');
     paging = false;
 
@@ -852,10 +867,10 @@ export async function slowWork() {
     const priority = () => element<HTMLSelectElement>('[aria-label="Priority"]');
     const choose = async (value: string) => { priority().value = value; priority().dispatchEvent(new Event('change', { bubbles: true })); await settle(); };
     priority().focus(); await choose('HIGH');
-    assert(asked[8].what === 'priority HIGH' && priority().value === 'HIGH' && !priority().disabled && document.activeElement === priority() && button('Close locally').disabled, 'Only what stands beside it is off');
-    asked[8].answer.reject(new Error(REFUSED)); await settle();
+    assert(asked[6].what === 'priority HIGH' && priority().value === 'HIGH' && !priority().disabled && document.activeElement === priority() && statusButton().ariaDisabled === 'true' && statusButton().ariaBusy === null, 'Only what stands beside it is off');
+    asked[6].answer.reject(new Error(REFUSED)); await settle();
     assert(priority().value === 'NORMAL' && element('.pull-detail__error').textContent === REFUSED && document.activeElement === priority(), 'One that was refused goes back');
-    await choose('LOW'); asked[9].answer.resolve(); await settle(); await settle();
+    await choose('LOW'); asked[7].answer.resolve(); await settle(); await settle();
     assert(priority().value === 'LOW' && document.querySelector('.pull-detail__error') === null, 'and the next one holds');
 
     // Work that was created is there, also when the list can't be read again right away.
@@ -864,7 +879,7 @@ export async function slowWork() {
     as.value = 'LOCAL'; as.dispatchEvent(new Event('change', { bubbles: true })); await settle();
     press(button('Save work item')); await settle();
     window.bridge.listEveryWorkItem = async () => { throw new Error(REFUSED); };
-    asked[10].answer.resolve(); await settle(); await settle();
+    asked[8].answer.resolve(); await settle(); await settle();
     assert(document.querySelector('.new-work') === null && rows().every(row => !row.textContent?.includes('Draft')), `Created is not called refused: ${document.querySelector('.new-work__refused')?.textContent}`);
     return true;
   }
@@ -929,7 +944,7 @@ export async function homeIssues() {
   tab('GitHub'); await settle();
   assert(counts() === 'All5|Local|GitHub4', `Counts stay with their tabs: ${counts()}`);
   assert(titles().length === 3 && titles().filter(row => row.includes('Issue 1 of')).length === 1, `A tracked issue shows once, as its work: ${titles().join(' / ')}`);
-  assert(titles().some(row => row.includes('Issue 9 of other-repo')) && titles().some(row => row.includes('Issue 2 of example-repo')), 'Issues of every watched repository');
+  assert(titles().some(row => row.includes('Issue 9 of other-repo #9other-repoalice')) && titles().some(row => row.includes('Issue 2 of example-repo')), `Issues of every watched repository, each named without its owner: ${titles().join(' / ')}`);
   button('Load more issues').click(); await settle(); await settle();
   assert(titles().length === 3 && element('.wi-rows > :last-child').textContent === 'Couldn’t load more issuesGitHub did not answer in timeTry again',
     `A next page that fails says so at the end of the list: ${element('.wi-rows > :last-child').textContent}`);
@@ -1011,7 +1026,7 @@ export async function agentIssue() {
   const place = () => [...document.querySelectorAll<HTMLSelectElement>('.new-work__place select')].map(select => select.selectedOptions[0]?.text).join('|');
   const say = async (words: string) => { changeInput(field(), words); await settle(); field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await settle(); };
   const answer = async (reply: Partial<WorkDraftReply>) => { answers.at(-1)?.resolve({ message: 'Noted.', draft: null, destination: 'ISSUE', repositories: [], ...reply }); await settle(); await settle(); };
-  const row = () => document.querySelector<HTMLElement>('.wi-rows .issues-row');
+  const row = () => document.querySelector<HTMLElement>('.wi-rows .wi-item');
   const pick = async (label: string, value: string) => { const select = element<HTMLSelectElement>(`.new-work [aria-label="${label}"]`); select.value = value;
     select.dispatchEvent(new Event('change', { bubbles: true })); await settle(); };
   try {

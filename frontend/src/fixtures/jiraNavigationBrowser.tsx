@@ -113,6 +113,8 @@ export async function run(): Promise<{ name: string }[]> {
   } satisfies Partial<Bridge>;
   window.bridge = bridge as unknown as Bridge;
   window.history.replaceState({ fixture: true }, '', '#/recent');
+  // This window is small, and its user has opened the work list in one before.
+  window.localStorage.setItem('shifting.work-list-stays', 'true');
   const { root, dispose: disposeRoot } = createFixtureRoot();
   flushSync(() => root.render(<App />));
   try {

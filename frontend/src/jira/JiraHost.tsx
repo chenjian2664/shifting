@@ -14,20 +14,15 @@
 
 import { Button, Failure, RefreshButton } from '@shifting/ui/slate';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Flag, Play, Unlink, X } from 'lucide-react';
-import { IconButton } from '@shifting/ui/cards';
-import { relativeTime } from '@shifting/ui/relativeTime';
-import { JiraHostProvider, JiraWorkspaceBadge, useJiraNote, type JiraHost, type JiraIssueActionsProps } from '@shifting/jira/renderer';
-import { useAgentAvailability } from '../agents/availability';
+import { X } from 'lucide-react';
+import { JiraHostProvider, JiraWorkspaceBadge, useJiraNote, type JiraHost } from '@shifting/jira/renderer';
 import { TaskComposer, useAgentTaskCreation } from '../agents/AgentTasksView';
 import { StartingAgentTask } from '../agents/StartingAgentTask';
-import { taskCardState, taskLinks } from '../agents/attention';
 import { StartItemDialog } from '../agents/StartItemDialog';
-import TaskEnd from '../agents/TaskEnd';
-import type { AgentTaskDto, BrowserNotes, ItemStartChoice, WorkspaceDto } from '../types';
+import type { BrowserNotes, ItemStartChoice, WorkspaceDto } from '../types';
 import { workspaceAgentTaskRoute } from '../workspaces/model';
-import { laneLabel } from '../settings/model';
 import { ClosedRepositories, JiraSites } from '../settings/SourceRepositories';
+import { Dialog } from '../settings/primitives';
 import { settingsRoute } from '../settings/routes';
 import { useLoaded } from '../settings/saves';
 import Toast from '../Toast';
@@ -36,7 +31,7 @@ import { zoomReference } from '../githubReference';
 import { useRecentTouch } from '../recent/useRecentTouch';
 import { completeAttentionVisit, recordAttentionAction, useAttentionVisit } from '../home/useAttentionVisit';
 import { jiraAttentionItem } from './attention';
-import { jiraIssueLocation, jiraLocation, jiraRoute, type JiraIssue, type JiraIssueDetail, type JiraLocation } from './contracts';
+import { jiraIssueLocation, type JiraIssue, type JiraIssueDetail, type JiraLocation } from './contracts';
 import { EpicTabs, workProgress } from '../workspaces/EpicTabs';
 import { EpicWork } from '../workspaces/EpicView';
 import { epicIdentity, ticketEpicId, useWorkItems } from '../workspaces/epics';
@@ -51,22 +46,6 @@ import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 
 const bridge = () => window.bridge;
-
-/** The development tasks linked tickets name, read locally for the state their card and Details show. */
-function useJiraTasks(issues: JiraIssue[], version: string | null): Record<string, AgentTaskDto> {
-  const [tasks, setTasks] = useState<Record<string, AgentTaskDto>>({});
-  const key = JSON.stringify(issues.flatMap(issue => issue.task === null ? [] : [[issue.task.workspaceId, issue.task.id]]).sort());
-  useEffect(() => {
-    const links = JSON.parse(key) as [string, string][];
-    if (links.length === 0) return;
-    let active = true;
-    // A bridge without task reads leaves the line without a state instead of failing the page.
-    void Promise.allSettled(links.map(([workspaceId, id]) => Promise.resolve().then(() => window.bridge.getAgentTask(id, workspaceId))))
-      .then(results => { if (active) setTasks(Object.fromEntries(results.flatMap(result => result.status === 'fulfilled' ? [[result.value.id, result.value] as const] : []))); });
-    return () => { active = false; };
-  }, [key, version]);
-  return tasks;
-}
 
 /** Whether an agent can start on a ticket: only one whose last task is over, or that has none, without tickets under it, that is not done. */
 export const canDevelop = (issue: JiraIssue) => (issue.task === null || issue.task.ended === true) && !issue.isEpic && !issue.hasChildren && issue.status.category !== 'done';
@@ -88,43 +67,6 @@ export function useEpicMark(issue: JiraIssue | null, onEpic: () => Promise<void>
     dialog: <>{assigning && issue !== null && <JiraWorkspaceDialog issue={issue} onClose={() => setAssigning(false)} onAssigned={detail => { setAssigning(false); onAssigned?.(detail); void onEpic().catch(onFailed); }} />}{unmark.dialog}</>,
   };
 }
-
-/** Epic and Start development as icons on a card. */
-export function JiraIssueActions({ issue, onEpic, onStart, onFailed, onAssigned, onUnlink }: JiraIssueActionsProps) {
-  const availability = useAgentAvailability(issue.workspace?.id);
-  const { mark, dialog } = useEpicMark(issue, onEpic, onFailed, onAssigned);
-  const [pressed, setPressed] = useState<'epic' | 'unlink' | null>(null);
-  const press = (button: 'epic' | 'unlink', act: () => Promise<void>) => { setPressed(button); void act().finally(() => setPressed(null)); };
-  const waits = (button: 'epic' | 'unlink') => ({ pending: pressed === button, disabled: pressed !== null && pressed !== button });
-  const { task } = issue;
-  const canStart = availability.any && canDevelop(issue);
-  const epicLabel = `${issue.isEpic ? 'Unmark' : 'Mark'} ${issue.key} as Epic`;
-  return <><span className="jira-actions" role="group" aria-label={`Actions for ${issue.key}`}>
-    {(issue.status.category !== 'done' || issue.isEpic) && <IconButton label={epicLabel} title={`${epicLabel} in Shifting. Its Jira issue type stays unchanged.`} pressed={issue.isEpic} {...waits('epic')} onClick={() => press('epic', mark)}>
-      <Flag size={14} fill={issue.isEpic ? 'currentColor' : 'none'} className={issue.isEpic ? 'jira-epic-active' : undefined} aria-hidden="true" /></IconButton>}
-    {canStart ? <IconButton label={`Use agent to develop ${issue.key}`} title="Start development" disabled={pressed !== null} onClick={onStart}><Play size={12} aria-hidden="true" /></IconButton>
-      : task !== null && <IconButton tone="active" label={`View task for ${issue.key}`} title="View task" onClick={() => { window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id); }}><Play size={12} aria-hidden="true" /></IconButton>}
-    {task !== null && onUnlink && <IconButton label={`Unlink task from ${issue.key}`} title="Unlink task; keep its history and PR" {...waits('unlink')} onClick={() => press('unlink', () => onUnlink().catch(onFailed))}><Unlink size={12} aria-hidden="true" /></IconButton>}
-  </span>
-  {/* The chooser renders inside a card, whose click would otherwise open the ticket too. */}
-  <span className="jira-contents" onClick={event => event.stopPropagation()}>{dialog}</span></>;
-}
-
-/** A linked development task as a dot and a line: its pull request once there is one, otherwise its state. One whose work is over is how it ended. */
-function JiraTaskLine({ task, ended }: { task: AgentTaskDto | undefined; ended: boolean }) {
-  if (ended && task !== undefined) return <span className="jira-task-line is-ended" title={task.title}><TaskEnd task={task} /></span>;
-  const state = task === undefined ? null : taskCardState(task, null);
-  const pullRequest = task === undefined ? undefined : taskLinks(task).find(link => link.source === 'pr');
-  const busy = state !== null && state.label !== 'Idle' && state.label !== 'Completed' ? `task ${state.label.toLowerCase()}` : null;
-  const head = pullRequest ? `PR ${pullRequest.key}` : state === null ? 'Task' : `Task ${state.label.toLowerCase()}`;
-  const tail = pullRequest ? [pullRequest.status?.toLowerCase(), busy] : task === undefined ? [] : [laneLabel(task.laneId), relativeTime(task.createdAt, { suffix: false })];
-  const rest = tail.filter(Boolean).join(' · ');
-  return <span className="jira-task-line" title={task?.title}>
-    <span className={`jira-dot is-${pullRequest?.tone ?? state?.tone ?? 'neutral'}`} aria-hidden="true" />
-    <span className="jira-task-line__head">{head}</span>{rest && <span className="jira-task-line__rest">· {rest}</span>}
-  </span>;
-}
-
 
 export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: JiraIssue; onClose: () => void; onAssigned: (detail: JiraIssueDetail) => void }) {
   const { value: read, error: unread, read: readAgain } = useLoaded(() => Promise.all([window.bridge.listWorkspaces(), window.bridge.itemStartOptions(`jira:${issue.cloudId}:${issue.id}`)]));
@@ -255,11 +197,6 @@ export function useEpic(issue: JiraIssue | null, source: ReactNode, showWork: bo
   };
 }
 
-function useTaskLines(issues: JiraIssue[], version: string | null): Record<string, ReactNode> {
-  const tasks = useJiraTasks(issues, version);
-  return Object.fromEntries(issues.flatMap(issue => issue.task === null ? [] : [[issue.task.id, <JiraTaskLine key={issue.task.id} task={tasks[issue.task.id]} ended={issue.task.ended === true} />]]));
-}
-
 const jiraHost: JiraHost = {
   get bridge() { return window.bridge; },
   // Jira's sign-in and token pages open here too, like every other link; from the setup they leave the app.
@@ -267,19 +204,15 @@ const jiraHost: JiraHost = {
   openInAppBrowser: url => window.bridge.openInAppBrowser(url),
   settingsUrl: settingsRoute('jira'),
   generalSettingsUrl: settingsRoute('general'),
-  route: jiraRoute,
-  location: jiraLocation,
   openTicket: location => zoomReference({ kind: 'jira', ...location }),
   createLocalChild: (location, id, title, description) => window.bridge.createLocalJiraChild(location, id, title, description),
   openWorkItem: (workspaceId, id) => { window.location.hash = workItemRoute(workspaceId, id); },
   useCovered: () => useContext(LayerCovered),
   useUnsent: (at, key, initial) => useReviewDraft(key, initial, unsentWords(`jira/${at.cloudId}`, at.issueId)),
-  useTasks: useTaskLines,
   acted: (action, issue) => recordAttentionAction(`jira:${issue.cloudId}:${issue.id}`, action, 1, jiraAttentionItem(issue)),
-  IssueActions: JiraIssueActions,
-  Launch: JiraLaunch,
   Sites: JiraSites,
   Markdown: MarkdownBody,
+  Dialog,
   BetterWords: BetterWordsButton,
 };
 

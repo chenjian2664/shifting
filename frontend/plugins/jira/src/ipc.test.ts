@@ -49,9 +49,9 @@ describe('Jira desktop boundary', () => {
     await bridge.listJiraIssues(place, query, true, 'a+b / c');
     const [path, init] = requests.mock.calls[requests.mock.calls.length - 1];
     expect(path).toBe(`${sitePath}/issues/refresh`);
-    expect(init).toMatchObject({ method: 'POST', body: JSON.stringify({ query, nextPageToken: 'a+b / c' }), signal: expect.any(AbortSignal) });
-    await bridge.listJiraIssues(place, query);
-    expect(requests).toHaveBeenLastCalledWith(`${sitePath}/issues`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, nextPageToken: null }) });
+    expect(init).toMatchObject({ method: 'POST', body: JSON.stringify({ query, workspaceId: null, nextPageToken: 'a+b / c' }), signal: expect.any(AbortSignal) });
+    await bridge.listJiraIssues(place, { ...query, workspaceId: 'workspace' });
+    expect(requests).toHaveBeenLastCalledWith(`${sitePath}/issues`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, workspaceId: 'workspace', nextPageToken: null }) });
   });
 
   it('reads news from what is saved unless asked to refresh, and marks tickets as seen', async () => {
@@ -82,14 +82,6 @@ describe('Jira desktop boundary', () => {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ body: 'Edited', mentions: {}, expectedUpdated: 'version-2' }),
     });
-  });
-
-  it('reads assigned workspace tickets independently of board filters', async () => {
-    const { bridge, requests } = connect();
-    await bridge.listWorkspaceJiraIssues('workspace / one');
-    expect(requests).toHaveBeenLastCalledWith('/api/jira/workspaces/workspace%20%2F%20one/issues', { method: 'GET' });
-    await bridge.listWorkspaceJiraIssues('workspace / one', true);
-    expect(requests).toHaveBeenLastCalledWith('/api/jira/workspaces/workspace%20%2F%20one/issues/refresh', { method: 'POST', signal: expect.any(AbortSignal) });
   });
 
   it('finds sprints, boards, people and tickets on the chosen site', async () => {

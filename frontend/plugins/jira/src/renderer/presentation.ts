@@ -34,30 +34,6 @@ export function jiraPriorityLevel(name: string): JiraPriorityLevel {
   return /^(p5|lowest)$/.test(value) ? 'lowest' : 'neutral';
 }
 
-export function completedGroups(issues: JiraIssue[], now = new Date()): { label: string; issues: JiraIssue[] }[] {
-  const midnight = (offset: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getTime();
-  const today = midnight(0);
-  const tomorrow = midnight(1);
-  const yesterday = midnight(-1);
-  const mondayOffset = -((now.getDay() + 6) % 7);
-  const monday = midnight(mondayOffset);
-  const lastMonday = midnight(mondayOffset - 7);
-  const groups = ['Today', 'Yesterday', 'This week', 'Last week', 'Earlier', 'Future completion date', 'Completion date unavailable'].map(label => ({ label, issues: [] as JiraIssue[] }));
-  const timestamp = (issue: JiraIssue) => issue.completedAt === null ? NaN : Date.parse(issue.completedAt);
-  const sorted = issues.toSorted((a, b) => {
-    const left = timestamp(a); const right = timestamp(b);
-    if (!Number.isFinite(left)) return Number.isFinite(right) ? 1 : a.key.localeCompare(b.key);
-    if (!Number.isFinite(right)) return -1;
-    return right - left || a.key.localeCompare(b.key);
-  });
-  for (const issue of sorted) {
-    const date = timestamp(issue);
-    const index = !Number.isFinite(date) ? 6 : date >= tomorrow ? 5 : date >= today ? 0 : date >= yesterday ? 1 : date >= monday ? 2 : date >= lastMonday ? 3 : 4;
-    groups[index].issues.push(issue);
-  }
-  return groups.filter(group => group.issues.length > 0);
-}
-
 type JiraCommentThread = { comment: JiraComment; replies: JiraComment[] };
 /** Threads oldest-first comments as Jira shows them: newest thread first, replies oldest first under their root. */
 export function jiraCommentThreads(comments: JiraComment[]): JiraCommentThread[] {

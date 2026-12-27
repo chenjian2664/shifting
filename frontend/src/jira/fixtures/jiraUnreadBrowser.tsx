@@ -55,7 +55,7 @@ function show(view: ReactNode, offline = new Set<string>(), more: Partial<Bridge
   return fixture;
 }
 const ticket = <JiraTicketLayer location={{ connectionId: 'connection', cloudId: 'site', issueId: jiraIssue.id }} onClose={() => {}} />;
-const board = <JiraScreen workspace={{ id: 'workspace', name: 'Repository' }} />;
+const board = <JiraScreen workspace={{ id: 'workspace' }} />;
 
 /** The Jira list with its controls, as My work puts them together. */
 function Tickets() {
@@ -448,25 +448,26 @@ export async function run() {
     ['Read a workspace’s tickets', async () => {
       const first = Promise.withResolvers<void>();
       const offline = new Set(['board']);
-      const view = show(board, offline, { listWorkspaceJiraIssues: async () => { await first.promise; return offline.has('board') ? refused() : jiraPage([assigned]); }, setJiraEpic: async () => jiraDetail({ ...assigned, isEpic: true }) });
+      const view = show(board, offline, { listJiraIssues: async (_place, _query, refresh) => { if (!refresh) return jiraPage([], { fetchedAt: null }); await first.promise; return offline.has('board') ? refused() : jiraPage([assigned]); } });
       try {
-        await settle();
-        assert(words('.jira-content') === 'Loading tickets…' && words('.jira-count-label') === '', `No column is called empty before it was read: ${words('.jira-screen')}`);
+        await until(() => document.querySelector('.jira-skeleton') !== null, 'The list has its places while it is read');
+        assert(!words('.wi-tickets').includes('No tickets'), `Nothing is called empty before it was read: ${words('.wi-tickets')}`);
         first.resolve();
-        await says(said('Couldn’t load the tickets'), 'Tickets that could not be read say why');
+        await says(said('Couldn’t load your tickets'), 'Tickets that could not be read say why');
         offline.clear();
-        press(button('Try again')); await until(() => document.querySelectorAll('.jira-card').length === 1 && failures().length === 0, 'and come when asked again');
-        offline.add('board');
-        press(button('Mark ENG-1007 as Epic')); await until(() => document.querySelector('[aria-label="Unmark ENG-1007 as Epic"]') !== null, 'What was changed shows'); await settle(); await settle();
-        assert(failures().length === 0, `though reading the list again after it failed: ${failures().join()}`);
-
-        const { asked, ask } = slowAnswers();
-        window.bridge.listWorkspaceJiraIssues = async (_id, refresh) => { if (refresh) await ask('refresh'); return jiraPage([assigned], { error: refresh ? REFUSED : null }); };
-        press(button('Refresh tickets')); await until(() => asked.length === 1, 'A refresh is asked for');
-        press(button('Mark ENG-1007 as Epic')); await until(() => asked.length === 2, 'and a change has the list read again before it is done');
-        asked[0].answer.resolve(); await until(() => failures().join() === said('Couldn’t refresh the tickets'), 'It still says why it failed'); asked[1].answer.resolve();
+        press(button('Try again')); await until(() => document.querySelectorAll('.jira-news__row').length === 1 && failures().length === 0, 'and come when asked again');
       }
       finally { view.dispose(); }
+    }],
+    ['Say that no account is there to list a workspace’s tickets from', async () => {
+      const view = show(board, undefined, { listJiraConnections: async () => [] });
+      try {
+        await until(() => document.querySelector('.jira-start') !== null, 'It offers to connect one');
+        assert(document.querySelector('.jira-skeleton') === null, 'and waits for no tickets');
+        button('Hide this tab').click(); await settle();
+        assert(window.location.hash === '#/workspaces/workspace/issues', `Hiding the tab leads to the other work items: ${window.location.hash}`);
+      }
+      finally { view.dispose(); window.location.hash = ''; }
     }],
   ]);
 }
