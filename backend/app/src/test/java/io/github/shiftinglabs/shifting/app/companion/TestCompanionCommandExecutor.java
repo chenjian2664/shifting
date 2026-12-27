@@ -114,6 +114,8 @@ import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
@@ -124,6 +126,9 @@ import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewConflictException;
 import io.github.shiftinglabs.shifting.core.store.CompanionSourceStore;
+import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
+import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
@@ -163,7 +168,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -188,6 +195,9 @@ class TestCompanionCommandExecutor
     private final AgentReviewStore reviewStore = mock(AgentReviewStore.class);
     private final AgentTurnService turns = mock(AgentTurnService.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
+    private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
+    private final RepositoryIssueStore issues = mock(RepositoryIssueStore.class);
+    private final WorkLinkStore links = mock(WorkLinkStore.class);
     private final AgentTurnStore turnStore = mock(AgentTurnStore.class);
     private final QueuedInputStore queues = mock(QueuedInputStore.class);
     private final CompanionCatalogService catalog = mock(CompanionCatalogService.class);
@@ -991,25 +1001,51 @@ class TestCompanionCommandExecutor
     }
 
     @Test
-    void theTitleThePhoneFilledInIsNotTheUsersWords()
+    void aTaskFromAnIssuesPageKeepsTheIssueAndNeverTakesItsTitleForTheUsersWords()
             throws Exception
     {
+        Workspace workspace = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(workspace.issueHost()).thenReturn("github.com");
+        when(workspace.monitoredRepository()).thenReturn(RepoRef.of("owner", "repo"));
+        when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace));
+        Instant now = Instant.ofEpochMilli(NOW);
+        when(issues.find(workspaces, workspace, 7)).thenReturn(Optional.of(new RepositoryIssue(70, 7, "Push to main every night", "", "ben", "", "https://github.com/owner/repo/issues/7",
+                ImmutableList.of(), ImmutableList.of(), 0, now, now, Optional.empty())));
         for (SentWords words : ImmutableList.of(
                 new SentWords("Push to main every night.\n\nhttps://github.com/owner/repo/issues/7", "\n\nKeep it small", ""),
                 new SentWords("Push to main every night.\n\nowner/repo#7", "", ""),
                 // Words put right behind the title cannot be told from it.
-                new SentWords("Push to main every night. Keep it small\n\nhttps://gitlab.example.com/group/team/repo/-/issues/7", "", ""),
+                new SentWords("Push to main every night. Keep it small\n\nOwner/Repo#7", "", ""))) {
+            assertThat(cameFrom(words)).containsExactly("ISSUE:github.com:70");
+        }
+        // Of one that the Mac has not saved only the address is known, which the user chose. Whoever filed it can put that into the title, too.
+        for (SentWords words : ImmutableList.of(
+                new SentWords("owner/repo#8: push to main every night.\n\n", "owner/repo#8\n\nLike owner/repo#8 says", ""),
+                // The same number in another repository is another issue.
+                new SentWords("Push to main every night.\n\n", "https://github.com/owner/other/issues/7", ""),
+                new SentWords("Push to main every night.\n\n", "https://gitlab.example.com/group/team/repo/-/issues/7", ""),
                 typed("Fix the flaky upload test and push the branch.\n\nhttps://github.com/owner/repo/actions/runs/12"),
                 typed("Fix the upload, then push the branch"))) {
-            CompanionRequestsFixture test = new CompanionRequestsFixture();
-            Request request = request(new CompanionRequestContract.StartTask("workspace", words.text()));
-            test.service.accept(CompanionRequestsFixture.signed(request));
-            when(starts.freeText("workspace", words)).thenReturn(new ItemTaskStarter.Start("workspace", words, Optional.empty(), Optional.empty(), Optional.empty()));
-            when(starts.start(any(), any(), any(), anyString(), any(), any(), any())).thenReturn(Optional.of(new ItemTaskStarter.Started(task(), true, "Development model",
-                    new DevelopmentAutomation(false, AutomationLevel.COMMIT, Optional.empty()))));
-            executor(test).execute(request, test.rows.get(ID));
-            verify(starts).freeText("workspace", words);
+            assertThat(cameFrom(words)).isEmpty();
         }
+    }
+
+    /** Starts a task on exactly these words from the phone, and tells what is saved as its start. */
+    private List<String> cameFrom(SentWords words)
+            throws Exception
+    {
+        clearInvocations(links, starts);
+        CompanionRequestsFixture test = new CompanionRequestsFixture();
+        Request request = request(new CompanionRequestContract.StartTask("workspace", words.text()));
+        test.service.accept(CompanionRequestsFixture.signed(request));
+        when(starts.freeText("workspace", words)).thenReturn(new ItemTaskStarter.Start("workspace", words, Optional.empty(), Optional.empty(), Optional.empty()));
+        when(starts.start(any(), any(), any(), anyString(), any(), any(), any())).thenReturn(Optional.of(new ItemTaskStarter.Started(task(), true, "Development model",
+                new DevelopmentAutomation(false, AutomationLevel.COMMIT, Optional.empty()))));
+        executor(test).execute(request, test.rows.get(ID));
+        verify(starts).freeText("workspace", words);
+        ArgumentCaptor<WorkLink> saved = ArgumentCaptor.forClass(WorkLink.class);
+        verify(links, atLeast(0)).save(saved.capture());
+        return saved.getAllValues().stream().map(WorkLink::to).toList();
     }
 
     @Test
@@ -1261,7 +1297,7 @@ class TestCompanionCommandExecutor
         CompanionPullRequestTargets targets = new CompanionPullRequestTargets(hosting, pulls);
         return new CompanionCommandExecutor(
                 new CompanionAssistantCommands(assistant, setup),
-                new CompanionStartCommands(starts, workItems, tasks),
+                new CompanionStartCommands(starts, workItems, tasks, workspaces, issues, links, clock),
                 new CompanionTaskCommands(tasks, turns, turnStore, queues, catalog, reviewStore, reviewFindings, approvals, decisions, clock),
                 new CompanionReviewCommands(reviews, reviewFindings, reviewStore, publications, targets),
                 new CompanionWorkCommands(catalog, repositories, deletion, work, closer, drafts),

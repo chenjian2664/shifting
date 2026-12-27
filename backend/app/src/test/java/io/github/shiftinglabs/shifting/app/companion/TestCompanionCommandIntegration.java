@@ -84,8 +84,13 @@ import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.CompanionRequest;
+import io.github.shiftinglabs.shifting.core.domain.IssueStanding;
+import io.github.shiftinglabs.shifting.core.domain.IssueStatus;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
+import io.github.shiftinglabs.shifting.core.domain.RepositoryIssueDetail;
 import io.github.shiftinglabs.shifting.core.domain.UserProfile;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingCredential;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
@@ -100,6 +105,8 @@ import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import io.github.shiftinglabs.shifting.core.store.CompanionRequestStore;
 import io.github.shiftinglabs.shifting.core.store.HostingCredentialStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
+import io.github.shiftinglabs.shifting.core.store.RepositoryIssueDetailStore;
+import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import io.github.shiftinglabs.shifting.persistence.sqlite.credential.CredentialCipher;
 import org.junit.jupiter.api.BeforeAll;
@@ -143,6 +150,7 @@ import static io.github.shiftinglabs.shifting.app.companion.CompanionRequestsFix
 import static io.github.shiftinglabs.shifting.app.companion.CompanionRequestsFixture.PHONE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -196,6 +204,10 @@ class TestCompanionCommandIntegration
     private WorkspaceStore workspaces;
     @Autowired
     private HostingIdentityStore identities;
+    @Autowired
+    private RepositoryIssueStore issues;
+    @Autowired
+    private RepositoryIssueDetailStore issueDetails;
     @Autowired
     private ModelSettingsService models;
     @Autowired
@@ -314,6 +326,32 @@ class TestCompanionCommandIntegration
         assertThat(turns.list(taskId)).hasSize(2);
         assertThat(driver.openCount()).isEqualTo(opened);
         verifyNoInteractions(cipher, writeClient, repoClient, jira, gh);
+    }
+
+    /** Nothing stands in for the start here, since only the real one refuses what it does not expect. */
+    @Test
+    void anIssueWhosePageThePhoneShowsIsWhatItsTaskStartsFrom()
+            throws Exception
+    {
+        long repository = workspaces.findHostingRepositoryId(WORKSPACE).orElseThrow();
+        String address = "https://github.com/" + REPOSITORY + "/issues/31";
+        Instant now = Instant.ofEpochMilli(NOW);
+        issues.saveSyncPage(repository, ImmutableList.of(new RepositoryIssue(310, 31, "Blank error on a large upload", "It shows a blank page.", "ben", "", address,
+                ImmutableList.of(), ImmutableList.of(), 0, now, now, Optional.empty())));
+        issueDetails.save(new RepositoryIssueDetail(repository, 31, ImmutableList.of(), null, ImmutableList.of(), Optional.of(now), Optional.of(new IssueStanding(IssueStatus.OPEN,
+                ImmutableList.of(), Optional.empty(), Optional.empty(), ImmutableList.of(), ImmutableList.of()))));
+
+        SignedRequest start = signed(new StartTask(WORKSPACE, "Blank error on a large upload.\n\n" + address + "\n\nKeep it small"));
+        CompanionRequest completed = completed(accept(start).path("requestID").asText());
+        TaskId taskId = TaskId.valueOf(completed.result().orElseThrow().id());
+        awaitTurn(taskId, "companion:" + completed.id());
+        awaitIdle(taskId);
+
+        assertThat(turns.list(taskId).getFirst().start().orElseThrow().from()).extracting(WorkRef::name, WorkRef::title)
+                .containsExactly(tuple(REPOSITORY + "#31", "Blank error on a large upload"));
+        assertThat(accept(start).path("result").path("id").asText()).isEqualTo(taskId.toString());
+        requests.dispatch();
+        assertThat(turns.list(taskId)).hasSize(1);
     }
 
     @Test
