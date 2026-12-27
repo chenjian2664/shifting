@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useRef, type FormEvent } from 'react';
-import { editOf, movedBy, partsAfter, partsOf, partsOfYank, partsWithin, quoteParts, takeKilled, takeOwn, textOf, TO_AGENT, type Part } from './pasted';
+import { editOf, movedBy, partsAfter, partsOf, partsOfYank, partsWithin, quoteParts, takeKilled, takeOwn, textOf, TO_AGENT, withoutPastes, type Part } from './pasted';
 
 /** What of the words in a box is somebody else's, for the words as it last had them. */
 export type Pasted = { text: string; parts: readonly Part[] };
@@ -114,9 +114,13 @@ export function usePasted(text: string, kept: Pasted, keep: (pasted: Pasted) => 
     box: { ...toAgent ? TO_AGENT : { onPaste: comes, onDrop: comes }, onCopy: takes, onCut: takes, onDragStart: takes, onInput: hears },
     /** Hears of the words that the box has next. */
     change,
-    /** Runs `put`, which has other words for all that stands there, or brings the ones from before `back`. In place of somebody else's nobody knows whose the new ones are. */
+    /**
+     * Runs `put`, which has other words for all that stands there, or brings the ones from before `back`. In place of somebody else's nobody knows whose the new
+     * ones are. Where those stand in quotation marks, only a box for an agent alone leaves them out of it.
+     */
     replace: (put: () => boolean, back: boolean): boolean => {
-      coming.current = back ? 'back' : isTheirs(now.current) ? 'theirs' : 'typed';
+      const { text } = now.current;
+      coming.current = back ? 'back' : isTheirs(now.current) || !toAgent && withoutPastes(text).words !== text ? 'theirs' : 'typed';
       held.current = true;
       try { return put(); }
       finally { held.current = false; coming.current = null; }

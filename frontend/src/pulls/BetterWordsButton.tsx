@@ -14,6 +14,7 @@
 import { Spinner, useWaiting } from '@shifting/ui/slate';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { Sparkle, Undo2 } from 'lucide-react';
+import { withoutPastes } from '../agents/pasted';
 import { writesElsewhere } from './MarkdownEditor';
 
 type BetterWordsButtonProps = {
@@ -108,14 +109,18 @@ export default function BetterWordsButton({
     const request = ++activeRequest.current;
     setImproving(true);
     onError?.(null);
+    // In a box for an agent a paste stands in quotation marks, and is not the user's to reword.
+    const asked = requestedTextarea.matches('[data-to-agent]') ? withoutPastes(requestedText) : null;
     try {
-      const improved = await window.bridge.betterWords(requestedText, repository, workspaceId);
+      const improved = await window.bridge.betterWords(asked?.words ?? requestedText, repository, workspaceId);
       if (!isCurrentBetterWordsResponse(
         request, activeRequest.current, requestedText, currentText.current)
         || repository !== currentRepository.current
         || workspaceId !== currentWorkspaceId.current || currentlyDisabled.current) return;
       if (!improved.trim()) throw new Error('The agent returned no improved text.');
-      const replacementText = normalizeTextareaText(improved);
+      const restored = asked === null ? improved : asked.restore(improved);
+      if (restored === null) throw new Error('The better words left out something that you pasted. Try again.');
+      const replacementText = normalizeTextareaText(restored);
       if (replacementText === normalizeTextareaText(requestedText)) return;
       const textarea = textareaRef.current;
       if (textarea !== requestedTextarea || textarea.value !== normalizeTextareaText(requestedText)) return;

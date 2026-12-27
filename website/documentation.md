@@ -889,7 +889,8 @@ agent reads it all the same. When the words are yours, take the marks away. A na
 an address or a link of up to three words comes as it is, and so do words of your own
 that you move within the box or to another message for an agent. A box that can also
 write to people, such as a comment on a line or the reply to a Slack message, shows a
-paste as it is, and only the agent gets it with the marks.
+paste as it is, and only the agent gets it with the marks. In a message for an agent
+alone, **Better words** leaves what stands in them as it is.
 
 With the Assistant off, you can still ask about comments and threads privately.
 

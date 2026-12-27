@@ -97,6 +97,19 @@ export function partsAfter(parts: readonly Part[], edit: Edit, theirs: readonly 
  */
 const QUOTATION = new RegExp(`„[^“”]*(?:[“”]|$)|“[^”]*(?:”|$)|(?<![^“”])[^“”„]+(?:(?<=[^${BLANK}(\\[{])”|”(?![^${BLANK}])|”(?![^“”„]*”))`, 'gu');
 
+/**
+ * The words of a box for an agent as somebody may reword them, with a name for each paste in its marks: nobody then takes the marks away, or anything out of the
+ * paste. `restore` has them back in the new words, or null where one is missing.
+ */
+export function withoutPastes(value: string): { words: string; restore: (reworded: string) => string | null } {
+  const pastes: string[] = [];
+  const words = value.replace(QUOTATION, quoted => pasted(quoted.replace(/[“”„]/g, '')).startsWith('“') ? `\`paste-${pastes.push(quoted)}\`` : quoted);
+  return { words, restore: reworded => pastes.reduce<string | null>((text, quoted, index) => {
+    const [before, after, ...more] = text?.split(new RegExp(`\`?\\bpaste-${index + 1}\\b\`?`)) ?? [];
+    return after === undefined || more.length > 0 ? null : before + quoted + after;
+  }, reworded) };
+}
+
 /** The quotation that a place stands in, from where, and with which of its marks. */
 type Quotation = { from: number; opens: string | null; closes: boolean };
 function quotationAt(text: string, at: number): Quotation | null {
