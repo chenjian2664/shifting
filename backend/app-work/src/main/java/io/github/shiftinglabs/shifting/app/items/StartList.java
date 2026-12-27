@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -115,6 +117,11 @@ public class StartList
     private final HeldSources held;
     private final Executor reads;
     private final Clock clock;
+    /**
+     * What users added to turns that could still publish by themselves. Something private that it names opens, and is saved, only in the next one. A
+     * restart in between loses no more than that the user named it.
+     */
+    private final Cache<TaskId, List<SentWords>> waiting = CacheBuilder.newBuilder().maximumSize(100).build();
 
     StartList(LookUp items, OwnItems own, WorkOrigins origins, PrivateItems gate, TaskRequests requests, AgentTaskStore tasks, AgentTurnStore turns,
             TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkLinkStore links, LookUpTools viewers, HeldSources held,
@@ -179,6 +186,9 @@ public class StartList
             List<String> news = message.isEmpty() ? ImmutableList.of() : news(viewer, turn, all, said);
             boolean held = task.sessionReference().isPresent()
                     && ReviewTurnInputResolver.stillInConversation(all, previous -> previous.start().isPresent()).isPresent();
+            if (gate.closed(task)) {
+                Optional.ofNullable(waiting.asMap().remove(task.id())).orElse(ImmutableList.of()).forEach(added -> lines(viewer, Optional.of(added), ImmutableList.of()));
+            }
             return (held ? Optional.<Reference>empty() : list(viewer, all, said, message, news, steps)).orElseGet(() -> lines(viewer, message, news));
         }
         catch (RuntimeException failure) {
@@ -194,6 +204,9 @@ public class StartList
     public void added(AgentTask task, SentWords message)
     {
         lines(viewer(task, Stream.of(message)), Optional.of(message), ImmutableList.of());
+        if (!gate.closed(task)) {
+            waiting.asMap().merge(task.id(), ImmutableList.of(message), (before, more) -> ImmutableList.<SentWords>builder().addAll(before).addAll(more).build());
+        }
     }
 
     private Viewer viewer(AgentTask task, Stream<SentWords> messages)

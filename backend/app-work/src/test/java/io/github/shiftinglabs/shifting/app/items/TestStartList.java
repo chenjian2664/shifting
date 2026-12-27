@@ -1318,6 +1318,30 @@ class TestStartList
         assertThat(sent(SentWords.typed("Go on")).before()).contains("- DEMO-7 has 1 new comment\n");
     }
 
+    /** Such a turn started without anything private, so the ticket opens only in the next one. */
+    @Test
+    void aTicketThatWasTypedIntoATurnThatCouldPublishIsSavedWithTheNextMessage()
+    {
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "Long text");
+        items.publicWith("DEMO-7");
+        when(items.gate.closed(any())).thenReturn(false);
+        doReturn(Optional.of("DEMO-7 opens with the user's next message")).when(items.gate).refusal(any(), anyString(), anyCollection(), any());
+        answered(sent(SentWords.typed("Tidy up")), false);
+        SentWords added = SentWords.typed("Fix DEMO-7 as well");
+        requests.add(new Request(turns.getLast().id().toString(), items.now, added, Optional.empty()));
+        items.list().added(task, added);
+        assertThat(items.kept).isEmpty();
+
+        // One that Shifting starts in between tells the agent nothing private either.
+        assertThat(sent(SentWords.untyped("Continue")).before()).doesNotContain("DEMO-7");
+        assertThat(items.kept).isEmpty();
+
+        when(items.gate.closed(any())).thenReturn(true);
+        doReturn(Optional.empty()).when(items.gate).refusal(any(), anyString(), anyCollection(), any());
+        assertThat(sent(SentWords.typed("Go on")).before()).as("it stands in the conversation").doesNotContain("DEMO-7");
+        assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(NAMED, ticket.key()));
+    }
+
     @Test
     void whatTheUserAddsToARunningTurnGoesByTheSameRules()
     {
