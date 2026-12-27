@@ -259,9 +259,9 @@ that typing, a click or Esc stops. A
 recording stays in the app's data folder only until its text is inserted, it is
 discarded, or Shifting quits. Apple supplies the speech models and translation
 pairs; a pair downloads only after the user agrees in Apple's own sheet, which
-the helper shows in a small window of its own. The Voice switch and languages
-are a per-Mac setting kept by Electron main; the automatic send and its
-countdown are kept by the renderer, the only part that uses them.
+the helper shows in a small window of its own. The dictation switch and
+languages are a per-Mac setting kept by Electron main; the automatic send and
+its countdown are kept by the renderer, the only part that uses them.
 
 ## From any start to one pull request
 

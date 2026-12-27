@@ -79,7 +79,7 @@
               Ask about your day, start or steer tasks, and point at what you
               mean, from one bar at the top right of every page. Turn on
               <strong>Enable Assistant</strong> in <strong>Settings → Agents →
-              Features</strong>; each message uses your model allowance.
+              Assistant</strong>; each message uses your model allowance.
             </p>
             <ol>
               <li>
@@ -131,9 +131,10 @@
               <strong>Done</strong> with a report you haven't read. Click one
               for its report or question, its newest steps,
               <strong>Stop</strong>, a reply box, and the notes the Assistant
-              gave it. In a narrow window they fold into one count. A task the
-              Assistant starts reads its notes first, but only your words can
-              ask it to push or comment. What waits on you is in
+              gave it. Those that wait on you come first. In a narrow window
+              they fold into one count: in amber it says how many wait on you. A
+              task the Assistant starts reads its notes first, but only your
+              words can ask it to push or comment. What waits on you is in
               <strong>Decide</strong> on
               <a href="guide-get-started.html#workspaces">Home</a>, one card at
               a time, and each action there waits five seconds with
@@ -284,9 +285,10 @@
           <section id="assistant-actions">
             <h2>Let it act when you ask</h2>
             <p>
-              In <strong>Settings → Agents → Features</strong>, you can let the
-              Assistant start tasks, answer tasks, or change Epics and work
-              items. Each of these switches is off by default.
+              In <strong>Settings → Agents → Assistant</strong>, under
+              <strong>When you ask, it may</strong>, you can let the Assistant
+              start tasks, answer tasks, or change Epics and work items. Each of
+              these switches is off by default.
             </p>
             <p>
               Say that something needs nothing from you, such as “nothing for me
@@ -296,16 +298,16 @@
               An approval or a question stays until you answer it.
             </p>
             <p>
-              <strong>Assistant can change pull requests</strong> is on by
-              default. Name the pull request, such as “close #58” or “label #58
-              as bug”. The Assistant can close or reopen it, mark it ready for
-              review or turn it back into a draft, rerun its failed checks, ask
-              or stop asking reviewers, add or remove labels, approve it, update
-              its branch with its base, change its title or description in your
-              own words, and comment. It approves only the commits you last
-              saw, and a review draft with comments stays yours to send.
-              Updating a branch merges its base in, or rebases it when you say
-              rebase; GitLab can only rebase.
+              <strong>Change pull requests</strong> there is on by default. Name
+              the pull request, such as “close #58” or “label #58 as bug”. The
+              Assistant can close or reopen it, mark it ready for review or turn
+              it back into a draft, rerun its failed checks, ask or stop asking
+              reviewers, add or remove labels, approve it, update its branch
+              with its base, change its title or description in your own words,
+              and comment. It approves only the commits you last saw, and a
+              review draft with comments stays yours to send. Updating a branch
+              merges its base in, or rebases it when you say rebase; GitLab can
+              only rebase.
             </p>
             <p>
               A comment you write in your message, such as “comment @bot check
@@ -372,13 +374,14 @@
             <p>
               The same switch lets it act on a private review's findings by
               their labels, such as “post F-1, send F-2 to the task, drop the
-              nit”. Posting sends one review of comments, only while the pull
-              request is still at the commit the review read and your own
-              review draft holds nothing else. A fix request goes to the
-              review's development task, or to your own pull request's task,
-              and waits behind its current turn. Dropping a finding resolves it
-              privately; the review can reopen it. Each action leaves its own
-              receipt, and a refusal that a page can settle opens that page.
+              nit”. Point at a finding's lock to see its label. Posting sends
+              one review of comments, only while the pull request is still at
+              the commit the review read and your own review draft holds nothing
+              else. A fix request goes to the review's development task, or to
+              your own pull request's task, and waits behind its current turn.
+              Dropping a finding resolves it privately; the review can reopen
+              it. Each action leaves its own receipt, and a refusal that a page
+              can settle opens that page.
             </p>
             <p>
               Ask it to work on one of your own pull requests and it uses that
@@ -429,10 +432,10 @@
               and number in blue, and the Assistant knows which item you mean.
             </p>
             <p>
-              Every action leaves a receipt with <strong>Open</strong>.
-              <strong>Stop work…</strong> asks, then cancels the current turn it
-              identifies. The Assistant delegates file edits and commands to
-              the task’s agent.
+              Every action leaves a line that says what it did, with a link to
+              where it happened. <strong>Stop work…</strong> asks, then cancels
+              the current turn it identifies. The Assistant delegates file edits
+              and commands to the task’s agent.
             </p>
             <p>
               A task it starts or sends your words to reports back into the same
@@ -474,9 +477,8 @@
               <li>
                 Click the microphone in a composer. The first click turns
                 dictation on and asks for the microphone. If this Mac still needs
-                something, such as a speech model, it says so, and the
-                <strong>Voice</strong> card in
-                <strong>Settings → Agents → Features</strong> offers the fix and
+                something, such as a speech model, it says so, and
+                <strong>Settings → App → Dictation</strong> offers the fix and
                 turns dictation off.
               </li>
               <li>
@@ -498,16 +500,16 @@
               Talk again and the countdown starts over. <strong>Esc</strong>,
               typing, a click in the composer or on the microphone, or switching
               to another app stops it, and your words stay in the draft. To send
-              only when you press <strong>Send</strong>, turn off
-              <strong>Send when I stop talking</strong> on the Voice card. Its
-              <strong>Countdown</strong> can be 1 to 10 seconds.
+              only when you press <strong>Send</strong>, turn off <strong>Send
+              when I stop talking</strong> in <strong>Settings → App →
+              Dictation</strong>. Its <strong>Countdown</strong> can be 1 to 10
+              seconds.
             </p>
             <p>
-              To speak one language and write in another, choose
-              <strong>I speak</strong> and <strong>Write it in</strong> on the
-              Voice card. The first time, Apple asks in a small window to
-              download that translation. Hover the finished words to see what
-              you said.
+              To speak one language and write in another, choose <strong>Spoken
+              language</strong> and <strong>Written language</strong> there. The
+              first time, Apple asks in a small window to download that
+              translation. Hover the finished words to see what you said.
             </p>
             <h3 id="dictation-privacy">Your voice stays on your Mac</h3>
             <ul>

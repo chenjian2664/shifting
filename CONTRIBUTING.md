@@ -53,25 +53,25 @@ To try an SDK change in Shifting before it is released, install the SDK from its
 checkout with `mvn install`, then build Shifting with
 `-Dshifting-codej.version=` set to the SDK's `-SNAPSHOT` version.
 
-Antigravity's terms do not allow shipping `agy`, so **Install** under
-**Settings → Agents → Models → Antigravity CLI** runs Google's installer,
+Antigravity's terms do not allow shipping `agy`, so **Install** beside
+**Antigravity** in **Settings → Agents → Models** runs Google's installer,
 `curl -fsSL https://antigravity.google/cli/install.sh | bash`, in a terminal on
 the user's click. Shifting never updates it; `agy` updates itself and must be
-1.5.10 or newer. Then choose **Sign in** and **Check**.
+1.5.10 or newer. Then choose **Sign in** and **Check all**.
 Select it for Development or Review there. If Shifting cannot find `agy` on
 `PATH` or in `~/.local/bin`, set
 `SHIFTING_ANTIGRAVITY_EXECUTABLE` to its absolute path before starting.
 Attended Antigravity turns request approval for sandboxed commands. Review
 turns in a shared checkout use read-only file tools. The connector currently
 supports text input and runs without native web search, subagents, or steering.
-Named accounts from **Add Antigravity account** each sign in to their own
-profile under `agent-sdk/antigravity-accounts` in Shifting's runtime directory,
-beside the default profile rather than inside it, because a session's sandbox
-may write anywhere in its own profile. The CLI reports no signed-in email, so
-Shifting cannot check which Google account a profile uses.
+Named accounts from **Add an account → Antigravity account…** each sign in to
+their own profile under `agent-sdk/antigravity-accounts` in Shifting's runtime
+directory, beside the default profile rather than inside it, because a session's
+sandbox may write anywhere in its own profile. The CLI reports no signed-in
+email, so Shifting cannot check which Google account a profile uses.
 
 Shifting never installs or updates Claude Code; an older Claude CLI asks for
-`claude update`. Choose **Check** after upgrading.
+`claude update`. Choose **Check all** after upgrading.
 
 The `0.179.0` minimum includes the GPT-6.1 Sol catalog added in Codex `0.159.1`.
 Shifting discovers available models through the CLI's `model/list` response;
@@ -143,31 +143,34 @@ They measure local processing only, excluding model and network latency.
 
 ## Codex accounts
 
-For separate work and personal ChatGPT logins, open **Settings → Models →
-Codex accounts → Add Codex account**, choose **Codex login**, and enter a name
-and email. **Add and sign in** opens Codex's browser flow for that account's
-isolated profile. Choose the intended email and ChatGPT workspace in the browser;
-Codex does not offer an email-prefill CLI flag. Shifting checks the returned email
-after sign-in and again before task startup, refusing a different account.
-Codex owns the OAuth credentials; Shifting does not copy the terminal's login.
+For separate work and personal ChatGPT logins, open **Settings → Agents →
+Models**, choose **Add an account → Codex account…**, then **Codex login**, and
+enter a name and email. **Add and sign in** opens Codex's browser flow for that
+account's isolated profile. Choose the intended email and ChatGPT workspace in
+the browser; Codex does not offer an email-prefill CLI flag. Shifting checks the
+returned email after sign-in and again before task startup, refusing a different
+account. Codex owns the OAuth credentials; Shifting does not copy the terminal's
+login.
 
 To keep a work account to an internal repository, add it in that repository's
 **Model overrides**, sign in, then select it for **Development** and **Review**.
-Adding a browser login alone does not replace model selections. Other repositories
-cannot use a repository-owned account. Global accounts can be restricted with
-**Use only here**. Existing tasks retain their original account.
+Adding a browser login alone does not replace model selections. Other
+repositories cannot use a repository-owned account. Global accounts can be
+restricted with **Use only here…** in their **…** menu. Existing tasks retain
+their original account.
 
-For Codex through a Responses-compatible gateway such as LiteLLM, open
-**Settings → Models → Codex accounts → Add Codex account** and choose **Gateway token**. Enter a name,
-the API base URL (for example, `https://llm.example.com/v1`), and a gateway token.
-Choose a standard Codex model your gateway serves, such as `gpt-6-astra`, in
-Development or Review. The model picker uses the installed Codex catalog;
-it does not discover which routes your gateway permits.
+For Codex through a Responses-compatible gateway such as LiteLLM, choose
+**Gateway token** in the same dialog. Enter a name, the API base URL (for
+example, `https://llm.example.com/v1`), and a gateway token. Choose a standard
+Codex model your gateway serves, such as `gpt-6-astra`, in Development or
+Review. The model picker uses the installed Codex catalog; it does not discover
+which routes your gateway permits.
 
-Accounts can be global or added in a repository's **Model overrides**. Repository
-accounts are selected for Development and Review after successful model discovery.
-**Use only here** restricts an existing global account. Existing tasks retain
-their account; removing it deletes its encrypted token and prevents later turns.
+Accounts can be global or added in a repository's **Model overrides**.
+Repository accounts are selected for Development and Review after successful
+model discovery. **Use only here…** restricts an existing global account.
+Existing tasks retain their account; removing it deletes its encrypted token and
+prevents later turns.
 
 Each account has an isolated Codex home. Shifting configures a custom provider
 with `wire_api = "responses"`, `requires_openai_auth = false`, and an `env_key`
@@ -181,19 +184,19 @@ Usage limits remain in your gateway's dashboard.
 
 ## Claude accounts
 
-Settings → Models shows CLI status and the default Claude account, with Sign
-in when needed. Select a default Claude model there for repositories that use
-global settings.
+Settings → Agents → Models lists every account with its status, the default
+Claude account among them, with Sign in when needed. Select a default Claude
+model there for repositories that use global settings.
 
-For a different account, in a repository's **Model overrides**, use **Claude accounts → Add Claude
-account**, enter a display name such as Work or Personal and the account's
-email, then choose **Add and sign in**. Claude pre-fills that email in its
-browser login. Shifting checks that the authenticated email matches before
-marking the account ready; the account row shows the email reported by Claude.
-Accounts added in repository settings belong only to that repository and are
-selected for both Development and Review immediately. Other repositories cannot
-see or run them. Accounts added under global **Models → Claude accounts** are
-available to every repository and can be selected as global defaults.
+For a different account, in a repository's **Model overrides**, use **Add an
+account → Claude account…**, enter a display name such as Work or Personal and
+the account's email, then choose **Add and sign in**. Claude pre-fills that
+email in its browser login. Shifting checks that the authenticated email matches
+before marking the account ready; the account row shows the email reported by
+Claude. Accounts added in repository settings belong only to that repository and
+are selected for both Development and Review immediately. Other repositories
+cannot see or run them. Accounts added under global **Models** are available to
+every repository and can be selected as global defaults.
 
 To reach Claude through an Anthropic-compatible gateway, such as a company
 LiteLLM proxy, choose **Gateway token** in the same dialog and enter the
@@ -205,10 +208,10 @@ limits are not shown. A gateway account can be global or belong to one
 repository like any other, so a global default and a repository override can
 mix a Claude login with a gateway.
 
-For an account previously saved globally, open the intended repository's
-**Model overrides** and choose **Use only here** on the account. This preserves
-its sign-in and selects it for both task types while preventing later turns in
-other repositories from using it.
+For an account previously saved globally, open the intended repository's **Model
+overrides** and choose **Use only here…** in the account's **…** menu. This
+preserves its sign-in and selects it for both task types while preventing later
+turns in other repositories from using it.
 
 Each account uses its own Shifting profile and macOS Keychain entry, selected
 automatically during both sign-in and execution. No password or OAuth token is
@@ -265,11 +268,11 @@ Google Workspace and Slack are experimental: both work with known limits, and
 either may change or be replaced by a different approach.
 
 Gmail, Google Calendar and agent access use the Google Workspace extension for
-Gemini CLI as a local connector. With Node.js installed, choose
-**Settings → Integrations → Google Workspace → Install** and **Add account**.
-Shifting needs neither Gemini CLI nor a Gemini model subscription, and
-registers no OAuth client of its own; the extension's hosted sign-in and the
-Google account's policies decide whether sign-in succeeds. **Repair**
+Gemini CLI as a local connector. With Node.js installed, choose **Settings →
+Integrations → Google Workspace → Install** and **Add account**. Shifting needs
+neither Gemini CLI nor a Gemini model subscription, and registers no OAuth
+client of its own; the extension's hosted sign-in and the Google account's
+policies decide whether sign-in succeeds. **Repair**, in its **…** menu,
 reinstalls the connector's packages in place.
 
 New installations fetch the upstream revision pinned in `WorkspaceConnector`

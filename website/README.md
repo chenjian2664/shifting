@@ -143,9 +143,9 @@ halving each frame, with one 256-color palette per frame, no dithering, and
 unused colors dropped, for example with Pillow's `reduce(2)`, fast octree
 quantizer, and `optimize`; one shared palette turns the window buttons and
 running spinner gray. The story talks hands-free with no pointer, as the
-default Voice setting does: once the words stop, the strip counts down in real
-seconds and the words send themselves. The still is `frame-08.png`, where the
-strip shows the words as heard and the countdown starting.
+default dictation setting does: once the words stop, the strip counts down in
+real seconds and the words send themselves. The still is `frame-08.png`, where
+the strip shows the words as heard and the countdown starting.
 
 `app-home.webp` and its reduced-motion still `app-home.jpg` show the
 Assistant's band loop on Home. They come from
