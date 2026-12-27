@@ -35,9 +35,11 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.context.QuestionFile;
 import io.github.shiftinglabs.shifting.app.context.QuestionFiles;
 import io.github.shiftinglabs.shifting.app.discussion.TalkOffer;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewProjection;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewService;
 import io.github.shiftinglabs.shifting.app.review.ReviewFindingService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.discussion.TalkAgent;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
@@ -55,6 +57,8 @@ import io.github.shiftinglabs.shifting.core.store.HomeTaskStartStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -80,6 +84,7 @@ import static java.util.Objects.requireNonNull;
 @Component
 class AssistantCommands
 {
+    private static final Logger log = LoggerFactory.getLogger(AssistantCommands.class);
     /** The key of the receipt that answers an offered comment, followed by the offer's item id, so it is answered once. */
     static final String COMMENT_ANSWER = "comment-offer:";
     /** The longest comment a card posts; twin of the comment card's limit. */
@@ -109,6 +114,8 @@ class AssistantCommands
     private final AssistantFiles files;
     private final QuestionFiles questionFiles;
     private final WorkLinkStore links;
+    private final TaskPullRequestOwnership ownership;
+    private final HeldSources held;
 
     AssistantCommands(
             AgentApprovalStore approvals,
@@ -129,7 +136,9 @@ class AssistantCommands
             HomeTaskStartStore homeStarts,
             AssistantFiles files,
             QuestionFiles questionFiles,
-            WorkLinkStore links)
+            WorkLinkStore links,
+            TaskPullRequestOwnership ownership,
+            HeldSources held)
     {
         this.approvals = requireNonNull(approvals, "approvals is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
@@ -150,6 +159,8 @@ class AssistantCommands
         this.files = requireNonNull(files, "files is null");
         this.questionFiles = requireNonNull(questionFiles, "questionFiles is null");
         this.links = requireNonNull(links, "links is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
+        this.held = requireNonNull(held, "held is null");
     }
 
     /**
@@ -303,9 +314,11 @@ class AssistantCommands
     {
         AssistantTaskDraft value = draft.taskDraft().orElseThrow();
         String key = DRAFT_PREFIX + draft.id();
+        TaskId taskId = new TaskId(UUID.fromString(value.taskId()));
         ItemTaskStarter.Start start = starts.freeText(value.workspaceId(), notes.isBlank() ? typed(words) : typed(words).briefed(draft.conversationId(), notes));
-        ItemTaskStarter.Started started = starts.start(files.with(start, draft.conversationId(), draft.files()), Optional.empty(),
-                new TaskId(UUID.fromString(value.taskId())), key).orElseThrow(() -> new AgentConflictException("The agent for " + value.repository() + " isn't ready"));
+        value.from().ifPresent(ref -> cameFrom(taskId, value.workspaceId(), ref));
+        ItemTaskStarter.Started started = starts.start(files.with(start, draft.conversationId(), draft.files()), Optional.empty(), taskId, key)
+                .orElseThrow(() -> new AgentConflictException("The agent for " + value.repository() + " isn't ready"));
         startedFromHome(started, words);
         return AssistantItem.receipt(draft.conversationId(), clock.instant(), "Started “" + clip(started.task().title(), 80) + "”", started(started, key));
     }
@@ -466,14 +479,66 @@ class AssistantCommands
             String workspace = task.workspaceId().orElseThrow(() -> new IllegalArgumentException("That task has no repository to start the next one in"));
             TaskId next = new TaskId(stableId(input));
             // Before the start, since a stop right after it would lose what the task came from.
-            links.save(new WorkLink(WorkLink.task(next.toString()), WorkLink.Kind.CAME_FROM, WorkLink.task(taskId), workspace, clock.instant(),
-                    WorkLink.taskTitle(clip(task.title(), 200)), Optional.empty()));
+            links.save(goesOn(next, workspace, task));
             ItemTaskStarter.Started started = starts.start(files.with(starts.freeText(workspace, words), conversationId, added), Optional.empty(), next, input)
                     .orElseThrow(() -> new AgentConflictException("The agent for that repository isn't ready"));
             startedFromHome(started, words.text());
             return new Sent("Started a new task: “" + clip(started.task().title(), 80) + "”", started(started, input));
         }
         return sentToDeveloper(task, send(task, input, () -> files.into(task, words, conversationId, added)));
+    }
+
+    private WorkLink goesOn(TaskId next, String workspaceId, AgentTask before)
+    {
+        return new WorkLink(WorkLink.task(next.toString()), WorkLink.Kind.CAME_FROM, WorkLink.task(before.id().toString()), workspaceId, clock.instant(),
+                WorkLink.taskTitle(clip(before.title(), 200)), Optional.empty());
+    }
+
+    /**
+     * Saves what a new task is about, by the ref of that, before its start: a stop right after it would lose what the task came from. It starts on the
+     * user's words in any case.
+     */
+    void cameFrom(TaskId task, String workspaceId, String ref)
+    {
+        try {
+            origin(task, workspaceId, ref).ifPresent(links::save);
+        }
+        catch (RuntimeException failure) {
+            log.warn("The task {} starts without a link to what it is about", task, failure);
+        }
+    }
+
+    /** That link, which is empty when the task could not read the thing: it is gone, kept out of the repository, or opens only in another one. */
+    Optional<WorkLink> origin(TaskId task, String workspaceId, String ref)
+    {
+        try {
+            // Of what is closed there the agent would get nothing, and yet count as holding it. A pull request opens whatever its tasks had.
+            return found(task, workspaceId, ref).filter(link -> WorkLink.repositoryId(link.to()).isPresent() || held.refusal(workspaceId, link).isEmpty());
+        }
+        catch (RuntimeException failure) {
+            log.warn("What a new task in {} is about cannot be told", workspaceId, failure);
+            return Optional.empty();
+        }
+    }
+
+    private Optional<WorkLink> found(TaskId task, String workspaceId, String ref)
+    {
+        return switch (AgendaRefs.kind(ref)) {
+            case PR -> AgendaRefs.numbered(ref).flatMap(pr -> findWatchedWorkspace(pr).flatMap(source -> pullRequest(task, workspaceId, source.id(), pr.repo(), pr.number())));
+            // A review is of a pull request, or of what a task has not proposed yet.
+            case REVIEW -> reviews.findReview(AgendaRefs.id(ref)).flatMap(review -> review.number().isPresent()
+                    ? pullRequest(task, workspaceId, review.workspaceId(), review.repo(), review.number().getAsInt())
+                    : review.sourceTaskId().flatMap(id -> found(task, workspaceId, AgendaRefs.task(id))));
+            case TASK -> AssistantRows.taskId(AgendaRefs.id(ref)).flatMap(tasks::find).filter(before -> before.workspaceId().equals(Optional.of(workspaceId)))
+                    .map(before -> goesOn(task, workspaceId, before));
+            default -> starts.origin(task, workspaceId, ref, clock.instant());
+        };
+    }
+
+    private Optional<WorkLink> pullRequest(TaskId task, String workspaceId, String sourceWorkspaceId, String repo, int number)
+    {
+        boolean sameHost = workspaces.findById(workspaceId).map(Workspace::server).equals(workspaces.findById(sourceWorkspaceId).map(Workspace::server));
+        return sameHost ? ownership.origin(task, workspaceId, sourceWorkspaceId, repo, number) : Optional.empty();
     }
 
     private Sent sentToDeveloper(AgentTask task, TaskInput.Accepted sent)

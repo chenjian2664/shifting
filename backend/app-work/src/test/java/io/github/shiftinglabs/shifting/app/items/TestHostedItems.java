@@ -376,6 +376,17 @@ class TestHostedItems
         assertThat(items.open("owner/unread#5")).startsWith("owner/unread#5 “A plan” · issue, open · read now");
     }
 
+    /** Shifting saves open issues only, so work about a closed one came from its address. */
+    @Test
+    void aClosedIssueOfAPrivateRepositoryThatTheWorkCameFromOpensByItsAddress()
+    {
+        items.hostIssue(items.target(items.repository(9, "owner/service", PRIVATE)), 5, "Raise the limit", "To 20 MB");
+        items.publicWith();
+        assertThat(items.open("owner/service#5")).endsWith("is private");
+        items.publicWith("https://github.com/owner/service/issues/5");
+        assertThat(items.open("owner/service#5")).startsWith("owner/service#5 “Raise the limit” · issue, open").contains("To 20 MB");
+    }
+
     @Test
     void anIssueThatOnlyMembersSeeWaitsForTheUser()
     {

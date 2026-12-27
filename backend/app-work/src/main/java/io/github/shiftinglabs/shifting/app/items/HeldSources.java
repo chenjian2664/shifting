@@ -236,7 +236,7 @@ public class HeldSources
     }
 
     /** Why the repository may not have what a link leads to: a page, a ticket, an Epic or a work item; empty when it may. */
-    Optional<String> refusal(String workspaceId, WorkLink link)
+    public Optional<String> refusal(String workspaceId, WorkLink link)
     {
         return refusal(workspaceId, () -> sources(link));
     }

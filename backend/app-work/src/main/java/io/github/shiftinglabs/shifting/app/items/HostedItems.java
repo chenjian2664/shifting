@@ -590,7 +590,11 @@ class HostedItems
     {
         Named named = Named.of(name);
         if (!open(viewer, repository)) {
-            return Optional.of(ImmutableList.of(name, named.path(), repository.fullPath(), WorkLink.pullRequest(repository.id(), named.number())));
+            // Work can have come from the address of an issue that is closed, since Shifting has no other key of it. On GitLab a request has numbers of its own.
+            Optional<String> address = named.request() ? Optional.empty()
+                    : Optional.of(viewer.server().provider().issueUrl(viewer.server().webBaseUrl(), repository.fullPath(), named.number()).toString());
+            return Optional.of(ImmutableList.<String>builder().add(name, named.path(), repository.fullPath(), WorkLink.pullRequest(repository.id(), named.number()))
+                    .addAll(address.stream().iterator()).build());
         }
         String address = viewer.server().webBaseUrl() + "/" + repository.fullPath() + "/-/";
         // Naming a public repository brings nothing that its members keep to themselves.

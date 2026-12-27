@@ -115,7 +115,9 @@ class AssistantActions
     private static final String CARD = "\n\nAsked in a Home card that said: “%s”";
     /** What sends the user's words on to somebody who reads the marks of a paste in them, so that a paste alone is enough. */
     private static final Set<Operation> PASS_WORDS_ON = ImmutableSet.of(Operation.START_TASK, Operation.REPLY_TO_TASK, Operation.CREATE_WORK_ITEM, Operation.ANSWER_QUESTION);
-    private static final Set<Kind> START_FROM = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA, Kind.PR);
+    private static final Set<Kind> START_FROM = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA, Kind.PR, Kind.TASK);
+    /** What the user's words can be about, which a new task then reads. */
+    private static final Set<Kind> ABOUT = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA, Kind.PR, Kind.TASK, Kind.REVIEW);
     private static final Set<Kind> MARKABLE = ImmutableSet.of(Kind.ISSUE, Kind.JIRA, Kind.WORK);
     private static final Set<Kind> JOINABLE = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA, Kind.PR, Kind.TASK);
     /** What Needs attention lists. */
@@ -277,7 +279,8 @@ class AssistantActions
                 .put("workspace", ImmutableMap.of("type", "string", "description", "start_task without from, start_task from a jira: ref whose ticket has "
                         + "no repository yet, and create_work_item outside an Epic: a ws: ref from start_options"))
                 .put("from", ImmutableMap.of("type", "string", "description", "start_task: the work:, issue: or jira: ref of the item to start, "
-                        + "or the pr: ref of the user's own pull request, whose development task gets the user's words"))
+                        + "the pr: ref of the user's own pull request, whose development task gets the user's words, or the task: ref on screen or pointed at that "
+                        + "a new task in the same repository is about"))
                 .put("agent", ImmutableMap.of("type", "string", "description", "start_task: an agent id from start_options; the repository's default when absent; "
                         + "none for a pr: ref"))
                 .put("command", ImmutableMap.of("type", "string", "enum", ImmutableList.copyOf(COMMANDS.keySet()), "description", "start_task with workspace: "
@@ -343,6 +346,31 @@ class AssistantActions
     {
         return ImmutableSet.<String>builder().addAll(Maps.filterValues(context.served(), served -> !served.kind().equals(ON_CARD)).keySet())
                 .addAll(message.onScreen().stream().toList()).addAll(cards(message)).addAll(message.target().map(AssistantTarget::ref).stream().toList()).build();
+    }
+
+    /**
+     * What the user had on screen or pointed at with any message of this conversation. Only their own messages say that, so no page that the Assistant has
+     * read can lead it to anything else.
+     */
+    Set<String> there(AssistantItem message)
+    {
+        return Stream.concat(store.items(message.conversationId()).stream(), Stream.of(message))
+                .flatMap(item -> Stream.concat(item.onScreen().stream(), item.target().map(AssistantTarget::ref).stream())).collect(toImmutableSet());
+    }
+
+    /**
+     * What a new task is about, by its ref: what the call names, else what the user pointed at. What was only on screen is never assumed, since they may
+     * ask there for something else.
+     */
+    static Optional<String> about(AssistantItem message, JsonNode body)
+    {
+        return AssistantHandoff.text(body, "from").or(() -> message.target().map(AssistantTarget::ref)).filter(ref -> ABOUT.contains(AgendaRefs.kind(ref)));
+    }
+
+    /** Whether a new task in the repository could read what it is about. */
+    boolean opens(TaskId task, String workspaceId, String ref)
+    {
+        return commands.origin(task, workspaceId, ref).isPresent();
     }
 
     /** The tasks and reviews of the cards that a message showed and that still show. */
@@ -669,7 +697,9 @@ class AssistantActions
         /** A task starts from an item the user could see, in a repository they could see when one is named beside it, or in such a repository alone. */
         private boolean seesStart(Call call)
         {
-            return call.optional("from").map(from -> START_FROM.contains(AgendaRefs.kind(from)) && sees(from)).orElse(true)
+            return call.optional("from").map(from -> START_FROM.contains(AgendaRefs.kind(from))
+                    // A new task is told what another was asked and answered, so only the user says which one.
+                    && (AgendaRefs.kind(from) == Kind.TASK ? there(message).contains(from) : sees(from))).orElse(true)
                     && call.optional("workspace").map(workspace -> AgendaRefs.kind(workspace) == Kind.WORKSPACE && sees(workspace)).orElse(true);
         }
 
@@ -775,18 +805,21 @@ class AssistantActions
                 return startOnPullRequest(call);
             }
             Optional<String> named = call.optional("workspace").map(ref -> ref.substring("ws:".length()));
-            Optional<String> from = call.optional("from");
+            Optional<String> item = call.optional("from").filter(ref -> ItemTaskStarter.SOURCES.contains(AgendaRefs.kind(ref)));
             String words = call.optional("command").map(command -> COMMANDS.get(command) + " " + call.words()).orElse(call.words());
-            ItemTaskStarter.Start asked = from.map(ref -> starts.item(ref, named)).map(item -> item.saying(item.message().adding(NOTE, call.words(), "”")))
-                    .orElseGet(() -> starts.freeText(named.orElseThrow(), typed(words)));
+            ItemTaskStarter.Start asked = item.map(ref -> starts.item(ref, named)).map(start -> start.saying(start.message().adding(NOTE, call.words(), "”")))
+                    .orElseGet(() -> starts.freeText(named.orElseGet(() -> workspaceOf(call.text("from"))), typed(words)));
             TaskId taskId = new TaskId(stableId(identity(call)));
             ItemTaskStarter.Start start = asked.saying(briefed(call, taskId, asked.workspaceId(), asked.message()));
             String key = key(call);
+            if (item.isEmpty()) {
+                about(message, call.body()).ifPresent(ref -> commands.cameFrom(taskId, asked.workspaceId(), ref));
+            }
             Optional<ItemTaskStarter.Started> started = starts.start(files.with(start, message.conversationId(), filesFor(call)), call.optional("agent"), taskId, key);
             if (started.isEmpty()) {
                 return Result.refused(Operation.START_TASK, new Refusal("That agent isn't ready", Optional.empty()));
             }
-            if (from.isEmpty()) {
+            if (item.isEmpty()) {
                 commands.startedFromHome(started.get(), words);
             }
             AgentTask task = started.get().task();
@@ -797,6 +830,13 @@ class AssistantActions
                 return new Result("Already started: “" + clip(task.title(), 80) + "”", AssistantReceipt.done(Operation.START_TASK, target), Optional.of(task.id().toString()));
             }
             return new Result("Started “" + clip(task.title(), 80) + "”", commands.started(started.get(), key), Optional.of(task.id().toString()));
+        }
+
+        /** Where a task works, for a new one about it that names no repository. */
+        private String workspaceOf(String ref)
+        {
+            return AssistantRows.taskId(AgendaRefs.id(ref)).flatMap(tasks::find).flatMap(AgentTask::workspaceId)
+                    .orElseThrow(() -> new IllegalArgumentException("That task has no repository to start the next one in"));
         }
 
         /**

@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.core.domain;
 
+import java.util.Optional;
+
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
@@ -21,8 +23,9 @@ import static java.util.Objects.requireNonNull;
  * which their item carries as its text. Only the user's Start button starts it.
  *
  * @param taskId the id the Start button starts the task under, so a second click finds the task the first one started
+ * @param from the ref of what the user's words are about, such as an issue that they had on screen
  */
-public record AssistantTaskDraft(String workspaceId, String repository, String notes, String taskId)
+public record AssistantTaskDraft(String workspaceId, String repository, String notes, String taskId, Optional<String> from)
 {
     public AssistantTaskDraft
     {
@@ -30,5 +33,6 @@ public record AssistantTaskDraft(String workspaceId, String repository, String n
         checkText(repository, "repository");
         requireNonNull(notes, "notes is null");
         checkText(taskId, "taskId");
+        requireNonNull(from, "from is null");
     }
 }

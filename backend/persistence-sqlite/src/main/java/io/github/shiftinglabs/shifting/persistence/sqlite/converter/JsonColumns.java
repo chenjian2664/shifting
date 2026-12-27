@@ -23,6 +23,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAssessment;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
+import io.github.shiftinglabs.shifting.core.domain.AssistantTaskDraft;
 import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 
 import java.util.List;
@@ -52,7 +53,7 @@ public final class JsonColumns
         // A list saved as null, or missing from a row saved before the list existed, reads as empty. Lists only: a record has no
         // empty value, so one default for every type would fail on each record field saved as null.
         mapper.configOverride(List.class).setSetterInfo(JsonSetter.Value.forValueNulls(Nulls.AS_EMPTY));
-        return mapper.addMixIn(AssistantItem.class, WithoutAbsentTyped.class);
+        return mapper.addMixIn(AssistantItem.class, WithoutAbsentTyped.class).addMixIn(AssistantTaskDraft.class, WithoutAbsentFrom.class);
     }
 
     /** Only a message with something beside the user's words says where they are: a released version refuses an item with a field it does not know. */
@@ -60,5 +61,12 @@ public final class JsonColumns
     {
         @JsonInclude(JsonInclude.Include.NON_ABSENT)
         Optional<TypedPart> typed();
+    }
+
+    /** Only a draft that is about something says what, for the same reason. */
+    private interface WithoutAbsentFrom
+    {
+        @JsonInclude(JsonInclude.Include.NON_ABSENT)
+        Optional<String> from();
     }
 }

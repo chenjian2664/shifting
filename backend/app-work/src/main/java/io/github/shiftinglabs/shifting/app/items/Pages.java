@@ -152,7 +152,8 @@ class Pages
     {
         List<WorkLink> given = given(viewer, name).reversed();
         // One that came by its address alone does not say what the page is called.
-        return given.stream().filter(link -> !link.title().equals(name)).findFirst().or(() -> given.stream().findFirst()).map(link -> ref(viewer, name, link.title(), link, ""));
+        return given.stream().filter(link -> !link.title().equals(clip(name, TITLE))).findFirst().or(() -> given.stream().findFirst())
+                .map(link -> ref(viewer, name, link.title(), link, ""));
     }
 
     @Override

@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.core.domain.AreaNaming;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
+import io.github.shiftinglabs.shifting.core.domain.AssistantTaskDraft;
 import io.github.shiftinglabs.shifting.core.domain.Epic;
 import io.github.shiftinglabs.shifting.core.domain.EpicProposal;
 import io.github.shiftinglabs.shifting.core.domain.TypedPart;
@@ -147,5 +148,19 @@ class TestJsonColumns
     private static Epic epic(EpicProposal proposal)
     {
         return Epic.of("ISSUE:github.com:1", "workspace").withProposals(ImmutableList.of(proposal));
+    }
+
+    @Test
+    void onlyADraftThatIsAboutSomethingSaysWhat()
+            throws Exception
+    {
+        ObjectMapper mapper = JsonColumns.mapper();
+        AssistantItem plain = AssistantItem.taskDraft("c1", Instant.EPOCH, "Fix it", new AssistantTaskDraft("ws1", "owner/repo", "", "t1", Optional.empty()));
+        // As a released version writes and reads it.
+        assertThat(mapper.writeValueAsString(plain)).doesNotContain("\"from\"");
+        assertThat(mapper.readValue(mapper.writeValueAsString(plain), AssistantItem.class)).isEqualTo(plain);
+
+        AssistantItem about = AssistantItem.taskDraft("c1", Instant.EPOCH, "Fix it", new AssistantTaskDraft("ws1", "owner/repo", "", "t1", Optional.of("jira:cloud:7")));
+        assertThat(mapper.readValue(mapper.writeValueAsString(about), AssistantItem.class)).isEqualTo(about);
     }
 }

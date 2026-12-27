@@ -356,10 +356,15 @@ public class TaskPullRequestOwnership
      */
     public void cameFrom(TaskId task, String workspaceId, String repo, int number)
     {
-        find(workspaceId, number)
-                .filter(pr -> pr.repo().equalsIgnoreCase(repo) || repository(workspaceId).fullName().equalsIgnoreCase(repo))
-                .flatMap(pr -> link(WorkLink.task(task.toString()), CAME_FROM, workspaceId, workspaceId, pr.number(), clock.instant()))
-                .ifPresent(links::save);
+        origin(task, workspaceId, workspaceId, repo, number).ifPresent(links::save);
+    }
+
+    /** That link alone, also from a pull request of another workspace. */
+    public Optional<WorkLink> origin(TaskId task, String workspaceId, String sourceWorkspaceId, String repo, int number)
+    {
+        return find(sourceWorkspaceId, number)
+                .filter(pr -> pr.repo().equalsIgnoreCase(repo) || repository(sourceWorkspaceId).fullName().equalsIgnoreCase(repo))
+                .flatMap(pr -> link(WorkLink.task(task.toString()), CAME_FROM, workspaceId, sourceWorkspaceId, pr.number(), clock.instant()));
     }
 
     private void worksOn(String taskId, String workspaceId, int number)

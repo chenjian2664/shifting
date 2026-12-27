@@ -96,6 +96,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService
 import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
 import io.github.shiftinglabs.shifting.core.discussion.TalkAgent;
@@ -130,6 +131,7 @@ import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -156,6 +158,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -179,7 +182,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -249,6 +254,7 @@ class TestAssistantActions
     private Path folder;
     private AssistantFiles files;
     private final WorkLinkStore links = mock(WorkLinkStore.class);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final HeldSources held = mock(HeldSources.class);
     private AssistantActions actions;
     private AssistantCommands commands;
@@ -290,7 +296,7 @@ class TestAssistantActions
         ItemTaskStarter starts = new ItemTaskStarter(starter, models, settings, workspaces, workItems, issues, jira, workItemService, issueDevelopment);
         commands = new AssistantCommands(approvals, tasks, turns, starts, pullRequestTasks, pullRequests, workspaces, reviews, pulls, clock, guard, reviewer, reviewMessages,
                 hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log, new TalkShares(copies, mock(LaneAgents.class), models, clock)), homeStarts, files,
-                new QuestionFiles(resources, models), links);
+                new QuestionFiles(resources, models), links, ownership, held);
         actions = new AssistantActions(store, permissions, approvals, approvalService, tasks, turns, starts, pullRequestTasks, notices, work, pulls, findings, mapper, clock,
                 guard, files, commands, held);
     }
@@ -1187,7 +1193,7 @@ class TestAssistantActions
     @Test
     void startsADraftedTaskOnTheWordsAndNotesTheUserLeftInIt()
     {
-        AssistantTaskDraft draft = new AssistantTaskDraft("ws1", "owner/repository", "Snapshots are read in IcebergMetadata.", UUID.randomUUID().toString());
+        AssistantTaskDraft draft = new AssistantTaskDraft("ws1", "owner/repository", "Snapshots are read in IcebergMetadata.", UUID.randomUUID().toString(), Optional.empty());
         AssistantItem drafted = AssistantItem.taskDraft("c1", Instant.parse("2026-12-11T09:00:00Z"), "add a metadata table", draft);
 
         AssistantItem receipt = commands.startDraft(drafted, "add a metadata table for snapshot ids", "Look at IcebergMetadata first.");
@@ -1204,6 +1210,133 @@ class TestAssistantActions
         // Notes cleared to nothing start the task on the words alone.
         commands.startDraft(AssistantItem.taskDraft("c1", Instant.parse("2026-12-11T09:00:00Z"), "add a metadata table", draft), "add a metadata table", "");
         assertThat(started().message()).isEqualTo(typed("add a metadata table"));
+    }
+
+    @Test
+    void theTaskOfADraftComesFromWhatTheDraftIsAbout()
+    {
+        when(issues.find(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.eq(77))).thenReturn(Optional.of(new RepositoryIssue(901, 77, "Uploads fail", "body",
+                "ana", "", "https://github.com/owner/repository/issues/77", ImmutableList.of(), ImmutableList.of(), 0, NOW, NOW, Optional.empty())));
+        when(jira.cachedIssue("cloud", "10042")).thenReturn(Optional.of(ticket()));
+        when(workItems.find("w22")).thenReturn(Optional.of(workItem("w22")));
+
+        assertThat(cameFrom("issue:ws1:owner/repository#77")).containsExactly(tuple("ISSUE:github.com:901", "owner/repository#77 Uploads fail"));
+        // Only open issues are saved, and a closed one has its address.
+        assertThat(cameFrom("issue:ws1:owner/repository#78")).containsExactly(tuple(WorkLink.page("https://github.com/owner/repository/issues/78"), "owner/repository#78"));
+        assertThat(cameFrom("jira:cloud:10042")).containsExactly(tuple(WorkLink.jira("cloud", "10042"), "ICE-7 Expire snapshots by branch"));
+        assertThat(cameFrom("work:w22")).containsExactly(tuple(WorkLink.work("w22"), "Expose snapshot id in metadata"));
+        assertThat(cameFrom("task:" + task.id())).containsExactly(tuple(WorkLink.task(task.id().toString()), "task “Retry Warehouse commit on conflict”"));
+        // A review is of its pull request, or of the task whose change it reads.
+        when(ownership.origin(any(TaskId.class), eq("ws1"), eq("ws1"), eq("owner/repository"), eq(31402))).thenAnswer(call -> Optional.of(new WorkLink(
+                WorkLink.task(call.getArgument(0).toString()), WorkLink.Kind.CAME_FROM, WorkLink.pullRequest(8, 31402), "ws1", NOW, "owner/repository#31402 Fix it",
+                Optional.empty())));
+        AgentReview review = mock(AgentReview.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(review.workspaceId()).thenReturn("ws1");
+        when(review.repo()).thenReturn("owner/repository");
+        when(review.number()).thenReturn(OptionalInt.of(31402), OptionalInt.of(31402), OptionalInt.empty());
+        when(review.sourceTaskId()).thenReturn(Optional.of(task.id().toString()));
+        when(reviews.findReview("r1")).thenReturn(Optional.of(review));
+        // One of its tasks had a ticket of a site that is closed by now, and the pull request itself opens.
+        when(held.refusal(eq("ws1"), ArgumentMatchers.<WorkLink>argThat(link -> link != null && link.to().equals(WorkLink.pullRequest(8, 31402)))))
+                .thenReturn(Optional.of("company.atlassian.net is not allowed in owner/repository"));
+        assertThat(cameFrom("pr:owner/repository#31402")).containsExactly(tuple(WorkLink.pullRequest(8, 31402), "owner/repository#31402 Fix it"));
+        assertThat(cameFrom("review:r1")).containsExactly(tuple(WorkLink.pullRequest(8, 31402), "owner/repository#31402 Fix it"));
+        assertThat(cameFrom("review:r1")).containsExactly(tuple(WorkLink.task(task.id().toString()), "task “Retry Warehouse commit on conflict”"));
+        // The items themselves were not started: no ticket was given to the repository.
+        verify(jira, never()).assignWorkspace(any(), any(), any(), any());
+    }
+
+    @Test
+    void aDraftStartsWithoutALinkToWhatItsTaskCouldNotReadAnyway()
+    {
+        when(jira.cachedIssue("cloud", "10042")).thenReturn(Optional.of(ticket()));
+        when(held.refusal(eq("ws1"), ArgumentMatchers.<WorkLink>argThat(link -> link.to().equals(WorkLink.jira("cloud", "10042")))))
+                .thenReturn(Optional.of("company.atlassian.net is not allowed in owner/repository"));
+        when(issues.find(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.eq(79))).thenThrow(new IllegalStateException("The database is locked"));
+        WorkItem elsewhere = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(elsewhere.workspaceId()).thenReturn("ws2");
+        when(workItems.find("w40")).thenReturn(Optional.of(elsewhere));
+        AgentTask other = created(TaskId.random(), Optional.of("ws2"), true, "A secret plan", AgentLaneId.CODEX_CLI, new RepositoryIdentity("owner", "service"),
+                Path.of("/tmp/other"), AgentPermissionPolicy.AUTO, NOW);
+        when(tasks.find(other.id())).thenReturn(Optional.of(other));
+        // The same name on this task's own host is another issue.
+        Workspace gitlab = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(gitlab.monitoredRepository()).thenReturn(RepoRef.of("team", "api"));
+        when(gitlab.server()).thenReturn(mock(HostingServer.class, withSettings().mockMaker(MockMakers.INLINE)));
+        when(workspaces.findById("ws3")).thenReturn(Optional.of(gitlab));
+
+        for (String ref : ImmutableList.of("jira:cloud:10042", "jira:cloud:1", "task:" + TaskId.random(), "task:odd", "task:" + other.id(), "work:gone", "work:w40",
+                "issue:ws1:owner/repository#79", "issue:ws3:team/api#5", "review:gone")) {
+            assertThat(cameFrom(ref)).as(ref).isEmpty();
+        }
+    }
+
+    /** Starts a draft about this on the user's words alone, and tells what its task is saved to have come from. */
+    private List<Tuple> cameFrom(String ref)
+    {
+        clearInvocations(links);
+        AssistantTaskDraft draft = new AssistantTaskDraft("ws1", "owner/repository", "", UUID.randomUUID().toString(), Optional.of(ref));
+        commands.startDraft(AssistantItem.taskDraft(CONVERSATION, NOW, "make it faster", draft), "make it fast", "");
+        InteractiveTaskStart start = started();
+        assertThat(start.taskId().toString()).isEqualTo(draft.taskId());
+        assertThat(start.message()).isEqualTo(typed("make it fast"));
+        assertThat(ImmutableList.of(start.issueSource(), start.jiraSource(), start.workItemId())).containsOnly(Optional.empty());
+        ArgumentCaptor<WorkLink> saved = ArgumentCaptor.forClass(WorkLink.class);
+        verify(links, atLeast(0)).save(saved.capture());
+        assertThat(saved.getAllValues()).allSatisfy(link -> {
+            assertThat(link.from()).isEqualTo(WorkLink.task(draft.taskId()));
+            assertThat(link.kind()).isEqualTo(WorkLink.Kind.CAME_FROM);
+            assertThat(link.workspaceId()).isEqualTo("ws1");
+        });
+        return saved.getAllValues().stream().map(link -> tuple(link.to(), link.title())).toList();
+    }
+
+    @Test
+    void aNewTaskFromATasksPageGoesOnFromThatTask()
+    {
+        String ref = "task:" + task.id();
+        act(message("do the same for the reader", ImmutableList.of(), Optional.of(ref)),
+                "{\"op\":\"start_task\",\"from\":\"" + ref + "\",\"words\":\"do the same for the reader\"}");
+
+        InteractiveTaskStart start = started();
+        assertThat(start.workspaceId()).isEqualTo("ws1");
+        assertThat(start.message()).isEqualTo(typed("do the same for the reader"));
+        verify(links).save(new WorkLink(WorkLink.task(start.taskId().toString()), WorkLink.Kind.CAME_FROM, WorkLink.task(task.id().toString()), "ws1", NOW,
+                "task “Retry Warehouse commit on conflict”", Optional.empty()));
+        verify(homeStarts).save(new HomeTaskStart(start.taskId().toString(), "do the same for the reader", NOW));
+    }
+
+    /** A page in the conversation could lead the Assistant to any task that it has listed. */
+    @Test
+    void aTaskThatTheUserWasNotOnIsNoStartThoughTheConversationReadIt()
+    {
+        String ref = "task:" + task.id();
+        String start = "{\"op\":\"start_task\",\"from\":\"" + ref + "\",\"words\":\"fix the typo\"}";
+        AssistantItem message = message("fix the typo", ImmutableList.of());
+        assertThat(act(message, ImmutableMap.of(ref, SERVED), start)).contains("That isn't on screen");
+        verify(starter, never()).start(any());
+
+        // What an earlier message of theirs was about stays theirs.
+        store.add(message("what is this about?", ImmutableList.of(), Optional.of(ref)));
+        act(message, ImmutableMap.of(ref, SERVED), start);
+        verify(links).save(any());
+    }
+
+    @Test
+    void whatTheUserPointedAtIsLinkedAndWhatWasOnlyOnScreenIsNot()
+    {
+        String ref = "task:" + task.id();
+        String start = "{\"op\":\"start_task\",\"workspace\":\"ws:ws1\",\"words\":\"add a metadata table\"}";
+        // On the task's page they ask for something else, and the call says so by naming no source.
+        act(message("add a metadata table", ImmutableList.of(), Optional.of(ref)), ImmutableMap.of("ws:ws1", SERVED), start);
+        verify(links, never()).save(any());
+
+        AssistantItem pointed = AssistantItem.user(CONVERSATION, NOW, "add a metadata table", ImmutableList.of(), Optional.empty(), "key-pointed", Optional.empty(),
+                Optional.of(AssistantItem.Intent.TASK), Optional.of(new AssistantTarget(ref, "Retry Warehouse commit on conflict", Optional.empty())));
+        act(pointed, ImmutableMap.of("ws:ws1", SERVED), start);
+        InteractiveTaskStart linked = started();
+        verify(links).save(new WorkLink(WorkLink.task(linked.taskId().toString()), WorkLink.Kind.CAME_FROM, WorkLink.task(task.id().toString()), "ws1", NOW,
+                "task “Retry Warehouse commit on conflict”", Optional.empty()));
     }
 
     @Test

@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaService;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agenda.QueueFixes;
@@ -83,6 +84,9 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceProvisioningServic
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
+import io.github.shiftinglabs.shifting.core.domain.AssistantConversation;
+import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
+import io.github.shiftinglabs.shifting.core.domain.AssistantTaskDraft;
 import io.github.shiftinglabs.shifting.core.domain.CompanionRequest;
 import io.github.shiftinglabs.shifting.core.domain.IssueStanding;
 import io.github.shiftinglabs.shifting.core.domain.IssueStatus;
@@ -102,6 +106,7 @@ import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.AgendaStore;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
+import io.github.shiftinglabs.shifting.core.store.AssistantStore;
 import io.github.shiftinglabs.shifting.core.store.CompanionRequestStore;
 import io.github.shiftinglabs.shifting.core.store.HostingCredentialStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
@@ -208,6 +213,10 @@ class TestCompanionCommandIntegration
     private RepositoryIssueStore issues;
     @Autowired
     private RepositoryIssueDetailStore issueDetails;
+    @Autowired
+    private AssistantService assistant;
+    @Autowired
+    private AssistantStore conversations;
     @Autowired
     private ModelSettingsService models;
     @Autowired
@@ -333,15 +342,7 @@ class TestCompanionCommandIntegration
     void anIssueWhosePageThePhoneShowsIsWhatItsTaskStartsFrom()
             throws Exception
     {
-        long repository = workspaces.findHostingRepositoryId(WORKSPACE).orElseThrow();
-        String address = "https://github.com/" + REPOSITORY + "/issues/31";
-        Instant now = Instant.ofEpochMilli(NOW);
-        issues.saveSyncPage(repository, ImmutableList.of(new RepositoryIssue(310, 31, "Blank error on a large upload", "It shows a blank page.", "ben", "", address,
-                ImmutableList.of(), ImmutableList.of(), 0, now, now, Optional.empty())));
-        issueDetails.save(new RepositoryIssueDetail(repository, 31, ImmutableList.of(), null, ImmutableList.of(), Optional.of(now), Optional.of(new IssueStanding(IssueStatus.OPEN,
-                ImmutableList.of(), Optional.empty(), Optional.empty(), ImmutableList.of(), ImmutableList.of()))));
-
-        SignedRequest start = signed(new StartTask(WORKSPACE, "Blank error on a large upload.\n\n" + address + "\n\nKeep it small"));
+        SignedRequest start = signed(new StartTask(WORKSPACE, "Blank error on a large upload.\n\n" + issue(31, "Blank error on a large upload") + "\n\nKeep it small"));
         CompanionRequest completed = completed(accept(start).path("requestID").asText());
         TaskId taskId = TaskId.valueOf(completed.result().orElseThrow().id());
         awaitTurn(taskId, "companion:" + completed.id());
@@ -352,6 +353,41 @@ class TestCompanionCommandIntegration
         assertThat(accept(start).path("result").path("id").asText()).isEqualTo(taskId.toString());
         requests.dispatch();
         assertThat(turns.list(taskId)).hasSize(1);
+    }
+
+    /** From the draft's Start button, which is not the issue's own. */
+    @Test
+    void anIssueThatADraftOfTheAssistantIsAboutIsWhatItsTaskStartsFrom()
+    {
+        issue(32, "Name the limit in the docs");
+        String conversation = UUID.randomUUID().toString();
+        TaskId taskId = TaskId.random();
+        AssistantItem drafted = AssistantItem.taskDraft(conversation, Instant.ofEpochMilli(NOW), "write it down", new AssistantTaskDraft(WORKSPACE, REPOSITORY, "",
+                taskId.toString(), Optional.of(AgendaRefs.issue(workspaces.findById(WORKSPACE).orElseThrow(), 32))));
+        conversations.save(AssistantConversation.start(conversation, "The limit", Instant.ofEpochMilli(NOW)));
+        conversations.add(drafted);
+
+        assistant.startDraft(conversation, drafted.id(), "write it down", "");
+        awaitTurn(taskId, "assistant-draft:" + drafted.id());
+        awaitIdle(taskId);
+
+        assertThat(turns.list(taskId).getFirst().start().orElseThrow().from()).extracting(WorkRef::name, WorkRef::title)
+                .containsExactly(tuple(REPOSITORY + "#32", "Name the limit in the docs"));
+        assistant.startDraft(conversation, drafted.id(), "write it down", "");
+        assertThat(turns.list(taskId)).hasSize(1);
+    }
+
+    /** An open issue as Shifting saved it, by its address. */
+    private String issue(int number, String title)
+    {
+        long repository = workspaces.findHostingRepositoryId(WORKSPACE).orElseThrow();
+        String address = "https://github.com/" + REPOSITORY + "/issues/" + number;
+        Instant now = Instant.ofEpochMilli(NOW);
+        issues.saveSyncPage(repository, ImmutableList.of(new RepositoryIssue(number * 10L, number, title, "It is 10 MB.", "ben", "", address, ImmutableList.of(),
+                ImmutableList.of(), 0, now, now, Optional.empty())));
+        issueDetails.save(new RepositoryIssueDetail(repository, number, ImmutableList.of(), null, ImmutableList.of(), Optional.of(now),
+                Optional.of(new IssueStanding(IssueStatus.OPEN, ImmutableList.of(), Optional.empty(), Optional.empty(), ImmutableList.of(), ImmutableList.of()))));
+        return address;
     }
 
     @Test

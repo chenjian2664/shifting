@@ -404,6 +404,15 @@ class TestTaskPullRequestOwnership
     }
 
     @Test
+    void aNewTaskCanComeFromAPullRequestOfAnotherWorkspace()
+    {
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "open", PullRequest.Origin.AUTHORED)));
+
+        assertThat(ownership.origin(taskId, "other", "workspace", "owner/repo", 7)).get().extracting(WorkLink::from, WorkLink::to, WorkLink::workspaceId, WorkLink::title)
+                .containsExactly(WorkLink.task(taskId.toString()), WorkLink.pullRequest(42, 7), "other", "owner/repo#7 Task");
+    }
+
+    @Test
     void whatACherryPickOpenedComesFromThePullRequestsThatItBringsOver()
     {
         unlinkedUpstream();

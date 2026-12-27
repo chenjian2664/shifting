@@ -439,7 +439,8 @@ public class PrivateItems
     {
         String key = link.to();
         return neverPublic(key) || WorkLink.repositoryId(key).isPresent() && privateKey(task, key)
-                || key.startsWith("ISSUE:") && (privateKey(task, key) || !isPublic(task, HostedItems.Named.of(LookUp.name(key, link.title()).orElseThrow()).path()));
+                || key.startsWith("ISSUE:") && (privateKey(task, key)
+                        || LookUp.name(key, link.title()).filter(name -> isPublic(task, HostedItems.Named.of(name).path())).isEmpty());
     }
 
     /** What the task came from, and what every task before it did, back to the first round. */
@@ -570,19 +571,27 @@ public class PrivateItems
     {
         return messages(task).map(messages -> {
             List<String> words = words(task, messages);
-            Stream<String> beside = messages.stream().flatMap(sent -> AttachedPage.attached(sent.message()).stream().map(AttachedPage::address)
-                    .filter(address -> isName(address, sent.at()))).map(SlackAddress::toThreads);
+            Stream<String> beside = messages.stream().flatMap(sent -> AttachedPage.attached(sent.message()).stream().flatMap(page -> named(page.address(), sent.at())));
             return messages.stream().anyMatch(sent -> attached(task, sent.message(), sent.at()) || picksPrivate(task, sent.message().words()))
                     || namesPrivate(task, Stream.concat(words.stream(), beside).collect(toImmutableList()))
                     || backports(task, words).anyMatch(workspaceId -> hosting.visibility(workspaceId) != PUBLIC);
         }).orElse(true);
     }
 
-    /** Whether what stands beside the words names a thing, as a typed name does. What any other address holds, such as a ticket's key in a path, is no name. */
-    private boolean isName(String address, Instant at)
+    /**
+     * What an address beside the words names, as a typed name does: a ticket, which can also stand there by its key, a thread in Slack, or the repository
+     * that the page is of. What else it holds, such as a ticket's key in the name of a branch, is no name.
+     */
+    private Stream<String> named(String address, Instant at)
     {
-        return !publicPage(address, at) && (!address.startsWith("http") || onJira(address) || SlackAddress.of(address).isPresent()
-                || identities.listInstances().stream().anyMatch(host -> address.startsWith(host.webBaseUrl() + "/")));
+        if (!address.startsWith("http") || SlackAddress.of(address).isPresent() || !JiraTicketReference.linked(connections, address).isEmpty()
+                || onJira(address) && address.contains("selectedIssue=")) {
+            return Stream.of(SlackAddress.toThreads(address));
+        }
+        return publicPage(address, at) ? Stream.of() : identities.listInstances().stream().filter(host -> address.startsWith(host.webBaseUrl() + "/")).map(host -> {
+            String path = address.substring(host.webBaseUrl().toString().length() + 1).replaceFirst("[?#].*$", "");
+            return host.provider() == GITLAB ? path.replaceFirst("/-/.*$", "") : path.replaceFirst("^([^/]*/[^/]*)/.*$", "$1");
+        });
     }
 
     /** What Shifting keeps about a task's work is the user's alone: a ticket, their text, an Epic with its order, and links to such things. */
@@ -618,10 +627,20 @@ public class PrivateItems
     /** Whether what the task came from is private: a page as it was when the task got it, anything else as it is now. */
     private boolean fromPrivate(AgentTask task, WorkLink link)
     {
-        return WorkLink.isPage(link.to()) ? LookUp.name(link.to(), "").filter(address -> publicPage(address, link.at())).isEmpty() : privateKey(task, link.to());
+        return WorkLink.isPage(link.to()) ? LookUp.name(link.to(), "").filter(address -> publicPage(address, link.at())).isEmpty()
+                // The user may have been on an issue of another repository.
+                : link.to().startsWith("ISSUE:") ? readPrivate(task, link) || membersOnly(link) : privateKey(task, link.to());
     }
 
-    /** A task in the line is judged by its own repository and messages, and a public issue starts work only in its own repository. */
+    /** Whether an issue is known to be one that only the members of its project see, whichever project that is. */
+    private boolean membersOnly(WorkLink link)
+    {
+        return LookUp.name(link.to(), link.title()).map(name -> HostedItems.Named.of(name).path()).stream()
+                .flatMap(path -> identities.listInstances().stream().flatMap(host -> named(host, path).stream()))
+                .anyMatch(repository -> issues.findByRemoteId(repository.id(), EpicSources.issueId(link.to())).filter(RepositoryIssue::confidential).isPresent());
+    }
+
+    /** A task in the line is judged by its own repository and messages, and an issue here only by whether its own project keeps it to its members. */
     private boolean privateKey(AgentTask task, String key)
     {
         if (key.startsWith("TASK:")) {

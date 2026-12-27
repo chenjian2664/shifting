@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Operation;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Outcome;
 import io.github.shiftinglabs.shifting.core.domain.AssistantStandards;
+import io.github.shiftinglabs.shifting.core.domain.AssistantTarget;
 import io.github.shiftinglabs.shifting.core.domain.AssistantTaskDraft;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
@@ -83,7 +84,7 @@ class AssistantShow
             "list", ImmutableSet.of("op", "style", "title", "refs"),
             "open", ImmutableSet.of("op", "ref", "page", "tab", "words"),
             "draft_epic", ImmutableSet.of("op", "workspace", "title", "body"),
-            "draft_task", ImmutableSet.of("op", "workspace", "words", "notes", "files"),
+            "draft_task", ImmutableSet.of("op", "workspace", "from", "words", "notes", "files"),
             "preference", ImmutableSet.of("op", "body"),
             "standards", ImmutableSet.of("op", "rules", "workspace"));
     // Twins of WORKSPACE_TABS in AppSidebar.tsx, by the names the app shows.
@@ -156,6 +157,8 @@ class AssistantShow
                         + "their exact words that say what the task is to do" + AssistantActions.PASTES))
                 .put("workspace", ImmutableMap.of("type", "string", "description", "draft_epic: the ws: ref from start_options of the repository the issue goes to; "
                         + "draft_task: the repository the task runs in; standards: that ref only when the user named one repository, left out for every repository"))
+                .put("from", ImmutableMap.of("type", "string", "description", "draft_task: the ref of the issue, ticket, work item, task, pull request or review that the user has "
+                        + "on screen or pointed at, when their words are about it, so that the task reads it; left out when they ask for something else"))
                 .put("notes", ImmutableMap.of("type", "string", "description", "draft_task: your notes for the task, as start_task takes them, for the user to edit"))
                 .put("files", ImmutableMap.of("type", "array", "items", ImmutableMap.of("type", "string"), "description", "draft_task: names of files the user added "
                         + "earlier in this conversation that the task needs, as start_task takes them"))
@@ -287,14 +290,24 @@ class AssistantShow
         if (unsaid.isPresent()) {
             return reply("refused", unsaid.orElseThrow(), ImmutableList.of());
         }
+        Optional<String> about = AssistantActions.about(message, body);
+        if (body.path("from").asText("").strip().length() > 0 && about.filter(actions.there(message)::contains).isEmpty()) {
+            return reply("refused", "from takes only the ref of an issue, a ticket, a work item, a task, a pull request or a review that the user had on screen or pointed at; "
+                    + "leave it out for anything else", ImmutableList.of());
+        }
         Workspace watched = watched(message, context, repository);
         UUID taskId = UUID.randomUUID();
         String notes = clip(body.path("notes").asText("").strip(), AssistantActions.NOTES);
         // As with a task that it starts itself, notes that may retell what is kept out of the repository stay here.
         boolean stay = !notes.isEmpty() && !actions.tells(new TaskId(taskId), watched.id(), message, context);
-        AssistantTaskDraft draft = new AssistantTaskDraft(watched.id(), watched.monitoredRepository().fullName(), stay ? "" : notes, taskId.toString());
+        AssistantTaskDraft draft = new AssistantTaskDraft(watched.id(), watched.monitoredRepository().fullName(), stay ? "" : notes, taskId.toString(), about);
         items.accept(AssistantItem.taskDraft(message.conversationId(), clock.instant(), words, draft).withFiles(actions.filesFor(message, body)));
-        return reply("done", "Showed the draft; the user looks it over and starts the task with a click"
+        String reads = about.map(ref -> !actions.opens(new TaskId(taskId), watched.id(), ref)
+                ? ". The task cannot read " + ref + " in that repository: when the words need it, draft it again with what matters of it in your notes"
+                // The card does not show it, and what was only on screen can be private while the repository is public.
+                : message.target().map(AssistantTarget::ref).filter(ref::equals).isPresent() ? ""
+                        : ". The task also reads " + ref + ": say in your answer, by its name, that it does").orElse("");
+        return reply("done", "Showed the draft; the user looks it over and starts the task with a click" + reads
                 + (stay ? ". Your notes are left out: this conversation has something that is not allowed in that repository" : ""), ImmutableList.of());
     }
 

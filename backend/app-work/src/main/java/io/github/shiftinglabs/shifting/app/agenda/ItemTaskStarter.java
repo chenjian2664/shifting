@@ -45,6 +45,7 @@ import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink.PullRequestUpdates;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
@@ -54,6 +55,7 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssueLocks;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -63,7 +65,9 @@ import java.util.function.Function;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -80,6 +84,7 @@ public class ItemTaskStarter
     private static final String WORK_ITEM_START = "Develop this work item: %s\n\nDeliver only this work item.";
     private static final String ISSUE_START = "Implement %s";
     private static final String JIRA_START = "Implement %s: %s";
+    private static final int TITLE = 200;
 
     private final InteractiveAgentTaskStarter starter;
     private final ModelSettingsService models;
@@ -202,6 +207,38 @@ public class ItemTaskStarter
             }
             default -> throw new IllegalArgumentException("A task starts from a work, issue or jira ref");
         };
+    }
+
+    /**
+     * What a task on the user's own words is about, as the link to save before its start. The item is not started by it, so it keeps its state and
+     * still offers its own start. Empty for what is no item, is gone, or opens only elsewhere: work in its own repository, and an issue on its host.
+     */
+    public Optional<WorkLink> origin(TaskId task, String workspaceId, String ref, Instant at)
+    {
+        String from = WorkLink.task(task.toString());
+        return switch (AgendaRefs.kind(ref)) {
+            case WORK -> workItems.find(AgendaRefs.id(ref)).filter(item -> item.workspaceId().equals(workspaceId))
+                    .map(item -> new WorkLink(from, CAME_FROM, WorkLink.work(item.id()), workspaceId, at, clip(item.title(), TITLE), Optional.empty()));
+            case ISSUE -> AgendaRefs.numbered(ref).flatMap(numbered -> AgendaRefs.issueWorkspace(numbered, workspaces)
+                    .filter(workspace -> workspaces.findById(workspaceId).filter(own -> own.server().equals(workspace.server())).isPresent())
+                    .map(workspace -> issue(from, workspaceId, workspace, numbered.number(), at)));
+            case JIRA -> {
+                JiraIssue ticket = ticket(ref);
+                yield Optional.of(new WorkLink(from, CAME_FROM, WorkLink.jira(ticket.cloudId(), ticket.id()), workspaceId, at, clip(ticket.key() + " " + ticket.title(), TITLE),
+                        Optional.of(ticket.url())));
+            }
+            default -> Optional.empty();
+        };
+    }
+
+    private WorkLink issue(String from, String workspaceId, Workspace workspace, int number, Instant at)
+    {
+        String name = workspace.monitoredRepository().fullName() + "#" + number;
+        String address = workspace.server().provider().issueUrl(workspace.server().webBaseUrl(), workspace.monitoredRepository().fullName(), number).toString();
+        // Only open ones are saved. A closed one opens by its address.
+        return issues.find(workspaces, workspace, number).map(issue -> new WorkLink(from, CAME_FROM, WorkItemLink.issueIdentity(workspace.issueHost(), issue.id()), workspaceId, at,
+                clip(name + " " + issue.title(), TITLE), Optional.of(address))).orElseGet(() -> new WorkLink(from, CAME_FROM, WorkLink.page(address), workspaceId, at, name,
+                        Optional.of(address)));
     }
 
     /** The task of an issue or ticket that its next start comes after: the last one, once its work is over. */

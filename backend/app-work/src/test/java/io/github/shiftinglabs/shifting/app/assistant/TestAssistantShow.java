@@ -33,9 +33,11 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantList;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt;
 import io.github.shiftinglabs.shifting.core.domain.AssistantStandards;
+import io.github.shiftinglabs.shifting.core.domain.AssistantTarget;
 import io.github.shiftinglabs.shifting.core.domain.AssistantTaskDraft;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.ServedRef;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -59,6 +61,7 @@ import static io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Outco
 import static io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Outcome.REFUSED;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -82,6 +85,8 @@ class TestAssistantShow
     private final HeldSources held = mock(HeldSources.class);
     private final ObjectMapper mapper = AgendaFixtures.mapper();
     private final List<AssistantItem> shown = new ArrayList<>();
+    private final MemoryAssistantStore store = new MemoryAssistantStore();
+    private final AssistantCommands commands = mock(AssistantCommands.class);
     private AssistantShow show;
 
     @BeforeEach
@@ -92,10 +97,10 @@ class TestAssistantShow
                 "Retry Warehouse commit on conflict", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), "Permission needed", "owner/repository", "claude",
                 Optional.empty(), NOW, Optional.empty())));
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        AssistantActions actions = new AssistantActions(new MemoryAssistantStore(), mock(AssistantSettings.class), mock(AgentApprovalStore.class),
+        AssistantActions actions = new AssistantActions(store, mock(AssistantSettings.class), mock(AgentApprovalStore.class),
                 mock(AgentApprovalService.class), mock(AgentTaskStore.class), mock(AgentTurnService.class), mock(ItemTaskStarter.class),
                 mock(PullRequestTaskService.class), notices, mock(AssistantWork.class), mock(AssistantPullRequests.class), mock(AssistantFindings.class), mapper, clock,
-                mock(AssistantActionGuard.class), mock(AssistantFiles.class), mock(AssistantCommands.class), held);
+                mock(AssistantActionGuard.class), mock(AssistantFiles.class), commands, held);
         show = new AssistantShow(actions, rows, workspaces, mapper, clock);
         when(workspaces.findById("ws1")).thenReturn(Optional.of(new Workspace("ws1", "Repository", 1, RepoRef.of("owner", "repository"), Optional.empty(), Optional.empty(), 1,
                 RepoRef.of("owner", "repository"), Workspace.Topology.DIRECT, "master", "https://github.com/owner/repository.git", Optional.empty(), Optional.empty(),
@@ -379,6 +384,42 @@ class TestAssistantShow
         assertThat(receipt.receipt().orElseThrow().operation()).isEqualTo(OPEN);
         assertThat(receipt.receipt().orElseThrow().outcome()).isEqualTo(REFUSED);
         assertThat(receipt.receipt().orElseThrow().words()).contains(words);
+    }
+
+    @Test
+    void aDraftKeepsWhatItIsAboutAndTakesOnlyWhatTheUserHadThere()
+            throws Exception
+    {
+        String draft = "{\"op\":\"draft_task\",\"workspace\":\"ws:ws1\",\"words\":\"make Home load faster\"%s}";
+        AssistantItem message = message("make Home load faster");
+        when(commands.origin(any(), eq("ws1"), any()))
+                .thenReturn(Optional.of(new WorkLink("TASK:t2", WorkLink.Kind.CAME_FROM, "TASK:t1", "ws1", NOW, "task “t1”", Optional.empty())));
+        // The card does not say it, so the answer has to.
+        assertThat(show(message, draft.formatted(",\"from\":\"" + PULL + "\"")).path("message").asText()).contains("The task also reads " + PULL);
+        assertThat(shown.removeLast().taskDraft().orElseThrow().from()).contains(PULL);
+
+        // What is only on screen may have nothing to do with the words.
+        show(message, draft.formatted(""));
+        assertThat(shown.removeLast().taskDraft().orElseThrow().from()).isEmpty();
+
+        // The conversation read this one, and the user has not been on it.
+        String work = draft.formatted(",\"from\":\"work:w22\"");
+        assertThat(show(message, work).path("outcome").asText()).isEqualTo("refused");
+        assertThat(show(message, draft.formatted(",\"from\":\"ws:ws1\"")).path("outcome").asText()).isEqualTo("refused");
+        assertThat(shown).isEmpty();
+        store.add(AssistantItem.user(CONVERSATION, NOW, "what is this about?", ImmutableList.of(), Optional.of("work:w22"), "key-before"));
+        show(message, work);
+        assertThat(shown.removeLast().taskDraft().orElseThrow().from()).contains("work:w22");
+
+        // What they pointed at is what their words are about, and they know it.
+        AssistantItem pointed = AssistantItem.user(CONVERSATION, NOW, "make Home load faster", ImmutableList.of(), Optional.of(PULL), "key-pointed", Optional.empty(),
+                Optional.of(AssistantItem.Intent.BRIEF), Optional.of(new AssistantTarget("task:t1", "Retry Warehouse commit on conflict", Optional.empty())));
+        assertThat(show(pointed, draft.formatted("")).path("message").asText()).doesNotContain("reads", "cannot read");
+        assertThat(shown.getLast().taskDraft().orElseThrow().from()).contains("task:t1");
+
+        // Nothing is promised that the task would not have.
+        when(commands.origin(any(), eq("ws1"), eq("task:t1"))).thenReturn(Optional.empty());
+        assertThat(show(pointed, draft.formatted("")).path("message").asText()).contains("The task cannot read task:t1 in that repository").doesNotContain("also reads");
     }
 
     private static AssistantItem message(String text)

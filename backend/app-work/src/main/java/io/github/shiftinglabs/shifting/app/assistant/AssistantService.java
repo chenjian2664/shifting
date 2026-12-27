@@ -1273,10 +1273,12 @@ public class AssistantService
         return switch (intent) {
             case ANSWER -> "The user picked Just answer: answer in words only. This reply has no assistant_act, so it starts and changes nothing.";
             case TASK -> "The user picked New task: start a task on their words with assistant_act start_task, with your notes on what you found, in "
-                    + "the repository their message or the page names; when neither names one, ask which.";
+                    + "the repository their message or the page names; when neither names one, ask which. When their words are about the task on screen or pointed at "
+                    + "and the new one is for the same repository, name that task in from; for another repository put what matters of it into your notes.";
             case THIS_TASK -> throw new IllegalStateException("This task sends the words to the task on screen with no model between");
             case BRIEF -> "The user asked to see the task before it starts: draft it on their words with assistant_show draft_task, with your notes on what "
-                    + "you found, in the repository their message or the page names; when neither names one, ask which. This reply has no assistant_act: "
+                    + "you found, in the repository their message or the page names; when neither names one, ask which. Name in from what is on screen or pointed at "
+                    + "when their words are about it, and leave it out when they ask for something else. This reply has no assistant_act: "
                     + "only their Start button starts it.";
         };
     }

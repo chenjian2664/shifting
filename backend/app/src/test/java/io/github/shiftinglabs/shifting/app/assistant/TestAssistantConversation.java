@@ -943,7 +943,7 @@ class TestAssistantConversation
     void startsADraftedTaskFromItsStartButtonWithOneReceipt()
             throws Exception
     {
-        AssistantTaskDraft draft = new AssistantTaskDraft("ws1", "owner/repository", "Start with useCards.", UUID.randomUUID().toString());
+        AssistantTaskDraft draft = new AssistantTaskDraft("ws1", "owner/repository", "Start with useCards.", UUID.randomUUID().toString(), Optional.empty());
         AssistantItem drafted = AssistantItem.taskDraft(C1, now.get(), "make Week load its lists together", draft);
         store.add(AssistantItem.user(C1, now.get(), "make Week load its lists together", ImmutableList.of(), Optional.empty(), "key-1"));
         store.add(drafted);

@@ -968,6 +968,16 @@ class TestStartList
     }
 
     @Test
+    void aClosedIssueThatTheWorkCameFromOpensByItsAddress()
+    {
+        items.hostIssue(items.target(), 31, "Blank error on a large upload", "It shows a blank page.");
+        cameFrom(WorkLink.page("https://github.com/owner/repo/issues/31"), "owner/repo#31");
+
+        assertThat(read(sent(SentWords.typed("It is back, fix it again"))))
+                .contains("Started from\n- owner/repo#31 “Blank error on a large upload” · issue", "It shows a blank page.");
+    }
+
+    @Test
     void anotherNextTaskIsNoLastRoundHoweverNewItIs()
     {
         AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now.");
