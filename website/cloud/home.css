@@ -1002,6 +1002,27 @@ h2 {
 .where span {
   margin-left: auto;
 }
+.where .late.on + span {
+  margin-left: 0;
+}
+/* A comment that was settled says so. */
+.where .done {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--yes);
+  font-style: normal;
+}
+.where .done.swap:not(.on) {
+  display: none;
+}
+.where:not(:has(> span)) .done {
+  margin-left: auto;
+}
+.where .done svg {
+  width: 13px;
+  height: 13px;
+}
 .app pre {
   overflow: hidden;
   margin: 0;
@@ -1260,6 +1281,9 @@ h2 {
   border-radius: 99px;
   background: radial-gradient(circle at 21px 9px, var(--page) 7px, var(--on) 7.5px);
 }
+.switch.off {
+  background: radial-gradient(circle at 9px 9px, var(--page) 7px, oklch(0.82 0.008 90) 7.5px);
+}
 /* What comes after an approval: CI, and the merge that waits for it. */
 .next {
   display: flex;
@@ -1316,7 +1340,10 @@ h2 {
   transform-origin: 50% 50%;
   transition: stroke-dasharray 0.6s;
 }
-.next em {
+:is(.next, .top-line, .sheet .acts) em {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 5px 11px;
   border: 1px solid var(--edge);
   border-radius: 7px;
@@ -1324,7 +1351,7 @@ h2 {
   font-weight: 500;
   white-space: nowrap;
 }
-.next .go {
+:is(.next, .top-line) .go {
   border-color: var(--on);
   background: var(--on);
   color: #fff;
@@ -1398,11 +1425,12 @@ h2 {
 }
 .sheet {
   position: absolute;
-  inset: 26px 22px 0 62px;
+  inset: 26px 14px 0;
   z-index: 1;
   display: flex;
+  overflow: hidden;
   flex-direction: column;
-  padding: 20px 24px;
+  padding: 12px 16px;
   border-radius: 14px 14px 0 0;
   background: var(--page, #fff);
   box-shadow: 0 -10px 50px rgb(0 0 0 / 22%);
@@ -1592,25 +1620,35 @@ h2 {
   }
 }
 
-/* A reviewer reads the change, says what's wrong with a line, and gives the verdict. */
-.pr {
+/* A reviewer reads what changed, on the pull request that opens over the chat, and gives the verdict. */
+.top-line {
   display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 16px;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
 }
-.pr > div {
-  min-width: 0;
+.top-line > span {
+  color: var(--quiet);
 }
-.pr h3 {
-  margin: 0;
+.top-line b {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+.top-line svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.merge svg:first-child {
+  color: var(--wait);
 }
 .tabs {
   display: flex;
   gap: 4px;
   margin: 6px 0 0 -8px;
 }
-.tabs span {
+.tabs > span {
   padding: 3px 9px;
   border-radius: 6px;
   color: var(--quiet);
@@ -1619,154 +1657,114 @@ h2 {
   background: var(--fill);
   color: var(--on);
 }
-.submit {
-  padding: 6px 13px;
-  border-radius: 7px;
-  background: var(--yes);
-  color: #fff;
+.sheet .tabs {
+  flex: none;
+  overflow: hidden;
+  height: 26px;
+  white-space: nowrap;
 }
-.app .submit {
+.sheet .tabs .here {
+  background: none;
   font-weight: 500;
 }
+.tabs > .count {
+  margin-left: auto;
+  padding: 3px 0;
+}
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -16px;
+  padding: 5px 16px 9px;
+  border-bottom: 1px solid var(--edge);
+}
+.app .picked b {
+  font-weight: 500;
+}
+.picked svg {
+  width: 14px;
+  height: 14px;
+}
+.picked span {
+  margin-left: 6px;
+  color: var(--quiet);
+}
+.made,
 .diff {
   overflow: hidden;
   flex: none;
-  margin-top: 14px;
+  margin-top: 12px;
   border: 1px solid var(--edge);
   border-radius: 10px;
 }
-.diff .where {
+.made > b {
+  display: block;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--side);
+}
+.made p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  color: var(--quiet);
+}
+.made p b {
+  color: var(--on);
+}
+.made .face {
+  width: 20px;
+  height: 20px;
+  font-size: 0.625rem;
+}
+.diff > .where {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--edge);
+  background: var(--side);
 }
-.diff .where span {
+.diff > .where code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diff > .where > span {
+  flex: none;
+}
+.where svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
   color: var(--quiet);
 }
 .diff pre {
   padding: 0;
 }
 .diff pre span {
-  position: relative;
   padding: 1px 12px;
 }
-.diff u {
-  position: absolute;
-  top: 1px;
-  right: 14px;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: var(--link);
-  color: #fff;
-  font: 500 0.875rem/1.0625rem var(--mono);
-  text-align: center;
-  text-decoration: none;
+.diff .note {
+  width: auto;
+  margin: 10px 12px 12px;
 }
-.compose,
-.thread {
-  margin: 8px 12px 10px 40px;
-  padding: 10px 12px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
+.sheet .acts em {
+  margin: -4px 0 -4px auto;
+  padding-block: 2px;
 }
-.compose {
-  border-color: var(--link);
-}
-.compose .ends {
-  margin-top: 10px;
-}
-.compose .ends :is(span, b) {
-  padding: 4px 10px;
-}
-.compose.on > p:first-child {
-  animation: words 0.7s 0.35s both;
-}
-@keyframes words {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0);
-  }
-}
-.thread .by {
-  padding: 0;
-}
-.thread .by em {
-  padding: 3px 6px;
-}
-.thread .by svg {
-  margin: 0 2px;
-}
-.thread .by .resolve {
-  padding: 3px 9px;
-  border: 1px solid var(--edge);
-}
-.swap.on.by {
-  display: flex;
-}
-.thread .words {
-  padding: 5px 0 0;
-}
-.menu {
-  position: absolute;
-  top: 262px;
-  right: 40px;
-  padding: 5px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: var(--page, #fff);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
-}
-.menu p {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 5px 14px 5px 8px;
-  border-radius: 6px;
-}
-.menu .pressed {
-  background: var(--fill);
-}
-.share .cut {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.share .person > div {
-  flex: 1;
-}
-.share .field {
-  margin-top: 10px;
-}
-.commit {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-  white-space: nowrap;
-}
-.commit > span:not(.count) {
-  overflow: hidden;
-  color: var(--quiet);
-  text-overflow: ellipsis;
-}
-.commit .count {
-  margin-left: auto;
-}
-.more {
-  margin-top: 10px;
-  color: var(--quiet);
+.diff .note:not(.on) {
+  display: none;
 }
 .drawer {
   z-index: 4;
   position: absolute;
   inset: 0 0 0 auto;
-  width: min(300px, 88%);
-  padding: 20px;
+  width: min(324px, 90%);
+  padding: 18px;
+  border-radius: 14px 0 0 14px;
   background: var(--page, #fff);
 }
 .drawer[data-in] {
@@ -1782,23 +1780,52 @@ h2 {
     visibility 0s 0.3s;
 }
 .drawer h3 {
-  margin-bottom: 14px;
-}
-.drawer p:not(.ends) {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 9px;
+  gap: 6px;
+  margin-bottom: 12px;
 }
-.app .drawer p:not(.ends) b {
-  font-weight: 500;
+.drawer h3 svg {
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+}
+.drawer .write {
+  height: 66px;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  color: var(--quiet);
+}
+.drawer p:has(> i) {
+  display: flex;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  color: var(--quiet);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.drawer p > i {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+  border: 1.5px solid var(--quiet);
+  border-radius: 50%;
+}
+.drawer span b {
+  display: block;
+  margin-bottom: 1px;
+  color: var(--on);
+  font-size: 0.8125rem;
 }
 .drawer .here {
   background: var(--fill);
 }
-.drawer .ends {
-  margin-top: 22px;
+.drawer .here i {
+  border: 5px solid var(--on);
 }
 
 /* A person who was found. */
@@ -2084,8 +2111,24 @@ h2 {
 .pane .box p {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   margin-top: 6px;
+  gap: 14px;
+}
+.pane .box p i {
+  margin-left: auto;
+}
+.pane .where:first-child {
+  flex-wrap: wrap;
+}
+.pane .where em {
+  font-style: normal;
+}
+/* Under each other where both don't fit. */
+.pane .acts {
+  gap: 8px 13px;
+  height: auto;
+  padding: 0 11px 9px;
+  border-top: 0;
 }
 .pane .box i {
   display: grid;
@@ -3053,15 +3096,7 @@ h2 {
   bottom: 0;
   height: 100%;
 }
-#reviewer .window {
-  max-width: 1040px;
-  height: 540px;
-  margin: 0 auto;
-}
-#reviewer .chapters {
-  max-width: 1040px;
-  margin: 24px auto 0;
-}
+
 .outside ~ .chapters button {
   color: oklch(0.3 0.04 262);
 }
@@ -3135,7 +3170,7 @@ h2 {
 .fold svg {
   transition: rotate 0.25s;
 }
-[data-at="9"] .fold svg {
+.work:has(> .grow.on) .fold svg {
   rotate: 180deg;
 }
 .trail > .bare {
@@ -4164,6 +4199,17 @@ footer .foot {
     display: none;
   }
 }
+@container (max-width: 480px) {
+  .two :is(.made, .merge, .tabs > span:nth-child(n + 3):not(.count), .where:has(.done:is(.on, :not(.swap))) > span) {
+    display: none;
+  }
+  .two .where .done {
+    margin-left: auto;
+  }
+  .two .diff .note {
+    margin-inline: 4px;
+  }
+}
 /* Here the card has a window of its own. */
 @container (min-width: 480px) {
   .two .window .trail > span {
@@ -4182,8 +4228,7 @@ footer .foot {
   .talk header > svg,
   .by > span:not(.face),
   .tabs span:nth-child(n + 3),
-  .days span:nth-child(n + 4),
-  .compose .ends span:first-child {
+  .days span:nth-child(n + 4) {
     display: none;
   }
   .by b {
@@ -4196,13 +4241,7 @@ footer .foot {
     font-size: 1.0625rem;
     line-height: 1.375rem;
   }
-  .compose,
-  .thread {
-    margin-left: 12px;
-  }
-  .compose .ends {
-    white-space: nowrap;
-  }
+
   .web {
     inset: 40px 14px 0 54px;
   }
