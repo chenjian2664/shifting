@@ -164,17 +164,9 @@ final class PullRequestAttention
         return Hashing.sha256().hashString(value.toString(), StandardCharsets.UTF_8).toString();
     }
 
-    /** Like GitHub's page, a review from someone the timeline shows cannot push neither approves nor blocks the pull request. */
     static Optional<String> reviewDecision(List<PrReviewState> reviews, List<PrTimelineEvent> timeline)
     {
-        Set<Long> readOnly = timeline.stream()
-                .filter(event -> "reviewed".equals(event.event()) && event.remoteId() != null && Boolean.FALSE.equals(event.payload().authorCanPush()))
-                .map(PrTimelineEvent::remoteId)
-                .collect(toImmutableSet());
-        Set<String> verdicts = PrReviewState.latestVerdicts(reviews).stream()
-                .filter(review -> !readOnly.contains(review.remoteId()))
-                .map(PrReviewState::state)
-                .collect(toImmutableSet());
+        Set<String> verdicts = PrReviewState.countedVerdicts(reviews, timeline).stream().map(PrReviewState::state).collect(toImmutableSet());
         if (verdicts.contains("CHANGES_REQUESTED")) {
             return Optional.of("CHANGES_REQUESTED");
         }

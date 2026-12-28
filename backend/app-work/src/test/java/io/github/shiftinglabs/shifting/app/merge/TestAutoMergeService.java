@@ -167,6 +167,18 @@ class TestAutoMergeService
     }
 
     @Test
+    void activeRuleWaitsWhenWhoApprovedCannotPush()
+    {
+        PullRequestRead route = ruleReady(HEAD);
+        StoredPrDetail stored = pullRequests.findStoredDetail(route).orElseThrow();
+        PrTimelineEvent stranger = new PrTimelineEvent(1L, "reviewed", "reviewer", CREATED, "", PrTimelinePayload.builder().authorCanPush(false).build(), Optional.empty());
+        when(pullRequests.findStoredDetail(route)).thenReturn(Optional.of(
+                new StoredPrDetail(stored.raw(), stored.reviews(), ImmutableList.of(stranger), ImmutableList.of(), ImmutableList.of(), true)));
+        assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> true).startedAt()).isEmpty();
+        verify(pullRequests, never()).mergePullRequest(eq(route), anyLong(), anyString(), anyString());
+    }
+
+    @Test
     void activeRuleWaitsWhenApprovalBelongsToAnOlderCommit()
     {
         PullRequestRead route = ruleReady("b".repeat(40));

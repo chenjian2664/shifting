@@ -21,8 +21,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -51,6 +53,16 @@ public record PrReviewState(Long remoteId, String login, String avatarUrl, boole
                 .filter(review -> !"COMMENTED".equals(review.state()) && !"PENDING".equals(review.state()))
                 .forEach(review -> verdicts.put(review.login().toLowerCase(Locale.ROOT), review));
         return verdicts.values();
+    }
+
+    /** The latest verdicts that count, as on GitHub's page: one by somebody the timeline shows cannot push neither approves nor blocks. */
+    public static List<PrReviewState> countedVerdicts(List<PrReviewState> reviews, List<PrTimelineEvent> timeline)
+    {
+        Set<Long> readOnly = timeline.stream()
+                .filter(event -> "reviewed".equals(event.event()) && event.remoteId() != null && Boolean.FALSE.equals(event.payload().authorCanPush()))
+                .map(PrTimelineEvent::remoteId)
+                .collect(toImmutableSet());
+        return latestVerdicts(reviews).stream().filter(review -> review.remoteId() == null || !readOnly.contains(review.remoteId())).collect(toImmutableList());
     }
 
     /** Who approves by their latest verdict, the oldest approval first. */

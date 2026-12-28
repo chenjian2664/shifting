@@ -503,13 +503,16 @@ public class AutoMergeService
                 .map(_ -> merge.started(later.orElse(sent)).ended(AutoMerge.Outcome.QUEUED, "In the merge queue"));
     }
 
-    /** Approved on {@code head} with no change asked for, from a complete stored detail; a rule's ready event reads it the same way. */
+    /**
+     * Approved on {@code head} by somebody who can push, with no change asked for, from a complete stored detail; a rule's ready event reads
+     * it the same way. Anyone with an account may approve in a public repository, which GitHub doesn't count either.
+     */
     public static boolean approvedHead(StoredPrDetail detail, String head)
     {
         if (!detail.reviewsComplete() || !detail.checkRunsComplete() || !detail.unavailableSections().isEmpty()) {
             return false;
         }
-        var verdicts = PrReviewState.latestVerdicts(detail.reviews());
+        var verdicts = PrReviewState.countedVerdicts(detail.reviews(), detail.timeline());
         return verdicts.stream().noneMatch(review -> "CHANGES_REQUESTED".equals(review.state()))
                 && verdicts.stream().anyMatch(review -> "APPROVED".equals(review.state()) && head.equals(review.commitId()));
     }
