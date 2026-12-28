@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 /* eslint-disable import/no-unresolved -- Pinned VS Code service types. */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { getService, ITestService, ITestProfileService, IDebugService } from '@codingame/monaco-vscode-api';
 import type { IDebugSession } from '@codingame/monaco-vscode-api/vscode/vs/workbench/contrib/debug/common/debug';
 import type * as vscode from 'vscode';
@@ -46,8 +46,8 @@ let onEndSession: Event<{ session: typeof session; restart: boolean }>;
 let terminalCreated: Event<{ onData: typeof noEvent; onExit: typeof noEvent; dispose: ReturnType<typeof vi.fn> }>;
 let adapterEvents: Event<{ type: string; event: string; body: { output?: string; exitCode?: number } }>;
 let originalDebug: ReturnType<typeof vi.fn>;
-let originalTests: ReturnType<typeof vi.fn>;
-let originalTask: ReturnType<typeof vi.fn>;
+let originalTests: Mock<() => Promise<unknown>>;
+let originalTask: Mock<() => Promise<{ exitCode: number }>>;
 let addedProfile: ReturnType<typeof vi.fn>;
 let rawTask: { _executeTask: (...args: unknown[]) => unknown; _reRunTaskCommand: (only: boolean) => unknown };
 let save: ReturnType<typeof vi.fn>;
@@ -71,9 +71,9 @@ beforeEach(async () => {
   output = vi.fn().mockImplementation(async () => {});
   finish = vi.fn().mockImplementation(async () => ({ ...liveRun, status: 'COMPLETED' }));
   vi.stubGlobal('window', { ideWorkbench: { startExecution: start, outputExecution: output, finishExecution: finish, stopExecution: vi.fn() } });
-  originalTests = vi.fn().mockImplementation(async () => ({ id: 'test-result', name: 'tests', completedAt: 1, tests: [][Symbol.iterator](), tasks: [] as ITestResult['tasks'] }));
+  originalTests = vi.fn(async () => ({ id: 'test-result', name: 'tests', completedAt: 1, tests: [][Symbol.iterator](), tasks: [] as ITestResult['tasks'] }));
   originalDebug = vi.fn().mockImplementation(async () => { onSession.fire(session); return true; });
-  originalTask = vi.fn().mockImplementation(async () => ({ exitCode: 0 }));
+  originalTask = vi.fn(async () => ({ exitCode: 0 }));
   services.set('tests', { runResolvedTests: originalTests, startContinuousRun: vi.fn(), onDidCancelTestRun: noEvent, cancelTestRun: vi.fn() });
   services.set('results', { results: testResults, onResultsChanged: noEvent });
   addedProfile = vi.fn();

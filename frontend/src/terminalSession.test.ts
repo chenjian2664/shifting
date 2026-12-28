@@ -25,8 +25,8 @@ const mocks = vi.hoisted(() => ({
   },
   fit: vi.fn(),
 }));
-vi.mock('@xterm/xterm', () => ({ Terminal: vi.fn(() => mocks.terminal) }));
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: vi.fn(() => ({ fit: mocks.fit })) }));
+vi.mock('@xterm/xterm', () => ({ Terminal: vi.fn(function () { return mocks.terminal; }) }));
+vi.mock('@xterm/addon-fit', () => ({ FitAddon: vi.fn(function () { return { fit: mocks.fit }; }) }));
 vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: vi.fn() }));
 
 let refit: () => void;

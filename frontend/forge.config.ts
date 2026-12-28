@@ -13,7 +13,6 @@
  */
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerZIP } from '@electron-forge/maker-zip';
-import { MakerDMG } from '@electron-forge/maker-dmg';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
@@ -21,6 +20,7 @@ import { execFileSync, execSync } from 'node:child_process';
 import { chmodSync, cpSync } from 'node:fs';
 import { join } from 'node:path';
 import { APP_BUNDLE_ID, macSigningConfig } from './forge.signing';
+import { DiskImage } from './forge.dmg';
 import { version } from './package.json';
 
 // The Spring Boot uber-jar `mvn package` produces, which goes into the engine part and is spawned at runtime by
@@ -131,9 +131,7 @@ const config: ForgeConfig = {
   rebuildConfig: { ignoreModules: ['node-pty'] },
   makers: [
     new MakerZIP({}, ['darwin']),
-    // LZMA (ULMO) makes a download about 13% smaller than LZFSE (ULFO). appdmg and macOS 14 accept it;
-    // the maker's format type predates it.
-    new MakerDMG({ format: 'ULMO' as 'ULFO' }, ['darwin']),
+    new DiskImage(),
   ],
   plugins: [
     new VitePlugin({

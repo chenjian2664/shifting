@@ -15,7 +15,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { pr } from '../pulls/fixtures/pullRequest';
 import type { PrAttentionRead } from '../types';
 
-const fetchAttentionPrs = vi.fn<[(string | null)?], Promise<PrAttentionRead>>();
+const fetchAttentionPrs = vi.fn<(etag?: string | null) => Promise<PrAttentionRead>>();
 
 beforeEach(() => {
   vi.resetModules();

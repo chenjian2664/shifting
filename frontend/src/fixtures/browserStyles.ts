@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from '@tailwindcss/node';
 import { Scanner } from '@tailwindcss/oxide';
-import type { GlobalSetupContext } from 'vitest/node';
+import type { TestProject } from 'vitest/node';
 
 declare module 'vitest' {
   interface ProvidedContext {
@@ -24,7 +24,7 @@ declare module 'vitest' {
 }
 
 /** Vitest isolates each test file. Scan the app once and share only the compiled CSS across workers. */
-export default async function setup({ provide }: GlobalSetupContext): Promise<void> {
+export default async function setup({ provide }: TestProject): Promise<void> {
   const base = join(__dirname, '../css');
   const compiler = await compile(await readFile(join(base, 'tailwind.css'), 'utf8'), { base, onDependency: () => {} });
   provide('browserStyles', compiler.build(new Scanner({ sources: compiler.sources }).scan()));

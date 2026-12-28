@@ -20,8 +20,8 @@ import { findConversationReview, followAgentReview } from './agentConversations'
 const pr = { repo: 'owner/repo', number: 42 };
 function bridge() {
   return {
-    findTaskAgentReview: vi.fn<Parameters<Bridge['findTaskAgentReview']>, ReturnType<Bridge['findTaskAgentReview']>>().mockResolvedValue(null),
-    findAgentReview: vi.fn<Parameters<Bridge['findAgentReview']>, ReturnType<Bridge['findAgentReview']>>().mockResolvedValue(null),
+    findTaskAgentReview: vi.fn<Bridge['findTaskAgentReview']>().mockResolvedValue(null),
+    findAgentReview: vi.fn<Bridge['findAgentReview']>().mockResolvedValue(null),
   };
 }
 

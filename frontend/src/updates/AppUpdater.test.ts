@@ -35,10 +35,10 @@ const manifest = (version = '0.6.0') => ({ version, name: version, url: `${RELEA
 let events: EventEmitter;
 let send = vi.fn();
 let download = vi.fn((): BodyInit => zip);
-let fetcher = vi.fn<[string, RequestInit?], Promise<Response>>();
+let fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 let updater: AppUpdater;
-let running = vi.fn<[], Promise<boolean>>();
-let shutdown = vi.fn<[], Promise<void>>();
+let running = vi.fn<() => Promise<boolean>>();
+let shutdown = vi.fn<() => Promise<void>>();
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks();
   vi.stubGlobal('__SHIFTING_SIGNED_RELEASE__', true);
@@ -53,8 +53,8 @@ beforeEach(() => {
   download = vi.fn((): BodyInit => zip);
   fetcher = vi.fn(async (url: string) => new Response(url.endsWith('.zip') ? download() : JSON.stringify(manifest())));
   vi.stubGlobal('fetch', fetcher);
-  running = vi.fn<[], Promise<boolean>>().mockResolvedValue(false);
-  shutdown = vi.fn<[], Promise<void>>().mockResolvedValue(undefined);
+  running = vi.fn<() => Promise<boolean>>().mockResolvedValue(false);
+  shutdown = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   send = vi.fn();
   updater = new AppUpdater(() => ({ isDestroyed: () => false, webContents: { send } }) as never, running, shutdown);
 });

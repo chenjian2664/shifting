@@ -18,8 +18,8 @@ service within the documented architecture and explicitly approved product scope
 | --- | --- | --- |
 | JDK | 25.0.5.1+ | Java 25 LTS; the Maven compiler targets Java 25, `./dev.sh` runs the backend on the newest one `/usr/libexec/java_home -v 25` finds, and CI selects the latest patch. |
 | Maven | 3.9+ | Used for the local backend. |
-| Node | 24.21.0 | Latest Node LTS; pinned in `.nvmrc` and used by CI. |
-| npm | 11.19+ | Node 24.21.0 ships with npm 11.19.0. |
+| Node | 24.24.0 | Node 24 LTS is pinned in `.nvmrc` and used by CI. |
+| npm | 11.21.3 | Bundled with Node 24.24.0. |
 | macOS | 14+ | Required for the packaged desktop app. |
 | Command Line Tools | 26+ | The macOS 26 SDK builds the dictation helper. `npm start` runs without it, with dictation unavailable; packaging requires it. |
 | Xcode | 16+ | Full Xcode builds the native iPhone connection helper for packaging. Ordinary development can run without it, with iPhone access unavailable. |
@@ -662,7 +662,7 @@ lands.
 ## Architectural constraints
 
 - Use Electron `WebContentsView`, never `<webview>` or `BrowserView`.
-- Keep `@vitejs/plugin-react` on 4.x while this project uses Vite 5.
+- Keep `@vitejs/plugin-react` on 4.x with the current Vite 7 build.
 - Use the `react-jsx` TypeScript transform and React function components.
 - Never write to GitHub without the user's click, the user's words, or a decision the user handed to the Assistant.
 - The backend is a localhost sidecar, not a remotely exposed service, also when

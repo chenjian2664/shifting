@@ -20,7 +20,7 @@ import { createJiraBridge } from './preload';
 
 function connect() {
   const handlers = new Map<string, Parameters<JiraMainHost['ipc']['handle']>[1]>();
-  const requests = vi.fn<[path: string, init?: RequestInit], unknown>(() => ({ ok: true }));
+  const requests = vi.fn<(path: string, init?: RequestInit) => unknown>(() => ({ ok: true }));
   registerJiraIpc({
     ipc: { handle: (channel, handler) => { handlers.set(channel, handler); } },
     backend: async <T,>(path: string, init?: RequestInit): Promise<T> => requests(path, init) as T,

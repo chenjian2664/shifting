@@ -49,11 +49,11 @@ function workspace(id: string, overrides: Partial<WorkspaceDto> = {}): Workspace
 
 function reviewContextBridge() {
   return {
-    findPullRequestTask: vi.fn<Parameters<Bridge['findPullRequestTask']>, ReturnType<Bridge['findPullRequestTask']>>().mockResolvedValue(null),
-    findTaskAgentReview: vi.fn<Parameters<Bridge['findTaskAgentReview']>, ReturnType<Bridge['findTaskAgentReview']>>().mockResolvedValue(null),
-    getAgentReview: vi.fn<Parameters<Bridge['getAgentReview']>, ReturnType<Bridge['getAgentReview']>>(),
-    listWorkspaces: vi.fn<Parameters<Bridge['listWorkspaces']>, ReturnType<Bridge['listWorkspaces']>>(),
-    findAgentReview: vi.fn<Parameters<Bridge['findAgentReview']>, ReturnType<Bridge['findAgentReview']>>(),
+    findPullRequestTask: vi.fn<Bridge['findPullRequestTask']>().mockResolvedValue(null),
+    findTaskAgentReview: vi.fn<Bridge['findTaskAgentReview']>().mockResolvedValue(null),
+    getAgentReview: vi.fn<Bridge['getAgentReview']>(),
+    listWorkspaces: vi.fn<Bridge['listWorkspaces']>(),
+    findAgentReview: vi.fn<Bridge['findAgentReview']>(),
   };
 }
 
@@ -122,7 +122,7 @@ describe('loadAgentReviewContext', () => {
         workspace('workspace-1'), workspace('workspace-2'),
       ]);
     bridge.findAgentReview.mockResolvedValue(null);
-    const findTask = vi.fn<Parameters<Bridge['findPullRequestTask']>, ReturnType<Bridge['findPullRequestTask']>>()
+    const findTask = vi.fn<Bridge['findPullRequestTask']>()
       .mockResolvedValueOnce(null).mockResolvedValue({ workspaceId: 'workspace-2', taskId: 'assigned-task' });
 
     await expect(loadAgentReviewContext(bridge, 'owner/repository', 30304, undefined, undefined, findTask))
@@ -201,9 +201,9 @@ describe('loadAgentReviewContext', () => {
 describe('findCodeTask', () => {
   function bridge(task: ReturnType<typeof parseAgentTask> | null) {
     return {
-      findPullRequestTask: vi.fn<Parameters<Bridge['findPullRequestTask']>, ReturnType<Bridge['findPullRequestTask']>>()
+      findPullRequestTask: vi.fn<Bridge['findPullRequestTask']>()
         .mockResolvedValue(task === null ? null : { workspaceId: 'workspace-1', taskId: task.id }),
-      getAgentTask: vi.fn<Parameters<Bridge['getAgentTask']>, ReturnType<Bridge['getAgentTask']>>().mockResolvedValue(task ?? parseAgentTask(contracts.task)),
+      getAgentTask: vi.fn<Bridge['getAgentTask']>().mockResolvedValue(task ?? parseAgentTask(contracts.task)),
     };
   }
   const task = { ...parseAgentTask(contracts.task), interactive: true };

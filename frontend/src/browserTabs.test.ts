@@ -117,7 +117,7 @@ let file: string;
 let tabs: BrowserTabs;
 let window: BrowserWindow;
 let fullScreen: boolean;
-let sender: { mainFrame: object; send: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn>; getZoomFactor: ReturnType<typeof vi.fn<[], number>>; isDestroyed: () => boolean };
+let sender: { mainFrame: object; send: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn>; getZoomFactor: ReturnType<typeof vi.fn<() => number>>; isDestroyed: () => boolean };
 let contentView: { addChildView: ReturnType<typeof vi.fn>; removeChildView: ReturnType<typeof vi.fn> };
 beforeEach(() => {
   electron.views.length = 0;

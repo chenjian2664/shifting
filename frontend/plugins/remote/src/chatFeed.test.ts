@@ -38,7 +38,7 @@ function connect(most = 37, disk: { kept: Partial<ChatUnsent> } = { kept: {} }, 
   let run: string | undefined;
   let memo: { keys: string[]; devices: object[] } | undefined;
   const sent: { kind: string; [field: string]: unknown }[] = [];
-  const helper = vi.fn<Parameters<ChatFeedHost['helper']>, ReturnType<ChatFeedHost['helper']>>(async (operation, payload) => {
+  const helper = vi.fn<ChatFeedHost['helper']>(async (operation, payload) => {
     if (operation === 'serverStatus') return { server: { host: 'chat.example.com', account: { github } } };
     if (operation === 'chatSend') {
       if (state !== 'connected') throw new Error('Chat isn’t connected now.');
@@ -52,7 +52,7 @@ function connect(most = 37, disk: { kept: Partial<ChatUnsent> } = { kept: {} }, 
     return { chat: { state, run, frames: frames.toString('base64'), memo }, moreChanges: waiting.length > 0 };
   });
   const updates: ChatUpdate[] = [];
-  const notify = vi.fn<Parameters<ChatFeedHost['notify']>, void>();
+  const notify = vi.fn<ChatFeedHost['notify']>();
   const fetchFile = vi.fn(acceptChunk);
   const feed = new ChatFeed({ helper, fetchFile, changed: update => { updates.push(update); }, repositories: async () => ['Example/Harbor', 'example/harbor', 'not a name'], notify,
     unsent: { read: () => disk.kept, write: next => { disk.kept = structuredClone(next); } } });

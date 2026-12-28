@@ -18,9 +18,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
-import { encodingDetector, textmateImports } from './ideBuild';
+import { encodingDetector } from './ideBuild';
 
-it('preserves the TextMate namespace through the Vite 5 production import transform', async () => {
+it('preserves the TextMate namespace through the Vite production import transform', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'shifting-textmate-'));
   try {
     const source = join(directory, '@codingame/monaco-vscode-textmate-service-override');
@@ -36,7 +36,6 @@ it('preserves the TextMate namespace through the Vite 5 production import transf
       configFile: false,
       root: directory,
       logLevel: 'silent',
-      plugins: [textmateImports()],
       resolve: { alias: { '@codingame/monaco-vscode-api/_virtual/main': join(directory, 'namespace.js') } },
       build: {
         target: 'esnext',

@@ -25,12 +25,12 @@ const KEY = 'QK_y6dLYki5Hr9RkjmlnSXFYeF-9Hahw5xECZr-USIA';
 
 function connect(signInKey: unknown = KEY) {
   const handlers = new Map<string, Parameters<RemoteMainHost['ipc']['handle']>[1]>();
-  const helper = vi.fn<Parameters<RemoteMainHost['helper']>, ReturnType<RemoteMainHost['helper']>>(
+  const helper = vi.fn<RemoteMainHost['helper']>(
     async operation => operation === 'serverSignIn' ? { signInKey } : { server: { host: 'shifting.example.com', state: 'connecting' } });
   const invites = new RemoteInvites();
   const gitHub = new GitHubLink();
-  const openHost = vi.fn<Parameters<RemoteMainHost['openHost']>, ReturnType<RemoteMainHost['openHost']>>(async () => undefined);
-  const openBrowser = vi.fn<Parameters<RemoteMainHost['openBrowser']>, ReturnType<RemoteMainHost['openBrowser']>>(async () => undefined);
+  const openHost = vi.fn<RemoteMainHost['openHost']>(async () => undefined);
+  const openBrowser = vi.fn<RemoteMainHost['openBrowser']>(async () => undefined);
   const chat = { snapshot: vi.fn(() => ({ number: 0, state: NO_CHAT })), act: vi.fn(async () => undefined), discard: vi.fn(), hint: vi.fn(async () => undefined), leaveOut: vi.fn(),
     files: { give: vi.fn(), read: vi.fn(async () => new Uint8Array(3)) } };
   const downloadURL = vi.fn();

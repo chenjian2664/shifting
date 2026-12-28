@@ -83,7 +83,7 @@ class FakeSender {
 const ready: CheckFacts = { available: true, language: 'en_US', languageName: 'English (United States)', model: 'ready', translation: null, microphone: true };
 
 let root: string;
-let host: DictationHost & { microphoneStatus: string; askMicrophone: Mock<[], Promise<boolean>>; broadcast: Mock<[string, unknown], void> };
+let host: DictationHost & { microphoneStatus: string; askMicrophone: Mock<() => Promise<boolean>>; broadcast: Mock<(channel: string, payload: unknown) => void> };
 const calls = () => fs.readFileSync(path.join(root, 'runs'), 'utf8').split('\n').filter(Boolean);
 const runs = () => calls().map(call => call.split(' ')[0]);
 
@@ -100,8 +100,8 @@ beforeEach(() => {
     settingsFile: path.join(root, 'voice.json'),
     microphoneStatus: 'granted',
     microphone: () => host.microphoneStatus,
-    askMicrophone: vi.fn<[], Promise<boolean>>(async () => true),
-    broadcast: vi.fn<[string, unknown], void>(),
+    askMicrophone: vi.fn<() => Promise<boolean>>(async () => true),
+    broadcast: vi.fn<(channel: string, payload: unknown) => void>(),
   };
 });
 

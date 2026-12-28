@@ -20,6 +20,5 @@ export default {
     globalSetup: process.cwd() === __dirname ? [join(__dirname, 'src/fixtures/browserStyles.ts')] : [],
     // Each browser suite builds a bundle and runs Electron's main, renderer and GPU processes: about two cores.
     maxWorkers: Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))),
-    minWorkers: 1,
   },
 };

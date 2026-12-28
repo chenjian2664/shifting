@@ -24,18 +24,3 @@ export function encodingDetector(): Plugin {
     },
   };
 }
-
-/** Vite 5 incorrectly projects named exports before TextMate unwraps its dynamic import's `main` namespace. */
-export function textmateImports(): Plugin {
-  return {
-    name: 'shifting-textmate-imports',
-    enforce: 'pre',
-    transform(code, id) {
-      if (!id.includes('@codingame/monaco-vscode-textmate-service-override/')) return;
-      return code.replaceAll(
-        "await import('@codingame/monaco-vscode-api/_virtual/main').then",
-        "await Promise.resolve(import('@codingame/monaco-vscode-api/_virtual/main')).then",
-      );
-    },
-  };
-}

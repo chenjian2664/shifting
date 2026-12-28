@@ -14,7 +14,7 @@
 import { defineConfig, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
-import { encodingDetector, textmateImports } from './ideBuild';
+import { encodingDetector } from './ideBuild';
 import { workspaceSource } from './workspaceSource';
 
 export default defineConfig(async () => {
@@ -22,7 +22,7 @@ export default defineConfig(async () => {
   return {
     // The app and editor run separate Vite servers; sharing their optimizer cache loads editor singletons twice.
     cacheDir: 'node_modules/.vite/ide',
-    plugins: [react(), encodingDetector(), textmateImports(), workspaceSource()],
+    plugins: [react(), encodingDetector(), workspaceSource()],
     // Preserve grammar and Oniguruma URLs when Vite prebundles the native editor.
     optimizeDeps: { esbuildOptions: { plugins: [importMetaUrlPlugin] } },
     base: './',
