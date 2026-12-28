@@ -433,7 +433,7 @@ public class StepTools
             case NEW_TICKET -> newTicket(task, input);
             case EMAIL -> email(task, input);
             case NEXT_TASK -> new Plan(new NextTask(text(input, "title", StepAction.TITLE), text(input, "text", StepAction.BODY), Optional.empty(), Optional.empty(),
-                    Optional.empty()), ImmutableList.of());
+                    Optional.empty(), Optional.empty()), ImmutableList.of());
             case SLACK -> slack(task, input);
             case TICKET_DONE -> throw new IllegalStateException(name(kind) + " is no saved step");
         };

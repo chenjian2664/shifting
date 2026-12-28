@@ -286,6 +286,24 @@ class TestJiraDevelopment
     }
 
     @Test
+    void aTaskThatStartedByItselfTakesTheTicketOnlyFromOneThatIsOver()
+    {
+        service.persistTask(task, SOURCE, "Implement");
+        TaskId next = TaskId.random();
+        AgentTask planned = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(planned.id()).thenReturn(next);
+        when(planned.workspaceId()).thenReturn(Optional.of("workspace"));
+
+        assertThatThrownBy(() -> service.assignTask(planned, SOURCE, "Go on")).isInstanceOf(AgentConflictException.class).hasMessage("Another task is at work on this");
+        assertThat(linked.get().taskId()).isEqualTo(taskId.toString());
+
+        when(ownership.over(taskId.toString())).thenReturn(true);
+        service.assignTask(planned, SOURCE, "Go on");
+        verify(sources).retire(taskId.toString(), true);
+        assertThat(linked.get().taskId()).as("the ticket's page shows it").isEqualTo(next.toString());
+    }
+
+    @Test
     void rejectsChangedDescriptionBeforeProvisioning()
     {
         when(jira.refreshIssue("connection", "cloud", "10001")).thenReturn(issue("Changed scope", false, "indeterminate", NOW.plusSeconds(1)));

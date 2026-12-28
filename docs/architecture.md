@@ -592,6 +592,17 @@ for it is left out, and one that takes another's place takes its steps and its w
 along. What is planned for a pull request that never comes does nothing. Steps outlive
 the task they were planned in, and go when their repository does.
 
+The next task can be written down in a talk (`NextTaskDrafts`). Its model has no tools:
+it reads what is saved of the pull request, its discussion, the open findings of the
+user's last review and the things they picked, and may search the titles of stored work.
+It plans nothing. The draft is an agent's words, since it retells what others wrote, so
+the task starts with it as such, also after the user changed it. Only the things that it
+may retell, which stand beside it when the user adds it, are in the first message as
+theirs. Those decide, as in any message, what is private and which site it may hold
+something of. A site that the user closed to the repository is refused as the step is
+added, and again as the task starts. The thing that the task delivers gets it as its task,
+unless another one is still at work there.
+
 A Slack message goes out through the window, in a Slack page that is signed in to the
 workspace. While there is none, nothing is begun: the step stays planned and says what
 it waits for. A draft is not open yet, and one that is closed as a draft never was.

@@ -18,6 +18,7 @@ import com.google.common.collect.Multimaps;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
@@ -135,7 +136,8 @@ public class WaitingSteps
         return switch (action) {
             case SlackMessage message -> message.text();
             case TicketComment comment -> comment.text();
-            case NextTask task -> task.text();
+            // Its first message names that, too, which decides what the task may open.
+            case NextTask task -> task.text() + (task.picks().isEmpty() ? "" : "\n\nWhat it is about: " + ComposerItems.shown(String.join(", ", task.picks())));
             case NewTicket ticket -> ticket.title() + (ticket.body().isBlank() ? "" : "\n\n" + ticket.body());
             case Email mail -> "From: " + mail.from() + "\nTo: " + String.join(", ", mail.to()) + (mail.cc().isEmpty() ? "" : "\nCc: " + String.join(", ", mail.cc()))
                     + "\nSubject: " + mail.subject() + "\n\n" + mail.body();

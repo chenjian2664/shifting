@@ -21,12 +21,14 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static io.github.shiftinglabs.shifting.core.domain.VisibleText.visible;
+import static java.util.Objects.requireNonNullElse;
 
 /**
  * What a {@link PullRequestStep} does, with all it needs to do it later without asking again. Its words can say {@link #PULL_REQUEST} where the
@@ -153,8 +155,9 @@ public sealed interface StepAction
      * @param title what the user calls it until it starts
      * @param text what its agent is asked to do
      * @param agent the agent account that works on it; without one, the repository's own
+     * @param draft what the text was written from, when an agent wrote it down in a talk with the user; empty when they wrote it alone
      */
-    record NextTask(String title, String text, Optional<String> agent, Optional<String> model, Optional<String> effort)
+    record NextTask(String title, String text, Optional<String> agent, Optional<String> model, Optional<String> effort, Optional<Draft> draft)
             implements StepAction
     {
         public NextTask
@@ -165,6 +168,33 @@ public sealed interface StepAction
             checkOptionalText(model, "model", 255);
             checkOptionalText(effort, "effort", 100);
             checkArgument(model.isPresent() || effort.isEmpty(), "effort requires a model");
+            // A step that was saved before there were drafts says nothing of one.
+            draft = requireNonNullElse(draft, Optional.empty());
+        }
+
+        /** Everything the text may retell, the thing that the task delivers first, each once. The user sees it beside the text. */
+        public List<String> picks()
+        {
+            return draft.stream().flatMap(from -> Stream.concat(from.works().stream(), from.added().stream())).distinct().collect(toImmutableList());
+        }
+    }
+
+    /**
+     * What a talk about the next task had. Each thing stands as {@link UserWords#PICK} has it, as in the user's own words.
+     *
+     * @param works the issue, ticket or work item that the task delivers
+     * @param added what the text may retell besides, such as what the user picked for the talk
+     */
+    record Draft(Optional<String> works, List<String> added)
+    {
+        private static final int MOST = 60;
+
+        public Draft
+        {
+            works = requireNonNullElse(works, Optional.empty());
+            added = ImmutableList.copyOf(requireNonNullElse(added, ImmutableList.of()));
+            checkArgument(added.size() <= MOST, "A talk has at most %s things", MOST);
+            checkArgument(Stream.concat(works.stream(), added.stream()).allMatch(pick -> UserWords.PICK.matcher(pick).matches()), "Only picked things belong to a draft");
         }
     }
 
@@ -179,7 +209,7 @@ public sealed interface StepAction
                 case NewTicket ticket -> new NewTicket(ticket.connectionId(), ticket.cloudId(), ticket.project(), ticket.type(), said.apply(ticket.title()),
                         said.apply(ticket.body()), ticket.relates());
                 case Email email -> new Email(email.from(), email.to(), email.cc(), said.apply(email.subject()), said.apply(email.body()));
-                case NextTask task -> new NextTask(task.title(), said.apply(task.text()), task.agent(), task.model(), task.effort());
+                case NextTask task -> new NextTask(task.title(), said.apply(task.text()), task.agent(), task.model(), task.effort(), task.draft());
             };
         }
         catch (IllegalArgumentException tooLong) {

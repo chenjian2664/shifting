@@ -622,7 +622,7 @@ class TestStepOrders
             return switch (action) {
                 case TicketComment _ -> onTicket(words);
                 case Email email -> new Email(email.from(), email.to(), email.cc(), email.subject(), words);
-                case NextTask next -> new NextTask(next.title(), words, next.agent(), next.model(), next.effort());
+                case NextTask next -> new NextTask(next.title(), words, next.agent(), next.model(), next.effort(), next.draft());
                 default -> throw new AssertionError(action);
             };
         }

@@ -28,7 +28,17 @@ export type StepAction =
   | { kind: 'TICKET_COMMENT'; connectionId: string; cloudId: string; issueId: string; key: string; text: string }
   | { kind: 'NEW_TICKET'; connectionId: string; cloudId: string; project: string; type: string; title: string; body: string; relates: string | null }
   | { kind: 'EMAIL'; from: string; to: string[]; cc: string[]; subject: string; body: string }
-  | { kind: 'TASK'; title: string; text: string; agent: string | null; model: string | null; effort: string | null };
+  | { kind: 'TASK'; title: string; text: string; agent: string | null; model: string | null; effort: string | null;
+    /** What an agent wrote it down from in a talk with the user; null when they wrote it alone, and left out by a host on an older release. Each thing is a pick, as `composerPicks.ts` has it. */
+    draft?: { works: string | null; added: string[] } | null };
+
+/** The next task as it is written down; `delivers` is the pick that it is for. */
+export type NextTaskDraft = { title: string; text: string; delivers: string | null };
+
+export type NextTaskMessage = { role: 'USER' | 'AGENT'; text: string; draft: NextTaskDraft | null };
+
+/** The agent's answer, with everything that the draft may retell and what it was written from. */
+export type NextTaskReply = { message: string; draft: NextTaskDraft | null; added: string[]; read: string[] };
 
 /** The pull request that a step is for and how it stands, which is null while there is none. */
 export type StepPull = { title: string; address: string; stands: 'DRAFT' | 'OPEN' | 'MERGED' | 'CLOSED' | null; number?: number };
@@ -132,6 +142,9 @@ export type StepBridge = {
   getPullSteps: (workspaceId: string, number: number) => Promise<PullSteps>;
   getTaskSteps: (workspaceId: string, taskId: string) => Promise<TaskSteps>;
   addPullStep: (workspaceId: string, number: number, step: { moment: StepMoment; action: StepAction }) => Promise<PullStep>;
+  /** Has an agent write down the next task of a pull request in a talk. It plans nothing. */
+  draftNextTask: (workspaceId: string, number: number, request: { key: string; agent: string; model: string; effort: string | null; messages: NextTaskMessage[]; added: string[] }) => Promise<NextTaskReply>;
+  stopNextTaskDraft: (key: string) => Promise<void>;
   changePullStep: (workspaceId: string, id: string, step: { revision: number; moment: StepMoment; action: StepAction }) => Promise<PullStep>;
   /** Adds an agent's idea, sends what waits for the user, says that an unsure one is there, or leaves a step out. */
   answerPullStep: (workspaceId: string, id: string, revision: number, answer: StepAnswer) => Promise<void>;
@@ -139,6 +152,21 @@ export type StepBridge = {
   /** The comment that a task's start chose for the pull request's end: drops it, posts it again after it failed, or says that an unsure one is there. */
   answerPullComment: (workspaceId: string, number: number, workItemId: string, taskId: string, answer: 'drop' | 'again' | 'found') => Promise<void>;
 };
+
+function parseTalked(value: unknown): Extract<StepAction, { kind: 'TASK' }>['draft'] {
+  if (value == null) return null;
+  const talked = object(value, 'talk of a task');
+  return { works: optionalText(talked.works, 'what a task delivers'), added: list(talked.added, 'picks', pick => text(pick, 'pick')) };
+}
+
+export function parseNextTaskReply(value: unknown): NextTaskReply {
+  const reply = object(value, 'answer about the next task');
+  const draft = reply.draft == null ? null : object(reply.draft, 'next task');
+  return {
+    message: text(reply.message, 'answer'), added: list(reply.added, 'picks', pick => text(pick, 'pick')), read: list(reply.read, 'what was read', name => text(name, 'name')),
+    draft: draft === null ? null : { title: text(draft.title, 'title of the next task'), text: text(draft.text, 'text of the next task'), delivers: optionalText(draft.delivers, 'what the next task delivers') },
+  };
+}
 
 function parseAction(value: unknown): StepAction {
   const action = object(value, 'step action');
@@ -152,7 +180,7 @@ function parseAction(value: unknown): StepAction {
     case 'NEW_TICKET': return { kind, connectionId: read('connectionId'), cloudId: read('cloudId'), project: read('project'), type: read('type'), title: read('title'), body: read('body'),
       relates: some('relates') };
     case 'EMAIL': return { kind, from: read('from'), to: addresses('to'), cc: addresses('cc'), subject: read('subject'), body: read('body') };
-    case 'TASK': return { kind, title: read('title'), text: read('text'), agent: some('agent'), model: some('model'), effort: some('effort') };
+    case 'TASK': return { kind, title: read('title'), text: read('text'), agent: some('agent'), model: some('model'), effort: some('effort'), draft: parseTalked(action.draft) };
   }
 }
 
@@ -261,19 +289,32 @@ export function stepWords(action: StepAction, result: string | null = null): { w
 
 const agentOf = (action: StepAction): string => action.kind === 'TASK' && action.agent !== null ? laneLabel(action.agent) : '';
 
+// The main process reads this file too, so it leaves the composer's own reader of picks alone.
+const pickParts = (pick: string): [label: string, kind: string] => { const [, label = '', kind = ''] = /^\[([^\]\n]+)\]\((\w+):/.exec(pick) ?? []; return [label, kind]; };
+/** The things that the task hears of beside its words, since those may retell them. Twin of WaitingSteps.words. */
+const aboutOf = ({ draft }: Extract<StepAction, { kind: 'TASK' }>): string[] => draft == null ? [] : [...new Set([...draft.works === null ? [] : [draft.works], ...draft.added])].map(pick => pickParts(pick)[0]);
+
 /** All that it writes, to the letter. */
 export function stepText(action: StepAction, address: string): string {
-  const words = action.kind === 'NEW_TICKET' ? [action.title, action.body] : action.kind === 'EMAIL' ? [action.subject, action.body] : [action.text];
+  const about = action.kind === 'TASK' ? aboutOf(action) : [];
+  const words = action.kind === 'NEW_TICKET' ? [action.title, action.body] : action.kind === 'EMAIL' ? [action.subject, action.body]
+    : [action.text, about.length === 0 ? '' : `What it is about: ${about.join(', ')}`];
   return withAddress(words.filter(part => part !== '').join('\n\n'), address);
 }
 
 /** The same as a quote, with the agent of a task. */
 export const stepQuote = (action: StepAction, address: string): string => `“${stepText(action, address)}”${agentOf(action) === '' ? '' : ` · ${agentOf(action)}`}`;
 
-/** How its words begin, in one line. A task goes by its agent. */
+/** What people call the thing that a task delivers: the number or key that ends its label, or the title of one that has none. */
+function workName(works: string | null): string {
+  const [label, kind] = pickParts(works ?? '');
+  return kind === 'work' ? label : label.slice(label.lastIndexOf(' ') + 1);
+}
+
+/** How its words begin, in one line. A task goes by its agent and by what it delivers. */
 export function stepSays(action: StepAction, address: string): string {
   const agent = agentOf(action);
-  if (action.kind === 'TASK') return `${agent === '' ? '' : `${agent} · `}goes on from here`;
+  if (action.kind === 'TASK') return [workName(action.draft?.works ?? null), agent, 'goes on from here'].filter(part => part !== '').join(' · ');
   const words = action.kind === 'NEW_TICKET' ? action.title : action.kind === 'EMAIL' ? action.body : action.text;
   return `“${withAddress(words, address).replace(/\s+/g, ' ').trim()}”`;
 }

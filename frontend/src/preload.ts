@@ -275,6 +275,8 @@ const bridge: Bridge = {
   workItemsReadyToClose: invoke('work-items:ready-to-close'),
   getPullSteps: invoke('pull-steps:get'),
   addPullStep: invoke('pull-steps:add'),
+  draftNextTask: invoke('pull-steps:draft-task'),
+  stopNextTaskDraft: invoke('pull-steps:draft-task-stop'),
   changePullStep: invoke('pull-steps:change'),
   answerPullStep: invoke('pull-steps:answer'),
   setPullTicketRule: invoke('pull-steps:ticket-rule'),

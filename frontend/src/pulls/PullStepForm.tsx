@@ -14,19 +14,17 @@
 import { Button, SegmentedControl, Textarea } from '@shifting/ui/slate';
 import { pressedAway, spendKey } from '@shifting/ui/usePopoverDismiss';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import ComposerModelControls from '../agents/ComposerModelControls';
-import { TO_AGENT } from '../agents/pasted';
-import { itemStartProviders, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
 import { sameJson } from '../dataCache';
 import { errorMessage } from '../errorMessage';
 import { DRAWN_MS } from '../home/hold';
 import { say } from '../said';
 import type { JiraConnection } from '../jira/contracts';
-import { laneModels } from '../settings/model';
 import type { PullRequestDetailDto, PullRequestDto, SlackGroupChannelDto, SlackGroupWorkspaceDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import type { CloseRule } from '../workitems/contracts';
 import type { PullMessage, SlackPlace } from './messages';
+import NextTaskFields from './NextTaskFields';
+import { dropTalk, hasTalk, hasTalkAt, holdsAdd, useTalk } from './nextTaskTalk';
 import { displayState } from './PullRequestHeader';
 import { unsentWords } from './ReviewDrafts';
 import { isStale, stepText, withAddress, type PullStep, type StepAction, type StepMoment, type StepPull, type StepTicket } from './steps';
@@ -63,7 +61,7 @@ export function newStep(kind: StepKind, tickets: StepTicket[]): StepAction {
     case 'TICKET_COMMENT': return { kind, ...place, key: ticket?.label ?? '', text: '' };
     case 'NEW_TICKET': return { kind, connectionId: place.connectionId, cloudId: place.cloudId, project: ticket?.label.replace(/-\d+$/, '') ?? '', type: '', title: '', body: '', relates: ticket?.label ?? null };
     case 'EMAIL': return { kind, from: '', to: [], cc: [], subject: '', body: '' };
-    case 'TASK': return { kind, title: '', text: '', agent: null, model: null, effort: null };
+    case 'TASK': return { kind, title: '', text: '', agent: null, model: null, effort: null, draft: null };
   }
 }
 
@@ -76,7 +74,7 @@ function ready(action: StepAction): boolean {
     case 'TICKET_COMMENT': return action.issueId !== '' && !blank(action.text);
     case 'NEW_TICKET': return action.cloudId !== '' && action.project !== '' && action.type !== '' && !blank(action.title);
     case 'EMAIL': return action.from !== '' && action.to.length > 0 && action.to.every(address => ADDRESS.test(address)) && !blank(action.subject) && !blank(action.body);
-    case 'TASK': return !blank(action.text);
+    case 'TASK': return !blank(action.text) && !blank(action.title);
   }
 }
 
@@ -94,10 +92,11 @@ const MOMENTS: Record<StepMoment, string> = { OPENED: 'When it opens', MERGED: '
 const typed = new Map<string, { moment: StepMoment; action: StepAction; revision: number }>();
 
 /** Whether other words that the user typed for a step wait in its form. */
-export const hasWords = ({ workspaceId, id }: PullStep): boolean => typed.has(`${workspaceId} ${id}`);
+export const hasWords = ({ workspaceId, id }: PullStep): boolean => typed.has(`${workspaceId} ${id}`) || hasTalk(`${workspaceId} ${id}`);
 
 /** Whether words that the user typed for the merge of a pull request wait in a form that they folded away. */
-export const keepsWords = (workspaceId: string, number: number): boolean => [...typed.keys()].some(key => key.startsWith(`${workspaceId} ${number} MERGED `));
+export const keepsWords = (workspaceId: string, number: number): boolean => [...typed.keys()].some(key => key.startsWith(`${workspaceId} ${number} MERGED `))
+  || hasTalkAt(`${workspaceId} ${number} MERGED `);
 
 /** The focus goes into a form as it opens, unless it is only `back`, and all of it into view. Escape then folds the form away, and not the page around it. */
 function useFormFocus(back = false): RefObject<HTMLFormElement | null> {
@@ -126,8 +125,8 @@ function useFormFocus(back = false): RefObject<HTMLFormElement | null> {
 function onKey(event: KeyboardEvent, busy: boolean, fold: () => void): void {
   // What a form does cannot be taken back, so only its button does it.
   if (event.key === 'Enter' && event.target instanceof HTMLElement && event.target.matches('input, select, .pull-step__people')) event.preventDefault();
-  // An input method takes Escape to drop what it offers.
-  if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+  // An input method takes Escape to drop what it offers, and so does a list in the form.
+  if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return;
   event.preventDefault();
   event.stopPropagation();
   // Held on, it would go to the page around it next.
@@ -190,10 +189,12 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   const [refused, setRefused] = useState<string | null>(null);
   const { busy, error, run } = useAsyncAction();
   const form = useFormFocus(back), told = useTold(form);
+  const talk = useTalk(key), holds = holdsAdd(talk);
   useEffect(() => {
-    if (said(action) === said(start.action)) typed.delete(key);
+    // Whatever is said about it was said about the step as it stood then.
+    if (said(action) === said(start.action) && talk === undefined) typed.delete(key);
     else typed.set(key, { moment, action, revision });
-  }, [key, start, moment, action, revision]);
+  }, [key, start, moment, action, revision, talk]);
   useToldOf(error, step?.revision ?? 0, setRevision);
   const waits = step !== null && step.state !== 'PLANNED' && step.state !== 'IDEA';
   const chooseMoment = useCallback((next: StepMoment) => {
@@ -211,13 +212,16 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   const wrong = error ?? refused ?? step?.detail ?? null;
   const fields = { action, busy, onRefused: setRefused };
   const save = () => {
-    if (busy || !ready(action)) return;
+    if (busy || !ready(action) || holds !== null) return;
     // What stands here next hears neither the rest of a double click nor the key that is held on.
     pressedAway();
     void run(async () => {
       await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision).catch(told('Couldn’t save the step.'));
       // Something else may have been written since, in a form that was opened again meanwhile. That stays.
-      if (said(typed.get(key)?.action ?? action) === said(action)) typed.delete(key);
+      if (said(typed.get(key)?.action ?? action) === said(action)) {
+        typed.delete(key);
+        dropTalk(key);
+      }
       onClose();
     });
   };
@@ -226,17 +230,17 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
     {action.kind === 'TICKET_COMMENT' && <CommentFields {...fields} action={action} tickets={jiraTickets(tickets)} onChange={setAction} />}
     {action.kind === 'NEW_TICKET' && <TicketFields {...fields} action={action} workspaceId={workspaceId} tickets={jiraTickets(tickets)} onChange={setAction} />}
     {action.kind === 'EMAIL' && <MailFields {...fields} action={action} onChange={setAction} />}
-    {action.kind === 'TASK' && <TaskFields {...fields} action={action} workspaceId={workspaceId} onChange={setAction} />}
+    {action.kind === 'TASK' && <NextTaskFields id={key} saved={start.action.kind === 'TASK' ? start.action : action} action={action} busy={busy} workspaceId={workspaceId} pull={pull} onChange={setAction} />}
     {moments.length > 1 && <SegmentedControl aria-label="When" className="pull-step__when" options={moments.map(value => ({ value, label: MOMENTS[value], disabled: busy }))} value={moment} onValueChange={chooseMoment} />}
     {wrong !== null && <div className="pull-details__error" role="alert">{wrong}</div>}
-    <footer><Button size="sm" type="submit" pending={busy} disabled={!ready(action)}>{does}</Button>
-      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { pressedAway(); typed.delete(key); onClose(); }}>Cancel</Button>
+    <footer><Button size="sm" type="submit" pending={busy} disabled={!ready(action) || holds !== null} title={holds ?? undefined}>{does}</Button>
+      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { pressedAway(); typed.delete(key); dropTalk(key); onClose(); }}>Cancel</Button>
       {AS_YOU[action.kind] !== undefined && <small>{AS_YOU[action.kind]}</small>}</footer>
   </form>;
 }
 
 /** What the user can have typed. */
-const said = (action: StepAction): string => `${action.kind === 'EMAIL' ? action.to.join() : ''} ${stepText(action, '')}`;
+const said = (action: StepAction): string => `${action.kind === 'EMAIL' ? action.to.join() : action.kind === 'TASK' ? `${action.title} ${JSON.stringify(action.draft)}` : ''} ${stepText(action, '')}`;
 
 /** With the first words in the places that hold some. */
 function startWith(action: StepAction, words: string, title: string): StepAction {
@@ -408,32 +412,6 @@ function MailFields({ action, busy, onChange, onRefused }: FieldsProps<'EMAIL'>)
     {action.cc.length > 0 && <Field label="Cc"><textarea className="pull-step__people" rows={1} value={action.cc.join(', ')} disabled={busy} readOnly /></Field>}
     <Field label="Subject"><input value={action.subject} maxLength={1000} disabled={busy} onChange={event => onChange({ ...action, subject: event.target.value })} /></Field>
     <Field label="Message"><Textarea value={action.body} maxLength={32_000} disabled={busy} onChange={event => onChange({ ...action, body: event.target.value })} /></Field>
-  </>;
-}
-
-/** What the task is called until it starts: the first line of what it is asked, without the marks of a paste. */
-function titleOf(words: string): string {
-  const line = words.replace(/[“”]/g, '').trim().split('\n')[0];
-  return line.length <= 80 ? line : `${line.slice(0, 80).replace(/\s+\S*$/, '')}…`;
-}
-
-function TaskFields({ action, busy, workspaceId, onChange }: FieldsProps<'TASK'> & { workspaceId: string }) {
-  const [preferred] = useState(() => action.agent === null || action.model === null ? undefined : { laneId: action.agent, model: action.model, effort: action.effort });
-  const choice = useLaunchChoice(workspaceId, preferred);
-  const providers = choice.providers === null ? null : itemStartProviders(choice.providers, workspaceId);
-  const picked = launchReady(providers, choice.laneId, choice.model);
-  const { laneId, model, effort } = choice.launch;
-  useEffect(() => {
-    if (picked && (laneId !== action.agent || model !== action.model || effort !== action.effort)) onChange({ ...action, agent: laneId, model, effort });
-  }, [picked, laneId, model, effort, action, onChange]);
-  return <>
-    <Field label="What it should do"><Textarea {...TO_AGENT} value={action.text} maxLength={32_000} disabled={busy} onChange={event => {
-      const text = event.target.value;
-      // A name that somebody gave it stays.
-      onChange({ ...action, text, title: action.title === '' || action.title === titleOf(action.text) ? titleOf(text) : action.title });
-    }} /></Field>
-    {providers !== null && <div className="pull-step__agent"><ComposerModelControls models={laneModels(providers, choice.laneId)} model={choice.model} effort={choice.effort} providers={providers} laneId={choice.laneId}
-      disabled={busy} modelLabel="Model and effort" onSelectProvider={choice.onSelectLane} onSelectModel={(next, level) => { choice.onSelectModel(next); choice.onSelectEffort(level ?? ''); }} /></div>}
   </>;
 }
 

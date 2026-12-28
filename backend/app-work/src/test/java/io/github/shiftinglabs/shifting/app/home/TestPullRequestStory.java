@@ -552,7 +552,7 @@ class TestPullRequestStory
 
     private static NextTask nextTask(String title)
     {
-        return new NextTask(title, "Let each plan have its own limit.", NONE, NONE, NONE);
+        return new NextTask(title, "Let each plan have its own limit.", NONE, NONE, NONE, Optional.empty());
     }
 
     private WorkItem item(WorkItemEvent... history)

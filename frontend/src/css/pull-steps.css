@@ -52,6 +52,37 @@ header + .pull-step__form { margin-top: 0; padding-top: 0; border-top: 0; }
 .pull-step__form > footer { display: flex; align-items: center; gap: var(--space-1); }
 .pull-step__form > footer > small { margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
+/* The names of the agent and its model stand on the form's edge, and their buttons reach over it. */
+.pull-step__form > .pull-step__agent { margin-inline: calc(-1 * var(--space-2)); }
+
+/* The next task: the box with its search, and the talk in which an agent writes it down. In a column this narrow the lists take all of it, under the words. */
+.pull-step__form .agt-compose :is(.agt-mentions.is-items, .agt-add-card) { top: calc(100% + var(--space-1)); bottom: auto; }
+.pull-step__form .agt-compose .agt-mentions.is-items { left: 0; width: 100%; max-width: none; box-sizing: border-box; }
+.pull-step__talk { display: grid; gap: var(--space-3); min-width: 0; }
+.pull-step__talk .agt-user { margin: 0; }
+.pull-step__md { min-width: 0; overflow-wrap: anywhere; }
+.pull-step__answer { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.pull-step__answer > small, .pull-step__working { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.pull-step__working, .pull-step__working > [role="status"] { display: flex; align-items: center; gap: var(--space-2); font-variant-numeric: tabular-nums; }
+.pull-step__unanswered { display: grid; justify-items: start; gap: var(--space-2); }
+.pull-step__unanswered > .pull-details__error { margin: 0; }
+.pull-step__draft { position: relative; display: grid; gap: var(--space-1-5); min-width: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); overflow-wrap: anywhere; }
+.pull-step__draft > h4 { margin: 0; padding-right: 28px; font-size: var(--ui-font-size); line-height: 20px; font-weight: var(--font-weight-medium); }
+.pull-step__edit { position: absolute; top: var(--space-2); right: var(--space-2); }
+.pull-step__md .agt-md { font-size: var(--ui-font-size); line-height: 20px; }
+.pull-step__md .agt-md > :first-child { margin-top: 0; }
+.pull-step__md .agt-md > :last-child { margin-bottom: 0; }
+.pull-step__md .agt-md :is(ul, ol) { padding-left: 18px; }
+.pull-step__for + .pull-step__for { margin-top: var(--space-2); }
+.pull-step__for { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; margin: var(--space-1) calc(-1 * var(--space-3)) calc(-1 * var(--space-3)); padding: var(--space-1-5) var(--space-3); border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.pull-step__for > svg, .pull-step__for > span { flex: none; }
+.pull-step__for > b { flex: 1; min-width: 0; overflow: hidden; color: var(--foreground); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+/* While the words are changed, the fields have the only frame. */
+.pull-step__draft.is-editing { justify-items: start; padding: 0; border: 0; background: none; }
+.pull-step__draft.is-editing > input { width: 100%; height: 32px; box-sizing: border-box; padding: 0 var(--space-2); border: 1px solid var(--input); border-radius: var(--control-radius); background: transparent; color: var(--foreground); font: inherit; font-weight: var(--font-weight-medium); }
+.pull-step__draft.is-editing > [data-slot="textarea"] { min-height: 160px; max-height: 50vh; box-sizing: border-box; }
+.pull-step__draft.is-editing > .pull-step__for { width: 100%; margin: 0; padding-inline: 0; border: 0; }
+
 /* The same rows under the answer of the turn that planned them. */
 .planned-steps { display: grid; margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
 .planned-steps > header { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }

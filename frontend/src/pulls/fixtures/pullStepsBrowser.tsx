@@ -34,7 +34,7 @@ const ADDRESS = 'https://github.com/owner/repo/pull/40';
 type Of<K extends StepAction['kind']> = Extract<StepAction, { kind: K }>;
 export const SLACK: Of<'SLACK'> = { kind: 'SLACK', team: 'T1', channel: 'C1', thread: '1766600000.000100', to: 'ana in #uploads', text: 'An upload over the limit says why now: {pull request}' };
 export const MAIL: Of<'EMAIL'> = { kind: 'EMAIL', from: 'dan@demo.example', to: ['cleo@demo.example'], cc: [], subject: 'Upload limits', body: 'The demo works with 20 MB now.' };
-export const NEXT: Of<'TASK'> = { kind: 'TASK', title: 'Limit by plan', text: 'Read the limit from the plan.', agent: 'codex', model: 'gpt-5.5', effort: 'high' };
+export const NEXT: Of<'TASK'> = { kind: 'TASK', title: 'Limit by plan', text: 'Read the limit from the plan.', agent: 'codex', model: 'gpt-5.5', effort: 'high', draft: null };
 export const TICKET: Of<'NEW_TICKET'> = { kind: 'NEW_TICKET', connectionId: 'jira', cloudId: 'cloud', project: 'DEMO', type: '10001', title: 'Name the limit in the API docs', body: '', relates: 'DEMO-7' };
 
 let ids = 0;

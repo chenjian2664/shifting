@@ -119,6 +119,32 @@ class TestPullRequestStepsHttpApi
     }
 
     @Test
+    void aTaskThatWasWrittenDownInATalkBecomesTheWorkOnWhatItDelivers()
+            throws Exception
+    {
+        String item = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        workItems.insert(new WorkItem(item, workspaceId, "Limit by plan", WorkItem.Kind.DEVELOP, "Free 10 MB, Team 100 MB.", WorkItem.CompletionRule.MERGED_DELIVERY,
+                WorkItem.State.WORKING, 0, ImmutableList.of(), ImmutableList.of(), now, now, WorkItem.Priority.NORMAL, ImmutableList.of(), Optional.empty(), 0, ImmutableList.of(),
+                Optional.empty()));
+        saveListed(REPOSITORY, ImmutableList.of(pull("merged", now)));
+        String pick = "[Limit by plan](work:" + item + ")";
+        Map<String, Object> action = new HashMap<>(TASK);
+        action.put("draft", ImmutableMap.of("works", pick, "added", ImmutableList.of(pick)));
+        JsonNode planned = step(send(HttpMethod.POST, "/pull-requests/40/steps", ImmutableMap.of("moment", "NOW", "action", action)));
+        assertThat(planned.at("/step/action/draft/works").asText()).isEqualTo(pick);
+
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(only(read()).at("/step/state").asText()).as("%s", read().getBody()).isEqualTo("DONE"));
+
+        AgentTask next = tasksOfWorkspace().getFirst();
+        assertThat(workItems.find(item).orElseThrow().links()).extracting(WorkItemLink::identity).containsExactly(WorkItemLink.taskIdentity(next.id().toString()));
+
+        Map<String, Object> wrong = new HashMap<>(TASK);
+        wrong.put("draft", ImmutableMap.of("works", "merge it", "added", ImmutableList.of()));
+        refused(wrong, "Only picked things belong to a draft");
+    }
+
+    @Test
     void aStepThroughAnAccountThatIsNotSignedInIsRefusedWithWhatHelps()
             throws Exception
     {
@@ -285,7 +311,8 @@ class TestPullRequestStepsHttpApi
     {
         String id = UUID.randomUUID().toString();
         Instant now = Instant.now();
-        StepAction next = new StepAction.NextTask("Limit by plan", "Let each plan have its own limit.", Optional.of("codex"), Optional.of("test-model"), Optional.of("high"));
+        StepAction next = new StepAction.NextTask("Limit by plan", "Let each plan have its own limit.", Optional.of("codex"), Optional.of("test-model"), Optional.of("high"),
+                Optional.empty());
         stepRows.insertIfAbsent(new PullRequestStep(id, workspaceId, Optional.of(pullKey()), Optional.empty(), Optional.empty(), PullRequestStep.Moment.MERGED, next,
                 PullRequestStep.Author.USER, Optional.empty(), state, Optional.empty(), 1, Optional.of("No model is ready"), Optional.empty(), 0, now, now));
         return id;

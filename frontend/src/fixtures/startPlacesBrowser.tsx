@@ -281,7 +281,7 @@ function installBridge(): void {
       tickets: [stepTicket({ key: 'jira:site:10007', title: TITLE, url: TICKET.url, 
         closing: { rule: rule(), source: 'DEMO-7', stage: 'WAITING', detail: `Waiting on #${OPEN}.`, dismissed: false } })],
       steps: [step({ ...SLACK_STEP, to: 'Sam Ortiz in #uploads', text: 'Uploads up to 20 MB work now, and a larger file says why: {pull request}' }),
-        step({ kind: 'TASK', title: 'Limit by plan', text: 'Read the limit from the plan.', agent: 'codex', model: 'gpt-5.6-codex', effort: 'high' })] },
+        step({ kind: 'TASK', title: 'Limit by plan', text: 'Read the limit from the plan.', agent: 'codex', model: 'gpt-5.6-codex', effort: 'high', draft: null })] },
     getPullMessages: async (_workspace: string, number: number) => number !== OPEN ? [] : [
       { key: 'slack', conversation: 'slack', kind: 'slack' as const, title: 'A customer’s 14 MB video fails to upload', who: 'Sam Ortiz in #uploads', how: 'ASKED' as const,
         at: minutesAgo(300), address: THREAD[0].permalink, place: null, answers: [minutesAgo(20)] },

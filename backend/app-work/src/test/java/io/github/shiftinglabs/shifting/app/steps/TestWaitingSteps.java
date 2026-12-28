@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.Draft;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
@@ -134,9 +135,12 @@ class TestWaitingSteps
         NewTicket ticket = new NewTicket("connection", "cloud", "DEMO", "10001", "Name the limit in the API docs", "See {pull request}", Optional.of("DEMO-7"));
         assertThat(asked(ticket, State.UNSURE)).extracting(Asked::question, Asked::words, Asked::button)
                 .containsExactly("Create a ticket in DEMO that relates to DEMO-7?", "Name the limit in the API docs\n\nSee " + URL, "Create again");
-        NextTask next = new NextTask("Limit by plan", "Let each plan have its own limit.", Optional.empty(), Optional.empty(), Optional.empty());
+        NextTask next = new NextTask("Limit by plan", "Let each plan have its own limit.", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         assertThat(asked(next, State.FAILED)).extracting(Asked::question, Asked::words, Asked::button)
                 .containsExactly("Start “Limit by plan”?", "Let each plan have its own limit.", "Try again");
+        NextTask drafted = new NextTask("Limit by plan", "Let each plan have its own limit.", Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(new Draft(Optional.of("[Limit by plan DEMO-9](jira:cloud:10044)"), ImmutableList.of("[Uploads fail #12](issue:owner/repo#12)"))));
+        assertThat(asked(drafted, State.ASKS).words()).isEqualTo("Let each plan have its own limit.\n\nWhat it is about: Limit by plan DEMO-9, Uploads fail #12");
         assertThat(Stream.of(TELL_ANA, MAIL, COMMENT, ticket, next).map(action -> asked(action, State.FAILED))).extracting(Asked::doing, Asked::done).containsExactly(
                 tuple("Sending message", "Message sent"), tuple("Sending email", "Email sent"), tuple("Posting comment", "Comment posted"),
                 tuple("Creating ticket", "Ticket created"), tuple("Starting task", "Task started"));

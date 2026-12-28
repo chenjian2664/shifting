@@ -341,7 +341,7 @@ class StepWorld
         public StepAction check(String workspaceId, StepAction action)
         {
             return action instanceof NextTask next && next.model().isEmpty()
-                    ? new NextTask(next.title(), next.text(), Optional.of("claude"), Optional.of(model), Optional.empty()) : action;
+                    ? new NextTask(next.title(), next.text(), Optional.of("claude"), Optional.of(model), Optional.empty(), next.draft()) : action;
         }
 
         @Override

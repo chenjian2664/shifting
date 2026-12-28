@@ -1372,11 +1372,22 @@ once it is merged. **+** adds a step:
   its pull requests if you like. On an issue that everyone can read, the comment names
   no pull request of a private repository
 - **Create a ticket**, linked to the one the work came from
-- **Start a task** that goes on from this pull request, with what you write there
+- **Start a task** that goes on from this pull request, as described below
 
 Click a step to change it, or its **×** to leave it out, until the merge. **Now**
 does it at once instead. A Slack message waits while no Slack page here is signed in to
 that workspace.
+
+For the next task, write what it should do and choose **Add**. **+** finds an issue,
+a Jira ticket, a work item or another pull request that it needs. Or choose **Talk it
+over**: the agent picked under the box reads this pull request, its open threads and
+findings and what you added, and writes the task down. With nothing written, it looks for
+what is left open here. Ask for changes, change the words with the pencil, and add the
+task once it is right. It does not read the code; the task does that when it starts.
+**For DEMO-7** under the text makes the task the work on that ticket, unless another task
+is still at work on it. Its **×** leaves the ticket as something to read. **Also about**
+names what else the text may retell, which the task can open. A ticket from a site that
+you closed to this repository is refused.
 
 You can also say it in a task, as in “when this is merged, tell ana in the thread
 and set DEMO-7 to Done”. The steps then stand under the answer in their exact words,

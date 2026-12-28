@@ -356,18 +356,66 @@ public class IssueDevelopmentService
     public void persistTask(AgentTask task, HostedIssueSource source, String instructions)
     {
         unitOfWork.execute(() -> {
-            Workspace current = workspace(task.workspaceId().orElseThrow());
-            if (!current.issueHost().equals(source.host()) || !current.monitoredRepository().fullName().equalsIgnoreCase(source.repo())) {
-                throw new AgentConflictException("Workspace issue repository changed. Refresh the issue before starting development.");
-            }
+            requireRepository(task, source);
             taskStore.insert(task);
-            workItems.recordAttempt(task, GoalReferenceReader.issueLink(source, clock.instant()));
-            // Another attempt takes the issue from the ended one, which keeps its source and stays the work item's earlier attempt.
-            sources.findTask(source.host(), source.issueId()).filter(previous -> !previous.taskId().equals(task.id().toString()))
-                    .ifPresent(previous -> sources.retireTask(previous.taskId()));
-            sources.insertTask(new IssueTask(task.id().toString(), task.workspaceId().orElseThrow(), source, Optional.of(instructions), clock.instant()));
+            attach(task, source, instructions);
             return null;
         });
+    }
+
+    /**
+     * Makes a task that exists already the one on an issue, as a start from the issue's page does.
+     *
+     * @throws AgentConflictException when another task is still at work on it, which keeps it
+     */
+    public void assignTask(AgentTask task, HostedIssueSource source, String instructions)
+    {
+        String taskId = task.id().toString();
+        unitOfWork.execute(() -> {
+            requireRepository(task, source);
+            requireFree(taskId, sources.findTask(source.host(), source.issueId()).map(IssueTask::taskId));
+            attach(task, source, instructions);
+            return null;
+        });
+    }
+
+    /** The same for a Jira ticket. One that the user gave to another repository stays there. */
+    public void assignTask(AgentTask task, JiraIssueSource source, String instructions)
+    {
+        String taskId = task.id().toString();
+        String workspaceId = task.workspaceId().orElseThrow();
+        unitOfWork.execute(() -> {
+            requireFree(taskId, jiraSources.findBySource(source.cloudId(), source.issueId()).map(JiraIssueTask::taskId));
+            if (jira.cachedIssue(source.cloudId(), source.issueId()).flatMap(JiraIssue::workspace).filter(given -> !given.id().equals(workspaceId)).isPresent()) {
+                throw new AgentConflictException("This Jira ticket is assigned to another workspace");
+            }
+            attach(task, source, instructions);
+            return null;
+        });
+    }
+
+    private void requireRepository(AgentTask task, HostedIssueSource source)
+    {
+        Workspace current = workspace(task.workspaceId().orElseThrow());
+        if (!current.issueHost().equals(source.host()) || !current.monitoredRepository().fullName().equalsIgnoreCase(source.repo())) {
+            throw new AgentConflictException("Workspace issue repository changed. Refresh the issue before starting development.");
+        }
+    }
+
+    private void requireFree(String taskId, Optional<String> current)
+    {
+        if (current.filter(other -> !other.equals(taskId) && !ownership.over(other)).isPresent()) {
+            throw new AgentConflictException("Another task is at work on this");
+        }
+    }
+
+    private void attach(AgentTask task, HostedIssueSource source, String instructions)
+    {
+        workItems.recordAttempt(task, GoalReferenceReader.issueLink(source, clock.instant()));
+        // Another attempt takes the issue from the ended one, which keeps its source and stays the work item's earlier attempt.
+        sources.findTask(source.host(), source.issueId()).filter(previous -> !previous.taskId().equals(task.id().toString()))
+                .ifPresent(previous -> sources.retireTask(previous.taskId()));
+        sources.insertTask(new IssueTask(task.id().toString(), task.workspaceId().orElseThrow(), source, Optional.of(instructions), clock.instant()));
     }
 
     public AgentTask start(String workspaceId, TaskId taskId, JiraSourceInput input, String instructions,
@@ -494,13 +542,18 @@ public class IssueDevelopmentService
             String workspaceId = task.workspaceId().orElseThrow();
             workspace(workspaceId);
             taskStore.insert(task);
-            workItems.recordAttempt(task, GoalReferenceReader.jiraLink(source, clock.instant()));
-            // Another attempt takes the ticket from the ended one, which keeps its source and stays the work item's earlier attempt.
-            jiraSources.findBySource(source.cloudId(), source.issueId()).filter(previous -> !previous.taskId().equals(task.id().toString()))
-                    .ifPresent(previous -> jiraSources.retire(previous.taskId(), true));
-            jiraSources.insert(new JiraIssueTask(task.id().toString(), workspaceId, source, instructions, clock.instant()));
+            attach(task, source, instructions);
             return null;
         });
+    }
+
+    private void attach(AgentTask task, JiraIssueSource source, String instructions)
+    {
+        workItems.recordAttempt(task, GoalReferenceReader.jiraLink(source, clock.instant()));
+        // Another attempt takes the ticket from the ended one, which keeps its source and stays the work item's earlier attempt.
+        jiraSources.findBySource(source.cloudId(), source.issueId()).filter(previous -> !previous.taskId().equals(task.id().toString()))
+                .ifPresent(previous -> jiraSources.retire(previous.taskId(), true));
+        jiraSources.insert(new JiraIssueTask(task.id().toString(), task.workspaceId().orElseThrow(), source, instructions, clock.instant()));
     }
 
     /** Empty means a replacement may proceed through the source's current eligibility checks. */

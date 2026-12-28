@@ -26,7 +26,7 @@ import type { TeamDirectory } from './teams/types';
 import { parseUnifiedWorkItem, parseWorkItemContextLink, type Publication, parseConcludedEpics, parseEpicDraftReply, parseEpicJoin, parseEpicRecord, type EpicDraftMessage, parseWorkItem, type CreateWorkItem, type WorkItemDecision, parseGoalItem, parseList, type GoalItemKind, type CloseRule,
   parseWorkDraftReply, type WorkDraftRequest } from './workitems/contracts';
 import { parsePullMessages } from './pulls/messages';
-import { parsePullStep, parsePullSteps, parseTaskSteps, parseWaitingSteps, type StepAnswer, type StepBridge } from './pulls/steps';
+import { parseNextTaskReply, parsePullStep, parsePullSteps, parseTaskSteps, parseWaitingSteps, type StepAnswer, type StepBridge } from './pulls/steps';
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import fs from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
@@ -2901,6 +2901,10 @@ function registerIpc(): void {
     backendJson(workspaceUrl(workspaceId, `/tasks/${encodeURIComponent(taskId)}/steps`)).then(parseTaskSteps));
   ipcMain.handle('pull-steps:add', (_event, workspaceId: string, number: number, step: Parameters<StepBridge['addPullStep']>[2]) =>
     backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/steps`), jsonInit('POST', step)).then(parsePullStep));
+  // The backend gives an agent five minutes for one answer, searches and all.
+  ipcMain.handle('pull-steps:draft-task', (_event, workspaceId: string, number: number, request: Parameters<StepBridge['draftNextTask']>[2]) =>
+    backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/next-task-draft`), { ...jsonInit('POST', request), signal: AbortSignal.timeout(6 * 60_000) }).then(parseNextTaskReply));
+  ipcMain.handle('pull-steps:draft-task-stop', (_event, key: string) => backendJson(`${backendBase()}/api/next-task-draft/stop`, jsonInit('POST', { key })));
   ipcMain.handle('pull-steps:change', (_event, workspaceId: string, id: string, step: Parameters<StepBridge['changePullStep']>[2]) =>
     backendJson(workspaceUrl(workspaceId, `/steps/${encodeURIComponent(id)}`), jsonInit('PUT', step)).then(parsePullStep));
   ipcMain.handle('pull-steps:answer', (_event, workspaceId: string, id: string, revision: number, answer: Parameters<StepBridge['answerPullStep']>[3]) =>

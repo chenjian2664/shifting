@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -37,10 +38,14 @@ class TestSqlitePullRequestStepStore
 {
     private static final Instant NOW = Instant.parse("2026-11-15T00:00:00Z");
     private static final String PULL = "PULL:8:40";
-    private static final StepAction TASK = new StepAction.NextTask("Limit by plan", "Let each plan have its own limit.", Optional.empty(), Optional.empty(), Optional.empty());
+    private static final StepAction TASK = new StepAction.NextTask("Limit by plan", "Let each plan have its own limit.", Optional.empty(), Optional.empty(), Optional.empty(),
+            Optional.empty());
 
     @Autowired
     private SqlitePullRequestStepStore store;
+
+    @Autowired
+    private EntityManager entities;
 
     static List<StepAction> everyKind()
     {
@@ -49,7 +54,21 @@ class TestSqlitePullRequestStepStore
                 new StepAction.TicketComment("connection", "cloud", "10042", "DEMO-7", "Merged."),
                 new StepAction.NewTicket("connection", "cloud", "DEMO", "10001", "Name the limit in the API docs", "", Optional.of("DEMO-7")),
                 new StepAction.Email("ana@demo.example", ImmutableList.of("cleo@demo.example"), ImmutableList.of(), "Upload limits", "The demo works with 20 MB now."),
+                new StepAction.NextTask("Limit by plan", "Let each plan have its own limit.", Optional.of("claude"), Optional.of("opus"), Optional.empty(),
+                        Optional.of(new StepAction.Draft(Optional.of("[Limit by plan DEMO-9](jira:cloud:10044)"), ImmutableList.of("[Uploads #12](issue:owner/repo#12)")))),
                 TASK);
+    }
+
+    @Test
+    void aTaskThatWasPlannedBeforeTalksWereKeptStillReads()
+    {
+        store.insertIfAbsent(step("a", TASK));
+        entities.flush();
+        entities.createQuery("UPDATE PullRequestStepEntity step SET step.action = :saved WHERE step.id = 'a'")
+                .setParameter("saved",
+                        "{\"title\":\"Limit by plan\",\"text\":\"Let each plan have its own limit.\",\"agent\":null,\"model\":null,\"effort\":null}").executeUpdate();
+        entities.clear();
+        assertThat(store.find("a").map(PullRequestStep::action)).contains(TASK);
     }
 
     @ParameterizedTest

@@ -201,7 +201,7 @@ class TestStepTools
         }).extracting(PullRequestStep::action).containsExactly(
                 new TicketComment("connection", "cloud", "7", "DEMO-7", "Uploads say why they fail now: {pull request}"),
                 new Email("riley@demo.example", ImmutableList.of("cleo@demo.example"), ImmutableList.of(), "Upload limits", "20 MB work now."),
-                new NextTask("Limit by plan", "Let each plan have its own limit.", Optional.of("claude"), Optional.of("opus"), Optional.empty()));
+                new NextTask("Limit by plan", "Let each plan have its own limit.", Optional.of("claude"), Optional.of("opus"), Optional.empty(), Optional.empty()));
         assertThat(all.path("steps")).hasSize(3);
         assertThat(all.at("/steps/0").toString()).isEqualTo("{\"step\":\"" + planned().getFirst().id() + "\",\"when\":\"merges\",\"do\":\"ticket_comment\",\"ticket\":\"DEMO-7\","
                 + "\"text\":\"Uploads say why they fail now: {pull request}\",\"state\":\"planned\"}");
@@ -1327,7 +1327,7 @@ class TestStepTools
                 return action;
             }
             assertThat(next.model()).as("a model that nobody chose is not looked up").isEmpty();
-            return new NextTask(next.title(), next.text(), Optional.of("claude"), Optional.of("opus"), Optional.empty());
+            return new NextTask(next.title(), next.text(), Optional.of("claude"), Optional.of("opus"), Optional.empty(), next.draft());
         }
 
         @Override

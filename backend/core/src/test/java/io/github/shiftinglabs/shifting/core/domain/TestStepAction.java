@@ -74,7 +74,7 @@ class TestStepAction
         assertThat(new TicketComment("jira", "cloud", "7", "DEMO-7", "Merged." + hidden).text()).isEqualTo("Merged.");
         assertThat(new NewTicket("jira", "cloud", "DEMO", "Task", "Docs" + hidden, hidden, Optional.empty()))
                 .isEqualTo(new NewTicket("jira", "cloud", "DEMO", "Task", "Docs", "", Optional.empty()));
-        assertThat(new NextTask("Docs" + hidden, "Go on" + hidden, Optional.empty(), Optional.empty(), Optional.empty()).text()).isEqualTo("Go on");
+        assertThat(new NextTask("Docs" + hidden, "Go on" + hidden, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()).text()).isEqualTo("Go on");
         assertThatThrownBy(() -> new TicketComment("jira", "cloud", "7", "DEMO-7", hidden)).hasMessageContaining("text is blank");
     }
 
