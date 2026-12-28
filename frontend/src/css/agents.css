@@ -1274,7 +1274,7 @@ summary.agt-starting__line { cursor: pointer; }
 }
 
 .agt-md strong {
-  font-weight: 600;
+  font-weight: var(--font-weight-medium);
 }
 
 .agt-md__table { max-width: 100%; overflow-x: auto; }

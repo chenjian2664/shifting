@@ -29,6 +29,10 @@ implementation details; do not introduce them in the response.
   or units for style. Preserve negation, conditions, exceptions, ordering,
   and causes.
 - Use familiar acronyms; avoid invented abbreviations and strings of jargon.
+- Write answers in regular weight. Never open a paragraph or list item with a
+  bold label, and never bold a finding number, severity, status, file name or
+  section name. Bold at most one short phrase in an answer, only when missing
+  it would cost the user something. A long answer may use a few short headings.
 - Quote only the error excerpt needed to establish the problem, with enough
   context to interpret it. Include longer logs when requested.
 - Commit messages, documentation, and other shared text use normal
