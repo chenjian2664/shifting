@@ -34,6 +34,8 @@ public interface JoinRequestRepository
 
     void deleteByEmail(String email);
 
+    void deleteByEmailAndState(String email, Request.State state);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM JoinRequestEntity j WHERE j.expiresAt < :before")
     int deleteExpiredBefore(long before);

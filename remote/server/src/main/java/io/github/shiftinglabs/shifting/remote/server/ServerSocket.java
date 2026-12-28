@@ -606,7 +606,6 @@ public class ServerSocket
             catchUp(connection);
         });
         counts.connected(device.id());
-        log.info("{} {} connected", device.role(), device.id());
     }
 
     private Admitted greet(Connection connection, SignedPayload signed)
@@ -1026,7 +1025,7 @@ public class ServerSocket
         }
         if (frame instanceof ChatFrame.Pass) {
             if (properties.megabytesPerPerson() > 0) {
-                send(connection, new Chat(new ChatFrame.Passed(passes.give(sender.id(), accountId))));
+                send(connection, new Chat(new ChatFrame.Passed(passes.give(sender))));
             }
             return;
         }
@@ -1392,7 +1391,8 @@ public class ServerSocket
             cutOff(connection);
             return now;
         }
-        if (!now.get().accountId().equals(before.accountId()) || !now.get().key().equals(before.key())) {
+        if (!now.get().accountId().equals(before.accountId()) || !now.get().key().equals(before.key()) ||
+                now.get().role() != before.role() || now.get().isHost() != before.isHost()) {
             close(connection, CloseReason.CloseCodes.TRY_AGAIN_LATER);
             return Optional.empty();
         }
@@ -1419,7 +1419,7 @@ public class ServerSocket
             step.run();
         }
         catch (RuntimeException failed) {
-            log.warn("{} couldn't hear its changes, so it's cut off: {}", connection.device == null ? connection.askingFor : connection.device.id(), failed.toString());
+            log.warn("Disconnected a device that couldn't receive changes: {}", failed.getClass().getSimpleName());
             close(connection, CloseReason.CloseCodes.TRY_AGAIN_LATER);
         }
     }

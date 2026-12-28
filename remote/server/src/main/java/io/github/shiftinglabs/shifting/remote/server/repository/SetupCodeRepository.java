@@ -16,7 +16,12 @@ package io.github.shiftinglabs.shifting.remote.server.repository;
 import io.github.shiftinglabs.shifting.remote.server.entity.SetupCodeEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Optional;
+
 public interface SetupCodeRepository
         extends JpaRepository<SetupCodeEntity, String>
 {
+    Optional<SetupCodeEntity> findByHashAndExpiresAtGreaterThan(String hash, long now);
+
+    void deleteByEmail(String email);
 }

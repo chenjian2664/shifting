@@ -205,7 +205,7 @@ public class Limits
     private void pause(UUID deviceId, String why)
     {
         paused.put(deviceId, clock.millis() + PAUSE.toMillis());
-        log.warn("{} {}; it stays out for {} minutes", deviceId, why, PAUSE.toMinutes());
+        log.warn("A device {} and stays out for {} minutes", why, PAUSE.toMinutes());
     }
 
     /** Counts a push a device wants sent through Apple; false when it wants too many. */
@@ -315,7 +315,7 @@ public class Limits
     {
         long total = tally.add(accountId, amount);
         if (total > most && total - amount <= most) {
-            log.warn("{} {}; the rest is dropped for now", accountId, what);
+            log.warn("An account {}. Dropping the rest for now", what);
         }
         return total <= most;
     }

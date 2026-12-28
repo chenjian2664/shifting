@@ -355,6 +355,9 @@ class TestOpenSignUp
         await(() -> rows().keySet().containsAll(ImmutableSet.of("push_token", "sealing_key")));
 
         // Signed in to ask, it hears which devices can let it in.
+        TestDevice late = new TestDevice();
+        String beforeRecovery = code(late, JANE);
+        TestDevice pending = asking(JANE);
         TestDevice next = new TestDevice();
         next.connect(port).asks(JANE, code(next, JANE), TestServerSocket.HOST);
         assertThat(((Request) next.next()).devices()).contains(ImmutableList.of("Studio Mac", TestDevice.name(JANE), "iPhone"));
@@ -372,6 +375,10 @@ class TestOpenSignUp
         assertThat(next.next()).isInstanceOf(Welcome.class);
         Account account = next.account(any -> true);
         assertThat(account.rootId()).isEqualTo(next.id);
+        assertThat(account.waiting()).isEmpty();
+        assertThat(devices.startOver(pending.id)).isEmpty();
+        assertThat(devices.invitation(beforeRecovery)).isEmpty();
+        assertThat(devices.ask(late.id, late.keys.getPublic().getEncoded(), JANE, "Mac", Account.Device.Kind.MAC, false, Optional.empty(), Optional.of(beforeRecovery))).isEmpty();
         assertThat(account.devices()).extracting(Account.Device::deviceId).containsExactly(next.id);
         assertThat(account.entries()).isEmpty();
         assertThat(accounts.findByEmail(JANE).orElseThrow().getId()).isEqualTo(accountId);
@@ -614,6 +621,8 @@ class TestOpenSignUp
 
         // Everything the server keeps about a person: devices, keys, tokens, requests, invites, waiting messages and chat.
         TestDevice jane = signedUp(JANE);
+        TestDevice later = new TestDevice();
+        String beforeDeletion = code(later, JANE);
         long now = System.currentTimeMillis();
         TestDevice second = asking(JANE);
         jane.send(jane.approve(second, TestDevice.name(JANE), jane.id, now));
@@ -649,6 +658,8 @@ class TestOpenSignUp
         assertThat(second.closeCode()).isEqualTo(4403);
         assertThat(phone.closeCode()).isEqualTo(4403);
         assertThat(rows()).isEqualTo(before);
+        assertThat(devices.invitation(beforeDeletion)).isEmpty();
+        assertThat(devices.join(later.id, later.keys.getPublic().getEncoded(), beforeDeletion, "Studio Mac", Account.Device.Kind.MAC)).isEmpty();
 
         // Nor does it stay readable in the database's files, once the next pass is over.
         assertThat(files()).contains(JANE);
@@ -733,6 +744,8 @@ class TestOpenSignUp
         google.picked.set(JANE);
         assertThat(callBack(start(new TestDevice(), "google")).body()).contains("This account is blocked").doesNotContain("shifting://");
         assertThat(run(0, "people")).contains(JANE + "  suspended");
+        assertThat(devices.setAdmin(JANE, true)).isFalse();
+        assertThat(devices.hasAdmin()).isFalse();
 
         assertThat(run(0, "unsuspend", JANE)).startsWith("Unsuspended");
         assertThat(jane.twin().connect(port).greet(TestServerSocket.HOST)).isInstanceOf(Welcome.class);

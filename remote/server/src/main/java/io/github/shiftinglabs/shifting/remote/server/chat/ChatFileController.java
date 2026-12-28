@@ -23,6 +23,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -40,6 +41,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import static java.util.Objects.requireNonNull;
 
@@ -57,12 +59,14 @@ public class ChatFileController
     private final FilePasses passes;
     private final ChatFiles files;
     private final Limits limits;
+    private final TransactionOperations transactions;
 
-    public ChatFileController(FilePasses passes, ChatFiles files, Limits limits)
+    public ChatFileController(FilePasses passes, ChatFiles files, Limits limits, TransactionOperations transactions)
     {
         this.passes = requireNonNull(passes, "passes is null");
         this.files = requireNonNull(files, "files is null");
         this.limits = requireNonNull(limits, "limits is null");
+        this.transactions = requireNonNull(transactions, "transactions is null");
     }
 
     /** What a request does for the person whose device shows its pass. */
@@ -89,8 +93,10 @@ public class ChatFileController
             if (!limits.maySendPiece(accountId, piece.length)) {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
             }
-            files.start(accountId, id, size);
-            return ResponseEntity.ok(files.append(id, size, at, piece));
+            return upload(pass, () -> {
+                files.start(accountId, id, size);
+                return ResponseEntity.ok(files.append(id, size, at, piece));
+            });
         });
     }
 
@@ -106,9 +112,17 @@ public class ChatFileController
             if (!limits.maySendPiece(accountId, picture.length)) {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
             }
-            files.small(accountId, id, picture);
-            return ResponseEntity.ok().build();
+            return upload(pass, () -> {
+                files.small(accountId, id, picture);
+                return ResponseEntity.ok().build();
+            });
         });
+    }
+
+    /** The device may have been removed while the body arrived. Check again in the same transaction that owns the file and writes its bytes. */
+    private <T> ResponseEntity<T> upload(String pass, Supplier<ResponseEntity<T>> write)
+    {
+        return transactions.execute(ignored -> passes.shown(pass).filter(passes::holds).isPresent() ? write.get() : ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
     }
 
     /** What's in a file from there on, as far as one piece goes. */
@@ -128,11 +142,16 @@ public class ChatFileController
     private ResponseEntity<Void> give(String pass, Function<String, Optional<Path>> find, long at, int most, HttpServletResponse response)
     {
         return step(pass, accountId -> {
-            Optional<Path> found = find.apply(accountId);
-            if (at < 0 || found.isEmpty()) {
+            // Read before releasing the database connection. Deletion and reuse of an ID can otherwise change what its path points to.
+            Optional<byte[]> found = transactions.execute(ignored -> passes.shown(pass)
+                    .filter(passes::holds)
+                    .filter(valid -> at >= 0)
+                    .flatMap(valid -> find.apply(accountId))
+                    .map(path -> ChatFiles.piece(path, at, most)));
+            if (found.isEmpty()) {
                 return ResponseEntity.notFound().build();
             }
-            byte[] piece = ChatFiles.piece(found.get(), at, most);
+            byte[] piece = found.get();
             if (!limits.mayGetPiece(accountId, piece.length)) {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
             }
@@ -156,7 +175,7 @@ public class ChatFileController
         if (pass.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        String accountId = pass.get().accountId();
+        String accountId = pass.get().device().accountId();
         if (!limits.mayStartPiece(accountId)) {
             // Soon it may, unlike once it's too much for a day.
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "1").build();

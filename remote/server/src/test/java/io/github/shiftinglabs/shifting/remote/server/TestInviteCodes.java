@@ -18,11 +18,15 @@ import com.google.common.collect.ImmutableListMultimap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.AccountDeleted;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Change;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ConnectGitHub;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.DeleteAccount;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.GitHubConnected;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Hello;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Invitation;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.InviteCodes;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Leave;
@@ -151,7 +155,10 @@ class TestInviteCodes
         Browser sam = new Browser(SAM);
         String janes = jane.leaves("github", codes.getFirst());
         String sams = sam.leaves("github", codes.getFirst());
-        assertThat(jane.back("github", janes).headers().firstValue("Location")).hasValue("/register/done");
+        HttpResponse<String> done = jane.back("github", janes);
+        assertThat(done.headers().firstValue("Location")).hasValue("/register/done");
+        assertThat(done.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(done.headers().firstValue("Referrer-Policy")).hasValue("no-referrer");
         assertThat(sam.back("github", sams).body()).contains("This code was used already. Each code makes one account.", "Was it you? <a href=\"/sign-in\">Sign in</a>")
                 .doesNotContain(JANE);
         assertThat(accounts.findAll()).extracting(AccountEntity::getEmail).containsExactly(JANE);
@@ -265,6 +272,8 @@ class TestInviteCodes
         String code = codes(1).getFirst();
         Browser stranger = new Browser(SAM);
         HttpResponse<String> away = stranger.sends("github", code);
+        assertThat(away.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(away.headers().firstValue("Referrer-Policy")).hasValue("no-referrer");
         assertThat(away.headers().firstValue("Set-Cookie").orElseThrow().split("; ")).contains("Path=/", "Max-Age=600", "Secure", "HttpOnly", "SameSite=Lax")
                 .anySatisfy(part -> assertThat(part).matches("__Host-register=[A-Za-z0-9_-]{43}"));
         assertThat(away.headers().firstValue("Location").orElseThrow()).startsWith("https://github.com/login/oauth/authorize?").doesNotContain(code);
@@ -342,7 +351,9 @@ class TestInviteCodes
         thief.joins(link.group(1), TestServerSocket.HOST);
         assertThat(thief.closeCode()).isEqualTo(4403);
         mac.connect(port).join(link.group(1), TestServerSocket.HOST);
-        // The page makes another code each time, so it opens as often as anyone may sign in.
+        // The first device has taken over. The browser cannot issue another code against the new root.
+        assertThat(jane.page("/register/done").body()).contains("This sign-in has ended").doesNotContain("shifting://join");
+        // Each visit still counts against the sign-in limit.
         HttpRequest again = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/register/done")).header("Cookie", jane.cookie)
                 .header("X-Forwarded-For", "203.0.113.9").build();
         for (int index = 0; index < Limits.SIGN_INS_AN_HOUR; index++) {
@@ -351,6 +362,25 @@ class TestInviteCodes
         assertThat(TestDevice.CLIENT.send(again, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(429);
         // The next one has to be let in by this one.
         assertThat(signedIn(new TestDevice(), "github", JANE).body()).contains("<title>You’re signed in, jane-example</title>", "Shifting opens by itself to finish.");
+    }
+
+    @Test
+    void aRegistrationDoesNotFollowAnEmailToAReplacementAccount()
+            throws Exception
+    {
+        google.onGitHub.set(JANE_GITHUB);
+        Browser jane = new Browser(JANE);
+        TestDevice mac = new TestDevice();
+        jane.back("github", state(jane.sends("github", codes(1).getFirst(), mac.asker())));
+        Matcher link = LINK.matcher(jane.page("/register/done").body());
+        assertThat(link.find()).isTrue();
+        assertThat(devices.removePerson(JANE)).isPresent();
+        Browser replacement = new Browser(JANE);
+        replacement.back("github", replacement.leaves("github", codes(1).getFirst()));
+        assertThat(accounts.findByEmail(JANE)).isPresent();
+        assertThat(jane.page("/register/done").body()).contains("This sign-in has ended").doesNotContain("shifting://join");
+        assertThat(devices.invitation(link.group(1))).isEmpty();
+        assertThat(devices.join(mac.id, mac.keys.getPublic().getEncoded(), link.group(1), "Studio Mac", Account.Device.Kind.MAC)).isEmpty();
     }
 
     @Test
@@ -433,6 +463,20 @@ class TestInviteCodes
         google.onGitHub.set(SAM_GITHUB);
         sam.back("github", state);
         assertThat(sam.page("/register/done").body()).contains("Your account is ready, sam-example");
+    }
+
+    @Test
+    void anInviteCantReplaceARegisteredSignInBeforeTheFirstDeviceJoins()
+            throws Exception
+    {
+        String early = devices.invite(Optional.empty(), JANE, Optional.empty()).orElseThrow().code();
+        Browser jane = new Browser(JANE);
+        jane.back("github", jane.leaves("github", codes(1).getFirst()));
+        assertThat(devices.invite(Optional.empty(), JANE, Optional.empty())).isEmpty();
+        TestDevice other = new TestDevice().connect(port);
+        other.joins(early, TestServerSocket.HOST);
+        assertThat(other.closeCode()).isEqualTo(4403);
+        assertThat(answer("github:" + JANE, JANE)).isInstanceOf(Code.class);
     }
 
     @Test
@@ -520,6 +564,40 @@ class TestInviteCodes
     }
 
     @Test
+    void removingADeviceAndDeletingAnAccountEndDifferentGitHubSessions()
+            throws Exception
+    {
+        google.onGitHub.set(JANE_GITHUB);
+        TestDevice first = joined("github", JANE, codes(1).getFirst());
+        TestDevice second = new TestDevice();
+        second.connect(port).asks(JANE, signIn(second, "github", JANE), TestServerSocket.HOST);
+        assertThat(((Request) second.next()).state()).isEqualTo(Request.State.WAITING);
+        first.account(account -> !account.waiting().isEmpty());
+        first.send(first.approve(second, TestDevice.name(JANE), first.id, clock.millis()));
+        assertThat(second.next()).isInstanceOf(Welcome.class);
+        first.account(account -> account.devices().size() == 2);
+
+        first.send(new Decide(second.id, Decide.Choice.REMOVE, Optional.empty()));
+        assertThat(second.next()).isEqualTo(Request.answered(Request.State.REMOVED));
+        assertThat(second.closeCode()).isEqualTo(4403);
+        assertThat(first.account(account -> account.removed().contains(second.id)).devices()).hasSize(1);
+        TestDevice returning = second.twin().connect(port);
+        returning.send(new Hello(returning.hello(TestServerSocket.HOST)));
+        assertThat(returning.next()).isEqualTo(Request.answered(Request.State.REMOVED));
+        assertThat(returning.closeCode()).isEqualTo(4403);
+
+        TestDevice pending = new TestDevice();
+        String beforeDeletion = signIn(pending, "github", JANE);
+        first.send(new DeleteAccount());
+        assertThat(first.closeCode()).isEqualTo(1000);
+        assertThat(first.log.getLast()).isEqualTo(new AccountDeleted());
+        assertThat(accounts.findByEmail(JANE)).isEmpty();
+        assertThat(devices.invitation(beforeDeletion)).isEmpty();
+        assertThat(run("codes").lines()).isEmpty();
+        assertThat(signedIn(pending, "github", JANE).body()).contains("No account yet").doesNotContain("shifting://join");
+    }
+
+    @Test
     void someoneWhoseEmailOrNameChangesIsStillWhoTheyWere()
             throws Exception
     {
@@ -553,6 +631,19 @@ class TestInviteCodes
         assertThat(run("remove", "jane@newer.example")).startsWith("Removed");
         assertThat(run("codes").lines()).isEmpty();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM provider_account", Integer.class)).isZero();
+    }
+
+    @Test
+    void aPendingApprovalCantMoveASignInFromAnotherAccount()
+            throws Exception
+    {
+        TestDevice jane = joined("github", JANE, codes(1).getFirst());
+        TestDevice waiting = asking("google:7", JANE);
+        assertThat(devices.register(new SignedIn("google:7", SAM, Optional.empty()), Optional.of(codes(1).getFirst()))).isInstanceOf(Registered.class);
+        Decide approval = jane.approve(waiting, TestDevice.name(JANE), jane.id, clock.millis());
+        assertThat(devices.approve(devices.admitted(jane.id).orElseThrow(), waiting.id, approval.entry().orElseThrow())).isFalse();
+        assertThat(devices.admitted(waiting.id)).isEmpty();
+        assertThat(accounts.findByProviderAccount("google:7").orElseThrow().getEmail()).isEqualTo(SAM);
     }
 
     @Test

@@ -379,6 +379,7 @@ public class Chats
             case Answer answer -> {
                 requests.findById(answer.request().toString())
                         .filter(request -> request.getToId().equals(accountId) && request.getState() == WAITING && request.getAskedAt() > now - REQUEST_LIFETIME)
+                        .filter(request -> !talk.blocked(accountId, request.getFromId()) && !talk.blocked(request.getFromId(), accountId))
                         .ifPresent(request -> {
                             if (answer.choice() == Answer.Choice.ACCEPT) {
                                 accept(request, now, out);
@@ -528,6 +529,8 @@ public class Chats
         Out out = new Out();
         long now = clock.millis();
         reports.forget(accountId, out);
+        // The group updates below must have neither the filenames nor the text previews of deleted messages.
+        files.forget(accountId);
         groups.forget(accountId, now, out);
         // Its topics gone, only their direct conversations are left.
         List<String> conversationIds = members.findByAccountId(accountId).stream().map(ChatMemberEntity::getConversationId).collect(toImmutableList());
@@ -540,7 +543,6 @@ public class Chats
         requests.deleteNaming(accountId);
         // Not the others' blocks of them, which hold should they come back.
         blocks.deleteBy(accountId);
-        files.forget(accountId);
         if (!conversationIds.isEmpty()) {
             files.deleteIn(conversationIds);
             reactions.deleteIn(conversationIds);
@@ -551,11 +553,12 @@ public class Chats
         return out.handled();
     }
 
-    /** Takes out the reports that were done long ago, the files no message named, and what was said longer ago than this server keeps chat. */
+    /** Takes out expired friend requests, old reports, files no message named, and what was said longer ago than this server keeps chat. */
     @Transactional
     public void tidy()
     {
         long now = clock.millis();
+        requests.deleteExpired(now - REQUEST_LIFETIME);
         reports.tidy(now);
         files.tidy(now);
         talk.tidy(now);

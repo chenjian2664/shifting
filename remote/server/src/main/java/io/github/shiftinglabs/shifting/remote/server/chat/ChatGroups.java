@@ -145,6 +145,9 @@ class ChatGroups
                     .filter(person -> admin.on() || membersOf(group).stream().anyMatch(other -> other.isAdmin() && other != person))
                     .ifPresent(person -> {
                         person.admin(admin.on());
+                        if (!admin.on() && group.getLinkBy(now).filter(person.getAccountId()::equals).isPresent()) {
+                            group.unlink();
+                        }
                         tellGroup(group, now, out);
                     }));
             case ChatFrame.Link link -> administered(link.group(), accountId).ifPresent(group -> {
@@ -321,16 +324,18 @@ class ChatGroups
 
     private void start(String accountId, ChatFrame.NewGroup start, long now, Out out)
     {
-        if (groups.existsById(start.id().toString()) || !mayStart(accountId, now)) {
+        // A group and a conversation can be addressed by the same commands. The group ID also starts a topic's lookup key, as an account ID starts a pair's.
+        String id = start.id().toString();
+        if (groups.existsById(id) || conversations.existsById(id) || accounts.existsById(id) || !mayStart(accountId, now)) {
             return;
         }
-        ChatConversationEntity general = conversations.save(ChatConversationEntity.topic(UUID.randomUUID(), start.id().toString(), GENERAL, accountId, now));
+        ChatConversationEntity general = conversations.save(ChatConversationEntity.topic(UUID.randomUUID(), id, GENERAL, accountId, now));
         ChatGroupEntity group = groups.save(new ChatGroupEntity(start.id(), start.name(), UUID.fromString(general.getId())));
         enter(group, accountId, true, now);
         List<String> added = add(accountId, group, start.githubIds(), now);
         tellGroup(group, now, out);
         bring(accountId, group, out);
-        added.forEach(id -> bring(id, group, out));
+        added.forEach(person -> bring(person, group, out));
     }
 
     private void startTopic(String accountId, ChatGroupEntity group, ChatFrame.NewTopic start, long now, Out out)
@@ -341,7 +346,7 @@ class ChatGroups
             out.brings.put(accountId, UUID.fromString(known.get().getId()));
             return;
         }
-        if (conversations.existsById(start.id().toString()) || topics(group).size() >= MOST_TOPICS || !mayStart(accountId, now)) {
+        if (conversations.existsById(start.id().toString()) || groups.existsById(start.id().toString()) || topics(group).size() >= MOST_TOPICS || !mayStart(accountId, now)) {
             return;
         }
         ChatConversationEntity topic = conversations.save(ChatConversationEntity.topic(start.id(), group.getId(), start.name(), accountId, now));

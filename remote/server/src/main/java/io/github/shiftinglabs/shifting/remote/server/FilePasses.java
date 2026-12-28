@@ -23,7 +23,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Optional;
-import java.util.UUID;
 
 import static java.util.Objects.requireNonNull;
 
@@ -49,14 +48,14 @@ public class FilePasses
     }
 
     /** Whose device it was given to. */
-    public record Pass(UUID deviceId, String accountId, long until) {}
+    public record Pass(Admitted device, long until) {}
 
-    String give(UUID deviceId, String accountId)
+    String give(Admitted device)
     {
         byte[] token = new byte[32];
         random.nextBytes(token);
         String text = Base64.getUrlEncoder().withoutPadding().encodeToString(token);
-        passes.put(text, new Pass(deviceId, accountId, clock.millis() + LIFETIME.toMillis()));
+        passes.put(text, new Pass(device, clock.millis() + LIFETIME.toMillis()));
         return text;
     }
 
@@ -67,9 +66,9 @@ public class FilePasses
                 .filter(pass -> pass.until() > clock.millis()) : Optional.empty();
     }
 
-    /** Whether the device it was given to is still let in, and still that person's. */
+    /** A device ID can be reused after removal. Its key, account and permissions must still match. */
     public boolean holds(Pass pass)
     {
-        return devices.admitted(pass.deviceId()).map(Admitted::accountId).filter(pass.accountId()::equals).isPresent();
+        return !pass.device().isHost() && devices.admitted(pass.device().id()).filter(pass.device()::equals).isPresent();
     }
 }

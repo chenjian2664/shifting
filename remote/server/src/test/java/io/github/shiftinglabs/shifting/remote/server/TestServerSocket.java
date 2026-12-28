@@ -896,14 +896,55 @@ class TestServerSocket
         Invited invited = devices.invite(Optional.of(ADMIN), "Jane@Example.com", Optional.of(JANE_GITHUB)).orElseThrow();
         assertThat(new TestDevice().connect(port).check(invited.code()))
                 .isEqualTo(new Invitation(JANE, false, Optional.of(ADMIN), OptionalLong.of(invited.expiresAt()), Optional.of(JANE_GITHUB), false));
-        assertThat(new TestDevice().connect(port).check(devices.setupCode()))
-                .isEqualTo(new Invitation(ADMIN, true, Optional.empty(), OptionalLong.empty(), Optional.empty(), false));
+        long before = clock.millis();
+        Invitation setup = (Invitation) new TestDevice().connect(port).check(devices.setupCode());
+        assertThat(setup.expiresAt().orElseThrow()).isBetween(before + 900_000, clock.millis() + 900_000);
+        assertThat(setup).isEqualTo(new Invitation(ADMIN, true, Optional.empty(), setup.expiresAt(), Optional.empty(), false));
         TestDevice guessing = new TestDevice().connect(port);
         assertThat(guessing.check("ABCD-EFGH-JKLM-NPQR")).isNull();
         assertThat(guessing.closeCode()).isEqualTo(4403);
 
         // Checking used nothing up.
         assertThat(new TestDevice().connect(port).join(invited.code(), HOST).admin()).isFalse();
+    }
+
+    @Test
+    void setupExpiresAndCannotRestoreAnAdminWhoWasRemovedOrDemoted()
+            throws Exception
+    {
+        TestDevice mac = new TestDevice();
+        String stale = devices.setupCode();
+        clock.advance(Duration.ofMinutes(15));
+        assertThat(devices.invitation(stale)).isEmpty();
+        assertThat(devices.join(mac.id, mac.keys.getPublic().getEncoded(), stale, "Studio Mac", Account.Device.Kind.MAC)).isEmpty();
+        assertThat(devices.hasAdmin()).isFalse();
+
+        admin();
+        member(JANE);
+        assertThat(devices.setAdmin(JANE, true)).isTrue();
+        String demoted = devices.setupCodeFor(JANE).orElseThrow();
+        assertThat(devices.setAdmin(JANE, false)).isTrue();
+        assertThat(devices.invitation(demoted)).isEmpty();
+        assertThat(devices.setAdmin(JANE, true)).isTrue();
+        String removed = devices.setupCodeFor(JANE).orElseThrow();
+        String invited = devices.invite(Optional.of(JANE), SAM, Optional.empty()).orElseThrow().code();
+        assertThat(devices.invitation(invited).orElseThrow().invitedBy()).hasValue(JANE);
+        assertThat(devices.removePerson(JANE)).isPresent();
+        assertThat(devices.invitation(removed)).isEmpty();
+        assertThat(devices.invitation(invited).orElseThrow().invitedBy()).isEmpty();
+    }
+
+    @Test
+    void anInviteCannotReplaceTheAdminEvenWithNoDevices()
+            throws Exception
+    {
+        String early = devices.invite(Optional.empty(), ADMIN, Optional.empty()).orElseThrow().code();
+        TestDevice admin = admin();
+        admin.send(new Leave());
+        assertThat(admin.closeCode()).isEqualTo(1000);
+        assertThat(devices.invite(Optional.empty(), ADMIN, Optional.empty())).isEmpty();
+        TestDevice mac = new TestDevice();
+        assertThat(devices.join(mac.id, mac.keys.getPublic().getEncoded(), early, "Studio Mac", Account.Device.Kind.MAC)).isEmpty();
     }
 
     @Test
@@ -1458,7 +1499,7 @@ class TestServerSocket
         jane.join(link.group(1), HOST);
         assertThat(run("invites")).contains(JANE).contains("used");
         assertThat(run("people")).contains(ADMIN + "  admin").contains(JANE).contains(jane.id.toString());
-        assertThat(run(1, "invite", JANE)).contains("already has devices");
+        assertThat(run(1, "invite", JANE)).contains("can't join by invite");
         assertThat(run(1, "setup", JANE)).contains("isn't an admin");
 
         assertThat(run("remove", jane.id.toString())).startsWith("Removed");
@@ -1663,6 +1704,45 @@ class TestServerSocket
         assertThat(chatState(jane).incoming()).isEmpty();
         chats.handle(jane, new ChatFrame.Ask(SAM_GITHUB.id(), Optional.empty()));
         assertThat(chatState(sam).friends()).isEmpty();
+    }
+
+    @Test
+    void aPendingRequestCannotReleaseMessagesAfterEitherPersonBlocksTheOther()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        chats.handle(sam, send(JANE_GITHUB, "Can we talk?"));
+        ChatFrame.Answer accept = new ChatFrame.Answer(Iterables.getOnlyElement(chatState(jane).incoming()).id(), ChatFrame.Answer.Choice.ACCEPT);
+        chats.handle(sam, new ChatFrame.Block(JANE_GITHUB.id()));
+        assertThat(chats.handle(jane, accept).tells()).isEmpty();
+        assertThat(chatState(sam).friends()).isEmpty();
+        chats.handle(sam, new ChatFrame.Unblock(JANE_GITHUB.id()));
+        chats.handle(jane, new ChatFrame.Block(SAM_GITHUB.id()));
+        assertThat(chats.handle(jane, accept).tells()).isEmpty();
+        assertThat(chatState(jane).friends()).isEmpty();
+        assertThat(texts(caughtUp(jane))).isEmpty();
+    }
+
+    @Test
+    void aRequestLosesItsNoteWhenCancelledOrAcceptedAndExpiresAfterAWeek()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        chats.handle(sam, new ChatFrame.Ask(JANE_GITHUB.id(), Optional.of("Are you free?")));
+        UUID first = Iterables.getOnlyElement(chatState(jane).incoming()).id();
+        chats.handle(sam, new ChatFrame.Cancel(first));
+        assertThat(chatRequests.findById(first.toString()).orElseThrow().getNote()).isEmpty();
+        chats.handle(sam, new ChatFrame.Ask(JANE_GITHUB.id(), Optional.of("Later?")));
+        UUID second = Iterables.getOnlyElement(chatState(jane).incoming()).id();
+        chats.handle(jane, new ChatFrame.Answer(second, ChatFrame.Answer.Choice.ACCEPT));
+        assertThat(chatRequests.findById(second.toString()).orElseThrow().getNote()).isEmpty();
+        String lee = chatAccount("lee@example.com", LEE_GITHUB);
+        chats.handle(lee, new ChatFrame.Ask(JANE_GITHUB.id(), Optional.of("Still waiting")));
+        chats.tidy();
+        assertThat(chatRequests.count()).isEqualTo(3);
+        clock.advance(Duration.ofDays(7));
+        chats.tidy();
+        assertThat(chatRequests.count()).isZero();
     }
 
     @Test
@@ -2158,6 +2238,22 @@ class TestServerSocket
     }
 
     @Test
+    void groupsCannotReuseAccountOrConversationIds()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        chats.meet(jane);
+        UUID memo = chatState(jane).memo().orElseThrow().conversation();
+        for (UUID taken : ImmutableList.of(UUID.fromString(jane), UUID.fromString(sam), memo)) {
+            assertThat(chats.handle(sam, new ChatFrame.NewGroup(taken, "Harbor", ImmutableList.of())).tells()).isEmpty();
+        }
+        UUID group = UUID.randomUUID();
+        chats.handle(sam, new ChatFrame.NewGroup(group, "Harbor", ImmutableList.of()));
+        assertThat(chats.handle(sam, new ChatFrame.NewTopic(group, group, "Releases")).tells()).isEmpty();
+        assertThat(chatState(jane).memo().orElseThrow().conversation()).isEqualTo(memo);
+    }
+
+    @Test
     void aGroupTakesInAnAdminsFriendsAndWhoeverItsLinkLetsIn()
     {
         String jane = chatAccount(JANE, JANE_GITHUB);
@@ -2218,6 +2314,12 @@ class TestServerSocket
         assertThat(chats.handle(lee, send(general.id(), "Still here?")).tells()).isEmpty();
         assertThat(chats.handle(lee, new ChatFrame.Older(general.id(), Optional.empty(), 100)).answers()).isEmpty();
         assertThat(caughtUp(lee).answers()).isEmpty();
+
+        // An invitation ends when its maker stops being an admin.
+        chats.handle(jane, new ChatFrame.Admin(group, SAM_GITHUB.id(), true));
+        String bySam = only(chats.handle(sam, new ChatFrame.Link(group, 1, Optional.empty())), ChatFrame.Linked.class).code();
+        chats.handle(jane, new ChatFrame.Admin(group, SAM_GITHUB.id(), false));
+        assertThat(only(chats.handle(lee, new ChatFrame.Join(bySam)), ChatFrame.Looked.class).invite()).isEmpty();
 
         // The last admin stays one; once Jane leaves, Sam is the admin, and the group goes with its last person.
         chats.handle(jane, new ChatFrame.Admin(group, JANE_GITHUB.id(), false));

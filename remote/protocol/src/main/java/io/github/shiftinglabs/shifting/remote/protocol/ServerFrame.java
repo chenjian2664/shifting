@@ -131,8 +131,8 @@ public sealed interface ServerFrame
 
     /**
      * Server to a checking device, before it closes: whose account the code makes, whether that's an admin's, who invited them,
-     * when an invite or a sign-in's code ends, and who the invite or the sign-in says they are on GitHub; a setup line has no inviter
-     * and doesn't end. {@code nextDevice} when a sign-in's email has an account with devices already: the device asks one of them to let it in
+     * when the code ends, and who the invite or the sign-in says they are on GitHub. A setup line has no inviter.
+     * {@code nextDevice} when a sign-in's email has an account with devices already: the device asks one of them to let it in
      * instead of joining with the code.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)

@@ -84,6 +84,9 @@ public class ChatRequestEntity
     public void state(State state)
     {
         this.state = requireNonNull(state, "state is null");
+        if (state == State.CANCELLED || state == State.ACCEPTED) {
+            note = null;
+        }
     }
 
     public enum State

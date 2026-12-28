@@ -57,7 +57,7 @@ import static org.springframework.http.HttpStatus.TOO_MANY_REQUESTS;
 
 /**
  * Devices connect at {@code /v1/connect}, a standard Jakarta WebSocket endpoint on the embedded Tomcat, added once the server is up.
- * The commands run without it. While the server has no admin, each start logs a new setup line for the admin's Mac.
+ * The commands run without it. Only the setup command prints a setup line, so it never goes to the server's logs.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication
@@ -73,16 +73,14 @@ public class SocketConfiguration
     private final ServerSocket socket;
     private final RemoteServerProperties properties;
     private final Devices devices;
-    private final SetupLine setupLine;
     private final ChatFiles files;
     private ServletContext servletContext;
 
-    public SocketConfiguration(ServerSocket socket, RemoteServerProperties properties, Devices devices, SetupLine setupLine, ChatFiles files)
+    public SocketConfiguration(ServerSocket socket, RemoteServerProperties properties, Devices devices, ChatFiles files)
     {
         this.socket = requireNonNull(socket, "socket is null");
         this.properties = requireNonNull(properties, "properties is null");
         this.devices = requireNonNull(devices, "devices is null");
-        this.setupLine = requireNonNull(setupLine, "setupLine is null");
         this.files = requireNonNull(files, "files is null");
     }
 
@@ -90,7 +88,7 @@ public class SocketConfiguration
     public void ready()
     {
         if (!devices.hasAdmin()) {
-            log.info("Set up this server: on the admin's Mac, in Settings → Remote server, paste {}", setupLine.line(devices.setupCode()));
+            log.info("Run 'shifting-server setup' in a private terminal to get the admin's setup line.");
         }
     }
 

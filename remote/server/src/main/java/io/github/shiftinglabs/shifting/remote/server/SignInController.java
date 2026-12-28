@@ -227,7 +227,8 @@ public class SignInController
         URI there = purpose instanceof NameForMac ? github.userPage(state, sha256(verifier), returnAddress(with))
                 : providers.get(with).page(state, sha256(verifier), returnAddress(with));
         ResponseCookie kept = ResponseCookie.from(cookie, browser).path("/").maxAge(AT_MOST).httpOnly(true).secure(!isLoopback()).sameSite("Lax").build();
-        return ResponseEntity.status(HttpStatus.SEE_OTHER).location(there).header(HttpHeaders.SET_COOKIE, kept.toString()).build();
+        return ResponseEntity.status(HttpStatus.SEE_OTHER).location(there).cacheControl(CacheControl.noStore())
+                .header("Referrer-Policy", "no-referrer").header(HttpHeaders.SET_COOKIE, kept.toString()).build();
     }
 
     /** Where registering ends: back in the Shifting that led here, or on the way to getting it. */
@@ -240,9 +241,10 @@ public class SignInController
         Optional<Registering> who = registering(request);
         if (who.filter(found -> !found.asker().isEmpty()).isPresent()) {
             // Each time it makes another code, so it counts as signing in does.
-            return limits.maySignIn(address(request)) ? signedIn(who.get().person(), who.get().asker(), request) : page(HttpStatus.TOO_MANY_REQUESTS, pages.tooMany());
+            return limits.maySignIn(address(request)) ? signedIn(who.get().person(), who.get().asker(), who.map(Registering::account), request)
+                    : page(HttpStatus.TOO_MANY_REQUESTS, pages.tooMany());
         }
-        return page(HttpStatus.OK, pages.ready(who.flatMap(found -> devices.goesBy(found.account().accountId())),
+        return page(HttpStatus.OK, pages.ready(who.flatMap(found -> devices.goesBy(found.account())),
                 who.filter(found -> found.account().made()).isPresent(), who.filter(Registering::codeLeft).isPresent(), isOnMac(request)));
     }
 
@@ -297,8 +299,7 @@ public class SignInController
         }
         // A state comes back once, only from where it was sent, so one provider's answer never passes for the other's, and only in the browser it began
         // in: a stranger's would put someone into the stranger's account, or use up what their network may have turned down.
-        Optional<Started> signIn = state.map(started::getIfPresent).filter(found -> found.with().equals(with) && browser(request).filter(found.browser()::equals).isPresent());
-        state.ifPresent(started::invalidate);
+        Optional<Started> signIn = state.map(started.asMap()::remove).filter(found -> found.with().equals(with) && browser(request).filter(found.browser()::equals).isPresent());
         if (signIn.isEmpty()) {
             return page(HttpStatus.BAD_REQUEST, pages.ended());
         }
@@ -320,7 +321,7 @@ public class SignInController
             return page(HttpStatus.BAD_GATEWAY, pages.unconfirmed(provider, purpose.again()));
         }
         limits.vouchedFor(address(request));
-        return purpose instanceof Register registers ? register(person.get(), registers, request) : signedIn(person.get(), ((SignIn) purpose).asker(), request);
+        return purpose instanceof Register registers ? register(person.get(), registers, request) : signedIn(person.get(), ((SignIn) purpose).asker(), Optional.empty(), request);
     }
 
     /** Someone who came back from registering has an account from now on, or had one: on they go. */
@@ -347,14 +348,15 @@ public class SignInController
     }
 
     /** What someone who signed in sees: that they did, with the link that tells the Shifting that asked, or without one the way to it, or why not. */
-    private ResponseEntity<String> signedIn(SignedIn person, String asker, HttpServletRequest request)
+    private ResponseEntity<String> signedIn(SignedIn person, String asker, Optional<Registered> registered, HttpServletRequest request)
     {
         List<String> asked = Splitter.on('.').splitToList(asker);
-        return switch (devices.signIn(person, asked.getFirst())) {
+        return switch (devices.signIn(person, asked.getFirst(), registered)) {
             case Code found when asker.isEmpty() -> page(HttpStatus.OK, pages.ready(Optional.of(found.who()), false, false, isOnMac(request)));
             case Code found -> page(HttpStatus.OK, pages.signedIn(found.who(), found.nextDevice(),
                     "shifting://join?server=" + properties.host() + "&invite=" + found.code() + "&state=" + asked.getLast()));
             case NoCode.SIGN_UP_FULL -> page(HttpStatus.OK, pages.full());
+            case NoCode.ENDED -> page(HttpStatus.OK, pages.ended());
             case NoCode.SUSPENDED -> page(HttpStatus.OK, pages.blocked(person.email()));
             case NoCode.OTHER_SIGN_IN -> page(HttpStatus.OK, pages.otherSignIn(person, asker));
             case NoCode _ -> page(HttpStatus.OK, pages.newHere(person.email(), asker));
@@ -372,7 +374,7 @@ public class SignInController
         return switch (why) {
             case SIGN_UP_FULL -> Refusal.FULL;
             case CODE_USED -> Refusal.USED_CODE;
-            case NO_INVITE_CODE, OTHER_SIGN_IN, SUSPENDED -> Refusal.UNKNOWN_CODE;
+            case NO_INVITE_CODE, OTHER_SIGN_IN, SUSPENDED, ENDED -> Refusal.UNKNOWN_CODE;
         };
     }
 
@@ -453,7 +455,7 @@ public class SignInController
     /** On to another page of this server's. */
     private static ResponseEntity<String> to(String page)
     {
-        return ResponseEntity.status(HttpStatus.SEE_OTHER).location(URI.create(page)).build();
+        return ResponseEntity.status(HttpStatus.SEE_OTHER).location(URI.create(page)).cacheControl(CacheControl.noStore()).header("Referrer-Policy", "no-referrer").build();
     }
 
     private static ResponseEntity<String> page(HttpStatus status, Page page)

@@ -192,6 +192,10 @@ public class ChatFiles
             }
             return;
         }
+        // Uploads and the private copies made for reports share the same names on disk.
+        if (copies.existsById(id.toString()) || Files.exists(aside.resolve(id.toString())) || Files.exists(aside.resolve(id + SMALL))) {
+            throw new Refused(Refused.Why.NOT_YOURS);
+        }
         if (files.used(accountId) + size > most || files.countByAccountId(accountId) >= MOST_OF_PERSON) {
             throw new Refused(Refused.Why.PERSON_FULL);
         }
@@ -264,7 +268,7 @@ public class ChatFiles
     @Transactional(readOnly = true)
     public Optional<Path> findSmall(String accountId, UUID id)
     {
-        return files.findById(id.toString()).filter(file -> sees(accountId, file)).map(ChatFileEntity::getId)
+        return files.findById(id.toString()).filter(file -> file.getSmallSize() > 0 && sees(accountId, file)).map(ChatFileEntity::getId)
                 .or(() -> copies.findById(id.toString()).filter(copy -> judges(accountId, copy)).map(ChatReportFileEntity::getId))
                 .map(name -> path(name + SMALL)).filter(Files::exists);
     }

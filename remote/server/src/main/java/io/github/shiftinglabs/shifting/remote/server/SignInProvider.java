@@ -142,13 +142,14 @@ abstract class SignInProvider
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             Tokens given = MAPPER.readValue(response.body(), Tokens.class);
             if (response.statusCode() != 200 || given.error().isPresent()) {
-                log.warn("{} turned down a sign-in's code: {} {}", name, response.statusCode(), given.error().orElse(""));
+                log.warn("{} turned down a sign-in's code: {}", name, response.statusCode());
                 return Optional.empty();
             }
             return answer.of(given);
         }
         catch (IOException | IllegalArgumentException failed) {
-            log.warn("Signing in with {} failed: {}", name, failed.toString());
+            // A provider's response or a rejected header may include a token.
+            log.warn("Signing in with {} failed: {}", name, failed.getClass().getSimpleName());
             return Optional.empty();
         }
         catch (InterruptedException interrupted) {

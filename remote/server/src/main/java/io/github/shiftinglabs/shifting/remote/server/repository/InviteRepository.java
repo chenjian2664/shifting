@@ -33,6 +33,10 @@ public interface InviteRepository
     void deleteByEmail(String email);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE InviteEntity i SET i.madeBy = NULL WHERE i.madeBy = :email")
+    int forgetMaker(String email);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM InviteEntity i WHERE i.expiresAt < :before")
     int deleteExpiredBefore(long before);
 

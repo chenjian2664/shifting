@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.server.TestServerSocket.TestClock;
+import io.github.shiftinglabs.shifting.remote.server.chat.ChatFileController;
 import io.github.shiftinglabs.shifting.remote.server.chat.ChatFiles;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats;
 import io.github.shiftinglabs.shifting.remote.server.entity.AccountEntity;
@@ -45,10 +46,12 @@ import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
@@ -104,6 +107,8 @@ class TestChatFiles
     private Chats chats;
     @Autowired
     private ChatFiles files;
+    @Autowired
+    private ChatFileController uploads;
     @Autowired
     private FilePasses passes;
     @Autowired
@@ -281,14 +286,35 @@ class TestChatFiles
         // A pass ends after an hour, and with its device or its person's account.
         clock.advance(FilePasses.LIFETIME);
         assertThat(sam.get(file.id(), "").statusCode()).isEqualTo(401);
-        String pass = passes.give(sam.device.id, sam.id);
+        String pass = passes.give(devices.admitted(sam.device.id).orElseThrow());
         assertThat(ask(pass, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(200);
         devices.suspend("sam-example@example.com");
         assertThat(ask(pass, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(401);
-        String janes = passes.give(jane.device.id, jane.id);
+        String janes = passes.give(devices.admitted(jane.device.id).orElseThrow());
         assertThat(ask(janes, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(200);
         devices.remove(jane.device.id);
         assertThat(ask(janes, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(401);
+        macs.save(new MacEntity(jane.device.id, new TestDevice().keys.getPublic().getEncoded(), "Replacement Mac", Account.Device.Kind.MAC, jane.id, clock.millis()));
+        assertThat(ask(janes, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void aDeviceRemovedWhileSendingAFileLeavesNothingOnDisk()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        ByteArrayInputStream delayed = new ByteArrayInputStream(PNG)
+        {
+            @Override
+            public byte[] readNBytes(int length)
+                    throws IOException
+            {
+                devices.remove(jane.device.id);
+                return super.readNBytes(length);
+            }
+        };
+        assertThat(uploads.take("Bearer " + jane.pass, UUID.randomUUID(), PNG.length, 0, delayed).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(onDisk()).isEmpty();
     }
 
     @Test
@@ -520,8 +546,15 @@ class TestChatFiles
         assertThat(heard(chats.handle(sam.id, new ChatFrame.DropFile(his.id())), jane)).extracting(Message::deleted).containsExactly(true);
 
         // What someone sent goes with their account, and a group's with the last person in it.
+        ChatFrame.Send earlier = send(topic, "For the group", sam.sends("notes.txt", random(500)));
+        chats.handle(jane.id, new ChatFrame.AddPeople(group, ImmutableList.of(sam.github.id())));
+        chats.handle(sam.id, earlier);
         sam.says(talk, "", sam.sends("last.zip", random(500)));
-        devices.removePerson("sam-example@example.com");
+        assertThat(heard(devices.removePerson("sam-example@example.com").orElseThrow(), jane)).filteredOn(message -> message.id().equals(earlier.id()))
+                .singleElement().satisfies(message -> {
+                    assertThat(message.deleted()).isTrue();
+                    assertThat(message.files()).isEmpty();
+                });
         assertThat(onDisk()).containsExactly(hers.id().toString());
         chats.handle(jane.id, new ChatFrame.RemovePerson(group, jane.github.id()));
         assertThat(onDisk()).isEmpty();
@@ -671,6 +704,7 @@ class TestChatFiles
         files.sweep();
         assertThat(onDisk()).hasSize(3).contains(theirs).containsAll(kept);
         assertThat(aside()).containsExactlyInAnyOrder(left, left + ".small");
+        assertThat(jane.put(UUID.fromString(left), PNG.length, 0, PNG).statusCode()).isEqualTo(404);
 
         // Started with an older copy of the database, it loses nothing: with the right one all of it is back.
         jdbc.update("UPDATE chat_file SET id = '-' || id");
@@ -793,6 +827,7 @@ class TestChatFiles
         assertThat(said).extracting(each -> each.files().stream().map(File::name).toList()).endsWith(List.of("invoice.exe"), List.of("rude.png", "rude.zip"));
         UUID copy = said.getLast().files().getFirst().id();
         assertThat(copy).isNotEqualTo(rude.files().getFirst().id());
+        assertThat(sam.put(copy, PNG.length, 0, PNG).statusCode()).isEqualTo(404);
         // The picture outlives its message until the report is decided; the files themselves are never an admin's to get.
         chats.handle(sam.id, new ChatFrame.Delete(rude.id()));
         assertThat(admin.get(copy, "/small").body()).isEqualTo(PNG);

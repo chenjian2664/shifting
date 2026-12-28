@@ -147,6 +147,7 @@ public class Devices
     static final int MOST_ACTIVITIES = 16;
     /** How long a sign-in's code works: long enough to come back from the browser. */
     static final long SIGN_IN_LIFETIME = 5 * 60_000L;
+    private static final long SETUP_LIFETIME = 15 * 60_000L;
     /** Devices one account may have where people sign in; Settings says so on a Mac whose account has them all. */
     static final int MOST_DEVICES = 10;
     private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -236,7 +237,7 @@ public class Devices
     }
 
     /** Who signed in, for the device whose key has this hash, until when. */
-    private record SignIn(SignedIn person, String keyHash, long expiresAt)
+    private record SignIn(SignedIn person, String keyHash, Optional<Registered> account, long expiresAt)
     {
         boolean isFor(byte[] publicKey)
         {
@@ -266,13 +267,24 @@ public class Devices
     public sealed interface Registration
             permits Registered, NoCode {}
 
-    /** Someone's account, and whether it was made just now. */
-    public record Registered(String accountId, boolean made)
+    /** A browser or sign-in code mustn't open a replacement account or one that started over. */
+    public record Registered(String accountId, String rootId, boolean made)
             implements Registration
     {
         public Registered
         {
             requireNonNull(accountId, "accountId is null");
+            requireNonNull(rootId, "rootId is null");
+        }
+
+        private Registered(AccountEntity account, boolean made)
+        {
+            this(account.getId(), account.getRootId(), made);
+        }
+
+        private boolean matches(AccountEntity account)
+        {
+            return accountId.equals(account.getId()) && rootId.equals(account.getRootId());
         }
     }
 
@@ -287,7 +299,8 @@ public class Devices
         CODE_USED,
         /** There's an account with this email, which opens only with what its person signed in with before. */
         OTHER_SIGN_IN,
-        SUSPENDED
+        SUSPENDED,
+        ENDED
     }
 
     /** A device's request to join as it stands, and the key it asked with. */
@@ -324,7 +337,7 @@ public class Devices
     {
         String code = code();
         setupCodes.deleteAllInBatch();
-        setupCodes.save(new SetupCodeEntity(hash(code), email));
+        setupCodes.save(new SetupCodeEntity(hash(code), email, clock.millis() + SETUP_LIFETIME));
         return code;
     }
 
@@ -345,7 +358,7 @@ public class Devices
         Optional<AccountEntity> known = findAccount(person);
         if (known.isPresent()) {
             return known.get().isSuspended() ? NoCode.SUSPENDED : isClosedTo(person, known.get()) ? NoCode.OTHER_SIGN_IN
-                    : new Registered(known.get().getId(), false);
+                    : new Registered(known.get(), false);
         }
         Optional<NoCode> refused = mayRegister(inviteCode);
         if (refused.isPresent()) {
@@ -361,7 +374,7 @@ public class Devices
         if (properties.signup() == Signup.CODE) {
             inviteCode.flatMap(this::unused).orElseThrow().use(email, now);
         }
-        return new Registered(account.getId(), true);
+        return new Registered(account, true);
     }
 
     /** Why someone new may not make an account now, with this invite code or none; empty when they may. */
@@ -380,9 +393,9 @@ public class Devices
 
     /** What someone goes by here: their name on GitHub, or else their email. */
     @Transactional(readOnly = true)
-    public Optional<String> goesBy(String accountId)
+    public Optional<String> goesBy(Registered registered)
     {
-        return accounts.findById(accountId).map(Devices::goesBy);
+        return accounts.findById(registered.accountId()).filter(registered::matches).map(Devices::goesBy);
     }
 
     private static String goesBy(AccountEntity account)
@@ -400,7 +413,16 @@ public class Devices
     @Transactional
     public SignInAnswer signIn(SignedIn person, String keyHash)
     {
+        return signIn(person, keyHash, Optional.empty());
+    }
+
+    @Transactional
+    public SignInAnswer signIn(SignedIn person, String keyHash, Optional<Registered> registered)
+    {
         Optional<AccountEntity> account = findAccount(person);
+        if (registered.isPresent() && account.filter(registered.get()::matches).isEmpty()) {
+            return NoCode.ENDED;
+        }
         if (account.isEmpty()) {
             // On the website there's no device to make it.
             Optional<NoCode> refused = keyHash.isEmpty() ? Optional.of(NoCode.NO_INVITE_CODE) : mayRegister(Optional.empty());
@@ -420,7 +442,7 @@ public class Devices
             changeEmail(found, normalized(person.email()));
         });
         String code = code();
-        signIns.put(hash(code), new SignIn(person, keyHash, clock.millis() + SIGN_IN_LIFETIME));
+        signIns.put(hash(code), new SignIn(person, keyHash, account.map(found -> new Registered(found, false)), clock.millis() + SIGN_IN_LIFETIME));
         return new Code(code, account.map(Devices::goesBy).orElseGet(() -> normalized(person.email())), account.filter(this::hasDevices).isPresent());
     }
 
@@ -490,8 +512,12 @@ public class Devices
      */
     private boolean isClosedTo(SignedIn person, AccountEntity account)
     {
-        return !hasDevices(account) && accounts.findByProviderAccount(person.id()).filter(known -> known.getId().equals(account.getId())).isEmpty() &&
-                (account.isAdmin() || providerAccounts.existsByAccountId(account.getId()));
+        return !hasDevices(account) && accounts.findByProviderAccount(person.id()).filter(known -> known.getId().equals(account.getId())).isEmpty() && needsSignIn(account);
+    }
+
+    private boolean needsSignIn(AccountEntity account)
+    {
+        return account.isAdmin() || providerAccounts.existsByAccountId(account.getId());
     }
 
     /** The email of the account someone who signed in has here, or will have. */
@@ -573,11 +599,11 @@ public class Devices
     public Optional<Invitation> invitation(String code)
     {
         String hash = hash(code);
-        Optional<SetupCodeEntity> setup = setupCodes.findById(hash);
-        if (setup.isPresent()) {
-            return Optional.of(new Invitation(setup.get().getEmail(), true, Optional.empty(), OptionalLong.empty(), Optional.empty(), false));
-        }
         long now = clock.millis();
+        Optional<SetupCodeEntity> setup = setupCodes.findByHashAndExpiresAtGreaterThan(hash, now);
+        if (setup.isPresent()) {
+            return Optional.of(new Invitation(setup.get().getEmail(), true, Optional.empty(), OptionalLong.of(setup.get().getExpiresAt()), Optional.empty(), false));
+        }
         Optional<SignIn> signIn = signIn(hash, now);
         if (signIn.isPresent()) {
             String email = accountEmail(signIn.get().person());
@@ -608,7 +634,7 @@ public class Devices
         }
         long now = clock.millis();
         String hash = hash(code);
-        Optional<SetupCodeEntity> setup = setupCodes.findById(hash);
+        Optional<SetupCodeEntity> setup = setupCodes.findByHashAndExpiresAtGreaterThan(hash, now);
         Optional<InviteEntity> invite = setup.isPresent() ? Optional.empty() : invites.findById(hash).filter(found -> found.open(now));
         Optional<SignIn> signIn = setup.isPresent() || invite.isPresent() ? Optional.empty()
                 : signIn(hash, now).filter(found -> found.isFor(publicKey));
@@ -617,7 +643,8 @@ public class Devices
         }
         String email = setup.map(SetupCodeEntity::getEmail).or(() -> invite.map(InviteEntity::getEmail)).orElseGet(() -> accountEmail(signIn.orElseThrow().person()));
         Optional<AccountEntity> account = accounts.findByEmail(email);
-        if (setup.isEmpty() && account.filter(this::hasDevices).isPresent()) {
+        // The person may have registered or become an admin since the invite was issued.
+        if ((setup.isEmpty() && account.filter(this::hasDevices).isPresent()) || (invite.isPresent() && account.filter(this::needsSignIn).isPresent())) {
             return Optional.empty();
         }
         if (account.filter(AccountEntity::isSuspended).isPresent()) {
@@ -745,6 +772,10 @@ public class Devices
             return false;
         }
         JoinRequestEntity join = waiting.get();
+        // A sign-in can have joined another account since this request was made. Approval must never move it.
+        if (join.getProviderAccount().flatMap(providerAccounts::findById).filter(known -> !known.getAccountId().equals(approver.accountId())).isPresent()) {
+            return false;
+        }
         if (!entry.deviceId().equals(deviceId) || !Arrays.equals(entry.publicKey(), join.getPublicKey()) || !entry.name().equals(join.getName())
                 || !entry.approvedBy().equals(approver.id()) || !entry.rootId().toString().equals(account.get().getRootId())
                 || entry.kind().filter(kind -> kind != join.getKind()).isPresent()) {
@@ -786,7 +817,6 @@ public class Devices
         account.get().restart(deviceId);
         accounts.save(account.get());
         open(join.getProviderAccount().orElseThrow(), account.get());
-        joins.deleteById(join.getDeviceId());
         comeIn(new MacEntity(deviceId, join.getPublicKey(), join.getName(), join.getKind(), account.get().getId(), clock.millis()));
         return Optional.of(account.get().getId());
     }
@@ -962,15 +992,15 @@ public class Devices
 
     /**
      * An invite for this email, and for the GitHub user an admin names, made by an admin or the server's command line, replacing an
-     * open one: its code, which only this answer holds. Empty when the email has an account with devices, who adds a device by
-     * asking instead, or when someone else here has that GitHub user.
+     * open one: its code, which only this answer holds. An invite can't replace an admin, a provider sign-in or a device,
+     * or take someone else's GitHub name.
      */
     @Transactional
     public Optional<Invited> invite(Optional<String> madeBy, String email, Optional<GitHubUser> github)
     {
         String person = normalized(email);
         Optional<AccountEntity> account = accounts.findByEmail(person);
-        if (account.filter(this::hasDevices).isPresent() || github.map(user -> taken(user, person)).orElse(false)) {
+        if (account.filter(found -> hasDevices(found) || needsSignIn(found)).isPresent() || github.map(user -> taken(user, person)).orElse(false)) {
             return Optional.empty();
         }
         uninvite(person);
@@ -1016,10 +1046,13 @@ public class Devices
     public boolean setAdmin(String email, boolean admin)
     {
         Optional<AccountEntity> account = accounts.findByEmail(normalized(email));
-        if (account.isEmpty() || (!admin && account.get().isAdmin() && accounts.countByAdminTrue() <= 1)) {
+        if (account.isEmpty() || (admin && account.get().isSuspended()) || (!admin && account.get().isAdmin() && accounts.countByAdminTrue() <= 1)) {
             return false;
         }
         account.get().admin(admin);
+        if (!admin) {
+            setupCodes.deleteByEmail(account.get().getEmail());
+        }
         return true;
     }
 
@@ -1041,6 +1074,7 @@ public class Devices
             return Optional.empty();
         }
         String accountId = account.get().getId();
+        setupCodes.deleteByEmail(person);
         List<String> phones = phones(accountId);
         macs.findByAccountIdOrderByJoinedAt(accountId).forEach(mac -> forget(UUID.fromString(mac.getId())));
         phones.forEach(this::forgetPhone);
@@ -1051,6 +1085,7 @@ public class Devices
         providerAccounts.deleteByAccount(accountId);
         joins.deleteByEmail(person);
         invites.deleteByEmail(person);
+        invites.forgetMaker(person);
         inviteCodes.deleteByUsedBy(person);
         inviteCodes.forgetMaker(accountId);
         Chats.Handled heard = chats.forget(accountId);
@@ -1460,6 +1495,8 @@ public class Devices
      */
     private void clear(AccountEntity account)
     {
+        // Requests to join the old set of devices cannot restart the account again after recovery.
+        joins.deleteByEmailAndState(account.getEmail(), Request.State.WAITING);
         List<String> phones = phones(account.getId());
         for (MacEntity mac : macs.findByAccountIdOrderByJoinedAt(account.getId())) {
             remove(UUID.fromString(mac.getId()), Optional.empty());
@@ -1535,7 +1572,10 @@ public class Devices
 
     private Optional<SignIn> signIn(String hash, long now)
     {
-        return Optional.ofNullable(signIns.getIfPresent(hash)).filter(signIn -> signIn.expiresAt() > now);
+        return Optional.ofNullable(signIns.getIfPresent(hash)).filter(signIn -> signIn.expiresAt() > now).filter(signIn -> {
+            Optional<AccountEntity> account = findAccount(signIn.person());
+            return signIn.account().map(known -> account.filter(known::matches).filter(found -> !found.isSuspended()).isPresent()).orElse(account.isEmpty());
+        });
     }
 
     /** How a device names its key when it opens the sign-in page: the SHA-256 of the key as it joins with it, in base64url. */

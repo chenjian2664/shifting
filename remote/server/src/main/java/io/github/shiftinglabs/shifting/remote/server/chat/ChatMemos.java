@@ -69,7 +69,8 @@ class ChatMemos
 
     Optional<Memo> of(String accountId)
     {
-        return conversations.findByFoundBy(key(accountId)).flatMap(memo -> talk.github(accountId).map(github -> new Memo(UUID.fromString(memo.getId()), github)));
+        return conversations.findByFoundBy(key(accountId)).filter(memo -> isOf(accountId, memo))
+                .flatMap(memo -> talk.github(accountId).map(github -> new Memo(UUID.fromString(memo.getId()), github)));
     }
 
     /** Whether a frame is about this person's memo, which this then does. One that's sealed belongs nowhere else, so then it changes nothing. */
@@ -140,7 +141,7 @@ class ChatMemos
 
     private static boolean isOf(String accountId, ChatConversationEntity conversation)
     {
-        return conversation.getFoundBy().equals(key(accountId));
+        return conversation.getGroupId().isEmpty() && conversation.getFoundBy().equals(key(accountId));
     }
 
     private static String key(String accountId)

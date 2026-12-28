@@ -80,7 +80,7 @@ public class Commands
                 }
                 Optional<Invited> invited = devices.invite(Optional.empty(), email.get(), Optional.empty());
                 if (invited.isEmpty()) {
-                    out.println(email.get() + " already has devices here; they add another by asking from it");
+                    out.println(email.get() + " can't join by invite. Use the existing sign-in, device approval or admin setup.");
                     return 1;
                 }
                 out.println(setupLine.invite(invited.get().code()));

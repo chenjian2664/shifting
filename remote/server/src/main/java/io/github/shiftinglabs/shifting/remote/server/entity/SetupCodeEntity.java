@@ -18,6 +18,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Getter;
+import org.hibernate.annotations.ColumnDefault;
 
 import static java.util.Objects.requireNonNull;
 
@@ -36,11 +37,16 @@ public class SetupCodeEntity
     @Column(nullable = false)
     private String email;
 
+    @Column(name = "expires_at", nullable = false)
+    @ColumnDefault("0")
+    private long expiresAt;
+
     protected SetupCodeEntity() {}
 
-    public SetupCodeEntity(String hash, String email)
+    public SetupCodeEntity(String hash, String email, long expiresAt)
     {
         this.hash = requireNonNull(hash, "hash is null");
         this.email = AccountEntity.normalized(email);
+        this.expiresAt = expiresAt;
     }
 }

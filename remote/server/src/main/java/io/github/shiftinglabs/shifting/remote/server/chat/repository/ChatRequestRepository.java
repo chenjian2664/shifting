@@ -34,6 +34,10 @@ public interface ChatRequestRepository
 
     long countByFromIdAndToIdAndAskedAtGreaterThan(String fromId, String toId, long after);
 
+    @Modifying
+    @Query("DELETE FROM ChatRequestEntity r WHERE r.askedAt <= :cutoff")
+    int deleteExpired(long cutoff);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM ChatRequestEntity r WHERE r.fromId = :accountId OR r.toId = :accountId")
     int deleteNaming(String accountId);
