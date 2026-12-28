@@ -24,6 +24,7 @@ const fix = (more: Partial<ChatWork>): WorkMessage => ({ id: 'card', from: SAM, 
 const review = (more: Partial<ChatWork>): WorkMessage => ({ ...fix({ kind: 'review', comments: [], whom: [SAM.id], again: true, ...more }), from: JANE });
 const now = (what: NonNullable<ChatWork['now']>['what'], since = '17:12') => ({ now: { what, since: at(since) } });
 const end = (how: NonNullable<ChatWork['end']>['how'], more: ChatWorkStep[] = []) => ({ end: { how, at: at('17:20') }, steps: [START, ...more] });
+const CHANGE: ChatWorkStep = { what: 'change', at: at('17:06'), count: 4, added: 64, removed: 12 };
 const PUSH: ChatWorkStep = { what: 'push', at: at('17:20'), count: 1, commit: '8be21f0' };
 const post = (verdict: 'approved' | 'changes' | 'commented', count?: number): ChatWorkStep => ({ what: 'post', at: at('17:20'), verdict, ...count === undefined ? {} : { count } });
 
@@ -67,7 +68,7 @@ it('never looks busy where nothing goes on', () => {
   expect(restWords(fix({ ...now('test'), awaySince: at('17:10') }), READS_JANE)).toEqual({ mark: 'away', words: 'Paused since 5:10 PM. sam-example’s Mac is asleep or offline.' });
   const words = (message: WorkMessage, readers = READS_JANE) => restWords(message, readers)?.words;
   expect(words(fix(end('done', [PUSH])))).toBe('Pushed');
-  expect(words(fix(end('done')))).toBe('Done. Not pushed yet.');
+  expect([end('done', [CHANGE]), end('done')].map(each => words(fix(each)))).toEqual(['Done. Not pushed yet.', 'Done. Nothing was changed.']);
   expect(words(fix(end('failed')))).toBe('Didn’t finish. Nothing was pushed.');
   expect(words(fix(end('failed', [PUSH])))).toBe('Didn’t finish.');
   expect(words(fix(end('stopped')))).toBe('Stopped by sam-example. Nothing was pushed.');
@@ -81,8 +82,8 @@ it('never looks busy where nothing goes on', () => {
 
 it('fits on one line in the list, and where it’s quoted', () => {
   const line = (message: WorkMessage, readers = READS_JANE) => { const { words, tone } = workLine(message, readers); return `${words} (${tone})`; };
-  expect([fix(now('test')), fix(now('start')), fix(now('wait')), fix({ ...now('test'), awaySince: 1 }), fix(end('done')), fix(end('done', [PUSH])), fix(end('failed')), fix(end('unshared'))].map(each => line(each))).toEqual([
-    'Agent is running the tests (going)', 'Agent is working (going)', 'Agent waits for an answer (waits)', 'Agent is paused (rests)', 'Agent is done, not pushed yet (rests)', 'Agent fixed your comment (done)', 'Agent didn’t finish (rests)',
+  expect([fix(now('test')), fix(now('start')), fix(now('wait')), fix({ ...now('test'), awaySince: 1 }), fix(end('done', [CHANGE])), fix(end('done')), fix(end('done', [PUSH])), fix(end('failed')), fix(end('unshared'))].map(each => line(each))).toEqual([
+    'Agent is running the tests (going)', 'Agent is working (going)', 'Agent waits for an answer (waits)', 'Agent is paused (rests)', 'Agent is done, not pushed yet (rests)', 'Agent is done, nothing changed (rests)', 'Agent fixed your comment (done)', 'Agent didn’t finish (rests)',
     'Stopped sharing progress on #41 (rests)']);
   expect(line(fix(now('wait')), READS_SAM)).toBe('Your agent waits for you (needs)');
   expect(line(fix(end('done', [PUSH])), READS_LEO)).toBe('Agent fixed a comment (done)');

@@ -113,7 +113,8 @@ export function restWords({ from, work }: WorkMessage, { you }: Readers): { mark
     case 'done': {
       const post = stepOf(work, 'post');
       if (post !== undefined) return { mark: post.verdict === 'approved' ? 'done' : post.verdict === 'changes' ? 'changes' : 'commented', words: stepWords(post, { from, work, id: '', sentAt: 0 }, { you, others: [] }) };
-      return { mark: 'done', words: pushed ? 'Pushed' : 'Done. Not pushed yet.' };
+      // An agent may only have asked something, or found nothing to fix.
+      return { mark: 'done', words: pushed ? 'Pushed' : stepOf(work, 'change') === undefined ? 'Done. Nothing was changed.' : 'Done. Not pushed yet.' };
     }
     case 'failed': return { mark: 'failed', words: `${review ? 'The agent didn’t' : 'Didn’t'} finish.${nothing}` };
     case 'stopped': return { mark: 'stopped', words: review ? 'Ended without a review.' : `${mine ? 'You stopped it.' : `Stopped by ${from.login}.`}${nothing}` };
@@ -134,7 +135,7 @@ export function workLine(message: WorkMessage, readers: Readers): { words: strin
     if (end.how === 'failed') return { words: `${agent} didn’t finish`, tone: 'rests' };
     if (end.how === 'stopped') return { words: kind === 'review' ? `${mine ? 'Your review' : 'Review'} of ${number} ended` : `${agent} was stopped`, tone: 'rests' };
     if (post !== undefined) return { words: `${mine ? 'You: ' : ''}${post.verdict === 'approved' ? 'Approved' : post.verdict === 'changes' ? 'Asked for changes on' : 'Commented on'} ${number}`, tone: post.verdict === 'approved' ? 'done' : 'rests' };
-    if (push === undefined) return { words: `${agent} is done, not pushed yet`, tone: 'rests' };
+    if (push === undefined) return { words: `${agent} is done, ${stepOf(work, 'change') === undefined ? 'nothing changed' : 'not pushed yet'}`, tone: 'rests' };
     const whose = work.whom.includes(readers.you.id) ? 'your' : 'a';
     return { words: kind === 'fix' ? `${agent} fixed ${work.comments.length > 1 ? `${work.comments.length} comments` : `${whose} comment`}` : `${agent} pushed to ${number}`, tone: 'done' };
   }

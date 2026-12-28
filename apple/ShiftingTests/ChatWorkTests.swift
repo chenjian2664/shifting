@@ -68,7 +68,8 @@ struct ChatWorkTests {
     #expect(words(fix, to: sam).who == "Your agent" && words(fix, to: sam).about == "Fixes a review comment" && words(fix, to: sam).aboutInFull == "Fixes jane-example’s comment on")
     #expect(words(pushed).about == "Fixed your comment")
     // Nobody else has it before it's pushed.
-    #expect(words(work(end: .done)).about == "Fixes your comment" && words(work(end: .done)).rest?.words == "Done. Not pushed yet.")
+    #expect(words(work(end: .done)).about == "Fixes your comment" && words(work(end: .done)).rest?.words == "Done. Nothing was changed.")
+    #expect(words(work(.fix, [step(.change, 9, count: 2)], end: .done)).rest?.words == "Done. Not pushed yet.")
     #expect(words(work(comments: [1, 2]), to: lee).aboutInFull == "Fixes jane-example’s 2 comments on")
     let review = work(.review, now: .person, whom: [sam.id], again: true)
     #expect(words(review, from: jane, to: sam).who == "jane-example’s review" && words(review, from: jane, to: sam).about == "What changed in #41")

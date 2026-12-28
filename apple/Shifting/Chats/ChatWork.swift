@@ -252,7 +252,8 @@ struct ChatWorkWords {
       if let post = work.step(.post) {
         return (post.verdict == .approved ? .done : post.verdict == .changes ? .changes : .commented, said(post) ?? "")
       }
-      return (.done, pushed ? String(localized: "Pushed") : String(localized: "Done. Not pushed yet."))
+      // An agent may only have asked something, or found nothing to fix.
+      return (.done, pushed ? String(localized: "Pushed") : work.step(.change) == nil ? String(localized: "Done. Nothing was changed.") : String(localized: "Done. Not pushed yet."))
     case .failed: return (.failed, (work.kind == .review ? String(localized: "The agent didn’t finish.") : String(localized: "Didn’t finish.")) + nothing)
     case .stopped:
       return (.stopped, work.kind == .review ? String(localized: "Ended without a review.") : (mine ? String(localized: "You stopped it.") : String(localized: "Stopped by \(from.login).")) + nothing)
@@ -281,7 +282,9 @@ struct ChatWorkWords {
         }
         return (mine ? String(localized: "You: \(words)") : words, post.verdict == .approved ? .done : .rests)
       }
-      guard pushed else { return (String(localized: "\(agent) is done, not pushed yet"), .rests) }
+      guard pushed else {
+        return (work.step(.change) == nil ? String(localized: "\(agent) is done, nothing changed") : String(localized: "\(agent) is done, not pushed yet"), .rests)
+      }
       guard work.kind == .fix else { return (String(localized: "\(agent) pushed to \(number)"), .done) }
       return (work.comments.count > 1 ? String(localized: "\(agent) fixed \(work.comments.count) comments")
         : work.whom.contains(you) ? String(localized: "\(agent) fixed your comment") : String(localized: "\(agent) fixed a comment"), .done)
