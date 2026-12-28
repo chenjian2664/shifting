@@ -2415,7 +2415,7 @@ export async function runDescriptionEdit(mode: 'layout' | 'editing'): Promise<nu
     const bounds = input().getBoundingClientRect();
     const editorBounds = fixtureElement('.pr-description-editor', card()).getBoundingClientRect();
     const cardBounds = card().getBoundingClientRect();
-    assert(bounds.height >= Math.min(360, innerHeight * 0.5) && getComputedStyle(input()).resize === 'vertical',
+    assert(bounds.height >= Math.min(360, innerHeight * 0.5) && getComputedStyle(fixtureElement('.comment-box__frame', card())).resize === 'vertical',
       'The description editor must start taller and remain resizable');
     assert(Math.abs(editorBounds.width - cardBounds.width) <= 2 && bounds.right < cardBounds.right
       && cardBounds.right <= host.getBoundingClientRect().right && (innerWidth < 900 || editorBounds.width > 780),
@@ -2432,7 +2432,7 @@ export async function runDescriptionEdit(mode: 'layout' | 'editing'): Promise<nu
     if (mode === 'layout') return writes.length;
     assert(preview.querySelector('h2')?.textContent === 'Updated description'
       && preview.querySelector('strong')?.textContent === 'bold text'
-      && !preview.textContent?.includes('Template note') && input().hidden,
+      && !preview.textContent?.includes('Template note') && !input().checkVisibility(),
     'Preview must render the unsaved Markdown and hide template comments');
     assert(writes.length === 0, 'Preview must not write the draft');
     await click('Write');

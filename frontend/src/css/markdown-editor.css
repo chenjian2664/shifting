@@ -22,6 +22,8 @@
 .pull-diff-review__preview > .markdown-body { padding: 0; }
 .pull-diff-review__nothing { margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); }
 .pull-diff-review .agt-compose__input { max-height: 40vh; }
+/* The composer's own display would keep it under its preview. */
+.pull-diff-review .agt-compose__input[hidden] { display: none; }
 .pull-diff-review__error { color: var(--destructive); font-size: var(--ui-font-size); }
 .pull-diff-review__status { margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); }
 .pr-better-words > svg { color: var(--brand-text); }
@@ -29,7 +31,7 @@
 /* A comment box, laid out as GitHub's: tabs and tools over the words, Better words under them, and the actions below, the one that posts last. Its
    one edge says where to write, so it lights up for the field in it. */
 .comment-box { display: grid; width: 100%; min-width: 0; gap: var(--space-1-5); font-size: var(--ui-font-size); line-height: 20px; container: comment-box / inline-size; }
-.comment-box__frame { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); transition: border-color var(--motion-fast); }
+.comment-box__frame { display: flex; min-width: 0; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); transition: border-color var(--motion-fast); }
 .comment-box__frame:has(.agt-compose__input:focus) { border-color: var(--ring); outline: var(--field-focus-halo) solid color-mix(in oklab, var(--ring) 50%, transparent); }
 .comment-box__bar { display: flex; flex-wrap: wrap; box-shadow: inset 0 -1px var(--border); }
 /* As high as the tools beside them, and inside the bar, which cuts off a ring around them. */
@@ -39,11 +41,19 @@
 .comment-box .pull-diff-review__toolbar { flex-wrap: nowrap; height: 28px; box-sizing: border-box; margin-left: auto; border: 0; padding: 0 var(--space-1-5); }
 .comment-box .pull-diff-review__toolbar button { height: 24px; }
 .comment-box .pull-diff-review__toolbar button:focus-visible { outline-offset: -2px; }
-.comment-box__words { --field-pad-y: var(--space-2); --field-pad-x: var(--space-3); }
-.comment-box .agt-compose__input { min-height: 76px; max-height: 60vh; resize: vertical; }
-.comment-box .pull-diff-review__preview { min-height: 76px; box-sizing: border-box; }
+.comment-box__words { display: flex; flex: 1 0 auto; flex-direction: column; --field-pad-y: var(--space-2); --field-pad-x: var(--space-3); }
+.comment-box :is(.agt-compose__input, .pull-diff-review__preview) { flex: 1 0 auto; min-height: 56px; box-sizing: border-box; }
+.comment-box .agt-compose__input { max-height: 60vh; resize: vertical; }
+/* With a row under the words the whole frame is pulled taller, so the grip stands in its corner, level with that row. */
+.comment-box__frame:has(> .comment-box__foot) { min-height: min-content; resize: vertical; }
+.comment-box__frame:has(> .comment-box__foot) .agt-compose__input { resize: none; }
+/* Pulling writes the height on the frame. From then on the words fill it and scroll in it. */
+.comment-box__frame[style] :is(.agt-compose__input, .pull-diff-review__preview) { height: 0; max-height: none; overflow-y: auto; }
+/* In the upper part of its corner, which is as high as the row beside it. */
+.comment-box ::-webkit-resizer, .comment-box__frame::-webkit-resizer { background: linear-gradient(135deg, transparent 48%, var(--muted-foreground) 48% 56%, transparent 56% 72%, var(--muted-foreground) 72% 80%, transparent 80%) 0 0 / 9px 9px no-repeat; }
 /* The words of its chips stand on the edge of the words above them. */
-.comment-box__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: 0 var(--space-1-5) var(--space-1-5) var(--space-1); }
+.comment-box__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: 0 var(--space-5) var(--space-0-5) var(--space-1); }
+.comment-box__foot > :is(.comment-choices, .comment-choices__error) { margin-bottom: var(--space-1); }
 .comment-box__foot .agt-compose__chip { height: 20px; border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: 16px; }
 .comment-box__foot .agt-compose__chip > svg { width: 14px; height: 14px; }
 .comment-box__pictures { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-3) var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }

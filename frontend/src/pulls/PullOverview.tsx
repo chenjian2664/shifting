@@ -1269,8 +1269,8 @@ export function DiscussionComposer({
           setPreview(next);
           if (next) { mentions.dismiss(); command.dismiss(); }
         }}
-        field={<div className="pr-composer__input" hidden={preview}>
-          <textarea ref={textareaRef} className="agt-compose__input" value={body} aria-label="Add a comment" placeholder="Add your comment here…" rows={1}
+        field={<>
+          <textarea ref={textareaRef} className="agt-compose__input" value={body} aria-label="Add a comment" placeholder="Add your comment here…" rows={1} hidden={preview}
             readOnly={closing !== null}
             {...command.inputProps}
             {...(mentions.open ? mentions.inputProps : {})}
@@ -1292,7 +1292,7 @@ export function DiscussionComposer({
             }} />
           {command.suggestion}
           {mentions.list}
-        </div>}
+        </>}
         notice={error && <span className="pr-composer__error" role="alert">{error}</span>}
         betterWords={betterWords && <BetterWordsButton key={draftRevision} text={body} textareaRef={textareaRef}
           repository={repository} workspaceId={workspaceId}

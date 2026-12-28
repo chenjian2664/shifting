@@ -14,6 +14,9 @@
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { element as fixtureElement, assert, changeInput, controlTimers, settle } from '../../fixtures/harness';
+import '../../css/base.css';
+import '../../css/markdown-editor.css';
+import '../../css/pulls.css';
 import type { Bridge } from '../../types';
 import { DiscussionComposer } from '../PullOverview';
 
@@ -40,12 +43,21 @@ export async function run(): Promise<string> {
   };
   const alert = () => host.querySelector('[role="alert"]')?.textContent;
   try {
-    flushSync(() => root.render(<DiscussionComposer repository="owner/repo" pullRequestNumber={42} candidates={[{ login: 'alice', avatarUrl: null }]}
+    flushSync(() => root.render(<DiscussionComposer repository="owner/repo" pullRequestNumber={42} betterWords candidates={[{ login: 'alice', avatarUrl: null }]}
       onSend={async body => { posted.push(body); return taken; }}
       onClose={async () => {
         closes++;
         if (rejectClose) throw new Error('GitHub refused to close this pull request.');
       }} />));
+    const frame = fixtureElement<HTMLElement>('.comment-box__frame', host), row = fixtureElement('.comment-box__foot', host);
+    for (const [pulled, text] of [['300px', ''], ['300px', 'Line\n'.repeat(60)], ['20px', 'Line\n'.repeat(60)]]) {
+      frame.style.height = pulled;
+      changeInput(editor(), text); await settle();
+      const [box, words, foot] = [frame, editor(), row].map(each => each.getBoundingClientRect());
+      assert(getComputedStyle(frame).resize === 'vertical' && getComputedStyle(editor()).resize === 'none' && Math.abs(words.bottom - foot.top) < 1 && Math.abs(box.bottom - foot.bottom) <= 1
+        && words.height >= 56 && (pulled === '20px' || box.height === 300), `Pulled to ${pulled}, the words fill the box down to the row with its grip: ${JSON.stringify([box, words, foot])}`);
+    }
+    frame.removeAttribute('style');
     const tool = async (label: string) => { fixtureElement<HTMLButtonElement>(`[aria-label="${label}"]`, host).click(); await settle(); };
     changeInput(editor(), 'Thanks'); await settle();
     await tool('Mention someone');

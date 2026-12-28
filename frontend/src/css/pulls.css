@@ -558,7 +558,7 @@
 .pr-description-editor { max-width: none; box-sizing: border-box; padding: var(--card-pad-y) var(--space-4); }
 /* A document to edit, not a reply: it starts tall and can be pulled taller. */
 .pr-description-editor :is(.agt-compose__input, .pull-diff-review__preview) { min-height: min(360px, 50vh); max-height: 70vh; }
-.pr-description-editor textarea { font-family: var(--font-mono); line-height: 1.5; resize: vertical; }
+.pr-description-editor textarea { font-family: var(--font-mono); line-height: 1.5; }
 .pr-description-editor .pull-diff-review__preview { overflow: auto; }
 .pr-description__error { padding: 0 var(--space-4) var(--card-pad-y); color: var(--destructive); font-size: var(--ui-font-size); }
 .markdown-body > :first-child { margin-top: 0; }
@@ -832,10 +832,8 @@
 /* What is sent rises from behind it. */
 .pr-composer { position: relative; display: grid; gap: var(--space-2); margin-top: var(--space-3); background: var(--background); }
 .pr-composer > .comment-box { max-width: none; }
-.pr-composer :is(.agt-compose__input, .pull-diff-review__preview) { min-height: 100px; }
 .pr-composer__close .slate-wait__label > svg { color: var(--closed); }
 .pr-composer__close.is-issue .slate-wait__label > svg { color: var(--merged-text); }
-.pr-composer__input { position: relative; }
 .pr-composer__error { color: var(--destructive); font-size: var(--ui-font-size); }
 /* Over the page, so the people coming and going never change its height, and in the top layer, where a diff file or an IDE comment zone cannot clip them. */
 .agt-compose__input:has(~ .pr-mention-list) { anchor-name: --mention-box; }
