@@ -79,7 +79,13 @@ const had = (name: PartName, kept: Records): Released | Kept | undefined => carr
 export function needsPart(name: PartName): boolean {
   if (!app.isPackaged || carried(name)) return false;
   const kept = records()[name];
-  return kept?.version !== app.getVersion() || kept.sha256 !== (named(name) ?? kept).sha256 || !existsSync(path.join(partHome(name), PARTS[name].file));
+  return kept?.version !== app.getVersion() || !matchesRelease(name, kept) || !existsSync(path.join(partHome(name), PARTS[name].file));
+}
+
+/** The packaged list is signed with the app. Only unsigned builds may rely on a downloaded manifest alone. */
+function matchesRelease(name: PartName, kept: Kept): boolean {
+  const expected = named(name);
+  return expected === undefined ? !signedRelease() : kept.sha256 === expected.sha256 && kept.size === expected.size;
 }
 
 /** Where releases are: GitHub's, or for an unsigned local build, a local copy of one that SHIFTING_RELEASES_URL names. */
@@ -116,6 +122,10 @@ export async function downloadChecked(url: string, file: string, expected: Relea
     try {
       const reader = response.body.getReader();
       for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        if (received + chunk.value.byteLength > expected.size) {
+          await reader.cancel().catch(() => undefined);
+          throw new DamagedDownload('The download doesn’t match its release.');
+        }
         waiting();
         hash.update(chunk.value);
         await output.write(chunk.value);
@@ -188,7 +198,7 @@ export function fetchPart(name: PartName): Promise<void> {
     const folder = await mkdtemp(path.join(store(), '.download-'));
     try {
       const own = named(name);
-      const entry = releasedPart(own === undefined ? await manifestOf(version) : { parts: { [name]: own } }, name);
+      const entry = releasedPart(own === undefined && !signedRelease() ? await manifestOf(version) : { parts: { [name]: own } }, name);
       let shown = -1;
       await downloadChecked(partUrl(name, version), path.join(folder, 'part.zip'), entry, received => {
         // Whole percents only, so a large download sends at most a hundred updates.
@@ -313,7 +323,7 @@ export function settleParts(): void {
     for (const name of PART_NAMES) {
       const record = staged.parts?.[name];
       // A release that carries the part runs its own, and none runs another one than it names.
-      if (record === undefined || carried(name) || record.sha256 !== (named(name) ?? record).sha256) continue;
+      if (record === undefined || carried(name) || !matchesRelease(name, record)) continue;
       if (existsSync(bundleIn(next, name))) {
         rmSync(bundleIn(store(), name), { recursive: true, force: true });
         renameSync(bundleIn(next, name), bundleIn(store(), name));

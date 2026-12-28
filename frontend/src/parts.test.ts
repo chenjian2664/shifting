@@ -86,6 +86,31 @@ afterEach(() => {
 });
 
 describe('what work on this Mac needs beyond the app', () => {
+  it('requires the signed app’s own list even when another manifest or a local record names a part', async () => {
+    const parts = await import('./parts');
+    release(state.version, { engine: zip('engine', 'java 17') });
+    await parts.fetchPart('engine');
+    expect(parts.needsPart('engine')).toBe(false);
+    vi.stubGlobal('__SHIFTING_SIGNED_RELEASE__', true);
+    vi.mocked(fetch).mockClear();
+    expect(parts.needsPart('engine')).toBe(true);
+    await expect(parts.fetchPart('engine')).rejects.toThrow('The release doesn’t name the engine.');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('cancels an oversized update before writing more than the declared size', async () => {
+    const { downloadChecked, DamagedDownload } = await import('./parts');
+    const cancel = vi.fn();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(new ReadableStream({
+      start(controller) { controller.enqueue(Uint8Array.of(1, 2)); controller.enqueue(Uint8Array.of(3)); },
+      cancel,
+    })));
+    const target = path.join(root, 'download.zip');
+    await expect(downloadChecked('https://example.com/download.zip', target, { sha256: '0'.repeat(64), size: 2 }, vi.fn())).rejects.toBeInstanceOf(DamagedDownload);
+    expect(fs.statSync(target).size).toBe(2);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it('needs nothing in development or from a full build, and a part only until it’s here at this version', async () => {
     let parts = await import('./parts');
     state.packaged = false;
@@ -250,11 +275,13 @@ describe('what work on this Mac needs beyond the app', () => {
 
   it('fetches from a local copy of a release only when unsigned, and a signed release runs only parts its own team signed', async () => {
     const parts = await import('./parts');
-    release('0.5.5', { engine: zip('engine', 'java 17') });
+    const engine = zip('engine', 'java 17');
+    release('0.5.5', { engine });
     vi.stubEnv('SHIFTING_RELEASES_URL', 'http://127.0.0.1:9/releases');
     await expect(parts.fetchPart('engine')).rejects.toThrow('The release’s list of parts returned 404.');
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe(`http://127.0.0.1:9/releases/download/v0.5.5/update-darwin-${process.arch}.json`);
     // This test's app isn't signed by any team, so nothing it downloads can be checked against one.
+    own('engine', engine);
     vi.stubGlobal('__SHIFTING_SIGNED_RELEASE__', true);
     await expect(parts.fetchPart('engine')).rejects.toThrow('This copy of Shifting isn’t signed by a team.');
     expect(vi.mocked(fetch).mock.calls.at(-1)?.[0]).toBe(`${RELEASES_URL}/download/v0.5.5/Shifting-engine-darwin-${process.arch}-0.5.5.zip`);
