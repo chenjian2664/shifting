@@ -2486,9 +2486,12 @@ figcaption a,
   .asks p:has(em.on) .late {
     display: none;
   }
+  .asks p:has(em.on) .late + span {
+    margin-left: auto;
+  }
 }
 .asks em {
-  color: var(--yes);
+  color: var(--quiet);
   font-style: normal;
 }
 .asks em.on {
@@ -2499,6 +2502,13 @@ figcaption a,
 .asks em svg {
   width: 13px;
   height: 13px;
+  color: #8250df;
+}
+.asks .resolve {
+  margin-left: auto;
+}
+.asks .resolve:not(.on) {
+  display: none;
 }
 .asks .by {
   display: flex;

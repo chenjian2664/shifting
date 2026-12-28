@@ -17,6 +17,10 @@
   </head>
   <body>
     <svg hidden>
+      <symbol id="i-rotate-ccw" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </symbol>
       <symbol id="i-circle-alert" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="10" />
         <line x1="12" x2="12" y1="8" y2="12" />
@@ -555,7 +559,10 @@
                               <span data-click="4"
                                 ><svg aria-hidden="true"><use href="#i-code-xml" /></svg
                                 ><span class="swap" data-in="1" data-out="7">Fix</span><span class="swap" data-in="7">Open task</span></span
-                              ><span>Open pull request</span><span>Open on GitHub</span>
+                              ><span>Open pull request</span
+                              ><span class="resolve"
+                                ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolve</span
+                              >
                             </p>
                           </div>
                         </div>
@@ -702,7 +709,12 @@
                           >
                         </p>
                         <p class="words">If the answer gets lost, the next try charges the card again. Each order needs its own key.</p>
-                        <p class="acts"><span>Open pull request</span><span>Open on GitHub</span></p>
+                        <p class="acts">
+                          <span>Open pull request</span><span class="out">Open on GitHub</span
+                          ><span class="resolve swap" data-in="8" data-out="16"
+                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolve</span
+                          >
+                        </p>
                       </div>
                     </div>
                     <div class="msg">
@@ -865,10 +877,9 @@
                                 <svg aria-hidden="true"><use href="#i-message-square" /></svg> Review comment on
                                 <b
                                   ><svg class="opened" aria-hidden="true"><use href="#i-git-pull-request" /></svg>#41</b
-                                ><em
-                                  >·<span class="swap" data-in="1" data-out="13">Unresolved</span
-                                  ><span class="swap" data-in="13" data-out="16">Outdated</span
-                                  ><span class="swap" data-in="16">Resolved</span></em
+                                ><em class="swap" data-in="1" data-out="16">· Unresolved</em
+                                ><em class="done swap" data-in="16"
+                                  ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolved</em
                                 >
                               </p>
                               <p class="where">
@@ -883,7 +894,12 @@
                                   ><svg aria-hidden="true"><use href="#i-code-xml" /></svg
                                   ><span class="swap" data-in="1" data-out="7">Fix</span
                                   ><span class="swap" data-in="7">Open task</span></span
-                                ><span>Open pull request</span>
+                                ><span>Open pull request</span
+                                ><span class="resolve swap" data-in="1" data-out="16"
+                                  ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolve</span
+                                ><span class="resolve swap" data-in="16" data-out="20"
+                                  ><svg aria-hidden="true"><use href="#i-rotate-ccw" /></svg>Unresolve</span
+                                >
                               </p>
                             </div>
                           </div>
@@ -1221,14 +1237,14 @@
             </div>
             <p class="lead">
               Press Fix under a review comment, and your agent starts on it. Share its progress, and one card stands in both chats until
-              it’s pushed. Then Jane reads only what’s new, and approves.
+              it’s pushed. Then Jane reads only what’s new, approves, and resolves her comment right in the chat.
             </p>
           </div>
           <figure
-            aria-label="A review comment in two chats: you press Fix on your Mac, and the same card moves in your chat and in Jane’s until the fix is pushed. Jane reads only the new lines, resolves her comment and approves, and both chats show the merge."
+            aria-label="A review comment in two chats: you press Fix on your Mac, and the same card moves in your chat and in Jane’s until the fix is pushed. Jane reads only the new lines, approves, and resolves her comment in the chat, and both chats show the merge."
             class="film two"
             data-still="6"
-            data-steps="1.8 1.6 1.9 1.4 2 2 2.2 2 2 2.8 2.8 1.2 1.4 1.9 2.4 2 5"
+            data-steps="1.8 1.6 1.9 1.4 2 2 2.2 2 2 2.8 3 1.3 1.9 2.4 2.2 2 5"
           >
             <div class="outside" aria-hidden="true">
               <svg class="hills" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMax slice">
@@ -1279,9 +1295,9 @@
                               files</span
                             ><span class="swap on" data-in="0" data-out="8"
                               ><svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>Checks passed 12/12</span
-                            ><span class="swap" data-in="8" data-out="14"
+                            ><span class="swap" data-in="8" data-out="13"
                               ><svg aria-hidden="true"><use href="#i-circle-dashed" /></svg>9 running 3/12</span
-                            ><span class="swap" data-in="14" data-out="15"
+                            ><span class="swap" data-in="13" data-out="15"
                               ><svg aria-hidden="true"><use href="#i-circle-dashed" /></svg>4 running 8/12</span
                             ><span class="swap" data-in="15" data-out="16"
                               ><svg aria-hidden="true"><use href="#i-circle-dashed" /></svg>2 running 10/12</span
@@ -1300,7 +1316,7 @@
                             <p class="where">
                               <svg aria-hidden="true"><use href="#i-chevron-down" /></svg><code>payments.ts:42</code
                               ><span class="late swap" data-in="8">Outdated</span><span>#41</span
-                              ><em class="done swap" data-in="12"
+                              ><em class="done swap" data-in="14"
                                 ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolved</em
                               >
                             </p>
@@ -1313,8 +1329,8 @@
                                 ><span class="swap" data-in="5" data-out="6">10m ago</span
                                 ><span class="swap" data-in="6" data-out="7">27m ago</span
                                 ><span class="swap" data-in="7" data-out="8">29m ago</span
-                                ><span class="swap" data-in="8" data-out="14">31m ago</span
-                                ><span class="swap" data-in="14">1h ago</span></span
+                                ><span class="swap" data-in="8" data-out="13">31m ago</span
+                                ><span class="swap" data-in="13">1h ago</span></span
                               >
                             </p>
                             <p class="words">If the answer gets lost, the next try charges the card again. Each order needs its own key.</p>
@@ -1323,7 +1339,10 @@
                                 ><svg aria-hidden="true"><use href="#i-code-xml" /></svg
                                 ><span class="swap on" data-in="0" data-out="4">Fix</span
                                 ><span class="swap" data-in="4">Open task</span></span
-                              ><span>Open pull request</span><span>Open on GitHub</span>
+                              ><span>Open pull request</span
+                              ><span class="resolve swap on" data-in="0" data-out="14"
+                                ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolve</span
+                              >
                             </p>
                           </div>
                         </div>
@@ -1384,18 +1403,31 @@
                           </div>
                         </div>
                       </div>
-                      <div class="grow" data-in="14">
+                      <div class="grow" data-in="13">
                         <p class="line">
                           <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg
                           ><span
                             >jane-example approved
                             <b
-                              ><svg class="opened swap" data-in="14" data-out="16" aria-hidden="true">
+                              ><svg class="opened swap" data-in="13" data-out="16" aria-hidden="true">
                                 <use href="#i-git-pull-request" /></svg
                               ><svg class="merged swap" data-in="16" aria-hidden="true"><use href="#i-git-merge" /></svg>#41</b
                             ></span
                           ><time>5:54 PM</time>
                         </p>
+                      </div>
+                      <div class="grow" data-in="13" data-out="14">
+                        <div class="next">
+                          <svg class="off" aria-hidden="true"><use href="#i-circle-alert" /></svg>
+                          <div>
+                            <span class="swap" data-in="13" data-out="14"><b>1 unresolved comment</b></span
+                            ><span class="swap" data-in="13" data-out="14">jane-example on <code>payments.ts:42</code></span>
+                          </div>
+                          <em class="open">Open</em
+                          ><em
+                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolve</em
+                          >
+                        </div>
                       </div>
                       <div class="grow" data-in="14" data-out="16">
                         <div class="next">
@@ -1508,9 +1540,9 @@
                                 files</span
                               ><span class="swap on" data-in="0" data-out="8"
                                 ><svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>Checks passed 12/12</span
-                              ><span class="swap" data-in="8" data-out="14"
+                              ><span class="swap" data-in="8" data-out="13"
                                 ><svg aria-hidden="true"><use href="#i-circle-dashed" /></svg>9 running 3/12</span
-                              ><span class="swap" data-in="14" data-out="15"
+                              ><span class="swap" data-in="13" data-out="15"
                                 ><svg aria-hidden="true"><use href="#i-circle-dashed" /></svg>4 running 8/12</span
                               ><span class="swap" data-in="15" data-out="16"
                                 ><svg aria-hidden="true"><use href="#i-circle-dashed" /></svg>2 running 10/12</span
@@ -1518,7 +1550,7 @@
                                 ><svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>Checks passed 12/12</span
                               >
                             </p>
-                            <p class="acts swap" data-in="8" data-out="14">
+                            <p class="acts swap" data-in="8" data-out="13">
                               <span
                                 ><svg aria-hidden="true"><use href="#i-eye" /></svg>Review again</span
                               ><span>Open on GitHub</span>
@@ -1533,7 +1565,7 @@
                           <p class="where">
                             <svg aria-hidden="true"><use href="#i-chevron-down" /></svg><code>payments.ts:42</code
                             ><span class="late swap" data-in="8">Outdated</span><span>#41</span
-                            ><em class="done swap" data-in="12"
+                            ><em class="done swap" data-in="14"
                               ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolved</em
                             >
                           </p>
@@ -1546,12 +1578,17 @@
                               ><span class="swap" data-in="5" data-out="6">10m ago</span
                               ><span class="swap" data-in="6" data-out="7">27m ago</span
                               ><span class="swap" data-in="7" data-out="8">29m ago</span
-                              ><span class="swap" data-in="8" data-out="14">31m ago</span
-                              ><span class="swap" data-in="14">1h ago</span></span
+                              ><span class="swap" data-in="8" data-out="13">31m ago</span
+                              ><span class="swap" data-in="13">1h ago</span></span
                             >
                           </p>
                           <p class="words">If the answer gets lost, the next try charges the card again. Each order needs its own key.</p>
-                          <p class="acts"><span>Open pull request</span><span>Open on GitHub</span></p>
+                          <p class="acts">
+                            <span>Open pull request</span><span class="out">Open on GitHub</span
+                            ><span class="resolve swap on" data-in="0" data-out="14"
+                              ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolve</span
+                            >
+                          </p>
                         </div>
                       </div>
                       <div class="grow" data-in="4">
@@ -1635,18 +1672,31 @@
                           </div>
                         </div>
                       </div>
-                      <div class="grow" data-in="14">
+                      <div class="grow" data-in="13">
                         <p class="line">
                           <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg
                           ><span
                             >You approved
                             <b
-                              ><svg class="opened swap" data-in="14" data-out="16" aria-hidden="true">
+                              ><svg class="opened swap" data-in="13" data-out="16" aria-hidden="true">
                                 <use href="#i-git-pull-request" /></svg
                               ><svg class="merged swap" data-in="16" aria-hidden="true"><use href="#i-git-merge" /></svg>#41</b
                             ></span
                           ><time>5:54 PM</time>
                         </p>
+                      </div>
+                      <div class="grow" data-in="13" data-out="14">
+                        <div class="next">
+                          <svg class="off" aria-hidden="true"><use href="#i-circle-alert" /></svg>
+                          <div>
+                            <span class="swap" data-in="13" data-out="14"><b>1 unresolved comment</b></span
+                            ><span class="swap" data-in="13" data-out="14">jane-example on <code>payments.ts:42</code></span>
+                          </div>
+                          <em class="open">Open</em
+                          ><em data-click="13"
+                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolve</em
+                          >
+                        </div>
                       </div>
                       <div class="grow" data-in="14" data-out="16">
                         <div class="next">
@@ -1684,11 +1734,11 @@
                       ></i>
                     </div>
                   </div>
-                  <div class="veil" data-in="10" data-out="14"></div>
-                  <div class="sheet" data-in="10" data-out="14">
+                  <div class="veil" data-in="10" data-out="13"></div>
+                  <div class="sheet" data-in="10" data-out="13">
                     <p class="top-line">
                       <svg class="opened" aria-hidden="true"><use href="#i-git-pull-request" /></svg><span>repo #41</span
-                      ><b>Retry failed payments</b><em class="go" data-click="12">Review</em
+                      ><b>Retry failed payments</b><em class="go" data-click="11">Review</em
                       ><em class="merge"
                         ><svg aria-hidden="true"><use href="#i-circle-alert" /></svg>Merge<svg aria-hidden="true">
                           <use href="#i-chevron-down" /></svg
@@ -1712,7 +1762,7 @@
                         ><span><span class="plus">+9</span> <span class="minus">−4</span></span>
                       </p>
                       <pre><span> 41   for (const wait of [1, 5, 25]) {</span><span class="del"> 42 −   try { return await charge(order); }</span><span class="add"> 42 +   try { return await charge(order, order.key); }</span></pre>
-                      <div class="note swap" data-in="10" data-out="12">
+                      <div class="note">
                         <p class="where">
                           <svg aria-hidden="true"><use href="#i-chevron-down" /></svg><code>payments.ts:42</code><span>Outdated</span>
                         </p>
@@ -1720,16 +1770,8 @@
                         <p class="words">If the answer gets lost, the next try charges the card again. Each order needs its own key.</p>
                         <p class="acts">
                           <span>Reply</span
-                          ><em data-click="11"
+                          ><em
                             ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolve</em
-                          >
-                        </p>
-                      </div>
-                      <div class="note swap" data-in="12">
-                        <p class="where">
-                          <svg aria-hidden="true"><use href="#i-chevron-right" /></svg><code>payments.ts:42</code><span>Outdated</span
-                          ><em class="done"
-                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolved</em
                           >
                         </p>
                       </div>
@@ -1749,8 +1791,8 @@
                       <pre><span class="add"> 11 + order.key ??= crypto.randomUUID();</span></pre>
                     </div>
                   </div>
-                  <div class="veil" data-in="13" data-out="14"></div>
-                  <div class="drawer" data-in="13" data-out="14">
+                  <div class="veil" data-in="12" data-out="13"></div>
+                  <div class="drawer" data-in="12" data-out="13">
                     <h3>
                       Submit review <span>#41</span><svg aria-hidden="true"><use href="#i-x" /></svg>
                     </h3>
@@ -1764,7 +1806,7 @@
                     <p>
                       <i></i><span><b>Request changes</b>Submit feedback that must be addressed before merging.</span>
                     </p>
-                    <p class="ends"><b data-click="13">Approve</b></p>
+                    <p class="ends"><b data-click="12">Approve</b></p>
                   </div>
                 </div>
               </div>
@@ -1774,7 +1816,7 @@
               <button type="button" data-from="0"><i></i>You press Fix</button
               ><button type="button" data-from="4"><i></i>Both see how far it is</button
               ><button type="button" data-from="10"><i></i>Jane reads only what’s new</button
-              ><button type="button" data-from="14"><i></i>Approved and merged</button>
+              ><button type="button" data-from="13"><i></i>Approved and merged</button>
               <button type="button" class="play" aria-label="Pause">
                 <svg aria-hidden="true"><use href="#i-pause" /></svg><svg aria-hidden="true"><use href="#i-play" /></svg>
               </button>
