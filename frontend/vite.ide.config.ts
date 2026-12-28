@@ -15,13 +15,14 @@ import { defineConfig, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
 import { encodingDetector, textmateImports } from './ideBuild';
+import { workspaceSource } from './workspaceSource';
 
 export default defineConfig(async () => {
   const { default: importMetaUrlPlugin } = await import('@codingame/esbuild-import-meta-url-plugin');
   return {
     // The app and editor run separate Vite servers; sharing their optimizer cache loads editor singletons twice.
     cacheDir: 'node_modules/.vite/ide',
-    plugins: [react(), encodingDetector(), textmateImports()],
+    plugins: [react(), encodingDetector(), textmateImports(), workspaceSource()],
     // Preserve grammar and Oniguruma URLs when Vite prebundles the native editor.
     optimizeDeps: { esbuildOptions: { plugins: [importMetaUrlPlugin] } },
     base: './',

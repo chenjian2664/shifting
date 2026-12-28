@@ -24,7 +24,7 @@ const entries = packages.flatMap(directory => {
   return Object.entries(exports).map(([entry, built]) => ({ name: join(name, entry), built: join(directory, built) }));
 });
 
-it.each(['vite.renderer.config.ts', 'vite.main.config.ts'])('%s reads the packages from source in development only', async (file) => {
+it.each(['vite.renderer.config.ts', 'vite.main.config.ts', 'vite.ide.config.ts'])('%s reads the packages from source in development only', async (file) => {
   const resolver = async (mode: string) => (await resolveConfig({ configFile: join(__dirname, file), root: __dirname, logLevel: 'silent' }, 'serve', mode, mode)).createResolver();
   const [development, production] = await Promise.all([resolver('development'), resolver('production')]);
   expect(entries.length).toBeGreaterThan(0);
