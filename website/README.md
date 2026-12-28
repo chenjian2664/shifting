@@ -116,9 +116,13 @@ The `dist/assets/app-*` images show the app's actual React components in its
 dark palette, captured at 2× scale. The Assistant guide shows the open bar and
 dictation; the Agents guide shows what a started task knows, the pull request it
 ends in, and the two ways to add a rule; the iPhone guide shows the iPhone app.
-The repository README shows Home, that pull request and the iPhone app. Take
-them again when these screens change: the tests below fail where a picture would
-show something that couldn't be loaded.
+Take them again when these screens change: the tests below fail where a picture
+would show something that couldn't be loaded.
+
+The repository README has one picture, `assets/shifting.png`, and
+`assets/shifting-dark.png` for a dark page: the landing page's first drawing,
+still, with nothing behind it. When that drawing changes, take both again from
+`frontend/` with `npx electron ../website/readme-picture.cjs`.
 
 `app-assistant.jpg` comes from the Assistant browser test's screenshot mode,
 cropped from the dark capture: from `frontend/`, run
@@ -140,16 +144,6 @@ default dictation setting does: once the words stop, the strip counts down in
 real seconds and the words send themselves. The still is `frame-08.png`, where
 the strip shows the words as heard and the countdown starting.
 
-`app-home.webp` shows Home's decisions one after the other. It comes from
-`src/home/homeMovieBrowser.test.ts`: from `frontend/`, run it with
-`SHIFTING_HOME_MOVIE_FRAMES=<folder>` through `npx vitest run`. Decide shows a
-pull request's description, goes down to the drafted reply and sends it,
-answers an agent's question, and merges the user's approved pull request, one
-card at a time and each after its five seconds with Undo; Today then offers the
-next pick, and Start marks it as started. Encode the frames in order as an
-animated WebP at their full 2200 × 1400 size, with each frame's hold and
-quality 70, for example Pillow's `save_all` with `duration` and `method=6`.
-
 `app-start-task.webp` shows what a started task's agent knows, and
 `app-start-result.webp` the pull request it ends in, both from one made-up story
 in `example/harbor`. They come from `src/startPlacesBrowser.test.ts`: from
@@ -164,8 +158,10 @@ from `frontend/`, run it with `SHIFTING_RULES_MOVIE_FRAMES=<folder>` through
 `npx vitest run`. The page lists Shifting's built-in pull request rules and one
 is switched off; then two suggestions and a rule typed with Enter each become
 their own item, one is taken out, and one save lists the new rules after the
-built-in ones. Encode the frames like the Home loop, at their full 2200 × 1920
-size. The still is `frame-07.png`, with three items listed.
+built-in ones. Encode the frames in order as an animated WebP at their full
+2200 × 1920 size, with each frame's hold and quality 70, for example Pillow's
+`save_all` with `duration` and `method=6`. The still is `frame-07.png`, with
+three items listed.
 
 `app-rules-assistant.jpg` comes from the Assistant browser test's screenshot
 mode, like `app-assistant.jpg`: the open bar in `assistant-rules-dark.png`,
@@ -180,18 +176,16 @@ dark, and launch it with `--ui-sample`. Take `xcrun simctl io <id> screenshot`
 on Decide, after Allow once with its Undo, on the next card, and on Today; the
 last four frames are launches with `--ui-screen work`, `pr-142`, `pr-checks`
 and `chat`. Encode the eight frames at half size, 603 × 1311, as an animated
-WebP like the Home loop, holding them 2.2, 1.3, 1.8, 2.2, 1.5, 1.8, 1.8 and
+WebP like that one, holding them 2.2, 1.3, 1.8, 2.2, 1.5, 1.8, 1.8 and
 2.6 seconds. The still is the first frame.
 
 Capture through an isolated browser fixture with sample bridge data, blocked
 external images and connections, and no live provider or backend. The Assistant
 uses `AssistantPanel` with anonymous conversation, receipt, and waiting-card
-fixtures; Home uses `HomePage` beside `AppSidebar` with queue, question, and
-pick fixtures. Both use the fictional `example/harbor` repository with generic
-contributor labels. These are illustrative sample outcomes, not live provider
-results. Never capture
-credentials or private active work. Use generic contributor labels, not real
-personal names or usernames. Keep screenshot provenance here; omit capture
+fixtures, in the fictional `example/harbor` repository with generic contributor
+labels. These are illustrative sample outcomes, not live provider results. Never
+capture credentials or private active work. Use generic contributor labels, not
+real personal names or usernames. Keep screenshot provenance here; omit capture
 metadata and technical captions from the landing page.
 
 `.openai/hosting.json` identifies the existing Sites project and declares the
