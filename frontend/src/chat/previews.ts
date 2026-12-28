@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
-import type { GitHubReference, GitHubReferencePreview } from '../githubReference';
+import { useContext, useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
+import { ZOOM_REFERENCE, type GitHubReference, type GitHubReferencePreview, type ZoomedReference } from '../githubReference';
 import { pollVisible } from '../ide/pollVisible';
 import { loadPreview } from '../pulls/MarkdownBody';
 import { mergePullRequestDetailStatus } from '../pulls/usePullRequestDetail';
@@ -20,6 +20,7 @@ import type { PullRequestDetailDto } from '../types';
 import { itemKey } from './links';
 import { keptMap } from '../home/keptMap';
 import { createListeners } from '../listeners';
+import { LayerCovered } from '../Zoom';
 
 /** What a chat links is read again this often, and only while it's on screen. */
 const REFRESH_MS = 2 * 60_000;
@@ -95,6 +96,29 @@ export function useReads(references: GitHubReference[], element: RefObject<HTMLE
   useEffect(() => element.current === null || keys === '' ? undefined
     : pollVisible(async () => { await Promise.all(latest.current.map(reference => read(reference, comments).catch(() => undefined))); }, REFRESH_MS / 4, element.current),
   [keys, comments, element]);
+}
+
+/** A pull request opened over this page can be approved, resolved or merged there, so it's read again as that closes: first what Shifting has of it by then. */
+export function useReadBack(): void {
+  const covered = useContext(LayerCovered);
+  const opened = useRef<GitHubReference | null>(null);
+  useEffect(() => {
+    if (covered) return undefined;
+    const back = opened.current;
+    opened.current = null;
+    if (back !== null) {
+      asked.delete(`${itemKey(back)} comments`);
+      void read(back, true).catch(() => undefined);
+    }
+    const keep = (event: Event) => {
+      const { detail: to } = event as CustomEvent<ZoomedReference>;
+      if (to.kind !== 'pull') return;
+      const [owner, repo] = to.repo.split('/');
+      opened.current = { kind: 'pull', owner, repo, number: to.number, href: '' };
+    };
+    window.addEventListener(ZOOM_REFERENCE, keep);
+    return () => window.removeEventListener(ZOOM_REFERENCE, keep);
+  }, [covered]);
 }
 
 /** A linked pull request or issue, read while `element` is on screen: undefined until then, and null where it can't be. */

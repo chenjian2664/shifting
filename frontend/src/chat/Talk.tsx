@@ -41,7 +41,7 @@ import { canReport, cleaned, eventText, firstLinks, keptFor, keptWords, listTime
 import { LockedNotes, NoteRow, type NoteActs } from './Notes';
 import NotSent, { Discarded, useDiscarded } from './NotSent';
 import PictureViewer from './PictureViewer';
-import { usePreviews, useReads } from './previews';
+import { usePreviews, useReadBack, useReads } from './previews';
 import { Kept, ReportDialog } from './Report';
 import { cardsIn, nextSteps, ReviewRow, reviewLines, saidBy, type ReviewLine } from './reviewLines';
 import { markIn } from './search';
@@ -268,6 +268,7 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   const topic = conversation?.topic?.name;
   const mentioned = useMemo(() => mentions(underID === undefined && !own ? all : NO_MESSAGES, topic), [all, topic, underID, own]);
   useReads([...mentioned.values()].slice(-FOLLOWED).map(each => each.reference), log);
+  useReadBack();
   const previewOf = usePreviews();
   const happened = reviewLines(mentioned, previewOf, past?.messages.at(-1)?.sentAt).filter(line => undrawn === 0 || line.at >= messages[0].sentAt);
   const nexts = nextSteps(happened);

@@ -18,6 +18,7 @@ import { NO_CHAT, type ChatMessage, type ChatState } from '@shifting/remote/cont
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { prDetail, timelineActivity, timelineComment } from '../../pulls/fixtures/pullRequest';
 import type { LocalMergeDto, MergeResultDto, PullRequestDetailDto } from '../../types';
+import { LayerCovered } from '../../Zoom';
 import ChatsPage from '../ChatsPage';
 import { readChat } from '../chatStore';
 import '../../index.css';
@@ -83,12 +84,15 @@ async function chat(first: Partial<PullRequestDetailDto>, answers: { merge?: (st
   window.location.hash = `#/chats/${JANE.id}`;
   const visible = showPage(), { host, root, dispose } = createFixtureRoot('main');
   host.style.cssText = 'position:fixed;inset:0;display:block';
-  flushSync(() => root.render(<ChatsPage key={number} />));
+  const cover = (by: boolean) => flushSync(() => root.render(<LayerCovered.Provider value={by}><ChatsPage key={number} /></LayerCovered.Provider>));
+  cover(false);
   await until(() => host.querySelector('.chat-embed:not(:empty)') !== null, 'The pull request is read');
   await settle();
   const card = () => host.querySelector<HTMLElement>('.chat-next');
   return {
     number, calls, reads, opened, card, host,
+    /** A page opens over the chat, or closes. */
+    cover,
     says: () => [...card()?.querySelectorAll('.chat-two > span') ?? []].map(line => line.textContent).join(' | '),
     buttons: () => [...card()?.querySelectorAll('button') ?? []].map(each => each.textContent),
     /** GitHub has it so from now on. */
@@ -257,6 +261,27 @@ export const run = () => runScenarios([
       it.reads.length = 0;
       await it.tick(121_000);
       assert(!it.reads.includes('comments'), `Nothing waits for a comment: ${it.reads.join()}`);
+    }
+    finally { it.leave(); }
+  }],
+  ['What was done on its page shows as that closes, and nothing is asked after another page', async () => {
+    const it = await chat({ recentActivity: [] });
+    try {
+      assert(it.card() === null && it.lines().length === 0, 'Nobody approved it yet');
+      element('.slate-prs-title', it.host).click();
+      assert(it.opened.length === 1, 'Its page opens over the chat');
+      it.cover(true);
+      it.turns({ recentActivity: [approved] });
+      await settle();
+      assert(it.card() === null, 'The chat waits');
+      it.cover(false);
+      await until(() => it.buttons().join() === 'Merge when ready', `The approval and the next step are there: ${it.lines().join()} ${it.says()}`);
+      it.reads.length = 0;
+      window.dispatchEvent(new CustomEvent(ZOOM_REFERENCE, { detail: { kind: 'task', workspaceId: 'repo', taskId: 'task' } }));
+      it.cover(true);
+      it.cover(false);
+      await settle();
+      assert(!it.reads.includes('comments'), `A task says nothing new about it: ${it.reads.join()}`);
     }
     finally { it.leave(); }
   }],
