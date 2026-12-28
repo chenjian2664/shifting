@@ -49,6 +49,9 @@ import io.github.shiftinglabs.shifting.app.service.pr.CheckProgress;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
+import io.github.shiftinglabs.shifting.core.backport.BackportChain;
+import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRunId;
@@ -88,6 +91,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.MockMakers;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -113,6 +117,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestRunningTaskReader
 {
@@ -141,8 +146,9 @@ class TestRunningTaskReader
     private final RecentStore recent = mock(RecentStore.class);
     private final SlackHandoffStore handoffs = mock(SlackHandoffStore.class);
     private final HomeTaskStartStore homeStarts = mock(HomeTaskStartStore.class);
+    private final BackportChainStore chains = mock(BackportChainStore.class);
     private final RunningTaskReader reader = new RunningTaskReader(workspaces, tasks, turns, approvals, queues, reviews, cherryPicks, ciFixes, ciAutofix, pullRequests, pullDetails,
-            ownership, related, issues, jiraIssues, models, details, recent, handoffs, homeStarts, clock);
+            ownership, related, issues, jiraIssues, models, details, recent, handoffs, homeStarts, chains, clock);
 
     @BeforeEach
     void setup()
@@ -794,6 +800,27 @@ class TestRunningTaskReader
         assertThat(reader.current()).extracting(RunningTask::id, RunningTask::parentId).containsExactlyInAnyOrder(
                 tuple(source.id().toString(), Optional.empty()),
                 tuple(port.id().toString(), Optional.of(source.id().toString())));
+    }
+
+    @Test
+    void aBackportHangsUnderTheTaskThatAskedForIt()
+    {
+        AgentTask source = task(true);
+        AgentTask picked = task(true);
+        when(tasks.listByWorkspace("workspace")).thenReturn(ImmutableList.of(source, picked));
+        when(turns.findLatest(ImmutableSet.of(source.id(), picked.id())))
+                .thenReturn(ImmutableMap.of(source.id(), turn(source, NOW), picked.id(), turn(picked, NOW)));
+        BackportChain chain = mock(BackportChain.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(chain.requestingTaskId()).thenReturn(Optional.of(source.id().toString()));
+        when(chain.hops()).thenReturn(ImmutableList.of(mock(BackportChain.Hop.class, withSettings().mockMaker(MockMakers.INLINE))));
+        when(chain.executionKey(0)).thenReturn("backport:chain:0");
+        when(chains.list()).thenReturn(ImmutableList.of(chain));
+        CherryPickExecution execution = mock(CherryPickExecution.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(execution.agentTaskId()).thenReturn(Optional.of(picked.id().toString()));
+        when(cherryPicks.findByIdempotencyKey("backport:chain:0")).thenReturn(Optional.of(execution));
+
+        assertThat(reader.current()).filteredOn(row -> row.parentId().isPresent()).extracting(row -> row.parentId().orElseThrow())
+                .containsExactly(source.id().toString());
     }
 
     private static RelatedWorkspaceWork.Link link(AgentTask source, AgentTask fix, boolean waits)
