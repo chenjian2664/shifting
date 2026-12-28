@@ -20,7 +20,7 @@ import type { AppNotice } from '../notices/contracts';
 import { EMPTY_TIMELINE_PAYLOAD } from '../pulls/model';
 import type { AgendaItemDto, PullRequestDto, PullTimelineCommentDto, WaitingDto } from '../types';
 import { askedLong, askedRow, askedShort, commentCounts, handledCount, nextReview, reminderOf, resultOf, resultWords, reviewOfCard, reviewsOf, runEnd, runEntries, sinceRange, sinceReview,
-  toPrepare, withoutReviews, type Review, type RunResults } from './model';
+  reviewerSays, toPrepare, withoutReviews, type Review, type RunResults } from './model';
 
 const NOW = Date.parse('2026-12-23T12:00:00Z');
 const hoursAgo = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
@@ -39,7 +39,7 @@ const digest = (id: string, review: Partial<DigestReview>): ResultDigest => ({ n
 const cardsOf = (...found: [AppNotice, ResultDigest?][]) => waitingCards(found.map(([each]) => each), [], new Map(found.flatMap(([each, read]) => read === undefined ? [] : [[each.id, read]])));
 const reviews = (input: Partial<Parameters<typeof reviewsOf>[0]>) => reviewsOf({ waiting: [], prs: [], cards: [], tasks: [], viewer: 'you', now: NOW, ...input });
 const review = (number: number, fields: Partial<Review> = {}): Review => ({ key: `owner/repo#${number}`, ref: `pr:owner/repo#${number}`, repo: 'owner/repo', number, title: `Change ${number}`,
-  author: 'sam', workspaceId: 'ws', at: hoursAgo(5), again: false, commits: 0, unasked: null, followed: false, ready: null, reading: false, result: null, pr: row(number), ...fields });
+  author: 'sam', workspaceId: 'ws', at: hoursAgo(5), again: false, commits: 0, unasked: null, followed: false, ready: null, reading: false, ended: null, result: null, pr: row(number), ...fields });
 
 describe('Who asks for a review', () => {
   it('counts a request by name, and leaves new commits nobody asked about apart with their reason', () => {
@@ -98,6 +98,27 @@ describe('What the user’s reviewer has ready', () => {
     const result = (...found: [AppNotice, ResultDigest?][]) => reviews({ waiting, prs: [row(1)], cards: cardsOf(...found) }).asked[0].result;
     expect(result([notice('old', 1, { occurredAt: hoursAgo(8) }), digest('old', {})], [notice('failed', 1, { kind: 'FAILURE' })])).toBe('failed');
     expect(result([notice('other', 2)], [notice('approval', 1, { kind: 'APPROVAL' })])).toBeNull();
+  });
+
+  it('knows what it left for as long as the queue says so, by the rule of its page', () => {
+    const left = (reviewer: WaitingDto['reviewer'], ...found: [AppNotice, ResultDigest?][]) => {
+      const { ready, ended } = reviews({ waiting: [{ ...waiting[0], reviewer }], prs: [row(1)], cards: cardsOf(...found) }).asked[0];
+      return [ready, ended];
+    };
+    expect(left({ state: 'READ', comments: 4 })).toEqual([4, null]);
+    expect(left({ state: 'READ', comments: 1 }, [notice('n', 1), digest('n', { findings: [finding('a'), finding('not selected')] })])).toEqual([1, null]);
+    expect(left({ state: 'FAILED', comments: 0 }, [notice('n', 1, { kind: 'FAILURE' })])).toEqual([null, 'FAILED']);
+    expect(left({ state: 'STOPPED', comments: 0 })).toEqual([null, 'STOPPED']);
+    // It ended a moment ago, before the queue was read again.
+    expect(left(null, [notice('n', 1), digest('n', { findings: [finding('a')] })])).toEqual([1, null]);
+  });
+
+  it('says that opening a review has it read only where that is so', () => {
+    expect(reviewerSays(review(1), true)).toBe('Your reviewer starts on it when you open it.');
+    expect(reviewerSays(review(1), false)).toBeNull();
+    expect(reviewerSays(review(1, { workspaceId: undefined }), true)).toBeNull();
+    expect(reviewerSays(review(1, { ended: 'STOPPED' }), true)).toBeNull();
+    expect(reviewerSays(review(1, { ready: 2, reading: true }), true)).toBe('Your reviewer is reading it now.');
   });
 
   it('shows a review at work', () => {

@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.RefInfo;
 import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantPermissions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
+import io.github.shiftinglabs.shifting.app.notices.ReviewerStand;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.story.StoryLinks;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
@@ -256,6 +257,16 @@ class TestAgendaService
         assertThat(view.waiting().getFirst().item().at()).contains(MORNING.minus(Duration.ofDays(2)));
         // A workspace's own picks answer no one, so its view has no queue.
         assertThat(agenda.today(Optional.of("ws1")).waiting()).isEmpty();
+    }
+
+    @Test
+    void aRequestForAReviewSaysHowTheUsersReviewerLeftIt()
+    {
+        ReviewerStand read = new ReviewerStand(ReviewerStand.State.READ, 2);
+        when(reader.reviewer(any())).thenReturn(Optional.of(read));
+
+        assertThat(agenda.today(Optional.empty()).waiting()).extracting(waiting -> waiting.item().action(), AgendaView.Waiting::reviewer)
+                .containsExactly(tuple("re_review", Optional.of(read)), tuple("merge", Optional.empty()));
     }
 
     @Test

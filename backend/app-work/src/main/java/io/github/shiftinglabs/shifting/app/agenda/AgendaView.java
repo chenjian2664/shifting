@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.agenda;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.activity.Finishes;
+import io.github.shiftinglabs.shifting.app.notices.ReviewerStand;
 import io.github.shiftinglabs.shifting.app.story.StoryLink;
 import io.github.shiftinglabs.shifting.core.domain.AgendaCalendar;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
@@ -74,8 +75,10 @@ public record AgendaView(String day, Instant generatedAt, List<Item> items, Opti
      *     merging
      * @param also what else the user's own pull request needs, which the same fix takes care of: rerun for failing checks, open for a conflict
      * @param failsAgain its failing checks fail again with the same code, as their logs or a rerun showed, so only a change to the code helps
+     * @param reviewer how the user's reviewer left a pull request to review; empty while it has not read the newest commits
      */
-    public record Waiting(String group, Item item, Optional<String> checks, boolean fixable, boolean chore, List<String> also, boolean failsAgain)
+    public record Waiting(String group, Item item, Optional<String> checks, boolean fixable, boolean chore, List<String> also, boolean failsAgain,
+            Optional<ReviewerStand> reviewer)
     {
         public Waiting
         {
@@ -83,6 +86,7 @@ public record AgendaView(String day, Instant generatedAt, List<Item> items, Opti
             requireNonNull(item, "item is null");
             requireNonNull(checks, "checks is null");
             also = ImmutableList.copyOf(also);
+            requireNonNull(reviewer, "reviewer is null");
         }
     }
 

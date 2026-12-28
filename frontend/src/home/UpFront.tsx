@@ -55,7 +55,7 @@ import { DecisionTimeline, TimelineList, isReview, useSaveEvents, receiptEvent, 
 import { ActivitySection, AiSummary, AnswerField, CardHead, DecisionHead, FailedChecks, FailTile, MergeFacts, WaitingItem, approvals, beyondAsk, eventTime, withPeople, type CardKind, type DecisionAsk } from './HomeCard';
 import { CodeComment, DraftFacts, TicketFolds, changesAsked } from './KindFacts';
 import ReviewsLine from '../reviews/ReviewsLine';
-import { LateReview } from '../reviews/LateReview';
+import { LateReview, ReviewerNote } from '../reviews/LateReview';
 import { reviewOfCard, withoutReviews, type Review } from '../reviews/model';
 import { ruleCase, ruleJob, ruleWords, starterQuestion } from '../rules/ruleWords';
 import { reviewRoute } from '../reviews/route';
@@ -1668,7 +1668,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
       <div className="request-body">
         {reason}
         {content(own)}
-        {review?.ready != null && review.ready > 0 && <p className="home-why">{plural(review.ready, 'comment')} {review.ready === 1 ? 'is' : 'are'} ready for you to check.</p>}
+        {review !== undefined && <ReviewerNote review={review} />}
         <div ref={answer.ref} className="decision-answer">
           {ask.thread}
           <CoversLine decision={card.merged} />

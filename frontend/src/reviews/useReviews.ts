@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { RunningTask } from '../agents/runningTaskModel';
 import { localDay, type WaitingCard } from '../assistant/model';
 import { keptMap } from '../home/keptMap';
+import { AGENDA_CHANGED } from '../home/useTodayAgenda';
 import type { AgendaDto, PullRequestDto } from '../types';
 import { NO_REVIEWS, reminderOf, reviewsOf, type Review, type Reviews } from './model';
 
@@ -26,8 +27,17 @@ export function useReviews({ agenda, prs, cards, tasks, viewer }: {
   tasks: readonly RunningTask[];
   viewer: string | null;
 }): Reviews {
-  return useMemo(() => agenda === null ? NO_REVIEWS
+  const reviews = useMemo(() => agenda === null ? NO_REVIEWS
     : reviewsOf({ waiting: agenda.waiting ?? [], prs: prs ?? [], cards, tasks, viewer, now: Date.now() }), [agenda, prs, cards, tasks, viewer]);
+  // What the reviewer left comes with the queue, which is read again as it ends.
+  const reading = reviews.asked.flatMap(review => review.reading ? [review.key] : []).join();
+  const before = useRef(reading);
+  useEffect(() => {
+    if (before.current === reading) return;
+    before.current = reading;
+    window.dispatchEvent(new Event(AGENDA_CHANGED));
+  }, [reading]);
+  return reviews;
 }
 
 /** Each day's reminder, by the local day; only the last day's is kept. */

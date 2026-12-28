@@ -14,13 +14,23 @@
 import type { ReactNode } from 'react';
 import { Eye, Send } from 'lucide-react';
 import { Button } from '@shifting/ui/slate';
+import { useAgentAvailability } from '../agents/availability';
 import { AnswerButtons } from '../assistant/Cards';
+import { useAsk } from '../home/askInCard';
 import { AnswerField } from '../home/HomeCard';
 import { useKept, type Acting } from '../home/hold';
-import type { Review } from './model';
+import { reviewerSays, type Review } from './model';
 import { reviewRoute } from './route';
 
 const CANNOT = 'I can’t get to this one soon. Please don’t wait for me.';
+
+/** What the user's reviewer has for them there already, or that it starts once they open it. */
+export function ReviewerNote({ review }: { review: Review }) {
+  const { enabled } = useAsk();
+  const agents = useAgentAvailability();
+  const says = reviewerSays(review, enabled && agents.review);
+  return says === null ? null : <p className="home-why">{says}</p>;
+}
 
 /**
  * The answers to a review someone has waited for: do it now, which opens it in the run, later, or tell its author not to wait. Telling

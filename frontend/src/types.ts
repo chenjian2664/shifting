@@ -2459,7 +2459,12 @@ export type WaitingDto = {
   chore: boolean;
   /** Its failing checks fail again with the same code, as their logs or a rerun showed, so only a change to the code helps. */
   failsAgain: boolean;
+  /** How the user's reviewer left a pull request to review; null while it has not read the newest commits. */
+  reviewer?: ReviewerStandDto | null;
 };
+
+/** The user's reviewer read all of it and left so many `comments` to check, ended without a whole read, or was stopped by the user. */
+export type ReviewerStandDto = { state: 'READ' | 'FAILED' | 'STOPPED'; comments: number };
 
 /**
  * Which request of one pull request reaches the user. A request is named as its Decide card is: `wait:` and its ref for an item of the

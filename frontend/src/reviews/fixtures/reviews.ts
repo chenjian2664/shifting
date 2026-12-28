@@ -18,7 +18,7 @@ import type { AppNotice } from '../../notices/contracts';
 import { reviewDraftFixture, reviewFixture } from '../../pulls/agent-review/fixtures/review';
 import type { AgentReviewDto, ReviewDraftDto, ReviewFindingDto } from '../../pulls/agent-review/contracts';
 import { pr, prDetail, timelineActivity, timelineComment } from '../../pulls/fixtures/pullRequest';
-import type { AgendaDto, AgendaItemDto, Bridge, DiffCommitDto, DiffFileDto, PullRequestDetailDto, PullRequestDto, UserProfileDto, WaitingDto } from '../../types';
+import type { AgendaDto, AgendaItemDto, Bridge, DiffCommitDto, DiffFileDto, PullRequestDetailDto, PullRequestDto, ReviewerStandDto, UserProfileDto, WaitingDto } from '../../types';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 
 /** People, repositories and changes made up for the reviews' tests. */
@@ -77,7 +77,7 @@ const CHANGES: Change[] = [
 
 const targetOf = ({ repo, number }: Change): AgendaItemDto['target'] => ({ kind: 'PULL', workspaceId: workspaceOf(repo), repo, number, id: `${number}`, connectionId: null, cloudId: null });
 const refOf = ({ repo, number }: Change) => `pr:${repo}#${number}`;
-const waitingOf = (change: Change): WaitingDto => ({ group: 'people', checks: 'passing', fixable: false, chore: false, failsAgain: false,
+const waitingOf = (change: Change): WaitingDto => ({ group: 'people', checks: 'passing', fixable: false, chore: false, failsAgain: false, reviewer: change.number === 503 ? { state: 'READ', comments: FINDINGS.length } : null,
   item: { ref: refOf(change), reason: 'asked', action: change.action, title: change.title, why: change.action === 'review' ? `${change.author} asked for your review` : `${change.author} pushed since your review`,
     at: hoursAgo(change.asked ?? 9), workspaceId: workspaceOf(change.repo), target: targetOf(change), where: null, area: null, size: null, upNextOf: null, explore: null, status: change.number === 477 ? 'fyi' : 'open',
     byYou: false, doneText: change.number === 477 ? 'Rebased, same change' : null, doneAt: null, finish: null, author: change.author } });
@@ -106,7 +106,7 @@ export const reviewOf503 = (): AgentReviewDto => {
     runs: [{ ...base.runs[0], headSha: 'head-503', steps: base.runs[0].steps.map(step => step.validation === null ? step : { ...step, validation: { ...step.validation, selectedFindingIds: FINDINGS.map(each => each.id) } }) }] });
 };
 const NOTICE: AppNotice = { delivery: 'INTERRUPT', deliveryReason: '', report: null, id: 'review-result:503', kind: 'TURN_FINISHED', taskId: 'task-503', workspaceId: 'ws-mirror', turnId: 'turn-503', reviewId: 'review-503',
-  title: 'Review', pullRequest: 'harbor/mirror#503', pullRequestTitle: CHANGES[0].title, changes: null, message: 'Three comments.', repository: 'harbor/mirror', laneId: 'claude', occurredAt: hoursAgo(28) };
+  title: 'Review', pullRequest: 'harbor/mirror#503', pullRequestTitle: CHANGES[0].title, changes: null, message: 'Three comments.', repository: 'harbor/mirror', laneId: 'claude', occurredAt: hoursAgo(20) };
 const DIGEST: ResultDigest = { noticeId: NOTICE.id, host: 'GitHub', pull: null, report: null, options: [], asked: null, message: null, answer: null,
   review: { reviewedHead: 'head-503', currentHead: 'head-503', filesRead: 6, filesChanged: 6, complete: true, omissions: [], warnings: [], commands: [], handled: 0, fixTask: null, submittedAt: null,
     findings: FINDINGS.map(each => ({ id: each.id, label: each.label, title: each.title, body: each.body, severity: each.severity, path: each.path, line: each.startLine, outdated: false, version: 0, revision: 1, ran: null })) } };
@@ -128,7 +128,8 @@ const NEW_FILES: DiffFileDto[] = [
 export type Calls = [string, ...unknown[]][];
 
 /** A pretend app with these reviews, which answers a submission, Later, Dismiss and the rest as the backend does. */
-export function reviewsBridge({ late = false, reading = true }: { /** The first request is old enough for a card in Decide. */ late?: boolean; /** The reviewer is at work on the third. */ reading?: boolean } = {}) {
+export function reviewsBridge({ late = false, reading = true, told = true }: { /** The first request is old enough for a card in Decide. */ late?: boolean; /** The reviewer is at work on the third. */ reading?: boolean;
+  /** The notice of what it left on the first still shows, which it does for a day. */ told?: boolean } = {}) {
   const calls: Calls = [];
   const preview = createPreviewBridge('ws-mirror');
   let waiting = CHANGES.map(waitingOf);
@@ -154,7 +155,7 @@ export function reviewsBridge({ late = false, reading = true }: { /** The first 
     getUserProfile: async () => ({ login: VIEWER, name: 'Jordan Lee', avatarUrl: null }) as unknown as UserProfileDto, getWorkspaceHostingViewer: async () => VIEWER, getRepositoryAvatar: async () => null,
     getAgendaToday: async () => agenda(), pullDecisions: async () => [], homeDecisions: async () => [], assistantFinished: async () => ({ did: [], quiet: [], answering: [] }), decisionTimeline: async () => [], decisionTimelines: async () => [],
     saveDecisionEvents: async () => {}, recordHomeDecision: async () => {}, fetchAuthoredIssues: async () => [], listWorkItems: async () => [], fetchWorkspaceIssueAttention: async () => ({ etag: null, snapshot: null }),
-    fetchAttentionPrs: async () => ({ etag: null, prs: [...rows.values()] }), readAppNotices: async () => ({ notices: [NOTICE], popupIds: [], viewedIds: [], active: true, maxHeight: 0 }),
+    fetchAttentionPrs: async () => ({ etag: null, prs: [...rows.values()] }), readAppNotices: async () => ({ notices: told ? [NOTICE] : [], popupIds: [], viewedIds: [], active: true, maxHeight: 0 }),
     readNoticeDigests: async (asked: { noticeId: string }[]) => asked.some(each => each.noticeId === NOTICE.id) ? [DIGEST] : [], listRunningTasks: async () => tasks,
     findStoredPullRequest: async (_: string, number: number) => rows.get(number) ?? null, findStoredActivity: async (_: string, number: number) => detail(number).recentActivity,
     findStoredPullRequestDescription: async (_: string, number: number) => ({ body: detail(number).body, changedFiles: detail(number).changedFiles, commits: 2 }),
@@ -198,5 +199,10 @@ export function reviewsBridge({ late = false, reading = true }: { /** The first 
     waiting = [...waiting, ...CHANGES.filter(each => each.number === number).map(change => waitingOf({ ...change, action: 'review', asked: 0 }))];
     window.dispatchEvent(new CustomEvent('shifting:pr-monitor-changed'));
   };
-  return { bridge, calls, ask };
+  /** The user's reviewer starts on the first request, or leaves it like this. */
+  const reviewer = (left: ReviewerStandDto | 'READING' | null) => {
+    tasks = left === 'READING' ? [readingTask(CHANGES[0].repo, CHANGES[0].number)] : [];
+    waiting = waiting.map((each, index) => index > 0 ? each : { ...each, reviewer: left === 'READING' ? null : left });
+  };
+  return { bridge, calls, ask, reviewer };
 }

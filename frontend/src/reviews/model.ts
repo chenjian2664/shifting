@@ -51,6 +51,8 @@ export type Review = {
   ready: number | null;
   /** The reviewer is reading it now. */
   reading: boolean;
+  /** How it ended there without a whole read, which opening the review does not start again. */
+  ended: 'FAILED' | 'STOPPED' | null;
   /** The notice of what the reviewer ended with there, a result or a failure. */
   result: string | null;
   /** Its stored row; null before the first read. */
@@ -107,7 +109,9 @@ export function reviewsOf({ waiting, prs, cards, tasks, viewer, now }: {
   const rows = new Map(prs.map(pr => [pullKey(pr.repo, pr.number), pr]));
   const results = readerResults(cards);
   const reading = readingNow(tasks);
-  const state = (key: string) => ({ ...results.get(key) ?? { result: null, ready: null }, reading: reading.has(key), pr: rows.get(key) ?? null });
+  // Its notice says at once what the reviewer ended with, but only for a day; the queue says it for as long as it holds.
+  const state = (key: string, left?: WaitingDto['reviewer']) => ({ ...results.get(key) ?? { result: null, ready: null }, ...left?.state === 'READ' && { ready: left.comments },
+    ended: left == null || left.state === 'READ' ? null : left.state, reading: reading.has(key), pr: rows.get(key) ?? null });
   const asked: Review[] = [];
   const unasked: Review[] = [];
   const listed = new Set<string>();
@@ -129,7 +133,7 @@ export function reviewsOf({ waiting, prs, cards, tasks, viewer, now }: {
       ...workspaceId !== null && { workspaceId }, ...accountId != null && { accountId }, at: followed ? pushedAt : wanted ? item.at : null,
       again: item.action === 're_review' || pr?.reviewedAt != null, commits, followed,
       unasked: wanted ? null : happening !== '' ? happening : commits === 0 ? 'New commits after your review' : `${plural(commits, 'commit')} after your review`,
-      ...state(key),
+      ...state(key, entry.reviewer),
     });
   }
   const mine = (login: string | null) => viewer !== null && login?.toLowerCase() === viewer.toLowerCase();
@@ -173,6 +177,14 @@ export function withoutReviews(cards: WaitingCard[], waiting: readonly WaitingDt
 export function reviewOfCard(card: string, asked: readonly Review[], notices: readonly AppNotice[]): Review | undefined {
   const notice = notices.find(each => each.id === card);
   return asked.find(review => card === `wait:${review.ref}` || notice !== undefined && reviewResult(notice) && notice.pullRequest?.toLowerCase() === review.key);
+}
+
+/** Where the user's reviewer stands with a review, as its card says it; null where there is nothing to say. `starts` is whether opening a review has it read. */
+export function reviewerSays({ reading, ready, ended, workspaceId }: Review, starts: boolean): string | null {
+  if (reading) return 'Your reviewer is reading it now.';
+  if (ready !== null) return ready === 0 ? 'Your reviewer read it and found nothing to comment on.' : `Your reviewer left ${plural(ready, 'comment')} for you to check.`;
+  if (ended !== null) return ended === 'FAILED' ? 'Your reviewer could not finish it.' : null;
+  return starts && workspaceId !== undefined ? 'Your reviewer starts on it when you open it.' : null;
 }
 
 export const repoShort = (repo: string): string => repo.slice(repo.lastIndexOf('/') + 1);

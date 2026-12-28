@@ -548,7 +548,7 @@ public class AgendaService
                         entry.pull().map(PullRequest::ciStatus).map(status -> lower(status.name())),
                         entry.group().equals(WORK) && QueueFixes.words(entry.item().action()).isPresent() && entry.item().target().workspaceId().isPresent(),
                         entry.group().equals(WORK) && Picks.CHORES.contains(entry.item().action()), entry.also().stream().map(action -> lower(action.name())).toList(),
-                        entry.failsAgain()))
+                        entry.failsAgain(), Optional.of(entry.item()).filter(AgendaService::reviews).flatMap(reader::reviewer)))
                 .collect(toImmutableList());
     }
 

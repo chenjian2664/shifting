@@ -16,7 +16,9 @@ import App from '../../App';
 import { forgetCached } from '../../dataCache';
 import { assert, button, changeInput, controlTimers, element, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
+import { refreshRunningTasks } from '../../agents/RunningTasks';
 import { HOLD_MS } from '../../home/hold';
+import { AGENDA_CHANGED } from '../../home/useTodayAgenda';
 import { resetFolds } from '../../home/foldState';
 import { forgetDecideCard, showDecide } from '../../home/UpFront';
 import { REVIEWS, REVIEWS_DONE } from '../route';
@@ -74,7 +76,8 @@ async function review(verdict: 'Comment' | 'Approve' | 'Request changes', label:
 }
 
 async function homeLine() {
-  const app = open('#/home');
+  // The rows count what the reviewer left without its notice, which shows for a day.
+  const app = open('#/home', { told: false });
   try {
     await until(() => line() !== null, 'Home has no line on the reviews');
     const said = [...line()?.querySelectorAll('a, button') ?? []].map(each => (each.querySelector(':scope > span:last-child') ?? each).textContent);
@@ -221,7 +224,7 @@ async function lateRequest() {
   try {
     await until(() => document.querySelector('.decision-box') !== null, 'A request two days old comes back to Decide');
     assert(line()?.textContent?.startsWith('3reviews to do') === true, `The line leaves it out: ${line()?.textContent}`);
-    assert(card().textContent?.includes('kenji-mori still waits for your review. Do it now?') === true && card().textContent?.includes('3 comments are ready for you to check.') === true, 'It asks plainly, and says what is ready');
+    assert(card().textContent?.includes('kenji-mori still waits for your review. Do it now?') === true && card().textContent?.includes('Your reviewer left 3 comments for you to check.') === true, 'It asks plainly, and says what is ready');
     button('Review now', card()).click();
     await until(() => at(503), 'Review now opens it in the run');
     window.location.hash = '#/home';
@@ -244,6 +247,35 @@ async function lateRequest() {
       `The words are posted, the user is no reviewer any more, and what their reviewer found there goes too: ${JSON.stringify(app.calls)}`);
   }
   finally { Date.now = clock; app.dispose(); timers.restore(); }
+}
+
+async function saysWhereTheReviewerStands() {
+  // The reviewer read it two days ago, so its notice is long gone.
+  const app = open('#/home', { late: true, reading: false, told: false });
+  const card = () => element('.upfront-pick.is-request');
+  const said = () => [...card().querySelectorAll('.home-why')].map(each => each.textContent).join(' ');
+  /** The running tasks say it as the app hears of them, and the queue is read once the reviewer starts or ends. */
+  const now = async (left: Parameters<typeof app.reviewer>[0], words: string) => {
+    app.reviewer(left);
+    refreshRunningTasks();
+    if (left !== 'READING') window.dispatchEvent(new Event(AGENDA_CHANGED));
+    await until(() => said() === words, `${JSON.stringify(left)}: ${said()}`);
+  };
+  try {
+    await until(() => document.querySelector('.decision-box') !== null, 'A request two days old comes back to Decide');
+    await until(() => said() === 'Your reviewer left 3 comments for you to check.', `What it left stays known: ${said()}`);
+    await now({ state: 'READ', comments: 1 }, 'Your reviewer left 1 comment for you to check.');
+    await now({ state: 'READ', comments: 0 }, 'Your reviewer read it and found nothing to comment on.');
+    await now({ state: 'FAILED', comments: 0 }, 'Your reviewer could not finish it.');
+    await now({ state: 'STOPPED', comments: 0 }, '');
+    await now(null, 'Your reviewer starts on it when you open it.');
+    await now('READING', 'Your reviewer is reading it now.');
+    // Nothing else tells the card that it ended.
+    app.reviewer({ state: 'READ', comments: 2 });
+    refreshRunningTasks();
+    await until(() => said() === 'Your reviewer left 2 comments for you to check.', `What it left is there as soon as it ends: ${said()}`);
+  }
+  finally { app.dispose(); }
 }
 
 async function alertOpensRun() {
@@ -281,7 +313,7 @@ async function unreadRun() {
 }
 
 export async function run(): Promise<{ name: string; error?: string }[]> {
-  const scenarios = { homeLine, wholeRun, readsAhead, lateRequest, alertOpensRun, unreadRun };
+  const scenarios = { homeLine, wholeRun, readsAhead, lateRequest, saysWhereTheReviewerStands, alertOpensRun, unreadRun };
   const results: { name: string; error?: string }[] = [];
   for (const [name, scenario] of Object.entries(scenarios)) {
     try { await scenario(); results.push({ name }); }

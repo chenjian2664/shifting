@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.app.localreview.AgentFinding;
 import io.github.shiftinglabs.shifting.app.localreview.LocalReviewService;
 import io.github.shiftinglabs.shifting.app.notices.AppNotice;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
+import io.github.shiftinglabs.shifting.app.notices.ReviewerStand;
 import io.github.shiftinglabs.shifting.app.service.attention.AttentionMarkService;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
@@ -297,6 +298,14 @@ public class AgendaReader
         }
         asks.addAll(ticketAsks(tickets(snoozed), refs));
         return new Waiting(asks, mine(pulls, viewer, ImmutableMap.of(), refs), refs, rows);
+    }
+
+    /** How the user's reviewer left a pull request that they are asked to review. Elsewhere than in a watched repository none reads it. */
+    Optional<ReviewerStand> reviewer(AgendaItem item)
+    {
+        AgendaTarget target = item.target();
+        return target.workspaceId().flatMap(workspace -> target.repo().flatMap(repo -> target.number()
+                .flatMap(number -> read("the reviewer of " + item.ref(), () -> notices.reviewer(workspace, repo, number), Optional.<ReviewerStand>empty()))));
     }
 
     private List<RepositoryIssue> openIssues(Workspace workspace)

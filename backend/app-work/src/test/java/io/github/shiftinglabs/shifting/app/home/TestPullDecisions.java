@@ -372,7 +372,7 @@ class TestPullDecisions
         AgendaView.Item item = new AgendaView.Item(REF, "asked", action, "Route reads", "riley left review feedback", Optional.of(at), workspaceId,
                 AgendaTarget.pull(41, "owner/repo", 41, workspaceId), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), "open", false,
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.of("riley"));
-        return new AgendaView.Waiting("work", item, Optional.empty(), true, false, ImmutableList.copyOf(also), false);
+        return new AgendaView.Waiting("work", item, Optional.empty(), true, false, ImmutableList.copyOf(also), false, Optional.empty());
     }
 
     private static AgendaView view(AgendaView.Waiting... waiting)

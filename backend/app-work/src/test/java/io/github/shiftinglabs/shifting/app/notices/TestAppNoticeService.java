@@ -96,10 +96,13 @@ import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewAnchor;
 import io.github.shiftinglabs.shifting.core.review.ReviewCommit;
+import io.github.shiftinglabs.shifting.core.review.ReviewCoverage;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
+import io.github.shiftinglabs.shifting.core.review.ReviewInvestigation;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
 import io.github.shiftinglabs.shifting.core.review.ReviewRunOverview;
 import io.github.shiftinglabs.shifting.core.review.ReviewStep;
+import io.github.shiftinglabs.shifting.core.review.ReviewValidation;
 import io.github.shiftinglabs.shifting.core.store.ArtifactStore;
 import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
@@ -123,6 +126,7 @@ import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.perspectives;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static java.util.Comparator.comparing;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1169,6 +1173,43 @@ class TestAppNoticeService
     }
 
     @Test
+    void whatTheReviewerLeftHoldsUntilNewCommitsArrive()
+    {
+        AgentReview review = pullRequestReview("review", "workspace", "owner/repo", 42, task.id().toString(), NOW).withObservedHead("head", NOW);
+        assertThat(service.reviewer("workspace", "owner/repo", 42)).isEmpty();
+        when(reviews.findOpenReview("workspace", "owner/repo", 42)).thenReturn(Optional.of(review));
+        assertThat(service.reviewer("workspace", "owner/repo", 42)).isEmpty();
+
+        // The page shows what the report selected and what a discussion found, until it is sent or settled.
+        ReviewFinding chosen = finding("chosen", 1, "Unchecked cast", "Medium", "src/Cast.java", 12);
+        when(reviews.listFindings(review.id())).thenReturn(ImmutableList.of(chosen, finding("left out", 2, "Long line", "Low", "src/Cast.java", 14),
+                discussed("asked", ReviewFinding.State.OPEN), discussed("sent", ReviewFinding.State.RESOLVED)));
+        showRuns(review, read(review, true, "chosen"));
+        assertThat(service.reviewer("workspace", "owner/repo", 42)).contains(new ReviewerStand(ReviewerStand.State.READ, 2));
+        writeReview(review);
+        when(reviews.listFindings(review.id())).thenReturn(ImmutableList.of(chosen.withState(ReviewFinding.State.RESOLVED, Optional.empty(), NOW)));
+        assertThat(service.reviewer("workspace", "owner/repo", 42)).contains(new ReviewerStand(ReviewerStand.State.READ, 0));
+
+        when(reviews.findOpenReview("workspace", "owner/repo", 42)).thenReturn(Optional.of(review.withObservedHead("newer", NOW)));
+        assertThat(service.reviewer("workspace", "owner/repo", 42)).isEmpty();
+    }
+
+    @Test
+    void aReviewerThatEndedWithoutAWholeReadStaysSoThroughNewCommits()
+    {
+        AgentReview review = pullRequestReview("review", "workspace", "owner/repo", 42, task.id().toString(), NOW).withObservedHead("newer", NOW);
+        when(reviews.findOpenReview("workspace", "owner/repo", 42)).thenReturn(Optional.of(review));
+        showRuns(review, read(review, false));
+        assertThat(service.reviewer("workspace", "owner/repo", 42)).contains(new ReviewerStand(ReviewerStand.State.FAILED, 0));
+        showRuns(review, reviewRun(review, ReviewRun.State.INCOMPLETE));
+        assertThat(service.reviewer("workspace", "owner/repo", 42)).contains(new ReviewerStand(ReviewerStand.State.FAILED, 0));
+        showRuns(review, reviewRun(review, ReviewRun.State.STOPPED));
+        assertThat(service.reviewer("workspace", "owner/repo", 42)).contains(new ReviewerStand(ReviewerStand.State.STOPPED, 0));
+        showRuns(review, reviewRun(review, ReviewRun.State.RUNNING));
+        assertThat(service.reviewer("workspace", "owner/repo", 42)).isEmpty();
+    }
+
+    @Test
     void aReviewVerdictIsReadAgainOnlyAfterAReviewWrite()
     {
         AgentTask reviewer = created(TaskId.random(), task.workspaceId(), false, "Review owner/repo#42", task.laneId(),
@@ -1757,6 +1798,26 @@ class TestAppNoticeService
                 Optional.of(new ReviewAnchor(path, "RIGHT", line, line, ImmutableList.of(), ImmutableList.of())),
                 ImmutableList.of(), 1, ReviewFinding.State.OPEN, Optional.empty(), "head",
                 false, 0, NOW, NOW, ImmutableList.of(), ReviewFinding.Origin.AUTOMATIC, Optional.empty());
+    }
+
+    private static ReviewFinding discussed(String id, ReviewFinding.State state)
+    {
+        return new ReviewFinding(id, "review", "run", 3, "Question: is this used?", "It has no caller.", Optional.empty(), Optional.empty(), Optional.empty(),
+                ImmutableList.of(), 1, state, Optional.empty(), "head", false, 0, NOW, NOW, ImmutableList.of(), ReviewFinding.Origin.DISCUSSION, Optional.empty());
+    }
+
+    /** The accepted run of a review whose report selected these findings; not {@code whole}, it left something out. */
+    private static ReviewRun read(AgentReview review, boolean whole, String... selected)
+    {
+        ReviewCoverage coverage = new ReviewCoverage(whole, ImmutableList.of(), ImmutableList.of(), NOW);
+        ReviewStep read = ReviewStep.initial().withInvestigation(new ReviewInvestigation("Guard the parser", ImmutableList.of("src/Cast.java"), ImmutableList.of(),
+                ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), Optional.empty(), perspectives(), Optional.empty()));
+        ReviewStep report = read.next(ReviewStep.Kind.VALIDATE).withValidation(new ReviewValidation(1, ImmutableList.of(), coverage, ImmutableList.of(),
+                ImmutableList.copyOf(selected), "Ranked by consequence", ImmutableList.of(), Optional.empty()));
+        return new ReviewRun("run", review.id(), 1, ReviewRun.Scope.FULL, "main", "base", "base", "head", Optional.empty(), Optional.empty(),
+                ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ReviewRun.State.ACCEPTED, Optional.of(coverage), Optional.empty(),
+                ImmutableList.of(read, report), false, ImmutableMap.of(), ImmutableMap.of(), ImmutableList.of(), Optional.empty(), 0, NOW, NOW.plusSeconds(10),
+                Optional.of(NOW.plusSeconds(10)));
     }
 
     private static ReviewRun reviewRun(AgentReview review, ReviewRun.State state)

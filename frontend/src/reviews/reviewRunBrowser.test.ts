@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'goes through the reviews people asked for, one after another, from Home and back',
-  expected: 6,
+  expected: 7,
   timeout: 60_000,
   fixture: { prefix: 'shifting-review-run-', entry: 'src/reviews/fixtures/reviewRunBrowser.tsx', global: 'ReviewRunTests', styles: true, width: 1460, height: 900, timeoutMs: 60_000 },
 }]);

@@ -157,7 +157,9 @@ that leads is on screen, so a failed or late read shows more cards, never fewer.
 The Mac takes review requests out of that queue in the window
 (`frontend/src/reviews`), with the results of the user's reviewer on the same pull
 requests, and draws them as Home's line and as a run. The queue the backend serves
-is unchanged, so the phone lists each request on its own. An approval or a question
+is unchanged, so the phone lists each request on its own. It says of each request how
+that reviewer left it, by the rule of the pull request's page and until newer commits
+arrive, because the notice of a result is listed for a day only. An approval or a question
 an agent waits on stays in Decide, and so does a review the user started without
 being asked. The run is a route per pull request over the shared pull request page,
 which learns of it through `PullRunContext`; its list draws into the left column,

@@ -43,6 +43,7 @@ import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
+import io.github.shiftinglabs.shifting.app.review.ReviewSelection;
 import io.github.shiftinglabs.shifting.app.rules.RuleWork;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicNextWork;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
@@ -873,6 +874,17 @@ public class AppNoticeService
         return round(review).verdict();
     }
 
+    /**
+     * How the user's reviewer left a pull request, for as long as that holds. Empty while it has not read the newest commits, which it does once the
+     * user opens the pull request to review it.
+     */
+    public Optional<ReviewerStand> reviewer(String workspaceId, String repo, int number)
+    {
+        return reviews.findOpenReview(workspaceId, repo, number).flatMap(review -> round(review).ended()
+                .filter(ended -> ended.stand().state() != ReviewerStand.State.READ || review.observedHeadSha().filter(ended.head()::equals).isPresent())
+                .map(Ended::stand));
+    }
+
     private Round round(AgentReview review)
     {
         // The version and the count are read before the rows, so a write landing in between makes the next rebuild read them again.
@@ -897,7 +909,20 @@ public class AppNoticeService
         Optional<NewLinesRead> newLines = runs.stream().filter(run -> !run.carried()).reduce((first, last) -> last)
                 .filter(run -> run.newLinesOnly() && run.endedAt().isPresent())
                 .map(run -> new NewLinesRead(run.id(), run.state(), verdict.map(Verdict::found).or(run::outcome).orElse(""), run.endedAt().orElseThrow()));
-        return new Round(verdict, newLines);
+        Optional<Ended> ended = runs.stream().reduce((first, last) -> last).filter(run -> !run.active()).map(run -> new Ended(run.headSha(), stand(run, runs)));
+        return new Round(verdict, newLines, ended);
+    }
+
+    /** What the latest round leaves the user, by the rule of the pull request's page: of an accepted, whole read the comments that its report selected. */
+    private ReviewerStand stand(ReviewRun latest, List<ReviewRun> runs)
+    {
+        if (latest.state() != ReviewRun.State.ACCEPTED || latest.coverage().filter(coverage -> coverage.complete() && coverage.omissions().isEmpty()).isEmpty()) {
+            return new ReviewerStand(latest.state() == ReviewRun.State.STOPPED ? ReviewerStand.State.STOPPED : ReviewerStand.State.FAILED, 0);
+        }
+        return new ReviewerStand(ReviewerStand.State.READ, (int) reviews.listFindings(latest.reviewId()).stream()
+                .filter(finding -> finding.state() == ReviewFinding.State.OPEN
+                        && (finding.origin() == ReviewFinding.Origin.DISCUSSION || ReviewSelection.selected(finding, runs)))
+                .count());
     }
 
     private record Verdict(Set<String> turnIds, String found) {}
@@ -905,8 +930,11 @@ public class AppNoticeService
     /** How a round that read only the new lines ended. It has no turn, so its result goes by the run. */
     private record NewLinesRead(String runId, ReviewRun.State state, String message, Instant endedAt) {}
 
-    /** What the review's latest round came to. */
-    private record Round(Optional<Verdict> verdict, Optional<NewLinesRead> newLines) {}
+    /** How the latest round left the reviewer, and the commit it was about. */
+    private record Ended(String head, ReviewerStand stand) {}
+
+    /** What the review's latest round came to; {@code ended} is empty while it runs. */
+    private record Round(Optional<Verdict> verdict, Optional<NewLinesRead> newLines, Optional<Ended> ended) {}
 
     private record HeldRound(String version, long written, Round round) {}
 

@@ -325,14 +325,15 @@ workspace holds a repository’s tasks, PRs, work items, commits, and memory.
   already in Decide or in the reviews line.
 - **Reviews to do**, the line under your work, counts the reviews people asked
   you for by name, and names who has waited longest and for what. **3 more**
-  opens the others in place, each with how many of your comments were acted on or,
-  for a day after it read one, how many your reviewer has ready; **Hide** folds
+  opens the others in place, each with how many of your comments were acted on and
+  how many your reviewer left for you to check; **Hide** folds
   them again. **Start reviewing**, or a row, takes you
   [through them one after another](#go-through-your-reviews). These requests
   take no cards in Decide. When someone has waited two days, the one waiting
-  longest comes back there, one a day: **Review now** opens it, **Later** sets it
-  aside, and **I can't review it** posts your words on the pull request and takes
-  you off its reviewers.
+  longest comes back there, one a day. Its card says what your reviewer left for
+  you, or that it starts once you open the pull request. **Review now** opens it,
+  **Later** sets it aside, and **I can't review it** posts your words on the pull
+  request and takes you off its reviewers.
 - Each pull request shares one **Decide** card with its linked tasks. A task
   without a pull request has its own card. However many requests a pull request
   has, it asks you once:
@@ -1439,8 +1440,9 @@ menu has **Dismiss** and **Not interested** too. **×** over the list goes back 
 Home.
 
 In a watched repository, your reviewer reads the pull request you are on, then the
-next one. You can start without waiting for it. It stops reading once you submit or
-dismiss that review; one you set aside is ready when it comes back.
+next one, unless it already read their newest commits. You can start without waiting
+for it. It stops reading once you submit or dismiss that review; one you set aside is
+ready when it comes back.
 
 **Nobody asked**, folded under the list, holds pull requests that changed after
 your review and those that ask your team but not you. Each says why it is there.
