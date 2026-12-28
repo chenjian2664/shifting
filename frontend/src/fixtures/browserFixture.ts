@@ -124,6 +124,8 @@ async function runBuiltFixture<T>(fixture: BrowserFixture, bundle: string): Prom
         // Hidden windows under Xvfb throttle the animation frames that the browser tests wait for.
         const show = process.platform === 'linux' && Boolean(process.env.CI);
         const window = new BrowserWindow({ show, webPreferences: { backgroundThrottling: false${preload} } });
+        // The display has a pointer of its own, and what opens under it would count as pointed at. Fixtures send their own events.
+        if (show) window.setIgnoreMouseEvents(true);
         ${size}
         const untilWidth = width => window.webContents.executeJavaScript(
           'new Promise(resolve => { const check = () => innerWidth === ' + width + ' ? resolve() : requestAnimationFrame(check); check(); })');
