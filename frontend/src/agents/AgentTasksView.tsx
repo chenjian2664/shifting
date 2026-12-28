@@ -1108,7 +1108,7 @@ export function TaskComposer({
     return true;
   };
   return (
-    <div className="agt-compose-dock">
+    <div className="agt-compose-dock" data-main-composer="">
       {onReadSettings !== undefined ? <Failure line title="Couldn’t load your automation settings" why={blocker} onRetry={onReadSettings} /> : blocker !== null && (
         <div className="agt-compose-blocker" role="status">
           {blocker}

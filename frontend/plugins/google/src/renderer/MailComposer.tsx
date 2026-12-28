@@ -71,7 +71,7 @@ export function MailReply({ draft, from, onChange, onReview, onDiscard }: {
   }, []);
   const to = draft.source !== null && draft.to.length === 1 && draft.to[0] === draft.source.from.email ? display(draft.source.from) : draft.to.join(', ');
   const ready = readyToSend(draft);
-  return <form className="gw-under" aria-label={draftTitle[draft.kind]} onSubmit={event => { event.preventDefault(); if (ready) onReview(); }}>
+  return <form className="gw-under" data-main-composer="" aria-label={draftTitle[draft.kind]} onSubmit={event => { event.preventDefault(); if (ready) onReview(); }}>
     <ThinComposer destination={<><Mail aria-hidden="true" /><span className="gw-cut">Replies to <b>{to}</b>{draft.cc.length > 0 && <> and <b>{draft.cc.join(', ')}</b></>} from <b>{from}</b></span></>}
       field={<>
         {people && <div className="gw-under__people">
@@ -108,7 +108,7 @@ export default function MailComposer({ draft, from, send, onChange, onReview, on
     ? `${display(draft.source.from)}'s message of ${fullTime(draft.source.date)}, forwarded below${draft.source.attachments.length ? ' with its attachments' : ''}`
     : `${display(draft.source.from)}'s message of ${fullTime(draft.source.date)}, quoted below`);
   if (send.state === 'editing') {
-    return <form className="gw-compose" aria-label={draftTitle[draft.kind]} onSubmit={event => { event.preventDefault(); if (ready) onReview(); }}>
+    return <form className="gw-compose" data-main-composer="" aria-label={draftTitle[draft.kind]} onSubmit={event => { event.preventDefault(); if (ready) onReview(); }}>
       <div className="gw-pane-head">
         <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Back to the message" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
         <span>{draftTitle[draft.kind]}</span>

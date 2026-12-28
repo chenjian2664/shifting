@@ -1839,7 +1839,7 @@ export function ConversationComposer({
     nextCaret.current = null;
   });
   return (
-    <div className="agt-compose-dock is-task">
+    <div className="agt-compose-dock is-task" data-main-composer="">
       <Composer variant="thin" inputRef={setComposerRef} value={field} inlineHighlights={work.box.inlineHighlights} busy={sending} disabled={disabled}
         aria-label="Message the agent" placeholder={connection === 'connecting' ? 'Connecting…' : closing ? 'Closing…'
           : placeholder ?? (running && turnControls && !routedToCi ? 'Add to this turn, or line up the next one' : 'Send a follow-up…')}

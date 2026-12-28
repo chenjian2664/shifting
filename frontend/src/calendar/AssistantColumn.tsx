@@ -139,7 +139,7 @@ export function CalendarComposer({ draft, files, about, onLeaveOut, rest, placeh
   const text = draft.trim();
   const [used, setUsed] = useState(false);
   return (
-    <div className="cal-ask" onFocus={() => setUsed(true)} onBlur={() => setUsed(false)}>
+    <div className="cal-ask" data-main-composer="" onFocus={() => setUsed(true)} onBlur={() => setUsed(false)}>
       <Composer variant="fat" inputRef={inputRef} aria-label="Ask the Assistant" placeholder={used ? placeholder : rest} value={draft} maxLength={16 * 1024} busy={busy}
         onChange={event => onDraft(event.target.value)} onPaste={files.paste} onKeyDown={event => {
           if (suggestion === null || event.defaultPrevented || !takesSuggestion(event, draft)) return;

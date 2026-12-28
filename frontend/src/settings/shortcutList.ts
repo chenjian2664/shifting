@@ -40,6 +40,7 @@ export const SHORTCUTS: { title: string; note?: string; rows: Shortcut[] }[] = [
     app('settings', 'Settings', 'In a workspace, its own settings.'),
   ] },
   { title: 'On a page', rows: [
+    { name: 'Write in the page’s main box', keys: ['I'], when: 'not while typing', more: 'A comment, or a message to an agent, the Assistant or a chat.' },
     { name: 'Find', keys: ['⌘ F'], more: 'On a list of pull requests, its search.' },
     { name: 'Next match, previous match', keys: ['↵', '⇧ ↵'] },
     { name: 'View of the pull requests, by number', keys: ['⌥ ⌘ 1–6'] },

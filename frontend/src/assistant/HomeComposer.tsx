@@ -118,7 +118,7 @@ function AskBox({ target, caret }: {
   };
   const stop = draft.text.trim() === '' ? target.onStop : undefined;
   return (
-    <div ref={root} className="assistant-home" data-ask={id}
+    <div ref={root} className="assistant-home" data-ask={id} data-main-composer=""
       onKeyDown={event => {
         if (event.defaultPrevented || event.key !== 'Escape' || !sharing) return;
         event.preventDefault();

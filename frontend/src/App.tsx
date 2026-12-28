@@ -54,6 +54,7 @@ import { showDecide } from './home/UpFront';
 import ReviewRun from './reviews/ReviewRun';
 import { SHOW_GROUP_PAGE } from './browserGroups';
 import TeamsPage from './teams/TeamsPage';
+import { watchMainComposer } from './mainComposer';
 import { watchTips } from './tips';
 import { GITHUB_ACCOUNT_CHANGED } from './teams/useTeams';
 import { reloadHandled } from './home/attention';
@@ -169,6 +170,7 @@ function composer(selector: string): HTMLTextAreaElement | undefined {
 export default function App() {
   useEffect(watchHands, []);
   useEffect(watchSoft, []);
+  useEffect(watchMainComposer, []);
   useEffect(watchTips, []);
   return <AgentAvailabilityProvider><SmallCards><AppContent /></SmallCards></AgentAvailabilityProvider>;
 }

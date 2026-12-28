@@ -117,6 +117,12 @@ page too, unless the site uses **⌘K** itself. **⌥⌘1–6** selects PR list 
 **⌥⌘1–4** selects Circle
 tabs.
 
+**I** puts the caret in the page's main box and scrolls to it: the comment box
+under a pull request, issue or ticket, or the message box of a task, a review,
+a chat, Home or the Assistant. When a page shows two, it takes the one in the
+pane you last used, else the first. While you type, it is a letter like any
+other.
+
 **⌥⌘←** and **⌥⌘→**, or **⌘[** and **⌘]**, go back and forward through
 everything you open: pull requests, issues, tickets, tasks, places such as Home,
 and web pages. In a web page, Back first undoes the links you followed since you

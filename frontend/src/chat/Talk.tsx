@@ -405,7 +405,7 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
     </div>
     {under === undefined && (past !== null || away) && <div className="chat-latest"><Button type="button" variant="outline" size="sm" className="dark:bg-popover" onClick={toLatest}>
       <ArrowDown size={16} aria-hidden="true" />{say.latest}{unread > 0 && <span className="slate-convo-unread" aria-label={`${unread} unread`}>{badgeCount(unread)}</span>}</Button></div>}
-    <div className="chat-foot">
+    <div className="chat-foot" data-main-composer="">
       {error !== null && <p className="chat-error" role="alert">{error}</p>}
       {troubles.map(({ words, room: full }) => <p key={words} className="chat-error" role="alert">{words}{full === true && <> <button type="button" className="slate-msg-link" onClick={() => setSentOpen(true)}>See what you sent</button></>}</p>)}
       {own && adding > 0 && <p className="chat-muted chat-small" role="status">Getting {plural(adding, 'file')} ready…</p>}

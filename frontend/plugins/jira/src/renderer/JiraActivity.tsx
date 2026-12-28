@@ -165,7 +165,7 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
   const line = shown.findIndex(entry => !entry.fresh);
   return <section className="jira-activity" aria-label="Activity">
     <header><h3>Activity</h3><SegmentedControl size="sm" aria-label="Activity" options={VIEWS} value={view} onValueChange={value => { setView(value); setWhole(false); }} /></header>
-    <form className="jira-composer" onSubmit={event => { event.preventDefault(); send(); }}>
+    <form className="jira-composer" data-main-composer="" onSubmit={event => { event.preventDefault(); send(); }}>
       <ThinComposer field={<JiraMentionTextarea people={people} textareaRef={box} disabled={disabled} aria-label="Add a comment" placeholder="Comment, or @ someone" value={draft} onValue={setDraft} />}
         notice={wordsError !== null && <p className="jira-beside__error" role="alert">{wordsError}</p>} end={<span className="jira-muted">Posts on Jira as you</span>}>
         <Button size="sm" type="submit" title="Comment (⌘Enter)" disabled={disabled || draft.trim() === ''}>Comment</Button>

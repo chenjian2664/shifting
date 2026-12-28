@@ -1262,7 +1262,7 @@ export function DiscussionComposer({
   };
   const canPost = body.trim() !== '' && closing === null && !command.loading;
   return (
-    <section className="pr-composer">
+    <section className="pr-composer" data-main-composer="">
       <CommentHeading viewer={viewer}>Add a comment</CommentHeading>
       <MarkdownComposer value={body} repository={repository} pictures={{ page: page ?? null, until: 'you comment' }} preview={preview} textareaRef={textareaRef} onChange={setBody} busy={closing !== null}
         onPreviewChange={next => {

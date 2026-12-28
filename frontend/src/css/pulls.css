@@ -830,7 +830,7 @@
 @media (prefers-reduced-motion: reduce) { .pull-wait__bar, .pull-wait__dot { animation: none; } }
 
 /* What is sent rises from behind it. */
-.pr-composer { position: relative; display: grid; gap: var(--space-2); margin-top: var(--space-3); background: var(--background); }
+.pr-composer { scroll-margin-bottom: var(--space-3); position: relative; display: grid; gap: var(--space-2); margin-top: var(--space-3); background: var(--background); }
 .pr-composer > .comment-box { max-width: none; }
 .pr-composer__close .slate-wait__label > svg { color: var(--closed); }
 .pr-composer__close.is-issue .slate-wait__label > svg { color: var(--merged-text); }

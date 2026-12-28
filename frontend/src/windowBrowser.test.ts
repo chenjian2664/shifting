@@ -51,6 +51,11 @@ testBrowserScenarios([{
   timeout: 60_000,
   fixture: { prefix: 'shifting-find-bar-', entry: 'src/fixtures/findBarBrowser.tsx', global: 'FindBarTests', styles: true, width: 1460, height: 900, setup: SETUP, timeoutMs: 40_000 },
 }, {
+  name: 'goes to the page’s main composer with one key',
+  expected: 3,
+  timeout: 60_000,
+  fixture: { prefix: 'shifting-main-composer-', entry: 'src/fixtures/mainComposerBrowser.tsx', global: 'MainComposer', styles: true, width: 1460, height: 900, setup: SETUP, timeoutMs: 40_000 },
+}, {
   name: 'shows one hover card at a time and closes it with a press elsewhere',
   expected: 7,
   timeout: 60_000,

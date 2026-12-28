@@ -260,7 +260,7 @@ export function StartingAgentTask({ start, workspaceId, given = null, draft, ima
           }} />
         {removed.map(message => <RemovedFromQueue key={message.key} onDismiss={() => { withdraw(message.key); dropFiles(message.files); }}
           onUndo={() => { withdraw(message.key); onEarlyChange({ ...early, draft: addToDraft(message.words, early.draft), files: [...message.files, ...early.files] }); box.current?.focus(); }} />)}
-        <div className="agt-compose-dock is-task">
+        <div className="agt-compose-dock is-task" data-main-composer="">
           <Composer {...work.box} inputRef={box} variant="thin" autoFocus aria-label="Message the agent" placeholder="Line up the next message" onSubmit={lineUp} submitEnabled={early.draft.trim() !== ''}
             onPaste={files.paste} header={<>{files.chips}{work.list}</>} add={work.add}
             notice={files.error !== null && <p className="assistant-error" role="alert">{files.error}</p>}

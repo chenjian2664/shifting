@@ -116,7 +116,7 @@ export default function NewWork({ draft, workspaces, epics, jiraConnected, onBac
         onClose(kept);
       }}>Cancel</Button>
     </header>
-    {!started ? <div className="new-work__start">
+    {!started ? <div className="new-work__start" data-main-composer="">
       <h2>What should change?</h2>
       {!availability.loading && !availability.development ? <AgentSetupNotice workspaceId={scope ?? undefined} />
         : <Composer variant="fat" {...message} placeholder="Describe the bug or the idea" submitLabel="Ask the agent" submitTitle="Ask the agent (Enter)">{attach}</Composer>}
@@ -130,7 +130,7 @@ export default function NewWork({ draft, workspaces, epics, jiraConnected, onBac
           <Button variant="outline" size="sm" type="button" onClick={() => void askAgent(id, workspaces)}>Ask again</Button></div>}
         <div ref={end} />
       </div></div>
-      {!draft.byHand && <div className="new-work__foot"><div className="new-work__column">
+      {!draft.byHand && <div className="new-work__foot" data-main-composer=""><div className="new-work__column">
         <Composer variant="thin" {...message} placeholder={drafted ? 'Ask for a change' : 'Answer the agent'} add={attach} showSubmit={!waiting} submitLabel="Send to the agent"
           submitTitle="Send (Enter)" trailingActions={waiting && <StopButton variant="thin" label="Stop this answer" onStop={() => stopAnswer(id)} />} />
       </div></div>}

@@ -133,7 +133,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
             </div>
             {news}
           </div>
-          <div className="assistant-page__foot">
+          <div className="assistant-page__foot" data-main-composer="">
             {chatEnabled ? (
               <Composer {...work.box} variant={shape} inputRef={input} aria-label="Reply to the Assistant" placeholder={items.length === 0 ? 'Ask a question, or say what needs doing' : 'Reply or ask a follow-up'}
                 maxLength={16 * 1024} busy={sending} onSubmit={submit} submitEnabled={draft.trim() !== '' && !sending} showSubmit={!running || draft.trim() !== ''}

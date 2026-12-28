@@ -1037,7 +1037,7 @@ export default function AgentReviewTab({
             {kind === 'prepared' && notice('neutral', Eye, 'Your working copy is ready in Tears of time. Ask an agent when you want this pull request reviewed.')}
             {worktreeNotice !== null && notice('neutral', GitCommitHorizontal, <><div>{worktreeNotice.label}</div><div className="sm-muted sm-small">{worktreeNotice.message}</div></>)}
 
-            {panel === 'ask' && <section className="sm-panel" aria-label="Ask the reviewer" data-review-card={askCard} {...askIndex}>
+            {panel === 'ask' && <section className="sm-panel" data-main-composer="" aria-label="Ask the reviewer" data-review-card={askCard} {...askIndex}>
               <div className="sm-panel__head"><span className="sm-label">Ask the reviewer</span><span className="sm-dim sm-small">whole review</span><span className="sm-gap" />{closePanel}</div>
               <div className="sm-panel__body">
                 <ReviewThread review={review} messages={askMessages} viewerLogin={viewer?.login ?? ''} viewerAvatarUrl={viewer?.avatarUrl ?? null} />

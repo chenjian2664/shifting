@@ -99,7 +99,7 @@ export function WorkReply({ id, to, what, label, placeholder, submit, subject, t
       dropWords(id);
     });
   };
-  return <>
+  return <div data-main-composer="">
     <ReplyBox label={label} placeholder={placeholder} target={target} words={words} busy={acting !== undefined} inputRef={inputRef} onWords={next => keepWords(id, next)} onSubmit={send}>
       {viewer !== null && <span className="mw-posts mw-cut">Posts on {place} as {viewer}</span>}
       {acting !== undefined ? <span className="card-acting" role="status"><HoldSign acting={{ ...acting, onUndo: () => { acting.onUndo(); caretAtEnd(inputRef); } }} /></span> : <>
@@ -109,5 +109,5 @@ export function WorkReply({ id, to, what, label, placeholder, submit, subject, t
       </>}
     </ReplyBox>
     {held?.phase === 'failed' && <p className="mw-error" role="alert">{held.error}</p>}
-  </>;
+  </div>;
 }
