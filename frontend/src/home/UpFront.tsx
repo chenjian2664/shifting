@@ -1164,7 +1164,7 @@ function DecisionCard({ card, today, onHold, onPart, failed, acting }: {
   const scope: HoldScope = {
     hold, part: onPart(card.key, holdSubject(card, refs)), fyi: card.lane === 'fyi', failed, acting,
     pullFacts: pull === undefined || pullKey === undefined ? undefined
-      : <ItemFacts target={pull.target} text={pullKey} viewer={viewer?.login} onOpen={() => openRef(pull)} />,
+      : <ItemFacts target={pull.target} text={pullKey} viewer={viewer?.login} />,
     // A question about a rule has its own Not now, which asks once more later.
     holdButton: notice.id.startsWith(RULE_NOTICE) ? undefined : <QueueHold itemRef={`notice:${notice.id}`} pullRef={pullRef} canPush={pullRef !== undefined} checks={null} today={today} hold={hold}
       buttonClass="assistant-button" />,

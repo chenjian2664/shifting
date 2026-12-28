@@ -789,7 +789,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const card = render(notice, true);
       try {
         assert(laneOf(notice, undefined) === 'done', 'A verified merge is done, so Results folds it into Done today');
-        assert(card.host.textContent?.includes('Merged the approved pull request.') && card.host.textContent.includes('under Merge approved work'), 'A verified merge is attributed');
+        assert(card.host.textContent?.includes('Merged the approved pull request.') && card.host.textContent.split('Merge approved work').length === 2, `A verified merge names its rule, once: ${card.host.textContent}`);
         assert(!card.host.textContent?.includes('Check suggestion') && card.host.querySelector('[data-action="dismiss"]') === null, 'An already authorized action does not ask for acceptance');
         button('Open PR', card.host).click();
         await settle();
@@ -832,7 +832,13 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       try {
         assert(card.host.querySelector('[data-strip]') !== null && card.host.querySelector('.assistant-card__verdict')?.textContent === summary,
           'The Assistant summary is the verdict, readable without opening the full review');
-        assert(card.host.textContent?.includes('under Review changes to my lines') && card.host.textContent.includes('rule revision 3'), 'The card retains the rule and revision that started the review');
+        const rule = element<HTMLButtonElement>('.rule-source', card.host, 'The card names the rule that started the review');
+        rule.click();
+        await settle();
+        const did = document.querySelector('.rule-history')?.textContent ?? '';
+        assert(did.includes('Review changes to my lines') && did.includes('You turned it on, so it does this by itself') && did.includes('Finished; the result is ready'), `Its name says what the rule did and why: ${did}`);
+        rule.click();
+        await settle();
         assert(!card.host.textContent?.includes('The latest response is ready to read.'), 'The generic ready message does not replace the assessment');
         button('Open review', card.host).click();
         await settle();

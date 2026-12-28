@@ -241,7 +241,7 @@ function PickHead({ item, group, about, today, hold, acting, failed, cardHead, h
           {failed !== undefined && <FailTile why={failed} onRetry={() => again(`pick:${item.ref}`)} />}
           <div className="home-today__top">
             <h2 className="home-today__title"><button type="button" className="pick-open" title={`${key} · Open it here`} onClick={() => openTarget(item.target)}>{item.title}</button></h2>
-            <div className="decision-card__facts home-today__facts"><ItemFacts target={item.target} text={key} author={item.author} viewer={viewer?.login} onOpen={() => openTarget(item.target)} /></div>
+            <div className="decision-card__facts home-today__facts"><ItemFacts target={item.target} text={key} author={item.author} viewer={viewer?.login} /></div>
             {(state !== false || item.note != null) && <div className="home-today__state">{state}{item.note != null && <PickNote note={item.note} />}</div>}
           </div>
           {ask.active ? <div className="home-today__talk">{ask.thread}</div> : <>

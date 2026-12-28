@@ -1929,6 +1929,15 @@ async function mergesWhatARuleCouldNot(): Promise<void> {
     await settle();
     assert(view.host.querySelector('.upfront__tab.is-decide .upfront__tab-count')?.textContent === '1' && card().textContent?.includes(UNMERGED.message) === true, `One card says why it failed: ${card().textContent}`);
     assert(card().querySelector('.assistant-actions button')?.textContent === 'Merge', `Merging it leads: ${card().querySelector('.assistant-actions')?.textContent}`);
+    const box = card().querySelector('.decision-box')?.textContent ?? '';
+    assert(box.includes('Your rule could not merge it') && !box.includes('Merge approved pull requests') && card().querySelector('.rule-source')?.textContent === 'Merge approved pull requests', `The rule is named once, in the corner: ${box}`);
+    // The title, the arrow after it and the number all open the pull request.
+    const opened: unknown[] = [];
+    const listener = (event: Event) => { opened.push((event as CustomEvent<{ number?: number }>).detail.number); };
+    window.addEventListener('shifting:zoom-reference', listener);
+    try { for (const at of ['.decision-card__open', '.decision-card__arrow', 'button.decision-card__repo']) element<HTMLButtonElement>(at, card(), `${at} opens the pull request`).click(); }
+    finally { window.removeEventListener('shifting:zoom-reference', listener); }
+    assert(opened.join() === '4021,4021,4021', `Each opens it: ${opened.join()}`);
     await merge();
     await until(() => card().textContent?.includes('New commits arrived after this card was drawn.') === true, 'A commit the rule never had is not merged');
     assert(sent.length === 0 && gone.length === 0, 'Nothing was sent, and the card stays');

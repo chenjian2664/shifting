@@ -173,15 +173,15 @@ function Author({ login, avatarUrl, viewer }: { login: string | null | undefined
 
 /**
  * A decision card's line of facts: the item's state and who opened it, where it lives, then the lines a pull request changes and its checks, all as
- * stored; nothing reaches the host. A pull request the card's own arrow does not open is opened from its number by `onOpen`.
+ * stored; nothing reaches the host. A pull request opens from its number.
  */
-export function ItemFacts({ target, text, author, viewer, onOpen, checked = true }: { target: AgendaTargetDto; text: string; author?: string | null; viewer?: string; onOpen?: () => void;
+export function ItemFacts({ target, text, author, viewer, checked = true }: { target: AgendaTargetDto; text: string; author?: string | null; viewer?: string;
   /** Whether its checks are named, which a card about them says itself. */
   checked?: boolean;
 }) {
   const { kind, repo, number } = target;
   if (kind === 'PULL' && repo !== null && number !== null) {
-    return <PullFactsLine repo={repo} number={number} workspaceId={target.workspaceId ?? undefined} accountId={target.accountId ?? undefined} target={target} viewer={viewer} onOpen={onOpen} checked={checked} />;
+    return <PullFactsLine repo={repo} number={number} workspaceId={target.workspaceId ?? undefined} accountId={target.accountId ?? undefined} target={target} viewer={viewer} checked={checked} />;
   }
   return <>
     <ItemState target={target} />
@@ -190,8 +190,8 @@ export function ItemFacts({ target, text, author, viewer, onOpen, checked = true
   </>;
 }
 
-function PullFactsLine({ repo, number, workspaceId, accountId, target, viewer, onOpen, checked }: {
-  repo: string; number: number; workspaceId?: string; accountId?: number; target: AgendaTargetDto; viewer: string | undefined; onOpen?: () => void; checked: boolean;
+function PullFactsLine({ repo, number, workspaceId, accountId, target, viewer, checked }: {
+  repo: string; number: number; workspaceId?: string; accountId?: number; target: AgendaTargetDto; viewer: string | undefined; checked: boolean;
 }) {
   const pull = useStoredPullRequest(repo, number, workspaceId, accountId);
   // A row not yet filled from its detail counts no lines.
@@ -201,7 +201,7 @@ function PullFactsLine({ repo, number, workspaceId, accountId, target, viewer, o
   return <>
     {pull !== null && <ItemState target={target} pull={pull} />}
     <Author login={pull?.author} avatarUrl={pull?.authorAvatarUrl} viewer={viewer} />
-    <RepoName repo={repo} title={`${pull === null ? `#${number}` : pull.title} · Open it here`} onOpen={onOpen}>{repo} #{number}</RepoName>
+    <RepoName repo={repo} title={`${pull === null ? `#${number}` : pull.title} · Open it here`} onOpen={() => openTarget(target)}>{repo} #{number}</RepoName>
     {lines !== null && <DiffStat additions={lines.additions} deletions={lines.deletions} bar={false} title={`${lines.additions} lines added, ${lines.deletions} removed`} />}
     {checks !== null && CheckIcon !== undefined && <span className={`decision-card__checks ${checks.tone}`}><CheckIcon size={14} aria-hidden="true" />{checks.words}</span>}
   </>;

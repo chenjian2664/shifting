@@ -100,13 +100,8 @@ const pullName = (notice: AppNotice, pull: DigestPull | null): string => {
   return number === undefined ? notice.title : `PR #${number}${title === '' ? '' : ` ${title}`}`;
 };
 
-/** The rule that started the work and what it allowed, so a card the rule raised says so. */
-function RuleReceipt({ notice }: { notice: AppNotice }) {
-  const run = notice.ruleRun;
-  if (run?.authorization == null) return null;
-  return <ReportEvidence report={{ ruleActions: [{ ruleId: run.authorization.ruleId, ruleName: run.authorization.ruleName, ruleVersion: run.authorization.ruleVersion,
-    outcome: run.outcome ?? 'UNKNOWN', detail: `${refText(run.subject)} · ${run.title}` }] }} />;
-}
+/** The rule that acted by itself here, named once in the card's corner: a click says what it did and why, and where to switch it off. */
+const ruleOf = ({ ruleRun: run }: AppNotice): RuleHistory | undefined => run?.authorization == null ? undefined : ruleRunHistory(run, run.authorization.ruleName);
 
 /**
  * A result's card, with its digest's facts, in Decision while it waits on the user's click and in Results once it needs nothing; it collapses to its
@@ -378,11 +373,11 @@ function ReviewResultCard({ notice, lane, digest, host, children }: CardProps) {
       disabled={scope?.acting !== undefined} onChange={setNote} />;
   if (review === null) {
     const primary = hasDraft && canOpenDraft ? reviewDraft : null;
-    return <CardRow strip={STRIPS[lane]} verdict={sentence(notice.message)} source={reviewSource(notice, pull, null)} agent={notice.laneId}
-      request={about({ icon: Eye, tone: 'muted', text: sentence(notice.message) }, { action: 'finished a review', body: <><RuleReceipt notice={notice} />{manualComments}</> })}
+    return <CardRow strip={STRIPS[lane]} verdict={sentence(notice.message)} source={reviewSource(notice, pull, null)} agent={notice.laneId} rule={ruleOf(notice)}
+      request={about({ icon: Eye, tone: 'muted', text: sentence(notice.message) }, { action: 'finished a review', body: manualComments })}
       subject={<NoticeSubject notice={notice} />} state={<StatePill text="Result" tone="success" />} side={<Age at={notice.occurredAt} />}
       actions={<ActionBar primary={primary} secondary={[openReview]} more={target === null ? [] : [openPull]} onClear={() => clearCard(notice)} />}>
-      {children}{!liveFindings && <><RuleReceipt notice={notice} />{manualComments}</>}{noteField([primary])}{sheet}
+      {children}{!liveFindings && manualComments}{noteField([primary])}{sheet}
     </CardRow>;
   }
   const moved = headMoved(review);
@@ -436,20 +431,20 @@ function ReviewResultCard({ notice, lane, digest, host, children }: CardProps) {
   { action: moved ? 'reviewed an earlier commit' : open.length > 0 && scope?.small === undefined ? 'finished a review only you can see' : 'finished a review',
     body: <>
       {moved ? <div className="assistant-evidence">{outdated}</div> : open.length === 0 && <div className="assistant-evidence"><ReviewChips review={review} pull={pull} /></div>}
-      {comments}{manualComments}<RuleReceipt notice={notice} />
+      {comments}{manualComments}
     </> },
   moved || open.length === 0 ? undefined : `Submit ${open.length === 1 ? 'it' : 'them'} as your review${own ? `, or have ${open.length === 1 ? 'it' : 'them'} fixed first` : ''}.`);
   return (
     <CardRow strip={STRIPS[lane]} request={request}
       verdict={reviewVerdict(review, own || pull?.mine === true, recommended === 'merge')}
-      source={reviewSource(notice, pull, review)} agent={notice.laneId} subject={<NoticeSubject notice={notice} />}
+      source={reviewSource(notice, pull, review)} agent={notice.laneId} rule={ruleOf(notice)} subject={<NoticeSubject notice={notice} />}
       state={moved ? <StatePill text="Out of date" /> : <ResultPill lane={lane} recommended={recommended} />} side={<Age at={notice.occurredAt} />}
       evidence={moved ? outdated : <ReviewChips review={review} pull={pull} listed={liveFindings && shownReview !== null && open.length > 0} />}
       actions={<ActionBar primary={primary} secondary={liveFindings ? [...ghosts, away] : secondary} more={target === null || away === openPull ? [] : [openPull]} asking={asking !== null}
         onClear={() => clearCard(notice)}
         onAsk={askAbout === null || liveFindings ? undefined : () => setAsking(current => current === null ? askSuggestions(digest) : null)} />}>
       {children}
-      {!liveFindings && <><RuleReceipt notice={notice} />{comments}{manualComments}</>}
+      {!liveFindings && <>{comments}{manualComments}</>}
       {noteField([primary, ...ghosts])}
       {sheet}
       {asking !== null && askAbout !== null && <ResultDiscussion report={askAbout} suggestions={asking} scope="Ask about this review"
@@ -743,11 +738,10 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
       {!small && delivered}
       {report !== null && report.trim() !== verdict && small && <ContextDrawer label="Its answer" text={report} headline={verdict} repository={notice.repository} />}
       {report !== null && report.trim() !== verdict && !small && <TimelineQuote more="Show the whole message">{renderMarkdown(report, notice.repository)}</TimelineQuote>}
-      <RuleReceipt notice={notice} />
     </> } };
   return (
     <CardRow strip={STRIPS[lane]} verdict={verdict} request={request}
-      source={taskSource(notice, pull === null ? notice.branch === undefined ? null : `branch ${notice.branch}` : `PR #${pull.number}`)} agent={notice.laneId}
+      source={taskSource(notice, pull === null ? notice.branch === undefined ? null : `branch ${notice.branch}` : `PR #${pull.number}`)} agent={notice.laneId} rule={ruleOf(notice)}
       subject={<NoticeSubject notice={notice} />} state={<ResultPill lane={lane} recommended={recommended} />} side={<Age at={notice.occurredAt} />}
       evidence={facts}
       actions={told && recommended === null ? <ActionBar primary={gotIt} secondary={[stopTelling, openTask]} more={pull === null ? [] : [openPull]} />
@@ -757,7 +751,6 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
         : <ActionBar primary={primary} secondary={secondary} onClear={() => clearCard(notice)} />}>
       {!home && report !== null && report.trim() !== verdict && <ContextDrawer label="Report" text={report} headline={verdict} repository={notice.repository} />}
       {children}
-      {!home && <RuleReceipt notice={notice} />}
       <Options options={notice.report?.options ?? []} label="Next steps" busy={picking.busy}
         onPick={(option, index) => void picking.run(async () => {
           await send(option, `${notice.id}:next:${index}`);
@@ -812,16 +805,15 @@ function FailureCard({ notice, lane, host, children }: CardProps) {
     facts: <TaskFacts notice={notice} who={who} />,
     ask: { icon: TriangleAlert, tone: 'bad', text: rule ? verdict : small ? sentence(why.charAt(0).toUpperCase() + why.slice(1)) : `${who} stopped${scope?.merged?.fixing == null ? '' : ` while working on ${scope.merged.fixing}`}: ${/^[A-Z][a-z]/.test(why) ? why.charAt(0).toLowerCase() + why.slice(1) : why}` },
     needs: rule ? undefined : review ? 'Start a re-review, or open the review.' : ended ? 'Open the task to see why; it takes no new turns.' : notice.message === '' ? 'Retry it, or open the task to see why.' : 'Retry it, or open the task.',
-    event: { icon: TriangleAlert, actor: rule ? undefined : who, action: rule ? 'Your rule stopped' : 'stopped', at: notice.occurredAt, body: <>{error}<RuleReceipt notice={notice} /></> } };
+    event: { icon: TriangleAlert, actor: rule ? undefined : who, action: rule ? 'Your rule stopped' : 'stopped', at: notice.occurredAt, body: error } };
   return (
     <CardRow strip={lane === 'next' ? 'failed' : STRIPS[lane]} verdict={verdict} request={request}
-      source={review ? reviewSource(notice, null, null) : taskSource(notice)} agent={notice.laneId} subject={<NoticeSubject notice={notice} />}
+      source={review ? reviewSource(notice, null, null) : taskSource(notice)} agent={notice.laneId} rule={ruleOf(notice)} subject={<NoticeSubject notice={notice} />}
       state={<StatePill text="Failed" tone="danger" />} side={<Age at={notice.occurredAt} />}
       actions={<ActionBar primary={more ?? primary} secondary={secondary} onClear={() => clearCard(notice)} />}>
       {children}
       {field}
       {!home && !rule && notice.message !== '' && <EvidenceLine icon={Terminal}>{notice.message}</EvidenceLine>}
-      {!home && <RuleReceipt notice={notice} />}
     </CardRow>
   );
 }
@@ -878,12 +870,18 @@ function RuleResultCard({ notice, lane, digest, host, children }: CardProps) {
   );
 }
 
+/** What a rule did with a pull request, in words that need no name of it. */
+function ruleDid({ id, kind, ruleRun }: AppNotice): string {
+  if (kind !== 'FAILURE') return ruleRun?.outcome === 'QUEUED' ? 'Your rule put it into the merge queue' : 'Your rule merged it';
+  // Only a merge has this in its run's key, which the id holds.
+  return !id.includes(':ready:') ? 'Your rule could not finish' : ruleRun?.outcome === 'UNKNOWN' ? 'Your rule may have merged it' : 'Your rule could not merge it';
+}
+
 /** A rule's own action on a pull request, such as waiting in the merge queue or failing, with what the rule allowed. A merge that failed is the user's to try. */
 function RuleActionCard({ notice, lane, host, children }: CardProps) {
   const run = notice.ruleRun;
   const target = pullTarget(notice);
   const failed = notice.kind === 'FAILURE';
-  const home = useHoldScope() !== null;
   const Mark = failed ? CircleX : run?.outcome === 'QUEUED' ? GitMerge : PackageCheck;
   const openPull: CardAction = { id: 'open-pr', label: 'Open PR', run: async () => { if (target !== null) host.show(target); else host.openNotice(notice.id); } };
   const commit = unmergedCommit(notice);
@@ -891,15 +889,15 @@ function RuleActionCard({ notice, lane, host, children }: CardProps) {
   return (
     <CardRow strip={failed ? 'failed' : STRIPS[lane]} verdict={sentence(notice.message)}
       request={{ mark: GitPullRequest, kind: 'Pull request', title: heading(notice), facts: <NoticeFacts notice={notice} />,
+        open: { label: openPull.label, run: () => void openPull.run() },
         ask: { icon: Mark, tone: failed ? 'bad' : run?.outcome === 'QUEUED' ? 'muted' : 'good', text: sentence(notice.message) },
-        event: { icon: Mark, action: `${run?.authorization?.ruleName ?? 'Your rule'} ${failed ? 'could not finish' : 'acted on it'}`, at: notice.occurredAt, body: <RuleReceipt notice={notice} /> } }}
+        event: { icon: Mark, action: ruleDid(notice), at: notice.occurredAt } }}
       source={[heading(notice), notice.repository].join(' · ')}
-      rule={run == null ? undefined : ruleRunHistory(run, run.authorization?.ruleName ?? 'Rule')}
+      rule={ruleOf(notice)}
       subject={<NoticeSubject notice={notice} />} side={<Age at={notice.occurredAt} />}
       state={failed ? <StatePill text={noticeLabel(notice)} tone="danger" /> : run?.outcome === 'QUEUED' ? <StatePill text="Queued" tone="accent" spinning /> : <StatePill text="Result" tone="success" />}
       actions={<ActionBar primary={merge} secondary={[openPull]} onClear={() => clearCard(notice)} />}>
       {children}
-      {!home && <RuleReceipt notice={notice} />}
     </CardRow>
   );
 }
