@@ -41,7 +41,6 @@ const tell = async (...events: ChatEvent[]) => { hear({ number: ++updates, event
 let answer: Promise<void> = Promise.resolve();
 let down: string | null = 'The plugin is still starting.';
 
-const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
 const box = () => element<HTMLTextAreaElement>('.chat-pane .agt-compose__input');
 const press = (key: string, on: Element = box()) => { flushSync(() => { on.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); }); };
 const type = (text: string) => { flushSync(() => changeInput(box(), text)); };
@@ -155,8 +154,8 @@ async function keepsAnEdit(): Promise<void> {
   answer = server.promise;
   type('Yes, since eleven.');
   press('Enter');
-  await wait(250);
-  assert(box().value === 'Yes, since eleven.' && box().readOnly && document.activeElement === box() && element('.chat-quote--composer').textContent?.startsWith('Saving…') === true,
+  await until(() => element('.chat-quote--composer').textContent?.startsWith('Saving…') === true, 'It says that it saves them');
+  assert(box().value === 'Yes, since eleven.' && box().readOnly && document.activeElement === box(),
     `The editor stays until they’re saved: ${element('.chat-quote--composer').textContent}`);
   press('Enter');
   assert(did.filter(action => action.kind === 'edit').length === 1, 'A second Enter does nothing');
