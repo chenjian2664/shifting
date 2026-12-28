@@ -61,9 +61,12 @@ describe('a client’s link', () => {
     // The helper answers each request as it comes: the status a test puts in, and the host on the server for the forwarder's look.
     const statuses: unknown[] = [];
     let held = '';
+    let key: string | undefined;
     child.stdin.on('data', (chunk: Buffer) => {
       const lines = (held + chunk.toString()).split('\n');
       held = lines.pop() ?? '';
+      // Its key comes before the first request.
+      if (key === undefined) key = lines.shift();
       for (const line of lines) {
         const request = JSON.parse(line) as { id: string; operation: string };
         const reply = request.operation === 'serverStatus' ? { server: statuses.shift() } : { answers: [], computersOnline: [host] };
@@ -91,8 +94,9 @@ describe('a client’s link', () => {
     await link.request('configureServer');
     expect(link.forwarder.host).toBe('');
     await answer(connected);
-    expect(launch).toHaveBeenCalledWith('/client-link', [], { stdio: 'pipe',
-      env: expect.objectContaining({ SHIFTING_CLIENT_LINK_DIR: place, SHIFTING_CLIENT_LINK_KEY: 'c2VhbGVk' }) });
+    expect(launch).toHaveBeenCalledWith('/client-link', [], { stdio: 'pipe', env: expect.objectContaining({ SHIFTING_CLIENT_LINK_DIR: place }) });
+    expect(key).toBe('c2VhbGVk');
+    expect(JSON.stringify(vi.mocked(launch).mock.calls)).not.toContain('c2VhbGVk');
     child.stdout.write('{"version":1,"event":"chatChanged"}\n');
     expect(chat).toHaveBeenCalledOnce();
     // Removed, it calls no host.

@@ -21,16 +21,16 @@ import ShiftingRemote
 import ShiftingSync
 
 // A client's link helper: the Mac helper's protocol, one JSON line each way on standard input and output, through the Remote server
-// alone. SHIFTING_CLIENT_LINK_DIR names the folder for its keys and settings; SHIFTING_CLIENT_LINK_KEY is the key, in base64, that
-// seals its keys there, which the client keeps in its system's key store; SHIFTING_SERVER_URL, when set, is where it reaches the
-// server.
+// alone. SHIFTING_CLIENT_LINK_DIR names the folder for its keys and settings. The first line of its input is the key, in base64, that
+// seals its keys there, which the client keeps in its system's key store: other programs of the same person can read variables, but
+// not that. SHIFTING_SERVER_URL, when set, is where it reaches the server.
 
 signal(SIGPIPE, SIG_IGN)
 let environment = ProcessInfo.processInfo.environment
 guard let path = environment["SHIFTING_CLIENT_LINK_DIR"], !path.isEmpty,
-      let key = environment["SHIFTING_CLIENT_LINK_KEY"].flatMap({ Data(base64Encoded: $0) }), key.count == 32
+      let key = firstLine().flatMap({ Data(base64Encoded: $0) }), key.count == 32
 else {
-  FileHandle.standardError.write(Data("SHIFTING_CLIENT_LINK_DIR names no folder, or SHIFTING_CLIENT_LINK_KEY no 32-byte key.\n".utf8))
+  FileHandle.standardError.write(Data("SHIFTING_CLIENT_LINK_DIR names no folder, or its first line of input is no 32-byte key.\n".utf8))
   exit(EXIT_FAILURE)
 }
 

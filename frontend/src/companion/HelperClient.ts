@@ -127,9 +127,12 @@ export class HelperClient {
   private cooldown: HelperCooldown;
   private pending = new Map<string, { resolve: (value: HelperReply) => void; reject: (failure: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
-  /** `environment` is what the helper gets beside its own few variables, such as where a task host keeps its keys. */
+  /**
+   * `environment` is what the helper gets beside its own few variables, such as where a task host keeps its keys. `key` is the first line
+   * of its input, since every program that runs as the same person can read the variables.
+   */
   constructor(private readonly executable: string | null, private readonly launch = spawn, private readonly timeout = 60_000,
-    now: () => number = () => performance.now(), private readonly environment: Readonly<Record<string, string>> = {}) { this.cooldown = new HelperCooldown(now); }
+    now: () => number = () => performance.now(), private readonly environment: Readonly<Record<string, string>> = {}, private readonly key?: string) { this.cooldown = new HelperCooldown(now); }
 
   get available(): boolean { return this.executable !== null; }
 
@@ -173,6 +176,7 @@ export class HelperClient {
     child.once('error', failed);
     child.once('exit', failed);
     child.stdin.on('error', failed);
+    if (this.key !== undefined) child.stdin.write(`${this.key}\n`);
     child.stderr.resume();
     child.stdout.on('data', (chunk: Buffer) => {
       if (this.child !== child) return;

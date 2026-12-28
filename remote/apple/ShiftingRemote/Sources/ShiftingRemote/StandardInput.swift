@@ -25,3 +25,16 @@ public func standardInputBytes() -> AsyncStream<UInt8> {
     }
   }
 }
+
+/// The first line of `input` alone, without its newline: whatever comes after it is left for the next reader. Nil when there is none
+/// within `limit` bytes.
+public func firstLine(of input: FileHandle = .standardInput, limit: Int = 1024) -> String? {
+  var line = Data()
+  while line.count <= limit, let byte = try? input.read(upToCount: 1), let value = byte.first {
+    if value == 10 {
+      return String(decoding: line, as: UTF8.self)
+    }
+    line.append(value)
+  }
+  return nil
+}

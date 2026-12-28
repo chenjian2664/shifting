@@ -48,7 +48,7 @@ export class ClientLink {
 
   constructor(executable: string, folder: string, key: string, onChatChange: () => void, launch?: ConstructorParameters<typeof HelperClient>[1]) {
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-    this.helper = new HelperClient(executable, launch, undefined, undefined, { SHIFTING_CLIENT_LINK_DIR: folder, SHIFTING_CLIENT_LINK_KEY: key });
+    this.helper = new HelperClient(executable, launch, undefined, undefined, { SHIFTING_CLIENT_LINK_DIR: folder }, key);
     // The app's own session, which main calls every backend with.
     this.forwarder = new Forwarder((operation, payload) => this.helper.request(operation, payload), '', sessionToken());
     this.helper.onCallsChange = () => this.forwarder.hint();
