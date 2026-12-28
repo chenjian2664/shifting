@@ -66,9 +66,9 @@ public class FilePasses
                 .filter(pass -> pass.until() > clock.millis()) : Optional.empty();
     }
 
-    /** A device ID can be reused after removal. Its key, account and permissions must still match. */
+    /** A new enrollment with the same device ID and key does not restore old passes. */
     public boolean holds(Pass pass)
     {
-        return !pass.device().isHost() && devices.admitted(pass.device().id()).filter(pass.device()::equals).isPresent();
+        return devices.isCurrentMember(pass.device());
     }
 }

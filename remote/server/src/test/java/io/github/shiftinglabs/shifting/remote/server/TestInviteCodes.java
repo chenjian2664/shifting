@@ -35,6 +35,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Presence;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Request;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.StartOver;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Welcome;
+import io.github.shiftinglabs.shifting.remote.server.Devices.Admitted;
 import io.github.shiftinglabs.shifting.remote.server.Devices.Code;
 import io.github.shiftinglabs.shifting.remote.server.Devices.NoCode;
 import io.github.shiftinglabs.shifting.remote.server.Devices.Registered;
@@ -595,6 +596,46 @@ class TestInviteCodes
         assertThat(devices.invitation(beforeDeletion)).isEmpty();
         assertThat(run("codes").lines()).isEmpty();
         assertThat(signedIn(pending, "github", JANE).body()).contains("No account yet").doesNotContain("shifting://join");
+    }
+
+    @Test
+    void aRemovedDeviceCannotFinishAnAccountChange()
+            throws Exception
+    {
+        TestDevice first = joined("github", JANE, codes(1).getFirst());
+        Admitted owner = devices.admitted(first.id).orElseThrow();
+        TestDevice second = asking("google:7", JANE);
+        Decide letIn = first.approve(second, TestDevice.name(JANE), first.id, clock.millis());
+        assertThat(devices.approve(owner, second.id, letIn.entry().orElseThrow())).isTrue();
+        Admitted beforeRemoval = devices.admitted(second.id).orElseThrow();
+        TestDevice waiting = asking("google:8", JANE);
+        Decide approval = second.approve(waiting, TestDevice.name(JANE), first.id, clock.millis());
+
+        assertThat(devices.remove(owner, second.id)).isTrue();
+        assertThat(devices.approve(beforeRemoval, waiting.id, approval.entry().orElseThrow())).isFalse();
+        assertThat(devices.decline(beforeRemoval, waiting.id)).isFalse();
+        assertThat(devices.remove(beforeRemoval, first.id)).isFalse();
+        assertThat(devices.removePerson(beforeRemoval, Optional.empty())).isEmpty();
+        assertThat(devices.askingFor(waiting.id)).hasValue(owner.accountId());
+        assertThat(devices.admitted(first.id)).hasValue(owner);
+    }
+
+    @Test
+    void accountDeletionRequiresCurrentAuthorityOverTheTarget()
+            throws Exception
+    {
+        admin();
+        TestDevice jane = joined("github", JANE, codes(1).getFirst());
+        joined("google", SAM, codes(1).getFirst());
+        assertThat(devices.setAdmin(JANE, true)).isTrue();
+        Admitted beforeDemotion = devices.admitted(jane.id).orElseThrow();
+        assertThat(devices.setAdmin(JANE, false)).isTrue();
+        assertThat(devices.removePerson(beforeDemotion, Optional.of(SAM))).isEmpty();
+        Admitted member = devices.admitted(jane.id).orElseThrow();
+        assertThat(devices.removePerson(member, Optional.of(SAM))).isEmpty();
+        assertThat(accounts.findByEmail(SAM)).isPresent();
+        assertThat(devices.removePerson(member, Optional.empty())).isPresent();
+        assertThat(accounts.findByEmail(JANE)).isEmpty();
     }
 
     @Test

@@ -1073,11 +1073,12 @@ class TestServerSocket
         admin.send(new Exchange(host.id, "nonce".getBytes(UTF_8)));
         assertThat(((Exchange) host.next()).deviceId()).isEqualTo(admin.id);
 
-        // An entry that doesn't check out lets nothing in: another signer, another first device, another key.
+        // The entry must match the signer, first device, key and task host designation.
         String name = TestDevice.name(ADMIN);
         admin.send(new Decide(host.id, Decide.Choice.APPROVE, new TestDevice().approve(host, name, admin.id, now).entry()));
         admin.send(admin.approve(host, name, UUID.randomUUID(), now));
         admin.send(admin.approve(host.impostor(), name, admin.id, now));
+        admin.send(admin.approve(host.twin(), name, admin.id, now));
         assertThat(host.poll(300)).isNull();
         assertThat(devices.admitted(host.id)).isEmpty();
 

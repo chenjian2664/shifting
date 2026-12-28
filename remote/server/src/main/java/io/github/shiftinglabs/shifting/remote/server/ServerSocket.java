@@ -92,6 +92,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedRuntimeException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -208,6 +209,7 @@ public class ServerSocket
     private final DailyCounts counts;
     private final Limits limits;
     private final Clock clock;
+    private final TransactionOperations transactions;
     /** Chat, for the devices that ask for it; not where anyone may sign up. */
     private final ImmutableList<String> features;
     private final UUID run = UUID.randomUUID();
@@ -256,7 +258,7 @@ public class ServerSocket
     private final Cache<UUID, Wish> wishes = CacheBuilder.newBuilder().expireAfterWrite(Duration.ofHours(1)).maximumSize(10_000).build();
 
     public ServerSocket(RemoteServerProperties properties, Devices devices, Chats chats, FilePasses passes, Presences presences, Mailboxes mailboxes, Pushes pushes,
-            DailyCounts counts, Limits limits, Clock clock)
+            DailyCounts counts, Limits limits, Clock clock, TransactionOperations transactions)
     {
         this.properties = requireNonNull(properties, "properties is null");
         this.devices = requireNonNull(devices, "devices is null");
@@ -268,6 +270,7 @@ public class ServerSocket
         this.counts = requireNonNull(counts, "counts is null");
         this.limits = requireNonNull(limits, "limits is null");
         this.clock = requireNonNull(clock, "clock is null");
+        this.transactions = requireNonNull(transactions, "transactions is null");
         this.features = properties.anyoneMaySignUp() ? ImmutableList.of(Change.FEATURE) : ImmutableList.of(ChatFrame.FEATURE, Change.FEATURE);
         this.startedAt = clock.millis();
     }
@@ -760,7 +763,7 @@ public class ServerSocket
             }
             // One that may not start it over goes on waiting. While a device of the account is on, its person answers there: they may not be who asks here.
             case StartOver ignored when devices.askingFor(connection.askingFor).filter(this::canAnswer).isEmpty() ->
-                    devices.startOver(connection.askingFor).ifPresent(account -> {
+                    devices.startOver(connection.askingFor, connection.askingKey).ifPresent(account -> {
                         changed.add(account);
                         settle(connection);
                     });
@@ -769,7 +772,7 @@ public class ServerSocket
                 UUID asker = connection.askingFor;
                 Connection to = admitted.get(exchange.deviceId());
                 if (to != null && devices.askingFor(asker).filter(to.device.accountId()::equals).isPresent()) {
-                    send(to, new Exchange(asker, exchange.document()));
+                    sendPrivate(to, text(new Exchange(asker, exchange.document())), to.device);
                 }
             }
             default -> throw new Refused(CloseCode.BAD_FRAME);
@@ -862,7 +865,7 @@ public class ServerSocket
                 String changes = text(outside == null ? devices.changes(sender.accountId(), asked.book(), asked.after())
                         : devices.changesOutside(outside.account().toString(), asked.book(), asked.after()));
                 if (limits.mayReadBook(sender.id(), changes.length())) {
-                    send(connection, changes);
+                    sendPrivate(connection, changes, sender);
                 }
             }
             case Leave ignored when sender.role() == Role.MAC -> leave(connection, sender);
@@ -872,9 +875,9 @@ public class ServerSocket
             case Asleep ignored when sender.role() == Role.MAC -> asleep(connection, sender);
             case Key key -> key(sender, key);
             case Paired paired when sender.role() == Role.PHONE -> paired(sender, paired.deviceId());
-            case PushToken token when sender.role() == Role.PHONE -> devices.savePushToken(sender.id(), token, connection.chat);
-            case ActivityToken token when sender.role() == Role.PHONE -> devices.saveActivityToken(sender.id(), token);
-            case ActivityEnded ended when sender.role() == Role.PHONE -> devices.endActivity(sender.id(), ended.activityId());
+            case PushToken token when sender.role() == Role.PHONE -> asCurrentDevice(sender, () -> devices.savePushToken(sender.id(), token, connection.chat));
+            case ActivityToken token when sender.role() == Role.PHONE -> asCurrentDevice(sender, () -> devices.saveActivityToken(sender.id(), token));
+            case ActivityEnded ended when sender.role() == Role.PHONE -> asCurrentDevice(sender, () -> devices.endActivity(sender.id(), ended.activityId()));
             case ActivityUpdate update when sender.role() == Role.MAC -> activity(sender, update);
             case Envelope envelope when verdict == Limits.Verdict.OVER ->
                     send(connection, envelope.wake() == Wake.ALERT ? new PushFailed(envelope.id()) : new Full(envelope.id()));
@@ -922,7 +925,7 @@ public class ServerSocket
         }
         Optional<Wish> wish = Optional.ofNullable(wishes.getIfPresent(note.phoneId())).filter(found -> found.phoneKey().equals(pairingKey(note.phonePublicKey())));
         // A note for a phone removed from the Mac's account is dropped; the Mac hears of the removal with its account.
-        Set<String> accounts = devices.saveMember(note, member.signed(), connection.unpaired.contains(note.phoneId()), wish);
+        Set<String> accounts = asCurrentMember(mac, () -> devices.saveMember(note, member.signed(), connection.unpaired.contains(note.phoneId()), wish));
         changed.addAll(accounts);
         if (accounts.size() > 1) {
             // Its own account took it back from another one's, or its person paired it with a Mac of this one: it comes again, and has all of it anew.
@@ -935,7 +938,10 @@ public class ServerSocket
         if (connection.unpaired.size() < Devices.MOST_REMOVED) {
             connection.unpaired.add(revoke.phoneId());
         }
-        devices.revoke(mac.id(), revoke.phoneId());
+        transactions.executeWithoutResult(ignored -> {
+            requireCurrentMember(mac);
+            devices.revoke(mac.id(), revoke.phoneId());
+        });
         changed.add(mac.accountId());
     }
 
@@ -966,16 +972,44 @@ public class ServerSocket
         send(connection, answer);
     }
 
+    /** Another connection or a command can revoke the sender's access while a frame waits for the database. */
+    private void asCurrentDevice(Admitted sender, Runnable change)
+    {
+        transactions.executeWithoutResult(ignored -> {
+            if (devices.admitted(sender.id()).filter(sender::equals).isEmpty()) {
+                throw new Refused(CloseCode.NOT_ADMITTED);
+            }
+            change.run();
+        });
+    }
+
+    /** A task host has its own device settings but no access to its person's account management or chat. */
+    private <T> T asCurrentMember(Admitted sender, Supplier<T> change)
+    {
+        return transactions.execute(ignored -> {
+            requireCurrentMember(sender);
+            return change.get();
+        });
+    }
+
+    private void requireCurrentMember(Admitted sender)
+    {
+        if (!devices.isCurrentMember(sender)) {
+            throw new Refused(CloseCode.NOT_ADMITTED);
+        }
+    }
+
     /** An admin invites someone, cancels an invite, makes someone an admin or a member, or removes them. */
     private void manage(Connection connection, Admitted admin, Manage manage)
     {
         switch (manage.action()) {
-            case INVITE -> devices.invite(devices.email(admin.accountId()), manage.email(), manage.github()).ifPresent(invited -> send(connection, invited));
-            case UNINVITE -> devices.uninvite(manage.email());
-            case GITHUB -> devices.setGitHub(manage.email(), manage.github().orElseThrow());
-            case ADMIN -> devices.setAdmin(manage.email(), true);
-            case MEMBER -> devices.setAdmin(manage.email(), false);
-            case REMOVE -> removePerson(manage.email());
+            case INVITE -> asCurrentMember(admin, () -> devices.invite(devices.email(admin.accountId()), manage.email(), manage.github()))
+                    .ifPresent(invited -> sendPrivate(connection, text(invited), admin));
+            case UNINVITE -> asCurrentMember(admin, () -> devices.uninvite(manage.email()));
+            case GITHUB -> asCurrentMember(admin, () -> devices.setGitHub(manage.email(), manage.github().orElseThrow()));
+            case ADMIN -> asCurrentMember(admin, () -> devices.setAdmin(manage.email(), true));
+            case MEMBER -> asCurrentMember(admin, () -> devices.setAdmin(manage.email(), false));
+            case REMOVE -> removePerson(admin, Optional.of(manage.email()));
         }
         passedAt = 0;
     }
@@ -983,11 +1017,14 @@ public class ServerSocket
     /** An admin makes invite codes, says they copied one, or deletes one; every admin's device then hears how the codes stand. */
     private void inviteCodes(Admitted admin, InviteCodes codes)
     {
-        switch (codes.action()) {
-            case MAKE -> devices.makeInviteCodes(codes.count().orElseThrow(), Optional.of(admin.accountId()));
-            case COPIED -> devices.inviteCodeCopied(codes.code().orElseThrow());
-            case DELETE -> devices.deleteInviteCode(codes.code().orElseThrow());
-        }
+        transactions.executeWithoutResult(ignored -> {
+            requireCurrentMember(admin);
+            switch (codes.action()) {
+                case MAKE -> devices.makeInviteCodes(codes.count().orElseThrow(), Optional.of(admin.accountId()));
+                case COPIED -> devices.inviteCodeCopied(codes.code().orElseThrow());
+                case DELETE -> devices.deleteInviteCode(codes.code().orElseThrow());
+            }
+        });
         changed.add(admin.accountId());
     }
 
@@ -1006,10 +1043,10 @@ public class ServerSocket
             }
             // With chat on, someone meets who invited them, or whom they did, and then catches up on that too.
             synchronized (chatLock) {
-                handled = chats.meet(accountId);
+                handled = asCurrentMember(sender, () -> chats.meet(accountId));
             }
             told(sender, frame, 0, handled);
-            chats.toCatchUp(accountId).ifPresent(ids -> {
+            asCurrentMember(sender, () -> chats.toCatchUp(accountId)).ifPresent(ids -> {
                 // Only of chats they're in: the rest would wait here for nothing.
                 Set<UUID> theirs = ImmutableSet.copyOf(ids);
                 Map<UUID, Long> seen = asked.seen().stream().filter(chat -> theirs.contains(chat.conversation()))
@@ -1025,12 +1062,12 @@ public class ServerSocket
         }
         if (frame instanceof ChatFrame.Pass) {
             if (properties.megabytesPerPerson() > 0) {
-                send(connection, new Chat(new ChatFrame.Passed(passes.give(sender))));
+                sendPrivate(connection, text(new Chat(new ChatFrame.Passed(passes.give(sender)))), sender);
             }
             return;
         }
         synchronized (chatLock) {
-            handled = frame instanceof ChatFrame.Share share ? chats.share(accountId, sender.id(), share) : chats.handle(accountId, frame);
+            handled = asCurrentMember(sender, () -> frame instanceof ChatFrame.Share share ? chats.share(accountId, sender.id(), share) : chats.handle(accountId, frame));
         }
         if (frame instanceof ChatFrame.Send) {
             counts.message(accountId);
@@ -1038,7 +1075,7 @@ public class ServerSocket
         long answered = 0;
         for (ChatFrame answer : handled.answers()) {
             String text = text(new Chat(answer));
-            send(connection, text);
+            sendPrivate(connection, text, sender);
             answered += text.length();
         }
         told(sender, frame, answered, handled);
@@ -1083,7 +1120,7 @@ public class ServerSocket
         for (Chats.Tell tell : handled.tells()) {
             for (Connection to : chatting.get(tell.accountId())) {
                 String text = texts.computeIfAbsent(tell.frame(), frame -> text(new Chat(frame)));
-                send(to, text);
+                sendPrivate(to, text, to.device);
                 told += text.length();
             }
         }
@@ -1115,7 +1152,8 @@ public class ServerSocket
         orClose(connection, () -> {
             UUID id = chats.left().next();
             long told = 0;
-            for (ChatFrame frame : this.chats.catchUp(connection.device.accountId(), id, Optional.ofNullable(chats.seen().get(id)))) {
+            Admitted recipient = connection.device;
+            for (ChatFrame frame : asCurrentMember(recipient, () -> this.chats.catchUp(recipient.accountId(), id, Optional.ofNullable(chats.seen().get(id))))) {
                 String text = text(new Chat(frame));
                 if (!writeNow(connection, text)) {
                     return;
@@ -1128,11 +1166,11 @@ public class ServerSocket
     }
 
     /** Everything kept about someone goes, and the others' chats hear it. False when there was nobody to take. */
-    private boolean removePerson(String email)
+    private boolean removePerson(Admitted sender, Optional<String> target)
     {
         synchronized (chatLock) {
-            Optional<Chats.Handled> heard = devices.removePerson(email);
-            heard.ifPresent(handled -> tell(email, handled));
+            Optional<Chats.Handled> heard = devices.removePerson(sender, target);
+            heard.ifPresent(handled -> tell(sender.accountId(), handled));
             return heard.isPresent();
         }
     }
@@ -1162,7 +1200,7 @@ public class ServerSocket
         }
         Connection to = admitted.get(exchange.deviceId());
         if (to != null && to.device.accountId().equals(sender.accountId())) {
-            send(to, new Exchange(sender.id(), exchange.document()));
+            sendPrivate(to, text(new Exchange(sender.id(), exchange.document())), to.device);
         }
     }
 
@@ -1173,9 +1211,10 @@ public class ServerSocket
             return;
         }
         synchronized (bookLock) {
-            if (devices.change(sender.accountId(), change)) {
+            if (asCurrentMember(sender, () -> devices.change(sender.accountId(), change))) {
                 String text = text(change);
-                admitted.values().stream().filter(connection -> connection.device.accountId().equals(sender.accountId())).forEach(connection -> send(connection, text));
+                admitted.values().stream().filter(connection -> connection.device.accountId().equals(sender.accountId()))
+                        .forEach(connection -> sendPrivate(connection, text, connection.device));
                 // Its phones that are in another account hear of somebody going as they come again.
                 if (!devices.changesOutside(sender.accountId(), change.book(), change.number() - 1).changes().isEmpty()) {
                     admitted.values().stream()
@@ -1188,7 +1227,7 @@ public class ServerSocket
 
     private void leave(Connection connection, Admitted mac)
     {
-        devices.leave(mac.id());
+        asCurrentDevice(mac, () -> devices.leave(mac.id()));
         close(connection, CloseReason.CloseCodes.NORMAL_CLOSURE);
         changed.add(mac.accountId());
     }
@@ -1197,7 +1236,7 @@ public class ServerSocket
     private void deleteAccount(Connection connection, Admitted mac)
     {
         synchronized (connection.joining) {
-            if (!devices.email(mac.accountId()).map(this::removePerson).orElse(false)) {
+            if (!removePerson(mac, Optional.empty())) {
                 return;
             }
             send(connection, new AccountDeleted());
@@ -1243,7 +1282,7 @@ public class ServerSocket
         if (!note.deviceId().equals(sender.id()) || note.expiresAt() <= clock.millis()) {
             throw new Refused(CloseCode.BAD_FRAME);
         }
-        devices.saveSealingKey(note, key.signed());
+        asCurrentDevice(sender, () -> devices.saveSealingKey(note, key.signed()));
         for (UUID peer : devices.peers(sender.id())) {
             Optional.ofNullable(admitted.get(peer)).ifPresent(connection -> send(connection, key));
         }
@@ -1392,7 +1431,7 @@ public class ServerSocket
             return now;
         }
         if (!now.get().accountId().equals(before.accountId()) || !now.get().key().equals(before.key()) ||
-                now.get().role() != before.role() || now.get().isHost() != before.isHost()) {
+                now.get().role() != before.role() || now.get().isHost() != before.isHost() || !now.get().enrollment().equals(before.enrollment())) {
             close(connection, CloseReason.CloseCodes.TRY_AGAIN_LATER);
             return Optional.empty();
         }
@@ -1436,23 +1475,23 @@ public class ServerSocket
         }
         accounts.apply(device.get().accountId()).ifPresent(account -> {
             connection.peers = account.devices().stream().map(Account.Device::deviceId).filter(id -> !id.equals(device.get().id())).collect(toImmutableSet());
-            tell(connection, account);
+            tell(connection, account, device.get());
         });
         if (device.get().admin()) {
-            tell(connection, people.get());
+            tell(connection, people.get(), device.get());
         }
         if (connection.chat) {
-            chats.state(device.get().accountId()).map(Chat::new).ifPresent(chat -> tell(connection, chat));
+            chats.state(device.get().accountId()).map(Chat::new).ifPresent(chat -> tell(connection, chat, device.get()));
         }
     }
 
     /** Sends a device what it hears again and again, such as its account, unless it's as it last heard it. */
-    private void tell(Connection connection, ServerFrame frame)
+    private void tell(Connection connection, ServerFrame frame, Admitted recipient)
     {
         String text = text(frame);
         synchronized (connection.heard) {
             if (!text.equals(connection.heard.put(frame.getClass(), text))) {
-                send(connection, text);
+                sendPrivate(connection, text, recipient);
             }
         }
     }
@@ -1512,11 +1551,20 @@ public class ServerSocket
         send(connection, text(frame));
     }
 
+    /** A recipient can lose access while a message waits behind earlier writes or before the next account refresh. */
+    private void sendPrivate(Connection connection, String text, Admitted recipient)
+    {
+        if (!connection.closing && mayWait(connection, text.length())) {
+            connection.outgoing.execute(() -> orClose(connection, () ->
+                    write(connection, text, () -> devices.admitted(recipient.id()).filter(recipient::equals).isPresent())));
+        }
+    }
+
     /** A frame goes out after those before it, and this never waits for the device. One that has stopped reading is cut off. */
     private void send(Connection connection, String text)
     {
         if (!connection.closing && mayWait(connection, text.length())) {
-            connection.outgoing.execute(() -> write(connection, text));
+            connection.outgoing.execute(() -> write(connection, text, () -> true));
         }
     }
 
@@ -1551,15 +1599,17 @@ public class ServerSocket
         if (!mayWait(connection, text.length())) {
             return false;
         }
-        write(connection, text);
+        write(connection, text, () -> true);
         return true;
     }
 
     /** Waits until the device's network has taken the text, so only its own queue may call this, after {@link #mayWait} has counted it. */
-    private static void write(Connection connection, String text)
+    private static void write(Connection connection, String text, BooleanSupplier allowed)
     {
         try {
-            connection.session.getBasicRemote().sendText(text);
+            if (allowed.getAsBoolean()) {
+                connection.session.getBasicRemote().sendText(text);
+            }
         }
         catch (IOException | IllegalStateException failed) {
             close(connection, CloseReason.CloseCodes.GOING_AWAY);

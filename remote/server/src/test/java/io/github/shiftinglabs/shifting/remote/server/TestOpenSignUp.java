@@ -361,6 +361,7 @@ class TestOpenSignUp
         TestDevice next = new TestDevice();
         next.connect(port).asks(JANE, code(next, JANE), TestServerSocket.HOST);
         assertThat(((Request) next.next()).devices()).contains(ImmutableList.of("Studio Mac", TestDevice.name(JANE), "iPhone"));
+        assertThat(devices.startOver(next.id, pending.keys.getPublic().getEncoded())).isEmpty();
 
         // While one of them is on, its person says there whether this Mac may join: they may not be who signed in here.
         next.send(new StartOver());
@@ -376,7 +377,7 @@ class TestOpenSignUp
         Account account = next.account(any -> true);
         assertThat(account.rootId()).isEqualTo(next.id);
         assertThat(account.waiting()).isEmpty();
-        assertThat(devices.startOver(pending.id)).isEmpty();
+        assertThat(devices.startOver(pending.id, pending.keys.getPublic().getEncoded())).isEmpty();
         assertThat(devices.invitation(beforeRecovery)).isEmpty();
         assertThat(devices.ask(late.id, late.keys.getPublic().getEncoded(), JANE, "Mac", Account.Device.Kind.MAC, false, Optional.empty(), Optional.of(beforeRecovery))).isEmpty();
         assertThat(account.devices()).extracting(Account.Device::deviceId).containsExactly(next.id);

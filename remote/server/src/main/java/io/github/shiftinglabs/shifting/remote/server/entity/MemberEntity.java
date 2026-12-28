@@ -21,8 +21,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.Getter;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.util.UUID;
+
+import static java.util.Objects.requireNonNull;
 
 /** A Mac's note that lets one phone, by this name and pairing key, use the server until it expires, kept as the Mac signed it. */
 @Entity
@@ -53,6 +56,11 @@ public class MemberEntity
     @Column(name = "expires_at", nullable = false)
     private long expiresAt;
 
+    /** Shared by overlapping notes for the same phone in the same account. */
+    @Column(nullable = false)
+    @ColumnDefault("''")
+    private String enrollment;
+
     @Column(nullable = false)
     private byte[] payload;
 
@@ -61,7 +69,7 @@ public class MemberEntity
 
     protected MemberEntity() {}
 
-    public MemberEntity(ServerMember note, SignedPayload signed)
+    public MemberEntity(ServerMember note, SignedPayload signed, String enrollment)
     {
         this.id = id(note.macId(), note.phoneId());
         this.macId = note.macId().toString();
@@ -70,6 +78,7 @@ public class MemberEntity
         this.phonePublicKey = note.phonePublicKey().clone();
         this.issuedAt = note.issuedAt();
         this.expiresAt = note.expiresAt();
+        this.enrollment = requireNonNull(enrollment, "enrollment is null");
         this.payload = signed.payload().clone();
         this.signature = signed.signature().clone();
     }

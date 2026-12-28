@@ -22,6 +22,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.Getter;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.util.UUID;
 
@@ -53,6 +54,11 @@ public class MacEntity
     @Column(name = "joined_at", nullable = false)
     private long joinedAt;
 
+    /** A device may rejoin with the same ID and key. Its earlier file passes and sessions must stay revoked. */
+    @Column(nullable = false)
+    @ColumnDefault("''")
+    private String enrollment;
+
     protected MacEntity() {}
 
     public MacEntity(UUID id, byte[] publicKey, String name, Account.Device.Kind kind, String accountId, long joinedAt)
@@ -63,5 +69,6 @@ public class MacEntity
         this.kind = requireNonNull(kind, "kind is null");
         this.accountId = requireNonNull(accountId, "accountId is null");
         this.joinedAt = joinedAt;
+        this.enrollment = UUID.randomUUID().toString();
     }
 }

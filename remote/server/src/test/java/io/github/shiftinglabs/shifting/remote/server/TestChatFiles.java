@@ -299,6 +299,22 @@ class TestChatFiles
     }
 
     @Test
+    void rejoiningWithTheSameKeyRequiresANewFilePass()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        UUID file = UUID.randomUUID();
+        assertThat(devices.remove(jane.device.id)).isTrue();
+        macs.save(new MacEntity(jane.device.id, jane.device.keys.getPublic().getEncoded(), "Studio Mac", Account.Device.Kind.MAC, jane.id, clock.millis()));
+        assertThat(jane.put(file, PNG.length, 0, PNG).statusCode()).isEqualTo(401);
+        assertThat(onDisk()).isEmpty();
+
+        String fresh = passes.give(devices.admitted(jane.device.id).orElseThrow());
+        assertThat(ask(fresh, "PUT", file + "?size=" + PNG.length, PNG).statusCode()).isEqualTo(200);
+        assertThat(jane.get(file, "").statusCode()).isEqualTo(401);
+    }
+
+    @Test
     void aDeviceRemovedWhileSendingAFileLeavesNothingOnDisk()
             throws Exception
     {

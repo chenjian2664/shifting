@@ -172,6 +172,39 @@ class TestHostileDevices
     }
 
     @Test
+    void aConnectionCannotActForANewEnrollmentOfTheSameMac()
+            throws Exception
+    {
+        TestDevice mac = member(JANE, false, new TestDevice());
+        mac.account(any -> true);
+        Devices.Admitted first = devices.admitted(mac.id).orElseThrow();
+        macs.save(new MacEntity(mac.id, mac.keys.getPublic().getEncoded(), "Studio Mac", Account.Device.Kind.MAC, first.accountId(), clock.millis()));
+
+        mac.send(new Leave());
+        assertThat(mac.closeCode()).isEqualTo(1013);
+        assertThat(devices.isCurrentMember(first)).isFalse();
+        assertThat(mac.twin().connect(port).greet(TestServerSocket.HOST)).isNotNull();
+    }
+
+    @Test
+    void renewedPhoneNotesKeepTheEnrollmentOnlyUntilRemoval()
+            throws Exception
+    {
+        TestDevice mac = member(JANE, false, new TestDevice());
+        TestDevice phone = new TestDevice();
+        assertThat(notesNow(mac, phone)).isTrue();
+        Devices.Admitted first = devices.admitted(phone.id).orElseThrow();
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(notesNow(mac, phone)).isTrue();
+        assertThat(devices.isCurrentMember(first)).isTrue();
+
+        assertThat(devices.remove(phone.id)).isTrue();
+        assertThat(notesNow(mac, phone)).isTrue();
+        assertThat(devices.isCurrentMember(first)).isFalse();
+        assertThat(devices.isCurrentMember(devices.admitted(phone.id).orElseThrow())).isTrue();
+    }
+
+    @Test
     void knowingADevicesIdGivesNoHoldOverIt()
             throws Exception
     {
@@ -325,7 +358,7 @@ class TestHostileDevices
         jane.send(new Revoke(phone.id));
         await(() -> devices.admitted(phone.id).isEmpty());
         assertThat(notesNow(sam, phone)).isTrue();
-        devices.seen(new Devices.Admitted(phone.id, Devices.Role.PHONE, (ECPublicKey) phone.keys.getPublic(), account, false, false), Optional.of(UUID.fromString(account)));
+        devices.seen(devices.admitted(phone.id).orElseThrow(), Optional.of(UUID.fromString(account)));
         assertThat(knownDevices.countByAccountId(account)).isEqualTo(Devices.MOST_KNOWN);
         assertThat(devices.phones(phone.id).values()).containsExactly(janes);
 
