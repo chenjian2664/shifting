@@ -143,6 +143,7 @@ class TestEarlyBackportService
     private Path upstream;
     private Path fork;
     private PullRequestIdentity.State state = PullRequestIdentity.State.OPEN;
+    private String author = "test";
     private EarlyBackportService service;
 
     @BeforeEach
@@ -176,9 +177,10 @@ class TestEarlyBackportService
         when(hosting.captureRead("public")).thenReturn(new WorkspaceHostingRead(new HostingReadSession(1, "source", new HostingAccess(instance, "token")),
                 new HostingRepository(1, 1, "1", "test/project", URI.create("https://github.com/test/project"), URI.create("https://github.com/test/project.git"), Optional.empty(),
                         Optional.of("main")), "test"));
+        when(hosting.viewerLogin("public")).thenReturn(Optional.of("test"));
         when(contents.headRef(7)).thenReturn("refs/pull/7/head");
         when(contents.identity(any(), anyInt())).thenAnswer(_ -> new PullRequestIdentity(PullRequestRef.of("test", "project", 7), "https://github.com/test/project/pull/7", PUBLIC,
-                "cache", head(), PUBLIC, "main", git(upstream, "rev-parse", "main"), state, false, "test"));
+                "cache", head(), PUBLIC, "main", git(upstream, "rev-parse", "main"), state, false, author));
         when(models.agentModel(eq(AgentModelType.DEVELOPMENT), any())).thenReturn(new AgentModelSetting(AgentModelType.DEVELOPMENT, true, "codex", "Codex", "model", "Model",
                 Optional.of("high")));
         when(settings.developmentAutomation()).thenReturn(DevelopmentAutomation.LOCAL_ONLY);
@@ -350,6 +352,30 @@ class TestEarlyBackportService
         when(clock.instant()).thenReturn(NOW.plus(Duration.ofMinutes(11)));
         service.advance(id);
         assertThat(backport().copiedHead()).isEqualTo(head());
+    }
+
+    @Test
+    void newCommitsBySomebodyElseWaitForTheMerge()
+            throws IOException
+    {
+        author = "somebody";
+        String id = service.start("public", 7, "fork").id();
+        String before = backport().copiedHead();
+        sent.clear();
+        change("class ManifestReader { ManifestReader(Path path, Cache cache) {} }", "Drop the entries");
+        service.advance(id);
+        assertThat(sent).isEmpty();
+        assertThat(backport().copiedHead()).isEqualTo(before);
+        assertThat(backport().reason()).contains("New commits by somebody else wait for the merge");
+
+        state = PullRequestIdentity.State.MERGED;
+        when(landed.resolve(any(), any(), any())).thenReturn(new MergedPullRequestRange(PullRequestRef.of("test", "project", 7), 1, "main", NOW, head(), ImmutableList.of(head()),
+                git(upstream, "rev-parse", "main"), ImmutableList.of(head())));
+        when(clock.instant()).thenReturn(NOW.plus(Duration.ofMinutes(11)));
+        service.advance(id);
+        assertThat(sent).hasSize(1);
+        assertThat(backport().merged()).isTrue();
+        assertThat(backport().reason()).isEmpty();
     }
 
     @Test

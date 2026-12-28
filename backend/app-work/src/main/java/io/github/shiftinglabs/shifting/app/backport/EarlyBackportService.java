@@ -397,6 +397,14 @@ public class EarlyBackportService
             }
             return;
         }
+        if (!merged && hosting.viewerLogin(source.id()).filter(pr.author()::equalsIgnoreCase).isEmpty()) {
+            // Start covered the commits that were there. The fork's own CI runs what is copied, so later ones by somebody else wait until a maintainer took them.
+            Optional<String> waits = Optional.of("New commits by somebody else wait for the merge");
+            if (!backport.reason().equals(waits)) {
+                store.save(backport.withReason(waits, clock.instant()));
+            }
+            return;
+        }
         WorkspaceRepositoryContext fork = repositories.requireReadyRepository(backport.targetWorkspaceId());
         EarlyCommits.Range range = commits.fetch(fork.repository(), id, source.id(), url(source),
                 integrations.of(source.server()).contents().headRef(backport.number()), pr.baseBranch());

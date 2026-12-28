@@ -89,7 +89,7 @@ export function BackportForm({ workspaceId, number, destinations, first, onClose
     <div className="pull-step__field"><span>When</span>
       <SegmentedControl aria-label="When" className="pull-step__when" value={when} onValueChange={setWhen}
         options={[{ value: 'now', label: 'Now', disabled: busy }, { value: 'merged', label: 'After the merge', disabled: busy }]} />
-      <span>{when === 'now' ? 'Opens a draft there with the commits as they are, so its CI runs beside this one. Copies again when they change, and once more after the merge.'
+      <span>{when === 'now' ? 'Opens a draft there with the commits as they are, so its CI runs beside this one. Copies again when you change them, and once more after the merge.'
         : 'Waits, then copies what was merged.'}</span></div>
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
     <footer><Button size="sm" type="submit" pending={busy} disabled={into === ''}>Start</Button>
