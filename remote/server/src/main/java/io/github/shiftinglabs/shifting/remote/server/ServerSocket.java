@@ -1230,8 +1230,11 @@ public class ServerSocket
 
     private void leave(Connection connection, Admitted mac)
     {
-        asCurrentDevice(mac, () -> devices.leave(mac.id()));
-        close(connection, CloseReason.CloseCodes.NORMAL_CLOSURE);
+        // Its goodbye comes before the tick finds it gone.
+        synchronized (connection.joining) {
+            asCurrentDevice(mac, () -> devices.leave(mac.id()));
+            close(connection, CloseReason.CloseCodes.NORMAL_CLOSURE);
+        }
         changed.add(mac.accountId());
     }
 
