@@ -151,6 +151,12 @@ public class RunningTaskReader
                 .collect(toImmutableList());
     }
 
+    /** One task as {@link #current()} tells of it, however long ago it was last used; empty before its first turn. */
+    public Optional<RunningTask> find(TaskId id)
+    {
+        return current(ImmutableSet.of(id.toString()), ImmutableSet.of(), INACTIVITY_WINDOW).stream().filter(task -> task.id().equals(id.toString())).findFirst();
+    }
+
     /** Pinned items and Focus need the same task facts beyond the Working deadline. They never extend that deadline. */
     public List<RunningTask> current(Set<String> pinned, Set<String> pulls, Duration window)
     {

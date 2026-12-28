@@ -92,6 +92,8 @@ class TestTurnSnapshots
         assertThat(snapshots.diff(task, saved.get(turn.id().toString()), "Cache.java")).hasValueSatisfying(diff -> assertThat(diff).doesNotContain("+e"));
         clock.advance(Duration.ofSeconds(20));
         assertThat(snapshots.diff(task, saved.get(turn.id().toString()), "Cache.java")).hasValueSatisfying(diff -> assertThat(diff).contains("+e"));
+        assertThat(snapshots.changed(task, saved.get(turn.id().toString()), saved.get(turn.id().toString())))
+                .contains(ImmutableList.of(new TurnSnapshot.File("Bench.java", 2, 0), new TurnSnapshot.File("Cache.java", 3, 1)));
         Files.writeString(repository.resolve("Cache.java"), "a\nB\nc\nd\n");
         snapshots.finished(task, turn);
 

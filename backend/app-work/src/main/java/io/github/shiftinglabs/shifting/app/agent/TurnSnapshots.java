@@ -118,6 +118,20 @@ public class TurnSnapshots
         }
     }
 
+    /**
+     * The files that differ from the start of one turn to the end of another, or to the working files while that one runs. Empty when the task has
+     * no worktree or Git has pruned the trees.
+     */
+    public Optional<List<TurnSnapshot.File>> changed(AgentTask task, TurnSnapshot first, TurnSnapshot last)
+    {
+        try {
+            return checkout(task).map(checkout -> files(checkout, first.startTree(), last.endTree().orElseGet(() -> live(checkout))));
+        }
+        catch (RuntimeException failure) {
+            return Optional.empty();
+        }
+    }
+
     private String live(Path checkout)
     {
         Instant now = clock.instant();
