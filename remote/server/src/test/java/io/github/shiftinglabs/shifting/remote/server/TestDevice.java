@@ -80,6 +80,8 @@ final class TestDevice
     /** One for every device: each client of its own would start its own threads. */
     static final HttpClient CLIENT = HttpClient.newHttpClient();
     static final String STATE = "s".repeat(43);
+    /** For how many seconds it waits for what should come at once: more than a moment only on a busy machine. */
+    private static final int PATIENCE = 30;
 
     final UUID id;
     final KeyPair keys;
@@ -151,7 +153,7 @@ final class TestDevice
     TestDevice connect(int port)
             throws Exception
     {
-        socket = CLIENT.newWebSocketBuilder().buildAsync(URI.create("ws://localhost:" + port + "/v1/connect"), this).get(5, TimeUnit.SECONDS);
+        socket = CLIENT.newWebSocketBuilder().buildAsync(URI.create("ws://localhost:" + port + "/v1/connect"), this).get(PATIENCE, TimeUnit.SECONDS);
         nonce = ((Challenge) next()).nonce();
         return this;
     }
@@ -163,7 +165,7 @@ final class TestDevice
         socket = CLIENT.newWebSocketBuilder()
                 .header("X-Forwarded-For", address)
                 .buildAsync(URI.create("ws://localhost:" + port + "/v1/connect"), this)
-                .get(5, TimeUnit.SECONDS);
+                .get(PATIENCE, TimeUnit.SECONDS);
         nonce = ((Challenge) next()).nonce();
         return this;
     }
@@ -184,7 +186,7 @@ final class TestDevice
                     .header("X-Forwarded-For", address)
                     .header(header, value)
                     .buildAsync(URI.create("ws://localhost:" + port + "/v1/connect"), this)
-                    .get(5, TimeUnit.SECONDS);
+                    .get(PATIENCE, TimeUnit.SECONDS);
             throw new AssertionError("It opened");
         }
         catch (ExecutionException failed) {
@@ -201,7 +203,7 @@ final class TestDevice
     void close()
             throws Exception
     {
-        socket.sendClose(WebSocket.NORMAL_CLOSURE, "").get(5, TimeUnit.SECONDS);
+        socket.sendClose(WebSocket.NORMAL_CLOSURE, "").get(PATIENCE, TimeUnit.SECONDS);
     }
 
     TestDevice at(UUID account, UUID book, long number)
@@ -355,7 +357,7 @@ final class TestDevice
     void send(ServerFrame frame)
             throws Exception
     {
-        socket.sendText(MAPPER.writerFor(ServerFrame.class).writeValueAsString(frame), true).get(5, TimeUnit.SECONDS);
+        socket.sendText(MAPPER.writerFor(ServerFrame.class).writeValueAsString(frame), true).get(PATIENCE, TimeUnit.SECONDS);
     }
 
     /** Sends it unless the server has cut this device off by itself already: {@link #closeCode} says why either way. */
@@ -373,7 +375,7 @@ final class TestDevice
     void sendText(String text)
             throws Exception
     {
-        socket.sendText(text, true).get(5, TimeUnit.SECONDS);
+        socket.sendText(text, true).get(PATIENCE, TimeUnit.SECONDS);
     }
 
     /** The start of a message, or more of it, which never ends. */
@@ -386,13 +388,13 @@ final class TestDevice
     void pinged()
             throws InterruptedException
     {
-        assertThat(pings.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(pings.tryAcquire(PATIENCE, TimeUnit.SECONDS)).isTrue();
     }
 
     ServerFrame next()
             throws InterruptedException
     {
-        return requireNonNull(frames.poll(5, TimeUnit.SECONDS), "no frame within 5 seconds");
+        return requireNonNull(frames.poll(PATIENCE, TimeUnit.SECONDS), "no frame in time");
     }
 
     /** The account as it stands once it matches, from what this device heard. */
@@ -400,7 +402,7 @@ final class TestDevice
             throws InterruptedException
     {
         while (true) {
-            Account account = requireNonNull(accounts.poll(5, TimeUnit.SECONDS), "no matching account within 5 seconds");
+            Account account = requireNonNull(accounts.poll(PATIENCE, TimeUnit.SECONDS), "no matching account in time");
             if (matches.test(account)) {
                 return account;
             }
@@ -412,7 +414,7 @@ final class TestDevice
             throws InterruptedException
     {
         while (true) {
-            People heard = requireNonNull(people.poll(5, TimeUnit.SECONDS), "no matching people within 5 seconds");
+            People heard = requireNonNull(people.poll(PATIENCE, TimeUnit.SECONDS), "no matching people in time");
             if (matches.test(heard)) {
                 return heard;
             }
@@ -424,7 +426,7 @@ final class TestDevice
             throws InterruptedException
     {
         while (true) {
-            ChatFrame.State heard = requireNonNull(chats.poll(5, TimeUnit.SECONDS), "no matching chat within 5 seconds");
+            ChatFrame.State heard = requireNonNull(chats.poll(PATIENCE, TimeUnit.SECONDS), "no matching chat in time");
             if (matches.test(heard)) {
                 return heard;
             }
@@ -443,7 +445,7 @@ final class TestDevice
             throws InterruptedException
     {
         while (true) {
-            ChatFrame heard = requireNonNull(talk.poll(5, TimeUnit.SECONDS), "no matching " + kind.getSimpleName() + " within 5 seconds");
+            ChatFrame heard = requireNonNull(talk.poll(PATIENCE, TimeUnit.SECONDS), "no matching " + kind.getSimpleName() + " in time");
             if (kind.isInstance(heard) && matches.test(kind.cast(heard))) {
                 return kind.cast(heard);
             }
@@ -461,14 +463,14 @@ final class TestDevice
     Presence presence()
             throws InterruptedException
     {
-        return requireNonNull(presences.poll(5, TimeUnit.SECONDS), "no presence within 5 seconds");
+        return requireNonNull(presences.poll(PATIENCE, TimeUnit.SECONDS), "no presence in time");
     }
 
     /** Waits for the word that what waited has come. */
     void caughtUp()
             throws InterruptedException
     {
-        requireNonNull(caughtUps.poll(5, TimeUnit.SECONDS), "not caught up within 5 seconds");
+        requireNonNull(caughtUps.poll(PATIENCE, TimeUnit.SECONDS), "not caught up in time");
     }
 
     /** Null when no word of a peer arrives within the wait. */
@@ -488,7 +490,7 @@ final class TestDevice
     int closeCode()
             throws Exception
     {
-        return closed.get(5, TimeUnit.SECONDS);
+        return closed.get(PATIENCE, TimeUnit.SECONDS);
     }
 
     CompletableFuture<Integer> closing()

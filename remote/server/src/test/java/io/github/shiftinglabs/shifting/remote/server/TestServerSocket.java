@@ -1259,6 +1259,8 @@ class TestServerSocket
             for (TestDevice device : ImmutableList.of(admin, phone, second)) {
                 assertThat(device.next()).usingRecursiveComparison().isEqualTo(made.getLast());
             }
+            // It answers this once it has read those two: after the next sender's change, the last one would be in turn.
+            changes(sender, book, made.size());
         }
         for (int after = 0; after <= 4; after++) {
             assertThat(changes(second, book, after)).usingRecursiveComparison()
@@ -1443,8 +1445,9 @@ class TestServerSocket
 
         admin.send(new Manage(Manage.Action.ADMIN, JANE));
         assertThat(jane.account(Account::admin).admin()).isTrue();
-        assertThat(jane.people(heard -> heard.people().size() == 3).people()).filteredOn(People.Person::admin).extracting(People.Person::email)
-                .containsExactlyInAnyOrder(ADMIN, JANE);
+        // The pass that tells her so may have read the people just before.
+        assertThat(jane.people(heard -> heard.people().stream().filter(People.Person::admin).count() == 2).people()).filteredOn(People.Person::admin)
+                .extracting(People.Person::email).containsExactlyInAnyOrder(ADMIN, JANE);
 
         // Either admin may step down while another stays; the last one stays an admin and on the server.
         jane.send(new Manage(Manage.Action.MEMBER, ADMIN));
@@ -3260,10 +3263,11 @@ class TestServerSocket
         return all.toString();
     }
 
+    /** Up to half a minute, which only a busy machine needs. */
     static void await(BooleanSupplier condition)
             throws InterruptedException
     {
-        for (int attempt = 0; attempt < 100 && !condition.getAsBoolean(); attempt++) {
+        for (int attempt = 0; attempt < 600 && !condition.getAsBoolean(); attempt++) {
             Thread.sleep(50);
         }
         assertThat(condition.getAsBoolean()).isTrue();

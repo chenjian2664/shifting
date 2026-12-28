@@ -1028,8 +1028,8 @@ class TestHostileDevices
         assertThat(((Change) phone.next()).number()).isEqualTo(Limits.BOOK_CHANGES_AN_HOUR + 1);
         assertThat(changes.count()).isEqualTo(Limits.BOOK_CHANGES_AN_HOUR + 1);
         // One that read too much of it today reads no more, unlike the other.
-        while (thief.poll(0) != null) {
-            // What it heard of its own changes.
+        for (int number = 1; number <= Limits.BOOK_CHANGES_AN_HOUR + 1; number++) {
+            assertThat(((Change) thief.next()).number()).isEqualTo(number);
         }
         assertThat(limits.mayReadBook(thief.id, (int) Limits.BOOK_BYTES_A_DAY)).isTrue();
         for (TestDevice device : ImmutableList.of(thief, phone)) {
