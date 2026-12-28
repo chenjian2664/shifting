@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import Foundation
+import os
 @testable import Shifting
 import Testing
 
@@ -185,6 +186,47 @@ struct GitHubClientTests {
     let issue = try await client(token).item(repository: "example/project", number: 13, threads: false)
     #expect(issue.isIssue && issue.state == .closed && issue.author == "ghost" && issue.title == "Slow start")
     await #expect(throws: HostingClientError.notFound) { try await client(token).item(repository: "example/project", number: 14, threads: false) }
+  }
+
+  /// Its card says so only once GitHub took it; an answer that got lost is settled by reading it again.
+  @MainActor @Test func aChatResolvesACommentAsGitHubTakesIt() async {
+    // What GitHub has, and how it answers each change it's asked for.
+    let hub = OSAllocatedUnfairLock(initialState: (resolved: false, answers: ["refused", "lost", "arrived", "taken"]))
+    let row = String(Self.row.trimmingCharacters(in: .whitespacesAndNewlines).dropLast())
+    let token = HostingStub.route { request in
+      let asked = request.json?["query"] as? String ?? ""
+      return hub.withLock { hub in
+        guard asked.hasPrefix("mutation") else {
+          return StubResponse(json: #"{"data": {"repository": {"issueOrPullRequest": \#(row), "__typename": "PullRequest", "additions": 5, "deletions": 2, "reviews": {"nodes": []},"#
+            + #""reviewThreads": {"nodes": [{"id": "PRRT_1", "isResolved": \#(hub.resolved), "isOutdated": true, "path": "src/a.ts", "line": null, "originalLine": 3, "originalStartLine": null, "diffSide": "RIGHT","#
+            + #""viewerCanResolve": \#(!hub.resolved), "viewerCanUnresolve": \#(hub.resolved), "opening": {"nodes": []}, "comments": {"nodes": [{"id": "C1", "url": "https://github.com/example/project/pull/12#discussion_r99","#
+            + #""body": "Cap it?", "createdAt": "2033-05-17T03:33:20Z", "author": {"__typename": "User", "login": "sam-example"}}]}}]}, "headRefName": "retries", "news": {"nodes": []}, "checkSuites": {"nodes": []}}}}}"#)
+        }
+        switch hub.answers.removeFirst() {
+        case "refused": return StubResponse(json: #"{"errors": [{"message": "Resource not accessible"}]}"#)
+        case "lost": return StubResponse(failure: .networkConnectionLost)
+        case "arrived":
+          hub.resolved = !asked.contains("unresolve")
+          return StubResponse(failure: .networkConnectionLost)
+        default:
+          hub.resolved = !asked.contains("unresolve")
+          return StubResponse(json: #"{"data": {"unresolveReviewThread": {"thread": {"isResolved": false}}}}"#)
+        }
+      }
+    }
+    defer { HostingStub.forget(token) }
+    let github = ChatGitHub(), item = ChatItem(repository: "example/project", number: 12), client = client(token)
+    func stands() -> Bool? {
+      github.comment(item, id: 99).map { $0.thread.canResolve ? $0.thread.resolved : nil } ?? nil
+    }
+    await github.read(item, threads: true, with: client)
+    #expect(stands() == false && github.showsComments(on: item))
+    #expect(await github.resolve("PRRT_1", true, on: item, with: client) == "Resource not accessible" && stands() == false)
+    #expect(await github.resolve("PRRT_1", true, on: item, with: client) == "GitHub didn’t answer." && stands() == false)
+    #expect(await github.resolve("PRRT_1", true, on: item, with: client) == nil && stands() == true)
+    #expect(await github.resolve("PRRT_1", false, on: item, with: client) == nil && stands() == false)
+    let sent = HostingStub.requests(token).compactMap { $0.json?["query"] as? String }.filter { $0.hasPrefix("mutation") }
+    #expect(sent.count == 4 && sent.prefix(3).allSatisfy { $0.contains(" resolveReviewThread") } && sent[3].contains("unresolveReviewThread"))
   }
 
   @Test func readsDetailChecksAndWritePermissionFromAnEnterpriseServer() async throws {

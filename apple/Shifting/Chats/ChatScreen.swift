@@ -425,7 +425,7 @@ struct ChatTalk<Header: View, Instead: View>: View {
   private func follow(_ items: [ChatItem]) async {
     while reading, !store.isPreview, !Task.isCancelled {
       for item in items {
-        await chats.github.read(item, threads: false, with: ChatGitHub.client(sync))
+        await chats.github.read(item, threads: chats.github.showsComments(on: item), with: ChatGitHub.client(sync))
       }
       try? await Task.sleep(for: .seconds(60))
     }

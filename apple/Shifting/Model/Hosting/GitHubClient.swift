@@ -127,7 +127,7 @@ struct GitHubClient: HostingClient {
   func item(repository: String, number: Int, threads: Bool) async throws -> HostingItem {
     let (owner, name) = try Self.split(repository)
     let reviewThreads = """
-    reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine originalStartLine diffSide
+    reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine originalStartLine diffSide viewerCanResolve viewerCanUnresolve
       opening: comments(first: 1) { nodes { diffHunk } } comments(first: 50) { nodes { id url body createdAt author { __typename login } } } } }
     """
     let query = """

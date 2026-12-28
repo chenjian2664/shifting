@@ -272,7 +272,7 @@ struct HostingThread: Equatable, Sendable {
   let path: String
   /// The line it sits on now; nil once outdated code no longer has it.
   let line: Int?
-  let resolved: Bool
+  var resolved: Bool
   let outdated: Bool
   let comments: [HostingComment]
   /// LEFT for the old file's removed lines, RIGHT for the new file's.

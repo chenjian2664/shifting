@@ -84,8 +84,8 @@ Chats: write to the people you code with, alone or in a group.
 
 • A pull request, its checks, and a review comment show right in the chat, and a
   group has a topic for each pull request
-• Have a review comment fixed from the chat, and let the others see how far your
-  agent or your review is
+• Have a review comment fixed from the chat, or resolve it there, and let the
+  others see how far your agent or your review is
 • Send pictures and files, reply in threads, react, pin, and search
 • Memo: notes, pictures, and files that only your own devices can open
 • Block or report anyone; pictures and offensive words from people who aren't

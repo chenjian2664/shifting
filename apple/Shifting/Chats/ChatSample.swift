@@ -189,7 +189,8 @@ enum ChatSample {
   #if DEBUG
     /// One evening on a pull request, as each of two people has it: work goes on, waits, was pushed, or is reviewed again.
     enum WorkScene: String {
-      case live = "chats-work", waits = "chats-work-waits", fix = "chats-work-fix", mine = "chats-work-mine", rests = "chats-work-rests", list = "chats-work-list"
+      case live = "chats-work", waits = "chats-work-waits", fix = "chats-work-fix", mine = "chats-work-mine", rests = "chats-work-rests", list = "chats-work-list",
+           resolved = "chats-work-resolved"
 
       /// One of the sample's own: a Mac has a task on the first.
       var item: ChatItem {
@@ -216,7 +217,7 @@ enum ChatSample {
     }
 
     static func work(_ scene: WorkScene, now: Date = .now) -> ChatState {
-      let mine = [.waits, .fix, .mine].contains(scene)
+      let mine = [.waits, .fix, .mine, .resolved].contains(scene)
       let (you, other) = mine ? (author, jane) : (jane, author)
       var state = state(now: now)
       state.people?.work = true
@@ -239,9 +240,9 @@ enum ChatSample {
       case .live, .list: said.append(shows(9703, author, ago(27, now), fixing(scene.item, now, to: .test, since: 1)))
       case .waits: said.append(shows(9703, author, ago(27, now), fixing(scene.item, now, to: .wait, since: 2)))
       case .rests: said.append(shows(9703, author, ago(27, now), fixing(scene.item, now, to: .test, since: 1, away: ago(6, now))))
-      case .mine: said.append(shows(9703, author, ago(27, now), fixing(scene.item, now, to: nil, ended: .done)))
+      case .mine, .resolved: said.append(shows(9703, author, ago(27, now), fixing(scene.item, now, to: nil, ended: .done)))
       }
-      if [.live, .waits, .list].contains(scene) {
+      if [.live, .waits, .list, .resolved].contains(scene) {
         said.append(message(9704, jane, "No rush. I’m around until six.", ago(9, now)))
       }
       if scene == .mine {
@@ -257,7 +258,7 @@ enum ChatSample {
     static func workItems(_ scene: WorkScene, now: Date = .now) -> [String: HostingItem] {
       let comment = HostingComment(actor: "jane-example", body: "If the answer gets lost, the next try charges the card again. Each order needs its own key.", at: now, url: "\(scene.item.pullURL?.absoluteString ?? "")#discussion_r42")
       return [scene.item.key: HostingItem(title: "Retry failed payments", author: "sam-example", state: .open, updatedAt: now, additions: 38, deletions: 6, checks: CheckCounts(passed: 12, failed: 0, pending: 0),
-                                          threads: [HostingThread(path: "src/payments.ts", line: 42, resolved: false, outdated: false, comments: [comment], side: "RIGHT", hunk: nil, id: "42")], branch: "retries")]
+                                          threads: [HostingThread(path: "src/payments.ts", line: 42, resolved: scene == .resolved, outdated: false, comments: [comment], side: "RIGHT", hunk: nil, id: "42", canResolve: true)], branch: "retries")]
     }
 
     /// `--ui-screen chats-‹page›`: a page of the sample chats.

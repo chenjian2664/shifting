@@ -28,8 +28,10 @@ final class ChatGitHub {
   private var failures: [String: (at: Date, checks: [String], passedAt: Date?)] = [:]
   @ObservationIgnored private var readAt: [String: Date] = [:]
 
-  /// A card on screen is asked for again after this long.
-  private static let fresh: TimeInterval = 5 * 60
+  /// A card on screen is asked for again after this long; a comment's sooner, as a merge can wait for someone to resolve it.
+  private static func fresh(threads: Bool) -> TimeInterval {
+    threads ? 2 * 60 : 5 * 60
+  }
 
   /// GitHub.com's sign-in on this iPhone, if there is one.
   static func client(_ sync: CompanionSyncService) -> GitHubClient? {
@@ -76,7 +78,7 @@ final class ChatGitHub {
   /// Reads it, with its review threads when a comment on it is shown. What can't be read stays a link.
   func read(_ item: ChatItem, threads: Bool, with client: GitHubClient?) async {
     let key = item.key + (threads ? " threads" : "")
-    guard let client, readAt[key].map({ Date.now.timeIntervalSince($0) > Self.fresh }) ?? true else { return }
+    guard let client, readAt[key].map({ Date.now.timeIntervalSince($0) > Self.fresh(threads: threads) }) ?? true else { return }
     readAt[key] = .now
     do {
       var read = try await client.item(repository: item.repository, number: item.number, threads: threads)
@@ -110,6 +112,34 @@ final class ChatGitHub {
         return (thread, comment)
       }
     }
+    return nil
+  }
+
+  /// Whether a card shows a comment on it.
+  func showsComments(on item: ChatItem) -> Bool {
+    items[item.key]?.threads.isEmpty == false
+  }
+
+  /// Resolves a review thread for everyone with this iPhone's own GitHub sign-in, or takes that back. Its cards say so once GitHub took it; else this
+  /// says why it didn't.
+  func resolve(_ thread: String, _ resolved: Bool, on item: ChatItem, with client: GitHubClient) async -> String? {
+    func again() async {
+      readAt[item.key + " threads"] = nil
+      await read(item, threads: true, with: client)
+    }
+    do {
+      _ = try await client.write(.resolve(thread: thread, resolved: resolved), repository: item.repository, number: item.number, head: "")
+    } catch let HostingWriteError.refused(reason) {
+      return reason
+    } catch {
+      // It may have arrived all the same.
+      await again()
+      return items[item.key]?.threads.first { $0.id == thread }?.resolved == resolved ? nil : String(localized: "GitHub didn’t answer.")
+    }
+    if let at = items[item.key]?.threads.firstIndex(where: { $0.id == thread }) {
+      items[item.key]?.threads[at].resolved = resolved
+    }
+    Task { await again() }
     return nil
   }
 
@@ -206,10 +236,14 @@ private struct ChatCard: View {
   @Environment(Chats.self) private var chats
   @Environment(AppStore.self) private var store
   @Environment(CompanionSyncService.self) private var sync
+  @Environment(Overlays.self) private var overlays
   @Environment(\.openURL) private var openURL
   let link: ChatLink
   let from: String
   let conversation: UUID?
+  @State private var resolving = false
+  /// Why the comment stands as it did after a tap on Resolve or Unresolve.
+  @State private var unchanged: String?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -285,7 +319,14 @@ private struct ChatCard: View {
               DesignIcon(mark?.icon ?? "git-pull-request", size: 14).foregroundStyle(mark?.color ?? Slate.mutedForeground)
               Text(verbatim: "#\(item.number)").foregroundStyle(Slate.foreground)
             }
-            Text(thread.resolved ? "· Resolved" : thread.outdated ? "· Outdated" : "· Unresolved")
+            if thread.resolved {
+              HStack(spacing: 4) {
+                DesignIcon("circle-check", size: 14).foregroundStyle(Slate.mergedText)
+                Text("Resolved")
+              }
+            } else {
+              Text("· Unresolved")
+            }
           }
           HStack(spacing: 4) {
             DesignIcon("file-code", size: 14)
@@ -304,26 +345,87 @@ private struct ChatCard: View {
       let fix = conversation.map { ChatFixButton(item: item, id: id, author: comment.actor, resolved: thread.resolved, conversation: $0) }
       let pull = Button("Open pull request") { openURL(link.url) }
       ViewThatFits(in: .horizontal) {
-        HStack(spacing: 16) {
-          fix
-          pull
-          Button("Open on GitHub") { UIApplication.shared.open(link.url) }
+        HStack(spacing: 0) {
+          HStack(spacing: 16) {
+            fix
+            pull
+            Button("Open on GitHub") { UIApplication.shared.open(link.url) }
+          }
+          Spacer(minLength: 16)
+          resolve(thread, on: item)
         }
         // Its page leads there, too.
-        HStack(spacing: 16) {
-          fix
-          pull
+        HStack(spacing: 0) {
+          HStack(spacing: 16) {
+            fix
+            pull
+          }
+          Spacer(minLength: 16)
+          resolve(thread, on: item)
         }
         VStack(alignment: .leading, spacing: 0) {
           fix
           pull
+          resolve(thread, on: item, inWords: true)
         }
       }
       .lineLimit(1).fixedSize(horizontal: false, vertical: true)
       .buttonStyle(ChatCardLink())
+      if let unchanged {
+        HStack(spacing: 6) {
+          DesignIcon("circle-alert", size: 14)
+          Text(unchanged).fixedSize(horizontal: false, vertical: true)
+        }
+        .slateText(.caption).foregroundStyle(Slate.destructive)
+      }
     }
+    .onChange(of: thread.resolved) { unchanged = nil }
     .chatEmbed()
     .onTapGesture { openURL(link.url) }
+  }
+}
+
+private extension ChatCard {
+  /// Resolves the comment for everyone, for whoever GitHub lets. Taking it back is rare, so beside the others that's only a sign.
+  @ViewBuilder func resolve(_ thread: HostingThread, on item: ChatItem, inWords: Bool = false) -> some View {
+    if let id = thread.id, thread.canResolve, conversation != nil, chats.github.item(item, store: store)?.state == .open {
+      Button { change(id, resolved: !thread.resolved, on: item) } label: {
+        HStack(spacing: 6) {
+          if thread.resolved, !inWords {
+            DesignIcon("rotate-ccw", size: 18).foregroundStyle(Slate.mutedForeground).frame(minWidth: 32, alignment: .trailing)
+          } else {
+            DesignIcon(thread.resolved ? "rotate-ccw" : "circle-check", size: 14)
+            Text(thread.resolved ? "Unresolve" : "Resolve")
+          }
+        }
+        .opacity(resolving ? 0 : 1).overlay {
+          if resolving {
+            Spinner(color: Slate.mutedForeground)
+          }
+        }
+      }
+      .disabled(resolving)
+      .accessibilityLabel(thread.resolved ? String(localized: "Unresolve") : String(localized: "Resolve"))
+      .accessibilityValue(resolving ? String(localized: "Asking GitHub") : "")
+    }
+  }
+
+  func change(_ id: String, resolved: Bool, on item: ChatItem) {
+    guard !store.isPreview else {
+      overlays.show(toast: String(localized: "Sample data · nothing was sent"))
+      return
+    }
+    guard let client = ChatGitHub.client(sync) else {
+      unchanged = String(localized: "Sign in to GitHub on this iPhone first.")
+      return
+    }
+    resolving = true
+    unchanged = nil
+    Task {
+      let why = await chats.github.resolve(id, resolved, on: item, with: client)
+      unchanged = why.map { resolved ? String(localized: "Not resolved. \($0)") : String(localized: "Still resolved. \($0)") }
+      resolving = false
+    }
   }
 }
 
