@@ -17,6 +17,40 @@
   </head>
   <body>
     <svg hidden>
+      <symbol id="i-book-open" viewBox="0 0 24 24">
+        <path d="M12 5v16" />
+        <path
+          d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
+        />
+      </symbol>
+      <symbol id="i-circle-play" viewBox="0 0 24 24">
+        <path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z" />
+        <circle cx="12" cy="12" r="10" />
+      </symbol>
+      <symbol id="i-flask-conical" viewBox="0 0 24 24">
+        <path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2" />
+        <path d="M6.453 15h11.094" />
+        <path d="M8.5 2h7" />
+      </symbol>
+      <symbol id="i-hand" viewBox="0 0 24 24">
+        <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" />
+        <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" />
+        <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
+        <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+      </symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24">
+        <path
+          d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+        />
+        <path d="m15 5 4 4" />
+      </symbol>
+      <symbol id="i-share-2" viewBox="0 0 24 24">
+        <circle cx="18" cy="5" r="3" />
+        <circle cx="6" cy="12" r="3" />
+        <circle cx="18" cy="19" r="3" />
+        <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
+        <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
+      </symbol>
       <symbol id="i-panel-left" viewBox="0 0 24 24">
         <rect width="18" height="18" x="3" y="3" rx="2" />
         <path d="M9 3v18" />
@@ -396,13 +430,14 @@
             </div>
           </div>
           <figure
-            aria-label="One chat on a Mac and an iPhone, from a review comment at the desk to the merge on the train"
+            aria-label="One pull request, from a review comment at the desk to the merge on the train: your Mac, your iPhone, and what your colleague sees meanwhile"
             class="film both"
             data-still="3"
-            data-steps="1.3 3.4 2 1.1 1.4 1.6 1.5 2 1.8 2.2 1.9 1.4 1.5 1.9 2.4 1.4 2 1.6 1.4 1.6 5"
+            data-steps="1.3 3.4 2 1.1 1.4 1.6 1.5 2.2 2.8 2.2 1.9 1.4 1.5 1.9 2.4 1.4 2 1.6 1.4 1.6 5"
           >
             <div class="stage" aria-hidden="true">
-              <div class="window app">
+              <p class="owner" data-in="0" data-out="8">Your Mac</p>
+              <div class="window app" data-in="0" data-out="8">
                 <div class="bar">
                   <span class="lights"><i></i><i></i><i></i></span><svg aria-hidden="true"><use href="#i-panel-left" /></svg
                   ><svg aria-hidden="true"><use href="#i-chevron-left" /></svg
@@ -430,16 +465,13 @@
                       <b>jane-example</b
                       ><time
                         ><span class="swap on" data-in="0" data-out="1">4:31 PM</span
-                        ><span class="swap" data-in="1" data-out="3">4:48 PM</span
-                        ><span class="swap" data-in="3" data-out="15">4:49 PM</span
-                        ><span class="swap" data-in="15" data-out="16">5:52 PM</span
-                        ><span class="swap" data-in="16" data-out="20">5:54 PM</span><span class="swap" data-in="20">5:55 PM</span></time
+                        ><span class="swap" data-in="1" data-out="3">4:48 PM</span><span class="swap" data-in="3">4:49 PM</span></time
                       ><span class="swap on" data-in="0" data-out="1">You: Could you take a look at #41?</span
                       ><span class="swap" data-in="1" data-out="3">Almost there. One thing before I approve:</span
-                      ><span class="swap" data-in="3" data-out="15">You: Good catch. My agent is on it.</span
-                      ><span class="swap" data-in="15" data-out="16">You: Done. No order is charged twice now.</span
-                      ><span class="swap" data-in="16" data-out="20">jane-example approved #41</span
-                      ><span class="swap" data-in="20">You merged #41</span>
+                      ><span class="swap" data-in="3" data-out="7">You: Good catch. My agent is on it.</span
+                      ><span class="swap at-work" data-in="7"
+                        ><svg aria-hidden="true"><use href="#i-loader-circle" /></svg><em>Your agent is reading the code</em></span
+                      >
                     </div>
                   </div>
                   <div class="convo">
@@ -475,24 +507,18 @@
                         </p>
                         <div class="pull">
                           <p>
-                            <span class="state swap on" data-in="0" data-out="20"
+                            <span class="state"
                               ><svg aria-hidden="true"><use href="#i-git-pull-request" /></svg>Open</span
-                            ><span class="state done swap" data-in="20"
-                              ><svg aria-hidden="true"><use href="#i-git-merge" /></svg>Merged</span
                             ><b>Retry failed payments</b> <span>#41</span>
                           </p>
                           <p class="about">
-                            owner/repo · <b>sam-example</b> <span class="swap on" data-in="0" data-out="20">wants to merge into</span
-                            ><span class="swap" data-in="20">merged into</span> <code>main</code> from <code>retries</code>
+                            owner/repo · <b>sam-example</b> wants to merge into <code>main</code> from <code>retries</code>
                           </p>
                           <p class="meta">
-                            <span class="swap on" data-in="0" data-out="14"
-                              ><span class="plus">+38</span> <span class="minus">−6</span></span
-                            ><span class="swap" data-in="14"><span class="plus">+102</span> <span class="minus">−18</span></span
+                            <span><span class="plus">+38</span> <span class="minus">−6</span></span
                             ><i class="bars"></i
                             ><span
-                              ><svg aria-hidden="true"><use href="#i-file-text" /></svg><b class="swap on" data-in="0" data-out="14">2</b
-                              ><b class="swap" data-in="14">6</b> files</span
+                              ><svg aria-hidden="true"><use href="#i-file-text" /></svg><b>2</b> files</span
                             ><span
                               ><svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>Checks passed 12/12</span
                             >
@@ -516,7 +542,12 @@
                               If the answer gets lost, the next try charges the card again. Each order needs its own key, from the checkout
                               down to this call.
                             </p>
-                            <p class="acts"><span data-click="4">Open pull request</span><span>Open on GitHub</span></p>
+                            <p class="acts">
+                              <span data-click="4"
+                                ><svg aria-hidden="true"><use href="#i-code-xml" /></svg
+                                ><span class="swap" data-in="1" data-out="7">Fix</span><span class="swap" data-in="7">Open task</span></span
+                              ><span>Open pull request</span><span>Open on GitHub</span>
+                            </p>
                           </div>
                         </div>
                       </div>
@@ -525,49 +556,31 @@
                       <div class="msg mine">
                         <time>4:49 PM</time>
                         <p class="bubble">Good catch. My agent is on it.</p>
-                        <p class="sent swap" data-in="4" data-out="15">
+                        <p class="sent swap" data-in="4">
                           <svg aria-hidden="true"><use href="#i-check" /></svg>Read
                         </p>
                       </div>
                     </div>
-                    <div class="grow" data-in="15">
+                    <div class="grow" data-in="7">
                       <div class="msg mine">
-                        <time>5:52 PM</time>
-                        <p class="bubble">Done. No order is charged twice now.</p>
-                        <p class="sent swap" data-in="16">
-                          <svg aria-hidden="true"><use href="#i-check" /></svg>Read
-                        </p>
+                        <div class="work">
+                          <div>
+                            <img src="agent.svg" width="32" height="32" alt="" />
+                            <p>
+                              <b>Your agent</b><span>Fixes jane-example’s comment on <code>payments.ts:42</code></span>
+                            </p>
+                            <svg aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                          </div>
+                          <p class="trail">
+                            <svg aria-hidden="true"><use href="#i-circle-play" /></svg><i></i
+                            ><svg class="turns" aria-hidden="true"><use href="#i-loader-circle" /></svg
+                            ><em class="busy">Reading the code</em>
+                          </p>
+                          <p class="seen">
+                            <svg aria-hidden="true"><use href="#i-share-2" /></svg>jane-example sees these steps<span>Stop sharing</span>
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <div class="grow" data-in="16">
-                      <p class="line">
-                        <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg
-                        ><span
-                          >jane-example approved
-                          <b
-                            ><svg class="opened swap" data-in="16" data-out="20" aria-hidden="true"><use href="#i-git-pull-request" /></svg
-                            ><svg class="merged swap" data-in="20" aria-hidden="true"><use href="#i-git-merge" /></svg>#41</b
-                          ></span
-                        ><time>5:54 PM</time>
-                      </p>
-                    </div>
-                    <div class="grow" data-in="16" data-out="20">
-                      <div class="next">
-                        <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>
-                        <div><b>CI passed</b><span class="on">12 of 12 checks</span></div>
-                        <em class="go">Merge</em>
-                      </div>
-                    </div>
-                    <div class="grow" data-in="20">
-                      <p class="line">
-                        <svg class="merged" aria-hidden="true"><use href="#i-git-merge" /></svg
-                        ><span
-                          >You merged
-                          <b
-                            ><svg class="merged" aria-hidden="true"><use href="#i-git-merge" /></svg>#41</b
-                          ></span
-                        ><time>5:55 PM</time>
-                      </p>
                     </div>
                   </div>
                   <div class="box">
@@ -578,47 +591,8 @@
                     ></i>
                   </div>
                 </div>
-                <div class="veil" data-in="5" data-out="14"></div>
-                <div class="sheet" data-in="5" data-out="14">
-                  <p class="small">owner/repo · opened by you</p>
-                  <h3>Retry failed payments <span>#41</span></h3>
-                  <p class="tags">
-                    <span class="state"
-                      ><svg aria-hidden="true"><use href="#i-git-pull-request" /></svg>Open</span
-                    ><code>main</code> ← <code>retries</code>
-                  </p>
-                  <div class="note wide">
-                    <p class="where">
-                      <svg aria-hidden="true"><use href="#i-chevron-down" /></svg><code>payments.ts:42</code><span>src/orders</span>
-                    </p>
-                    <pre><span class="add"> 41 + for (const wait of [1, 5, 25]) {</span><span class="add"> 42 +   try { return await charge(order); }</span><span class="add"> 43 +   catch { await sleep(wait * 1000); }</span></pre>
-                    <p class="by">
-                      <span class="face">J</span><b>jane-example</b><span>· 1 minute ago</span
-                      ><em
-                        ><svg aria-hidden="true"><use href="#i-circle-help" /></svg>Ask</em
-                      ><em data-click="5"
-                        ><svg aria-hidden="true"><use href="#i-code-xml" /></svg>Fix</em
-                      >
-                    </p>
-                    <p class="words">
-                      If the answer gets lost, the next try charges the card again. Each order needs its own key, from the checkout down to
-                      this call.
-                    </p>
-                    <p class="acts"><span>Reply</span></p>
-                  </div>
-                  <div class="gate">
-                    <p>
-                      <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>All checks have passed<span
-                        >12 successful</span
-                      >
-                    </p>
-                    <p>
-                      <svg aria-hidden="true"><use href="#i-eye" /></svg>Review required<span>1 approval needed</span>
-                    </p>
-                  </div>
-                </div>
-                <div class="veil" data-in="6" data-out="7"></div>
-                <div class="ask-box" data-in="6" data-out="7">
+                <div class="veil" data-in="5" data-out="7"></div>
+                <div class="ask-box" data-in="5" data-out="7">
                   <h3>Start a task to fix this comment?</h3>
                   <p>It starts with jane-example’s comment.</p>
                   <p class="pick">
@@ -627,72 +601,175 @@
                       >Codex<svg aria-hidden="true"><use href="#i-chevron-down" /></svg
                     ></b>
                   </p>
+                  <p class="shows">
+                    <span
+                      ><b>Share progress with jane-example</b>In this chat: when it starts, what it’s at, when it waits for you, and what it
+                      pushed. Never its words or yours, commands, or code.</span
+                    ><i class="switch"></i>
+                  </p>
                   <p class="ends"><span>Cancel</span><b data-click="6">Start task</b></p>
                 </div>
-                <div class="sheet" data-in="7" data-out="14">
-                  <p class="small">
-                    <svg aria-hidden="true"><use href="#i-laptop" /></svg>Codex, on your Mac
-                  </p>
-                  <h3>Never charge an order twice</h3>
-                  <div class="steps">
-                    <p class="busy swap" data-in="7" data-out="9">
-                      <svg aria-hidden="true"><use href="#i-loader-circle" /></svg>Working
-                    </p>
-                    <p class="busy swap" data-in="9" data-out="11">Waiting for you</p>
-                    <p class="busy swap" data-in="11" data-out="13">
-                      <svg aria-hidden="true"><use href="#i-loader-circle" /></svg>Working
-                    </p>
-                    <p class="busy swap" data-in="13">Worked for 26m 12s</p>
-                    <div class="grow" data-in="7">
-                      <p>
-                        <svg aria-hidden="true"><use href="#i-eye" /></svg>Read <code>payments.ts</code>and 6 more files
-                      </p>
+              </div>
+              <p class="owner hers" data-in="8">Jane’s Mac</p>
+              <div class="window app hers" data-in="8">
+                <div class="bar">
+                  <span class="lights"><i></i><i></i><i></i></span><svg aria-hidden="true"><use href="#i-panel-left" /></svg
+                  ><svg aria-hidden="true"><use href="#i-chevron-left" /></svg
+                  ><svg class="off" aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                </div>
+                <nav class="rail" data-face="J"></nav>
+                <aside class="chats">
+                  <header>
+                    <b>Chats</b><svg aria-hidden="true"><use href="#i-user-plus" /></svg
+                    ><svg aria-hidden="true"><use href="#i-square-pen" /></svg>
+                  </header>
+                  <div class="find">
+                    <svg aria-hidden="true"><use href="#i-search" /></svg><span>Search chats, people and messages</span>
+                  </div>
+                  <p class="kinds"><span class="here">All</span><span>Unread</span><span>People</span><span>Groups</span></p>
+                  <div class="convo">
+                    <span class="own"
+                      ><svg aria-hidden="true"><use href="#i-notebook-pen" /></svg
+                    ></span>
+                    <div><b>Memo</b><span>Notes, pictures and files, only for you</span></div>
+                  </div>
+                  <div class="convo here">
+                    <span class="face">S</span>
+                    <div>
+                      <b>sam-example</b
+                      ><time
+                        ><span class="swap" data-in="8" data-out="13">5:16 PM</span
+                        ><span class="swap" data-in="13" data-out="15">5:20 PM</span
+                        ><span class="swap" data-in="15" data-out="16">5:52 PM</span
+                        ><span class="swap" data-in="16" data-out="20">5:54 PM</span><span class="swap" data-in="20">5:55 PM</span></time
+                      ><span class="swap at-work" data-in="8" data-out="9"
+                        ><svg aria-hidden="true"><use href="#i-loader-circle" /></svg><em>Agent is changing the code</em></span
+                      ><span class="swap at-work" data-in="9" data-out="11"><em>Agent waits for an answer</em></span
+                      ><span class="swap at-work" data-in="11" data-out="13"
+                        ><svg aria-hidden="true"><use href="#i-loader-circle" /></svg><em>Agent is running the tests</em></span
+                      ><span class="swap at-work" data-in="13" data-out="15"
+                        ><svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg><em>Agent fixed your comment</em></span
+                      ><span class="swap" data-in="15" data-out="16">Done. No order is charged twice now.</span
+                      ><span class="swap" data-in="16" data-out="20">You approved #41</span
+                      ><span class="swap" data-in="20">sam-example merged #41</span>
                     </div>
-                    <div class="grow" data-in="8">
-                      <p>
-                        <svg aria-hidden="true"><use href="#i-file-text" /></svg>Added a test that loses the first answer<span class="bad"
-                          >charged twice</span
-                        >
-                      </p>
+                  </div>
+                  <div class="convo">
+                    <span class="face">O</span>
+                    <div><b>owner/repo</b><time>3:58 PM</time><span>lee-example: 1.8 is out. Thank you all!</span></div>
+                  </div>
+                  <div class="convo">
+                    <span class="face">L</span>
+                    <div><b>lee-example</b><time>1:12 PM</time><span>You: Sounds good.</span></div>
+                  </div>
+                </aside>
+                <div class="talk">
+                  <header>
+                    <span class="face">S</span>
+                    <div><b>sam-example</b><span>3 repositories in common</span></div>
+                    <svg aria-hidden="true"><use href="#i-search" /></svg><svg aria-hidden="true"><use href="#i-pin" /></svg
+                    ><svg aria-hidden="true"><use href="#i-external-link" /></svg><svg aria-hidden="true"><use href="#i-ellipsis" /></svg>
+                  </header>
+                  <div class="log">
+                    <div class="msg mine">
+                      <time>4:48 PM</time>
+                      <p class="bubble">Almost there. One thing before I approve:</p>
+                      <div class="note">
+                        <p class="where">
+                          <svg aria-hidden="true"><use href="#i-chevron-down" /></svg><code>payments.ts:42</code><span>#41</span>
+                        </p>
+                        <pre><span class="add"> 41 + for (const wait of [1, 5, 25]) {</span><span class="add"> 42 +   try { return await charge(order); }</span></pre>
+                        <p class="words">If the answer gets lost, the next try charges the card again. Each order needs its own key.</p>
+                      </div>
                     </div>
-                    <div class="grow" data-in="8">
+                    <div class="msg">
+                      <span class="face">S</span>
                       <div>
-                        <p>
-                          <svg aria-hidden="true"><use href="#i-file-text" /></svg>Edited 4 files<span class="count"
-                            ><span class="plus">+64</span> <span class="minus">−12</span></span
-                          >
-                        </p>
-                        <pre><span class="add"> 18 + ALTER TABLE orders ADD COLUMN payment_key uuid;</span><span class="del"> 42 −   try { return await charge(order); }</span><span class="add"> 42 +   try { return await charge(order, order.paymentKey); }</span></pre>
+                        <p class="who"><b>sam-example</b> <time>4:49 PM</time></p>
+                        <p class="bubble">Good catch. My agent is on it.</p>
+                        <div class="work">
+                          <div>
+                            <img src="agent.svg" width="32" height="32" alt="" />
+                            <p>
+                              <b>sam-example’s agent</b
+                              ><span
+                                ><span class="swap" data-in="8" data-out="13">Fixes</span><span class="swap" data-in="13">Fixed</span> your
+                                comment on <code>payments.ts:42</code></span
+                              >
+                            </p>
+                            <time><span class="swap" data-in="8" data-out="13">26m</span><span class="swap" data-in="13">30m</span></time
+                            ><svg aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                          </div>
+                          <p class="trail swap" data-in="8" data-out="9">
+                            <svg aria-hidden="true"><use href="#i-circle-play" /></svg><i></i
+                            ><svg aria-hidden="true"><use href="#i-book-open" /></svg><i></i
+                            ><svg class="turns" aria-hidden="true"><use href="#i-loader-circle" /></svg
+                            ><em class="busy">Changing the code</em>
+                          </p>
+                          <p class="trail swap" data-in="9" data-out="11">
+                            <svg aria-hidden="true"><use href="#i-circle-play" /></svg><i></i
+                            ><svg aria-hidden="true"><use href="#i-book-open" /></svg><i></i
+                            ><svg aria-hidden="true"><use href="#i-pencil" /></svg><i></i
+                            ><svg class="now" aria-hidden="true"><use href="#i-hand" /></svg>Waiting for sam-example
+                          </p>
+                          <p class="trail swap" data-in="11" data-out="13">
+                            <svg aria-hidden="true"><use href="#i-circle-play" /></svg><i></i
+                            ><svg aria-hidden="true"><use href="#i-book-open" /></svg><i></i
+                            ><svg aria-hidden="true"><use href="#i-pencil" /></svg><i></i
+                            ><svg aria-hidden="true"><use href="#i-hand" /></svg><i></i
+                            ><svg class="turns" aria-hidden="true"><use href="#i-loader-circle" /></svg
+                            ><em class="busy">Running the tests</em>
+                          </p>
+                          <p class="trail swap" data-in="13">
+                            <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>Pushed<code
+                              ><svg aria-hidden="true"><use href="#i-git-commit-horizontal" /></svg>8be21f0</code
+                            ><span>Tests passed</span><u data-click="15">See what changed</u>
+                          </p>
+                        </div>
                       </div>
                     </div>
-                    <div class="grow" data-in="9" data-out="12">
-                      <div class="wants">
-                        <p>Codex wants to run a command.</p>
-                        <pre>npm run migrate -- --db test</pre>
-                        <p class="ends">
-                          <span class="swap" data-in="9" data-out="11">Deny</span><b class="swap" data-in="9" data-out="11">Allow once</b
-                          ><em class="swap" data-in="11"
-                            ><svg aria-hidden="true"><use href="#i-check" /></svg>Allowed from your iPhone</em
-                          >
-                        </p>
+                    <div class="msg mine">
+                      <time>5:08 PM</time>
+                      <p class="bubble">No rush. I’m around until six.</p>
+                    </div>
+                    <div class="grow" data-in="15">
+                      <div class="msg">
+                        <span class="face">S</span>
+                        <div>
+                          <p class="who"><b>sam-example</b> <time>5:52 PM</time></p>
+                          <p class="bubble">Done. No order is charged twice now.</p>
+                        </div>
                       </div>
                     </div>
-                    <div class="grow" data-in="12">
-                      <p>
-                        <svg aria-hidden="true"><use href="#i-terminal" /></svg>Ran <code>npm run migrate -- --db test</code>
+                    <div class="grow" data-in="16">
+                      <p class="line">
+                        <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg
+                        ><span
+                          >You approved
+                          <b
+                            ><svg class="opened swap" data-in="16" data-out="20" aria-hidden="true"><use href="#i-git-pull-request" /></svg
+                            ><svg class="merged swap" data-in="20" aria-hidden="true"><use href="#i-git-merge" /></svg>#41</b
+                          ></span
+                        ><time>5:54 PM</time>
                       </p>
                     </div>
-                    <div class="grow" data-in="12">
-                      <p>
-                        <svg aria-hidden="true"><use href="#i-terminal" /></svg>Ran <code>npm test</code
-                        ><span class="good">231 passed</span>
+                    <div class="grow" data-in="20">
+                      <p class="line">
+                        <svg class="merged" aria-hidden="true"><use href="#i-git-merge" /></svg
+                        ><span
+                          >sam-example merged
+                          <b
+                            ><svg class="merged" aria-hidden="true"><use href="#i-git-merge" /></svg>#41</b
+                          ></span
+                        ><time>5:55 PM</time>
                       </p>
                     </div>
-                    <div class="grow" data-in="13">
-                      <p>
-                        <svg aria-hidden="true"><use href="#i-git-pull-request" /></svg>Pushed to <code>retries</code>
-                      </p>
-                    </div>
+                  </div>
+                  <div class="box">
+                    <svg aria-hidden="true"><use href="#i-plus" /></svg> <span class="hint">Message sam-example</span
+                    ><i
+                      ><svg aria-hidden="true"><use href="#i-arrow-up" /></svg
+                    ></i>
                   </div>
                 </div>
               </div>
@@ -775,6 +852,53 @@
                           <p class="sent swap" data-in="4" data-out="15">
                             <svg aria-hidden="true"><use href="#i-check" /></svg>Read
                           </p>
+                        </div>
+                      </div>
+                      <div class="grow" data-in="7">
+                        <div class="msg mine">
+                          <div class="work">
+                            <div>
+                              <img src="agent.svg" width="28" height="28" alt="" />
+                              <p>
+                                <b>Your agent</b
+                                ><span
+                                  ><span class="swap" data-in="7" data-out="13">Fixes</span><span class="swap" data-in="13">Fixed</span> a
+                                  review comment</span
+                                >
+                              </p>
+                              <time
+                                ><span class="swap" data-in="8" data-out="13">26 min</span
+                                ><span class="swap" data-in="13">30 min</span></time
+                              ><svg aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                            </div>
+                            <p class="trail swap" data-in="7" data-out="8">
+                              <svg aria-hidden="true"><use href="#i-circle-play" /></svg><i></i
+                              ><svg class="turns" aria-hidden="true"><use href="#i-loader-circle" /></svg
+                              ><em class="busy">Reading the code</em>
+                            </p>
+                            <p class="trail swap" data-in="8" data-out="9">
+                              <svg aria-hidden="true"><use href="#i-circle-play" /></svg><i></i
+                              ><svg aria-hidden="true"><use href="#i-book-open" /></svg><i></i
+                              ><svg class="turns" aria-hidden="true"><use href="#i-loader-circle" /></svg
+                              ><em class="busy">Changing the code</em>
+                            </p>
+                            <p class="trail swap" data-in="9" data-out="13">
+                              <svg class="waits" aria-hidden="true"><use href="#i-hand" /></svg>Waiting for you<u class="go">Answer</u>
+                            </p>
+                            <p class="trail swap" data-in="13">
+                              <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>Pushed<code>8be21f0</code
+                              ><span>Tests passed</span>
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="grow" data-in="8">
+                        <div class="msg">
+                          <span class="face">J</span>
+                          <div>
+                            <p class="who"><b>jane-example</b> <time>5:08 PM</time></p>
+                            <p class="bubble">No rush. I’m around until six.</p>
+                          </div>
                         </div>
                       </div>
                       <div class="grow" data-in="15">
@@ -1342,8 +1466,8 @@
           <div class="beside">
             <h2>And this is what Jane sees.</h2>
             <p class="lead">
-              Jane reads the change, comments on a line and shares it to your chat. Once your agent is done, only what’s new is left to
-              read. How far CI is, and the merge, show up there too.
+              Jane reads the change, comments on a line and shares it to your chat. A card there shows her how far your agent is. Once it’s
+              done, only what’s new is left to read. CI and the merge show up there too.
             </p>
           </div>
           <figure
@@ -1392,7 +1516,8 @@
                       ><span class="swap" data-in="19" data-out="22">5:54 PM</span><span class="swap" data-in="22">5:55 PM</span></time
                     ><span class="swap on" data-in="0" data-out="10">Could you take a look at #41?</span
                     ><span class="swap" data-in="10" data-out="11">You: Almost there. One thing before I approve:</span
-                    ><span class="swap" data-in="11" data-out="12">Good catch. My agent is on it.</span
+                    ><span class="swap at-work" data-in="11" data-out="12"
+                      ><svg aria-hidden="true"><use href="#i-loader-circle" /></svg><em>Agent is reading the code</em></span
                     ><span class="swap" data-in="12" data-out="19">Done. No order is charged twice now.</span
                     ><span class="swap" data-in="19" data-out="22">You approved #41</span
                     ><span class="swap" data-in="22">sam-example merged #41</span>
@@ -1469,7 +1594,7 @@
                           If the answer gets lost, the next try charges the card again. Each order needs its own key, from the checkout down
                           to this call.
                         </p>
-                        <p class="acts"><span data-click="13">Open pull request</span><span>Open on GitHub</span></p>
+                        <p class="acts"><span>Open pull request</span><span>Open on GitHub</span></p>
                       </div>
                     </div>
                   </div>
@@ -1479,6 +1604,29 @@
                       <div>
                         <p class="who"><b>sam-example</b> <time>4:49 PM</time></p>
                         <p class="bubble">Good catch. My agent is on it.</p>
+                        <div class="work">
+                          <div>
+                            <img src="agent.svg" width="32" height="32" alt="" />
+                            <p>
+                              <b>sam-example’s agent</b
+                              ><span
+                                ><span class="swap" data-in="11" data-out="12">Fixes</span><span class="swap" data-in="12">Fixed</span> your
+                                comment on <code>payments.ts:42</code></span
+                              >
+                            </p>
+                            <time class="swap" data-in="12">30m</time><svg aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                          </div>
+                          <p class="trail swap" data-in="11" data-out="12">
+                            <svg aria-hidden="true"><use href="#i-circle-play" /></svg><i></i
+                            ><svg class="turns" aria-hidden="true"><use href="#i-loader-circle" /></svg
+                            ><em class="busy">Reading the code</em>
+                          </p>
+                          <p class="trail swap" data-in="12">
+                            <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>Pushed<code
+                              ><svg aria-hidden="true"><use href="#i-git-commit-horizontal" /></svg>8be21f0</code
+                            ><span>Tests passed</span><u data-click="13">See what changed</u>
+                          </p>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2051,7 +2199,7 @@
       </svg>
       <div class="wrap">
         <div class="foot">
-          <a href="https://shifting-labs.github.io/shifting/">Shifting</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a
+          <a href="https://shiftingcode.com/">Shifting</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a
           ><a href="https://github.com/shifting-labs/shifting">GitHub</a
           ><a href="https://github.com/shifting-labs/shifting/blob/main/remote/README.md"
             >Your own server <span class="muted">(work in progress)</span></a

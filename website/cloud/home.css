@@ -73,13 +73,7 @@ h2 {
   --near: oklch(0.7 0.085 236);
 }
 .sky i.noon {
-  background: linear-gradient(
-    oklch(0.79 0.1 246),
-    oklch(0.875 0.064 240) 32%,
-    oklch(0.945 0.03 235) 60%,
-    oklch(0.985 0.012 70) 82%,
-    #fff
-  );
+  background: linear-gradient(oklch(0.79 0.1 246), oklch(0.875 0.064 240) 32%, oklch(0.945 0.03 235) 60%, oklch(0.985 0.012 70) 82%, #fff);
 }
 .sky .gold {
   --far: oklch(0.88 0.075 78);
@@ -144,8 +138,7 @@ h2 {
   left: min(calc(50% + 404px), calc(100% - 226px));
   width: 148px;
   height: 148px;
-  translate: calc(var(--done, 0) * 172px)
-    calc(var(--done, 0) * var(--done, 0) * 560px);
+  translate: calc(var(--done, 0) * 172px) calc(var(--done, 0) * var(--done, 0) * 560px);
   transition: translate var(--time, 0s) linear;
 }
 .sun::before,
@@ -163,13 +156,7 @@ h2 {
   );
 }
 .sun::after {
-  background: radial-gradient(
-    closest-side,
-    rgb(255 206 92 / 95%) 12%,
-    rgb(255 160 76 / 56%) 27%,
-    rgb(255 120 100 / 18%) 56%,
-    transparent
-  );
+  background: radial-gradient(closest-side, rgb(255 206 92 / 95%) 12%, rgb(255 160 76 / 56%) 27%, rgb(255 120 100 / 18%) 56%, transparent);
   opacity: 0;
   transition: opacity 4s ease-in-out;
 }
@@ -248,12 +235,53 @@ h2 {
 .hero:is([data-now="1"], [data-now="2"]) .window {
   scale: 0.97;
 }
+.both .window[data-in] {
+  transition:
+    scale 1.1s var(--ease),
+    translate 0.6s var(--ease),
+    opacity 0.35s,
+    visibility 0.35s;
+}
+.both .window[data-in].on {
+  transition-delay: 0s, 0s, 0.14s, 0s;
+}
+.both .window[data-in]:not(.on) {
+  translate: -48px 0;
+  transition-duration: 1.1s, 0.4s, 0.18s, 0.18s;
+}
+.both .hers[data-in]:not(.on) {
+  translate: 48px 0;
+}
+.owner {
+  position: absolute;
+  top: 0;
+  left: calc((100% - var(--beside)) * 0.62);
+  z-index: 3;
+  padding: 4px 13px;
+  border-radius: 99px;
+  background: oklch(0.21 0.025 262);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+  translate: -50% -50%;
+}
+.owner.hers {
+  background: var(--accent);
+  color: oklch(0.21 0.025 262);
+}
 /* They come up as the page opens, and the sun with them. */
 .sun,
 .both :is(.window, .iphone) {
   animation: rise 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
-.both .iphone {
+.both .iphone.app {
+  --page: #fff;
+  --side: oklch(0.985 0 0);
+  --fill: oklch(0.967 0.001 286.375);
+  --edge: oklch(0.92 0.004 286.32);
+}
+.iphone {
   animation-delay: 0.12s;
 }
 @keyframes rise {
@@ -277,14 +305,17 @@ h2 {
 
 .app {
   --on: oklch(0.141 0.005 285.823);
-  --quiet: oklch(0.525 0.016 285.938);
-  --fill: oklch(0.967 0.001 286.375);
-  --edge: oklch(0.92 0.004 286.32);
-  --picked: oklch(0.91 0.001 286);
-  --link: oklch(0.5 0.14 160);
+  --quiet: oklch(0.51 0.016 285.938);
+  --page: oklch(0.998 0.0035 95);
+  --side: oklch(0.988 0.004 95);
+  --fill: oklch(0.962 0.007 90);
+  --edge: oklch(0.905 0.009 88);
+  --picked: oklch(0.915 0.006 90);
+  --link: oklch(0.51 0.14 160);
   --yes: #1f883d;
   --no: oklch(0.577 0.245 27.325);
-  background: #fff;
+  --wait: oklch(0.5 0.12 60);
+  background: var(--page);
   box-shadow:
     0 0 0 1px oklch(0.21 0.025 262 / 10%),
     0 36px 72px -30px oklch(0.1 0.02 262 / 55%);
@@ -396,7 +427,7 @@ h2 {
   overflow: hidden;
   width: 0;
   border-right: 1.5px solid var(--on);
-  background: #fff;
+  background: var(--page, #fff);
   white-space: nowrap;
 }
 .typed[data-in] {
@@ -560,7 +591,7 @@ h2 {
   align-items: center;
   width: 41px;
   padding: 41px 0 6px;
-  background: #fff;
+  background: var(--side);
 }
 .rail::after {
   content: "";
@@ -639,7 +670,7 @@ h2 {
   width: 214px;
   padding: 0 8px;
   border-right: 1px solid var(--edge);
-  background: #fff;
+  background: var(--page, #fff);
 }
 .chats header {
   display: flex;
@@ -660,7 +691,7 @@ h2 {
   padding: 5px 8px;
   border: 1px solid var(--edge);
   border-radius: 7px;
-  background: #fff;
+  background: var(--page, #fff);
   color: var(--quiet);
 }
 .find span {
@@ -685,7 +716,7 @@ h2 {
   font-weight: 500;
 }
 .kinds .here {
-  background: #fff;
+  background: var(--page, #fff);
   box-shadow: 0 1px 2px oklch(0 0 0 / 12%);
   color: var(--on);
 }
@@ -745,7 +776,7 @@ h2 {
   font-weight: 600;
 }
 .here .face {
-  background: #fff;
+  background: var(--page, #fff);
 }
 .talk {
   display: flex;
@@ -761,17 +792,21 @@ h2 {
   border-bottom: 1px solid var(--edge);
 }
 .talk header .face {
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
+  font-size: 0.75rem;
 }
 .talk header div {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  height: 1.25rem;
   min-width: 0;
-  margin-left: -4px;
-}
-.talk header :is(b, span:not(.face)) {
-  display: block;
-  line-height: 1.0625rem;
+  margin-left: -6px;
+  line-height: 1.25rem;
 }
 .talk header div span {
   color: var(--quiet);
@@ -803,7 +838,7 @@ h2 {
   margin-top: 2px;
   padding: 7px 12px;
   border-radius: 4px 14px 14px;
-  background: oklch(0.956 0.002 286);
+  background: var(--fill);
 }
 .msg.mine {
   display: flex;
@@ -813,7 +848,7 @@ h2 {
 }
 .mine .bubble {
   border-radius: 14px 14px 4px;
-  background: oklch(0.965 0.035 160);
+  background: oklch(0.97 0.03 160);
 }
 .bubble u {
   color: var(--link);
@@ -861,7 +896,7 @@ h2 {
   margin-top: 6px;
   border: 1px solid var(--edge);
   border-radius: 12px;
-  background: #fff;
+  background: var(--page, #fff);
 }
 .pull {
   padding: 9px 12px;
@@ -993,11 +1028,17 @@ h2 {
 }
 .acts {
   display: flex;
+  flex-wrap: wrap;
   gap: 20px;
+  overflow: hidden;
+  height: 34px;
   padding: 7px 12px;
   border-top: 1px solid var(--edge);
 }
-.acts span {
+.acts > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: -3px -7px;
   padding: 3px 7px;
   border-radius: 6px;
@@ -1025,6 +1066,199 @@ h2 {
 .line time {
   margin-left: auto;
   white-space: nowrap;
+}
+/* How far someone's agent is, for everyone in the chat. */
+.work {
+  overflow: hidden;
+  width: min(100%, 404px);
+  margin-top: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--page);
+}
+.work > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px 9px 12px;
+}
+.work > div > p {
+  flex: 1;
+  min-width: 0;
+}
+.work > div > p > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work > div > p > span {
+  color: var(--quiet);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.work time {
+  color: var(--quiet);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.work img {
+  flex: none;
+  border-radius: 50%;
+}
+.work code {
+  padding: 0;
+  background: none;
+  font-size: 0.75rem;
+}
+.work > div > svg {
+  margin-left: -4px;
+  color: var(--quiet);
+}
+.trail:is(.on, :not(.swap)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 6px 8px 6px 14px;
+  border-top: 1px solid var(--edge);
+}
+.trail > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--quiet);
+}
+.trail > i {
+  width: 8px;
+  height: 1px;
+  background: var(--edge);
+}
+.trail > :is(.turns, .waits, .now, .good) {
+  margin-right: 4px;
+  color: var(--on);
+}
+.trail > .turns {
+  animation: turn 1s linear infinite;
+}
+.trail > .waits {
+  color: var(--wait);
+}
+.trail > .good {
+  width: 16px;
+  height: 16px;
+  color: var(--yes);
+}
+.trail > code {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 3px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--fill);
+}
+.trail > code svg {
+  width: 13px;
+  height: 13px;
+  color: var(--quiet);
+}
+.trail > span {
+  color: var(--quiet);
+  white-space: nowrap;
+}
+.trail > em {
+  color: var(--on);
+  font-style: normal;
+}
+.trail > u {
+  margin-left: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.trail > .go {
+  border-color: var(--on);
+  background: var(--on);
+  color: #fff;
+}
+.iphone .work > div {
+  gap: 8px;
+  padding: 8px 8px 8px 10px;
+}
+.iphone .work :is(p > span, time, .trail > *) {
+  font-size: 0.6875rem;
+}
+.seen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  height: 29px;
+  padding: 6px 12px 6px 14px;
+  border-top: 1px solid var(--edge);
+  background: var(--side);
+  color: var(--quiet);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.seen svg {
+  width: 14px;
+  height: 14px;
+}
+.seen span {
+  margin-left: auto;
+  color: var(--on);
+  font-weight: 500;
+}
+.at-work.on {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.at-work svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.at-work em {
+  overflow: hidden;
+  font-style: normal;
+  text-overflow: ellipsis;
+}
+.at-work svg:not(.good) {
+  animation: turn 1s linear infinite;
+}
+/* Asked before it starts: whether the others may see how far it is. */
+.ask-box > p.shows {
+  display: flex;
+  align-items: start;
+  gap: 18px;
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid var(--edge);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.shows b {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--on);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.switch {
+  flex: none;
+  width: 30px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 99px;
+  background: radial-gradient(circle at 21px 9px, var(--page) 7px, var(--on) 7.5px);
 }
 /* What comes after an approval: CI, and the merge that waits for it. */
 .next {
@@ -1170,7 +1404,7 @@ h2 {
   flex-direction: column;
   padding: 20px 24px;
   border-radius: 14px 14px 0 0;
-  background: #fff;
+  background: var(--page, #fff);
   box-shadow: 0 -10px 50px rgb(0 0 0 / 22%);
 }
 .sheet[data-in] {
@@ -1268,7 +1502,7 @@ h2 {
   width: min(360px, calc(100% - 32px));
   padding: 18px;
   border-radius: 14px;
-  background: #fff;
+  background: var(--page, #fff);
   box-shadow: 0 24px 60px rgb(0 0 0 / 28%);
   translate: -50% -50%;
 }
@@ -1484,7 +1718,7 @@ h2 {
   padding: 5px;
   border: 1px solid var(--edge);
   border-radius: 10px;
-  background: #fff;
+  background: var(--page, #fff);
   box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
 }
 .menu p {
@@ -1533,7 +1767,7 @@ h2 {
   inset: 0 0 0 auto;
   width: min(300px, 88%);
   padding: 20px;
-  background: #fff;
+  background: var(--page, #fff);
 }
 .drawer[data-in] {
   transition:
@@ -1578,7 +1812,7 @@ h2 {
   background: var(--fill);
 }
 .person .face {
-  background: #fff;
+  background: var(--page, #fff);
 }
 .person :is(b, span:not(.face)) {
   display: block;
@@ -1627,7 +1861,7 @@ h2 {
   overflow: hidden;
   height: 100%;
   border-radius: 45px;
-  background: #fff;
+  background: var(--page, #fff);
 }
 .top {
   position: absolute;
@@ -1664,7 +1898,7 @@ h2 {
   display: flex;
   flex-direction: column;
   padding-top: 44px;
-  background: #fff;
+  background: var(--page, #fff);
 }
 .pane.over {
   z-index: 2;
@@ -2011,7 +2245,7 @@ h2 {
 }
 .answer.plain {
   border-color: var(--edge);
-  background: #fff;
+  background: var(--page, #fff);
   color: var(--on);
 }
 .pane .wants .swap:not(.on) {
@@ -2092,7 +2326,7 @@ h2 {
 }
 .tray > * {
   border-radius: 13px;
-  background: #fff;
+  background: var(--page, #fff);
 }
 .tray > div {
   overflow: hidden;
@@ -2194,12 +2428,9 @@ h2 {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 7.6% 34%, var(--sun)),
-    radial-gradient(circle at 44.4% 22%, var(--sun)),
-    radial-gradient(circle at 88.9% 22%, var(--sun)),
-    radial-gradient(circle at 22.2% 26%, var(--moon)),
-    radial-gradient(circle at 66.7% 26%, var(--moon)),
-    linear-gradient(transparent, oklch(1 0 0 / 24%) 58%),
+    radial-gradient(circle at 7.6% 34%, var(--sun)), radial-gradient(circle at 44.4% 22%, var(--sun)),
+    radial-gradient(circle at 88.9% 22%, var(--sun)), radial-gradient(circle at 22.2% 26%, var(--moon)),
+    radial-gradient(circle at 66.7% 26%, var(--moon)), linear-gradient(transparent, oklch(1 0 0 / 24%) 58%),
     linear-gradient(
       to right,
       oklch(0.82 0.085 243),
@@ -2300,7 +2531,7 @@ h2 {
   inset: 0 auto 4px 0;
   width: 2px;
   border-radius: 1px;
-  background: #fff;
+  background: var(--page, #fff);
 }
 .track li::after {
   content: "";
@@ -2310,7 +2541,7 @@ h2 {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--page, #fff);
 }
 .track li b {
   display: block;
@@ -2532,17 +2763,7 @@ h2 {
 .tunnel .signs {
   transition: opacity 0.4s;
 }
-.stage:is(
-    [data-at="1"],
-    [data-at="2"],
-    [data-at="3"],
-    [data-at="4"],
-    [data-at="5"],
-    [data-at="6"],
-    [data-at="7"],
-    [data-at="8"]
-  )
-  .tunnel {
+.stage:is([data-at="1"], [data-at="2"], [data-at="3"], [data-at="4"], [data-at="5"], [data-at="6"], [data-at="7"], [data-at="8"]) .tunnel {
   &::before {
     opacity: 1;
   }
@@ -2676,12 +2897,7 @@ h2 {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(
-    oklch(0.86 0.056 242),
-    oklch(0.93 0.026 250) 30%,
-    oklch(0.95 0.045 80) 58%,
-    oklch(0.92 0.085 80)
-  );
+  background: linear-gradient(oklch(0.86 0.056 242), oklch(0.93 0.026 250) 30%, oklch(0.95 0.045 80) 58%, oklch(0.92 0.085 80));
 }
 .outside .hills,
 .noon-sky .hills {
@@ -2709,12 +2925,7 @@ h2 {
 
 /* From a Mac to an iPhone and back, by both ways at once. */
 .trip .outside {
-  background: linear-gradient(
-    oklch(0.37 0.105 283),
-    oklch(0.5 0.13 310) 32%,
-    oklch(0.7 0.14 5) 58%,
-    oklch(0.8 0.125 48) 76%
-  );
+  background: linear-gradient(oklch(0.37 0.105 283), oklch(0.5 0.13 310) 32%, oklch(0.7 0.14 5) 58%, oklch(0.8 0.125 48) 76%);
 }
 .trip .outside .hills {
   --far: oklch(0.5 0.12 330 / 80%);
@@ -2837,7 +3048,7 @@ h2 {
   height: 32px;
   margin: -16px 0 0 -16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--page, #fff);
   color: var(--ink);
   text-decoration: none;
 }
@@ -2869,12 +3080,7 @@ h2 {
   padding: 62px 12px 0;
   border: 8px solid oklch(0.13 0.01 262);
   border-radius: 46px;
-  background: linear-gradient(
-    170deg,
-    oklch(0.62 0.09 240),
-    oklch(0.8 0.08 70) 72%,
-    oklch(0.86 0.11 82)
-  );
+  background: linear-gradient(170deg, oklch(0.62 0.09 240), oklch(0.8 0.08 70) 72%, oklch(0.86 0.11 82));
   box-shadow:
     0 0 0 1px oklch(0.46 0.012 262),
     0 40px 70px -26px oklch(0.12 0.05 280 / 70%);
@@ -3027,11 +3233,7 @@ table tbody tr:last-child > :last-child {
 }
 .noon-sky {
   padding: 44px;
-  background: linear-gradient(
-    oklch(0.82 0.085 243),
-    oklch(0.92 0.04 236) 62%,
-    oklch(0.97 0.016 90)
-  );
+  background: linear-gradient(oklch(0.82 0.085 243), oklch(0.92 0.04 236) 62%, oklch(0.97 0.016 90));
 }
 .noon-sky .hills {
   --far: oklch(0.86 0.055 240);
@@ -3280,7 +3482,7 @@ table tbody tr:last-child > :last-child {
 .web .field {
   height: 40px;
   margin-top: 6px;
-  background: #fff;
+  background: var(--page, #fff);
   font-family: var(--mono);
 }
 .web b {
@@ -3295,7 +3497,7 @@ table tbody tr:last-child > :last-child {
 }
 .web .plain {
   border-color: var(--edge);
-  background: #fff;
+  background: var(--page, #fff);
   color: inherit;
 }
 .web .fresh {
@@ -3572,6 +3774,9 @@ footer .foot {
   .hero:is([data-now="1"], [data-now="2"]) .iphone {
     translate: 0 0;
   }
+  .owner.hers {
+    display: none;
+  }
   .chapters:not(.tall) {
     gap: 8px;
   }
@@ -3682,6 +3887,11 @@ footer .foot {
   }
 }
 /* A drawn window goes by its own width: first the list of chats leaves it, then the places too, as on a phone. */
+@container (max-width: 760px) {
+  .window .trail > span {
+    display: none;
+  }
+}
 @container (max-width: 660px) {
   .chats {
     display: none;
