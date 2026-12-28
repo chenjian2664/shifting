@@ -77,6 +77,10 @@ public class Limits
     /** What a person's chat may take of a processor a minute, and their files again, a tenth of one: on a small machine two dozen of the slowest searches. */
     static final Duration CHAT_WORK_A_MINUTE = Duration.ofSeconds(6);
     static final long CHAT_BYTES_A_DAY = 5L * 1024 * 1024;
+    /** What a person's devices may say of how far their work is: an app says it every half a minute at most, but for what matters. */
+    static final int WORK_A_MINUTE = 60;
+    static final int WORK_A_DAY = 4_000;
+    static final long WORK_BYTES_A_DAY = 4L * 1024 * 1024;
     /** What the server may send because of it, to them and to everyone in their chats: one long message goes to a whole group. */
     static final long CHAT_TOLD_A_MINUTE = 50L * 1024 * 1024;
     static final long CHAT_TOLD_A_DAY = 1024L * 1024 * 1024;
@@ -236,11 +240,11 @@ public class Limits
 
     /**
      * What something a person does in chat counts against. Their files have a share of their own beside the rest: apps ask what files there
-     * are because of what others send, who could use up with that what the person may write.
+     * are because of what others send, who could use up with that what the person may write. So has how far their work is, which nobody types.
      */
     static String share(String accountId, ChatFrame frame)
     {
-        return frame instanceof ChatFrame.ListFiles ? files(accountId) : accountId;
+        return frame instanceof ChatFrame.ListFiles ? files(accountId) : frame instanceof ChatFrame.Share ? accountId + " work" : accountId;
     }
 
     private static String files(String accountId)
@@ -260,6 +264,12 @@ public class Limits
             case ChatFrame.Look ignored -> mayLookUp(accountId);
             case ChatFrame.ListFiles ignored -> mayLookUp(share(accountId, frame));
             case ChatFrame.Pass ignored -> mayLookUp(accountId);
+            case ChatFrame.Share ignored -> {
+                String share = share(accountId, frame);
+                yield mayBeTold(share) && within(chatWrites, share, 1, WORK_A_MINUTE, "says how far work is too often") &&
+                        within(chatWritesToday, share, 1, WORK_A_DAY, "said how far work is too often today") &&
+                        within(chatBytes, share, size, WORK_BYTES_A_DAY, "said too much of how far work is today");
+            }
             default -> mayBeTold(accountId) && within(chatWrites, accountId, 1, CHAT_WRITES_A_MINUTE, "writes in chat too often") &&
                     within(chatWritesToday, accountId, 1, CHAT_WRITES_A_DAY, "wrote too often in chat today") &&
                     within(chatBytes, accountId, size, CHAT_BYTES_A_DAY, "wrote too much in chat today");

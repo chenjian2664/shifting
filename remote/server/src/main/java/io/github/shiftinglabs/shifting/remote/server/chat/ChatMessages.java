@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.File;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.React;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Send;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Share;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.server.RemoteServerProperties;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats.Out;
@@ -81,6 +82,8 @@ class ChatMessages
     static final int MOST_CHARACTERS_SEARCHED = 1_000_000;
     /** So many old messages go at once, as everyone waits meanwhile; the rest go with the next rounds. */
     static final int MOST_OLD = 500;
+    /** What one person shows of their work at once: far more than agents they'd have at it. */
+    static final int MOST_WORK = 20;
     private static final long HOUR = 3_600_000L;
     private static final long DAY = 24 * HOUR;
     /** So many different emoji on a message at most, far more than an app offers: a page of messages has to fit in a frame. */
@@ -333,7 +336,7 @@ class ChatMessages
     {
         return new ChatFrame.Message(message.id(), message.number(), message.change(), message.from(), text, message.offensive(), message.replyTo(), message.thread(),
                 message.replies(), reaches, message.posted(), message.event(), message.sentAt(), message.editedAt(), message.deleted(), message.reactions(), files,
-                message.sealed());
+                message.sealed(), message.work());
     }
 
     /** Messages in the order given, with who sent each, who reacted how, and what its thread holds. */
@@ -352,11 +355,12 @@ class ChatMessages
                 .map(message -> {
                     List<File> with = attached.getOrDefault(message.getId(), ImmutableList.of());
                     return new ChatFrame.Message(
-                            UUID.fromString(message.getId()), message.getNumber(), message.getChange(), github.apply(message.getFromId()).orElse(GHOST), message.getText(),
+                            UUID.fromString(message.getId()), message.getNumber(), message.getChange(), github.apply(message.getFromId()).orElse(GHOST),
+                            message.getWork().isPresent() ? "" : message.getText(),
                             isOffensive(message.getText(), with), message.getReplyTo(), message.getThread().map(UUID::fromString),
                             replies(replied.getOrDefault(message.getId(), ImmutableList.of()), github),
                             ImmutableList.of(), message.getPosted(), message.getEvent(), message.getSentAt(), message.getEditedAt(), message.isDeleted(),
-                            reactions(reacted.getOrDefault(message.getId(), ImmutableList.of()), github), with, message.getSealed());
+                            reactions(reacted.getOrDefault(message.getId(), ImmutableList.of()), github), with, message.getSealed(), message.getWork());
                 })
                 .collect(toImmutableList());
     }
@@ -379,6 +383,19 @@ class ChatMessages
             reactions.deleteById(id);
         }
         return true;
+    }
+
+    /** Whether a message shows this person's work there, which so changes: said again as it is, it doesn't. */
+    static boolean changes(ChatMessageEntity message, String accountId, Share share)
+    {
+        return message.getFromId().equals(accountId) && message.getConversationId().equals(share.conversation().toString()) &&
+                message.getWork().filter(work -> !work.equals(share.work())).isPresent();
+    }
+
+    /** Whether someone may show one more piece of work: so many go on at once at most. */
+    boolean mayShow(String accountId)
+    {
+        return messages.findByFromIdAndWorkOnNotNull(accountId).size() < MOST_WORK;
     }
 
     /** Puts the files a message came with in it, which leaves its sender less room. */

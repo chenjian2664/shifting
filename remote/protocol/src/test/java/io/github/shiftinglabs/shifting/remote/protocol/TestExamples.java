@@ -85,7 +85,7 @@ class TestExamples
         try (Stream<Path> listed = Stream.concat(Files.list(EXAMPLES.resolve("chat")), Files.list(EXAMPLES.resolve("memo")))) {
             files = listed.collect(toImmutableList());
         }
-        assertThat(files).hasSize(54);
+        assertThat(files).hasSize(55);
         for (Path file : files) {
             ServerFrame frame = frame(file);
             JsonNode written = MAPPER.readTree(MAPPER.writerFor(ServerFrame.class).writeValueAsBytes(frame));
@@ -139,7 +139,7 @@ class TestExamples
                 ServerFrame.class)).frame()).githubId()).contains(1003L);
         // A deleted message keeps no words, and a reaction has no spaces.
         String messages = Files.readString(EXAMPLES.resolve("chat/messages.json"));
-        assertThat(MAPPER.readValue(messages.replace("\"Looks good. Can we ship it in 1.9?\"", "\"\"").replace("\"deleted\" : false,\n        \"editedAt\"",
+        assertThat(MAPPER.readValue(messages.replace("\"Looks good. Can we ship it in 1.9?\"", "\"\"").replaceFirst("\"deleted\" : false,\n        \"editedAt\"",
                 "\"deleted\" : true,\n        \"editedAt\""), ServerFrame.class)).isInstanceOf(Chat.class);
         assertThatThrownBy(() -> MAPPER.readValue(messages.replace("\"deleted\" : false", "\"deleted\" : true"), ServerFrame.class)).isInstanceOf(IOException.class);
         String react = Files.readString(EXAMPLES.resolve("chat/react.json"));
@@ -193,6 +193,25 @@ class TestExamples
         String notes = Files.readString(EXAMPLES.resolve("memo/messages.json"));
         assertThatThrownBy(() -> MAPPER.readValue(notes.replace("\"deleted\" : false", "\"deleted\" : true").replaceFirst("\"files\" : \\[[^]]*],", ""), ServerFrame.class))
                 .isInstanceOf(IOException.class).hasMessageContaining("nothing in it");
+        // Work starts, does each thing once in its list, and goes on or has ended; a message shows it with nothing beside it, and only the server says who's away.
+        String share = Files.readString(EXAMPLES.resolve("chat/share.json"));
+        String now = "\"now\" : {\n        \"since\" : 2000001560000,\n        \"what\" : \"test\"\n      }";
+        for (String broken : List.of(
+                share.replace("\"start\"", "\"read\""),
+                share.replace("\"change\"", "\"read\""),
+                share.replace(now, "\"again2\" : 1"),
+                share.replace(now, now + ", \"end\" : {\"how\" : \"done\", \"at\" : 2000001560000}"),
+                share.replace(now, now + ", \"awaySince\" : 2000001560000"),
+                share.replace("example/harbor#482", "example/harbor"),
+                share.replace("2100000001", "-1"),
+                share.replace("\"wait\"", "\"sleep\""),
+                share.replace("\"count\" : 7", "\"count\" : 0"),
+                share.replace("\"count\" : 7", "\"commit\" : \"rm -rf\""),
+                share.replace("\"count\" : 7", "\"command\" : \"npm test\""),
+                messages.replaceFirst("\"text\" : \"\",\n        \"work\"", "\"text\" : \"Hi\", \"work\""))) {
+            assertThat(broken).isNotIn(share, messages);
+            assertThatThrownBy(() -> MAPPER.readValue(broken, ServerFrame.class)).isInstanceOf(IOException.class);
+        }
         // A report is about a message or a person, not both, with its own words as a note at most.
         String report = Files.readString(EXAMPLES.resolve("chat/report.json"));
         assertThatThrownBy(() -> MAPPER.readValue(report.replace("\"message\" :", "\"githubID\" : 1005, \"message\" :"), ServerFrame.class)).isInstanceOf(IOException.class);

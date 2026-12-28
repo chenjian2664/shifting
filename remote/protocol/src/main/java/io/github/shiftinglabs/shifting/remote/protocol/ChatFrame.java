@@ -53,6 +53,7 @@ import static java.util.Objects.requireNonNull;
         @JsonSubTypes.Type(value = ChatFrame.State.class, name = "state"),
         @JsonSubTypes.Type(value = ChatFrame.Send.class, name = "send"),
         @JsonSubTypes.Type(value = ChatFrame.Edit.class, name = "edit"),
+        @JsonSubTypes.Type(value = ChatFrame.Share.class, name = "share"),
         @JsonSubTypes.Type(value = ChatFrame.Delete.class, name = "delete"),
         @JsonSubTypes.Type(value = ChatFrame.React.class, name = "react"),
         @JsonSubTypes.Type(value = ChatFrame.Read.class, name = "read"),
@@ -120,6 +121,8 @@ public sealed interface ChatFrame
     int MAX_FILES_LISTED = 100;
     /** Characters of what's sealed in one message of a memo: enough for the longest words and ten files, and a page of them fits in a frame. */
     int MAX_SEALED = 64 * 1024;
+    /** Review comments that one piece of work answers, and people it's for. */
+    int MAX_WORK_FOR = 20;
     Pattern REPOSITORY = Pattern.compile("[a-z0-9_.-]{1,100}/[a-z0-9_.-]{1,100}");
     /** The start of a GitHub username. */
     Pattern QUERY = Pattern.compile("[A-Za-z0-9-]{1,39}");
@@ -135,6 +138,9 @@ public sealed interface ChatFrame
     Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     /** What a person's devices sealed for each other, in Base64. */
     Pattern SEALED = Pattern.compile("[A-Za-z0-9+/]+={0,2}");
+    /** A pull request on GitHub, as people write it. */
+    Pattern PULL = Pattern.compile("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[1-9][0-9]{0,9}");
+    Pattern COMMIT = Pattern.compile("[0-9a-f]{7,64}");
     /** A review comment on GitHub. */
     Pattern REVIEW_COMMENT = Pattern.compile("https://github\\.com/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/pull/[1-9][0-9]{0,9}#discussion_r[1-9][0-9]{0,18}");
 
@@ -356,14 +362,14 @@ public sealed interface ChatFrame
      * waiting for their answer, the ones they asked that weren't accepted yet, and who they blocked. A request they asked stays
      * waiting to them for a week however it was answered, unless accepted. Then the GitHub user IDs of this server's {@code admins},
      * who judge reports; where to email them; the messages this person {@code reported} that are still there; for an admin, the
-     * {@code reports}; how much {@code room} their files have, where the server takes files; their {@code memo}; and after how many
-     * {@code chatDays} what's said is deleted, unless it's kept for good.
+     * {@code reports}; how much {@code room} their files have, where the server takes files; their {@code memo}; after how many
+     * {@code chatDays} what's said is deleted, unless it's kept for good; and whether the server takes {@link Work}.
      */
     record State(Privacy privacy, Notifications notifications, List<Person> friends, List<Request> incoming, List<Request> outgoing, List<Person> blocked,
             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Long> admins, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<String> contact,
             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Reported> reported, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Reports> reports,
             @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Room> room, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Memo> memo,
-            @JsonInclude(JsonInclude.Include.NON_ABSENT) OptionalInt chatDays)
+            @JsonInclude(JsonInclude.Include.NON_ABSENT) OptionalInt chatDays, boolean work)
             implements FromServer
     {
         public State
@@ -697,6 +703,144 @@ public sealed interface ChatFrame
         }
     }
 
+    /**
+     * Device to server: how far its person's work is, in a message of its own to a conversation, with the ID its app made. The same ID again
+     * replaces what it said, and what's there already changes nothing.
+     */
+    record Share(UUID id, UUID conversation, Work work)
+            implements ChatFrame
+    {
+        public Share
+        {
+            requireNonNull(id, "id is null");
+            requireNonNull(conversation, "conversation is null");
+            checkArgument(requireNonNull(work, "work is null").awaySince().isEmpty(), "Only the server says that a computer is away");
+        }
+    }
+
+    /**
+     * One piece of work on a pull request and how far it is: what kind it is, the review comments it answers, by their IDs on GitHub, whom it's
+     * for, by their GitHub user IDs, who hear of its end; whether an {@code agent} does it, and for a review whether it's only of what changed since the
+     * last one. Then its steps, what goes on {@code now} or how it ended, and since when the computer it runs on is away. None of it is
+     * anybody's words, a command or the name of a file: each app says it in its own.
+     */
+    @JsonInclude(JsonInclude.Include.NON_ABSENT)
+    record Work(Kind kind, String pull, List<Long> comments, List<Long> whom, boolean agent, boolean again, List<Step> steps, Optional<Now> now, Optional<End> end,
+            Optional<Long> awaySince)
+    {
+        public Work
+        {
+            requireNonNull(kind, "kind is null");
+            checkArgument(pull != null && PULL.matcher(pull).matches(), "Invalid pull request");
+            comments = checkIds(comments);
+            whom = checkIds(whom);
+            steps = ImmutableList.copyOf(steps);
+            checkArgument(!steps.isEmpty() && steps.getFirst().what() == What.START && steps.stream().map(Step::what).distinct().count() == steps.size(), "Invalid steps");
+            checkArgument(requireNonNull(now, "now is null").isPresent() != requireNonNull(end, "end is null").isPresent(), "Work goes on or has ended");
+            checkArgument(requireNonNull(awaySince, "awaySince is null").isEmpty() || now.isPresent(), "What has ended needs no computer");
+        }
+
+        public Work away(long since)
+        {
+            return new Work(kind, pull, comments, whom, agent, again, steps, now, end, Optional.of(since));
+        }
+
+        /** As far as it was when its person stopped showing it. */
+        public Work unshared(long at)
+        {
+            return new Work(kind, pull, comments, whom, agent, again, steps, Optional.empty(), Optional.of(new End(End.How.UNSHARED, at)), Optional.empty());
+        }
+
+        private static List<Long> checkIds(List<Long> ids)
+        {
+            List<Long> checked = ImmutableList.copyOf(ids);
+            checkArgument(checked.size() <= MAX_WORK_FOR && checked.stream().allMatch(id -> id > 0) && checked.stream().distinct().count() == checked.size(), "Invalid IDs");
+            return checked;
+        }
+
+        /** Answers review comments, repairs a check that failed, reviews it, or does anything else on it. */
+        public enum Kind
+        {
+            @JsonProperty("fix") FIX,
+            @JsonProperty("check") CHECK,
+            @JsonProperty("review") REVIEW,
+            @JsonProperty("task") TASK
+        }
+
+        /**
+         * What was done, or is: it started, read files, changed some, ran the tests or something else, waited for its person, checked what it found,
+         * left the rest to its person, pushed commits, or posted a review.
+         */
+        public enum What
+        {
+            @JsonProperty("start") START,
+            @JsonProperty("read") READ,
+            @JsonProperty("change") CHANGE,
+            @JsonProperty("test") TEST,
+            @JsonProperty("run") RUN,
+            @JsonProperty("wait") WAIT,
+            @JsonProperty("check") CHECK,
+            @JsonProperty("person") PERSON,
+            @JsonProperty("push") PUSH,
+            @JsonProperty("post") POST
+        }
+
+        /**
+         * All that was done of one kind, since when: how many files, tests runs, waits, commits or comments, the lines added and removed, how
+         * long it waited in milliseconds, whether the last tests passed, the last commit, or what the review said.
+         */
+        @JsonInclude(JsonInclude.Include.NON_ABSENT)
+        public record Step(What what, long at, Optional<Integer> count, Optional<Integer> added, Optional<Integer> removed, Optional<Long> took, Optional<Boolean> passed,
+                Optional<String> commit, Optional<Verdict> verdict)
+        {
+            public Step
+            {
+                requireNonNull(what, "what is null");
+                checkArgument(at > 0, "Invalid time");
+                checkArgument(requireNonNull(count, "count is null").orElse(1) > 0, "Invalid count");
+                checkArgument(requireNonNull(added, "added is null").orElse(0) >= 0 && requireNonNull(removed, "removed is null").orElse(0) >= 0, "Invalid lines");
+                checkArgument(requireNonNull(took, "took is null").orElse(0L) >= 0, "Invalid duration");
+                requireNonNull(passed, "passed is null");
+                checkArgument(requireNonNull(commit, "commit is null").filter(sha -> !COMMIT.matcher(sha).matches()).isEmpty(), "Invalid commit");
+                requireNonNull(verdict, "verdict is null");
+            }
+        }
+
+        public enum Verdict
+        {
+            @JsonProperty("approved") APPROVED,
+            @JsonProperty("changes") CHANGES,
+            @JsonProperty("commented") COMMENTED
+        }
+
+        public record Now(What what, long since)
+        {
+            public Now
+            {
+                requireNonNull(what, "what is null");
+                checkArgument(since > 0, "Invalid time");
+            }
+        }
+
+        public record End(How how, long at)
+        {
+            public End
+            {
+                requireNonNull(how, "how is null");
+                checkArgument(at > 0, "Invalid time");
+            }
+
+            /** It's done, it couldn't finish, its person stopped it, or they only stopped showing it. */
+            public enum How
+            {
+                @JsonProperty("done") DONE,
+                @JsonProperty("failed") FAILED,
+                @JsonProperty("stopped") STOPPED,
+                @JsonProperty("unshared") UNSHARED
+            }
+        }
+    }
+
     /** Device to server: take back one of its person's messages, or any in a group they're an admin of; it stays in its place as deleted. */
     record Delete(UUID id)
             implements ChatFrame
@@ -957,13 +1101,14 @@ public sealed interface ChatFrame
      * A message as it stands: its number in its conversation, the conversation's change that last touched it, and who reacted how. In a
      * group's topic also the message whose {@code thread} it's in, the {@code replies} in its own, the GitHub user IDs of the people it
      * {@code reaches} by naming or answering them or in a thread they're in, the review comment its sender {@code posted} it as on GitHub,
-     * and the {@code event} it tells of instead of words. One whose words may be {@code offensive} is covered by an app whose person wants
-     * that and isn't its sender's friend, and so are the pictures in it, whatever its words. One in a {@link Memo} is as it was {@code sealed}.
+     * and the {@code event} it tells of, or the {@code work} it shows, instead of words. One whose words may be {@code offensive} is covered by an app
+     * whose person wants that and isn't its sender's friend, and so are the pictures in it, whatever its words. One in a {@link Memo} is as it was
+     * {@code sealed}.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     record Message(UUID id, long number, long change, GitHubUser from, String text, boolean offensive, Optional<UUID> replyTo, Optional<UUID> thread,
             Optional<Replies> replies, List<Long> reaches, Optional<String> posted, Optional<Event> event, long sentAt, Optional<Long> editedAt, boolean deleted,
-            List<Reaction> reactions, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<File> files, Optional<String> sealed)
+            List<Reaction> reactions, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<File> files, Optional<String> sealed, Optional<Work> work)
     {
         public Message
         {
@@ -973,8 +1118,12 @@ public sealed interface ChatFrame
             requireNonNull(event, "event is null");
             files = checkFiles(files);
             requireNonNull(sealed, "sealed is null");
+            requireNonNull(work, "work is null");
             if (deleted) {
-                checkArgument("".equals(text) && files.isEmpty() && sealed.isEmpty(), "A deleted message has nothing in it");
+                checkArgument("".equals(text) && files.isEmpty() && sealed.isEmpty() && work.isEmpty(), "A deleted message has nothing in it");
+            }
+            else if (work.isPresent()) {
+                checkArgument("".equals(text) && files.isEmpty() && sealed.isEmpty(), "A message that shows work has nothing else in it");
             }
             else if (event.isEmpty() || !"".equals(text)) {
                 checkWords(text, files, sealed);

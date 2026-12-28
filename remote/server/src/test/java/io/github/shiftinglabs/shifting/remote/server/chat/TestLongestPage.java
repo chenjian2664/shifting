@@ -51,14 +51,14 @@ class TestLongestPage
         Message longest = new Message(UUID.randomUUID(), NOW, NOW, people.getFirst(), "漢".repeat(ChatFrame.MAX_TEXT), true, Optional.of(UUID.randomUUID()),
                 Optional.of(UUID.randomUUID()), Optional.of(new Message.Replies(Integer.MAX_VALUE, NOW, NOW, people.subList(0, 3))), List.of(people.getFirst().id()),
                 Optional.of("https://github.com/" + "x".repeat(39) + "/" + "x".repeat(100) + "/pull/99999999#discussion_r99999999999"), Optional.empty(), NOW,
-                Optional.of(NOW), false, reactions, files, Optional.empty());
+                Optional.of(NOW), false, reactions, files, Optional.empty(), Optional.empty());
         String page = JsonContracts.mapper().writerFor(ServerFrame.class).with(JsonWriteFeature.ESCAPE_NON_ASCII).writeValueAsString(new ServerFrame.Chat(
                 new ChatFrame.Messages(UUID.randomUUID(), Optional.of(UUID.randomUUID()), Collections.nCopies(ChatFrame.MAX_PAGE, longest), true, Optional.of(NOW))));
         assertThat(page.length()).isGreaterThan(5_000_000).isLessThan(ServerSocket.MAX_FRAME_BYTES);
 
         List<File> sealedFiles = files.stream().map(file -> new File(file.id(), "sealed", ChatFrame.MAX_FILE, Optional.empty(), Optional.empty())).toList();
         Message sealed = new Message(UUID.randomUUID(), NOW, NOW, people.getFirst(), "", false, Optional.empty(), Optional.empty(), Optional.empty(), List.of(), Optional.empty(),
-                Optional.empty(), NOW, Optional.of(NOW), false, List.of(), sealedFiles, Optional.of("x".repeat(ChatFrame.MAX_SEALED)));
+                Optional.empty(), NOW, Optional.of(NOW), false, List.of(), sealedFiles, Optional.of("x".repeat(ChatFrame.MAX_SEALED)), Optional.empty());
         String pins = JsonContracts.mapper().writerFor(ServerFrame.class).writeValueAsString(new ServerFrame.Chat(new ChatFrame.Pins(UUID.randomUUID(),
                 Collections.nCopies(ChatFrame.MAX_PINS, new ChatFrame.Pins.Pinned(sealed, people.getFirst(), NOW)))));
         assertThat(pins.length()).isGreaterThan(3_000_000).isLessThan(ServerSocket.MAX_FRAME_BYTES);

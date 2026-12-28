@@ -53,6 +53,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Request;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Search;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Send;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Settings;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Share;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Unblock;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Unfriend;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
@@ -92,6 +93,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -289,7 +291,8 @@ public class Chats
                 account.filter(AccountEntity::isAdmin).map(admin -> reports.reports(accountId)),
                 files.room(accountId),
                 memos.of(accountId),
-                properties.keptDays()));
+                properties.keptDays(),
+                true));
     }
 
     /** Whether someone turned chat on here, so others may count on meeting them there. */
@@ -336,7 +339,7 @@ public class Chats
         ChatMessageEntity line = ChatMessageEntity.event(conversation.getId(), conversation.nextNumber(), conversation.nextChange(), guestId, Event.JOINED, login(makerId),
                 Optional.empty(), now, false);
         say(seat, line, out);
-        ring(seat, line, Optional.of(JOINED), out);
+        ring(seat, line, login(guestId), Optional.of(JOINED), out);
     }
 
     /** What a device of this person says. Someone without a GitHub user here says nothing. */
@@ -409,7 +412,7 @@ public class Chats
             case Judge judge -> reports.judge(account.get(), judge, now, message -> takeBack(message, out), out);
             case Send send -> send(accountId, send, now, out);
             case Edit edit -> own(accountId, edit.id())
-                    .filter(message -> mayTouch(accountId, message))
+                    .filter(message -> message.getWork().isEmpty() && mayTouch(accountId, message))
                     .ifPresent(message -> {
                         change(message, () -> message.edit(edit.text(), now), out);
                         asked(message, out).ifPresent(request -> request.note(note(edit.text())));
@@ -457,9 +460,60 @@ public class Chats
             case OfGroups asked -> groups.handle(accountId, asked, now, out);
             // Only a group's message has a thread, which talk() took.
             case Posted ignored -> {}
-            // It's for the device, not its person.
+            // These are of the device, not only of its person.
             case Pass ignored -> {}
+            case Share ignored -> throw new IllegalArgumentException("Its device says it");
             case FromServer ignored -> throw new IllegalArgumentException("Only the server says this");
+        }
+        return out.handled();
+    }
+
+    /**
+     * How far a person's work is, as this device of theirs says: in a message of its own where a conversation is open to them, which the next
+     * of these changes. It's news to nobody but whom it's for, once something came of it. One who blocked its sender never sees it, and
+     * its sender sees it as ever.
+     */
+    @Transactional
+    public Handled share(String accountId, UUID deviceId, Share share)
+    {
+        Out out = new Out();
+        long now = clock.millis();
+        if (chatting(accountId).isPresent() && !groups.share(accountId, deviceId, share, now, out)) {
+            seat(share.conversation().toString(), accountId)
+                    .filter(seat -> status(seat) == Status.OPEN && !talk.blocked(accountId, seat.theirs().getAccountId()))
+                    .ifPresent(seat -> share(seat, deviceId, share, now, out));
+        }
+        return out.handled();
+    }
+
+    private void share(Seat seat, UUID deviceId, Share share, long now, Out out)
+    {
+        String accountId = seat.mine().getAccountId();
+        boolean blocked = talk.blocked(seat.theirs().getAccountId(), accountId);
+        Optional<ChatMessageEntity> known = messages.findById(share.id().toString());
+        if (known.isEmpty()) {
+            if (talk.mayShow(accountId)) {
+                ChatConversationEntity conversation = seat.conversation();
+                say(seat, ChatMessageEntity.work(share.id(), conversation.getId(), conversation.nextNumber(), conversation.nextChange(), accountId, share.work(), deviceId, now,
+                        blocked), out);
+            }
+            return;
+        }
+        known.filter(message -> ChatMessages.changes(message, accountId, share) && (message.isWithheld() || !blocked)).ifPresent(message -> {
+            Optional<WorkNews> news = WorkNews.of(login(accountId), message.getWork().orElseThrow(), share.work());
+            change(message, () -> message.show(share.work(), deviceId, now), out);
+            news.filter(ignored -> !message.isWithheld() && share.work().whom().contains(github(seat.theirs().getAccountId())))
+                    .ifPresent(end -> ring(seat, message, end.from(), Optional.of(end.text()), out));
+        });
+    }
+
+    /** Work that goes on where nobody is to say so any more is shown as waiting for its computer, since that was here last. */
+    @Transactional
+    public Handled away(Function<UUID, Optional<Long>> goneSince)
+    {
+        Out out = new Out();
+        for (ChatMessageEntity message : messages.findByWorkOnNotNull()) {
+            goneSince.apply(message.getWorkOn().orElseThrow()).ifPresent(since -> changeAnywhere(message, () -> message.away(since), out));
         }
         return out.handled();
     }
@@ -521,7 +575,8 @@ public class Chats
     private void report(String accountId, Report report, long now, Out out)
     {
         Optional<ChatMessageEntity> message = report.message().flatMap(id -> messages.findById(id.toString()))
-                .filter(reported -> !reported.isDeleted() && reported.getEvent().isEmpty() && !reported.isWithheld() && !reported.getFromId().equals(accountId))
+                .filter(reported -> !reported.isDeleted() && reported.getEvent().isEmpty() && reported.getWork().isEmpty() && !reported.isWithheld() &&
+                        !reported.getFromId().equals(accountId))
                 .filter(reported -> members.existsById(ChatMemberEntity.id(reported.getConversationId(), accountId)));
         message.flatMap(reported -> accounts.findById(reported.getFromId())).or(() -> report.githubId().flatMap(id -> known(accountId, id, now))).ifPresent(about -> {
             reports.report(accountId, about.getId(), message, report, now, out);
@@ -685,7 +740,7 @@ public class Chats
             out.changed.add(accountId);
         }
         if (!withheld && open) {
-            ring(seat, message, talk.pushed(person(otherId), accountId, send), out);
+            ring(seat, message, login(accountId), talk.pushed(person(otherId), accountId, send), out);
         }
     }
 
@@ -708,12 +763,11 @@ public class Chats
     }
 
     /** The other's phones hear of a message too, unless they muted the conversation or turned direct messages off. */
-    private void ring(Seat seat, ChatMessageEntity message, Optional<String> text, Out out)
+    private void ring(Seat seat, ChatMessageEntity message, String from, Optional<String> text, Out out)
     {
         String accountId = seat.theirs().getAccountId();
         if (!seat.theirs().isMuted() && person(accountId).notifications().direct()) {
-            out.alerts.add(new Alert(accountId, UUID.fromString(message.getConversationId()), UUID.fromString(message.getId()), login(message.getFromId()),
-                    Optional.empty(), text));
+            out.alerts.add(new Alert(accountId, UUID.fromString(message.getConversationId()), UUID.fromString(message.getId()), from, Optional.empty(), text));
         }
     }
 
@@ -1020,6 +1074,11 @@ public class Chats
     private String login(String accountId)
     {
         return accounts.findById(accountId).flatMap(AccountEntity::getGitHub).map(GitHubUser::login).orElseThrow();
+    }
+
+    private long github(String accountId)
+    {
+        return accounts.findById(accountId).flatMap(AccountEntity::getGitHub).map(GitHubUser::id).orElseThrow();
     }
 
     /** Someone else here with chat, by their GitHub user. */

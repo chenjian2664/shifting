@@ -38,15 +38,15 @@ public interface ChatMessageRepository
 
     /**
      * What someone hasn't read of a direct conversation, by its numbers, as far as the limit: the more waits unread, the longer counting all of
-     * it takes. That the other came with their invite is news; what one pinned isn't.
+     * it takes. That the other came with their invite is news; what one pinned isn't, nor how far their work is.
      */
     @Query("SELECT m.number FROM ChatMessageEntity m WHERE m.conversationId = :conversationId AND m.number > :read AND m.fromId <> :viewerId " +
-            "AND m.withheld = false AND (m.event IS NULL OR m.event = JOINED) AND m.deleted = false")
+            "AND m.withheld = false AND (m.event IS NULL OR m.event = JOINED) AND m.deleted = false AND m.work IS NULL")
     List<Long> unread(String conversationId, String viewerId, long read, Limit limit);
 
     /** The newest messages of a group's topic outside its threads, without their words. */
     @Query("SELECT m.number AS number, m.fromId AS fromId FROM ChatMessageEntity m WHERE m.conversationId = :conversationId " +
-            "AND m.thread IS NULL AND m.event IS NULL AND m.deleted = false ORDER BY m.number DESC")
+            "AND m.thread IS NULL AND m.event IS NULL AND m.deleted = false AND m.work IS NULL ORDER BY m.number DESC")
     List<Newest> newest(String conversationId, Limit limit);
 
     /** Records, as each value read through an interface would cost as much as a query's row. */
@@ -72,7 +72,7 @@ public interface ChatMessageRepository
 
     /** What a person sees in a conversation, the newest first, read as it's asked for. */
     @Query("SELECT m.id AS id, m.number AS number, m.sentAt AS sentAt, m.text AS text FROM ChatMessageEntity m WHERE m.conversationId = :conversationId " +
-            "AND (m.withheld = false OR m.fromId = :viewerId) AND m.event IS NULL AND m.deleted = false ORDER BY m.number DESC")
+            "AND (m.withheld = false OR m.fromId = :viewerId) AND m.event IS NULL AND m.deleted = false AND m.work IS NULL ORDER BY m.number DESC")
     Stream<Words> words(String conversationId, String viewerId, Limit limit);
 
     record Words(String id, long number, long sentAt, String text) {}
@@ -89,7 +89,8 @@ public interface ChatMessageRepository
 
     /** Takes back all someone wrote in a conversation, as one change of it. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE ChatMessageEntity m SET m.text = '', m.posted = NULL, m.deleted = true, m.pinnedBy = NULL, m.pinnedAt = NULL, m.change = :change " +
+    @Query("UPDATE ChatMessageEntity m SET m.text = '', m.posted = NULL, m.work = NULL, m.workOn = NULL, m.deleted = true, m.pinnedBy = NULL, m.pinnedAt = NULL, " +
+            "m.change = :change " +
             "WHERE m.conversationId = :conversationId AND m.fromId = :fromId AND m.event IS NULL AND m.deleted = false")
     int takeBack(String conversationId, String fromId, long change);
 
@@ -119,6 +120,11 @@ public interface ChatMessageRepository
     /** The last pinned first. */
     @Query("SELECT m FROM ChatMessageEntity m WHERE m.conversationId = :conversationId AND m.pinnedAt IS NOT NULL ORDER BY m.pinnedAt DESC, m.number DESC")
     List<ChatMessageEntity> pinned(String conversationId);
+
+    /** What shows work that goes on, on a device that was here when it last said so. */
+    List<ChatMessageEntity> findByWorkOnNotNull();
+
+    List<ChatMessageEntity> findByFromIdAndWorkOnNotNull(String fromId);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM ChatMessageEntity m WHERE m.conversationId IN :conversationIds")

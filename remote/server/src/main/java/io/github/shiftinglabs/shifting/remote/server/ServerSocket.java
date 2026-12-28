@@ -512,9 +512,17 @@ public class ServerSocket
             mailboxes.tidy(now);
             synchronized (chatLock) {
                 chats.tidy();
+                tell("", chats.away(id -> goneSince(id, now)));
             }
             devices.emptyLog();
         }
+    }
+
+    /** Since when a device isn't here, once that's long enough for one that only came back. */
+    private Optional<Long> goneSince(UUID id, long now)
+    {
+        Presence presence = presence(id);
+        return Optional.of(presence.since()).filter(since -> presence.state() != Presence.State.CONNECTED && now - since >= TIDY.toMillis());
     }
 
     private Object mailLock(UUID recipient)
@@ -996,7 +1004,7 @@ public class ServerSocket
             return;
         }
         synchronized (chatLock) {
-            handled = chats.handle(accountId, frame);
+            handled = frame instanceof ChatFrame.Share share ? chats.share(accountId, sender.id(), share) : chats.handle(accountId, frame);
         }
         if (frame instanceof ChatFrame.Send) {
             counts.message(accountId);

@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Conversation.St
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Message.Event;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Notifications;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Send;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Share;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats.Alert;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats.Out;
@@ -183,7 +184,7 @@ class ChatGroups
         }
         switch (frame) {
             case Send send -> send(accountId, send, topic, now, out);
-            case ChatFrame.Edit edit -> message(edit.id()).filter(message -> message.getFromId().equals(accountId)).ifPresent(message -> {
+            case ChatFrame.Edit edit -> message(edit.id()).filter(message -> message.getFromId().equals(accountId) && message.getWork().isEmpty()).ifPresent(message -> {
                 message.edit(edit.text(), now);
                 changed(topic, message, out);
             });
@@ -217,6 +218,46 @@ class ChatGroups
             default -> throw new IllegalStateException("Not about a topic: " + frame);
         }
         return true;
+    }
+
+    /** How far someone's work is, in a topic they're in, as {@link Chats#share} says. False when it's for no topic. */
+    boolean share(String accountId, UUID deviceId, Share share, long now, Out out)
+    {
+        Optional<ChatConversationEntity> found = conversations.findById(share.conversation().toString()).filter(conversation -> conversation.getGroupId().isPresent());
+        found.filter(topic -> seat(topic, accountId).isPresent()).ifPresent(topic -> {
+            Optional<ChatMessageEntity> known = messages.findById(share.id().toString());
+            if (known.isEmpty()) {
+                if (talk.mayShow(accountId)) {
+                    ChatMessageEntity message = messages.save(ChatMessageEntity.work(share.id(), topic.getId(), topic.nextNumber(), topic.nextChange(), accountId, share.work(),
+                            deviceId, now, false));
+                    List<ChatMemberEntity> seats = members.findByConversationId(topic.getId());
+                    tellViews(topic, seats, out);
+                    tell(topic, seats, ImmutableList.of(message), out);
+                }
+                return;
+            }
+            known.filter(message -> ChatMessages.changes(message, accountId, share)).ifPresent(message -> {
+                Optional<WorkNews> news = WorkNews.of(talk.github(accountId).orElseThrow().login(), message.getWork().orElseThrow(), share.work());
+                message.show(share.work(), deviceId, now);
+                changed(topic, message, out);
+                news.ifPresent(end -> alert(accountId, message, topic, end, out));
+            });
+        });
+        return found.isPresent();
+    }
+
+    /** The phones of those this work is for hear its end, unless they blocked whose it is or hear of no mentions. */
+    private void alert(String accountId, ChatMessageEntity message, ChatConversationEntity topic, WorkNews end, Out out)
+    {
+        Set<String> blockers = talk.blockers(ImmutableSet.of(accountId)).get(accountId);
+        Set<Long> whom = ImmutableSet.copyOf(message.getWork().orElseThrow().whom());
+        String group = group(topic).getName();
+        githubs(members.findByConversationId(topic.getId()).stream().map(ChatMemberEntity::getAccountId).toList()).forEach((id, person) -> {
+            if (!id.equals(accountId) && whom.contains(person.id()) && !blockers.contains(id) &&
+                    people.findById(id).orElseGet(() -> new ChatPersonEntity(id)).notifications().mentions()) {
+                out.alerts.add(new Alert(id, UUID.fromString(topic.getId()), UUID.fromString(message.getId()), end.from(), Optional.of(group), Optional.of(end.text())));
+            }
+        });
     }
 
     /** One change to a message in a topic, or taking it back, which everyone hears; false when it's in no topic, and then nothing changed. */
@@ -378,6 +419,13 @@ class ChatGroups
     /** Takes someone out, and their link with them. Whoever came first is the admin of a group left without one; false when nobody is left, and the group is gone. */
     private boolean leave(ChatGroupEntity group, ChatGroupMemberEntity person, long now, Out out)
     {
+        // Nobody's to wait for what they can't say here any more.
+        messages.findByFromIdAndWorkOnNotNull(person.getAccountId()).forEach(message -> conversations.findById(message.getConversationId())
+                .filter(topic -> topic.getGroupId().equals(Optional.of(group.getId())))
+                .ifPresent(topic -> {
+                    message.unshare(now);
+                    changed(topic, message, out);
+                }));
         members.leave(group.getId(), person.getAccountId());
         groupMembers.delete(person);
         out.tells.add(new Tell(person.getAccountId(), new ChatFrame.Gone(UUID.fromString(group.getId()))));

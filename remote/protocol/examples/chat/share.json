@@ -1,0 +1,48 @@
+{
+  "frame" : {
+    "conversation" : "3F2504E0-4F89-41D3-9A0C-0305E82C3310",
+    "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3370",
+    "kind" : "share",
+    "work" : {
+      "again" : false,
+      "agent" : true,
+      "comments" : [
+        2100000001
+      ],
+      "kind" : "fix",
+      "now" : {
+        "since" : 2000001560000,
+        "what" : "test"
+      },
+      "pull" : "example/harbor#482",
+      "steps" : [
+        {
+          "at" : 2000000000000,
+          "what" : "start"
+        },
+        {
+          "at" : 2000000120000,
+          "count" : 7,
+          "what" : "read"
+        },
+        {
+          "added" : 64,
+          "at" : 2000000960000,
+          "count" : 4,
+          "removed" : 12,
+          "what" : "change"
+        },
+        {
+          "at" : 2000001320000,
+          "count" : 1,
+          "took" : 240000,
+          "what" : "wait"
+        }
+      ],
+      "whom" : [
+        1002
+      ]
+    }
+  },
+  "type" : "chat"
+}

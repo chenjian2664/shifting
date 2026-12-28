@@ -1259,6 +1259,28 @@ class TestHostileDevices
     }
 
     @Test
+    void howFarWorkIsNeverUsesUpWhatItsPersonMayWrite()
+            throws Exception
+    {
+        clock.advance(Duration.ofMillis(86_400_000 - clock.millis() % 86_400_000));
+        ChatFrame.Work work = TestDevice.MAPPER.readValue("""
+                {"kind": "task", "pull": "owner/repo#41", "comments": [], "whom": [], "agent": true, "again": false,
+                 "steps": [{"what": "start", "at": 1}], "now": {"what": "read", "since": 1}}""", ChatFrame.Work.class);
+        ChatFrame share = new ChatFrame.Share(UUID.randomUUID(), UUID.randomUUID(), work);
+        for (int index = 0; index < Limits.WORK_A_DAY; index++) {
+            if (index % Limits.WORK_A_MINUTE == 0) {
+                clock.advance(Duration.ofMinutes(1));
+            }
+            assertThat(limits.mayChat("lee@example.com", share, 100)).isTrue();
+        }
+        // What went out because of it counts apart, too.
+        limits.toldInChat(Limits.share("lee@example.com", share), Limits.CHAT_TOLD_A_DAY);
+        clock.advance(Duration.ofMinutes(1));
+        assertThat(limits.mayChat("lee@example.com", share, 100)).isFalse();
+        assertThat(limits.mayChat("lee@example.com", send(1003, "Hi"), 100)).isTrue();
+    }
+
+    @Test
     void aPageGoesPastALongThreadAtOnce()
     {
         // By the numbers alone it went through each of a thread's replies: 100 ms for 300,000 of them, while everyone else's chat waited.

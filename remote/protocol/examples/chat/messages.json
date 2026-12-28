@@ -115,6 +115,118 @@
         "reactions" : [],
         "sentAt" : 2000000120000,
         "text" : ""
+      },
+      {
+        "change" : 9,
+        "deleted" : false,
+        "editedAt" : 2000002460000,
+        "from" : {
+          "id" : 1002,
+          "login" : "jane-example"
+        },
+        "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3371",
+        "number" : 5,
+        "offensive" : false,
+        "reaches" : [],
+        "reactions" : [],
+        "sentAt" : 2000001800000,
+        "text" : "",
+        "work" : {
+          "again" : true,
+          "agent" : true,
+          "comments" : [],
+          "end" : {
+            "at" : 2000002460000,
+            "how" : "done"
+          },
+          "kind" : "review",
+          "pull" : "example/harbor#482",
+          "steps" : [
+            {
+              "at" : 2000001800000,
+              "what" : "start"
+            },
+            {
+              "at" : 2000001800000,
+              "count" : 5,
+              "what" : "read"
+            },
+            {
+              "at" : 2000001920000,
+              "what" : "check"
+            },
+            {
+              "at" : 2000002100000,
+              "what" : "person"
+            },
+            {
+              "at" : 2000002460000,
+              "count" : 2,
+              "verdict" : "changes",
+              "what" : "post"
+            }
+          ],
+          "whom" : [
+            1003
+          ]
+        }
+      },
+      {
+        "change" : 10,
+        "deleted" : false,
+        "editedAt" : 2000001660000,
+        "from" : {
+          "id" : 1003,
+          "login" : "sam-example"
+        },
+        "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3370",
+        "number" : 6,
+        "offensive" : false,
+        "reaches" : [],
+        "reactions" : [],
+        "sentAt" : 2000000000000,
+        "text" : "",
+        "work" : {
+          "again" : false,
+          "agent" : true,
+          "awaySince" : 2000001600000,
+          "comments" : [
+            2100000001
+          ],
+          "kind" : "fix",
+          "now" : {
+            "since" : 2000001560000,
+            "what" : "test"
+          },
+          "pull" : "example/harbor#482",
+          "steps" : [
+            {
+              "at" : 2000000000000,
+              "what" : "start"
+            },
+            {
+              "at" : 2000000120000,
+              "count" : 7,
+              "what" : "read"
+            },
+            {
+              "added" : 64,
+              "at" : 2000000960000,
+              "count" : 4,
+              "removed" : 12,
+              "what" : "change"
+            },
+            {
+              "at" : 2000001320000,
+              "count" : 1,
+              "took" : 240000,
+              "what" : "wait"
+            }
+          ],
+          "whom" : [
+            1002
+          ]
+        }
       }
     ]
   },

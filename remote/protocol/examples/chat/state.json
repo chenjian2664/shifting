@@ -145,7 +145,8 @@
     "room" : {
       "most" : 300000000,
       "used" : 20125696
-    }
+    },
+    "work" : true
   },
   "type" : "chat"
 }

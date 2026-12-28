@@ -30,6 +30,10 @@ import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Reported;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Reported.Standing;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Reports;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Reports.Waiting.Subject;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Work;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Work.End.How;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Work.Step;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Work.What;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.protocol.SealingKey;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame;
@@ -244,6 +248,8 @@ class TestServerSocket
     private ChatReportRepository chatReports;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private Presences presences;
     @Autowired
     private EntityManagerFactory entities;
 
@@ -1599,7 +1605,7 @@ class TestServerSocket
         assertThat(sam.chat(any -> true))
                 .isEqualTo(new ChatFrame.State(Privacy.DEFAULT, Notifications.DEFAULT, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
                         ImmutableList.of(), Optional.of("admins@example.com"), ImmutableList.of(), Optional.empty(), Optional.of(new ChatFrame.Room(0, 300_000_000)),
-                        Optional.empty(), OptionalInt.empty()));
+                        Optional.empty(), OptionalInt.empty(), true));
 
         // A search finds people by the start of their username, letter case aside.
         jane.send(new Chat(new ChatFrame.Find("SAM")));
@@ -1737,7 +1743,8 @@ class TestServerSocket
         assertThat(started.members()).extracting(Member::github).containsExactly(SAM_GITHUB, JANE_GITHUB);
         ChatFrame.Message first = sam.talk(ChatFrame.Messages.class, any -> true).messages().getFirst();
         assertThat(first).isEqualTo(new ChatFrame.Message(hi.id(), 1, 1, JANE_GITHUB, hi.text(), false, Optional.empty(), Optional.empty(), Optional.empty(),
-                ImmutableList.of(), Optional.empty(), Optional.empty(), first.sentAt(), Optional.empty(), false, ImmutableList.of(), ImmutableList.of(), Optional.empty()));
+                ImmutableList.of(), Optional.empty(), Optional.empty(), first.sentAt(), Optional.empty(), false, ImmutableList.of(), ImmutableList.of(), Optional.empty(),
+                Optional.empty()));
         assertThat(jane.talk(ChatFrame.Messages.class, any -> true).messages()).containsExactly(first);
 
         // A resend, as after a dropped connection, is kept once: only its sender's devices hear it again.
@@ -2705,6 +2712,167 @@ class TestServerSocket
     }
 
     @Test
+    void howFarWorkIsShowsInOneMessageAndIsNewsOnlyAtItsEnd()
+            throws Exception
+    {
+        admin();
+        TestDevice jane = chatter(JANE, JANE_GITHUB);
+        TestDevice sam = chatter(SAM, SAM_GITHUB);
+        befriend(chatId(JANE_GITHUB), chatId(SAM_GITHUB));
+        jane.send(new Chat(send(SAM_GITHUB, "One thing before I approve.")));
+        UUID conversation = sam.talk(ChatFrame.Messages.class, any -> true).conversation();
+
+        // Sam's agent starts on it, which Jane sees and which leaves nothing for her to read.
+        UUID card = UUID.randomUUID();
+        Work started = fix(goesOn(What.READ), step(What.START));
+        sam.send(new Chat(new ChatFrame.Share(card, conversation, started)));
+        assertThat(jane.talk(ChatFrame.Conversation.class, view -> view.unread() == 0).unread()).isZero();
+        ChatFrame.Message shown = jane.talk(ChatFrame.Messages.class, page -> page.messages().getFirst().work().isPresent()).messages().getFirst();
+        assertThat(shown).extracting(ChatFrame.Message::id, ChatFrame.Message::number, ChatFrame.Message::from, ChatFrame.Message::text, ChatFrame.Message::work)
+                .containsExactly(card, 2L, SAM_GITHUB, "", Optional.of(started));
+
+        // It goes on in its place, and what's there already is said to nobody.
+        Work reading = fix(goesOn(What.CHANGE), step(What.START), step(What.READ));
+        sam.send(new Chat(new ChatFrame.Share(card, conversation, reading)));
+        ChatFrame.Message further = jane.talk(ChatFrame.Messages.class, any -> true).messages().getFirst();
+        assertThat(further).extracting(ChatFrame.Message::id, ChatFrame.Message::number, ChatFrame.Message::work).containsExactly(card, 2L, Optional.of(reading));
+        assertThat(further.change()).isGreaterThan(shown.change());
+        assertThat(further.editedAt()).isPresent();
+        sam.send(new Chat(new ChatFrame.Share(card, conversation, reading)));
+        assertThat(jane.pollTalk(300)).isNull();
+
+        // Nobody else says how far it is, nor the same in another chat, it takes no words, and there's nothing of anyone's in it to report.
+        jane.send(new Chat(new ChatFrame.Share(card, conversation, started)));
+        jane.send(new Chat(report(card, "", false)));
+        sam.send(new Chat(new ChatFrame.Share(card, UUID.randomUUID(), started)));
+        sam.send(new Chat(new ChatFrame.Edit(card, "Almost done", Optional.empty())));
+        assertThat(jane.pollTalk(300)).isNull();
+        assertThat(only(chats.handle(chatId(JANE_GITHUB), new ChatFrame.Search("owner", Optional.empty(), 0)), ChatFrame.Searched.class).hits()).isEmpty();
+
+        // Taken back, it's gone like any other message, whatever is still said of it.
+        sam.send(new Chat(new ChatFrame.Delete(card)));
+        assertThat(jane.talk(ChatFrame.Messages.class, page -> page.messages().getFirst().deleted()).messages().getFirst().work()).isEmpty();
+        sam.send(new Chat(new ChatFrame.Share(card, conversation, reading)));
+        assertThat(jane.pollTalk(300)).isNull();
+    }
+
+    @Test
+    void theEndOfWorkRingsWhomItWasForOnceSomethingCameOfIt()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        String lee = chatAccount("lee@example.com", new GitHubUser(1005, "lee-example"));
+        befriend(jane, sam);
+        befriend(jane, lee);
+        UUID device = UUID.randomUUID();
+        UUID conversation = told(chats.handle(jane, send(SAM_GITHUB, "One thing before I approve.")), sam, ChatFrame.Messages.class).getFirst().conversation();
+        UUID card = UUID.randomUUID();
+        assertThat(chats.share(sam, device, new ChatFrame.Share(card, conversation, fix(goesOn(What.READ), step(What.START)))).alerts()).isEmpty();
+        // Nothing for her where it stopped, or where Sam looks at it first.
+        assertThat(chats.share(sam, device, new ChatFrame.Share(card, conversation, fix(ended(How.STOPPED), step(What.START)))).alerts()).isEmpty();
+        assertThat(chats.share(sam, device, new ChatFrame.Share(card, conversation, fix(ended(How.DONE), step(What.START)))).alerts()).isEmpty();
+        Work pushed = fix(ended(How.DONE), step(What.START), pushed(1));
+        assertThat(chats.share(sam, device, new ChatFrame.Share(card, conversation, pushed)).alerts())
+                .containsExactly(new Chats.Alert(jane, conversation, card, "sam-example’s agent", Optional.empty(), Optional.of("Fixed your comment and pushed 1 commit to #41")));
+        // Once: that he stops showing it is no news, nor is a check that ran after.
+        assertThat(chats.share(sam, device, new ChatFrame.Share(card, conversation, fix(ended(How.DONE), step(What.START), step(What.TEST), pushed(1)))).alerts()).isEmpty();
+        assertThat(chats.share(sam, device, new ChatFrame.Share(card, conversation, pushed.unshared(clock.millis()))).alerts()).isEmpty();
+
+        // In a group it rings whom it was for, however many are there.
+        UUID group = UUID.randomUUID();
+        chats.handle(jane, new ChatFrame.NewGroup(group, "owner/repo", ImmutableList.of(SAM_GITHUB.id(), 1005L)));
+        UUID general = chatId(group);
+        Step approved = new Step(What.POST, clock.millis(), Optional.of(2), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(Work.Verdict.CHANGES));
+        UUID review = UUID.randomUUID();
+        Chats.Handled started = chats.share(jane, device, new ChatFrame.Share(review, general, review(goesOn(What.PERSON), step(What.START))));
+        assertThat(told(started, lee, ChatFrame.Conversation.class).getLast()).extracting(ChatFrame.Conversation::unread, ChatFrame.Conversation::mentions).containsExactly(0, 0);
+        assertThat(started.alerts()).isEmpty();
+        assertThat(chats.share(jane, device, new ChatFrame.Share(review, general, review(ended(How.DONE), step(What.START), approved))).alerts())
+                .containsExactly(new Chats.Alert(sam, general, review, "jane-example", Optional.of("owner/repo"), Optional.of("Asked for changes on #41: 2 comments")));
+
+        // Muted, a direct chat stays quiet.
+        chats.handle(jane, new ChatFrame.Mute(conversation, true));
+        assertThat(chats.share(sam, device, new ChatFrame.Share(UUID.randomUUID(), conversation, pushed)).alerts()).isEmpty();
+    }
+
+    @Test
+    void workWaitsForAComputerThatWentAndEndsWhereItsPersonLeft()
+            throws Exception
+    {
+        admin();
+        TestDevice jane = chatter(JANE, JANE_GITHUB);
+        TestDevice sam = chatter(SAM, SAM_GITHUB);
+        befriend(chatId(JANE_GITHUB), chatId(SAM_GITHUB));
+        jane.send(new Chat(send(SAM_GITHUB, "One thing before I approve.")));
+        UUID conversation = sam.talk(ChatFrame.Messages.class, any -> true).conversation();
+        UUID card = UUID.randomUUID();
+        Work testing = fix(goesOn(What.TEST), step(What.START));
+        sam.send(new Chat(new ChatFrame.Share(card, conversation, testing)));
+        jane.talk(ChatFrame.Messages.class, page -> page.messages().getFirst().id().equals(card));
+
+        // While it's here nothing changes, however long; so many seconds at a time, as a device answers each ping.
+        for (int index = 0; index < 3; index++) {
+            clock.advance(Duration.ofSeconds(30));
+            assertThat(jane.pollTalk(400)).isNull();
+        }
+        sam.close();
+        await(() -> presences.find(sam.id).orElseThrow().state() == Presence.State.AWAY);
+        long since = presences.find(sam.id).orElseThrow().since();
+        // A device that only comes back hasn't gone; one that's away for a minute has, as the server's next round finds.
+        clock.advance(Duration.ofSeconds(30));
+        assertThat(jane.pollTalk(400)).isNull();
+        Optional<ChatFrame> told = Optional.empty();
+        for (int index = 0; index < 3 && told.isEmpty(); index++) {
+            clock.advance(Duration.ofSeconds(30));
+            told = Optional.ofNullable(jane.pollTalk(400));
+        }
+        assertThat(((ChatFrame.Messages) told.orElseThrow()).messages().getFirst().work()).contains(testing.away(since));
+
+        // Back, it says so again, and so it goes on.
+        TestDevice back = sam.twin().speaksChat().connect(port);
+        back.greet(HOST);
+        back.send(new Chat(new ChatFrame.Share(card, conversation, testing)));
+        assertThat(jane.talk(ChatFrame.Messages.class, any -> true).messages().getFirst().work()).contains(testing);
+
+        // Out of a group, nobody waits there for what its person can't say any more.
+        UUID group = UUID.randomUUID();
+        String janes = chatId(JANE_GITHUB);
+        chats.handle(janes, new ChatFrame.NewGroup(group, "owner/repo", ImmutableList.of(SAM_GITHUB.id())));
+        UUID inGroup = UUID.randomUUID();
+        chats.share(chatId(SAM_GITHUB), sam.id, new ChatFrame.Share(inGroup, chatId(group), testing));
+        Chats.Handled left = chats.handle(janes, new ChatFrame.RemovePerson(group, SAM_GITHUB.id()));
+        assertThat(told(left, janes, ChatFrame.Messages.class).stream().flatMap(page -> page.messages().stream()).filter(message -> message.id().equals(inGroup)))
+                .extracting(message -> message.work().orElseThrow()).singleElement()
+                .satisfies(work -> assertThat(work).isEqualTo(testing.unshared(work.end().orElseThrow().at())));
+        assertThat(chats.share(chatId(SAM_GITHUB), sam.id, new ChatFrame.Share(inGroup, chatId(group), testing)).tells()).isEmpty();
+    }
+
+    @Test
+    void whoBlockedSomeoneNeverSeesTheirWorkAndNobodyShowsTooMuchAtOnce()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        befriend(jane, sam);
+        UUID device = UUID.randomUUID();
+        UUID conversation = told(chats.handle(jane, send(SAM_GITHUB, "One thing before I approve.")), sam, ChatFrame.Messages.class).getFirst().conversation();
+        chats.handle(jane, new ChatFrame.Block(SAM_GITHUB.id()));
+        UUID card = UUID.randomUUID();
+        for (Work work : ImmutableList.of(fix(goesOn(What.READ), step(What.START)), fix(ended(How.DONE), step(What.START), pushed(1)))) {
+            Chats.Handled said = chats.share(sam, device, new ChatFrame.Share(card, conversation, work));
+            assertThat(told(said, sam, ChatFrame.Messages.class).getFirst().messages().getFirst().work()).contains(work);
+            assertThat(told(said, jane, ChatFrame.Messages.class)).isEmpty();
+            assertThat(said.alerts()).isEmpty();
+        }
+        chats.handle(jane, new ChatFrame.Unblock(SAM_GITHUB.id()));
+
+        for (int index = 0; index < 20; index++) {
+            assertThat(chats.share(sam, device, new ChatFrame.Share(UUID.randomUUID(), conversation, fix(goesOn(What.READ), step(What.START)))).tells()).isNotEmpty();
+        }
+        assertThat(chats.share(sam, device, new ChatFrame.Share(UUID.randomUUID(), conversation, fix(goesOn(What.READ), step(What.START)))).tells()).isEmpty();
+    }
+
+    @Test
     void someoneWhoDeletesTheirAccountLeavesTheOthersChatsAtOnce()
             throws Exception
     {
@@ -2720,6 +2888,51 @@ class TestServerSocket
         sam.send(new DeleteAccount());
         assertThat(jane.talk(ChatFrame.Conversation.class, stands -> stands.status() == Status.HIDDEN).id()).isEqualTo(conversation);
         jane.chat(state -> state.friends().isEmpty());
+    }
+
+    /** Sam's agent answers a comment of Jane's. */
+    private static Work fix(Object stands, Step... steps)
+    {
+        return work(Work.Kind.FIX, ImmutableList.of(2_100_000_001L), JANE_GITHUB, stands, steps);
+    }
+
+    private static Work review(Object stands, Step... steps)
+    {
+        return work(Work.Kind.REVIEW, ImmutableList.of(), SAM_GITHUB, stands, steps);
+    }
+
+    private static Work work(Work.Kind kind, List<Long> comments, GitHubUser whom, Object stands, Step... steps)
+    {
+        return new Work(kind, "owner/repo#41", comments, ImmutableList.of(whom.id()), true, false, ImmutableList.copyOf(steps),
+                Optional.of(stands).filter(Work.Now.class::isInstance).map(Work.Now.class::cast), Optional.of(stands).filter(Work.End.class::isInstance).map(Work.End.class::cast),
+                Optional.empty());
+    }
+
+    private static Work.Now goesOn(What what)
+    {
+        return new Work.Now(what, 2_000_000_000_000L);
+    }
+
+    private static Work.End ended(How how)
+    {
+        return new Work.End(how, 2_000_000_600_000L);
+    }
+
+    private static Step step(What what)
+    {
+        return new Step(what, 2_000_000_000_000L, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+    }
+
+    private static Step pushed(int commits)
+    {
+        return new Step(What.PUSH, 2_000_000_600_000L, Optional.of(commits), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.of("8be21f0"),
+                Optional.empty());
+    }
+
+    /** Where everyone in a group talks. */
+    private UUID chatId(UUID group)
+    {
+        return UUID.fromString(jdbc.queryForObject("SELECT general_id FROM chat_group WHERE id = ?", String.class, group.toString()));
     }
 
     /** Someone else's first Mac, speaking chat, joined with an admin's invite that names their GitHub user. */

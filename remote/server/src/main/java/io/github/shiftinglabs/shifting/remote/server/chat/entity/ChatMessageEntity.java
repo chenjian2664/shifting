@@ -15,7 +15,9 @@ package io.github.shiftinglabs.shifting.remote.server.chat.entity;
 
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Message.Event;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Work;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -43,7 +45,8 @@ import static java.util.Objects.requireNonNull;
         // A page of what's outside threads: with the numbers alone it went through every reply between them, which stopped everyone's chat for a while.
         @Index(name = "ix_chat_message_outside", columnList = "conversation_id, thread, number"),
         @Index(name = "ix_chat_message_pinned", columnList = "conversation_id, pinned_at"),
-        @Index(name = "ix_chat_message_sent", columnList = "sent_at")})
+        @Index(name = "ix_chat_message_sent", columnList = "sent_at"),
+        @Index(name = "ix_chat_message_work_on", columnList = "work_on")})
 @Getter
 public class ChatMessageEntity
 {
@@ -116,6 +119,17 @@ public class ChatMessageEntity
     @Column(name = "pinned_at")
     private Long pinnedAt;
 
+    /** How far its sender's work is, which it shows instead of words. */
+    @Getter(AccessLevel.NONE)
+    @Convert(converter = WorkConverter.class)
+    @Column(length = WorkConverter.MOST)
+    private Work work;
+
+    /** The device that says so, while its work goes on and the device is here. */
+    @Getter(AccessLevel.NONE)
+    @Column(name = "work_on")
+    private String workOn;
+
     protected ChatMessageEntity() {}
 
     public ChatMessageEntity(UUID id, String conversationId, long number, long change, String fromId, String text, Optional<UUID> replyTo, long sentAt, boolean withheld)
@@ -138,6 +152,52 @@ public class ChatMessageEntity
         ChatMessageEntity message = new ChatMessageEntity(UUID.randomUUID(), conversationId, number, change, fromId, text, about, now, withheld);
         message.event = requireNonNull(event, "event is null");
         return message;
+    }
+
+    /** A message that shows how far work is, as this device of its sender's says. */
+    public static ChatMessageEntity work(UUID id, String conversationId, long number, long change, String fromId, Work work, UUID deviceId, long now, boolean withheld)
+    {
+        // The words are for a server set back to before it knew of work, which reads no message without any.
+        ChatMessageEntity message = new ChatMessageEntity(id, conversationId, number, change, fromId, "Works on " + work.pull(), Optional.empty(), now, withheld);
+        message.show(work, deviceId);
+        return message;
+    }
+
+    public Optional<Work> getWork()
+    {
+        return Optional.ofNullable(work);
+    }
+
+    public Optional<UUID> getWorkOn()
+    {
+        return Optional.ofNullable(workOn).map(UUID::fromString);
+    }
+
+    /** How far the work is by now, as this device says. */
+    public void show(Work work, UUID deviceId, long now)
+    {
+        show(work, deviceId);
+        this.editedAt = now;
+    }
+
+    private void show(Work work, UUID deviceId)
+    {
+        this.work = requireNonNull(work, "work is null");
+        this.workOn = work.now().isPresent() ? deviceId.toString() : null;
+    }
+
+    /** The device is gone since then, and says nothing until it's back. */
+    public void away(long since)
+    {
+        this.work = work.away(since);
+        this.workOn = null;
+    }
+
+    /** Its sender may say no more here. */
+    public void unshare(long now)
+    {
+        this.work = work.unshared(now);
+        this.workOn = null;
     }
 
     public Optional<String> getSealed()
@@ -214,6 +274,8 @@ public class ChatMessageEntity
         this.text = "";
         this.sealed = null;
         this.posted = null;
+        this.work = null;
+        this.workOn = null;
         this.deleted = true;
         unpin();
     }

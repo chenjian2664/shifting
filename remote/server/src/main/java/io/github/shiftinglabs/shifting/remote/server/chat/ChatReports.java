@@ -295,7 +295,7 @@ class ChatReports
                 .orElseGet(() -> messages.before(message.getConversationId(), accountId, message.getNumber(), limit));
         return Stream.concat(
                 before.reversed().stream()
-                        .filter(earlier -> !earlier.isDeleted() && earlier.getEvent().isEmpty())
+                        .filter(earlier -> !earlier.isDeleted() && earlier.getEvent().isEmpty() && earlier.getWork().isEmpty())
                         .map(earlier -> new Line(earlier.getFromId(), Chats.preview(earlier.getText()), earlier.getSentAt(), earlier.getId())),
                 Stream.of(new Line(message.getFromId(), message.getText(), message.getSentAt(), message.getId())))
                 .collect(toImmutableList());
