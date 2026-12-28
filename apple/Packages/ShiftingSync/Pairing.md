@@ -45,10 +45,10 @@ Expiry is at most five minutes.
 The Mac displays a uniformly generated six-digit code and a signed discovery
 offer. The code is never a record key, uploaded value, or stored verifier.
 `PairingCodeHost` uses BoringSSL SPAKE2 through exact-pinned Apple Swift Crypto
-4.5.2. `CryptoExtras` brings its C implementation into both Apple builds. The
+5.4.0. `CryptoExtras` brings its C implementation into both Apple builds. The
 `CCryptoBoringSSL` module is an internal dependency API: changing the pin requires
 reviewing its symbols and rebuilding both consumers. It does not require newer
-than iOS 17 or macOS 14, but its package manifest requires Swift 6.1.
+than iOS 17 or macOS 14, but its package manifest requires Swift 6.2.
 
 One host context and offer accept one peer message. The helper permits at most
 five such attempts per original five-minute invitation, keeps the same code,

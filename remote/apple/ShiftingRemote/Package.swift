@@ -26,7 +26,7 @@ let package = Package(
   ],
   dependencies: [
     .package(path: "../../../apple/Packages/ShiftingSync"),
-    .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.5.2"),
+    .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.4.0"),
   ],
   targets: [
     .target(name: "ShiftingRemote", dependencies: [

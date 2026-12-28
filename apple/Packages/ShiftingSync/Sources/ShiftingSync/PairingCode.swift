@@ -167,15 +167,15 @@ private final class PairingSpake {
   init(role: spake2_role_t, mine: Data, theirs: Data) throws {
     let result = mine.withUnsafeBytes { mineBytes in
       theirs.withUnsafeBytes { theirBytes in
-        CCryptoBoringSSL_SPAKE2_CTX_new(role, mineBytes.bindMemory(to: UInt8.self).baseAddress, mine.count,
-                                        theirBytes.bindMemory(to: UInt8.self).baseAddress, theirs.count)
+        SPAKE2_CTX_new(role, mineBytes.bindMemory(to: UInt8.self).baseAddress, mine.count,
+                       theirBytes.bindMemory(to: UInt8.self).baseAddress, theirs.count)
       }
     }
     guard let result else { throw PairingError.randomGenerationFailed }
     context = result
   }
 
-  deinit { CCryptoBoringSSL_SPAKE2_CTX_free(context) }
+  deinit { SPAKE2_CTX_free(context) }
 
   func message(code: String) throws -> Data {
     guard !generated else { throw PairingError.invalidInvitationProof }
@@ -184,7 +184,7 @@ private final class PairingSpake {
     var count = 0
     let password = Array(code.utf8)
     let success = password.withUnsafeBufferPointer { buffer in
-      CCryptoBoringSSL_SPAKE2_generate_msg(context, &message, &count, message.count, buffer.baseAddress, buffer.count)
+      SPAKE2_generate_msg(context, &message, &count, message.count, buffer.baseAddress, buffer.count)
     }
     guard success == 1, count == 32 else { throw PairingError.invalidInvitationProof }
     return Data(message.prefix(count))
@@ -194,10 +194,10 @@ private final class PairingSpake {
     guard generated, !consumed, peer.count == 32 else { throw PairingError.invalidInvitationProof }
     consumed = true
     var secret = [UInt8](repeating: 0, count: Int(SPAKE2_MAX_KEY_SIZE))
-    defer { secret.withUnsafeMutableBytes { CCryptoBoringSSL_OPENSSL_cleanse($0.baseAddress, $0.count) } }
+    defer { secret.withUnsafeMutableBytes { OPENSSL_cleanse($0.baseAddress, $0.count) } }
     var count = 0
     let success = peer.withUnsafeBytes { bytes in
-      CCryptoBoringSSL_SPAKE2_process_msg(context, &secret, &count, secret.count, bytes.bindMemory(to: UInt8.self).baseAddress, peer.count)
+      SPAKE2_process_msg(context, &secret, &count, secret.count, bytes.bindMemory(to: UInt8.self).baseAddress, peer.count)
     }
     guard success == 1, count == Int(SPAKE2_MAX_KEY_SIZE) else { throw PairingError.invalidInvitationProof }
     return Data(secret.prefix(count))

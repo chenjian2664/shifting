@@ -18,7 +18,7 @@ let package = Package(
   name: "ShiftingSync",
   platforms: [.iOS(.v17), .macOS(.v14)],
   products: [.library(name: "ShiftingSync", targets: ["ShiftingSync"])],
-  dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", exact: "4.5.2")],
+  dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", exact: "5.4.0")],
   targets: [
     .target(name: "ShiftingSync", dependencies: [
       .product(name: "CryptoExtras", package: "swift-crypto"),

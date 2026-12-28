@@ -8,11 +8,11 @@ Track completed work and remaining features in the
 
 ## Tools
 
-- Swift 6.1 or newer for `ShiftingSync`, which pins Apple Swift Crypto 4.5.2
+- Swift 6.2 or newer for `ShiftingSync`, which pins Apple Swift Crypto 5.4.0
   for its six-digit pairing exchange.
 - SwiftFormat **0.64.6** for formatting; `swiftformat` and Apple's
   `swift-format` are different tools.
-- Xcode 16.3 or newer with an iOS SDK and simulator runtime for iPhone builds and UI
+- Xcode 26 or newer with an iOS SDK and simulator runtime for iPhone builds and UI
   verification. Command Line Tools alone cannot perform those checks.
 - Apple signing and a configured CloudKit container for device sync tests.
   Keep personal signing settings outside tracked files.
