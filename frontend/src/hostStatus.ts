@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import type { RemoteServerStatus } from '@shifting/remote/contracts';
+import { hostWindow, type RemoteHostWindow } from '@shifting/remote/main';
 
 /** How often a Mac says its status again when nothing changed, since a task host keeps it in memory for a quarter of an hour. */
 export const AGAIN_MS = 5 * 60_000;
@@ -20,7 +21,7 @@ export const AGAIN_MS = 5 * 60_000;
 export type HostStatusPorts = {
   backend: (path: string) => Promise<unknown>;
   serverStatus: () => Promise<RemoteServerStatus | null>;
-  call: (deviceID: string) => Promise<{ url: string; token: string }>;
+  call: (host: RemoteHostWindow) => Promise<{ url: string; token: string }>;
   now?: () => number;
   send?: typeof fetch;
 };
@@ -30,7 +31,7 @@ export type HostStatusPorts = {
  * answers a pull request's page with its task. It says so when that changes, and every few minutes besides.
  */
 export class HostStatus {
-  private sent: string | null = null;
+  private sent: { profile: string; status: string } | null = null;
   private sentAt = 0;
 
   constructor(private readonly ports: HostStatusPorts) {}
@@ -38,20 +39,22 @@ export class HostStatus {
   async tick(): Promise<void> {
     const state = await this.ports.backend('/agent/companion/state') as { enabled?: unknown; flow?: { server?: unknown } | null };
     const server = state.enabled === true && state.flow?.server === true ? await this.ports.serverStatus() : null;
-    const host = server?.state === 'connected' ? server.account?.devices.find(device => device.kind === 'host')?.deviceID : undefined;
-    if (host === undefined) {
+    const host = hostWindow(server);
+    if (!host?.online) {
       this.sent = null;
       return;
     }
     const status = JSON.stringify(await this.ports.backend('/agent/companion/computer-status'));
     const now = (this.ports.now ?? Date.now)();
-    if (status === this.sent && now - this.sentAt < AGAIN_MS) return;
+    if (host.profile === this.sent?.profile && status === this.sent.status && now - this.sentAt < AGAIN_MS) return;
+    // Reading the Mac's tasks may have taken long enough to switch accounts.
+    if (hostWindow(await this.ports.serverStatus())?.profile !== host.profile) return;
     const { url, token } = await this.ports.call(host);
     const response = await (this.ports.send ?? fetch)(`${url}/agent/companion/computers`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Shifting-Session': token }, body: status,
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Shifting-Session': token }, body: status, redirect: 'error',
     });
     if (!response.ok) return;
-    this.sent = status;
+    this.sent = { profile: host.profile, status };
     this.sentAt = now;
   }
 }

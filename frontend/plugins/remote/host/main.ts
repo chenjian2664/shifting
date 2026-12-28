@@ -11,14 +11,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { backendJson } from '../../../src/backendJson';
-import { sessionToken } from '../../../src/backendSession';
+import { portUrl, sessionToken, setBackendUrl } from '../../../src/backendSession';
 import { CompanionHost } from '../../../src/companion/CompanionHost';
 import { HelperClient } from '../../../src/companion/HelperClient';
 import packageInfo from '../package.json';
 import { BackendCalls } from './calls';
+import { confirmDigits, joinLine, type JoinStatus } from './join';
 
 // A task host's phone part: the desktop's own CompanionHost in plain Node, with the host's link helper in place of the Mac's and the
 // backend on 127.0.0.1. shifting-host starts it once the backend answers, with what it needs in the environment. `confirm` instead
@@ -30,44 +31,9 @@ function setting(name: string): string {
   return value;
 }
 
-type JoinStatus = { state?: string; comparisons?: { name: string; digits: string; confirmed: boolean }[] };
-
-/** 482913 as 482 913, as the owner's device asks for them. */
-const spaced = (digits: string): string => `${digits.slice(0, 3)} ${digits.slice(3)}`;
-
-/** The devices, any one of which can let this host in. */
-const anyOf = (devices: { name: string }[]): string => devices.map(device => device.name).join(' or ');
-
-/** What joining the server needs next, said once each time it changes. The digits aren't printed before the owner typed the ones their device shows. */
-function joinLine(status: JoinStatus | undefined, server: { host: string; email: string }): string {
-  if (status?.state === 'connected') return `Connected to ${server.host}.`;
-  if (status?.state !== 'waiting') return `Joining ${server.host}: ${status?.state ?? 'not set'}.`;
-  const { comparisons = [] } = status;
-  if (comparisons.length === 0) return `Asked to join ${server.host} as ${server.email}. Open Settings → Remote server on one of your devices.`;
-  const matching = comparisons.filter(one => one.confirmed);
-  if (matching.length === 0) return `${anyOf(comparisons)} shows six digits. Type them here: docker compose exec host shifting-host confirm <digits>`;
-  return `Now type ${spaced(matching[0].digits)} on ${anyOf(matching)}.`;
-}
-
-/** The answer `shifting-host confirm` prints for the digits its owner typed. */
-async function confirmDigits(helper: HelperClient, typed: unknown): Promise<{ line: string; ok: boolean }> {
-  const digits = typeof typed === 'string' ? typed.replace(/\s/g, '') : '';
-  if (!/^[0-9]{6}$/.test(digits)) return { line: 'Type the six digits your device shows, like: shifting-host confirm 482913', ok: false };
-  const status = (await helper.request('serverStatus')).server as JoinStatus | undefined;
-  if (status?.state !== 'waiting') return { line: 'This host isn’t asking to join now.', ok: false };
-  const { comparisons = [] } = status;
-  if (comparisons.length === 0) return { line: 'No device is comparing digits with this host yet. Open Settings → Remote server on one of your devices.', ok: false };
-  try {
-    await helper.request('serverConfirm', { digits });
-  }
-  catch {
-    return { line: `Those aren’t this host’s digits. Check them on ${anyOf(comparisons)} and try again.`, ok: false };
-  }
-  return { line: `The digits match. Now type ${spaced(digits)} on ${anyOf(comparisons.filter(one => one.digits === digits))}.`, ok: true };
-}
-
 async function serve(): Promise<void> {
-  const origin = `http://127.0.0.1:${process.env.SERVER_PORT ?? '9527'}`;
+  const origin = portUrl(process.env.SERVER_PORT ?? '9527');
+  setBackendUrl(origin);
   const backend = `${origin}/agent/companion`;
   const name = process.env.SHIFTING_HOST_NAME?.trim() || 'My server';
   const server = { host: setting('SHIFTING_SERVER_HOST'), email: setting('SHIFTING_HOST_EMAIL'), name };
@@ -139,7 +105,7 @@ async function serve(): Promise<void> {
   }
 }
 
-/** `shifting-host confirm <digits>`: hands the running host the digits its owner's device shows, and prints its answer. */
+/** `shifting-host confirm` gets the digits on stdin so they stay out of process arguments. */
 function confirm(typed: string): void {
   const socket = createConnection(setting('SHIFTING_HOST_CONTROL'));
   let held = '';
@@ -160,7 +126,7 @@ function confirm(typed: string): void {
 }
 
 if (process.argv[2] === 'confirm') {
-  confirm(process.argv.slice(3).join(''));
+  confirm(readFileSync(0, 'utf8').trim());
 }
 else {
   serve().catch(failure => {

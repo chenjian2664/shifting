@@ -65,7 +65,12 @@ export const clientHost = clientBackend === null ? null
   : { name: process.env.SHIFTING_CLIENT_NAME?.trim() || 'My server', server: process.env.SHIFTING_CLIENT_SERVER?.trim() ?? '' };
 
 // Beside the Mac app's own, so they never share a lock, a profile or a window's saved state.
-if (isClient) app.setPath('userData', path.join(base, clientBackend === null ? 'Client' : 'Cloud host'));
+if (clientBackend !== null) {
+  const profile = process.env.SHIFTING_CLIENT_PROFILE;
+  if (!profile || !/^[0-9a-f]{64}$/.test(profile)) throw new Error('Missing Cloud host profile. Open this window from Shifting.');
+  app.setPath('userData', path.join(base, 'Cloud host', profile));
+}
+else if (isClient) app.setPath('userData', path.join(base, 'Client'));
 
 /** Keeps where work runs, for the next start: the app starts again the chosen way, with each way's own data where it was. Null has that start ask too. */
 export function chooseWork(where: WorkPlace | null): void {
@@ -82,6 +87,8 @@ const REFUSED: ReadonlyArray<readonly [RegExp, string]> = [
   [/^lid-closed:/, 'What happens when you close the lid matters only for work on this Mac.'],
   [/^parts:/, 'Parts are for work on this Mac: your server has its own.'],
   [/^provider:|^settings:(claude|codex|antigravity)-accounts:add$/, 'Agents sign in on your server: run shifting-host sign-in there.'],
+  // A download reply names a file in the backend's own temporary folder. A remote path has no meaning on this computer.
+  [/^google:mail:attachment:(open|save)$/, 'Open or save this attachment in Gmail. Your server can’t save it directly on this computer.'],
   [/^resources:(show-worktree|trash-worktree|disk|clear-editor-data|close-editor)$|^workspaces:old-folders:trash$/, 'Worktrees live on your server.'],
   [/^ide:|^terminal:/, 'The editor and the terminal aren’t in a window onto your server.'],
 ];

@@ -12,8 +12,19 @@
  * limitations under the License.
  */
 import { BackendHttpError } from './backendHttpError';
-import { sessionToken } from './backendSession';
+import { backendUrl, sessionToken } from './backendSession';
 import { parseAgentProviderUnavailable, UNCONFIRMED_REQUEST } from './agents/contracts';
+
+/** Only this process's backend gets its session. A redirect must never carry the header to another listener. */
+export async function backendFetch(input: string | URL, init?: RequestInit): Promise<Response> {
+  const url = new URL(input);
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password || !backendUrl || url.origin !== new URL(backendUrl).origin) {
+    throw new Error('Invalid backend address');
+  }
+  const headers = new Headers(init?.headers);
+  headers.set('X-Shifting-Session', sessionToken());
+  return fetch(input, { ...init, headers, redirect: 'error' });
+}
 
 /** Authenticated localhost JSON transport. The session secret stays in the main process. */
 export async function backendJson<T = unknown>(input: string | URL, init?: RequestInit): Promise<T> {
@@ -53,9 +64,7 @@ async function send(input: string | URL, init?: RequestInit): Promise<Response> 
 }
 
 async function exchange(input: string | URL, mutation: boolean, init?: RequestInit): Promise<Response> {
-  const headers = new Headers(init?.headers);
-  headers.set('X-Shifting-Session', sessionToken());
-  const response = await fetch(input, { signal: AbortSignal.timeout(60_000), ...init, headers }).catch((failure: unknown) => {
+  const response = await backendFetch(input, { signal: AbortSignal.timeout(60_000), ...init }).catch((failure: unknown) => {
     // A lost connection cannot prove that a write was rejected; its request key must survive retry.
     throw mutation || (failure as { name?: unknown } | null)?.name === 'TimeoutError' ? new Error(UNCONFIRMED_REQUEST) : failure;
   });

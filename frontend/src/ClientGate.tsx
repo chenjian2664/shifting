@@ -13,7 +13,7 @@
  */
 import { useState, type ReactNode } from 'react';
 import { RemoteHostProvider, RemoteServerContents, ServerUnread, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
-import { pageName, type RemoteServerStatus } from '@shifting/remote/contracts';
+import { pageName, taskHost, type RemoteServerStatus } from '@shifting/remote/contracts';
 import Avatar from './Avatar';
 import { ClientHostContext } from './clientWindow';
 import { knownCloud } from './cloudServer';
@@ -37,7 +37,7 @@ export function clientStep(status: RemoteServerStatus | null | undefined): { ste
   if (status.state !== 'connected' && status.state !== 'connecting') return join;
   const waiting = { step: 2, heading: 'Waiting for your server' } as const;
   if (status.state === 'connecting') return { ...waiting, sub: 'It can’t be reached now. This window opens onto it once it can.' };
-  const found = status.account?.devices.find(device => device.kind === 'host');
+  const found = taskHost(status);
   return { ...waiting, sub: found === undefined
     ? 'Nothing there runs your tasks yet. Turn that on at your server, then approve it here. This window opens onto it by itself.'
     : `${found.name} is offline. This window opens onto it by itself once it’s back.` };
@@ -47,15 +47,16 @@ export function clientStep(status: RemoteServerStatus | null | undefined): { ste
 function Gate({ children }: { children: ReactNode }) {
   const server = useRemoteServer();
   const { status, now, name, busy, retrying, act, error, invite, usedInvite } = server;
-  const found = status?.state === 'connected' ? status.account?.devices.find(device => device.kind === 'host') : undefined;
+  const found = taskHost(status);
   // Once open, it stays open while it's in the account, through the host's restarts and the server's: calls say the host is away.
-  const [opened, setOpened] = useState<{ name: string; server: string } | null>(null);
-  if (status !== undefined && status !== null && found?.online === true && (opened === null || opened.name !== found.name || opened.server !== status.host)) {
-    setOpened({ name: found.name, server: status.host });
+  const [opened, setOpened] = useState<{ name: string; server: string; deviceID: string } | null>(null);
+  if (status && found?.online && (opened?.deviceID !== found.deviceID || opened.name !== found.name || opened.server !== status.host)) {
+    setOpened({ name: found.name, server: status.host, deviceID: found.deviceID });
   }
-  const inAccount = status === undefined || status?.state === 'connected' || status?.state === 'connecting' && status.joining === null;
-  if (opened !== null && inAccount) {
-    return <ClientHostContext.Provider value={{ ...opened, online: found?.online === true }}>{children}</ClientHostContext.Provider>;
+  if (opened !== null) {
+    const inAccount = status === undefined || status?.host === opened.server && (found?.deviceID === opened.deviceID || status.state === 'connecting' && status.joining === null);
+    if (inAccount) return <ClientHostContext.Provider key={opened.deviceID} value={{ ...opened, online: found?.online === true }}>{children}</ClientHostContext.Provider>;
+    if (!found?.online) setOpened(null);
   }
   const { step, heading, sub } = clientStep(status);
   return <SetupShell steps={STEPS} at={step} progress="Joining progress"

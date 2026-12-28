@@ -684,7 +684,7 @@ async function stillIcons() {
   const host = { deviceID: 'A3A3A3A3-0000-4000-8000-000000000001', name: 'Cloud host', kind: 'host' as const, joinedAt: 2, thisDevice: false, online: true };
   window.bridge = new Proxy({
     client: false, clientHost: null,
-    getRemoteServer: async () => ({ host: 'shifting.example.com', state: 'connected', account: { devices: [host] } }),
+    getRemoteServer: async () => ({ host: 'shifting.example.com', state: 'connected', account: { devices: [{ ...host, counts: true }, { thisDevice: true, counts: true }] } }),
     readAppUpdate: async () => ({ status: 'error', version: '0.6.0', message: 'The download stopped. Shifting is still running, and tries again by itself.' }),
   }, { get: (target, key) => key in target ? target[key as keyof typeof target] : typeof key === 'string' && key.startsWith('on') ? () => () => {} : async () => { throw new Error(`No ${String(key)} here`); } }) as unknown as Bridge;
   const fixture = createFixtureRoot();
@@ -768,8 +768,8 @@ async function cloudHost() {
   let asked = 0;
   const status = (host: { online: boolean } | null): RemoteServerStatus => ({ host: 'shifting.example.com', email: 'jane@example.com', name: 'Studio Mac',
     joining: null, state: 'connected', admin: false, account: { email: 'jane@example.com', admin: false, waiting: [], devices: [
-      { deviceID: '16FD2706-8BAF-433B-82EB-8C7FADA847DA', name: 'Studio Mac', kind: 'mac', joinedAt: 1, thisDevice: true, online: true },
-      ...host === null ? [] : [{ deviceID: HOST, name: 'Cloud host', kind: 'host' as const, joinedAt: 2, thisDevice: false, online: host.online }]] } });
+      { deviceID: '16FD2706-8BAF-433B-82EB-8C7FADA847DA', name: 'Studio Mac', kind: 'mac', joinedAt: 1, thisDevice: true, online: true, counts: true },
+      ...host === null ? [] : [{ deviceID: HOST, name: 'Cloud host', kind: 'host' as const, joinedAt: 2, thisDevice: false, online: host.online, counts: true }]] } });
   const show = async (server: RemoteServerStatus, window: Partial<Pick<Bridge, 'client' | 'clientHost'>> = {}, expanded = true) => {
     globalThis.window.bridge = {
       getRemoteServer: async () => { asked++; return server; },

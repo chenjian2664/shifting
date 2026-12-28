@@ -18,7 +18,7 @@ import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, Mail, Server, Trash2, TriangleAlert, User, UserCheck, UserMinus } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, type RemoteAccount, type RemoteChoice, type RemoteDevice, type RemoteGitHubUser, type RemoteInvitation,
+  EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, taskHost, type RemoteAccount, type RemoteChoice, type RemoteDevice, type RemoteGitHubUser, type RemoteInvitation,
   type RemoteInviteCodes, type RemotePeople, type RemotePeopleAction, type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus,
 } from '../contracts';
 import {
@@ -108,7 +108,7 @@ export async function lookUpGitHubUser(typed: string, email: string, people: Rem
   return other === undefined ? found : `${found.login} is ${other.email} here already.`;
 }
 
-/** What joining with a code the server took means, before anything is sent: an invite's, or the setup line that makes the first admin. */
+/** An admin setup line can also reset an existing account. Warn before consuming it. */
 export function JoinReview({ review, macName, busy, onCancel, onJoin }: {
   review: RemoteReview; macName: string; busy: boolean; onCancel: () => void; onJoin: () => void;
 }) {
@@ -120,7 +120,7 @@ export function JoinReview({ review, macName, busy, onCancel, onJoin }: {
     <Primary busy={busy} onClick={onJoin}>{admin ? 'Set up' : 'Join'}</Primary>
   </Foot>}>
     <TileRow tile={<Tile><Server {...icon} /></Tile>} title={addressText(review)}
-      sub={admin ? `From the setup line. You become its first admin, ${email}, with ${macName} as your first device.`
+      sub={admin ? `${macName} becomes the admin device for ${email}. If this account already exists, setup removes its other devices and linked sign-ins.`
         : `${macName} joins as ${email}${github === undefined ? '' : `, ${github.login} on GitHub`}${invitedBy === undefined ? '' : `, invited by ${invitedBy}`}${
           nextDevice ? ', once one of your devices there approves it' : ''}.`} />
     {admin && <SettingsRow title="Who gets in" subtitle="Only people you or another admin invite. Knowing the address lets nobody in." />}
@@ -158,7 +158,7 @@ function AskingDevice({ device, most, now, busy, act }: {
     sub={most !== undefined ? `Your account has ${most} devices, the most it can have. Remove one below to let it in.`
       : types && wrong ? <Note>These aren’t the right digits. Look at {name} again, and decline it if it really shows these.</Note>
         : <>{kind === 'client' && <>{CLIENT_REACH}<br /></>}
-          {kind === 'host' && digits !== undefined && !confirmed ? <>On the host, run <code>docker compose exec host shifting-host confirm {digits}</code></>
+          {kind === 'host' && digits !== undefined && !confirmed ? <>On the host, run <code>docker compose exec host shifting-host confirm</code> and enter these digits when prompted.</>
             : `${types ? `Type the six digits ${name} shows` : confirmed ? `Approve it if ${name} shows the same digits` : `Choose They match on ${name} if it shows the same digits`} · asked ${ago(device.askedAt, now)}`}</>}>
     {types ? <input autoFocus className="setw-input remote-digits" inputMode="numeric" autoComplete="off" placeholder="000 000" aria-label={`The digits ${name} shows`}
       aria-invalid={wrong} value={typed.length > 3 ? spaced(typed) : typed} onChange={({ target, nativeEvent }) => {
@@ -529,7 +529,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
           <Button type="submit" className="setw-btn-primary" pending={busy}>Continue</Button>
         </Foot>}>
           {service !== null && <OwnServerRow sub="One that you or your company runs." />}
-          <FieldRow id="remote-invite" label="Invite or setup line" sub="From whoever runs the server. If that’s you, paste the setup line it printed." note={entryNote}>
+          <FieldRow id="remote-invite" label="Invite or setup line" sub="Paste your invite. If you run the server, use the line from shifting-server setup within 15 minutes." note={entryNote}>
             <input id="remote-invite" className={`setw-input remote-mono${entryNote === null ? '' : ' is-invalid'}`} aria-invalid={entryNote !== null}
               placeholder="shifting://join?server=…" value={entry} spellCheck={false} autoCapitalize="off" autoCorrect="off"
               onChange={event => { setEntry(event.target.value); setNote(null); }} />
@@ -660,7 +660,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
           {devices.map(device =>
             <TileRow key={device.deviceID} tile={<DeviceTile kind={device.kind} />} title={device.name} sub={deviceText(device, Here, account.hasBook)}>
               {/* A client opens onto its Cloud host by itself. */}
-              {device.kind === 'host' && !client && <Outline busy={busy} disabled={!device.online} onClick={() => act.openHost(device.deviceID)}>Open window</Outline>}
+              {device.kind === 'host' && !client && <Outline busy={busy} disabled={!taskHost(status, device.deviceID)?.online} onClick={() => act.openHost(device.deviceID)}>Open window</Outline>}
               {device.thisDevice ? undefined : <Quiet busy={busy} disabled={!mayRemove(account)} onClick={() => setAsking({ kind: 'device', device })}>Remove</Quiet>}
             </TileRow>)}
         </SettingsCard>

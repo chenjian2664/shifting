@@ -34,6 +34,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static java.util.Objects.requireNonNull;
 
@@ -42,6 +43,7 @@ public final class AgentRequestFilter
         extends OncePerRequestFilter
 {
     private static final Set<String> LOOPBACK_HOSTS = ImmutableSet.of("127.0.0.1", "localhost", "[::1]", "::1");
+    private static final Pattern CACHED_AVATAR = Pattern.compile("/api/avatars/[0-9a-f]{64}");
 
     private final AgentProperties properties;
     private final ObjectMapper objectMapper;
@@ -90,12 +92,12 @@ public final class AgentRequestFilter
         filterChain.doFilter(request, response);
     }
 
-    /** Requests that cannot carry the session header: the renderer loads avatars as plain images. */
+    /** The renderer loads cached avatars as images. Only Electron main can request a refresh from another service. */
     private static boolean isOpenRequest(HttpServletRequest request)
     {
-        String path = requestPath(request);
+        String path = request.getRequestURI();
         boolean read = request.getMethod().equals("GET") || request.getMethod().equals("HEAD");
-        return read && (path.equals("/hello") || path.startsWith("/api/avatars/"));
+        return read && (path.equals("/hello") || CACHED_AVATAR.matcher(path).matches());
     }
 
     private static boolean waitsForAgentRecovery(HttpServletRequest request)

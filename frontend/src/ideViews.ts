@@ -18,6 +18,7 @@ import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserBounds } from './browserTabs';
+import { registerAppPage } from './appPage';
 import { backendBase } from './backendProcess';
 import { clockArguments } from './macClock';
 import { fetchPart, needsPart } from './parts';
@@ -415,7 +416,8 @@ export class IdeViews {
         callback({ cancel: !local && !resource && !isGitHubAvatar(url) && !['shifting-ide:', 'data:', 'blob:'].includes(url.protocol) });
       });
       contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      contents.on('will-navigate', event => event.preventDefault());
+      const address = dev ? new URL('ide/index.html', dev).href : 'shifting-ide://app/ide/index.html';
+      registerAppPage(contents, address, 'editor');
       contents.on('will-attach-webview', event => event.preventDefault());
       contents.on('render-process-gone', () => {
         this.window()?.webContents.send('ide:event', { id, unsaved: editor.unsaved, busy: false, error: 'The editor stopped. Reopen Tears of time to reconnect.' } satisfies IdeEvent);
@@ -425,7 +427,7 @@ export class IdeViews {
       // Unattached native views can stall initialization before agent queries become ready.
       view.setBounds({ x: 0, y: 0, width: 1000, height: 700 });
       this.owner().contentView.addChildView(view);
-      await contents.loadURL(dev ? new URL('ide/index.html', dev).href : 'shifting-ide://app/ide/index.html');
+      await contents.loadURL(address);
       return id;
     }
     catch (error) {

@@ -14,9 +14,9 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import type { IpcMain } from 'electron';
-import { chatFileAddress, checkedChatFile, MOST_FILE, MOST_SMALL } from './chat';
+import { chatFileAddress, checkedChatFile, MOST_FILE, MOST_SMALL, UUID } from './chat';
 import { jpegOf } from './chatFiles';
-import { CODE, EMAIL, FINGERPRINT, GITHUB_LOGIN, HOST, MAC_NAME, MOST_CODES, parseAddress, parseSignIn, webAddress, type RemoteGitHubAnswer, type RemoteGitHubUser, type RemoteInvitation,
+import { CODE, EMAIL, FINGERPRINT, GITHUB_LOGIN, HOST, MAC_NAME, MOST_CODES, parseAddress, parseSignIn, taskHost, webAddress, type RemoteGitHubAnswer, type RemoteGitHubUser, type RemoteInvitation,
   type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus } from './contracts';
 import type { ChatFeed } from './chatFeed';
 
@@ -92,9 +92,18 @@ export type RemoteMainHost = {
 };
 
 /** A task host whose own window opens on this Mac: its device, its name and the server it's on. */
-export type RemoteHostWindow = { deviceID: string; name: string; server: string };
+export type RemoteHostWindow = { deviceID: string; name: string; server: string; profile: string; online: boolean };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The window's browser profile and session belong to one server and the two memberships, across ordinary restarts. */
+export function hostWindow(status: RemoteServerStatus | null, deviceID?: string): RemoteHostWindow | undefined {
+  const host = taskHost(status, deviceID);
+  const local = status?.account?.devices.find(device => device.thisDevice);
+  if (!status || !host || !local) return undefined;
+  const profile = createHash('sha256').update(JSON.stringify([status.host, status.key?.toUpperCase(), local.deviceID.toLowerCase(), local.joinedAt,
+    host.deviceID.toLowerCase(), host.joinedAt])).digest('hex');
+  return { deviceID: host.deviceID, name: host.name, server: status.host, profile, online: host.online };
+}
+
 const DIGITS = /^[0-9]{6}$/;
 const invalid = () => new Error('Invalid Remote server request.');
 const text = (value: unknown, pattern: RegExp, most: number) => typeof value === 'string' && value.length <= most && pattern.test(value);
@@ -217,11 +226,11 @@ export function registerRemoteIpc({ ipc, invites, gitHub, helper, openHost, open
   });
   // Only onto a task host of this Mac's own account, as the server lists it, and only while it's there.
   ipc.handle('remote:open-host', async (_event, deviceID: unknown) => {
-    const id = checkedDevice(deviceID).toLowerCase();
+    const id = checkedDevice(deviceID);
     const current = await status('serverStatus');
-    const host = current?.account?.devices.find(device => device.kind === 'host' && device.deviceID.toLowerCase() === id);
-    if (current === null || host === undefined) throw invalid();
-    if (!host.online) throw new Error(`${host.name} isn’t on ${current.host} now. Its window opens once it’s back.`);
-    await openHost({ deviceID: host.deviceID, name: host.name, server: current.host });
+    const host = hostWindow(current, id);
+    if (host === undefined) throw invalid();
+    if (!host.online) throw new Error(`${host.name} isn’t on ${host.server} now. Its window opens once it’s back.`);
+    await openHost(host);
   });
 }

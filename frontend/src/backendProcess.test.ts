@@ -88,6 +88,7 @@ describe('backend port discovery', () => {
     const backend = await import('./backendProcess');
     await backend.spawnBackend();
     const [, args, { env, stdio }] = mocks.spawn.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv; stdio: string[] }];
+    expect(process.env.SHIFTING_DESKTOP_SESSION_TOKEN).toBeUndefined();
     expect(stdio).toEqual(['pipe', 'pipe', 'pipe']);
     expect(args).toContain('-Dshifting.session-token-from-input=true');
     expect(JSON.stringify([args, env])).not.toContain('session-token"');

@@ -15,7 +15,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { repositoryAvatar, siteLogo } from './repositoryAvatars';
 
 vi.mock('./backendProcess', () => ({ backendBase: () => 'http://127.0.0.1:12345' }));
-vi.mock('./backendSession', () => ({ sessionToken: () => 'desktop-only-token' }));
+vi.mock('./backendSession', () => ({ backendUrl: 'http://127.0.0.1:12345', sessionToken: () => 'desktop-only-token' }));
 afterEach(() => { vi.unstubAllGlobals(); });
 
 it('reads the existing local cache separately while a shared owner refresh is pending', async () => {
@@ -27,7 +27,8 @@ it('reads the existing local cache separately while a shared owner refresh is pe
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(await repositoryAvatar('owner')).toBe('data:image/png;base64,b2xk');
   expect(fetch).toHaveBeenLastCalledWith('http://127.0.0.1:12345/api/avatars/repositories/owner?refresh=false',
-    expect.objectContaining({ headers: { 'X-Shifting-Session': 'desktop-only-token' } }));
+    expect.objectContaining({ headers: expect.any(Headers), redirect: 'error' }));
+  expect((vi.mocked(globalThis.fetch).mock.lastCall?.[1]?.headers as Headers).get('X-Shifting-Session')).toBe('desktop-only-token');
   fresh.resolve(new Response('new', { headers: { 'content-type': 'image/png' } }));
   expect(await Promise.all([first, second])).toEqual(['data:image/png;base64,bmV3', 'data:image/png;base64,bmV3']);
 });
@@ -57,7 +58,7 @@ it('reads a site logo with refresh and refuses anything but a domain', async () 
   vi.stubGlobal('fetch', fetch);
   expect(await siteLogo('Mail.Example.co.uk')).toBe('data:image/png;base64,bG9nbw==');
   expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:12345/api/avatars/sites/mail.example.co.uk?refresh=true',
-    expect.objectContaining({ headers: { 'X-Shifting-Session': 'desktop-only-token' } }));
+    expect.objectContaining({ headers: expect.any(Headers), redirect: 'error' }));
   for (const domain of ['', 'localhost', '../tokens', 'example.com/x', 'example.com?refresh=false', 'https://example.com', 7]) {
     await expect(siteLogo(domain)).rejects.toThrow('Invalid site logo request');
   }

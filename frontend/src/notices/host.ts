@@ -17,7 +17,7 @@ import { clock, refText } from '@shifting/ui/displayText';
 import { ANSWERS_NOTICE, APPROVAL_NOTICE, DECIDE_NOTICE, NOTICE_WIDTH, QUESTION_NOTICE, REPLIES_NOTICE, RULE_NOTICE, RULE_RESULT_NOTICE, announces, interrupts, isDecision, noticeLabel, parseNotices,
   type AppNotice, type NoticeSnapshot } from './contracts';
 import { NoticeStore } from './store';
-import { appPage } from '../appPage';
+import { appPage, registerAppPage } from '../appPage';
 
 /** One trusted app surface above native browser/editor views; its bridge cannot execute task actions. */
 export class NoticeHost {
@@ -285,9 +285,10 @@ export class NoticeHost {
     view.setVisible(false);
     window.contentView.addChildView(view);
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    view.webContents.on('will-navigate', event => event.preventDefault());
+    const address = appPage('notices.html');
+    registerAppPage(view.webContents, address, 'notices');
     view.webContents.on('did-finish-load', () => { this.viewState = ''; this.publish(); });
-    void view.webContents.loadURL(appPage('notices.html')).catch(error => console.warn('Unable to display app notices', error));
+    void view.webContents.loadURL(address).catch(error => console.warn('Unable to display app notices', error));
   }
 
   /** Called after a browser/editor is attached, since native view order is independent of CSS. */

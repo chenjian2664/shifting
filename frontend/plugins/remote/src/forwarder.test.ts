@@ -19,6 +19,7 @@ type Piece = { callID: string; to: string; part: number; request?: { method: str
   cancel?: boolean };
 
 const host = 'A3A3A3A3-0000-4000-8000-000000000001';
+const other = 'A3A3A3A3-0000-4000-8000-000000000002';
 
 /** This Mac's helper: keeps each call piece the forwarder sends, and hands it the answers a test puts in. */
 class Helper {
@@ -75,7 +76,7 @@ describe('the forwarder for a window onto a Cloud host', () => {
   /** The host's answer to the call that asked for `path`, with the callID as Swift writes it. */
   function answer(path: string, pieces: Array<{ status?: number; headers?: Record<string, string>; body?: string; end: boolean; failed?: boolean }>): void {
     const callID = helper.of(path)[0].callID.toUpperCase();
-    pieces.forEach((piece, part) => helper.waiting.push({ callID, part, ...(piece.status === undefined ? {} : { response: { status: piece.status, headers: piece.headers ?? {} } }),
+    pieces.forEach((piece, part) => helper.waiting.push({ callID, from: host, part, ...(piece.status === undefined ? {} : { response: { status: piece.status, headers: piece.headers ?? {} } }),
       ...(piece.body === undefined ? {} : { body: Buffer.from(piece.body).toString('base64') }), end: piece.end, ...(piece.failed ? { failed: true } : {}) }));
     forwarder.hint();
   }
@@ -127,18 +128,42 @@ describe('the forwarder for a window onto a Cloud host', () => {
     await vi.waitFor(() => expect(helper.of('/agent/tasks/41/stream').at(-1)).toMatchObject({ part: 1, cancel: true, end: true }));
   });
 
-  it('lets in only the window’s main side, and what the backend lets in without its session', async () => {
+  it('requires the window’s session except for readiness and cached avatar images', async () => {
     expect((await fetch(`${base}/agent/tasks`)).status).toBe(403);
     expect((await fetch(`${base}/agent/tasks`, { headers: { 'X-Shifting-Session': forwarder.token, Origin: 'https://evil.example' } })).status).toBe(403);
     const elsewhere = await new Promise<number>(resolve => http(`${base}/agent/tasks`, { headers: { host: 'evil.example', 'X-Shifting-Session': forwarder.token } },
       response => resolve(response.statusCode ?? 0)).end());
     expect(elsewhere).toBe(403);
     expect((await fetch(`${base}//evil.example/x`, { headers: { 'X-Shifting-Session': forwarder.token } })).status).toBe(400);
+    expect((await fetch(`${base}/api/avatars/repositories/owner?refresh=true`)).status).toBe(403);
+    expect((await fetch(`${base}/api/avatars/unknown`)).status).toBe(403);
+    const path = `/api/avatars/${'a'.repeat(64)}`;
+    expect((await fetch(`${base}${path}/extra`)).status).toBe(403);
+    expect((await fetch(`${base}${path}`, { method: 'POST' })).status).toBe(403);
     expect(helper.pieces).toHaveLength(0);
-    const avatar = fetch(`${base}/api/avatars/octocat`);
-    await vi.waitFor(() => expect(helper.of('/api/avatars/octocat')).toHaveLength(1));
-    answer('/api/avatars/octocat', [{ status: 200, headers: { 'content-type': 'image/png' }, body: 'png', end: true }]);
+    const avatar = fetch(`${base}${path}`);
+    await vi.waitFor(() => expect(helper.of(path)).toHaveLength(1));
+    answer(path, [{ status: 200, headers: { 'content-type': 'image/png' }, body: 'png', end: true }]);
     expect((await avatar).status).toBe(200);
+    const hello = fetch(`${base}/hello`);
+    await vi.waitFor(() => expect(helper.of('/hello')).toHaveLength(1));
+    answer('/hello', [{ status: 200, body: 'ready', end: true }]);
+    expect(await (await hello).text()).toBe('ready');
+  });
+
+  it('takes an answer only from the host called and ends open calls when the host changes', async () => {
+    const hello = fetch(`${base}/hello`);
+    await vi.waitFor(() => expect(helper.of('/hello')).toHaveLength(1));
+    helper.waiting.push({ callID: helper.of('/hello')[0].callID, from: other, part: 0, response: { status: 403, headers: {} }, end: true });
+    answer('/hello', [{ status: 200, end: true }]);
+    expect((await hello).status).toBe(200);
+
+    const task = fetch(`${base}/agent/tasks`, { headers: { 'X-Shifting-Session': forwarder.token } });
+    await vi.waitFor(() => expect(helper.of('/agent/tasks')).toHaveLength(1));
+    helper.online.push(other);
+    forwarder.host = other;
+    expect((await task).status).toBe(503);
+    expect(helper.of('/agent/tasks').at(-1)).toMatchObject({ to: host, cancel: true });
   });
 
   it('ends what waits once the host leaves the server, and says so at once after', async () => {
@@ -156,8 +181,8 @@ describe('the forwarder for a window onto a Cloud host', () => {
     const asked = fetch(`${base}/agent/tasks/41/events`, { headers: { 'X-Shifting-Session': forwarder.token } });
     await vi.waitFor(() => expect(helper.of('/agent/tasks/41/events')).toHaveLength(1));
     const callID = helper.of('/agent/tasks/41/events')[0].callID;
-    helper.waiting.push({ callID, part: 0, response: { status: 200, headers: {} }, body: Buffer.from('[').toString('base64'), end: false },
-      { callID, part: 2, body: Buffer.from(']').toString('base64'), end: true });
+    helper.waiting.push({ callID, from: host, part: 0, response: { status: 200, headers: {} }, body: Buffer.from('[').toString('base64'), end: false },
+      { callID, from: host, part: 2, body: Buffer.from(']').toString('base64'), end: true });
     forwarder.hint();
     // Broken off before or after its headers reached the window: either way it never reads as whole.
     await expect(asked.then(response => response.text())).rejects.toThrow();

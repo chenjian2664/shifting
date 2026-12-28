@@ -16,6 +16,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { Menu, nativeTheme } from 'electron';
 import { afterEach, expect, it, vi } from 'vitest';
+import { registerAppPage } from './appPage';
 import { NO_AGENT_CAPABILITIES } from './agents/capabilities';
 import type { TaskDiscussionDto } from './agents/discussions/contracts';
 import { CI_RUN } from './agents/fixtures/ciAutofix';
@@ -43,6 +44,16 @@ const desktop = vi.hoisted(() => ({
 
 vi.mock('node-pty', () => ({ spawn: desktop.spawnPty }));
 
+/** Startup stops before a real window opens. Supply its registered frame for handler tests. */
+function appEvent(event: unknown): unknown {
+  if (event && typeof event === 'object' && 'senderFrame' in event) return event;
+  const sender = event && typeof event === 'object' && 'sender' in event ? event.sender : new EventEmitter();
+  const senderFrame = { url: 'http://127.0.0.1:5173/' };
+  const contents = Object.assign(sender as Electron.WebContents, { mainFrame: senderFrame });
+  registerAppPage(contents, senderFrame.url, 'main');
+  return { sender: contents, senderFrame };
+}
+
 vi.mock('electron', () => ({
   nativeTheme: { on: vi.fn(), themeSource: 'system', shouldUseDarkColors: false },
   BrowserWindow: class extends EventEmitter {
@@ -65,13 +76,14 @@ vi.mock('electron', () => ({
   powerMonitor: { on: vi.fn() },
   session: { defaultSession: { on: vi.fn(), protocol: { handle: vi.fn() }, webRequest: { onHeadersReceived: vi.fn(), onBeforeRedirect: vi.fn(), onBeforeRequest: vi.fn() } } },
   globalShortcut: { register: () => true },
-  ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) => desktop.handlers.set(channel, handler), on: vi.fn() },
+  ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) =>
+    desktop.handlers.set(channel, (event, ...args) => handler(appEvent(event), ...args)), on: vi.fn() },
   Menu: { setApplicationMenu: vi.fn(), buildFromTemplate: vi.fn() },
   clipboard: { writeText: desktop.clipboardWriteText },
   nativeImage: { createFromBuffer: desktop.createImage },
 }));
 
-vi.mock('./backendSession', () => ({ sessionToken: () => 'test-session' }));
+vi.mock('./backendSession', () => ({ backendUrl: 'http://127.0.0.1:9527', sessionToken: () => 'test-session' }));
 vi.mock('./backendProcess', () => ({
   backendBase: () => 'http://127.0.0.1:9527', spawnBackend: async () => {},
   // Register the real IPC handlers, then stop startup before windows or background readers run.
@@ -1284,7 +1296,7 @@ function withHeaders(expected: Record<string, string>) {
 
 it.each(['read', 'install'])('denies update %s requests from a renderer outside the main window', async action => {
   await startMain();
-  expect(() => desktop.handlers.get(`app:update-${action}`)?.({ sender: {}, senderFrame: {} }))
+  expect(() => desktop.handlers.get(`app:update-${action}`)?.(appEvent({})))
     .toThrow('Updates can only be started from Shifting.');
 });
 

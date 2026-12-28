@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserWindow } from 'electron';
 import { EventEmitter } from 'node:events';
+import { allowsAppCall, registerAppPage } from './appPage';
 import { BrowserTabs, browserBounds, cutPageText, gitHubLink, limitBrowserPermissions, pageFileName, pageKey, refusePageCalls, registerBrowserTabIpc, siteTitle, turnOnPasskeys } from './browserTabs';
 
 const electron = vi.hoisted(() => ({
@@ -246,25 +247,60 @@ it('lets every page write to the clipboard and go full screen', () => {
   }
 });
 
-it('answers a web page only its sign-in report, whatever main registers', () => {
-  type Listener = (event: { sender: { session: object } }, ...args: unknown[]) => unknown;
+it('answers only registered app documents in their own top frame and accepts browser sign-in reports', () => {
+  type Listener = (event: { sender: { session: object }; senderFrame?: object }, ...args: unknown[]) => unknown;
   const handlers = new Map<string, Listener>();
   const listeners = new Map<string, Listener>();
   const ipc = { handle: (channel: string, listener: Listener) => handlers.set(channel, listener), on: (channel: string, listener: Listener) => listeners.set(channel, listener) };
   refusePageCalls(ipc as unknown as Electron.IpcMain);
   const page = Object.assign(new EventEmitter(), { setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn(), isPersistent: () => true });
   limitBrowserPermissions(page as unknown as Electron.Session);
-  const app = { from: 'the app window' };
+  const senderFrame = { url: 'http://127.0.0.1:5173/#/home' };
+  const sender = Object.assign(new EventEmitter(), { session: {}, mainFrame: senderFrame });
+  const app = { sender, senderFrame };
+  registerAppPage(sender as unknown as Electron.WebContents, 'http://127.0.0.1:5173', 'main');
   ipc.handle('terminal:open', () => 'opened');
   const heard = vi.fn();
   ipc.on('terminal:write', heard);
   ipc.on('browser:sign-in', heard);
-  expect(handlers.get('terminal:open')?.({ sender: { session: app } })).toBe('opened');
+  expect(handlers.get('terminal:open')?.(app)).toBe('opened');
+  expect(() => handlers.get('terminal:open')?.({ sender, senderFrame: { ...senderFrame } })).toThrow();
+  expect(() => handlers.get('terminal:open')?.({ sender: { ...sender }, senderFrame })).toThrow();
   expect(() => handlers.get('terminal:open')?.({ sender: { session: page } })).toThrow('Web pages can\'t make this call.');
   listeners.get('terminal:write')?.({ sender: { session: page } }, 'from the page');
   listeners.get('browser:sign-in')?.({ sender: { session: page } }, 'sign-in report');
-  listeners.get('terminal:write')?.({ sender: { session: app } }, 'from the app');
+  listeners.get('terminal:write')?.(app, 'from the app');
+  senderFrame.url = 'http://127.0.0.1:5173/another-page';
+  expect(() => handlers.get('terminal:open')?.(app)).toThrow();
+  listeners.get('terminal:write')?.(app, 'from another document');
   expect(heard.mock.calls.map(call => call[1])).toEqual(['sign-in report', 'from the app']);
+});
+
+it('keeps the privileged window on its own page through navigations and server redirects', () => {
+  const contents = new EventEmitter();
+  const open = vi.fn();
+  registerAppPage(contents as unknown as Electron.WebContents, 'http://127.0.0.1:5173', 'main', open);
+  const preventDefault = vi.fn();
+  contents.emit('will-navigate', { url: 'http://127.0.0.1:5173/#/work', preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
+  for (const url of ['http://127.0.0.1:51730/', 'http://127.0.0.1:5173/another-page', 'https://example.com/']) {
+    contents.emit('will-navigate', { url, preventDefault });
+    expect(open).toHaveBeenLastCalledWith(url);
+  }
+  contents.emit('will-redirect', { url: 'https://example.com/', isMainFrame: true, preventDefault });
+  expect(preventDefault).toHaveBeenCalledTimes(4);
+});
+
+it.each([
+  ['notices', 'file:///example/notices.html', 'notices:dismiss', 'ide:save'],
+  ['editor', 'shifting-ide://app/ide/index.html', 'ide:save', 'notices:dismiss'],
+] as const)('limits %s to its own bridge', (surface, url, allowed, unrelated) => {
+  const senderFrame = { url };
+  const sender = Object.assign(new EventEmitter(), { mainFrame: senderFrame });
+  registerAppPage(sender as unknown as Electron.WebContents, url, surface);
+  const event = { sender, senderFrame } as unknown as Electron.IpcMainEvent;
+  expect(allowsAppCall(event, allowed)).toBe(true);
+  for (const channel of [unrelated, 'terminal:open', 'app:update-install', 'remote:sign-in']) expect(allowsAppCall(event, channel)).toBe(false);
 });
 
 it('asks before a page opens a link in another app, only after a click, with Cancel first', async () => {

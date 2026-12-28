@@ -1,7 +1,7 @@
 #!/bin/bash
 # Starts the backend on 127.0.0.1 with the Linux tools, its data in SHIFTING_DATA_DIR, then the phone part, which joins the
 # server at SHIFTING_SERVER_URL as SHIFTING_SERVER_HOST names it. When either stops, the host stops, for Docker to start it again.
-# `shifting-host confirm <digits>` tells the running host the six digits its owner's device shows, so it joins their account;
+# `shifting-host confirm` asks for the six digits its owner's device shows, so it joins their account;
 # `shifting-host sign-in codex|claude|github` signs the running host in, in the homes the backend gives its agents;
 # `shifting-host identity "Name" email` names the author of the host's commits; `shifting-host status` shows all of them;
 # `shifting-host prepare` instead downloads the agent SDK's Codex into this user's cache, as the image build does.
@@ -18,13 +18,15 @@ umask 077
 # Where `shifting-host confirm` reaches the running phone part; only this user reaches it.
 export SHIFTING_HOST_CONTROL="$data/host-link/control.sock"
 if [ "$1" = confirm ]; then
-  shift
-  exec node /app/shifting-host.mjs confirm "$@"
+  read -rsp "Six digits from your device: " digits
+  echo
+  exec node /app/shifting-host.mjs confirm <<<"$digits"
 fi
 # Asks the running backend, with the token it was started with; when it refuses, says only its reason.
 api() {
   local out
-  if out=$(curl -s --fail-with-body -H "X-Shifting-Session: $(cat "$data/session-token")" "${@:2}" "http://127.0.0.1:9527$1"); then
+  # The session stays out of the process list. Standard input is for the request body.
+  if out=$(curl -s --fail-with-body -H @/dev/fd/3 "${@:2}" "http://127.0.0.1:9527$1" 3<<<"X-Shifting-Session: $(<"$data/session-token")"); then
     printf '%s\n' "$out"
     return
   fi
@@ -114,6 +116,7 @@ if [ -s "$data/claude-token" ]; then
 fi
 launch &
 backend=$!
+unset CLAUDE_CODE_OAUTH_TOKEN
 until curl -fsS http://127.0.0.1:9527/hello >/dev/null 2>&1; do
   kill -0 "$backend" 2>/dev/null || exit 1
   sleep 1

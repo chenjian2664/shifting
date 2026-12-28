@@ -50,6 +50,14 @@ export type RemoteDevice = {
   letInBy?: string[]; counts?: boolean; hidden?: boolean;
 };
 
+/** The helper checks membership against this device's account book. A listing alone cannot authorize backend calls. */
+export function taskHost(status: RemoteServerStatus | null | undefined, deviceID?: string): RemoteDevice | undefined {
+  const devices = status?.state === 'connected' ? status.account?.devices : undefined;
+  if (!devices?.some(device => device.thisDevice && device.counts === true && !device.hidden)) return undefined;
+  return devices.find(device => device.kind === 'host' && device.counts === true && !device.hidden && !device.thisDevice
+    && (deviceID === undefined || device.deviceID.toLowerCase() === deviceID.toLowerCase()));
+}
+
 /** Who a person is on GitHub, as an admin or GitHub named them: the ID GitHub gave their account, which a rename keeps, and their username. */
 export type RemoteGitHubUser = { id: number; login: string };
 

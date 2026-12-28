@@ -20,7 +20,7 @@ import type { HelperReply } from '../../../src/companion/HelperClient';
 type Helper = { request(operation: 'linkCalls' | 'linkAnswer', payload?: object): Promise<HelperReply> };
 type Request = { method: string; path: string; headers: Record<string, string> };
 type Piece = { callID: string; from: string; part: number; request: Request | undefined; body: Buffer | undefined; end: boolean; cancel: boolean };
-type Call = { from: string; request: Request; next: number; chunks: Buffer[]; bytes: number; abort: AbortController };
+type Call = { from: string; request: Request; next: number; chunks: Buffer[]; bytes: number; abort: AbortController; receiving: NodeJS.Timeout | undefined };
 
 /** A piece's body, as the helper's own limit. */
 export const PIECE_BYTES = 160 * 1024;
@@ -29,6 +29,8 @@ const MOST_CALL_BYTES = 96 * 1024 * 1024;
 /** One answer that isn't an event stream, which goes on as long as it runs. */
 const MOST_ANSWER_BYTES = 256 * 1024 * 1024;
 const MOST_CALLS = 32;
+/** A caller waits a minute for the first answer. A lost connection mustn't hold an unfinished upload open forever. */
+const UPLOAD_IDLE_MS = 60_000;
 /** Answer pieces on their way to the helper at once, which leaves the phone part room for its own requests. */
 const MOST_SENDING = 4;
 /** The headers a caller reads. */
@@ -85,23 +87,26 @@ export class BackendCalls {
   }
 
   private take(piece: Piece): void {
+    const open = this.open.get(piece.callID);
+    if (open !== undefined && open.from !== piece.from) return;
     // Before its body is in or while the backend answers: either way the call ends here.
     if (piece.cancel) {
-      if (this.open.has(piece.callID)) this.close(piece.callID);
+      if (open !== undefined) this.close(piece.callID);
       return;
     }
     if (piece.part === 0) {
-      if (this.open.has(piece.callID) || this.done.has(piece.callID) || piece.request === undefined) return;
+      if (open !== undefined || this.done.has(piece.callID) || piece.request === undefined) return;
       if (this.open.size >= MOST_CALLS) {
         void this.refuse(piece.callID, piece.from, 503, 'This host is answering too many calls. Try again.');
         return;
       }
-      this.open.set(piece.callID, { from: piece.from, request: piece.request, next: 0, chunks: [], bytes: 0, abort: new AbortController() });
+      const receiving = setTimeout(() => this.close(piece.callID), UPLOAD_IDLE_MS).unref();
+      this.open.set(piece.callID, { from: piece.from, request: piece.request, next: 0, chunks: [], bytes: 0, abort: new AbortController(), receiving });
     }
     const call = this.open.get(piece.callID);
-    if (call === undefined || piece.part < call.next) return;
+    // Once its body ended, only a cancellation still counts. Another end must never start the same operation twice.
+    if (call?.receiving === undefined || piece.part < call.next) return;
     if (piece.part > call.next) {
-      this.close(piece.callID);
       void this.refuse(piece.callID, call.from, 502, 'Part of the call went missing on the way. Try again.');
       return;
     }
@@ -111,10 +116,14 @@ export class BackendCalls {
       call.chunks.push(piece.body);
     }
     if (call.bytes > MOST_CALL_BYTES) {
-      this.close(piece.callID);
       void this.refuse(piece.callID, call.from, 413, 'The call is too large.');
     }
-    else if (piece.end) void this.run(piece.callID, call);
+    else if (piece.end) {
+      clearTimeout(call.receiving);
+      call.receiving = undefined;
+      void this.run(piece.callID, call);
+    }
+    else call.receiving.refresh();
   }
 
   private async run(id: string, call: Call): Promise<void> {
@@ -123,6 +132,7 @@ export class BackendCalls {
       const { method, path, headers } = call.request;
       const response = await fetch(`${this.backend}${path}`, {
         method,
+        redirect: 'error',
         // Who called, as the helper checked it against the account: the backend keeps a Mac's status by it. A caller's own
         // X-Shifting headers, in any case, never reach the backend beside these.
         headers: { ...Object.fromEntries(Object.entries(headers).filter(([name]) => !name.toLowerCase().startsWith('x-shifting-'))),
@@ -162,6 +172,7 @@ export class BackendCalls {
   private close(id: string): void {
     const call = this.open.get(id);
     this.open.delete(id);
+    clearTimeout(call?.receiving);
     call?.abort.abort();
     this.done.add(id);
     // ponytail: the newest thousand answered calls; a piece the server sends again comes within a minute, well inside them.
@@ -169,7 +180,7 @@ export class BackendCalls {
   }
 
   private async refuse(id: string, to: string, status: number, message: string): Promise<void> {
-    this.done.add(id);
+    this.close(id);
     await this.send({ callID: id, to, part: 0, response: { status, headers: { 'content-type': 'text/plain; charset=utf-8' } },
       body: Buffer.from(message.slice(0, 1024)).toString('base64'), end: true }).catch(() => undefined);
   }

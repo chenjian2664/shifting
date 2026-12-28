@@ -16,7 +16,11 @@ import type { RemoteServerStatus } from '@shifting/remote/contracts';
 import { AGAIN_MS, HostStatus } from './hostStatus';
 
 const host = '22222222-2222-4222-8222-222222222222';
-const connected = { state: 'connected', account: { devices: [{ deviceID: host, kind: 'host' }] } } as unknown as RemoteServerStatus;
+const connected: RemoteServerStatus = { state: 'connected', host: 'shifting.example.com', name: 'Studio Mac', email: 'jane@example.com',
+  account: { email: 'jane@example.com', admin: false, waiting: [], devices: [
+    { deviceID: host, kind: 'host', name: 'Cloud host', joinedAt: 1, thisDevice: false, online: true, counts: true },
+    { deviceID: '33333333-3333-4333-8333-333333333333', kind: 'mac', name: 'Studio Mac', joinedAt: 2, thisDevice: true, online: true, counts: true },
+  ] } };
 
 it('tells the account’s task host this Mac’s status only while its phones use the server, when it changes and every few minutes', async () => {
   let flow: { server: boolean; chosenAt: number } | null = null;
@@ -37,11 +41,12 @@ it('tells the account’s task host this Mac’s status only while its phones us
 
   flow = { server: true, chosenAt: 5 };
   await sender.tick();
-  expect(call).toHaveBeenCalledWith(host);
+  expect(call).toHaveBeenCalledWith(expect.objectContaining({ deviceID: host }));
   expect(send).toHaveBeenCalledTimes(1);
   const [url, init] = send.mock.calls[0];
   expect(url).toBe('http://127.0.0.1:9/agent/companion/computers');
   expect(init.headers).toEqual({ 'Content-Type': 'application/json', 'X-Shifting-Session': 'window-token' });
+  expect(init.redirect).toBe('error');
   expect(JSON.parse(String(init.body))).toEqual(status);
 
   await sender.tick();
@@ -59,4 +64,12 @@ it('tells the account’s task host this Mac’s status only while its phones us
   await sender.tick();
   await sender.tick();
   expect(send).toHaveBeenCalledTimes(5);
+});
+
+it('does not send a Mac’s task status after an account change during the read', async () => {
+  const call = vi.fn();
+  const status = vi.fn().mockResolvedValueOnce(connected).mockResolvedValue({ ...connected, key: 'b'.repeat(64) });
+  const sender = new HostStatus({ backend: async () => ({ enabled: true, flow: { server: true } }), serverStatus: status, call });
+  await sender.tick();
+  expect(call).not.toHaveBeenCalled();
 });

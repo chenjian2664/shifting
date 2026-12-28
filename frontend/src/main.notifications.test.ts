@@ -57,7 +57,7 @@ vi.mock('electron', async () => {
     systemPreferences: { getUserDefault: () => false },
     BrowserWindow: class extends EventEmitter {
       constructor() { super(); desktop.windows.push(this); }
-      webContents = Object.assign(new EventEmitter(), { send: desktop.send, setWindowOpenHandler: vi.fn(), focus: vi.fn(), isDestroyed: () => false });
+      webContents = Object.assign(new EventEmitter(), { mainFrame: { url: 'http://127.0.0.1:5173/' }, send: desktop.send, setWindowOpenHandler: vi.fn(), focus: vi.fn(), isDestroyed: () => false });
       focus = desktop.focusWindow;
       show = desktop.showWindow;
       isFocused = () => false;
@@ -78,14 +78,14 @@ vi.mock('electron', async () => {
     protocol: { registerSchemesAsPrivileged: vi.fn() },
     session: { defaultSession: { on: vi.fn(), protocol: { handle: vi.fn() }, webRequest: { onHeadersReceived: vi.fn(), onBeforeRedirect: vi.fn(), onBeforeRequest: vi.fn() } } },
     globalShortcut: { register: () => true },
-    ipcMain: { handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) => { desktop.handlers.set(channel, handler); }, on: vi.fn() },
+    ipcMain: {},
     Menu: { setApplicationMenu: vi.fn(), buildFromTemplate: vi.fn() },
     screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1600, height: 1000 } }) },
     powerMonitor: { on: vi.fn() },
   };
 });
 
-vi.mock('./backendSession', () => ({ sessionToken: () => 'test-session' }));
+vi.mock('./backendSession', () => ({ backendUrl: 'http://127.0.0.1:9527', sessionToken: () => 'test-session' }));
 vi.mock('./backendProcess', () => ({
   backendBase: () => 'http://127.0.0.1:9527',
   spawnBackend: async () => {}, waitForBackendReady: desktop.ready, startFailure: () => 'It stopped.', restartBackend: desktop.restartBackend, killBackend: vi.fn(),
@@ -102,8 +102,11 @@ const pr: PullRequestDto = {
 const prs = [pr, { ...pr, id: 2, number: 43 }];
 const failure = 'The operation couldn’t be completed. (UNErrorDomain error 1.)';
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
+  // Each fresh main process wraps its own IPC registrations once.
+  const { ipcMain } = await import('electron');
+  Object.assign(ipcMain, { handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) => { desktop.handlers.set(channel, handler); }, on: vi.fn() });
   vi.useFakeTimers();
   desktop.ready.mockReset().mockResolvedValue(true);
   desktop.startNotices.mockClear();
@@ -139,7 +142,11 @@ async function start(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
 
-const opening = () => desktop.handlers.get('opening:state')?.({}) as OpeningState;
+function appEvent() {
+  const sender = (desktop.windows.at(-1) as EventEmitter & { webContents: Electron.WebContents }).webContents;
+  return { sender, senderFrame: sender.mainFrame };
+}
+const opening = () => desktop.handlers.get('opening:state')?.(appEvent()) as OpeningState;
 
 it('opens the window at once and shows the work once the backend and its appearance are there', async () => {
   let ready!: (value: boolean) => void;
@@ -238,7 +245,7 @@ it('says why a start failed, and starts the backend again on Try again', async (
   await start();
   expect(opening()).toMatchObject({ ready: false, failure: 'It stopped.' });
   expect(desktop.startNotices).not.toHaveBeenCalled();
-  desktop.handlers.get('opening:try-again')?.({});
+  desktop.handlers.get('opening:try-again')?.(appEvent());
   expect(opening()).toMatchObject({ ready: false, failure: null });
   await vi.advanceTimersByTimeAsync(0);
   expect(desktop.restartBackend).toHaveBeenCalledOnce();
@@ -401,7 +408,7 @@ it('answers a page that already holds the polled list without its rows', async (
       : new Response(JSON.stringify(prs), { headers: { ETag: version } });
   });
   await start();
-  const read = (etag: string | null) => desktop.handlers.get('prs:attention')?.({}, etag);
+  const read = (etag: string | null) => desktop.handlers.get('prs:attention')?.(appEvent(), etag);
   expect(desktop.send).toHaveBeenCalledWith('prs:attention-updated', expect.objectContaining({ ids: [1, 2], etag: 'v1' }));
   await expect(read(null)).resolves.toEqual({ etag: 'v1', prs });
   await expect(read('v0')).resolves.toEqual({ etag: 'v1', prs });

@@ -25,7 +25,12 @@ vi.mock('node:child_process', () => marks);
 
 let directory: string;
 let changes: number;
-beforeEach(() => { directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shifting-downloads-')); changes = 0; });
+beforeEach(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shifting-downloads-'));
+  changes = 0;
+  shell.openPath.mockClear();
+  marks.execFile.mockReset().mockImplementation((_command, _args, done) => done(null));
+});
 afterEach(() => { fs.rmSync(directory, { recursive: true, force: true }); });
 
 function item(url: string, filename: string, total = 100) {
@@ -67,13 +72,30 @@ it('saves to the folder without asking, reports progress, and opens or shows a f
   await expect(downloads.open(id)).rejects.toThrow('This download has not finished.');
   download.received = 100;
   download.emit('done', {}, 'completed');
+  await Promise.resolve();
   await downloads.open(id);
   downloads.show(id);
   expect(shell.openPath).toHaveBeenCalledWith(path.join(directory, 'notes (1).txt'));
   expect(shell.showItemInFolder).toHaveBeenCalledWith(path.join(directory, 'notes (1).txt'));
   expect(changes).toBeGreaterThanOrEqual(2);
-  expect(marks.execFile).toHaveBeenCalledWith('/usr/bin/xattr', ['-w', 'com.apple.quarantine', expect.stringMatching(/^0081;[0-9a-f]+;Shifting;$/),
+  if (process.platform === 'darwin') expect(marks.execFile).toHaveBeenCalledWith('/usr/bin/xattr', ['-w', 'com.apple.quarantine', expect.stringMatching(/^0081;[0-9a-f]+;Shifting;$/),
     path.join(directory, 'notes (1).txt')], expect.any(Function));
+});
+
+it.runIf(process.platform === 'darwin')('refuses to open a file while its quarantine mark is pending or after marking failed', async () => {
+  let finish: (error: Error) => void = () => {};
+  marks.execFile.mockImplementationOnce((_command, _args, done) => { finish = done; });
+  const downloads = new BrowserDownloads(() => path.join(directory, 'downloads.json'), () => {});
+  const download = item('https://example.com/notes.txt', 'notes.txt');
+  start(downloads, download);
+  const [{ id }] = downloads.list();
+  download.emit('done', {}, 'completed');
+  await expect(downloads.open(id)).rejects.toThrow('This download has not finished.');
+  finish(new Error('No extended attributes'));
+  await Promise.resolve();
+  expect(downloads.list()[0].state).toBe('interrupted');
+  await expect(downloads.open(id)).rejects.toThrow('This download has not finished.');
+  expect(shell.openPath).not.toHaveBeenCalled();
 });
 
 it('gives two of one name that start together each their own', () => {

@@ -73,6 +73,7 @@ describe('a task host answering its computers', () => {
       request.on('end', () => {
         seen.push({ path: request.url ?? '', session: request.headers['x-shifting-session'] as string | undefined, headers: request.headers, body: Buffer.concat(chunks) });
         if (request.url === '/json') response.writeHead(200, { 'Content-Type': 'application/json', ETag: '"7"', 'Set-Cookie': 'a=b' }).end('{"ready":true}');
+        else if (request.url === '/redirect') response.writeHead(307, { Location: '/json' }).end();
         else if (request.url === '/upload') response.writeHead(201, { 'Content-Type': 'text/plain' }).end(String(Buffer.concat(chunks).length));
         else if (request.url === '/big') response.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(big);
         else if (request.url === '/stream') {
@@ -128,6 +129,37 @@ describe('a task host answering its computers', () => {
     await vi.waitFor(() => expect(helper.of('upload').at(-1)?.end).toBe(true));
     expect(seen[0].body.equals(Buffer.concat(parts))).toBe(true);
     expect(helper.of('upload')[0].response?.status).toBe(201);
+  });
+
+  it('accepts continuations and cancellations only from the caller, and only one end', async () => {
+    const from = '33333333-3333-4333-8333-333333333333';
+    deliver(piece('upload', 0, { method: 'POST', path: '/upload', body: Buffer.from('one'), end: false }),
+      { ...piece('upload', 1, { cancel: true }), from }, { ...piece('upload', 1, { body: Buffer.from('other') }), from },
+      piece('upload', 1, { body: Buffer.from('two') }), piece('upload', 2));
+    await vi.waitFor(() => expect(helper.of('upload').at(-1)?.end).toBe(true));
+    expect(seen.map(request => request.body.toString())).toEqual(['onetwo']);
+    expect(helper.of('upload')).toHaveLength(1);
+  });
+
+  it('releases a stalled upload without running it', async () => {
+    vi.useFakeTimers();
+    try {
+      deliver(piece('stalled', 0, { method: 'POST', path: '/upload', end: false }));
+      await vi.advanceTimersByTimeAsync(61_000);
+      deliver(piece('stalled', 1, { body: Buffer.from('late') }));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    finally { vi.useRealTimers(); }
+    deliver(piece('expected', 0));
+    await vi.waitFor(() => expect(helper.of('expected').at(-1)?.end).toBe(true));
+    expect(seen.map(request => request.path)).toEqual(['/json']);
+  });
+
+  it('never follows a redirect with the host session', async () => {
+    deliver(piece('redirect', 0, { path: '/redirect' }));
+    await vi.waitFor(() => expect(helper.of('redirect')).toHaveLength(1));
+    expect(helper.of('redirect')[0].response?.status).toBe(502);
+    expect(seen.map(request => request.path)).toEqual(['/redirect']);
   });
 
   it('sends a big answer in whole pieces, in order', async () => {

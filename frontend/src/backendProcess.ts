@@ -17,7 +17,7 @@ import { appendFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { sessionToken } from './backendSession';
+import { backendUrl, portUrl, sessionToken, setBackendUrl } from './backendSession';
 import { clientBackend, firstStart, isClient } from './clientMode';
 import { errorMessage } from './errorMessage';
 import { needsPart, partHome } from './parts';
@@ -42,20 +42,8 @@ let stderrTail = '';
 let stopping = false;
 // A window onto a Cloud host calls the host's backend through the Mac app's forwarder, and a client through its own once that
 // listens; development calls the one dev.sh started.
-let backendUrl: string | null = clientBackend ?? (isClient || firstStart || app.isPackaged ? null : portUrl(process.env.SHIFTING_BACKEND_PORT ?? '9527'));
-
-/** A client's own forwarder, once it listens: the backend it calls from then on. */
-export function setBackendUrl(url: string): void {
-  backendUrl = url;
-}
-
-function portUrl(value: string): string {
-  const port = Number(value);
-  if (!/^\d{1,5}$/.test(value) || port < 1 || port > 65535) {
-    throw new Error(`Invalid Shifting backend port: ${value}`);
-  }
-  return `http://127.0.0.1:${port}`;
-}
+setBackendUrl(clientBackend ?? (isClient || firstStart || app.isPackaged ? null : portUrl(process.env.SHIFTING_BACKEND_PORT ?? '9527')));
+export { setBackendUrl };
 
 export function backendBase(): string {
   if (failure) throw new Error(failure);
@@ -191,7 +179,7 @@ export async function spawnBackend(): Promise<void> {
     createInterface({ input: child.stdout }).on('line', (line) => {
       if (!line.startsWith(PORT_MESSAGE) || backendUrl || failure || stopping) return;
       try {
-        backendUrl = portUrl(line.slice(PORT_MESSAGE.length));
+        setBackendUrl(portUrl(line.slice(PORT_MESSAGE.length)));
       } catch (error) {
         failure = errorMessage(error);
       }
@@ -209,12 +197,12 @@ export async function spawnBackend(): Promise<void> {
       return;
     }
     failure = `Could not start Shifting’s bundled Java runtime. Reinstall Shifting from the release package.\n\n${e.message}`;
-    backendUrl = null;
+    setBackendUrl(null);
     child = null;
   });
   child.on('exit', (code, signal) => {
     console.log(`[backend] exited with code ${code}`);
-    backendUrl = null;
+    setBackendUrl(null);
     child = null;
     if (!stopping && cached && !answered && !stderrTail.includes(ANOTHER_COPY)) {
       // The cache may be why, so it starts once more without.
@@ -267,7 +255,7 @@ export function killBackend(): void {
   // port is announced that needs an orderly end.
   const signal = backendUrl === null ? 'SIGKILL' : 'SIGTERM';
   stopping = true;
-  backendUrl = null;
+  setBackendUrl(null);
   if (child && !child.killed) {
     child.kill(signal);
   }
@@ -301,6 +289,7 @@ export async function waitForBackendReady(timeoutMs = 30_000): Promise<boolean> 
     if (address) {
       try {
         const res = await fetch(`${address}/hello`, {
+          redirect: 'error',
           signal: AbortSignal.timeout(Math.max(1, Math.min(1000, deadline - Date.now()))),
         });
         if (res.ok && await res.text() === 'Shifting-backend ok' && !failure && backendUrl === address) {

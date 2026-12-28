@@ -17,6 +17,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Bookmark, BookmarkFileImport, BookmarkSource, BrowserPasswordImport, BrowserSpace, InAppBrowserState, InAppBrowserTab, MarkedText, PasswordSource, PageType, PermissionChoice, RecentWebPage, SitePermission, SiteSettings, WebPageRead } from './types';
 import { BrowserSpaces, FIRST_SPACE, partitionOf } from './browserSpaces';
+import { allowsAppCall } from './appPage';
 import { fitsType, GROUP_PAGE_LIMIT, isPageType, PAGE_TYPES, typeFor } from './browserGroups';
 import { BrowserDownloads } from './browserDownloads';
 import { BrowserPasswords, pwnedPasswords, type SavedLogin } from './browserPasswords';
@@ -284,24 +285,17 @@ async function confirmExternal(contents: WebContents | null, externalUrl: unknow
 /** The sessions web pages run in, each recorded when its permissions are limited. */
 const pageSessions = new WeakSet<Session>();
 
-/**
- * Pages may only report a sign-in. A page's renderer holds ipcRenderer in its preload's world, so were one ever taken over, every call
- * main answers would answer it too; this refuses them all, whoever registers them later.
- */
+/** The app's own pages get their bridges. A browser tab may only report a sign-in or a search shortcut. */
 export function refusePageCalls(ipc: Electron.IpcMain): void {
-  const fromPage = (event: Electron.IpcMainEvent | IpcMainInvokeEvent) => {
-    // Electron always names the sender; tests' stand-in events may not.
-    const session = (event as { sender?: WebContents }).sender?.session;
-    return session !== undefined && pageSessions.has(session);
-  };
   const handle = ipc.handle.bind(ipc);
   const on = ipc.on.bind(ipc);
   ipc.handle = (channel, listener) => handle(channel, (event, ...args) => {
-    if (fromPage(event)) throw new Error('Web pages can\'t make this call.');
+    if (!allowsAppCall(event, channel)) throw new Error('Web pages can\'t make this call.');
     return listener(event, ...args);
   });
-  ipc.on = (channel, listener) => on(channel, channel === 'browser:sign-in' || channel === 'browser:search' ? listener : (event, ...args) => {
-    if (!fromPage(event)) listener(event, ...args);
+  ipc.on = (channel, listener) => on(channel, (event, ...args) => {
+    const report = channel === 'browser:sign-in' || channel === 'browser:search';
+    if (report ? pageSessions.has(event.sender.session) : allowsAppCall(event, channel)) listener(event, ...args);
   });
 }
 

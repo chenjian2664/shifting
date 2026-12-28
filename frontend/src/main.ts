@@ -15,7 +15,7 @@
 import { chooseWork, clientBackend, clientHost, clientLink as clientLinkHelper, firstStart, guardClientCalls, isClient, signInServer, workRuns } from './clientMode';
 import { fetchPart, listParts, needsPart, onPartProgress, PART_NAMES, removePart, settleParts } from './parts';
 import { stopPlainPictures } from './plainPictures';
-import { backendJson, backendJsonIfChanged, sharedRead } from './backendJson';
+import { backendFetch, backendJson, backendJsonIfChanged, sharedRead } from './backendJson';
 import { BackendHttpError } from './backendHttpError';
 import type { JiraLocation } from './jira/contracts';
 import { registerJiraIpc } from '@shifting/jira/main';
@@ -35,7 +35,8 @@ import { spawn as spawnPty } from 'node-pty';
 import { IdeViews } from './ideViews';
 import { avatarCacheHeaders } from './githubAvatars';
 import { AppUpdater } from './updates/AppUpdater';
-import { appPage } from './appPage';
+import { appPage, registerAppPage } from './appPage';
+import { markDownloaded } from './browserDownloads';
 import { ArtifactView } from './artifactView';
 import { Diagrams } from './diagrams';
 import { parseArtifactPage, parseArtifactRows, parseArtifactView, parseBrief, parseBriefRules, type BriefRulesDto, type BriefSubject } from './artifacts/contracts';
@@ -204,7 +205,7 @@ import { clockArguments, readMacClock } from './macClock';
 
 // A window onto a Cloud host answers the calls it can't make with why, before main or a plugin registers one.
 guardClientCalls(ipcMain);
-// Web pages may only report a sign-in, whatever registers after this.
+// Each registered document gets its own bridge. Browser tabs may report sign-ins and the search shortcut.
 refusePageCalls(ipcMain);
 
 declare const __SHIFTING_PASSKEY_KEYCHAIN_GROUP__: string;
@@ -785,15 +786,8 @@ async function createWindow(): Promise<void> {
     requestBrowser(url);
     return { action: 'deny' };
   });
-  // The window shows only the app, which moves by its address's hash; a web link opens in the browser, and nothing else replaces it.
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const devOrigin = MAIN_WINDOW_VITE_DEV_SERVER_URL
-      ? new URL(normalizeDevServerUrl(MAIN_WINDOW_VITE_DEV_SERVER_URL)).origin
-      : null;
-    if (devOrigin && url.startsWith(devOrigin)) return;
-    event.preventDefault();
-    if (/^https?:/i.test(url)) requestBrowser(url);
-  });
+  const address = MAIN_WINDOW_VITE_DEV_SERVER_URL ? normalizeDevServerUrl(MAIN_WINDOW_VITE_DEV_SERVER_URL) : appPage('index.html');
+  registerAppPage(mainWindow.webContents, address, 'main', requestBrowser);
   mainWindow.webContents.on('did-start-navigation', navigation => browserTabs.rendererNavigated(navigation));
   // With a page in front, its keys work from the toolbar too; ⌘W and ⌘R close and reload the page, not Shifting.
   mainWindow.webContents.on('before-input-event', (event, input) => { if (browserTabs.appKey(input)) event.preventDefault(); });
@@ -805,14 +799,7 @@ async function createWindow(): Promise<void> {
     });
   });
 
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    await mainWindow.loadURL(normalizeDevServerUrl(MAIN_WINDOW_VITE_DEV_SERVER_URL));
-  }
-  else {
-    await mainWindow.loadFile(
-      path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
-    );
-  }
+  await mainWindow.loadURL(address);
   if (window.isDestroyed()) return;
   // A page that drew nothing still gets its window.
   show();
@@ -862,10 +849,10 @@ function withFiles(request: unknown, files: { id: string; title: string; message
 }
 
 const reviewSubscriptions = new AgentSubscriptions(
-  (reviewId, after, signal) => fetch(
+  (reviewId, after, signal) => backendFetch(
     `${backendBase()}/api/agent-review/${encodeURIComponent(reviewId)}/stream`
       + `?${new URLSearchParams({ after: String(after) })}`,
-    { headers: { ...agentHeaders(), Accept: 'text/event-stream' }, signal },
+    { headers: { Accept: 'text/event-stream' }, signal },
   ),
   'review:stream:message',
 );
@@ -972,8 +959,8 @@ companionHelper.onCallsChange = () => cloudHostWindows.hint();
 // While the account's phones use its Cloud host, the host hears which of this Mac's tasks opened which pull request.
 const hostStatus = new HostStatus({
   backend: path => backendJson(`${backendBase()}${path}`),
-  serverStatus: async () => ((await companionHelper.request('serverStatus')).server ?? null) as RemoteServerStatus | null,
-  call: deviceID => cloudHostWindows.backend(deviceID),
+  serverStatus: async () => ((await remoteHelper('serverStatus')).server ?? null) as RemoteServerStatus | null,
+  call: host => cloudHostWindows.backend(host),
 });
 // ponytail: looks every 10 s; a push from the companion's own status changes if a task's pull request should show sooner.
 const hostStatusTimer = isClient ? undefined : setInterval(() => void hostStatus.tick().catch(() => undefined), 10_000).unref();
@@ -1015,9 +1002,17 @@ async function startClientLink(helper: string | null): Promise<void> {
 }
 
 /** The helper that keeps this Mac's server connection: a client's own link, or else the iPhone connection helper. */
-function remoteHelper(operation: RemoteOperation, payload?: object): Promise<HelperReply> {
-  return workRuns !== 'host' ? companionHelper.request(operation, payload)
-    : clientLink?.request(operation, payload) ?? Promise.reject(new Error(clientLinkFailure ?? 'This computer’s link to your server isn’t running.'));
+async function remoteHelper(operation: RemoteOperation, payload?: object): Promise<HelperReply> {
+  if (workRuns === 'host') {
+    if (!clientLink) throw new Error(clientLinkFailure ?? 'This computer’s link to your server isn’t running.');
+    return clientLink.request(operation, payload);
+  }
+  const reply = await companionHelper.request(operation, payload);
+  if (operation === 'configureServer' || operation === 'serverDeleteAccount') cloudHostWindows.close();
+  else if (reply.server !== undefined || operation === 'serverStatus') {
+    cloudHostWindows.update((reply.server ?? null) as RemoteServerStatus | null);
+  }
+  return reply;
 }
 function searchRepositories(query: string, limit: number): Promise<RepositorySearchResultDto[]> {
   return backendJson(`${backendBase()}/api/repository-search?${new URLSearchParams({ q: query, limit: String(limit) })}`);
@@ -1059,10 +1054,10 @@ async function showRequested(request: ShareRequest): Promise<void> {
   }
 }
 
-const agentSubscriptions = new AgentSubscriptions((taskId, after, signal) => fetch(
+const agentSubscriptions = new AgentSubscriptions((taskId, after, signal) => backendFetch(
   taskUrl(taskId, '/stream')
     + `?${new URLSearchParams({ after: String(after) })}`,
-  { headers: { ...agentHeaders(), Accept: 'text/event-stream' }, signal },
+  { headers: { Accept: 'text/event-stream' }, signal },
 ));
 
 function refreshDashboardInBackground(): void {
@@ -1485,7 +1480,7 @@ function registerIpc(): void {
     return attachToTask(taskId, workspaceId, { images, files: others });
   });
   ipcMain.handle('agent:attachments:read', async (_event, taskId: string, workspaceId: string, attachmentId: string) => {
-    const response = await fetch(taskUrl(taskId, `/attachments/${encodeURIComponent(attachmentId)}`, { workspaceId }), { headers: agentHeaders(), signal: AbortSignal.timeout(60_000) });
+    const response = await backendFetch(taskUrl(taskId, `/attachments/${encodeURIComponent(attachmentId)}`, { workspaceId }), { signal: AbortSignal.timeout(60_000) });
     if (!response.ok) {
       throw new Error(response.status === 404 ? 'Attachment is no longer available' : `GET attachment returned ${response.status}`);
     }
@@ -2827,13 +2822,13 @@ function registerIpc(): void {
     backend: (endpoint, init) => backendJson(backendBase() + endpoint, init),
     temporary: os.tmpdir(),
     logo: siteLogo,
-    openPath: async file => { await quarantine(file); return shell.openPath(file); },
+    openPath: async file => { await markDownloaded(file); return shell.openPath(file); },
     saveCopy: async file => {
       const options = { defaultPath: path.join(app.getPath('downloads'), path.basename(file)) };
       const choice = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
       if (choice.canceled || !choice.filePath) return false;
       await fs.promises.copyFile(file, choice.filePath);
-      await quarantine(choice.filePath);
+      await markDownloaded(choice.filePath);
       return true;
     },
   });
@@ -3375,12 +3370,6 @@ app.on('window-all-closed', () => {
   // A Cloud host's window is the whole of its process, so closing it ends the process too.
   if (process.platform !== 'darwin' || isClient) app.quit();
 });
-/** Marks a file from mail as downloaded, so macOS checks it before it opens, as it does a browser download. */
-function quarantine(file: string): Promise<void> {
-  const stamp = Math.floor(Date.now() / 1000).toString(16);
-  return new Promise(resolve => execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0081;${stamp};Shifting;`, file], () => resolve()));
-}
-
 function stopDesktopServices(): void {
   if (quitting) return;
   quitting = true;

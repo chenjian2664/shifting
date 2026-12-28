@@ -76,9 +76,21 @@ describe('a client’s link', () => {
     };
     await answer({ host: 'shifting.example.com', state: 'waiting', joining: 'ask' });
     expect(link.forwarder.host).toBe('');
-    await answer({ host: 'shifting.example.com', state: 'connected', account: { email: 'jane@example.com', admin: false, waiting: [],
-      devices: [{ deviceID: host, name: 'Cloud host', kind: 'host', joinedAt: 1, thisDevice: false, online: true }] } });
+    const connected = { host: 'shifting.example.com', state: 'connected', account: { email: 'jane@example.com', admin: false, waiting: [],
+      devices: [{ deviceID: host, name: 'Cloud host', kind: 'host', joinedAt: 1, thisDevice: false, online: true, counts: true },
+        { deviceID: 'C1C1C1C1-0000-4000-8000-000000000001', kind: 'client', thisDevice: true, counts: true }] } };
+    await answer(connected);
     expect(link.forwarder.host).toBe(host);
+    connected.account.devices[0].counts = false;
+    await answer(connected);
+    expect(link.forwarder.host).toBe('');
+    connected.account.devices[0].counts = true;
+    await answer(connected);
+    expect(link.forwarder.host).toBe(host);
+    // Leaving is a reply without a server.
+    await link.request('configureServer');
+    expect(link.forwarder.host).toBe('');
+    await answer(connected);
     expect(launch).toHaveBeenCalledWith('/client-link', [], { stdio: 'pipe',
       env: expect.objectContaining({ SHIFTING_CLIENT_LINK_DIR: place, SHIFTING_CLIENT_LINK_KEY: 'c2VhbGVk' }) });
     child.stdout.write('{"version":1,"event":"chatChanged"}\n');

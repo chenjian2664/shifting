@@ -22,7 +22,7 @@ import type { AddressInfo } from 'node:net';
 export type ForwarderHelper = (operation: 'callBackend' | 'backendAnswers', payload?: object) =>
   Promise<{ answers?: unknown; moreChanges?: boolean; computersOnline?: unknown }>;
 
-type Answer = { callID: string; part: number; response?: { status: number; headers: Record<string, string> }; body?: string; end: boolean; failed?: boolean };
+type Answer = { callID: string; from: string; part: number; response?: { status: number; headers: Record<string, string> }; body?: string; end: boolean; failed?: boolean };
 type Open = { response: ServerResponse; next: number; sent: number; timer: ReturnType<typeof setTimeout> };
 
 /** A piece's body, as the helper's own limit. */
@@ -41,16 +41,16 @@ function answers(value: unknown): Answer[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is Answer => {
     const answer = item as Record<string, unknown>;
-    return typeof answer.callID === 'string' && Number.isSafeInteger(answer.part) && typeof answer.end === 'boolean'
+    return typeof answer.callID === 'string' && typeof answer.from === 'string' && Number.isSafeInteger(answer.part) && typeof answer.end === 'boolean'
       && (answer.body === undefined || typeof answer.body === 'string')
       && (answer.response === undefined || typeof (answer.response as Record<string, unknown>).status === 'number');
   });
 }
 
-/** What the backend lets in without its session: images the renderer loads and the readiness check. */
+/** The host adds its own session. Match only the exact paths needed without one, before any URL or servlet normalization. */
 function open(request: IncomingMessage): boolean {
-  const path = (request.url ?? '').split('?')[0];
-  return (request.method === 'GET' || request.method === 'HEAD') && (path === '/hello' || path.startsWith('/api/avatars/'));
+  return (request.method === 'GET' || request.method === 'HEAD') && (request.url === '/hello' || /^\/api\/avatars\/[0-9a-f]{64}$/.test(request.url ?? ''))
+    && request.headers['transfer-encoding'] === undefined && (request.headers['content-length'] ?? '0') === '0';
 }
 
 export class Forwarder {
@@ -81,6 +81,8 @@ export class Forwarder {
   /** Another host, or none: calls go to it at once, and its presence is read again, since the last one's says nothing of it. */
   set host(id: string) {
     if (id === this.target) return;
+    // An upload may still be arriving. Neither its remaining bytes nor its cancellation belong to the next host.
+    for (const call of [...this.calls.keys()]) this.fail(call, 503, 'Your server changed.');
     this.target = id;
     this.online = id !== '';
     this.hint();
@@ -135,7 +137,7 @@ export class Forwarder {
   }
 
   private async call(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    // As the backend does: its loopback names only, never a browser page, and nothing without the session but what it lets in.
+    // Only loopback names, never a browser page.
     if (!/^(127\.0\.0\.1|localhost):\d+$/.test(request.headers.host ?? '') || request.headers.origin !== undefined
       || request.headers['x-shifting-session'] !== this.token && !open(request)) {
       response.writeHead(403).end();
@@ -147,11 +149,12 @@ export class Forwarder {
       return;
     }
     // Away when last heard: heard again first, since a host that came back says nothing until asked.
+    const host = this.host;
     if (!this.online) {
       this.hint();
       await this.draining;
     }
-    if (!this.online) {
+    if (!this.online || this.host !== host) {
       response.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Your server is offline.');
       return;
     }
@@ -178,12 +181,13 @@ export class Forwarder {
     const send = async (end: boolean) => {
       const body = held.subarray(0, PIECE_BYTES);
       held = held.subarray(body.length);
-      await this.send({ callID: id, to: this.host, part: call.sent, ...(call.sent === 0 ? { request: { method, path, headers } } : {}),
+      await this.send({ callID: id, to: host, part: call.sent, ...(call.sent === 0 ? { request: { method, path, headers } } : {}),
         ...(body.length > 0 ? { body: body.toString('base64') } : {}), end });
       call.sent += 1;
     };
     try {
       for await (const chunk of request) {
+        if (!this.calls.has(id)) return;
         held = Buffer.concat([held, chunk as Buffer]);
         while (held.length > PIECE_BYTES && this.calls.has(id)) await send(false);
       }
@@ -195,6 +199,7 @@ export class Forwarder {
   }
 
   private answer(answer: Answer): void {
+    if (answer.from.toLowerCase() !== this.host.toLowerCase()) return;
     const id = answer.callID.toLowerCase();
     const call = this.calls.get(id);
     if (call === undefined) return;

@@ -13,10 +13,38 @@
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 
 /** The address of one of the app's own pages, such as `notices.html`: the development server's, or the built file's. */
 export function appPage(name: string): string {
   return MAIN_WINDOW_VITE_DEV_SERVER_URL
     ? new URL(name, MAIN_WINDOW_VITE_DEV_SERVER_URL.replace('://localhost', '://127.0.0.1')).href
     : pathToFileURL(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/${name}`)).href;
+}
+
+type Surface = 'main' | 'notices' | 'editor';
+const pages = new WeakMap<WebContents, { address: string; surface: Surface }>();
+const childCalls = {
+  notices: new Set(['notices:read', 'notices:dismiss', 'notices:open', 'notices:resize']),
+  editor: new Set(['ide:bootstrap', 'ide:save', 'ide:execution', 'ide:request', 'ide:query-ready', 'ide:query-reply', 'ide:report',
+    'ide:terminal-open', 'terminal:write', 'terminal:resize']),
+};
+
+/** Only the document for which main installed a preload may use its bridge. Screen changes use the hash. */
+export function registerAppPage(contents: WebContents, address: string, surface: Surface, openLink?: (url: string) => void): void {
+  const page = new URL(address).href.split('#', 1)[0];
+  pages.set(contents, { address: page, surface });
+  contents.on('will-redirect', event => { if (event.isMainFrame) event.preventDefault(); });
+  contents.on('will-navigate', event => {
+    if (surface === 'main' && event.url.split('#', 1)[0] === page) return;
+    event.preventDefault();
+    if (/^https?:/i.test(event.url)) openLink?.(event.url);
+  });
+}
+
+export function allowsAppCall(event: IpcMainEvent | IpcMainInvokeEvent, channel: string): boolean {
+  const page = pages.get(event.sender);
+  const frame = event.senderFrame;
+  if (!page || !frame || frame !== event.sender.mainFrame || frame.url.split('#', 1)[0] !== page.address) return false;
+  return page.surface === 'main' || childCalls[page.surface].has(channel);
 }

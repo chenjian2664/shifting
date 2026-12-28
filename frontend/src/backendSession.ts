@@ -22,8 +22,25 @@ import { randomBytes } from 'node:crypto';
  * the backend's clients load without it.
  */
 const token = process.env.SHIFTING_DESKTOP_SESSION_TOKEN || randomBytes(32).toString('hex');
+// Login shells, tools and other children of main must not inherit the launcher's session.
+delete process.env.SHIFTING_DESKTOP_SESSION_TOKEN;
 
 /** Value for the backend's `X-Shifting-Session` header. */
 export function sessionToken(): string {
   return token;
+}
+
+// Both launchers bind the session to their current backend. No address is trusted while the desktop sidecar is stopped.
+export let backendUrl: string | null = null;
+
+export function setBackendUrl(url: string | null): void {
+  backendUrl = url;
+}
+
+export function portUrl(value: string): string {
+  const port = Number(value);
+  if (!/^\d{1,5}$/.test(value) || port < 1 || port > 65535) {
+    throw new Error(`Invalid Shifting backend port: ${value}`);
+  }
+  return `http://127.0.0.1:${port}`;
 }

@@ -59,7 +59,7 @@ it('reads nothing until the page opens on the desktop', () => {
 });
 
 it('joins with an invite or a setup line, or adds this Mac to an account it has', () => {
-  expect(page(null)).toContain('Invite or setup line From whoever runs the server. If that’s you, paste the setup line it printed. '
+  expect(page(null)).toContain('Invite or setup line Paste your invite. If you run the server, use the line from shifting-server setup within 15 minutes. '
     + 'Joined already, on another Mac or your iPhone? Add this Mac to your account; a device you have approves it. Add this Mac '
     + 'With a server, your iPhone and this Mac reach each other in under a second instead of several. iCloud keeps working underneath. Run your own server Continue');
   expect(markup(<RemoteServerContents status={null} now={now} macName="Studio Mac" busy={false} retrying={false} act={act} />))
@@ -88,7 +88,7 @@ it('shows what joining means before anything is sent', () => {
   expect(invited).toContain('Your iPhones join through this Mac. Nothing to type on them. Cancel Join');
   expect(invited).not.toContain('Who gets in');
   const setup = review(true);
-  expect(setup).toContain('From the setup line. You become its first admin, admin@example.com, with Studio Mac as your first device. '
+  expect(setup).toContain('Studio Mac becomes the admin device for admin@example.com. If this account already exists, setup removes its other devices and linked sign-ins. '
     + 'Who gets in Only people you or another admin invite. Knowing the address lets nobody in.');
   expect(setup).toContain('Cancel Set up');
 });
@@ -273,7 +273,7 @@ it('lets you approve your own next devices, once the device says the digits matc
   expect(buttons(unconfirmed)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   // A host has nothing to tap, so its person types the digits into it.
   const host = { ...member, account: { ...account, waiting: [{ ...account.waiting[0], name: 'My server', kind: 'host' as const, digits: '731204', confirmed: false }] } };
-  expect(page(host)).toContain('My server wants to join your account On the host, run docker compose exec host shifting-host confirm 731204 731 204 Decline Approve');
+  expect(page(host)).toContain('My server wants to join your account On the host, run docker compose exec host shifting-host confirm and enter these digits when prompted. 731 204 Decline Approve');
   expect(buttons(host)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   expect(page({ ...host, account: { ...host.account, waiting: [{ ...host.account.waiting[0], confirmed: true }] } }))
     .toContain('Approve it if My server shows the same digits · asked 1m ago 731 204 Decline Approve');
@@ -375,8 +375,8 @@ it('looks a GitHub username up for its account’s ID, and gives each GitHub use
 it('marks a task host with the cloud and opens its own window while it’s on the server', () => {
   const host = { deviceID: 'A3A3A3A3-0000-4000-8000-000000000001', name: 'My server', kind: 'host' as const, joinedAt: at(9), approvedBy: 'Studio Mac', thisDevice: false };
   const status = (online: boolean): RemoteServerStatus => ({ ...base, joining: null, state: 'connected', admin: false, account: { email: 'jane@example.com', admin: false,
-    waiting: [], devices: [{ deviceID: '16FD2706-8BAF-433B-82EB-8C7FADA847DA', name: 'Studio Mac', kind: 'mac', joinedAt: at(8), thisDevice: true, online: true },
-      { ...host, online }] } });
+    waiting: [], devices: [{ deviceID: '16FD2706-8BAF-433B-82EB-8C7FADA847DA', name: 'Studio Mac', kind: 'mac', joinedAt: at(8), thisDevice: true, online: true, counts: true },
+      { ...host, online, counts: true }] } });
   expect(page(status(true))).toContain('My server On your server · online · runs tasks while your Macs sleep Open window Remove');
   expect(markup(<RemoteServerContents status={status(true)} now={now} macName="Studio Mac" busy={false} retrying={false} act={act} />)).toContain('cloud-mark is-32');
   expect(buttons(status(true))).toEqual(['Remove', 'Open window', 'Remove']);

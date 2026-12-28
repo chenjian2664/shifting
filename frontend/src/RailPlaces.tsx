@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { useContext, useState, type ReactNode } from 'react';
+import { taskHost } from '@shifting/remote/contracts';
 import { Calendar, CircleDot, FolderGit2, GitPullRequest, History, House, ListTodo, Mail, MessageSquare, Users } from 'lucide-react';
 import type { AppPage } from './AppSidebar';
 import { NavRow } from './NavRow';
@@ -79,7 +80,7 @@ function useCloudHost(): CloudHost | null {
   const [host, setHost] = useState<CloudHost | null>(null);
   // A window whose bridge has no Remote server (a test's, say) shows no host.
   usePoll(() => Promise.resolve().then(() => window.bridge.getRemoteServer()), isClientWindow() ? null : 15_000, status => {
-    const found = status?.state === 'connected' ? status.account?.devices.find(device => device.kind === 'host') : undefined;
+    const found = taskHost(status);
     setHost(current => found === undefined ? null
       : current?.deviceID === found.deviceID && current.name === found.name && current.online === found.online ? current
       : { deviceID: found.deviceID, name: found.name, online: found.online });

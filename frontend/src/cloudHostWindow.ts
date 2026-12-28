@@ -13,7 +13,8 @@
  */
 import { app } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Forwarder, type ForwarderHelper, type RemoteHostWindow } from '@shifting/remote/main';
+import { Forwarder, hostWindow, type ForwarderHelper, type RemoteHostWindow } from '@shifting/remote/main';
+import type { RemoteServerStatus } from '@shifting/remote/contracts';
 
 type Open = { child: ChildProcess; env: Record<string, string> };
 type Calling = { forwarder: Forwarder; url: Promise<string> };
@@ -31,14 +32,17 @@ export class CloudHostWindows {
   constructor(private readonly helper: ForwarderHelper, private readonly launch: typeof spawn = spawn) {}
 
   async show(host: RemoteHostWindow): Promise<void> {
-    const id = host.deviceID.toLowerCase();
+    const id = host.profile;
     const running = this.open.get(id);
     if (running !== undefined) {
       this.start(running.env);
       return;
     }
-    const { url, token } = await this.backend(host.deviceID);
-    const env = { SHIFTING_CLIENT_BACKEND: url, SHIFTING_DESKTOP_SESSION_TOKEN: token, SHIFTING_CLIENT_NAME: host.name, SHIFTING_CLIENT_SERVER: host.server };
+    const { url, token } = await this.backend(host);
+    // A second click can have waited on the same listener before either child was started.
+    if (this.open.has(id)) return;
+    const env = { SHIFTING_CLIENT_BACKEND: url, SHIFTING_DESKTOP_SESSION_TOKEN: token, SHIFTING_CLIENT_NAME: host.name, SHIFTING_CLIENT_SERVER: host.server,
+      SHIFTING_CLIENT_PROFILE: host.profile };
     const child = this.start(env);
     this.open.set(id, { child, env });
     child.once('exit', () => {
@@ -47,16 +51,33 @@ export class CloudHostWindows {
   }
 
   /** The host's backend as this Mac reaches it, an address on 127.0.0.1 with its session, kept while the app runs. */
-  async backend(deviceID: string): Promise<{ url: string; token: string }> {
-    const id = deviceID.toLowerCase();
+  async backend(host: RemoteHostWindow): Promise<{ url: string; token: string }> {
+    const id = host.profile;
     let calling = this.calling.get(id);
     if (calling === undefined) {
-      const forwarder = new Forwarder(this.helper, deviceID);
+      const forwarder = new Forwarder(this.helper, host.deviceID);
       calling = { forwarder, url: forwarder.listen() };
       this.calling.set(id, calling);
-      calling.url.catch(() => this.calling.delete(id));
+      calling.url.catch(() => { if (this.calling.get(id) === calling) this.calling.delete(id); });
     }
-    return { url: await calling.url, token: calling.forwarder.token };
+    const url = await calling.url;
+    if (this.calling.get(id) !== calling) {
+      calling.forwarder.close();
+      throw new Error('Your server changed.');
+    }
+    return { url, token: calling.forwarder.token };
+  }
+
+  /** Leaving the account or removing either device retires the session. A temporary reconnect keeps the window. */
+  update(status: RemoteServerStatus | null): void {
+    if (status?.state === 'connecting' && status.joining === null || status?.state === 'connected' && !status.account) return;
+    for (const [id, { forwarder }] of this.calling) {
+      if (hostWindow(status, forwarder.host)?.profile === id) continue;
+      this.open.get(id)?.child.kill();
+      this.open.delete(id);
+      forwarder.close();
+      this.calling.delete(id);
+    }
   }
 
   /** Answers wait in this Mac's helper: each host's forwarder takes its own. */
@@ -65,10 +86,7 @@ export class CloudHostWindows {
   }
 
   close(): void {
-    for (const { child } of this.open.values()) child.kill();
-    for (const { forwarder } of this.calling.values()) forwarder.close();
-    this.open.clear();
-    this.calling.clear();
+    this.update(null);
   }
 
   private start(env: Record<string, string>): ChildProcess {

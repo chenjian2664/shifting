@@ -23,14 +23,16 @@ vi.mock('electron', () => ({ app: { getPath: () => userData, setPath, isPackaged
 
 type Listener = (...args: unknown[]) => unknown;
 
-async function load(environment: { backend?: string; link?: string; signIn?: string } = {}) {
+async function load(environment: { backend?: string; profile?: string; link?: string; signIn?: string } = {}) {
   vi.resetModules();
   setPath.mockClear();
   delete process.env.SHIFTING_CLIENT_BACKEND;
+  delete process.env.SHIFTING_CLIENT_PROFILE;
   delete process.env.SHIFTING_CLIENT_LINK;
   delete process.env.SHIFTING_REMOTE_SIGN_IN;
   if (environment.signIn !== undefined) process.env.SHIFTING_REMOTE_SIGN_IN = environment.signIn;
   if (environment.backend !== undefined) process.env.SHIFTING_CLIENT_BACKEND = environment.backend;
+  if (environment.profile !== undefined) process.env.SHIFTING_CLIENT_PROFILE = environment.profile;
   if (environment.link !== undefined) process.env.SHIFTING_CLIENT_LINK = environment.link;
   return import('./clientMode');
 }
@@ -70,7 +72,7 @@ describe('the service people sign in to', () => {
 
 describe('where this computer’s work runs', () => {
   beforeEach(() => { userData = fs.mkdtempSync(path.join(os.tmpdir(), 'shifting-work-')); });
-  afterEach(() => { delete process.env.SHIFTING_CLIENT_BACKEND; delete process.env.SHIFTING_CLIENT_LINK; delete process.env.SHIFTING_REMOTE_SIGN_IN; });
+  afterEach(() => { delete process.env.SHIFTING_CLIENT_BACKEND; delete process.env.SHIFTING_CLIENT_PROFILE; delete process.env.SHIFTING_CLIENT_LINK; delete process.env.SHIFTING_REMOTE_SIGN_IN; });
 
   it('waits on a first start until its person answered about the service, and runs on this Mac for an install from before', async () => {
     const service = { signIn: ' Shifting.Example.com ' };
@@ -122,9 +124,15 @@ describe('where this computer’s work runs', () => {
 
   it('in a window the Mac app opens onto its host, keeps its own data and leaves the server, updates and the choice to the Mac app', async () => {
     fs.writeFileSync(path.join(userData, 'work.json'), JSON.stringify({ where: 'mac' }));
-    const mode = await load({ backend: 'http://127.0.0.1:51849' });
+    const backend = 'http://127.0.0.1:51849';
+    await expect(load({ backend })).rejects.toThrow('Missing Cloud host profile');
+    await expect(load({ backend, profile: '../../mac' })).rejects.toThrow('Missing Cloud host profile');
+    const profile = 'a'.repeat(64);
+    const mode = await load({ backend, profile });
     expect([mode.clientBackend, mode.workRuns, mode.firstStart, mode.isClient, mode.clientLink]).toEqual(['http://127.0.0.1:51849', null, false, true, null]);
-    expect(setPath).toHaveBeenCalledWith('userData', path.join(userData, 'Cloud host'));
+    expect(setPath).toHaveBeenCalledWith('userData', path.join(userData, 'Cloud host', profile));
+    for (const channel of ['google:mail:attachment:open', 'google:mail:attachment:save']) expect(mode.refusal(channel)).toContain('in Gmail');
+    expect(mode.refusal('google:mail:open')).toBeNull();
     expect(calls(mode, ['remote:status', 'app:update-check', 'work:choose', 'provider:signin:open', 'terminal:write', 'prs:list'])).toEqual({
       'remote:status': 'The Remote server stays in the Mac app.', 'app:update-check': 'The Mac app keeps itself up to date.',
       'work:choose': 'Where work runs is for the Mac app to choose.', 'provider:signin:open': 'Agents sign in on your server: run shifting-host sign-in there.',

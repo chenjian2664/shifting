@@ -238,16 +238,23 @@ it('refuses anything else before it reaches the helper', async () => {
 it('opens a window only onto a task host of this Mac’s account, and only while it’s on the server', async () => {
   const { bridge, helper, openHost } = connect();
   const devices = [
-    { deviceID: DEVICE, name: 'Cloud host', kind: 'host', joinedAt: 1, thisDevice: false, online: true },
-    { deviceID: 'A1B2C3D4-0000-4000-8000-000000000002', name: 'Studio Mac', kind: 'mac', joinedAt: 1, thisDevice: true, online: true },
-    { deviceID: 'A1B2C3D4-0000-4000-8000-000000000003', name: 'Other host', kind: 'host', joinedAt: 1, thisDevice: false, online: false },
+    { deviceID: DEVICE, name: 'Cloud host', kind: 'host', joinedAt: 1, thisDevice: false, online: true, counts: true },
+    { deviceID: 'A1B2C3D4-0000-4000-8000-000000000002', name: 'Studio Mac', kind: 'mac', joinedAt: 1, thisDevice: true, online: true, counts: true },
+    { deviceID: 'A1B2C3D4-0000-4000-8000-000000000003', name: 'Other host', kind: 'host', joinedAt: 1, thisDevice: false, online: false, counts: true },
   ];
   helper.mockResolvedValue({ server: { host: 'shifting.example.com', state: 'connected', account: { email: 'jane@example.com', admin: false, waiting: [], devices } } });
   await bridge.openRemoteHost(DEVICE.toLowerCase());
-  expect(openHost).toHaveBeenCalledWith({ deviceID: DEVICE, name: 'Cloud host', server: 'shifting.example.com' });
+  expect(openHost).toHaveBeenCalledWith({ deviceID: DEVICE, name: 'Cloud host', server: 'shifting.example.com', online: true, profile: expect.stringMatching(/^[0-9a-f]{64}$/) });
   await expect(bridge.openRemoteHost('A1B2C3D4-0000-4000-8000-000000000003')).rejects.toThrow('Other host isn’t on shifting.example.com now.');
   for (const other of ['A1B2C3D4-0000-4000-8000-000000000002', 'A1B2C3D4-0000-4000-8000-000000000009', 'not-a-device']) {
     await expect(bridge.openRemoteHost(other), other).rejects.toThrow('Invalid Remote server request.');
+  }
+  for (const changed of [{ counts: false }, { counts: undefined }, { hidden: true }]) {
+    for (const index of [0, 1]) {
+      const now = devices.map((device, i) => i === index ? { ...device, ...changed } : device);
+      helper.mockResolvedValueOnce({ server: { host: 'shifting.example.com', state: 'connected', account: { devices: now } } });
+      await expect(bridge.openRemoteHost(DEVICE)).rejects.toThrow('Invalid Remote server request.');
+    }
   }
   expect(openHost).toHaveBeenCalledOnce();
 });

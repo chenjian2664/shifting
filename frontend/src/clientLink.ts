@@ -15,7 +15,7 @@ import { safeStorage } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Forwarder } from '@shifting/remote/main';
+import { Forwarder, hostWindow } from '@shifting/remote/main';
 import type { RemoteServerStatus } from '@shifting/remote/contracts';
 import { sessionToken } from './backendSession';
 import { HelperClient, type HelperOperation, type HelperReply } from './companion/HelperClient';
@@ -44,6 +44,7 @@ export function linkKey(file: string, store: KeyStore = safeStorage): string | n
 export class ClientLink {
   readonly forwarder: Forwarder;
   private readonly helper: HelperClient;
+  private profile?: string;
 
   constructor(executable: string, folder: string, key: string, onChatChange: () => void, launch?: ConstructorParameters<typeof HelperClient>[1]) {
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -56,9 +57,13 @@ export class ClientLink {
 
   async request(operation: HelperOperation, payload?: object): Promise<HelperReply> {
     const reply = await this.helper.request(operation, payload);
-    if (reply.server !== undefined) {
-      const status = reply.server as RemoteServerStatus | null;
-      this.forwarder.host = (status?.state === 'connected' ? status.account?.devices.find(device => device.kind === 'host')?.deviceID : undefined) ?? '';
+    if (reply.server !== undefined || operation === 'serverStatus' || operation === 'configureServer' || operation === 'serverDeleteAccount') {
+      const status = (reply.server ?? null) as RemoteServerStatus | null;
+      const host = hostWindow(status);
+      // A server can name the same host ID after this computer has left and rejoined.
+      if (this.profile !== host?.profile) this.forwarder.host = '';
+      this.profile = host?.profile;
+      this.forwarder.host = host?.deviceID ?? '';
     }
     return reply;
   }

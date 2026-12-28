@@ -31,8 +31,8 @@ type MockView = {
   webContents: MockView['contents'] | undefined;
   contents: {
     destroyed: boolean; mainFrame: object; isDestroyed: () => boolean;
-    loadURL: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; send: Mock<unknown[], void>;
-    isFocused: Mock<[], boolean>; focus: ReturnType<typeof vi.fn>;
+    loadURL: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; send: Mock<(...args: unknown[]) => void>;
+    isFocused: Mock<() => boolean>; focus: ReturnType<typeof vi.fn>;
     emit: (name: string, ...args: unknown[]) => void;
     session: { flushStorageData: ReturnType<typeof vi.fn>; protocol: { handle: ReturnType<typeof vi.fn> }; fetch: ReturnType<typeof vi.fn>; webRequest: { onBeforeRequest: ReturnType<typeof vi.fn> } };
   };
@@ -78,7 +78,7 @@ vi.mock('electron', async () => {
 });
 vi.mock('node:fs/promises', () => ({ realpath: async (path: string) => path }));
 vi.mock('./backendProcess', () => ({ backendBase: () => 'http://127.0.0.1:9527' }));
-vi.mock('./backendSession', () => ({ sessionToken: () => 'desktop-only-token' }));
+vi.mock('./backendSession', () => ({ backendUrl: 'http://127.0.0.1:9527', sessionToken: () => 'desktop-only-token' }));
 // Development, or a full build: the editor is here already, unless a test says work on this Mac still has to get it.
 const parts = vi.hoisted(() => ({ needsPart: vi.fn(), fetchPart: vi.fn() }));
 vi.mock('./parts', () => parts);
@@ -231,7 +231,8 @@ it('reads repository avatars directly while the parent review surface is unmount
   fetchMock.mockResolvedValueOnce(new Response('image', { headers: { 'content-type': 'image/png' } }));
   expect(await invoke('ide:request', child(), 'getRepositoryAvatar', ['Owner', false], false)).toBe('data:image/png;base64,aW1hZ2U=');
   expect(fetchMock).toHaveBeenLastCalledWith('http://127.0.0.1:9527/api/avatars/repositories/owner?refresh=false',
-    expect.objectContaining({ headers: { 'X-Shifting-Session': 'desktop-only-token' } }));
+    expect.objectContaining({ headers: expect.any(Headers), redirect: 'error' }));
+  expect(fetchMock.mock.lastCall?.[1].headers.get('X-Shifting-Session')).toBe('desktop-only-token');
   expect(sender.send).not.toHaveBeenCalledWith('ide:request', expect.anything());
 });
 

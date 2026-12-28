@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { backendBase } from './backendProcess';
-import { sessionToken } from './backendSession';
+import { backendFetch } from './backendJson';
 
 const pending = new Map<string, Promise<string | null>>();
 const DOMAIN = /^(?=.{1,253}$)[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)+$/i;
@@ -41,8 +41,8 @@ async function shared(path: string, refresh: boolean): Promise<string | null> {
 }
 
 async function readAvatar(path: string, refresh: boolean): Promise<string | null> {
-  const response = await fetch(`${backendBase()}/api/avatars/${path}?refresh=${refresh}`, {
-    headers: { 'X-Shifting-Session': sessionToken() }, signal: AbortSignal.timeout(30_000),
+  const response = await backendFetch(`${backendBase()}/api/avatars/${path}?refresh=${refresh}`, {
+    signal: AbortSignal.timeout(30_000),
   });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Avatar read failed (${response.status})`);

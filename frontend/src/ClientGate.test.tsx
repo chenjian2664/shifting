@@ -18,7 +18,7 @@ import { clientStep } from './ClientGate';
 const base = { host: 'shifting.example.com', email: 'jane@example.com', name: 'Work laptop' };
 const connected = (devices: NonNullable<RemoteServerStatus['account']>['devices']): RemoteServerStatus =>
   ({ ...base, joining: null, state: 'connected', admin: false, account: { email: 'jane@example.com', admin: false, waiting: [], devices } });
-const laptop = { deviceID: 'C1C1C1C1-0000-4000-8000-000000000001', name: 'Work laptop', kind: 'client' as const, joinedAt: 1, thisDevice: true, online: true };
+const laptop = { deviceID: 'C1C1C1C1-0000-4000-8000-000000000001', name: 'Work laptop', kind: 'client' as const, joinedAt: 1, thisDevice: true, online: true, counts: true };
 
 it('shows a client where it stands in joining, step by step', () => {
   const step = (status: RemoteServerStatus | null) => { const { step: at, heading, sub } = clientStep(status); return `${at} ${heading} · ${sub}`; };

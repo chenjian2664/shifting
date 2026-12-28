@@ -25,3 +25,25 @@ it('loads the backend client and the companion host without Electron', async () 
   // The desktop's own backend launcher does need it, which shows the check works.
   await expect(import('../backendProcess')).rejects.toThrow();
 });
+
+it('sends a plain Node host session only to the port its launcher selected', async () => {
+  const { backendJson } = await import('../backendJson');
+  const { portUrl, sessionToken, setBackendUrl } = await import('../backendSession');
+  const origin = portUrl('18976');
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ ok: true }));
+  vi.stubGlobal('fetch', fetch);
+  try {
+    setBackendUrl(origin);
+    await expect(backendJson(`${origin}/agent/companion`)).resolves.toEqual({ ok: true });
+    const init = fetch.mock.calls[0][1];
+    expect(new Headers(init.headers).get('X-Shifting-Session')).toBe(sessionToken());
+    expect(init.redirect).toBe('error');
+    await expect(backendJson(portUrl('9527'))).rejects.toThrow('Invalid backend address');
+    setBackendUrl(null);
+    await expect(backendJson(origin)).rejects.toThrow('Invalid backend address');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    setBackendUrl(null);
+    vi.unstubAllGlobals();
+  }
+});

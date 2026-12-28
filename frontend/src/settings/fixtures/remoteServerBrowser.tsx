@@ -214,8 +214,8 @@ export async function run() {
       assert(field().value === '', 'The used invite is gone from the field');
       changeInput(field(), `10.0.4.20 · 7F3A-91C2-0D5E-B846-21AC/${SETUP}`);
       button('Continue').click();
-      await until(() => text().includes('From the setup line. You become its first admin, admin@example.com, with Studio Mac as your first device.') && text().includes('Who gets in'),
-        'The setup line makes this Mac its first admin');
+      await until(() => text().includes('Studio Mac becomes the admin device for admin@example.com. If this account already exists, setup removes its other devices and linked sign-ins.') && text().includes('Who gets in'),
+        'The setup line warns about resetting an existing admin account');
       button('Set up').click();
       await until(() => text().includes('Connecting…'), 'Set up connects');
       assert(calls.at(-1) === `join ${JSON.stringify({ host: '10.0.4.20', fingerprint: '7F3A-91C2-0D5E-B846-21AC', code: SETUP, name: 'Studio Mac' })}`, 'The fingerprint goes with the code');

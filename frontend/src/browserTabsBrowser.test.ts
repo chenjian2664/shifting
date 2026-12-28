@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -20,7 +21,7 @@ import electron from 'electron';
 import { build } from 'esbuild';
 import { expect, it } from 'vitest';
 import { deadline } from './fixtures/browserFixture';
-import { electronFixtureLifecycle } from './fixtures/electronFixtureLifecycle';
+import { electronFixtureLifecycle, reapElectronAfterQuit } from './fixtures/electronFixtureLifecycle';
 
 it('protects real page drafts, searches native page content and creates empty pages without loading a website', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'shifting-browser-tabs-'));
@@ -32,10 +33,12 @@ it('protects real page drafts, searches native page content and creates empty pa
     await build({ entryPoints: [resolve('src/webPagePreload.ts')], outfile: join(directory, 'webPagePreload.js'), bundle: true,
       platform: 'node', format: 'cjs', external: ['electron'], logLevel: 'silent' });
     const script = join(directory, 'main.cjs');
+    const exitMarker = `shifting-tabs-quit-${randomUUID()}:`;
     await writeFile(script, `
       const { app, BrowserWindow, dialog, session, webContents } = require('electron');
       const assert = require('node:assert/strict');
-      const { BrowserTabs } = require('./browserTabs.cjs');
+      const { BrowserTabs, refusePageCalls } = require('./browserTabs.cjs');
+      refusePageCalls(require('electron').ipcMain);
       ${electronFixtureLifecycle(timeout)}
       app.setPath('userData', ${JSON.stringify(join(directory, 'profile'))});
       app.whenReady().then(async () => {
@@ -294,6 +297,9 @@ it('protects real page drafts, searches native page content and creates empty pa
           const askingPage = tabs.getState().activeTabId;
           await tabs.navigate(askingPage, 'https://fixture.test/notify');
           const askingContents = await until(() => webContents.getAllWebContents().find(entry => entry.getURL() === 'https://fixture.test/notify' && !entry.isLoading()), 'the page asking');
+          // Chromium may defer a permission reply or the PDF viewer until the native view is on screen.
+          tabs.mount(askingPage, { x: 0, y: 80, width: 900, height: 600 });
+          askingContents.setBackgroundThrottling(false);
           const permission = askingContents.executeJavaScript('Notification.requestPermission()', true);
           await until(() => tabs.getState().tabs.find(tab => tab.id === askingPage)?.ask?.permission === 'notifications', 'the notifications question');
           tabs.answerPermission(askingPage, 'once');
@@ -308,19 +314,18 @@ it('protects real page drafts, searches native page content and creates empty pa
           assert.equal(done.path, require('node:path').join(downloadsFolder, 'report.bin'));
           assert.equal(require('node:fs').readFileSync(done.path, 'utf8'), 'hello');
           const quarantine = () => require('node:child_process').spawnSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', done.path], { encoding: 'utf8' });
-          await until(() => quarantine().status === 0, 'the downloaded-from-the-internet mark');
-          assert.match(quarantine().stdout, /^0081;[0-9a-f]+;Shifting;/);
+          if (process.platform === 'darwin') assert.match(quarantine().stdout, /^0081;[0-9a-f]+;Shifting;/);
           tabs.close(downloadPage);
           // A PDF link shows in the page instead of downloading.
           const downloadsBefore = tabs.downloads.list().length;
           tabs.newPage();
           const pdfPage = tabs.getState().activeTabId;
           await tabs.navigate(pdfPage, 'https://fixture.test/report.pdf');
+          tabs.mount(pdfPage, { x: 0, y: 80, width: 900, height: 600 });
           const pdfContents = await until(() => webContents.getAllWebContents().find(entry => entry.getURL() === 'https://fixture.test/report.pdf' && !entry.isLoading()), 'the PDF page');
-          await new Promise(resolve => setTimeout(resolve, 500));
+          await until(() => pdfContents.mainFrame.framesInSubtree.some(frame => frame.url.startsWith('chrome-extension://')), 'the PDF viewer');
           assert.equal(tabs.downloads.list().length, downloadsBefore);
           assert.equal(tabs.getState().tabs.find(tab => tab.id === pdfPage).error, null);
-          assert.ok(pdfContents.mainFrame.framesInSubtree.some(frame => frame.url.startsWith('chrome-extension://')), 'the PDF viewer');
           // Ask sends a PDF's address alone.
           assert.equal((await tabs.readPage(pdfPage, true)).read, 'PDF');
           tabs.close(pdfPage);
@@ -515,8 +520,10 @@ it('protects real page drafts, searches native page content and creates empty pa
           await shown('https://fixture.test/draft');
           assert.equal(searches(), 0);
           await until(() => { pressSearch(); return searches() > 0; }, 'the shortcut a page leaves alone');
-          process.stdout.write(JSON.stringify({ drafts: true, find: true, newPages: true, picture: true, private: true, recent: true, reopen: true, search: true, sleep: true, spaces: true, text: true }) + '\\n');
+          const results = { drafts: true, find: true, newPages: true, picture: true, private: true, recent: true, reopen: true, search: true, sleep: true, spaces: true, text: true };
+          require('node:fs').writeSync(1, JSON.stringify(results) + '\\n');
           tabs.releaseWindow();
+          app.once('quit', (_event, code) => require('node:fs').writeSync(2, '\\n${exitMarker}' + code + '\\n'));
           app.exit(0);
         }
         catch (error) { console.error(error); app.exit(1); }
@@ -527,7 +534,8 @@ it('protects real page drafts, searches native page content and creates empty pa
     const executable = electron as unknown as string;
     const command = process.platform === 'linux' && !process.env.DISPLAY ? 'xvfb-run' : executable;
     const args = command === executable ? [script] : ['-a', executable, script];
-    const result = await promisify(execFile)(command, args, { env: environment, timeout, killSignal: 'SIGKILL' });
+    const running = promisify(execFile)(command, args, { env: environment, timeout, killSignal: 'SIGKILL' });
+    const result = process.platform === 'darwin' ? await reapElectronAfterQuit(running, exitMarker, deadline(1000)) : await running;
     expect(JSON.parse(result.stdout.trim())).toEqual({ drafts: true, find: true, newPages: true, picture: true, private: true, recent: true, reopen: true, search: true, sleep: true, spaces: true, text: true });
   }
   finally { await rm(directory, { recursive: true, force: true }); }

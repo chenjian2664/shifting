@@ -38,12 +38,14 @@ export function freeName(folder: string, filename: string, exists: (file: string
  * Marks a file as downloaded from the internet, so macOS checks it before it first opens. Electron leaves the mark
  * to the app.
  */
-export function markDownloaded(file: string, from: string): void {
+export function markDownloaded(file: string): Promise<void> {
+  if (process.platform !== 'darwin') return Promise.resolve();
   // The flags say "downloaded"; the time is hexadecimal seconds, as Safari writes it.
   const value = `0081;${Math.floor(Date.now() / 1000).toString(16)};Shifting;`;
-  execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', value, file], error => {
-    if (error) console.warn(`Unable to mark ${file} from ${from} as downloaded`, error);
-  });
+  return new Promise((resolve, reject) => execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', value, file], error => {
+    if (error) reject(new Error('macOS couldn’t mark the file as downloaded.'));
+    else resolve();
+  }));
 }
 
 /** Files web pages download, in every space; the list lasts while Shifting runs. */
@@ -142,10 +144,17 @@ export class BrowserDownloads {
       read(state === 'interrupted' ? 'interrupted' : 'progressing');
       this.emit(state === 'interrupted');
     });
-    item.once('done', (_event, state) => {
-      read(state);
+    item.once('done', async (_event, state) => {
+      // Read the native item before Electron releases it. Open and Show stay unavailable until macOS has the mark.
+      read(state === 'completed' ? 'progressing' : state);
       entry.item = null;
-      if (state === 'completed') markDownloaded(entry.download.path, url);
+      if (state === 'completed') {
+        try {
+          await markDownloaded(entry.download.path);
+          entry.download.state = 'completed';
+        }
+        catch { entry.download.state = 'interrupted'; }
+      }
       this.emit(true);
     });
     for (const old of [...this.entries.values()].filter(other => other.download.state !== 'progressing').slice(0, Math.max(0, this.entries.size - KEPT))) {
