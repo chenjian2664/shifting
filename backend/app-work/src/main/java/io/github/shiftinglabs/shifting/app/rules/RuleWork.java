@@ -567,7 +567,7 @@ public class RuleWork
      * The chore waiting on the user's own pull request, as the queue reads its step: red checks first, then a conflict with its base. None
      * while a review asks for changes, which the user answers themselves.
      */
-    static Optional<AgendaItem.Action> chore(PullRequest pr)
+    public static Optional<AgendaItem.Action> chore(PullRequest pr)
     {
         if ("changes_requested".equalsIgnoreCase(pr.reviewDecision())) {
             return Optional.empty();

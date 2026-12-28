@@ -2780,7 +2780,9 @@ limited to the user's own lines reads them from the watched repository's clone,
 so elsewhere its run is skipped with that reason. The card about a result in no
 workspace names the scope the queue and its history use for that pull request,
 so the two join. A failed result is told while its pull request is open and has
-no newer one.
+no newer one. That of a merge also ends with a new push, once the pull request
+is in the queue again, whoever put it there, and when failing checks or a
+conflict become the next step, which have a card of their own.
 
 Where the user is growing, a rule that would prepare a review or start a task
 only observes, on or not. The event's work is placed in its main area as Today

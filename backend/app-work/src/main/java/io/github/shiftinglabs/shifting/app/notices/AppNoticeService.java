@@ -62,6 +62,7 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantAssessment;
 import io.github.shiftinglabs.shifting.core.domain.AssistantFollow;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.DelegatedPick;
+import io.github.shiftinglabs.shifting.core.domain.PrStateSummary;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
@@ -73,6 +74,7 @@ import io.github.shiftinglabs.shifting.core.review.ReviewRun;
 import io.github.shiftinglabs.shifting.core.review.ReviewRunOverview;
 import io.github.shiftinglabs.shifting.core.store.ArtifactStore;
 import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
+import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.beans.factory.ObjectProvider;
@@ -136,6 +138,7 @@ public class AppNoticeService
     private final QueuedInputStore queues;
     private final AgentReviewStore reviews;
     private final PullRequestStore pullRequests;
+    private final PrDetailStore details;
     private final TaskPullRequestOwnership ownership;
     private final CiAutofixStore ciRuns;
     private final EpicNextWork next;
@@ -163,6 +166,7 @@ public class AppNoticeService
             QueuedInputStore queues,
             AgentReviewStore reviews,
             PullRequestStore pullRequests,
+            PrDetailStore details,
             TaskPullRequestOwnership ownership,
             CiAutofixStore ciRuns,
             EpicNextWork next,
@@ -186,6 +190,7 @@ public class AppNoticeService
         this.queues = requireNonNull(queues, "queues is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
+        this.details = requireNonNull(details, "details is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.ciRuns = requireNonNull(ciRuns, "ciRuns is null");
         this.next = requireNonNull(next, "next is null");
@@ -472,7 +477,7 @@ public class AppNoticeService
         return ImmutableList.copyOf(result.values());
     }
 
-    /** What rules did on pull requests by themselves: each one's newest result, and one that failed only while the pull request is open. */
+    /** What rules did on pull requests by themselves: each one's newest result, and one that failed only while it stands. */
     private List<AppNotice> automaticResults()
     {
         Map<String, AppNotice> result = new LinkedHashMap<>();
@@ -489,7 +494,7 @@ public class AppNoticeService
             // The workspace the queue opens it through, if any: a rule also acts in repositories nobody watches.
             String workspaceId = pullRequests.findHostingIdentity(prId).flatMap(identity -> workspaces.findByHostingRepositoryId(identity.repositoryId()))
                     .map(Workspace::id).orElseGet(() -> AppNotice.outside(prId));
-            pullRequests.findById(prId).filter(pr -> pr.open() || !failed).map(pr -> new AppNotice("rule-action:" + run.ruleId() + ":" + run.key() + ":" + outcome,
+            pullRequests.findById(prId).filter(pr -> !failed || stands(run, pr)).map(pr -> new AppNotice("rule-action:" + run.ruleId() + ":" + run.key() + ":" + outcome,
                     failed ? AppNotice.Kind.FAILURE : AppNotice.Kind.TURN_FINISHED, RULE_NOTICE + run.ruleId() + ":pr:" + prId, workspaceId, Optional.empty(), Optional.empty(),
                     pr.title(), Optional.of(run.subject()), Optional.of(pr.title()), Optional.empty(), Optional.empty(),
                     switch (outcome) {
@@ -501,6 +506,23 @@ public class AppNoticeService
                     .ifPresent(notice -> result.merge(notice.taskId(), notice, (retained, incoming) -> incoming.occurredAt().isAfter(retained.occurredAt()) ? incoming : retained));
         }
         return ImmutableList.copyOf(result.values());
+    }
+
+    /**
+     * Whether what failed still waits for the user: the pull request is open and, for a merge, still at its commit and not in the merge queue
+     * again, whoever put it there. Checks that fail by now or a conflict have a card of their own.
+     */
+    private boolean stands(RuleRun run, PullRequest pr)
+    {
+        if (!pr.open() || !run.key().contains(":ready:")) {
+            return pr.open();
+        }
+        if (RuleWork.chore(pr).isPresent()) {
+            return false;
+        }
+        Set<Long> id = ImmutableSet.of(pr.id());
+        return Optional.ofNullable(details.findStates(id).get(pr.id())).filter(PrStateSummary::queued).isEmpty()
+                && Optional.ofNullable(details.findHeadShas(id).get(pr.id())).filter(head -> !run.key().endsWith(":ready:" + head)).isEmpty();
     }
 
     /** A rule's suggestion whose work waits on the user. */

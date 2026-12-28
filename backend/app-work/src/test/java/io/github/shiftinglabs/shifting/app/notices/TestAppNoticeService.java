@@ -82,6 +82,7 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.DelegatedPick;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
+import io.github.shiftinglabs.shifting.core.domain.PrStateSummary;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
@@ -101,6 +102,7 @@ import io.github.shiftinglabs.shifting.core.review.ReviewRunOverview;
 import io.github.shiftinglabs.shifting.core.review.ReviewStep;
 import io.github.shiftinglabs.shifting.core.store.ArtifactStore;
 import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
+import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
@@ -149,6 +151,7 @@ class TestAppNoticeService
     private final QueuedInputStore queues = mock(QueuedInputStore.class);
     private final AgentReviewStore reviews = mock(AgentReviewStore.class);
     private final PullRequestStore pullRequests = mock(PullRequestStore.class);
+    private final PrDetailStore details = mock(PrDetailStore.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final CiAutofixStore ciRuns = mock(CiAutofixStore.class);
     private final EpicNextWork next = mock(EpicNextWork.class);
@@ -169,7 +172,7 @@ class TestAppNoticeService
     private final AssistantSettings assistant = new AssistantSettings(new InMemoryAppSettingsStore(), new ObjectMapper());
     private final ToldTasks toldTasks = new ToldTasks(new InMemoryAppSettingsStore(), tasks, follows, Clock.fixed(NOW, ZoneOffset.UTC));
     private final ModelSettingsService models = mock(ModelSettingsService.class);
-    private final AppNoticeService service = new AppNoticeService(tasks, turns, approvals, queues, reviews, pullRequests, ownership, ciRuns, next, artifacts, workspaces,
+    private final AppNoticeService service = new AppNoticeService(tasks, turns, approvals, queues, reviews, pullRequests, details, ownership, ciRuns, next, artifacts, workspaces,
             watchdog, rules, ruleWork, follows, reviewFixes, answers, decided, writes, assistant, toldTasks, models);
     private final AgentTask task = created(TaskId.random(), Optional.of("workspace"), true, "Fix recovery", new AgentLaneId("codex"),
             new RepositoryIdentity("owner", "repo"), Path.of("/tmp/notice-worktree"), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW);
@@ -376,6 +379,29 @@ class TestAppNoticeService
     }
 
     @Test
+    void aFailedMergeIsToldOnlyWhileMergingThatCommitIsTheNextStep()
+    {
+        when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "open")));
+        ruleRuns.save(RuleRun.automatic(new RuleAuthorization("rule-merge", "Merge approved green PRs", 4), "pr:58:rule:4:ready:first", "owner/repo#58", "Fix recovery", NOW)
+                .skip("Could not merge it: The merge queue dropped it").finished(RuleRun.Outcome.FAILED));
+        when(details.findHeadShas(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, "first"));
+        when(details.findStates(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, new PrStateSummary("open", false, true)));
+        assertThat(service.alerts()).isEmpty();
+
+        // The queue dropped that try too.
+        when(details.findStates(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, new PrStateSummary("open", false, false)));
+        assertThat(service.alerts()).singleElement().extracting(AppNotice::message).isEqualTo("Could not merge it: The merge queue dropped it");
+
+        // Its checks fail by now, which is another card's to say.
+        when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.FAILING, "open")));
+        assertThat(service.alerts()).isEmpty();
+
+        when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "open")));
+        when(details.findHeadShas(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, "second"));
+        assertThat(service.alerts()).isEmpty();
+    }
+
+    @Test
     void aMergeInARepositoryNobodyWatchesIsToldWithItsPullRequestAndNoWorkspace()
     {
         when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "merged")));
@@ -417,7 +443,7 @@ class TestAppNoticeService
         AgentRuleService retainedRules = mock(AgentRuleService.class);
         when(retainedRules.recentRuns()).thenReturn(ImmutableList.of());
         when(retainedRules.pendingRuns()).thenReturn(ImmutableList.of(pending));
-        AppNoticeService retained = new AppNoticeService(tasks, turns, approvals, queues, reviews, pullRequests, ownership, ciRuns, next, artifacts, workspaces,
+        AppNoticeService retained = new AppNoticeService(tasks, turns, approvals, queues, reviews, pullRequests, details, ownership, ciRuns, next, artifacts, workspaces,
                 watchdog, retainedRules, ruleWork, follows, reviewFixes, answers, decided, writes, assistant, toldTasks, models);
 
         assertThat(retained.alerts()).singleElement().satisfies(notice -> {
