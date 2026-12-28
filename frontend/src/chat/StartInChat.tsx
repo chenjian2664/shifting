@@ -45,9 +45,9 @@ const started = keptMap('shifting.chat-started', 200, (value): value is Started 
 const useStarted = (key: string): Started | undefined => useSyncExternalStore(started.subscribe, () => started.get(key), () => undefined);
 const keys = new Map<string, string>();
 
-const same = (one: string | null | undefined, next: string | null | undefined): boolean => one != null && one.toLowerCase() === next?.toLowerCase();
-const open = ({ state }: PullRequestDetailDto): boolean => state?.toLowerCase() === 'open';
-const useYou = (conversation: string | undefined): string | undefined => useChat(({ conversations }) => conversations[conversation ?? '']?.members[0]?.github.login);
+export const same = (one: string | null | undefined, next: string | null | undefined): boolean => one != null && one.toLowerCase() === next?.toLowerCase();
+export const isOpen = ({ state }: PullRequestDetailDto): boolean => state?.toLowerCase() === 'open';
+export const useYou = (conversation: string | undefined): string | undefined => useChat(({ conversations }) => conversations[conversation ?? '']?.members[0]?.github.login);
 
 const fixable = ({ path, line, originalLine }: PullTimelinePayloadDto, { actor, body, htmlUrl, remoteId }: PullTimelineCommentDto, { href }: GitHubReference): FixableComment =>
   ({ author: actor ?? 'GitHub', body: body ?? '', url: htmlUrl ?? `${href}#discussion_r${remoteId}`, location: path === null ? null : `${path}${(line ?? originalLine) === null ? '' : `:${line ?? originalLine}`}` });
@@ -74,7 +74,7 @@ export function FixInChat({ reference, detail, comments, conversation, label = '
   // One an iPhone asked for has a card, too, whose task runs here.
   const shown = useShares().find(({ source, about }) => source.kind === 'task' && about.kind === 'fix' && comments.every(({ comment }) => about.comments.includes(comment.remoteId ?? 0)));
   const task = here ?? (shown?.source.kind === 'task' ? { id: shown.source.taskId, workspaceId: shown.source.workspaceId } : undefined);
-  if (!same(you, detail.author) || task === undefined && !(app.any && open(detail) && comments.some(({ payload }) => !payload.resolved))) return null;
+  if (!same(you, detail.author) || task === undefined && !(app.any && isOpen(detail) && comments.some(({ payload }) => !payload.resolved))) return null;
   const { repo, number, headRef } = detail;
   const ask = () => run(async () => {
     try {
@@ -112,7 +112,7 @@ export function useReviewable(reference: GitHubReference, detail: PullRequestDet
   const pull = pullName(reference).toLowerCase();
   const last = useStarted(pull);
   const reads = useShares().some(({ over, source, about }) => !over && source.kind === 'person' && about.pull.toLowerCase() === pull);
-  if (detail === null || you === undefined || same(you, detail.author) || !open(detail) || reads) return null;
+  if (detail === null || you === undefined || same(you, detail.author) || !isOpen(detail) || reads) return null;
   const since = sinceReview(detail.recentActivity, you);
   if (last !== undefined && (since === null || last.at > Date.parse(since.at))) return { again: since !== null, commits: 0, going: last };
   return since !== null && since.commits.length === 0 ? null : { again: since !== null, commits: since?.commits.length ?? 0 };

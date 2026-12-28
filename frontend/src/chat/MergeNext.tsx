@@ -17,18 +17,24 @@ import { CircleAlert, CircleCheck, GitMerge } from 'lucide-react';
 import { plural } from '@shifting/ui/displayText';
 import { Button, ChecksRing } from '@shifting/ui/slate';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
-import { openGitHubReference } from '../githubReference';
+import { openGitHubReference, type GitHubReference } from '../githubReference';
 import { pollVisible } from '../ide/pollVisible';
 import { checkTotals, mergeStatus, useMerge } from '../pulls/MergeBox';
 import { useMerges } from '../pulls/merges';
+import { displayActor } from '../pulls/model';
+import { codePlace } from '../pulls/ReviewCommentIndex';
 import { CHECK_REFRESH_INTERVAL, DETAIL_REFRESH_INTERVAL } from '../pulls/usePullRequestDetail';
 import { sinceReview } from '../reviews/model';
-import type { PullRequestDetailDto } from '../types';
+import type { PullRequestDetailDto, PullTimelinePayloadDto } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import { LayerCovered } from '../Zoom';
-import { readNow } from './previews';
+import { readNow, useReads } from './previews';
+import { resolveThread } from './ResolveInChat';
 import type { ReviewLine } from './reviewLines';
 
-type Step = { mark: ReactNode; title: string; under?: string; end?: ReactNode };
+type Step = { mark: ReactNode; title: string; under?: ReactNode; /** Another way on, before `end`. */ side?: ReactNode; end?: ReactNode };
+
+const NONE: GitHubReference[] = [];
 
 const PASSED = <CircleCheck className="chat-did is-success" />;
 const STOPPED = <CircleAlert />;
@@ -59,6 +65,19 @@ export function MergeNext({ approval, detail: read }: { approval: ReviewLine; de
   const { passed, failed, cancelled, pending } = checkTotals(detail.checkRuns);
   const total = passed + failed + cancelled + pending;
   const checking = pending > 0;
+  const commented = action?.kind === 'comments';
+  /** The one comment it waits for, where that's all that holds it up. */
+  const left = commented && action.count === 1 && hold?.failed === false ? detail.recentActivity.find(({ eventType, payload }) => eventType === 'review_thread' && !payload.resolved)?.payload : undefined;
+  const { busy: resolving, error: unresolved, setError: setUnresolved, run } = useAsyncAction();
+  // The next step stands on what GitHub says about the merge after it, so this one waits for that, too.
+  const resolve = (thread: PullTimelinePayloadDto) => run(async () => {
+    await resolveThread(detail, thread, true);
+    await readNow(reference).catch(() => undefined);
+  });
+  const leftId = left?.comments[0]?.remoteId;
+  useEffect(() => { setUnresolved(null); }, [leftId, setUnresolved]);
+  // Someone else can resolve it, which GitHub doesn't count as news of the pull request.
+  useReads(commented ? [reference] : NONE, root, true);
   const open = detail.state?.toLowerCase() === 'open';
   /** The merge was asked for, here or by someone else, and waits for the checks. GitHub's timeline can say so a moment later. */
   const waits = open && (queued || autoMerge || action?.kind === 'local' || scheduling === 'queued' || scheduling === 'auto');
@@ -81,7 +100,8 @@ export function MergeNext({ approval, detail: read }: { approval: ReviewLine; de
   const checks = plural(total, 'check');
   const far = [total === 0 ? 'No checks reported' : failed > 0 ? `${failed} of ${checks} failed` : cancelled > 0 ? `${cancelled} of ${checks} cancelled` : `${passed} of ${checks}`,
     pushedSince(detail, approval)].filter(Boolean).join(' · ');
-  const show = <Button type="button" variant="outline" size="sm" onClick={() => void openGitHubReference(reference, { kind: 'pull', detail })}>Open</Button>;
+  const way = (variant: 'outline' | 'ghost') => <Button type="button" variant={variant} size="sm" onClick={() => void openGitHubReference(reference, { kind: 'pull', detail })}>Open</Button>;
+  const show = way('outline');
   // Its buttons stand in one place, one after the other: the second press of a double click is no answer to the next one.
   const press = (work: () => void) => () => { pressedAway(); work(); };
   /** Takes the question back. The keyboard stays here, on the button that asked it. */
@@ -102,15 +122,18 @@ export function MergeNext({ approval, detail: read }: { approval: ReviewLine; de
       {/* Focus starts on Cancel, so a second Enter never merges by accident. */}
       <Button type="button" variant="outline" size="sm" autoFocus disabled={running} onClick={press(takeBack)}>Cancel</Button>
       <Button type="button" size="sm" pending={running} onClick={press(() => void merge('default'))}>Merge</Button></> };
+    if (hold !== null && left !== undefined) return { mark: STOPPED, title: hold.why,
+      under: unresolved === null && <>{displayActor(left.comments[0]?.actor ?? 'github')} on <code>{codePlace(left.path, left.line ?? left.originalLine).place}</code></>, side: way('ghost'),
+      end: <Button type="button" variant="outline" size="sm" pending={resolving} onClick={press(() => void resolve(left))}><CircleCheck aria-hidden="true" />Resolve</Button> };
     if (hold !== null) return { mark: STOPPED, title: hold.why, under: action?.kind === 'comments' ? `Resolve ${action.count === 1 ? 'it' : 'them'} to merge` : far, end: show };
     return { mark, title: checking ? 'CI is running' : total > 0 ? 'CI passed' : 'Ready to merge', under: far,
       end: action?.kind === 'when-ready' ? <Button type="button" size="sm" pending={running} onClick={press(() => void merge('when-ready'))}
         title="Use GitHub auto-merge if available. Otherwise Shifting waits for the checks to pass and merges then.">Merge when ready</Button>
         : action?.kind === 'merge' && <Button type="button" size="sm" pending={running} title={`Merge #${number} into ${base}`} onClick={press(() => setConfirming(true))}>Merge</Button> };
   };
-  const { mark, title, under, end } = step();
+  const { mark, title, under, side, end } = step();
   // Shifting's own wait can end without a merge, as when a check failed or something was pushed meanwhile.
-  const trouble = error ?? (local?.state === 'STOPPED' && local.headSha === detail.headSha ? local.message : null);
+  const trouble = left !== undefined && unresolved !== null ? `Not resolved. ${unresolved}` : error ?? (local?.state === 'STOPPED' && local.headSha === detail.headSha ? local.message : null);
   return <div ref={root} className="chat-next" role="group" aria-label={`Merging #${number}`} onKeyDown={event => {
     if (!confirming || running || event.key !== 'Escape') return;
     event.preventDefault();
@@ -118,8 +141,8 @@ export function MergeNext({ approval, detail: read }: { approval: ReviewLine; de
     takeBack();
   }}>
     <span className="chat-next__mark" aria-hidden="true">{mark}</span>
-    <span className="chat-two" role="status"><span>{title}</span>{under !== undefined && <span className="chat-muted chat-small">{under}</span>}
+    <span className="chat-two" role="status"><span>{title}</span>{under && <span className="chat-muted chat-small">{under}</span>}
       {trouble !== null && <span className="chat-error chat-small" role="alert">{trouble}</span>}</span>
-    {end}
+    {side}{end}
   </div>;
 }

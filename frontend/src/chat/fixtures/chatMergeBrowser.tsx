@@ -16,7 +16,7 @@ import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, element, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { NO_CHAT, type ChatMessage, type ChatState } from '@shifting/remote/contracts';
 import { ZOOM_REFERENCE } from '../../githubReference';
-import { prDetail, timelineActivity } from '../../pulls/fixtures/pullRequest';
+import { prDetail, timelineActivity, timelineComment } from '../../pulls/fixtures/pullRequest';
 import type { LocalMergeDto, MergeResultDto, PullRequestDetailDto } from '../../types';
 import ChatsPage from '../ChatsPage';
 import { readChat } from '../chatStore';
@@ -34,11 +34,14 @@ const did = (actor: string, eventType: string, minutes: number, state: string | 
   timelineActivity({ actor, eventType, timestamp: at(minutes), remoteId: minutes }, { state, authorCanPush });
 const approved = did('jane-example', 'reviewed', 14, 'APPROVED');
 const auto = did('sam-example', 'auto_squash_enabled', 15);
+const comment = (resolved = false, remoteId = 42) => timelineActivity({ actor: 'jane-example', timestamp: at(2), remoteId }, { path: 'src/payments.ts', line: null, originalLine: remoteId, resolved,
+  comments: [timelineComment({ remoteId, actor: 'jane-example', timestamp: at(2) })] });
 const merged = (activity: PullRequestDetailDto['recentActivity']): Partial<PullRequestDetailDto> => ({ state: 'merged', mergedAt: at(18), recentActivity: [...activity, did('sam-example', 'merged', 18)] });
 
 let next = 100;
 /** One chat about one pull request, as GitHub has it at first; what it does and hears is kept. */
-async function chat(first: Partial<PullRequestDetailDto>, answers: { merge?: (strategy: string) => Promise<Partial<MergeResultDto>>; local?: LocalMergeDto | null; queue?: boolean } = {}) {
+async function chat(first: Partial<PullRequestDetailDto>, answers: { merge?: (strategy: string) => Promise<Partial<MergeResultDto>>; local?: LocalMergeDto | null; queue?: boolean;
+  /** Takes a Resolve, and says what else that changes. */ resolve?: () => Promise<Partial<PullRequestDetailDto>> } = {}) {
   // Each its own number, as what was read of one is kept for the next chat.
   const number = next++;
   let pull = prDetail({ id: number, repo: 'owner/repo', number, title: 'Retry failed payments', author: 'sam-example', headRef: 'payment-retries', approvalCount: 1, checkRuns: checks(8, 4), recentActivity: [approved], ...first });
@@ -52,12 +55,16 @@ async function chat(first: Partial<PullRequestDetailDto>, answers: { merge?: (st
   const bridge: Record<string, unknown> = {
     getChat: async () => ({ number: 1, state }), chat: async () => undefined, listWorkspaces: async () => [], getGitHubUserProfile: async () => null,
     fetchPullRequestDetailByRef: async () => pull,
-    refreshPullRequestDetailByRef: async (_repo: string, _number: number, checksOnly: boolean) => {
-      reads.push(checksOnly ? 'checks' : 'all');
+    refreshPullRequestDetailByRef: async (_repo: string, _number: number, checksOnly: boolean, comments: boolean) => {
+      reads.push(checksOnly ? 'checks' : comments ? 'comments' : 'all');
       const { mergeable, mergeableState, ciStatus, checkRuns, unavailableSections, viewerCanWrite } = pull;
       return checksOnly ? { full: false, detail: null, status: { mergeable, mergeableState, ciStatus, checkRuns, unavailableSections, viewerCanWrite } } : { full: true, detail: pull, status: null };
     },
     fetchMergeMode: async () => ({ mergeQueue: answers.queue ?? false }), fetchLocalMerge: async () => local,
+    setReviewThreadResolved: async (_repo: string, _number: number, id: number, resolved: boolean) => {
+      calls.push(`${resolved ? 'resolve' : 'unresolve'} ${id}`);
+      pull = { ...pull, ...await answers.resolve?.(), recentActivity: pull.recentActivity.map(item => item.remoteId === id ? { ...item, payload: { ...item.payload, resolved } } : item) };
+    },
     mergePr: async (_id: number, _repo: string, _number: number, strategy: string, headSha: string) => {
       calls.push(`merge ${strategy} ${headSha}`);
       return { merged: false, sha: null, queued: false, autoMergeEnabled: false, localQueued: false, message: '', ...await answers.merge?.(strategy) };
@@ -197,7 +204,7 @@ export const run = () => runScenarios([
   }],
   ['What stops a merge is said, with a way to the pull request', async () => {
     const stops: [Partial<PullRequestDetailDto>, string][] = [[{ checkRuns: checks(10, 0, 2), recentActivity: [approved, auto] }, 'CI failed | 2 of 12 checks failed'],
-      [{ checkRuns: checks(12, 0), recentActivity: [timelineActivity({ timestamp: at(2) }, { resolved: false }), approved] }, '1 unresolved comment | Resolve it to merge'],
+      [{ checkRuns: checks(12, 0), recentActivity: [comment(), comment(false, 77), approved] }, '2 unresolved comments | Resolve them to merge'],
       [{ checkRuns: checks(12, 0), mergeableState: 'dirty' }, 'Resolve conflicts first | 12 of 12 checks']];
     for (const [change, says] of stops) {
       const it = await chat(change);
@@ -209,6 +216,49 @@ export const run = () => runScenarios([
       }
       finally { it.leave(); }
     }
+  }],
+  ['The one comment left can be resolved right there, and what comes next waits for GitHub', async () => {
+    let answer: ((refused?: Error) => void) | undefined;
+    // This repository merges nothing before every comment is resolved.
+    const it = await chat({ checkRuns: checks(12, 0), mergeableState: 'blocked', recentActivity: [comment(), approved] },
+      { resolve: () => new Promise((done, fail) => { answer = refused => refused === undefined ? done({ mergeableState: 'clean' }) : fail(refused); }) });
+    const said = new Set<string>(), watch = new MutationObserver(() => said.add(it.says()));
+    watch.observe(it.host, { subtree: true, childList: true, characterData: true });
+    try {
+      assert(it.says() === '1 unresolved comment | jane-example on payments.ts:42' && it.buttons().join() === 'Open,Resolve', `Whose it is and where: ${it.says()} ${it.buttons().join()}`);
+      button('Resolve').click();
+      await until(() => answer !== undefined, 'GitHub is asked');
+      answer?.(new Error('GitHub did not answer'));
+      await until(() => it.says() === '1 unresolved comment | Not resolved. GitHub did not answer', `Why it’s still there: ${it.says()}`);
+      await new Promise(done => setTimeout(done, 450));
+      button('Resolve').focus();
+      await pressTwice(button('Resolve'));
+      assert(it.calls.join() === 'resolve 42,resolve 42' && button('Resolve').getAttribute('aria-busy') === 'true', `Once each time: ${it.calls.join()}`);
+      answer?.();
+      await until(() => it.buttons().join() === 'Merge', `The merge is next: ${it.says()} ${it.buttons().join()}`);
+      assert(it.says() === 'CI passed | 12 of 12 checks' && focused() === 'Merge', `The keyboard stays where it was: ${it.says()} ${focused()}`);
+      assert(![...said].some(words => words.includes('blocks')), `And nothing else was said on the way: ${[...said].join(' / ')}`);
+    }
+    finally { watch.disconnect(); it.leave(); }
+  }],
+  ['It goes on by itself once someone else resolved it, and asks no more then', async () => {
+    const it = await chat({ checkRuns: checks(12, 0), recentActivity: [comment(), approved] });
+    try {
+      await until(() => it.reads.includes('comments'), `It asks for the comments at once: ${it.reads.join()}`);
+      const long = comment();
+      it.turns({ recentActivity: [{ ...long, payload: { ...long.payload, path: `src/${'PaymentRetriesWithExponentialBackoff'.repeat(3)}.integration.test.ts` } }, approved] });
+      await it.tick(121_000);
+      await until(() => it.says().includes('integration.test.ts:42'), `A long name: ${it.says()}`);
+      const [words, first] = [element('.chat-next > .chat-two', it.host), button('Open')].map(each => each.getBoundingClientRect());
+      assert(words.right <= first.left && element('.chat-next > .chat-two', it.host).scrollWidth <= Math.ceil(words.width), `It goes on another line instead of under the buttons: ${words.right} ${first.left}`);
+      it.turns({ recentActivity: [comment(true), approved] });
+      await it.tick(121_000);
+      await until(() => it.says() === 'CI passed | 12 of 12 checks', `Two minutes later: ${it.says()}`);
+      it.reads.length = 0;
+      await it.tick(121_000);
+      assert(!it.reads.includes('comments'), `Nothing waits for a comment: ${it.reads.join()}`);
+    }
+    finally { it.leave(); }
   }],
   ['It says what was pushed after the approval, whatever date the commits give themselves', async () => {
     const pushed = (commitSha: string, minutes: number) => timelineActivity({ actor: 'sam-example', eventType: 'committed', timestamp: at(minutes) }, { commitSha, commitMessage: commitSha });

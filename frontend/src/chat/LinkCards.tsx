@@ -28,6 +28,7 @@ import UserAvatar from '../UserAvatar';
 import { chatLinks, MOST_CARDS, type ChatLink } from './links';
 import { joinCode, joinRoute } from './model';
 import { usePreview } from './previews';
+import { ResolveInChat, useResolve } from './ResolveInChat';
 import { FixInChat, ReviewInChat, useReviewable } from './StartInChat';
 
 type ItemLink = Exclude<ChatLink, { kind: 'page' }>;
@@ -80,14 +81,17 @@ function Card({ link, preview, conversation }: { link: ItemLink; preview: GitHub
 /** A review comment with the lines it's about, drawn as the pull request page draws its thread. */
 function CommentCard({ link, detail, payload, comment, conversation, onOpen }: { link: ItemLink; detail: PullRequestDetailDto; payload: PullTimelinePayloadDto; comment: PullTimelineCommentDto; conversation: string | undefined; onOpen: () => void }) {
   const lines = threadCodeLines(payload);
-  return <ReviewThreadCard defaultOpen resolved={payload.resolved} outdated={payload.outdated}
+  const resolve = useResolve(link.reference, detail, payload);
+  const { resolved } = resolve;
+  return <ReviewThreadCard defaultOpen resolved={resolved} outdated={payload.outdated}
     title={<ReviewThreadCodeTitle path={payload.path} line={payload.line ?? payload.originalLine} startLine={payload.line === null ? payload.originalStartLine : payload.startLine} />}
     badges={<span className="lrc__note" title={detail.title ?? undefined}>#{link.reference.number}</span>}
     code={lines.length > 0 && <div className="chat-embed__code"><CodeExcerpt path={payload.path} lines={lines} /></div>}
     controls={<footer className="lrc__foot">
-      {conversation !== undefined && comment.actor?.toLowerCase() !== detail.author?.toLowerCase() && <FixInChat reference={link.reference} detail={detail} comments={[{ payload, comment }]} conversation={conversation} className="lrc__action" />}
+      {conversation !== undefined && comment.actor?.toLowerCase() !== detail.author?.toLowerCase() && <FixInChat reference={link.reference} detail={detail} comments={[{ payload: { ...payload, resolved }, comment }]} conversation={conversation} className="lrc__action chat-start" />}
       <button type="button" className="lrc__action" onClick={onOpen}>Open pull request</button>
-      <button type="button" className="lrc__action" onClick={() => void window.bridge.openInAppBrowser(link.href, undefined, true)}>Open on GitHub</button>
+      <button type="button" className="lrc__action chat-out" onClick={() => void window.bridge.openInAppBrowser(link.href, undefined, true)}>Open on GitHub</button>
+      {conversation !== undefined && <ResolveInChat {...resolve} detail={detail} conversation={conversation} />}
     </footer>}>
     <ReviewThreadMessage timestamp={comment.timestamp} author={<UserAvatar login={comment.actor ?? 'github'} avatarUrl={comment.actorAvatarUrl} size={20} showLogin />}>
       <MarkdownBody posted body={comment.body ?? ''} repository={`${link.reference.owner}/${link.reference.repo}`} suggestion={reviewThreadSuggestion(payload)} />

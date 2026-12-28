@@ -21,7 +21,7 @@ it('shows how far someone’s work is, from the start in a chat to the merge, an
       const step = name => window.webContents.executeJavaScript('ChatWork.' + name + '()');
       const capture = async name => { if (!process.env.SHIFTING_CHAT_CAPTURE) return; await new Promise(done => setTimeout(done, 300)); writeFileSync(process.env.SHIFTING_CHAT_CAPTURE + name + '.png', (await window.webContents.capturePage()).toPNG()); };
       const results = [];
-      for (const [name, picture, width = 1440] of [['start'], ['group', 'group'], ['fix', 'fix'], ['fixed'], ['waits', 'waits'], ['stops'], ['live', 'live'], ['narrow', 'narrow', 620], ['done', 'done'], ['ask', 'ask'], ['asked'], ['reviewed', 'reviewed'], ['cases', 'cases'], ['dark', 'dark'], ['both'], ['story', 'story'], ['page', 'page'], ['paged']]) {
+      for (const [name, picture, width = 1440] of [['start'], ['group', 'group'], ['fix', 'fix'], ['fixed'], ['waits', 'waits'], ['stops'], ['live', 'live'], ['narrow', 'narrow', 620], ['done', 'done'], ['ask', 'ask'], ['asked'], ['resolves', 'resolve-failed'], ['resolvedIt', 'resolved'], ['unresolves'], ['slim', 'resolve-slim', 420], ['reviewed', 'reviewed'], ['cases', 'cases'], ['dark', 'dark'], ['both'], ['last', 'resolve-step'], ['lastDone', 'resolve-next'], ['story', 'story'], ['page', 'page'], ['paged']]) {
         if (window.getSize()[0] !== width) window.setSize(width, 900);
         await step(name).catch(failure => { results.push(name + ': ' + failure.message); });
         if (picture !== undefined) await capture(picture);

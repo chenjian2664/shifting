@@ -13,5 +13,5 @@
  */
 import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
-testBrowserScenarios([{ name: 'says after an approval how far CI is, merges once it passes, says what stops it, and what was pushed since', expected: 10, timeout: 60_000,
+testBrowserScenarios([{ name: 'says after an approval how far CI is, merges once it passes, says what stops it, resolves the last comment, and says what was pushed since', expected: 12, timeout: 60_000,
   fixture: { prefix: 'shifting-chat-merge-', entry: 'src/chat/fixtures/chatMergeBrowser.tsx', global: 'ChatMerge', styles: true, width: 900, height: 700 } }]);

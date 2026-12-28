@@ -174,6 +174,7 @@ button.chat-quote:enabled { cursor: pointer; }
 /* Under an approval: how far CI is, and the merge, which waits for it. It keeps its height as its button comes and goes. */
 .chat-next { display: flex; align-items: center; gap: var(--space-2-5); max-width: 480px; min-height: 48px; box-sizing: border-box; margin: 0 var(--msg-px, var(--space-5)) var(--space-1-5);
   padding: var(--space-1-5) var(--space-2-5) var(--space-1-5) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
+.chat-next > .chat-two { overflow-wrap: anywhere; }
 .chat-next__mark { display: flex; flex: none; color: var(--muted-foreground); }
 .chat-next__mark > svg { width: 18px; height: 18px; }
 /* How far someone's work is: whose it is, what goes on now, and unfolded each step with its time */
@@ -184,7 +185,7 @@ button.chat-quote:enabled { cursor: pointer; }
 .chat-work__face > img { width: 100%; height: 100%; }
 .chat-work__by { position: relative; display: inline-flex; flex: none; }
 .chat-work__by > img { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; background: var(--card); }
-.chat-work code { padding: 0; background: none; font-family: var(--font-mono); font-size: var(--font-size-sm); }
+:is(.chat-work, .chat-next) code { padding: 0; background: none; font-family: var(--font-mono); font-size: var(--font-size-sm); }
 .chat-work__fold { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); height: 28px; padding: 0 var(--space-1-5); border: 0; border-radius: var(--radius-md); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .chat-work__fold:hover { background: var(--hover); }
 .chat-work__now { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; box-sizing: border-box; padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-3-5); border-top: 1px solid var(--border); }
@@ -307,7 +308,15 @@ button.chat-quote:enabled { cursor: pointer; }
 .chat-embed .slate-prs-stats { margin: var(--space-1) 0 0; padding: 0; }
 .chat-embed .slate-prs-stats li { margin: 0; padding: 0; }
 .chat-embed :is(.lrc__title, .pull-diff-code) code { padding: 0; background: none; }
-.chat-embed > .lrc { margin: 0; }
+.chat-embed > .lrc { margin: 0; container: chat-comment / inline-size; }
+/* What can be done with a comment stands on one line: in a narrow card Open on GitHub makes room, as the pull request leads there, too. Taking a
+   Resolve back is rare, so it comes with the pointer or the keyboard, in the room it has. */
+.chat-resolve { margin-left: auto; transition: opacity var(--fade-in); }
+.chat-resolve svg { width: 14px !important; height: 14px !important; }
+.chat-embed [data-review-closed]:not(:hover, :focus-within) .chat-resolve:not([aria-busy]) { opacity: 0; transition: opacity var(--fade-out); }
+.chat-resolve__why { display: flex; flex: 1 0 100%; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2-5) var(--space-1); }
+@container chat-comment (max-width: 380px) { .chat-out { display: none; } }
+@container chat-comment (max-width: 488px) { .chat-start ~ .chat-out { display: none; } }
 /* Quieter than the words over it. */
 .chat-embed .slate-prs-head { align-items: center; }
 .chat-embed .slate-prs-title { font-size: var(--ui-font-size); font-weight: var(--font-weight-regular); line-height: 20px; }

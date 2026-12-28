@@ -44,11 +44,14 @@ const shown = (time: string) => clock(at(time));
 
 const checks = (failing: string[], done: string) => [...Array(12 - failing.length).fill('successful'), ...failing].map((name: string, index) => ({ remoteId: index + 1, name: failing.includes(name) ? name : `check ${index + 1}`,
   status: null, conclusion: null, detailsUrl: null, source: null, startedAt: null, completedAt: iso(done), category: failing.includes(name) ? 'failing' as const : 'successful' as const }));
-const thread = (remoteId: number, line: number, time: string, body: string, resolved = false) => timelineActivity({ actor: 'jane-example', timestamp: iso(time), remoteId }, { path: 'src/payments.ts', line, originalLine: line, side: 'RIGHT', resolved,
+const thread = (remoteId: number, line: number, time: string, body: string, resolved = false, outdated = false) => timelineActivity({ actor: 'jane-example', timestamp: iso(time), remoteId }, { path: 'src/payments.ts', line: outdated ? null : line, originalLine: line, side: 'RIGHT', resolved, outdated,
   diffHunk: '@@ -40,1 +40,4 @@ export async function pay(order: Order) {\n   const order = await load(id);\n+  for (const wait of [1, 5, 25]) {\n+    try { return await charge(order); }\n+    catch { await sleep(wait * 1000); }',
   comments: [timelineComment({ remoteId, reviewId: line === 42 ? 9 : 10, actor: 'jane-example', timestamp: iso(time), body })] });
 const commit = (time: string, commitSha: string) => timelineActivity({ actor: 'Sam Example', eventType: 'committed', timestamp: iso(time), remoteId: null }, { commitSha, commitMessage: 'Never charge an order twice' });
 const review = (time: string, state: string, remoteId: number, commitSha: string) => timelineActivity({ actor: 'jane-example', eventType: 'reviewed', timestamp: iso(time), remoteId, body: null }, { state, commitSha });
+
+/** Whether the comment on line 42 is resolved, and whether whoever looks can push. */
+let resolved = false, pushes = true;
 
 /** Each pull request as GitHub has it by then. */
 function pull(number: number, now: number, more: PullRequestDetailDto['recentActivity'] = []): PullRequestDetailDto {
@@ -56,10 +59,10 @@ function pull(number: number, now: number, more: PullRequestDetailDto['recentAct
   if (number === 43) return prDetail({ ...base, title: 'Raise the upload limit', headRef: 'upload-limit', additions: 57, deletions: 9, changedFiles: 5, checkRuns: checks(['test (node 22)'], '14:21'), recentActivity: [commit('13:00', 'c'.repeat(40)), commit('14:17', 'd'.repeat(40)), commit('14:18', 'e'.repeat(40))] });
   if (number === 44) return prDetail({ ...base, title: 'A setup page for new people', author: 'mira-example', headRef: 'setup', additions: 120, deletions: 4, changedFiles: 3, checkRuns: checks([], '12:00') });
   const merged = now >= at('17:55');
-  const activity = [commit('16:10', 'a'.repeat(40)), thread(42, 42, '16:48', 'If the answer gets lost, the next try charges the card again. Each order needs its own key.', merged), review('16:48', 'COMMENTED', 9, 'a'.repeat(40)), commit('17:20', COMMIT), ...more,
+  const activity = [commit('16:10', 'a'.repeat(40)), thread(42, 42, '16:48', 'If the answer gets lost, the next try charges the card again. Each order needs its own key.', merged || resolved, now >= at('17:20')), review('16:48', 'COMMENTED', 9, 'a'.repeat(40)), commit('17:20', COMMIT), ...more,
     ...more.length > 0 ? [] : [review('17:33', 'APPROVED', 12, COMMIT)], timelineActivity({ actor: 'sam-example', eventType: 'merged', timestamp: iso('17:55'), remoteId: 13 })];
   const pushed = now >= at('17:20');
-  return prDetail({ ...base, title: 'Retry failed payments', headRef: 'retries', additions: pushed ? 102 : 38, deletions: pushed ? 18 : 6, changedFiles: pushed ? 6 : 2, checkRuns: checks([], pushed ? '17:25' : '16:30'), state: merged ? 'merged' : 'open',
+  return prDetail({ ...base, title: 'Retry failed payments', headRef: 'retries', viewerCanWrite: pushes, additions: pushed ? 102 : 38, deletions: pushed ? 18 : 6, changedFiles: pushed ? 6 : 2, checkRuns: checks([], pushed ? '17:25' : '16:30'), state: merged ? 'merged' : 'open',
     mergedAt: merged ? iso('17:55') : null, recentActivity: activity.filter(({ timestamp }) => Date.parse(timestamp ?? '') <= now) });
 }
 
@@ -105,7 +108,7 @@ let state = chatOf(JANE, at('16:49'), []);
 let shares: SharedWork[] = [];
 let tell: (next: SharedWork[]) => void = () => undefined;
 let more: PullRequestDetailDto['recentActivity'] = [];
-/** Why the server doesn't take the next share. */
+/** Why the next share or Resolve isn't taken. */
 let refused: string | null = null;
 const calledWith = (name: string) => calls.filter(([called]) => called === name).map(([, ...args]) => args);
 const provider = (id: string, label: string, model: string) => ({ id, label, readiness: 'READY', diagnostic: '', selectedModel: model, selectedEffort: '', capabilities: { ...NO_AGENT_CAPABILITIES, permissionPolicies: ['AUTO'] },
@@ -154,6 +157,10 @@ export async function start(): Promise<void> {
     findPullRequestTask: async () => null, assignPullRequestAgent: call('assign', () => ({ taskId: 'task', workspaceId: 'repo' })), startAgentTurn: call('turn', () => ({ state: 'RUNNING' })),
     getAgentTask: async () => ({ id: 'task', workspaceId: 'repo', state: 'OPEN', version: 1, laneId: 'codex', checkoutRemovedAt: null, developmentContinuationUnfinished: false, mutationClaim: null }),
     findAgentReview: async () => null, startAgentReview: call('review', () => ({ id: 'review', workspaceId: 'repo' })),
+    setReviewThreadResolved: call('resolve', ((_repo: string, _number: number, _comment: number, now: boolean) => {
+      if (refused !== null) throw new Error(refused);
+      resolved = now;
+    }) as (...args: never[]) => void),
     getSharedWork: async () => shares, onSharedWork: (listener: typeof tell) => { tell = listener; return () => undefined; }, openInAppBrowser: call('browse', () => undefined),
     shareWork: call('share', ((request: ShareRequest) => {
       if (refused !== null) throw new Error(refused);
@@ -174,7 +181,7 @@ export async function fix(): Promise<void> {
   await show(SAM, '16:49', TALK(null, null));
   await until(() => host.querySelector('.chat-embed .lrc') !== null, 'The comment’s card');
   const foot = element('.chat-embed .lrc__foot', host);
-  assert([...foot.querySelectorAll('button')].map(each => each.textContent).join() === 'Fix,Open pull request,Open on GitHub', `What can be done with it: ${foot.textContent}`);
+  assert([...foot.querySelectorAll('button')].map(each => each.textContent).join() === 'Fix,Open pull request,Open on GitHub,Resolve', `What can be done with it: ${foot.textContent}`);
   assert(host.querySelector('.chat-embed__pull') === null, 'Nobody reviews their own pull request');
   await press(textButton('Fix', foot));
   await until(() => document.querySelector('dialog select') !== null, 'The agents are read');
@@ -259,6 +266,58 @@ export async function asked(): Promise<void> {
   assert(JSON.stringify(zoomed.at(-1)) === JSON.stringify({ kind: 'review', workspaceId: 'repo', reviewId: 'review' }), 'It opens the review');
 }
 
+const thread42 = () => element('.chat-embed > .lrc', host);
+/** What can be done with the comment, as far as it shows. */
+const offers = () => [...thread42().querySelectorAll<HTMLElement>('.lrc__foot button')].filter(each => each.checkVisibility()).map(each => each.textContent).join();
+const stands = () => thread42().querySelector('.lrc__resolved') === null ? 'open' : 'resolved';
+
+/** The reviewer resolves her comment in the chat once it's fixed; what GitHub didn't take isn't claimed. */
+export async function resolves(): Promise<void> {
+  await show(JANE, '17:22', TALK(PUSHED, null));
+  await until(() => host.querySelector('.chat-embed > .lrc') !== null, 'The comment’s card');
+  assert(offers() === 'Open pull request,Open on GitHub,Resolve' && stands() === 'open', `Hers to resolve: ${offers()}`);
+  refused = 'GitHub did not answer';
+  await press(textButton('Resolve', thread42()));
+  await until(() => thread42().querySelector('.lrc__foot [role=alert]')?.textContent === 'Not resolved. GitHub did not answer', 'Why it didn’t work');
+  assert(stands() === 'open' && offers().endsWith('Resolve'), 'It’s still open, and can be tried again');
+}
+export async function resolvedIt(): Promise<void> {
+  refused = null;
+  const before = calledWith('resolve').length, target = textButton('Resolve', thread42());
+  // GitHub answers before the second press of the double click, whose button then says Unresolve.
+  for (const detail of [1, 2]) {
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+    await settle();
+  }
+  assert(calledWith('resolve').length === before + 1, `Asked once: ${JSON.stringify(calledWith('resolve'))}`);
+  await until(() => stands() === 'resolved' && offers().endsWith('Unresolve'), `It says so: ${offers()}`);
+  assert(JSON.stringify(calledWith('resolve').at(-1)) === JSON.stringify(['owner/repo', 41, 42, true]) && thread42().querySelector('[role=alert]') === null, `What GitHub was asked: ${JSON.stringify(calledWith('resolve'))}`);
+  await until(() => text('.chat-links').includes('jane-example on #41 · Resolved'), 'And so does the row beside the chat');
+  const back = textButton('Unresolve', thread42());
+  back.blur();
+  await until(() => getComputedStyle(back).opacity === '0', 'Taking it back isn’t in the way');
+}
+export async function unresolves(): Promise<void> {
+  const back = textButton('Unresolve', thread42());
+  back.focus();
+  await until(() => getComputedStyle(back).opacity === '1', 'The keyboard finds it');
+  await press(back);
+  await until(() => stands() === 'open' && offers().endsWith(',Resolve'), `Open again: ${offers()}`);
+  assert(calledWith('resolve').at(-1)?.[3] === false && !resolved, 'GitHub has it so');
+}
+/** A narrow card keeps what can be done on one line; and whoever GitHub wouldn't let has no button. */
+export async function slim(): Promise<void> {
+  const foot = element('.lrc__foot', thread42());
+  await until(() => offers() === 'Open pull request,Resolve', `Open on GitHub makes room: ${offers()}`);
+  assert(foot.getBoundingClientRect().height < 40, `On one line: ${foot.getBoundingClientRect().height}`);
+  pushes = false;
+  // Later than a card keeps what it read.
+  await show(JANE, '17:26', TALK(PUSHED, null));
+  await until(() => host.querySelector('.chat-embed > .lrc') !== null, 'The comment’s card');
+  assert(offers() === 'Open pull request', `Not hers to resolve: ${offers()}`);
+  pushes = true;
+}
+
 /** The author follows the review, then the whole story of the pull request. */
 export async function reviewed(): Promise<void> {
   await show(SAM, '17:30', TALK(PUSHED, REVIEW), { mine: [{ ...shared('message-4', TALK_ID), over: true } as SharedWork] });
@@ -267,10 +326,23 @@ export async function reviewed(): Promise<void> {
   await press(element('.chat-work__fold', card(1)));
   assert(/The agent read what changed in 5 files.*The agent checked its points.*jane-example goes through them/.test(words(card(1))), `Its steps: ${words(card(1))}`);
 }
+/** The author sees that only the comment is left after the approval, and resolves it there: the comment's card says so, too. */
+const nextSays = () => [...host.querySelectorAll('.chat-next .chat-two > span, .chat-next button')].map(each => each.textContent).join(' | ');
+export async function last(): Promise<void> {
+  await show(SAM, '17:45', TALK(PUSHED, null), { mine: [{ ...shared('message-4', TALK_ID), over: true } as SharedWork] });
+  await until(() => nextSays() === '1 unresolved comment | jane-example on payments.ts:42 | Open | Resolve', `What the merge waits for: ${nextSays()}`);
+  assert(stands() === 'open' && offers() === 'Open task,Open pull request,Open on GitHub,Resolve', `And on its card: ${offers()}`);
+}
+export async function lastDone(): Promise<void> {
+  await press(textButton('Resolve', element('.chat-next', host)));
+  await until(() => nextSays() === 'CI passed | 12 of 12 checks | Merge', `The merge is next: ${nextSays()}`);
+  assert(stands() === 'resolved' && offers().endsWith('Unresolve'), `Its card says it, too: ${offers()}`);
+}
 export async function story(): Promise<void> {
   await show(SAM, '17:56', TALK(PUSHED, APPROVED), { mine: [{ ...shared('message-4', TALK_ID), over: true } as SharedWork] });
   await until(() => host.querySelector('.chat-links .agt-pr-icon.is-merged') !== null, 'It’s merged');
   assert([...host.querySelectorAll('.slate-sysmsg')].map(line => line.textContent).join().includes('You merged'), 'What GitHub tells is a line');
+  assert(stands() === 'resolved' && offers() === 'Open task,Open pull request,Open on GitHub', `After the merge nothing is left to resolve: ${offers()}`);
   assert(![...host.querySelectorAll('.slate-sysmsg')].some(line => line.textContent?.includes('approved')), 'The review’s card says that it approved');
   await press(button('Show what happened with #41', host));
   const lines = [...host.querySelectorAll('.chat-story .slate-tl-item')].map(words);

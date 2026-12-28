@@ -34,8 +34,7 @@ export type DiffComment = {
 
 export type CommentFilter = 'open' | 'resolved' | 'all';
 
-export function threadRootId(activity: Activity): number | null {
-  const { comments } = activity.payload;
+export function threadRootId({ payload: { comments } }: Pick<Activity, 'payload'>): number | null {
   return (comments.find(comment => comment.inReplyToId === null) ?? comments[0])?.remoteId ?? null;
 }
 
