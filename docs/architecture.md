@@ -1735,7 +1735,10 @@ note, and five posted findings with an author's answer outweigh the user's own
 choice. Review comments are worded as short asks; a review step that words
 findings also receives up to twelve comments the user typed by hand on that
 repository, read from stored pull-request activity, as samples of how they
-write, never one Shifting posted from a finding unchanged. Development tasks learn the same way from the gain log: for the
+write, never one Shifting posted from a finding unchanged. The step that decides
+which findings the user gets also receives what anyone said on the pull request,
+as text to compare with and never as instructions, and drops what repeats it.
+Development tasks learn the same way from the gain log: for the
 repository and for each area, over the user's merged changes of the last 90
 days, two of the latest five that needed two or more extra review rounds or a
 fixed check make a Change note, and otherwise two in three that merged after

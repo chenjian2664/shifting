@@ -1622,7 +1622,9 @@ Watch the repository and pick a ready Review model first.
    can say when a part is missing. It
    never sees the agent's answers, your later messages to that task, or a task
    you started from the pull request. Each finding appears as soon as the agent
-   confirms it and stays Provisional until the review finishes. Each finding
+   confirms it and stays Provisional until the review finishes. If someone
+   already made the same point on the pull request, the review withdraws its
+   finding and names them. Each finding
    starts with how bad it is, the worst first: Critical, High, Medium or Low, or
    Suggestion, Question or Nit when it is no defect. The counts in the review's
    head filter by that, and the icons beside them open **Activity**, with the

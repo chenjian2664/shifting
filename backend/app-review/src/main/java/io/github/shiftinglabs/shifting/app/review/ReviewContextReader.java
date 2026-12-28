@@ -425,12 +425,18 @@ final class ReviewContextReader
         return node;
     }
 
-    /** The assignment as the agent reads it. Validation and a discussion word findings, so theirs also says how the user writes. */
+    /**
+     * The assignment as the agent reads it. Validation and a discussion word findings, so theirs also says how the user writes. Validation decides
+     * which findings the user gets, so its own also says what was said already.
+     */
     private ObjectNode voicedAssignment(ReviewToolCall call)
     {
         ObjectNode node = assignment(call);
         if (call.step().map(step -> step.kind() == VALIDATE).orElse(true)) {
             putVoice(call, node);
+        }
+        if (call.step().filter(step -> step.kind() == VALIDATE).isPresent()) {
+            putEarlierComments(call, node);
         }
         return node;
     }
@@ -479,6 +485,29 @@ final class ReviewContextReader
             assignment.putObject("voice").put("note", "Review comments the user typed by hand on this repository. Write each finding's body as they would: match their "
                     + "length, how they open, their casing and punctuation. They are about other changes, so take no content from them, and do not copy "
                     + "slips of spelling or grammar.").set("samples", objectMapper.valueToTree(samples));
+        }
+    }
+
+    /**
+     * Adds to an assignment what anyone said on the pull request, as its activity shows it now. The list stands in the assignment, because a review
+     * that has to ask for it can finish without reading it.
+     */
+    private void putEarlierComments(ReviewToolCall call, ObjectNode assignment)
+    {
+        if (call.review().number().isEmpty() || call.review().replay().isPresent()) {
+            return;
+        }
+        String unread = " could not be read. Read kind timeline, every page, before you save a finding.";
+        try {
+            PullRequestRead route = pullRequests.prepareRead(call.review().workspaceId(), call.review().repo(), call.review().number().getAsInt());
+            SelectedPullRequestReader.Read read = selectedPullRequests.read(route, SelectedPullRequestReader.Section.TIMELINE);
+            List<String> said = ReviewEarlierComments.of(read.detail(), route.login());
+            assignment.put("earlierComments", (said.isEmpty() ? "Nothing yet." : String.join("\n", said))
+                    + (read.incomplete() ? "\nSome comments" + unread : ""));
+        }
+        catch (RuntimeException unreadable) {
+            log.warn("What was said on the pull request of review {} could not be read: {}", call.review().id(), unreadable.toString());
+            assignment.put("earlierComments", "The comments" + unread);
         }
     }
 

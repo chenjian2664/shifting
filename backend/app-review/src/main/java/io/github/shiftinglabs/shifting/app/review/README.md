@@ -317,12 +317,28 @@ temporary-file cleanup covers a review that never ends.
 
 ## What was already said
 
+A comment that repeats another person's costs the author an answer and makes the
+user look like they did not read the discussion. So the validation of a pull
+request gets what anyone said there as `assignment.earlierComments`, read when
+the validation begins. It stands in the assignment, because a review that only
+has a tool for it can finish without looking.
+
 [ReviewEarlierComments](ReviewEarlierComments.java) writes one line for each
 review thread, with its place, its first comment and its last reply, for the text
 of each review, and for each comment in the conversation: what is open first, then
 the latest, at most 60. It leaves out the summaries and build notes of bots, what
 a comment folds away, and what only members of a GitLab project see, because
-everyone may read what the review posts.
+everyone may read what the review posts. A list that could not be read says so.
+
+A claim that somebody already made is rejected as `ALREADY_ASKED`, also in other
+words, as part of a wider ask, or as a `+1`, and its finding is withdrawn with who
+said it. It is kept when the source shows that the point was called done and is
+not, or that the earlier comment was wrong. The investigation, the second reader
+and the checker of a full review do not get the list, so they judge the change on
+its own.
+
+What is said after the validation began is not compared. Nothing checks it when
+the user posts.
 
 ## Follow-up on the user's own threads
 
@@ -948,7 +964,7 @@ The implementation is concentrated in the current review service:
 | Test check gate, its outcomes and the comparison with recorded runs | `core.review.ReviewTestCheck`, [ReviewInvestigationWriter](ReviewInvestigationWriter.java), [ReviewTestPaths](ReviewTestPaths.java), `LocalRun` records |
 | Reasons for a rejection, the readers' votes and points set aside | `core.review.ReviewCandidateValidation`, `core.review.ReviewAside`, [ReviewValidationPolicy](ReviewValidationPolicy.java), `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `takeAside` in [ReviewFindingService](ReviewFindingService.java) |
 | Private Maven repository per reviewed head | [ReviewMavenRepository](ReviewMavenRepository.java), `assignment` context, `end` in [AgentReviewService](AgentReviewService.java) |
-| What anyone already said on the pull request, for a read of the new lines | [ReviewEarlierComments](ReviewEarlierComments.java), `said` in [ReviewSweep](ReviewSweep.java) |
+| What anyone already said on the pull request, for the validation and for a read of the new lines | [ReviewEarlierComments](ReviewEarlierComments.java), `earlierComments` in [ReviewContextReader](ReviewContextReader.java), `said` in [ReviewSweep](ReviewSweep.java) |
 | Verdicts on the user's own threads, kept on the findings that opened them | [ReviewOwnThreads](ReviewOwnThreads.java), `own_threads` in [ReviewContextReader](ReviewContextReader.java), `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `core.review.ReviewThreadVerdict`, `ReviewFinding.threadVerdict` |
 | Merge verdict and the reviewer's readiness judgment | [ReviewMergeVerdict](ReviewMergeVerdict.java), `readiness` in `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `core.review.ReviewReadiness` |
 | Comment form and the user's voice | [ReviewCommentForm](ReviewCommentForm.java), [ReviewVoice](ReviewVoice.java), `assignment.voice`, `PrDetailStore.findReviewThreadsStartedBy` |

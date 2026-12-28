@@ -835,11 +835,40 @@ class TestReviewTools
     }
 
     @Test
+    void validationIsHandedWhatAnyoneSaidOnThePullRequest()
+    {
+        selectThreads(reviewThread(51L, 2, false, comment(51L, "somebody", "This can throw."), comment(52L, "author", "It cannot.")));
+
+        JsonNode validating = call("review_get_context", ImmutableMap.of("kind", "assignment"));
+        assertThat(validating.path("kind").asText()).isEqualTo("VALIDATE");
+        assertThat(validating.path("earlierComments").asText()).isEqualTo("- " + DIFF_PATH + " line 2, open. somebody: This can throw. / last reply by author: It cannot.");
+        verify(selectedPullRequests).read(ROUTE, SelectedPullRequestReader.Section.TIMELINE);
+        assertThat(call("review_get_context", ImmutableMap.of("kind", "scope")).path("assignment").has("earlierComments")).as("the copy other context carries").isFalse();
+
+        selectThreads();
+        assertThat(call("review_get_context", ImmutableMap.of("kind", "assignment")).path("earlierComments").asText()).isEqualTo("Nothing yet.");
+        when(selectedPullRequests.read(ROUTE, SelectedPullRequestReader.Section.TIMELINE))
+                .thenReturn(selected(pullRequestDetail(42, "Metadata", ImmutableList.of(), ImmutableList.of(), ImmutableList.of()), Optional.of(HEAD_SHA), true));
+        assertThat(call("review_get_context", ImmutableMap.of("kind", "assignment")).path("earlierComments").asText())
+                .startsWith("Nothing yet.\nSome comments could not be read. Read kind timeline");
+        // A list that cannot be read says so, and never costs the assignment.
+        when(selectedPullRequests.read(ROUTE, SelectedPullRequestReader.Section.TIMELINE)).thenThrow(new IllegalStateException("offline"));
+        JsonNode offline = call("review_get_context", ImmutableMap.of("kind", "assignment"));
+        assertThat(offline.path("earlierComments").asText()).startsWith("The comments could not be read. Read kind timeline");
+        assertThat(offline.path("guidance").asText()).isNotBlank();
+
+        // The readers before it look on their own.
+        advance(COLLECT_EVIDENCE);
+        assertThat(call("review_get_context", ImmutableMap.of("kind", "assignment")).has("earlierComments")).isFalse();
+    }
+
+    @Test
     void aLocalReviewDoesNotReadPullRequestThreads()
     {
         AgentReview original = store.findReview(REVIEW_ID).orElseThrow();
         store.updateReview(withSource(original, OptionalInt.empty(), OptionalLong.empty(), Optional.of("development-task"), Optional.empty()));
         assertThat(call("review_get_context", ImmutableMap.of("kind", "own_threads")).path("threads")).isEmpty();
+        assertThat(call("review_get_context", ImmutableMap.of("kind", "assignment")).has("earlierComments")).isFalse();
         verifyNoInteractions(pullRequests, selectedPullRequests);
     }
 
