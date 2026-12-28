@@ -194,12 +194,12 @@ public class RuleWork
         });
     }
 
-    /** An accepted external operation is observed even after its original rule is changed or removed. */
+    /** An accepted external operation is observed even after its original rule is changed or removed. Only a rule that still stands may send it again. */
     public void reconcileMerge(RuleRun run)
     {
         dispatch(run, () -> {
             try {
-                return merge(run, Optional.empty(), () -> false);
+                return merge(run, Optional.empty(), () -> authorized(run));
             }
             catch (RuntimeException failure) {
                 log.warn("Rule {} could not read its accepted merge for {}", run.ruleId(), run.subject(), failure);

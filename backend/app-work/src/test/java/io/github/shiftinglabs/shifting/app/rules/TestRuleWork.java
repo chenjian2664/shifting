@@ -406,7 +406,7 @@ class TestRuleWork
         }
 
         assertThat(runs.findByRule("removed-rule")).containsExactly(queued.finished(RuleRun.Outcome.MERGED));
-        verifyNoInteractions(rules, reviewer);
+        verifyNoInteractions(reviewer);
     }
 
     @Test

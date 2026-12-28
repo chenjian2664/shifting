@@ -184,8 +184,7 @@ public class AutoMergeService
         Optional<AutoMerge> queued = saved.filter(merge -> merge.outcome().filter(AutoMerge.Outcome.QUEUED::equals).isPresent() && merge.headSha().equals(head));
         if (queued.isPresent()) {
             List<PrTimelineEvent> timeline = detail.orElseThrow().timeline();
-            leftQueue(timeline, queued.orElseThrow().startedAt().orElseThrow()).ifPresent(reason -> store.save(queuesAgain(pr, timeline)
-                    ? queueAgain(pr, queued.orElseThrow()) : queued.orElseThrow().ended(AutoMerge.Outcome.FAILED, reason)));
+            leftQueue(timeline, queued.orElseThrow().startedAt().orElseThrow()).ifPresent(reason -> store.save(dropped(pr, queued.orElseThrow(), timeline, reason)));
             return;
         }
         // A failed merge waits for a new head rather than trying the same one again; without the right to merge it says that instead.
@@ -284,7 +283,8 @@ public class AutoMergeService
             if (!clock.instant().isAfter(latest.orElseThrow().timestamp().plus(CLOCK_SLACK))) {
                 return Optional.empty();
             }
-            String reason = Optional.ofNullable(latest.orElseThrow().payload().mergeQueueRemoval()).flatMap(PrMergeQueueRemoval::reason).map(text -> " (" + text + ")").orElse("");
+            String reason = Optional.ofNullable(latest.orElseThrow().payload().mergeQueueRemoval()).flatMap(PrMergeQueueRemoval::reason)
+                    .map(text -> " (" + text.replace('_', ' ') + ")").orElse("");
             return Optional.of("The merge queue removed the pull request" + reason + "; a new push starts the wait again");
         }
         if (latest.isEmpty() && events.stream().anyMatch(event -> event.event().equals("auto_merge_disabled"))) {
@@ -294,18 +294,28 @@ public class AutoMergeService
     }
 
     /**
-     * Whether a pull request that its merge queue dropped goes in once more: checks failed there, for the first time with this commit, and their
-     * logs say that they may pass.
+     * What comes of a merge that its queue dropped. The pull request goes in once more when checks failed there now, for the first time with this
+     * commit, and their logs say that they may pass; else the merge ends, with what those logs say.
      */
-    private boolean queuesAgain(PullRequest pr, List<PrTimelineEvent> timeline)
+    private AutoMerge dropped(PullRequest pr, AutoMerge queued, List<PrTimelineEvent> timeline, String reason)
     {
         Instant pushed = Optional.ofNullable(pr.headPushedAt()).orElse(Instant.EPOCH);
-        List<PrMergeQueueRemoval> dropped = timeline.stream()
+        // One that somebody took out after an earlier drop stays out.
+        List<PrTimelineEvent> removals = timeline.stream()
                 .filter(event -> event.event().equals("removed_from_merge_queue") && event.timestamp() != null && event.timestamp().isAfter(pushed))
-                .flatMap(event -> Optional.ofNullable(event.payload().mergeQueueRemoval()).stream())
-                .filter(removal -> removal.reason().filter(CHECKS_FAILED::equals).isPresent())
+                .sorted(comparing(PrTimelineEvent::timestamp))
+                .dropWhile(removal -> failedChecks(removal).isEmpty())
                 .toList();
-        return dropped.size() == 1 && reruns.mayPassInQueue(pr, dropped.getFirst().failedChecks());
+        Optional<CheckReruns.Reading> read = removals.size() == 1 ? reruns.readQueue(pr, failedChecks(removals.getFirst()).orElseThrow()) : Optional.empty();
+        return read.filter(CheckReruns.Reading::mayPass).isPresent() ? queueAgain(pr, queued)
+                : queued.ended(AutoMerge.Outcome.FAILED, read.map(found -> "The merge queue dropped it because " + found.why()).orElse(reason));
+    }
+
+    /** The checks that failed in the queue; empty when the removal was for something else. */
+    private static Optional<List<PrMergeQueueRemoval.FailedCheck>> failedChecks(PrTimelineEvent removal)
+    {
+        return Optional.ofNullable(removal.payload().mergeQueueRemoval()).filter(found -> found.reason().filter(CHECKS_FAILED::equals).isPresent())
+                .map(PrMergeQueueRemoval::failedChecks);
     }
 
     /** The merge starts over with the wait it has behind it. All that it takes is checked anew before it is sent. */
@@ -410,11 +420,8 @@ public class AutoMergeService
         if (prior.filter(value -> value.headSha().equals(expectedHead) && value.outcome().filter(AutoMerge.Outcome.QUEUED::equals).isPresent()).isPresent()) {
             AutoMerge queued = prior.orElseThrow();
             List<PrTimelineEvent> timeline = detail.orElseThrow().timeline();
-            Optional<String> left = leftQueue(timeline, queued.startedAt().orElseThrow());
-            if (left.isPresent() && authorized.getAsBoolean() && queuesAgain(pr, timeline)) {
-                return queueAgain(pr, queued);
-            }
-            AutoMerge observed = left.map(reason -> queued.ended(AutoMerge.Outcome.FAILED, reason)).orElse(queued);
+            AutoMerge observed = leftQueue(timeline, queued.startedAt().orElseThrow())
+                    .map(reason -> authorized.getAsBoolean() ? dropped(pr, queued, timeline, reason) : queued.ended(AutoMerge.Outcome.FAILED, reason)).orElse(queued);
             store.save(observed);
             return observed;
         }

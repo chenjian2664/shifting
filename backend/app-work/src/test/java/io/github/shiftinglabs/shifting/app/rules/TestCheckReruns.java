@@ -283,7 +283,7 @@ class TestCheckReruns
         when(model.read(any(), anyString(), anyString(), anyString())).thenReturn("{\"checks\": [{\"check\": 1, \"mayPass\": true, \"why\": \"The machine was lost\"}, "
                 + "{\"check\": 2, \"mayPass\": true, \"why\": \"It only sums up the others\"}]}");
 
-        assertThat(reruns.mayPassInQueue(pr, failed)).isTrue();
+        assertThat(reruns.readQueue(pr, failed)).contains(new CheckReruns.Reading(true, "The machine was lost"));
 
         ArgumentCaptor<String> facts = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> instructions = ArgumentCaptor.forClass(String.class);
@@ -297,12 +297,12 @@ class TestCheckReruns
 
         when(model.read(any(), anyString(), anyString(), anyString())).thenReturn("{\"checks\": [{\"check\": 1, \"mayPass\": false, \"why\": \"ImporterTest fails\"}, "
                 + "{\"check\": 2, \"mayPass\": true, \"why\": \"It only sums up the others\"}]}");
-        assertThat(reruns.mayPassInQueue(pr, failed)).isFalse();
+        assertThat(reruns.readQueue(pr, failed)).contains(new CheckReruns.Reading(false, "test failed: ImporterTest fails"));
         // What cannot be read settles nothing.
         when(model.read(any(), anyString(), anyString(), anyString())).thenThrow(new IllegalStateException("The usage limit is reached"));
-        assertThat(reruns.mayPassInQueue(pr, failed)).isFalse();
-        assertThat(reruns.mayPassInQueue(pr, failed.subList(1, 2))).isFalse();
-        assertThat(reruns.mayPassInQueue(pr, ImmutableList.of())).isFalse();
+        assertThat(reruns.readQueue(pr, failed)).isEmpty();
+        assertThat(reruns.readQueue(pr, failed.subList(1, 2))).isEmpty();
+        assertThat(reruns.readQueue(pr, ImmutableList.of())).isEmpty();
     }
 
     @Test

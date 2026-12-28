@@ -146,7 +146,7 @@ public class CheckReruns
     }
 
     /** What the logs say: whether every check may pass with the same code, and why the first one that settles it failed. */
-    private record Reading(boolean mayPass, String why) {}
+    public record Reading(boolean mayPass, String why) {}
 
     /** A failed check as the logs' reader is told of it. */
     private record Failure(String name, String summary, String log) {}
@@ -241,23 +241,23 @@ public class CheckReruns
     }
 
     /**
-     * Whether the checks that failed on a merge queue's own commit may pass there the next time. Their jobs are none of the pull request's, so
-     * their logs are read by themselves. What cannot be read settles nothing.
+     * What the logs of the checks that failed on a merge queue's own commit say about the next time there; empty when they cannot be read. Their
+     * jobs are none of the pull request's, so their logs are read by themselves.
      */
-    public boolean mayPassInQueue(PullRequest pr, List<PrMergeQueueRemoval.FailedCheck> failed)
+    public Optional<Reading> readQueue(PullRequest pr, List<PrMergeQueueRemoval.FailedCheck> failed)
     {
         if (failed.isEmpty()) {
-            return false;
+            return Optional.empty();
         }
         try {
             PullRequestRoute routing = reads.attentionRoutes(ImmutableList.of(pr)).get(pr.id());
             PullRequestRead route = reads.prepareRead(routing, pr.repo(), pr.number());
-            return read(QUEUE, routing.workspaceId(), pr, route, failed, PrMergeQueueRemoval.FailedCheck::name,
-                    check -> new Failure(check.name(), check.name() + " failed", check.url().map(url -> queueLog(route, url)).orElse(""))).mayPass();
+            return Optional.of(read(QUEUE, routing.workspaceId(), pr, route, failed, PrMergeQueueRemoval.FailedCheck::name,
+                    check -> new Failure(check.name(), check.name() + " failed", check.url().map(url -> queueLog(route, url)).orElse(""))));
         }
         catch (RuntimeException failure) {
             log.warn("Why the merge queue dropped {}#{} could not be read", pr.repo(), pr.number(), failure);
-            return false;
+            return Optional.empty();
         }
     }
 
