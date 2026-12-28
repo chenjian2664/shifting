@@ -2714,6 +2714,31 @@ function askBridge(deliver: (text: string) => Promise<string | null> = async () 
   return { sent };
 }
 
+/** The + of a card's composer opens the lists of stored work, as in every box for an agent. */
+async function picksStoredItemsOnACard(): Promise<void> {
+  const hide = showPage();
+  const view = upFrontFixture({ question: false, waiting: [QUEUE_REVIEW] });
+  const { sent } = askBridge(() => Promise.resolve(null));
+  window.bridge.searchComposerItems = async () => [{ ref: 'jira:cloud:10042', title: 'Expire snapshots', number: 'ICE-7', where: 'ICE', at: '2026-11-25T08:00:00Z' }];
+  try {
+    await settle();
+    await settle();
+    element<HTMLButtonElement>('.assistant-home [aria-label="Add files or work"]', view.host, 'The composer has its +').click();
+    await settle();
+    [...view.host.querySelectorAll<HTMLButtonElement>('.assistant-home [role="menuitem"]')].find(item => item.textContent?.startsWith('Jira tickets'))?.click();
+    await until(() => view.host.querySelector('.assistant-home .agt-mentions [role="option"]') !== null, 'Its list opens');
+    enter(askInput(view.host));
+    await settle();
+    assert(askInput(view.host).value === 'Expire snapshots ICE-7 ' && sent.length === 0, `Return picks it and sends nothing: ${askInput(view.host).value}`);
+    changeInput(askInput(view.host), `${askInput(view.host).value}is the same`);
+    await settle();
+    enter(askInput(view.host));
+    await until(() => sent.length === 1, 'The words are sent');
+    assert(sent[0][1] === '[Expire snapshots ICE-7](jira:cloud:10042) is the same', `The Assistant can open it: ${sent[0][1]}`);
+  }
+  finally { view.dispose(); hide(); }
+}
+
 /**
  * Every card keeps its own unsent words, and they are fixed to it once sent: moving on while a send is under way changes nothing, and
  * words that were not taken come back to their own card only.
@@ -5926,9 +5951,10 @@ async function addsFilesInTheBar(): Promise<void> {
     const bubble = element<HTMLElement>('.ask-bar__panel .agt-user__bubble', host, 'The question shows');
     assert(fileChips(bubble).join() === 'Screen shot.png2 KB' && bubble.querySelector('.ctx-chip__x') === null, `The conversation says what went with it: ${fileChips(bubble).join()}`);
 
-    // The follow-up's own + only takes files, so it opens the picker at once.
     const panel = element<HTMLElement>('.ask-bar__panel .agt-compose', host, 'The answer takes a follow-up');
-    element<HTMLButtonElement>('[aria-label="Add files or photos"]', panel, 'It has its +').click();
+    element<HTMLButtonElement>('[aria-label="Add files or work"]', panel, 'It has its +').click();
+    await settle();
+    element<HTMLButtonElement>('[role="menuitem"]', panel, 'Files come first there, too').click();
     await until(() => fileChips(panel).length === 2, 'They show over the follow-up');
     enter(type(host, 'and this one?'));
     await until(() => calls.sent.length === 3 && fileChips(panel).length === 0, 'They go with it');
@@ -6086,7 +6112,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['lists updates', listsUpdates], ['sends words with a step', sendsWordsWithAStep],
     ['sends the picked answer after its Undo', sendsThePickedAnswerAfterItsUndo],
     ['goes ahead with the one answer', goesAheadWithTheOneAnswer], ['sends the user’s own words', sendsTheUsersOwnWords], ['keeps the card frame in place', keepsTheCardFrameInPlace], ['grows for an open fold', growsForAnOpenFold], ['centers the send arrow', centersTheSendArrow],
-    ['shares a card’s talk between two agents', sharesACardsTalk], ['fits what is shared', fitsWhatIsShared], ['sends straight to a card’s agent', sendsStraightToACardsAgent], ['keeps each card’s words', keepsEachCardsWords],
+    ['shares a card’s talk between two agents', sharesACardsTalk], ['fits what is shared', fitsWhatIsShared], ['sends straight to a card’s agent', sendsStraightToACardsAgent], ['keeps each card’s words', keepsEachCardsWords], ['picks stored items on a card', picksStoredItemsOnACard],
     ['comes back on the card it showed', comesBackOnTheCardItShowed], ['never moves words to another card', neverMovesWordsToAnotherCard], ['offers only a card’s own agents', offersOnlyACardsOwnAgents], ['picks who answers in the line', picksWhoAnswersInTheLine],
     ['asks about one line', asksAboutOneLine], ['keeps what the buttons send in view', keepsWhatTheButtonsSendInView], ['keeps an open report whole while asking', keepsAnOpenReportWholeWhileAsking],
     ['shows what a question is about', showsWhatAQuestionIsAbout],

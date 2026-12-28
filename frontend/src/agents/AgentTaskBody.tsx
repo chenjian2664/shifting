@@ -694,6 +694,7 @@ export function AgentTaskBody({
               mcp={routedToCi ? null : mcpPicker}
               onOpenMcp={routedToCi || mcpPicker === null || mcpDisabled ? undefined : () => setMcpOpen(true)}
               mentions={state.task?.interactive === true} routedToCi={routedToCi}
+              searchIn={state.task?.interactive === true && !routedToCi ? state.task.workspaceId ?? undefined : undefined}
               ciMessageHint={routedToCi ? ciUnavailable ?? (currentCi?.status === 'ACTIVE' ? 'Steer the running CI agent' : 'Send to CI Autofix') : undefined}
               placeholder={question !== null ? 'Waiting for your response…'
                 : status === 'idle' && automationActive && !routedToCi ? 'Draft your next message…' : undefined}

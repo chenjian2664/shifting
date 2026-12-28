@@ -23,11 +23,11 @@ import { dropFiles, useMessageFiles, type MessageFile } from '../assistant/Messa
 import { added } from '../assistant/questionFiles';
 import { errorMessage } from '../errorMessage';
 import { say } from '../said';
-import { AttachButton } from './AddWork';
 import { ConversationQueue, Glyph, RemovedFromQueue } from './AgentConversation';
 import type { DraftImage, TaskModelSelection } from './AgentTasksView';
 import ComposerModelControls from './ComposerModelControls';
 import { shownPicks } from './composerPicks';
+import { useWorkSearch } from './useWorkSearch';
 import { ImageAttachment } from './ImageAttachment';
 import type { AgentBridgePort } from './model';
 import { addToDraft, splitPages, startWords } from './pageBlocks';
@@ -195,8 +195,9 @@ function StartLine({ start: { phase, trouble, stopping, onRetry, onEdit }, provi
 }
 
 /** The task's page from the first second: its message, how far the start is, and a composer for what comes next. */
-export function StartingAgentTask({ start, given = null, draft, images = [], laneId, providers, models, selection, workItem, sourceAttachment, onOpenSettings }: {
+export function StartingAgentTask({ start, workspaceId, given = null, draft, images = [], laneId, providers, models, selection, workItem, sourceAttachment, onOpenSettings }: {
   start: TaskStart;
+  workspaceId?: string;
   /** What the Start button wrote in front of the draft. */
   given?: string | null;
   draft: string;
@@ -225,6 +226,7 @@ export function StartingAgentTask({ start, given = null, draft, images = [], lan
   const latest = useRef(early);
   latest.current = early;
   const files = useMessageFiles({ files: early.files, pictures: start.pictures, inputRef: box, change: update => onEarlyChange({ ...latest.current, files: update(latest.current.files) }) });
+  const work = useWorkSearch({ draft: early.draft, onDraftChange: draft => onEarlyChange({ ...latest.current, draft }), inputRef: box, workspaceId, onAttach: files.attach });
   const [removed, setRemoved] = useState<(EarlyMessage & { key: number })[]>([]);
   const withdraw = (key: number): void => setRemoved(current => current.filter(each => each.key !== key));
   const lineUp = (): void => onEarlyChange({ messages: [...early.messages, { words: early.draft.trim(), files: early.files }], draft: '', files: [] });
@@ -259,9 +261,8 @@ export function StartingAgentTask({ start, given = null, draft, images = [], lan
         {removed.map(message => <RemovedFromQueue key={message.key} onDismiss={() => { withdraw(message.key); dropFiles(message.files); }}
           onUndo={() => { withdraw(message.key); onEarlyChange({ ...early, draft: addToDraft(message.words, early.draft), files: [...message.files, ...early.files] }); box.current?.focus(); }} />)}
         <div className="agt-compose-dock is-task">
-          <Composer inputRef={box} variant="thin" autoFocus aria-label="Message the agent" placeholder="Line up the next message" value={early.draft}
-            onChange={event => onEarlyChange({ ...early, draft: event.target.value })} onSubmit={lineUp} submitEnabled={early.draft.trim() !== ''}
-            onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled onAttach={files.attach} />}
+          <Composer {...work.box} inputRef={box} variant="thin" autoFocus aria-label="Message the agent" placeholder="Line up the next message" onSubmit={lineUp} submitEnabled={early.draft.trim() !== ''}
+            onPaste={files.paste} header={<>{files.chips}{work.list}</>} add={work.add}
             notice={files.error !== null && <p className="assistant-error" role="alert">{files.error}</p>}
             submitContent={<><ListEnd size={14} aria-hidden="true" />Run next</>} submitLabel="Run next" submitTitle="Runs after the first turn finishes"
             trailingActions={!trouble?.over && <StopButton variant="thin" label="Stop starting this task" title="Stops the start and brings your message back"

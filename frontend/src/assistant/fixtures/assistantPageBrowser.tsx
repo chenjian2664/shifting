@@ -110,6 +110,33 @@ async function readsAConversationWhole() {
   finally { view.dispose(); }
 }
 
+/** Files come first in the menu of the +. */
+async function addFile() {
+  element<HTMLButtonElement>('.agt-compose__add [aria-label="Add files or work"]').click();
+  await until(() => document.querySelector('.agt-add-card [role="menuitem"]') !== null, 'The + opens its menu');
+  element<HTMLButtonElement>('.agt-add-card [role="menuitem"]').click();
+}
+
+async function picksStoredWork() {
+  const view = mount('#/assistant/c1', { scripted: { searchComposerItems: async () => [{ ref: 'issue:acme/web#12', title: 'Lists wait for each other', number: '#12', where: 'acme/web', at: '2026-12-01T00:00:00Z' }] } });
+  try {
+    await until(() => pageText().includes('Home waits'), 'The conversation shows');
+    box().focus();
+    changeInput(box(), 'Is it issue:wait');
+    box().setSelectionRange(16, 16);
+    box().dispatchEvent(new Event('select', { bubbles: true }));
+    await until(() => document.querySelector('.agt-mentions [role="option"]') !== null, 'What is stored is listed');
+    box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await until(() => box().value === 'Is it Lists wait for each other #12 ', `Return picks it: ${box().value}`);
+    assert(view.sent.length === 0, 'And sends nothing');
+    box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await until(() => view.sent.length === 1, 'The next one sends');
+    assert(view.sent[0].text === 'Is it [Lists wait for each other #12](issue:acme/web#12)', `The Assistant can open it: ${view.sent[0].text}`);
+    await until(() => bubbles().includes('Is it Lists wait for each other #12'), `The talk shows its title: ${bubbles().join()}`);
+  }
+  finally { view.dispose(); }
+}
+
 async function repliesInThatConversation() {
   const view = mount('#/assistant/c1');
   try {
@@ -122,7 +149,7 @@ async function repliesInThatConversation() {
     await until(() => box.value === '', 'The box empties once the reply is taken');
     await until(() => pageText().includes('Do the same for Week.'), 'The reply shows in the page');
 
-    element<HTMLButtonElement>('.agt-compose__add [aria-label="Add files or photos"]').click();
+    await addFile();
     await until(() => document.querySelector('.agt-compose__box .ctx-chip')?.textContent === 'Q3 crash.log12 KB', 'A file added shows over the words');
     changeInput(box, 'This is its log.');
     box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -198,7 +225,7 @@ async function keepsUnsentWords() {
   try {
     await until(() => pageText().includes('Home waits'), 'A conversation');
     changeInput(box(), 'Is it the cards, or');
-    element<HTMLButtonElement>('.agt-compose__add [aria-label="Add files or photos"]').click();
+    await addFile();
     await until(() => document.querySelector('.assistant-page__files')?.textContent === 'Files aren’t kept when you leave this page.', 'Files say that they are not kept');
     await go('#/assistant/c3', 'Here they are.');
     assert(box().value === '', `Another conversation has words of its own: ${box().value}`);
@@ -459,6 +486,7 @@ async function saysWhenItCannotBeRead() {
 export const run = () => runScenarios([
   ['A conversation reads whole as a page, with the tasks it started beside it', readsAConversationWhole],
   ['A reply on the page goes to that conversation', repliesInThatConversation],
+  ['A reply can name stored work, which its + and a word such as issue: list', picksStoredWork],
   ['The list groups conversations by day, searches titles and opens one', listsConversationsByDay],
   ['⌘N starts a new conversation', startsANewConversation],
   ['Unsent words stay with their conversation', keepsUnsentWords],

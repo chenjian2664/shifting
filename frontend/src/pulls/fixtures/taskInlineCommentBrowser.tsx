@@ -214,9 +214,10 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
     render(); await settle();
     const composer = fixtureElement<HTMLTextAreaElement>('[aria-label="Message the agent"]', host, 'Live task must load its normal composer');
     changeInput(composer, 'Keep my unrelated draft'); await settle();
-    const attach = host.querySelector<HTMLButtonElement>('[aria-label="Add files or photos"]');
+    const attach = host.querySelector<HTMLButtonElement>('[aria-label="Add files or work"]');
     assert(attach !== null && !attach.disabled, 'Fixture must exercise a retained image attachment');
     attach.click(); await settle();
+    fixtureElement<HTMLButtonElement>('.agt-add-card [role="menuitem"]', host, 'Files come first in its menu').click(); await settle();
     if (mode === 'idle') {
       button(host, 'Summary').click(); await settle();
     }

@@ -661,8 +661,10 @@ export async function sendAfterNavigation(): Promise<{ name: string; error?: str
       await until(() => host.textContent?.includes('Earlier answer') === true, 'Load the first task mount');
       const input = element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host, 'The first composer must exist');
       changeInput(input, 'Message before navigation');
-      await until(() => host.querySelector<HTMLButtonElement>('[aria-label="Add files or photos"]')?.disabled === false, 'The task must accept images');
-      host.querySelector<HTMLButtonElement>('[aria-label="Add files or photos"]')?.click();
+      await until(() => host.querySelector<HTMLButtonElement>('[aria-label="Add files or work"]')?.disabled === false, 'The task must accept images');
+      host.querySelector<HTMLButtonElement>('[aria-label="Add files or work"]')?.click();
+      await until(() => host.querySelector('.agt-add-card [role="menuitem"]') !== null, 'The + opens its menu');
+      host.querySelector<HTMLButtonElement>('.agt-add-card [role="menuitem"]')?.click();
       await until(() => host.querySelector('[aria-label="Remove image screenshot.png"]') !== null, 'Attach the screenshot before sending');
       await until(() => host.querySelector<HTMLButtonElement>('[aria-label="Send message"]')?.disabled === false, 'The task must accept a draft');
       host.querySelector<HTMLButtonElement>('[aria-label="Send message"]')?.click();

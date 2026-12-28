@@ -1192,6 +1192,7 @@ To point at a pull request, issue, Jira ticket or work item, type **pr:**,
 **issue:**, **jira:** or **work:** anywhere in the message. The list shows what
 Shifting has stored in every watched repository; words after the colon keep
 the items whose title or number contains them, as in `pr:retry` or `jira:7`.
+**+** opens the same lists, in a follow-up and on a conversation's own page, too.
 A pick shows its title and number in blue, and the Assistant knows which item
 you mean.
 
@@ -2226,8 +2227,8 @@ to insert its title and number as blue text in the composer. Titles longer than
 click it to open the PR. Add any instructions, then send when ready.
 Escape dismisses the picker.
 
-Type **pr:**, **issue:**, **jira:** or **work:** anywhere in a message to pick
-one of this repository's pull requests, open issues or work items, or a Jira
+Type **pr:**, **issue:**, **jira:** or **work:** anywhere in a message to a task, or use
+**+**, to pick one of this repository's pull requests, open issues or work items, or a Jira
 ticket linked to it (every cached ticket when none is). Words after the colon
 keep the items whose title or number contains them. A pick shows its title and
 number in blue; Backspace right after it removes it. When you send, the

@@ -56,6 +56,8 @@ import { approvalDecisions, approvalQuestions, questionAnswers, type ApprovalQue
 import type { QuestionFiles } from '../assistant/questionFiles';
 import Composer, { ComposerAttachments, StopButton } from '../Composer';
 import PageChips from './PageChips';
+import { shownPicks } from './composerPicks';
+import { useWorkSearch } from './useWorkSearch';
 import { joinPages, splitPages, type PageBlock } from './pageBlocks';
 import { prepareAgentInput } from './preparedInput';
 import { AttachButton } from './AddWork';
@@ -1195,8 +1197,8 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
               <span className="agt-queue__pill" title={input.pauseReason ?? undefined}>{QUEUE_LABELS[state] ?? 'Waiting'}</span>
             )}
             {state === 'STARTING' && <Spinner className="agt-muted" />}
-            <span className="agt-queue__text" title={input.preview}>
-              {input.preview}
+            <span className="agt-queue__text" title={shownPicks(input.preview).text}>
+              <PickedText text={input.preview} />
               {state === 'UNCERTAIN' && <span className="agt-muted"> — never re-sends by itself</span>}
             </span>
             {(input.attachmentCount ?? 0) > 0 && (
@@ -1705,7 +1707,7 @@ export function ConversationComposer({
   sendEnabled, steerEnabled, queueEnabled, models, model, effort, serviceTier, provider = '',
   onSelectModel, providers, laneId, onSelectProvider, onAttach, attachEnabled = false,
   attachTitle = 'Files can’t be added here', attachments = [], previews = {}, onRemoveAttachment, automation, mcp,
-  composerRef, onPaste, files, connection, closing = false, mentions = false, onOpenMcp, routedToCi = false, ciMessageHint,
+  composerRef, onPaste, files, connection, closing = false, mentions = false, searchIn, onOpenMcp, routedToCi = false, ciMessageHint,
   placeholder,
   steerTitle = 'Sends into the running turn now', queueTitle = 'Runs after this turn finishes',
   stopLabel = 'Stop this turn', stopTitle = 'Interrupts the running turn and waits for its work to stop', stopping = false, turnControls = true,
@@ -1752,6 +1754,8 @@ export function ConversationComposer({
   closing?: boolean;
   /** Completes @ci and @split-work; on for the user's own task conversation. */
   mentions?: boolean;
+  /** The repository whose issues, tickets, work items and pull requests can be added, where the agent can open them. */
+  searchIn?: string;
   /** Offers /mcp, which opens the MCP server picker. */
   onOpenMcp?: () => void;
   routedToCi?: boolean;
@@ -1773,14 +1777,20 @@ export function ConversationComposer({
   const [mention, setMention] = useState<Mention | null>(null);
   const [chosen, setChosen] = useState(0);
   // What pages attached waits after the words as chips; the field holds only the words.
-  const { words: field, pages } = splitPages(value);
-  const change = (text: string): void => onChange(joinPages(text, pages));
+  const { words, pages } = splitPages(value);
+  const work = useWorkSearch({
+    draft: words, onDraftChange: text => onChange(joinPages(text, pages)), inputRef, workspaceId: searchIn, disabled: searchIn === undefined || sending || disabled || closing,
+    onAttach: (files !== undefined || attachEnabled) ? files?.attach ?? onAttach : undefined,
+  });
+  // As the field shows them: what was picked stands there with its title.
+  const field = work.box.value;
+  const { change } = work;
   const pictured = (name: string) => attachments.find(attachment => attachment.name === name);
   const pictureNames = new Set(pages.flatMap(page => page.kind === 'picture' ? [page.name] : []));
   const removePage = (page: PageBlock): void => {
     const picture = page.kind === 'picture' ? pictured(page.name) : undefined;
     if (picture !== undefined) onRemoveAttachment?.(picture.id);
-    onChange(joinPages(field, pages.filter(each => each !== page)));
+    onChange(joinPages(words, pages.filter(each => each !== page)));
   };
   const activeMention = (mentions || mention?.prefix === '/') && !disabled && mention?.value === field ? mention : null;
   const active = activeMention === null ? null : activeMention.options[Math.min(chosen, activeMention.options.length - 1)];
@@ -1827,7 +1837,7 @@ export function ConversationComposer({
   });
   return (
     <div className="agt-compose-dock is-task">
-      <Composer variant="thin" inputRef={setComposerRef} value={field} busy={sending} disabled={disabled}
+      <Composer variant="thin" inputRef={setComposerRef} value={field} inlineHighlights={work.box.inlineHighlights} busy={sending} disabled={disabled}
         aria-label="Message the agent" placeholder={connection === 'connecting' ? 'Connecting…' : closing ? 'Closing…'
           : placeholder ?? (running && turnControls && !routedToCi ? 'Add to this turn, or line up the next one' : 'Send a follow-up…')}
         onSubmit={onSend} submitEnabled={sendEnabled} showSubmit={!running || routedToCi}
@@ -1842,6 +1852,7 @@ export function ConversationComposer({
             preview: <AttachmentTile attachment={attachment} preview={previews[attachment.id]} compact /> }))}
             disabled={sending} onRemove={onRemoveAttachment} />
           {files?.chips}
+          {work.list}
           {activeMention !== null && <div className="agt-mentions" id={mentionId} role="listbox" aria-label="Mentions">
             {activeMention.options.map(each => <button key={each.name} type="button" id={`${mentionId}-${each.name}`} role="option"
               aria-selected={each === active} tabIndex={-1} onMouseDown={event => event.preventDefault()} onClick={() => select(each.name)}>
@@ -1853,19 +1864,21 @@ export function ConversationComposer({
           {ciMessageHint && <div className="agt-compose__hint" id={`${mentionId}-hint`} role="status">{ciMessageHint}</div>}
           {files?.error && <p className="assistant-error" role="alert">{files.error}</p>}
         </>}
-        aria-autocomplete={mentions || onOpenMcp !== undefined ? 'list' : undefined} aria-controls={activeMention !== null ? mentionId : undefined}
-        aria-activedescendant={active !== null ? `${mentionId}-${active.name}` : undefined}
+        aria-autocomplete={mentions || onOpenMcp !== undefined || searchIn !== undefined ? 'list' : undefined} aria-controls={activeMention !== null ? mentionId : work.box['aria-controls']}
+        aria-activedescendant={active !== null ? `${mentionId}-${active.name}` : work.box['aria-activedescendant']}
         aria-describedby={ciMessageHint ? `${mentionId}-hint` : undefined}
-        onChange={event => { change(event.target.value); updateMention(event.currentTarget); }} onPaste={files?.paste ?? onPaste}
-        onFocus={event => updateMention(event.currentTarget)} onSelect={event => updateMention(event.currentTarget)}
-        onBlur={() => setMention(null)}
-        onCompositionStart={() => { composing.current = true; setMention(null); }}
-        onCompositionEnd={event => { composing.current = false; updateMention(event.currentTarget); }}
+        onChange={event => { work.box.onChange?.(event); updateMention(event.currentTarget); }} onPaste={files?.paste ?? onPaste}
+        onFocus={event => { work.box.onFocus?.(event); updateMention(event.currentTarget); }} onSelect={event => { work.box.onSelect?.(event); updateMention(event.currentTarget); }}
+        onBlur={event => { work.box.onBlur?.(event); setMention(null); }}
+        onCompositionStart={event => { work.box.onCompositionStart?.(event); composing.current = true; setMention(null); }}
+        onCompositionEnd={event => { work.box.onCompositionEnd?.(event); composing.current = false; updateMention(event.currentTarget); }}
         onKeyDown={event => {
+          work.box.onKeyDown(event);
+          if (event.defaultPrevented) return;
           if (activeMention !== null && active !== null) {
             if (event.key === 'Escape') {
               event.preventDefault();
-              dismissedMention.current = { value, start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd };
+              dismissedMention.current = { value: field, start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd };
               setMention(null);
               return;
             }
@@ -1894,8 +1907,8 @@ export function ConversationComposer({
           </>}
           <StopButton variant="thin" label={stopLabel} title={stopTitle} disabled={starting} stopping={stopping} onStop={onStop} />
         </>}
-        add={turnControls && <AttachButton title={files === undefined ? attachTitle : 'Add files or photos (⌘U)'} enabled={(files !== undefined || attachEnabled) && !sending && !disabled && !closing}
-          onAttach={files?.attach ?? onAttach} />}
+        add={turnControls && (searchIn !== undefined ? work.add : <AttachButton title={files === undefined ? attachTitle : 'Add files or photos (⌘U)'} enabled={(files !== undefined || attachEnabled) && !sending && !disabled && !closing}
+          onAttach={files?.attach ?? onAttach} />)}
         end={turnControls && <ComposerModelControls models={models} model={model} effort={effort} serviceTier={serviceTier} provider={provider}
           providers={providers} laneId={laneId} onSelectProvider={onSelectProvider} onSelectModel={onSelectModel}
           disabled={sending || disabled || closing} modelLabel="Model and effort for the next message" />}>

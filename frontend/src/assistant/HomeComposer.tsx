@@ -84,7 +84,7 @@ function AskBox({ target, caret }: {
   const { about } = target;
   const picks = usePickedDraft(draft.text, text => keepDraft(id, { text }), input);
   const agents = target.agents;
-  const suggestions = useTaskSuggestions({ draft: picks.text, onDraftChange: picks.change, inputRef: input, disabled: target.busy, backport: false, artifacts: false,
+  const suggestions = useTaskSuggestions({ draft: picks.text, onDraftChange: picks.change, inputRef: input, disabled: target.busy, backport: false, artifacts: false, onPick: picks.pick,
     agents: agents.map(agent => ({ name: agent.mention, detail: agent.detail, face: agent.who.face })) });
 
   // An agent named first answers in place of the one picked.

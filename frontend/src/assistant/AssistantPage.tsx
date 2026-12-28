@@ -15,7 +15,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { CircleCheck, Globe, History, MessageCircleQuestion, Search, SquarePen, TriangleAlert } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { AttachButton } from '../agents/AddWork';
+import { useWorkSearch } from '../agents/useWorkSearch';
 import RoleModel from '../agents/RoleModel';
 import Composer, { StopButton } from '../Composer';
 import { AboutChip } from '../ContextChip';
@@ -75,6 +75,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
     left.current = false;
     return () => { left.current = true; dropFiles(unsent.current); };
   }, []);
+  const work = useWorkSearch({ draft, onDraftChange: words => keepUnsentWords(id, words), inputRef: input, disabled: sending, onAttach: added.attach });
   const tasks = useRunningTasks();
   const items = chat?.items ?? [];
   const running = chat?.running ?? false;
@@ -96,7 +97,6 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
     setFailure(null);
     void action.catch(() => setFailure(message));
   };
-  const attach = <AttachButton title="Add files or photos (⌘U)" enabled={!sending} onAttach={added.attach} />;
   const submit = () => {
     const text = draft.trim();
     if (!chatEnabled || text === '' || sending) return;
@@ -135,21 +135,21 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
           </div>
           <div className="assistant-page__foot">
             {chatEnabled ? (
-              <Composer variant={shape} inputRef={input} aria-label="Reply to the Assistant" placeholder={items.length === 0 ? 'Ask a question, or say what needs doing' : 'Reply or ask a follow-up'}
-                value={draft} maxLength={16 * 1024} busy={sending}
-                onChange={event => keepUnsentWords(id, event.target.value)} onSubmit={submit} submitEnabled={draft.trim() !== '' && !sending} showSubmit={!running || draft.trim() !== ''}
+              <Composer {...work.box} variant={shape} inputRef={input} aria-label="Reply to the Assistant" placeholder={items.length === 0 ? 'Ask a question, or say what needs doing' : 'Reply or ask a follow-up'}
+                maxLength={16 * 1024} busy={sending} onSubmit={submit} submitEnabled={draft.trim() !== '' && !sending} showSubmit={!running || draft.trim() !== ''}
                 submitLabel={busy ? 'Send after the current reply' : 'Send to the Assistant'} submitTitle={busy ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
                 header={<>
                   <AboutChip about={about} onRemove={() => { keepUnsentAbout(id, null); input.current?.focus(); }} />
                   {added.chips}
+                  {work.list}
                 </>}
-                onPaste={added.paste} add={shape === 'thin' && attach}
+                onPaste={added.paste} add={shape === 'thin' && work.add}
                 notice={<>
                   {files.length > 0 && <p className="assistant-page__files" role="note">Files aren’t kept when you leave this page.</p>}
                   {(added.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{added.error ?? error ?? failure}</p>}
                 </>}
                 trailingActions={running && draft.trim() === '' && <StopButton variant={shape} label="Stop this reply" stopping={stopping} onStop={stop} />}
-                end={<RoleModel type="DEVELOPMENT" />}>{shape === 'fat' && attach}</Composer>
+                end={<RoleModel type="DEVELOPMENT" />}>{shape === 'fat' && work.add}</Composer>
             ) : <p className="assistant-page__off">Turn on the Assistant in <a href={settingsRoute('assistant')}>Settings</a> to reply here.</p>}
           </div>
         </section>

@@ -17,8 +17,9 @@ import { ArrowUpRight, ArrowUpToLine, Clock, CornerDownRight, Crosshair, FileTex
 import { IconButton } from '../cards/Card';
 import Composer, { StopButton } from '../Composer';
 import { AboutChip, ContextChip, withAbout, type About } from '../ContextChip';
-import AddWork, { AttachButton } from '../agents/AddWork';
+import AddWork from '../agents/AddWork';
 import { shownPicks } from '../agents/composerPicks';
+import { useWorkSearch } from '../agents/useWorkSearch';
 import RepositoryPicker from '../agents/RepositoryPicker';
 import RoleModel from '../agents/RoleModel';
 import { usePickedDraft } from '../agents/usePickedDraft';
@@ -161,6 +162,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const picks = usePickedDraft(draft, setDraft, input);
   const added = useMessageFiles({ files, change: update => keepUnsentFiles(NEW, update), inputRef: input });
   const replyAdded = useMessageFiles({ files: replyFiles, change: update => keepUnsentFiles(conversation, update), inputRef: replyInput });
+  const replyWork = useWorkSearch({ draft: reply, onDraftChange: words => keepUnsentWords(conversation, words), inputRef: replyInput, disabled: sending, onAttach: replyAdded.attach });
   const repository = screen === null ? null : /^(?:pr|issue):([^#]+)#/.exec(screen)?.[1] ?? (screen.startsWith('ws:') ? screen.slice(3) : null);
   const onScreenRepo = repository?.includes('/') === true ? repository : null;
   // A task command's repository list leads with the repository on screen.
@@ -589,14 +591,14 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
             </div>
             {notes.map((note, index) => <div key={index} className="assistant-waiting-line">{note}</div>)}
             {(replyAdded.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{replyAdded.error ?? error ?? failure}</p>}
-            <Composer variant="thin" inputRef={replyInput} onPaste={replyAdded.paste}
+            <Composer {...replyWork.box} variant="thin" inputRef={replyInput} onPaste={replyAdded.paste}
               header={<>
                 <AboutChip about={replyAbout} onRemove={() => { keepUnsentAbout(conversation, null); replyInput.current?.focus(); }} />
                 {replyAdded.chips}
+                {replyWork.list}
               </>}
-              add={<AttachButton title="Add files or photos (⌘U)" enabled={!sending} onAttach={replyAdded.attach} />}
-              aria-label="Ask a follow-up" placeholder="Ask a follow-up" value={reply} maxLength={16 * 1024} busy={sending}
-              onChange={event => keepUnsentWords(conversation, event.target.value)} onSubmit={followUp} submitEnabled={reply.trim() !== '' && !sending} showSubmit={!stops}
+              add={replyWork.add}
+              aria-label="Ask a follow-up" placeholder="Ask a follow-up" maxLength={16 * 1024} busy={sending} onSubmit={followUp} submitEnabled={reply.trim() !== '' && !sending} showSubmit={!stops}
               submitLabel={busy ? 'Send after the current reply' : 'Send the follow-up'} submitTitle={busy ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
               trailingActions={stops && <StopButton variant="thin" label="Stop this reply" stopping={stopping} onStop={stop} />}
               end={<>

@@ -42,5 +42,5 @@ it('reads a conversation as a page, replies there, lists conversations by day, s
     `,
   });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(12);
+  expect(results).toHaveLength(13);
 }, deadline(SCREENSHOTS ? 90_000 : 45_000));
