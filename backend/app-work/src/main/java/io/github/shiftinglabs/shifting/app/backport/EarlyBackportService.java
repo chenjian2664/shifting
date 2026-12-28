@@ -223,9 +223,10 @@ public class EarlyBackportService
     /** The user's click. It covers the branch and the draft pull request in the fork, and nothing on the pull request's own side. */
     public View start(String workspaceId, int number, String destination)
     {
-        String id = stableId("early-backport:" + workspaceId + ":" + number + ":" + destination).toString();
-        return withLock(locks.get(id), () -> {
-            Optional<EarlyBackport> saved = store.find(id).filter(each -> each.state() == State.ACTIVE);
+        String place = stableId("early-backport:" + workspaceId + ":" + number + ":" + destination).toString();
+        return withLock(locks.get(place), () -> {
+            Optional<EarlyBackport> saved = store.list().stream().filter(each -> each.state() == State.ACTIVE && each.sourceWorkspaceId().equals(workspaceId)
+                    && each.number() == number && each.targetWorkspaceId().equals(destination)).findFirst();
             if (saved.isPresent()) {
                 return view(saved.orElseThrow(), true);
             }
@@ -238,16 +239,17 @@ public class EarlyBackportService
             PullRequestIdentity pr = identity(source, number);
             checkArgument(pr.state() == PullRequestIdentity.State.OPEN, "This pull request is not open any more; backport it after the merge");
             WorkspaceRepositoryContext fork = repositories.requireReadyRepository(destination);
+            // A stopped one can start again. It keeps its row, which keeps its task behind the wall and its pull request a draft.
+            TaskId target = TaskId.random();
+            String id = stableId("early-backport:" + place + ":" + target).toString();
             EarlyCommits.Range range = commits.fetch(fork.repository(), id, workspaceId, url(source), integrations.of(source.server()).contents().headRef(number), pr.baseBranch());
             checkArgument(!range.commits().isEmpty(), "This pull request has no commits to copy");
-            // A stopped one can start again; its old task keeps what it made.
-            TaskId target = TaskId.random();
             Instant now = clock.instant();
             EarlyBackport fresh = new EarlyBackport(id, workspaceId, source.monitoredRepository().fullName(), number,
                     pullRequestTasks.find(workspaceId, source.monitoredRepository().fullName(), number).map(task -> task.id().toString()), destination, target.toString(),
                     range.head(), false, Optional.empty(), Optional.empty(), State.ACTIVE, Optional.empty(), 0, now, now);
             // Saved first: the wall between both sides stands before the task has its first word.
-            EarlyBackport backport = store.find(id).map(old -> store.save(fresh.withVersion(old.version()))).orElseGet(() -> store.createOrGet(fresh));
+            EarlyBackport backport = store.createOrGet(fresh);
             String title = pullRequest(backport).map(PullRequest::title).orElse(EarlyBackportOrders.name(backport));
             try {
                 create(backport, target, EarlyBackportOrders.first(backport, title, range), key(backport));

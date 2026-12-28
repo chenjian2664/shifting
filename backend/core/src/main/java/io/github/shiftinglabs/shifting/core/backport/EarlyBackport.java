@@ -135,10 +135,13 @@ public record EarlyBackport(
         }
     }
 
-    /** Whether its own pull request must stay a draft: what it copies has not landed, or the task was not given what landed. */
+    /**
+     * Whether its own pull request must stay a draft: what it copies has not landed, or the task was not given what landed. A stopped one
+     * stays one too, since a pull request that was turned down or is no longer followed may not go in by itself.
+     */
     public boolean holdsDraft()
     {
-        return state == State.ACTIVE && !merged;
+        return !merged;
     }
 
     /** The text without a link to the copied pull request's repository, since a host may show one on the other side: each becomes code that says the same. */

@@ -43,7 +43,7 @@ class TestEarlyBackport
         assertThat(backport.holdsDraft()).isTrue();
         assertThat(backport.copied("b".repeat(40), false, NOW).holdsDraft()).isTrue();
         assertThat(backport.copied("b".repeat(40), true, NOW).holdsDraft()).isFalse();
-        assertThat(backport.stopped(Optional.empty(), NOW).holdsDraft()).isFalse();
+        assertThat(backport.stopped(Optional.empty(), NOW).holdsDraft()).isTrue();
     }
 
     private static EarlyBackport backport()

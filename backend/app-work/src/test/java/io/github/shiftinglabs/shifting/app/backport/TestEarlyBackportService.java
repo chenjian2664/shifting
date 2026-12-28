@@ -187,7 +187,7 @@ class TestEarlyBackportService
         when(pullRequestTasks.assign("public", "test/project", 7)).thenReturn(development);
         when(creator.createRelated(any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
             // The wall is up before the fork's task hears its first word.
-            assertThat(saved.values()).singleElement().satisfies(each -> assertThat(each.targetTaskId()).isEqualTo(call.getArgument(0).toString()));
+            assertThat(saved.values()).anySatisfy(each -> assertThat(each.targetTaskId()).isEqualTo(call.getArgument(0).toString()));
             return task(call.getArgument(0));
         });
         when(taskService.get(any())).thenAnswer(call -> tasks.find(call.<TaskId>getArgument(0)).orElseThrow());
@@ -350,6 +350,18 @@ class TestEarlyBackportService
         when(clock.instant()).thenReturn(NOW.plus(Duration.ofMinutes(11)));
         service.advance(id);
         assertThat(backport().copiedHead()).isEqualTo(head());
+    }
+
+    @Test
+    void aCopyThatIsStartedAgainLeavesTheFirstOneHeld()
+    {
+        EarlyBackportService.View first = service.start("public", 7, "fork");
+        assertThat(service.start("public", 7, "fork").id()).isEqualTo(first.id());
+        service.stop("public", first.id());
+        EarlyBackportService.View second = service.start("public", 7, "fork");
+        assertThat(second.targetTaskId()).isNotEqualTo(first.targetTaskId());
+        assertThat(saved.values()).hasSize(2).allSatisfy(each -> assertThat(each.holdsDraft()).isTrue());
+        assertThat(saved.get(first.id()).state()).isEqualTo(EarlyBackport.State.STOPPED);
     }
 
     @Test
