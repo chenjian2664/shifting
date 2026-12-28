@@ -133,7 +133,7 @@ import { CodeTerminals, parseTerminalLaunch, terminalEnvironment } from './termi
 import { Dictation } from './dictation/dictation';
 import { HelperClient, type HelperReply } from './companion/HelperClient';
 import { startChat } from './chat/chatMain';
-import { registerSharedWork, type WorkProgress } from './chat/sharedWork';
+import { registerSharedWork, type ShareRequest, type WorkProgress } from './chat/sharedWork';
 import { joinCode } from './chat/model';
 import { isLidClosedMode, parseLidClosedStatus } from './settings/lidClosedModel';
 import { CompanionHost, hardwareModel, type MacFacts } from './companion/CompanionHost';
@@ -958,6 +958,7 @@ const companion = new CompanionHost({
       mainWindow?.webContents.send('companion:open-task');
     }).catch(error => console.warn('Unable to open the task the iPhone asked for', error));
   },
+  shareWork: request => void showRequested(request),
 });
 const pairingApproval = new PairingApprovalPrompt(async () => {
   await ensureWindow();
@@ -1042,6 +1043,21 @@ const { feed: chatFeed, work: sharedWork, open: openChat } = startChat({ helper:
     },
   } });
 companionHelper.onChatChange = () => void chatFeed.hint();
+
+/** The chat may only just connect, as when the Mac woke for this. */
+// ponytail: a minute of tries; wait for the connection itself once that isn't enough.
+async function showRequested(request: ShareRequest): Promise<void> {
+  for (let left = 12; ; left--) {
+    try {
+      await sharedWork.share(request);
+      return;
+    }
+    catch (failure) {
+      if (left === 0) return console.warn('Unable to show in the chat what the iPhone started', failure);
+    }
+    await new Promise(resolve => setTimeout(resolve, 5_000));
+  }
+}
 
 const agentSubscriptions = new AgentSubscriptions((taskId, after, signal) => fetch(
   taskUrl(taskId, '/stream')

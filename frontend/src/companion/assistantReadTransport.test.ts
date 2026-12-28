@@ -87,7 +87,7 @@ it('sends a workspace by the same id in Home and in the catalog, which the phone
   const workspace = { name: 'Repository', repository: 'owner/repo', watched: true, hostingAccountID: 8, hostingRepositoryID: 70, provider: 'GITHUB',
     serverHost: 'github.com', lastMetadataSyncAt: null, hostingLogin: 'riley' };
   for (const id of ['workspace', '7C9E6679-7425-40DE-944B-E07FC1F90AE7', '7c9e6679-7425-40de-944b-e07fc1f90ae7', 'Owner.Repo:1']) {
-    const catalog = { version: 1, generatedAt: 1, truncated: false, workspaces: [{ ...workspace, id }], circles: [], mac: { model: null, version: '0.6.0' } };
+    const catalog = { version: 1, generatedAt: 1, truncated: false, workspaces: [{ ...workspace, id }], circles: [], agents: [], mac: { model: null, version: '0.6.0' } };
     const listed = JSON.parse(Buffer.from(readProjection({ kind: 'catalog' }, catalog), 'base64').toString()).workspaces[0].id;
     const passed = JSON.parse(Buffer.from(readProjection({ kind: 'assistantHome' }, { ...home, picks: [{ ...pick, subject: { ...subject, workspaceID: id } }] }), 'base64').toString());
     expect([listed, passed.picks[0].subject.workspaceID]).toEqual([id, id]);

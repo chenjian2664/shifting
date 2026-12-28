@@ -198,6 +198,23 @@ private func fixture(replacing old: String = "", with new: String = "") throws -
   for commits in [[range[0], range[0]], ["main"], Array(repeating: range[0], count: 251)] {
     #expect(throws: RequestError.invalidField("commits")) { try request(.startReview(target: target, commits: commits)) }
   }
+  // Both may ask that a chat shows how far they are.
+  let conversation = try #require(UUID(uuidString: "0B1C2D3E-1111-4222-8333-000000000001"))
+  let steps = WorkShare(conversation: conversation, pull: "owner/repo#42", comments: [77], whom: [1002])
+  let shown = try request(.startReview(target: target, commits: [], share: WorkShare(conversation: conversation, pull: "owner/repo#42", whom: [1001], again: true)))
+  #expect(try RemoteRequest.decode(shown.encoded()) == shown)
+  let fix = try request(.fixComments(workspaceID: "workspace", number: 42, comments: [77], agent: "codex", share: steps))
+  #expect(try RemoteRequest.decode(fix.encoded()) == fix)
+  // The computer's own test reads this very text.
+  #expect(try String(decoding: fix.encoded(), as: UTF8.self)
+    .contains(#"{"agent":"codex","comments":[77],"kind":"fixComments","number":42,"share":{"again":false,"comments":[77],"conversation":"0b1c2d3e-1111-4222-8333-000000000001","pull":"owner/repo#42","whom":[1002]},"workspaceID":"workspace"}"#))
+  #expect(try !String(decoding: request(.fixComments(workspaceID: "workspace", number: 42, comments: [77])).encoded(), as: UTF8.self).contains("agent"))
+  for comments in [[], [77, 77], [0], Array(1 ... 11)] as [[Int64]] {
+    #expect(throws: RequestError.invalidField("comments")) { try request(.fixComments(workspaceID: "workspace", number: 42, comments: comments)) }
+  }
+  #expect(throws: RequestError.invalidField("pull")) {
+    try request(.fixComments(workspaceID: "workspace", number: 42, comments: [77], share: WorkShare(conversation: conversation, pull: "nowhere", whom: [])))
+  }
   let tap = try request(.homeAction(card: "decision:0b7e9a52-6d4c-4b8e-9a51-2f0c6e1d3a77", option: "allowOnce"))
   #expect(try RemoteRequest.decode(tap.encoded()).operation == .homeAction(card: "decision:0b7e9a52-6d4c-4b8e-9a51-2f0c6e1d3a77", option: "allowOnce"))
   #expect(try String(decoding: JSONEncoder().encode(tap.operation), as: UTF8.self).contains("\"findings\":[]"))

@@ -156,7 +156,8 @@ Each operation has an explicit `kind` string:
 | `startTask` | `workspaceID`, `prompt` |
 | `startWorkItem` | `workspaceID`, `workItemID`, `expectedRevision`, `source` |
 | `continueTask` | `workspaceID`, `taskID`, `expectedTaskVersion`, `text` |
-| `startReview` | `target` (complete PR identity and displayed head) |
+| `startReview` | `target` (complete PR identity and displayed head), `commits`, optional `share` |
+| `fixComments` | `workspaceID`, `number`, `comments` (GitHub IDs of review comments), optional `agent` and `share` |
 | `stop` | `target` (execution identity) |
 | `steer` | `target` (execution identity), `text` |
 | `replyToDecision` | `decisionID`, `taskID`, `turnID`, `sourceDeadline`, `answer` |
@@ -167,6 +168,10 @@ An execution target is `{kind:"task",taskID,turnID}` or
 Assistant context contains `visible` and `observedPullRequests` arrays, plus
 optional `onScreen`; omit `onScreen` when absent. IDs remain scoped to the
 request's destination Mac.
+
+A `share` asks the Mac's app to show in a chat how far what it starts is:
+`{conversation,pull,comments,whom,again}`, with `pull` as `owner/repo#12`.
+The Mac's backend carries it to the app and does nothing with it.
 
 A decision answer is `{kind:"approval",decision:"allowOnce"|"deny"}` or
 `{kind:"question",answers:{questionID:answer}}`. Question maps contain 1–16

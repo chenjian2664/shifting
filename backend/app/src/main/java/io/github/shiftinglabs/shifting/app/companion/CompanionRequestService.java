@@ -19,11 +19,14 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.Authorization;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.FindingAction;
+import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.FixComments;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.HomeAction;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.Receipt;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.Receipts;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.Request;
+import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.Share;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.SignedRequest;
+import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.StartReview;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.SubmitReview;
 import io.github.shiftinglabs.shifting.core.domain.CompanionRequest;
 import io.github.shiftinglabs.shifting.core.store.CompanionRequestStore;
@@ -325,7 +328,25 @@ public class CompanionRequestService
         String message = value.state() == CompanionRequest.State.COMPLETED && value.protectedOutcome()
                 ? "Assistant accepted the message; an action is still running or its outcome needs checking" : value.message();
         return new Receipt(1, value.id(), value.grantId(), value.phoneId(), value.macId(), value.accountScope(), value.wireHash(), value.requestExpiresAt(), value.revision(),
-                status, value.protectedOutcome(), message, value.acceptedAt(), value.updatedAt(), expires, value.result().map(CompanionRequestContract.Result::of));
+                status, value.protectedOutcome(), message, value.acceptedAt(), value.updatedAt(), expires, value.result().map(CompanionRequestContract.Result::of), share(value));
+    }
+
+    /** Where the app shows how far what this request started is, once it has. */
+    private Optional<Share> share(CompanionRequest value)
+    {
+        if (value.state() != CompanionRequest.State.COMPLETED) {
+            return Optional.empty();
+        }
+        try {
+            return switch (ledger.request(value).operation()) {
+                case StartReview review -> review.share();
+                case FixComments fix -> fix.share();
+                default -> Optional.empty();
+            };
+        }
+        catch (RuntimeException unreadable) {
+            return Optional.empty();
+        }
     }
 
     private static void verify(String key, byte[] payload, byte[] signature)

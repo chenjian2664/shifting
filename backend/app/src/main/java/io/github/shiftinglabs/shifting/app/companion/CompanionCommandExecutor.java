@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.Co
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.CreateWork;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.DraftWork;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.FindingAction;
+import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.FixComments;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.HomeAction;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.LinkWorkItem;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.OpenTask;
@@ -61,6 +62,7 @@ public class CompanionCommandExecutor
     private final CompanionStartCommands starts;
     private final CompanionTaskCommands tasks;
     private final CompanionReviewCommands reviews;
+    private final CompanionFixCommands fixes;
     private final CompanionWorkCommands work;
     private final CompanionHostingCommands hosting;
     private final CompanionHomeActions home;
@@ -70,13 +72,14 @@ public class CompanionCommandExecutor
     private final Clock clock;
 
     CompanionCommandExecutor(CompanionAssistantCommands assistant, CompanionStartCommands starts, CompanionTaskCommands tasks, CompanionReviewCommands reviews,
-            CompanionWorkCommands work, CompanionHostingCommands hosting, CompanionHomeActions home, CompanionPairingService pairing, CompanionSignIns signIns,
-            CompanionSourceStore sources, Clock clock)
+            CompanionFixCommands fixes, CompanionWorkCommands work, CompanionHostingCommands hosting, CompanionHomeActions home, CompanionPairingService pairing,
+            CompanionSignIns signIns, CompanionSourceStore sources, Clock clock)
     {
         this.assistant = requireNonNull(assistant, "assistant is null");
         this.starts = requireNonNull(starts, "starts is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
+        this.fixes = requireNonNull(fixes, "fixes is null");
         this.work = requireNonNull(work, "work is null");
         this.hosting = requireNonNull(hosting, "hosting is null");
         this.home = requireNonNull(home, "home is null");
@@ -107,6 +110,7 @@ public class CompanionCommandExecutor
             case ReplyToDecision reply -> tasks.answer(call, reply);
 
             case StartReview review -> reviews.start(call, review);
+            case FixComments fix -> fixes.start(call, fix);
             case FindingAction action -> reviews.finding(call, action);
             case SubmitReview submit -> reviews.submit(call, submit);
 

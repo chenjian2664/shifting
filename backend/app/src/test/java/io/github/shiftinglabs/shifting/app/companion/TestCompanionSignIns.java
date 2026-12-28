@@ -114,7 +114,7 @@ class TestCompanionSignIns
             throws Exception
     {
         when(catalog.catalog()).thenReturn(new Catalog(1, 0, ImmutableList.of(workspace(Optional.of(7L)), workspace(Optional.of(7L)), workspace(Optional.empty())),
-                ImmutableList.of(new Circle("circle", 9, "GITHUB", "github.com", "Team", ImmutableList.of(), ImmutableList.of(), Optional.empty())), false));
+                ImmutableList.of(new Circle("circle", 9, "GITHUB", "github.com", "Team", ImmutableList.of(), ImmutableList.of(), Optional.empty())), ImmutableList.of(), false));
         HostingReadSession session = new HostingReadSession(7, "connected", new HostingAccess(HostingServer.GITHUB_COM, "gho_sample"));
         when(connections.readSession(7)).thenReturn(session);
         when(connections.account(session)).thenReturn(new HostingAccount(7, 1, "1", "sample-user"));

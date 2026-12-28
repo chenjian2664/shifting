@@ -104,7 +104,7 @@ public final class ReviewCommentReader
     }
 
     /** The review comments with these ids as {@link #openThreads} captures one, wherever each stands in its thread, resolved or not. */
-    Map<Long, ReviewThreadItem> reviewComments(String repo, int number, Set<Long> ids)
+    public Map<Long, ReviewThreadItem> reviewComments(String repo, int number, Set<Long> ids)
     {
         Optional<StoredPrDetail> detail = pullRequests.findIdByRepoAndNumber(repo, number).flatMap(details::find);
         ImmutableMap.Builder<Long, ReviewThreadItem> found = ImmutableMap.builder();

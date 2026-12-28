@@ -317,6 +317,32 @@ public enum IssueChange: Codable, Equatable, Sendable {
   }
 }
 
+/// That a chat shows how far what a request starts is. The Mac's app shows it, with what this phone knows of the chat.
+public struct WorkShare: Codable, Equatable, Sendable {
+  public let conversation: String
+  /// As owner/repo#12.
+  public let pull: String
+  /// The GitHub IDs of the review comments it fixes, and of whom it's for.
+  public let comments: [Int64]
+  public let whom: [Int64]
+  /// It reviews what changed since the last review.
+  public let again: Bool
+
+  public init(conversation: UUID, pull: String, comments: [Int64] = [], whom: [Int64], again: Bool = false) {
+    self.conversation = conversation.uuidString.lowercased()
+    self.pull = pull
+    self.comments = comments
+    self.whom = whom
+    self.again = again
+  }
+
+  fileprivate func validate() throws {
+    try validateUUID(conversation, field: "conversation")
+    guard pull.wholeMatch(of: /[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]*/) != nil, pull.utf8.count <= 256 else { throw RequestError.invalidField("pull") }
+    guard comments.count <= 20, whom.count <= 20, (comments + whom).allSatisfy({ $0 > 0 }) else { throw RequestError.invalidField("share") }
+  }
+}
+
 public enum RemoteOperation: Codable, Equatable, Sendable {
   case assistantMessage(conversationID: String, text: String, context: AssistantContext = AssistantContext())
   case startTask(workspaceID: String, prompt: String)
@@ -324,7 +350,10 @@ public enum RemoteOperation: Codable, Equatable, Sendable {
   case startWorkItem(workspaceID: String, workItemID: String, expectedRevision: Int64, source: WorkItemSource, prompt: String? = nil)
   case continueTask(workspaceID: String, taskID: String, expectedTaskVersion: Int64, text: String)
   /// `commits` are consecutive pull-request commits, oldest first, to review instead of the whole change; empty reviews all of it.
-  case startReview(target: PullRequestTarget, commits: [String])
+  case startReview(target: PullRequestTarget, commits: [String], share: WorkShare? = nil)
+  /// Has the task of your own pull request fix these review comments, by their GitHub IDs. `agent` is what a new task runs on, as the Mac's
+  /// catalog names it.
+  case fixComments(workspaceID: String, number: Int64, comments: [Int64], agent: String? = nil, share: WorkShare? = nil)
   case stop(target: ExecutionTarget)
   case steer(target: ExecutionTarget, text: String)
   case replyToDecision(decisionID: String, taskID: String, turnID: String, sourceDeadline: Int64, answer: DecisionAnswer)
@@ -378,12 +407,13 @@ public enum RemoteOperation: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case kind, conversationID, text, context, workspaceID, prompt, action, target, decisionID, taskID, turnID, sourceDeadline, answer, expectedTaskVersion, workItemID, expectedRevision, source, commits, card, option, findings, publicKey, provider, queuedInputID
     case reviewID, findingID, revision, version, event, body, repositoryID, fullName, confirm, repository, createFork
+    case comments, agent, share
     case link, key, linked, mode, status, comment, close, destination, connectionID, cloudID, project, issueTypeID, change, number, flow
   }
 
   private enum Kind: String, Codable {
     case assistantMessage, startTask, startWorkItem, continueTask, startReview, stop, steer, replyToDecision, homeAction, shareSignIn, openTask, queueTask, sendQueuedNow, removeQueued
-    case findingAction, submitReview, addRepository, removeRepository
+    case fixComments, findingAction, submitReview, addRepository, removeRepository
     case linkWorkItem, setWorkItemCloseRule, answerWorkItemClose, draftWork, createWork, changePullRequest, changeIssue, chooseFlow
   }
 
@@ -402,7 +432,12 @@ public enum RemoteOperation: Codable, Equatable, Sendable {
       self = try .continueTask(workspaceID: v.decode(String.self, forKey: .workspaceID), taskID: v.decode(String.self, forKey: .taskID),
                                expectedTaskVersion: v.decode(Int64.self, forKey: .expectedTaskVersion), text: v.decode(String.self, forKey: .text))
     case .startReview:
-      self = try .startReview(target: v.decode(PullRequestTarget.self, forKey: .target), commits: v.decode([String].self, forKey: .commits))
+      self = try .startReview(target: v.decode(PullRequestTarget.self, forKey: .target), commits: v.decode([String].self, forKey: .commits),
+                              share: v.decodeIfPresent(WorkShare.self, forKey: .share))
+    case .fixComments:
+      self = try .fixComments(workspaceID: v.decode(String.self, forKey: .workspaceID), number: v.decode(Int64.self, forKey: .number),
+                              comments: v.decode([Int64].self, forKey: .comments), agent: v.decodeIfPresent(String.self, forKey: .agent),
+                              share: v.decodeIfPresent(WorkShare.self, forKey: .share))
     case .stop:
       self = try .stop(target: v.decode(ExecutionTarget.self, forKey: .target))
     case .steer:
@@ -492,10 +527,18 @@ public enum RemoteOperation: Codable, Equatable, Sendable {
       try v.encode(taskID, forKey: .taskID)
       try v.encode(expectedTaskVersion, forKey: .expectedTaskVersion)
       try v.encode(text, forKey: .text)
-    case let .startReview(target, commits):
+    case let .startReview(target, commits, share):
       try v.encode(Kind.startReview, forKey: .kind)
       try v.encode(target, forKey: .target)
       try v.encode(commits, forKey: .commits)
+      try v.encodeIfPresent(share, forKey: .share)
+    case let .fixComments(workspaceID, number, comments, agent, share):
+      try v.encode(Kind.fixComments, forKey: .kind)
+      try v.encode(workspaceID, forKey: .workspaceID)
+      try v.encode(number, forKey: .number)
+      try v.encode(comments, forKey: .comments)
+      try v.encodeIfPresent(agent, forKey: .agent)
+      try v.encodeIfPresent(share, forKey: .share)
     case let .stop(target):
       try v.encode(Kind.stop, forKey: .kind)
       try v.encode(target, forKey: .target)
@@ -620,7 +663,7 @@ public enum RemoteOperation: Codable, Equatable, Sendable {
     // A Home answer waits on the phone while its Mac sleeps; the Mac still refuses one its card no longer offers.
     // A choice of flow waits on the phone while its Mac sleeps, as the server may be down; the newest still wins when it arrives.
     case .assistantMessage, .startTask, .homeAction, .chooseFlow: 24 * 60 * 60
-    case .startWorkItem, .continueTask, .startReview, .stop, .steer, .replyToDecision, .shareSignIn, .queueTask, .sendQueuedNow, .removeQueued, .findingAction,
+    case .startWorkItem, .continueTask, .startReview, .fixComments, .stop, .steer, .replyToDecision, .shareSignIn, .queueTask, .sendQueuedNow, .removeQueued, .findingAction,
          .submitReview, .addRepository, .removeRepository, .linkWorkItem, .setWorkItemCloseRule, .answerWorkItemClose, .draftWork, .createWork: 5 * 60
     // Opening a task is only worth it while the user is still looking at it.
     case .openTask: 60
@@ -659,10 +702,17 @@ public enum RemoteOperation: Codable, Equatable, Sendable {
       guard let id = UUID(uuidString: taskID), id.uuidString.caseInsensitiveCompare(taskID) == .orderedSame else { throw RequestError.invalidField("taskID") }
       guard expectedTaskVersion >= 0 else { throw RequestError.invalidField("expectedTaskVersion") }
       try validateText(text, field: "text")
-    case let .startReview(target, commits):
+    case let .startReview(target, commits, share):
       try target.validate()
+      try share?.validate()
       guard commits.count <= 250, Set(commits).count == commits.count,
             commits.allSatisfy({ $0.range(of: "^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$", options: .regularExpression) != nil }) else { throw RequestError.invalidField("commits") }
+    case let .fixComments(workspaceID, number, comments, agent, share):
+      try validateID(workspaceID, field: "workspaceID")
+      guard (1 ... Int64(Int32.max)).contains(number) else { throw RequestError.invalidField("number") }
+      guard (1 ... 10).contains(comments.count), Set(comments).count == comments.count, comments.allSatisfy({ $0 > 0 }) else { throw RequestError.invalidField("comments") }
+      try agent.map { try validateID($0, field: "agent") }
+      try share?.validate()
     case let .stop(target):
       try target.validate()
     case let .openTask(workspaceID, taskID):

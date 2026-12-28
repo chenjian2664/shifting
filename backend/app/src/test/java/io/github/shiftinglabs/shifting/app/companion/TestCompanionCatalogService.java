@@ -16,6 +16,11 @@ package io.github.shiftinglabs.shifting.app.companion;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
+import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus.Readiness;
+import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
+import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
+import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.team.TeamCircle;
 import io.github.shiftinglabs.shifting.app.team.TeamDirectory;
 import io.github.shiftinglabs.shifting.app.team.TeamMember;
@@ -28,6 +33,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -52,7 +58,23 @@ class TestCompanionCatalogService
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private final TeamService teams = mock(TeamService.class);
     private final HostingIdentityStore identities = mock(HostingIdentityStore.class);
-    private final CompanionCatalogService service = new CompanionCatalogService(workspaces, identities, teams, MAPPER, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final ModelSettingsService models = mock(ModelSettingsService.class);
+    private final CompanionCatalogService service = new CompanionCatalogService(workspaces, identities, teams, models, MAPPER, Clock.fixed(NOW, ZoneOffset.UTC));
+
+    @BeforeEach
+    void setUp()
+    {
+        when(models.agentModel(AgentModelType.DEVELOPMENT)).thenReturn(new AgentModelSetting(AgentModelType.DEVELOPMENT, true, "codex", "Codex", "sol", "Sol", Optional.empty()));
+        when(models.get()).thenReturn(new ModelSettingsService.ModelSettings(ImmutableList.of(), ImmutableList.of(agent("claude", "Claude Code", Readiness.READY),
+                agent("antigravity", "Antigravity", Readiness.CLI_MISSING), agent("codex", "Codex", Readiness.READY)), ImmutableList.of(), ImmutableList.of(), Optional.empty()));
+    }
+
+    @Test
+    void namesTheAgentsNewWorkCanStartWithTheUsualOneFirst()
+    {
+        assertThat(service.catalog().agents()).extracting(CompanionReadContract.Agent::id).containsExactly("codex", "claude");
+        assertThat(service.catalog().agents()).extracting(CompanionReadContract.Agent::label).containsExactly("Codex", "Claude Code");
+    }
 
     @Test
     void retainsAccountScopesForIdenticalRepositoryAndCircleNames()
@@ -101,6 +123,12 @@ class TestCompanionCatalogService
         assertThat(catalog.workspaces()).hasSizeLessThan(100);
         assertThat(catalog.circles()).isEmpty();
         assertThat(catalog.truncated()).isTrue();
+    }
+
+    static ModelSettingsService.Provider agent(String id, String label, Readiness readiness)
+    {
+        return new ModelSettingsService.Provider(id, label, Optional.empty(), readiness, Optional.empty(), "", Optional.empty(), AgentCapabilities.none(),
+                ImmutableList.of(new ModelSettingsService.ModelOption("opus", "Opus", "", ImmutableList.of("high"), Optional.empty())), "opus", "high");
     }
 
     static Workspace workspace(String id, String name)

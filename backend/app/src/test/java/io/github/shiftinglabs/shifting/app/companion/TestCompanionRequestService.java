@@ -72,6 +72,33 @@ class TestCompanionRequestService
     }
 
     @Test
+    void fixesAndReviewsAChatSeesDecodeAsThePhoneWritesThem()
+            throws Exception
+    {
+        CompanionRequestsFixture test = new CompanionRequestsFixture();
+        String conversation = "0b1c2d3e-1111-4222-8333-000000000001";
+        String fix = """
+                {"agent":"codex","comments":[77],"kind":"fixComments","number":42,"share":{"again":false,"comments":[77],"conversation":"%s","pull":"owner/repo#42","whom":[1002]},"workspaceID":"workspace"}
+                """.formatted(conversation);
+        assertThat(test.ledger.decode(fix.getBytes(StandardCharsets.UTF_8), CompanionRequestContract.Operation.class))
+                .isEqualTo(new CompanionRequestContract.FixComments("workspace", 42, ImmutableList.of(77L), Optional.of("codex"),
+                        Optional.of(new CompanionRequestContract.Share(conversation, "owner/repo#42", ImmutableList.of(77L), ImmutableList.of(1002L), false))));
+        String alone = """
+                {"comments":[77],"kind":"fixComments","number":42,"workspaceID":"workspace"}
+                """;
+        assertThat(test.ledger.decode(alone.getBytes(StandardCharsets.UTF_8), CompanionRequestContract.Operation.class))
+                .isEqualTo(new CompanionRequestContract.FixComments("workspace", 42, ImmutableList.of(77L), Optional.empty(), Optional.empty()));
+        String head = "a".repeat(40);
+        String review = """
+                {"commits":[],"kind":"startReview","share":{"again":true,"comments":[],"conversation":"%s","pull":"owner/repo#42","whom":[1001]},
+                 "target":{"expectedHead":"%s","hostingAccountID":"hosting-account","number":42,"workspaceID":"workspace"}}
+                """.formatted(conversation, head);
+        assertThat(test.ledger.decode(review.getBytes(StandardCharsets.UTF_8), CompanionRequestContract.Operation.class))
+                .isEqualTo(new CompanionRequestContract.StartReview(new CompanionRequestContract.PullRequestTarget("workspace", "hosting-account", 42, head), ImmutableList.of(),
+                        Optional.of(new CompanionRequestContract.Share(conversation, "owner/repo#42", ImmutableList.of(), ImmutableList.of(1001L), true))));
+    }
+
+    @Test
     void workItemChangesDecodeAsThePhoneWritesThem()
             throws Exception
     {

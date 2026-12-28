@@ -28,14 +28,20 @@ public final class CompanionReadContract
 {
     private CompanionReadContract() {}
 
-    public record Catalog(int version, long generatedAt, List<Workspace> workspaces, List<Circle> circles, boolean truncated)
+    /**
+     * The Mac's repositories and circles, and the agents new work here can run on: first the one it starts with unless another is picked.
+     */
+    public record Catalog(int version, long generatedAt, List<Workspace> workspaces, List<Circle> circles, List<Agent> agents, boolean truncated)
     {
         public Catalog
         {
             workspaces = ImmutableList.copyOf(workspaces);
             circles = ImmutableList.copyOf(circles);
+            agents = ImmutableList.copyOf(agents);
         }
     }
+
+    public record Agent(String id, String label) {}
 
     /** The hosting login lets the phone match a sign-in for that account: one made on the phone, or one this Mac handed over on request. */
     public record Workspace(String id, String name, String repository, boolean watched, @JsonProperty("hostingAccountID") Optional<Long> hostingAccountId,

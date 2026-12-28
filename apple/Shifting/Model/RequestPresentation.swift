@@ -65,6 +65,7 @@ extension OutboxEntry {
     case .startWorkItem: "Start work item task"
     case .continueTask: "Task follow-up"
     case .startReview: "Start private review"
+    case .fixComments: "Fix review comment"
     case .stop: "Stop turn"
     case .steer: "Steer turn"
     case .replyToDecision: "Decision response"

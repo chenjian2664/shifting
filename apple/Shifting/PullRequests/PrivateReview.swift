@@ -93,7 +93,7 @@ struct PrivateReviewCard: View {
       nil
     }
     let pending = sync.outbox.visibleEntries.filter { entry in
-      guard entry.request.destinationMacID == request.macID, case let .startReview(target, _) = entry.request.operation else { return false }
+      guard entry.request.destinationMacID == request.macID, case let .startReview(target, _, _) = entry.request.operation else { return false }
       return target.number == Int64(request.number) && ![.accepted, .working, .completed].contains(entry.state())
     }.last
     if review?.review != nil || pending != nil {

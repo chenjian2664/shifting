@@ -105,6 +105,12 @@ export function requestReceipts(value: unknown, state: CompanionState): RequestR
   return receipts;
 }
 
+/** Which of these requests asked to be shown in a chat, and as what. The app does that itself, so it isn't uploaded with the receipts. */
+export function requestedShares(value: unknown): Map<string, Record<string, unknown>> {
+  const { receipts } = object(value);
+  return new Map((Array.isArray(receipts) ? receipts : []).map(object).flatMap(row => row.share === undefined || row.share === null ? [] : [[companionID(row.requestID), object(row.share)] as const]));
+}
+
 export function publishedReceipts(value: unknown, receipts: RequestReceipt[]): ReceiptAcknowledgement[] {
   if (!Array.isArray(value) || value.length > receipts.length) throw new Error('Invalid receipt publication confirmation.');
   const acknowledgements = value.map(item => {

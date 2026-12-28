@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import type { ShareRequest } from '../chat/sharedWork';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BackendHttpError } from '../backendHttpError';
 import { activityFollows, activityPhase, CompanionHost, hardwareModel, taskSnapshot } from './CompanionHost';
@@ -38,14 +39,14 @@ function fixture(random = () => 0) {
   const helper = { available: true, stop: vi.fn(), request: vi.fn(async (_operation: HelperOperation, _payload?: object): Promise<HelperReply> => ({ id, status: 'ok', contentBytes: 0 })) };
   const sourceRequest = vi.fn(async (_payload?: object): Promise<HelperReply> => ({ id, status: 'ok', publishedSources: [] }));
   const transport = { ...helper, request: (operation: HelperOperation, payload?: object) => operation === 'publishSources' ? sourceRequest(payload) : helper.request(operation, payload) };
-  const opened: string[] = [];
+  const opened: string[] = [], shared: ShareRequest[] = [];
   // The backend's word on what changed; by default it never answers, as when nothing changes.
   const changes = vi.fn((_path: string): Promise<unknown> => new Promise(() => undefined));
   const host = new CompanionHost({ helper: transport, backend: (path, body) => path.startsWith('/changes') ? changes(path) : body === undefined ? backend(path) : backend(path, body),
     changed: value => { view = value; }, mac: async () => ({ model: 'Mac Studio', version: '0.6.0' }),
-    openTask: (workspaceID, taskID) => { opened.push(`${workspaceID}/${taskID}`); } }, () => Date.now(), random);
+    openTask: (workspaceID, taskID) => { opened.push(`${workspaceID}/${taskID}`); }, shareWork: request => { shared.push(request); } }, () => Date.now(), random);
   hosts.push(host);
-  return { host, helper, sourceRequest, backend, changes, calls, opened, view: () => view };
+  return { host, helper, sourceRequest, backend, changes, calls, opened, shared, view: () => view };
 }
 
 it('reads the Mac model from the hardware report and leaves anything else unknown', () => {
@@ -434,6 +435,26 @@ it('opens the task a fresh Open on Mac receipt names, once', async () => {
   expect(base.opened).toEqual(['workspace/task-1']);
 });
 
+it('shows in a chat what a phone started, once, and uploads nothing of that', async () => {
+  const base = commandFixture();
+  const conversation = '66666666-6666-4666-8666-666666666666';
+  const done = { ...receipt, status: 'completed', updatedAt: Date.now(), expiresAt: Date.now() + 600_000, result: { kind: 'task', id: 'task-1', workspaceID: 'workspace' },
+    share: { conversation, pull: 'owner/repo#41', comments: [42], whom: [1002], again: false } };
+  const broken = { ...done, requestID: '55555555-5555-4555-8555-555555555555', share: { ...done.share, pull: 'nowhere' } };
+  base.backend.mockImplementation(async path => {
+    if (path === '/receipts') return { version: 1, receipts: [done, broken], truncated: false };
+    if (path === '/receipts/ack') return { acknowledged: 1 };
+    if (path === '/sources') return sources;
+    if (path === '/snapshot') return { version: 1, tasks: [], truncated: false, attention: [], attentionTruncated: false };
+    return paired;
+  });
+  await base.host.start();
+  await base.host.start();
+  expect(base.shared).toEqual([{ conversation, since: receipt.acceptedAt, source: { kind: 'task', taskId: 'task-1', workspaceId: 'workspace' },
+    about: { kind: 'fix', pull: 'owner/repo#41', comments: [42], whom: [1002], again: false } }]);
+  expect(JSON.stringify(base.helper.request.mock.calls)).not.toContain(conversation);
+});
+
 it('forwards signed commands to the ledger and acknowledges only matching confirmed receipt publication', async () => {
   const { host, helper, backend, calls } = commandFixture();
   await host.start();
@@ -536,7 +557,7 @@ function readFixture() {
   if (!normal) throw new Error('Missing backend fixture.');
   base.backend.mockImplementation(async path => {
     if (path === '/receipts') return { version: 1, receipts: [], truncated: false };
-    if (path === '/catalog') return { version: 1, generatedAt: 1, workspaces: [], circles: [], truncated: false, privateField: 'private' };
+    if (path === '/catalog') return { version: 1, generatedAt: 1, workspaces: [], circles: [], agents: [], truncated: false, privateField: 'private' };
     return normal(path);
   });
   let pending = true;
@@ -646,7 +667,7 @@ it('publishes only the bounded selected read without consuming a durable action 
   expect(backend.mock.calls.some(([path]) => path === '/requests')).toBe(false);
   const publication = helper.request.mock.calls.find(([operation]) => operation === 'publishReadResult')?.[1];
   expect(publication).toEqual({ state: paired, source, request: signed, status: 'ok', data: Buffer.from(JSON.stringify({ version: 1, generatedAt: 1, truncated: false,
-    workspaces: [], circles: [], mac: { model: 'Mac Studio', version: '0.6.0' } })).toString('base64') });
+    workspaces: [], circles: [], agents: [], mac: { model: 'Mac Studio', version: '0.6.0' } })).toString('base64') });
 });
 
 it('invalidates a selected view only for the explicit local unavailable classification', async () => {
@@ -691,7 +712,7 @@ it('drops a pending read response after access is disabled', async () => {
   await vi.waitFor(() => expect(backend).toHaveBeenCalledWith('/catalog'));
   const disabled = host.disable();
   await vi.waitFor(() => expect(calls).toContain('/disable'));
-  resolve({ version: 1, generatedAt: 1, workspaces: [], circles: [], truncated: false });
+  resolve({ version: 1, generatedAt: 1, workspaces: [], circles: [], agents: [], truncated: false });
   await Promise.all([started, disabled]);
   expect(helper.request.mock.calls.some(([operation]) => operation === 'publishReadResult')).toBe(false);
 });
@@ -1005,7 +1026,7 @@ it('answers a watched read again as its task changes: at once, at most every 250
     reads += 1;
     if (held !== null) await held;
     // The answer's own time moves on every read, which shows nothing new.
-    return { version: 1, generatedAt: Date.now(), workspaces, circles: [], truncated: false };
+    return { version: 1, generatedAt: Date.now(), workspaces, circles: [], agents: [], truncated: false };
   });
   const until = Date.now() + 120_000;
   helper.request.mockImplementation(async operation => operation === 'linkInbox'
@@ -1054,7 +1075,7 @@ it.each([['serverPhones', 3], ['linkedPhones', 21]])('sends a 30 KB page that ch
   const normal = backend.getMockImplementation();
   if (!normal) throw new Error('Missing backend fixture.');
   let step = 0;
-  backend.mockImplementation(async path => path !== '/catalog' ? normal(path) : { version: 1, generatedAt: Date.now(), circles: [], truncated: false,
+  backend.mockImplementation(async path => path !== '/catalog' ? normal(path) : { version: 1, generatedAt: Date.now(), circles: [], agents: [], truncated: false,
     workspaces: Array.from({ length: 15 }, (_, index) => ({ ...workspace, id: `workspace-${index}`, name: `${step} ${'x'.repeat(1_900)}` })) });
   const until = Date.now() + 120_000;
   helper.request.mockImplementation(async operation => operation === 'linkInbox' ? { id, status: 'ok', requests: [], readRequests: [], [route]: [phoneID],

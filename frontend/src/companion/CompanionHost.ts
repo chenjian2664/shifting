@@ -15,7 +15,8 @@ import { createHash } from 'node:crypto';
 import { BackendHttpError } from '../backendHttpError';
 import { companionID, companionName, object, parseClaim, parseIdentity, parseInvitation, parseState, type CompanionState, type CompanionView } from './contracts';
 import { HelperCooldown, HelperFailure, type HelperClient, type HelperReply } from './HelperClient';
-import { publishedReceipts, requestReceipts, signedRequests, type RequestReceipt } from './requestTransport';
+import { checkedShare, type ShareRequest } from '../chat/sharedWork';
+import { publishedReceipts, requestedShares, requestReceipts, signedRequests, type RequestReceipt } from './requestTransport';
 import { publishedSources, sameSource, sourceFeed, type SourceRevision } from './sourceTransport';
 import { readProjection, readRequests, readRoute, watchedReads, type WatchedRead } from './readTransport';
 
@@ -103,6 +104,8 @@ interface Host {
   mac(): Promise<MacFacts>;
   /** Brings a task up on this Mac's screen, as the phone's Open on Mac asked. */
   openTask(workspaceID: string, taskID: string): void;
+  /** Shows in a chat how far the task or review is that a phone just started, as it asked. */
+  shareWork(request: ShareRequest): void;
 }
 
 export function taskSnapshot(value: unknown): object {
@@ -1028,7 +1031,7 @@ export class CompanionHost {
     const state = this.activeState(generation);
     if (state === null) return null;
     const receipts = requestReceipts(feed, state);
-    this.openRequested(receipts);
+    this.followRequested(receipts, requestedShares(feed));
     if (receipts.length > 0) {
       // First to a phone on the link, which shows them at once; that lane is best effort, and iCloud below stays the record.
       try { await this.host.helper.request('linkReceipts', { state, receipts: receipts.slice(0, 32) }); }
@@ -1046,15 +1049,27 @@ export class CompanionHost {
     return message;
   }
 
-  /** An Open on Mac the Mac accepted moments ago opens its task once; the same receipt read again, or after a restart, opens nothing. */
-  private openRequested(receipts: RequestReceipt[]): void {
+  /**
+   * What the app itself does for a request the Mac carried out moments ago: an Open on Mac opens its task, and work that a chat may see is shown
+   * there. Once each; the same receipt read again, or after a restart, does nothing.
+   */
+  private followRequested(receipts: RequestReceipt[], shares: Map<string, Record<string, unknown>>): void {
     for (const receipt of receipts) {
-      const result = receipt.result;
-      if (result?.kind !== 'openTask' || result.workspaceID === null || receipt.status !== 'completed' || this.opened.has(receipt.requestID)
+      const { result, requestID } = receipt;
+      const share = shares.get(requestID);
+      if (result === null || result.workspaceID === null || result.kind !== 'openTask' && share === undefined || receipt.status !== 'completed' || this.opened.has(requestID)
         || Date.now() - receipt.updatedAt > 60_000) continue;
       if (this.opened.size > 64) this.opened.clear();
-      this.opened.add(receipt.requestID);
-      this.host.openTask(result.workspaceID, result.id);
+      this.opened.add(requestID);
+      if (share === undefined) this.host.openTask(result.workspaceID, result.id);
+      else {
+        const { conversation, ...about } = share;
+        try {
+          this.host.shareWork(checkedShare({ conversation, since: receipt.acceptedAt, about: { ...about, kind: result.kind === 'review' ? 'review' : 'fix' },
+            source: result.kind === 'review' ? { kind: 'review', reviewId: result.id, workspaceId: result.workspaceID } : { kind: 'task', taskId: result.id, workspaceId: result.workspaceID } }));
+        }
+        catch (failure) { console.warn('Unable to show in the chat what the iPhone started', failure); }
+      }
     }
   }
 

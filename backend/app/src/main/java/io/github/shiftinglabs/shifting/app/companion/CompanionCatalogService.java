@@ -14,8 +14,13 @@
 package io.github.shiftinglabs.shifting.app.companion;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
+import io.github.shiftinglabs.shifting.app.companion.CompanionReadContract.Agent;
 import io.github.shiftinglabs.shifting.app.companion.CompanionReadContract.Catalog;
 import io.github.shiftinglabs.shifting.app.companion.CompanionReadContract.Circle;
+import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
+import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.team.TeamCircle;
 import io.github.shiftinglabs.shifting.app.team.TeamDirectory;
 import io.github.shiftinglabs.shifting.app.team.TeamMember;
@@ -38,6 +43,7 @@ import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.fits;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.identity;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.text;
+import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 
 /** Reads local workspace bindings and cached team directories; pull requests are read on the phone, not here. */
@@ -49,14 +55,16 @@ public class CompanionCatalogService
     private final WorkspaceStore workspaces;
     private final HostingIdentityStore identities;
     private final TeamService teams;
+    private final ModelSettingsService models;
     private final ObjectMapper mapper;
     private final Clock clock;
 
-    public CompanionCatalogService(WorkspaceStore workspaces, HostingIdentityStore identities, TeamService teams, ObjectMapper mapper, Clock clock)
+    public CompanionCatalogService(WorkspaceStore workspaces, HostingIdentityStore identities, TeamService teams, ModelSettingsService models, ObjectMapper mapper, Clock clock)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.identities = requireNonNull(identities, "identities is null");
         this.teams = requireNonNull(teams, "teams is null");
+        this.models = requireNonNull(models, "models is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -64,6 +72,7 @@ public class CompanionCatalogService
     public Catalog catalog()
     {
         long now = clock.millis();
+        List<Agent> agents = agents();
         List<CompanionReadContract.Workspace> selected = new ArrayList<>();
         List<Circle> circles = new ArrayList<>();
         boolean truncated = false;
@@ -80,7 +89,7 @@ public class CompanionCatalogService
                     binding.map(WorkspaceHostingBinding::accountId), binding.map(WorkspaceHostingBinding::monitoredRepositoryId),
                     workspace.provider().name(), workspace.server().host(), workspace.lastMetadataSyncAt().map(value -> value.toEpochMilli()),
                     binding.flatMap(value -> login(value.accountId()))));
-            if (!fits(mapper, new Catalog(1, now, selected, circles, false))) {
+            if (!fits(mapper, new Catalog(1, now, selected, circles, agents, false))) {
                 selected.removeLast();
                 truncated = true;
             }
@@ -97,18 +106,31 @@ public class CompanionCatalogService
                 }
                 circles.add(new Circle(circle.id(), directory.accountId(), directory.server().provider().name(), directory.server().host(), circle.name(),
                         circle.repositories(), circle.members().stream().map(TeamMember::login).collect(toImmutableList()), login(directory.accountId())));
-                if (!fits(mapper, new Catalog(1, now, selected, circles, false))) {
+                if (!fits(mapper, new Catalog(1, now, selected, circles, agents, false))) {
                     circles.removeLast();
                     truncated = true;
                 }
             }
         }
-        return new Catalog(1, now, selected, circles, truncated);
+        return new Catalog(1, now, selected, circles, agents, truncated);
     }
 
     private Optional<String> login(long accountId)
     {
         return identities.findAccount(accountId).map(HostingAccount::login).filter(CompanionReadBounds::identity);
+    }
+
+    /** The agents that are set up for every workspace, as far as the last look at them says. */
+    private List<Agent> agents()
+    {
+        String first = models.agentModel(AgentModelType.DEVELOPMENT).configId();
+        return models.get().providers().stream()
+                .filter(provider -> provider.readiness() == AgentProviderStatus.Readiness.READY && provider.workspaceId().isEmpty()
+                        && provider.capabilities().permissionPolicies().contains(AgentPermissionPolicy.AUTO) && identity(provider.id()) && !provider.models().isEmpty())
+                .sorted(comparing((ModelSettingsService.Provider provider) -> !provider.id().equals(first)))
+                .limit(20)
+                .map(provider -> new Agent(provider.id(), text(provider.label(), 200)))
+                .collect(toImmutableList());
     }
 
     Workspace watchedWorkspace(String id)

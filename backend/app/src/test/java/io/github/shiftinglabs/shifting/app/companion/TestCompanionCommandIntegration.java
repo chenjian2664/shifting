@@ -395,7 +395,7 @@ class TestCompanionCommandIntegration
             throws Exception
     {
         driver.holdNextTurn();
-        SignedRequest command = signed(new StartReview(target(7), ImmutableList.of()));
+        SignedRequest command = signed(new StartReview(target(7), ImmutableList.of(), Optional.empty()));
         CompanionRequest result = completed(accept(command).path("requestID").asText());
         var review = reviews.findReview(result.result().orElseThrow().id()).orElseThrow();
         assertThat(reviews.listRuns(review.id())).singleElement().satisfies(run -> assertThat(run.headSha()).isEqualTo(fixture.head));

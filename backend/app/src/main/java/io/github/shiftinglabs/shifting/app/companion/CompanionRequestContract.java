@@ -101,6 +101,7 @@ public final class CompanionRequestContract
             @JsonSubTypes.Type(value = StartWorkItem.class, name = "startWorkItem"),
             @JsonSubTypes.Type(value = ContinueTask.class, name = "continueTask"),
             @JsonSubTypes.Type(value = StartReview.class, name = "startReview"),
+            @JsonSubTypes.Type(value = FixComments.class, name = "fixComments"),
             @JsonSubTypes.Type(value = Stop.class, name = "stop"),
             @JsonSubTypes.Type(value = Steer.class, name = "steer"),
             @JsonSubTypes.Type(value = ReplyToDecision.class, name = "replyToDecision"),
@@ -123,7 +124,7 @@ public final class CompanionRequestContract
             @JsonSubTypes.Type(value = ChangeIssue.class, name = "changeIssue"),
             @JsonSubTypes.Type(value = ChooseFlow.class, name = "chooseFlow")})
     public sealed interface Operation
-            permits AssistantMessage, StartTask, StartWorkItem, ContinueTask, StartReview, Stop, Steer, ReplyToDecision, HomeAction, ShareSignIn, OpenTask, QueueTask,
+            permits AssistantMessage, StartTask, StartWorkItem, ContinueTask, StartReview, FixComments, Stop, Steer, ReplyToDecision, HomeAction, ShareSignIn, OpenTask, QueueTask,
             SendQueuedNow, RemoveQueued, FindingAction, SubmitReview, AddRepository, RemoveRepository, LinkWorkItem, SetWorkItemCloseRule, AnswerWorkItemClose,
             DraftWork, CreateWork, ChangePullRequest, ChangeIssue, ChooseFlow {}
 
@@ -550,7 +551,7 @@ public final class CompanionRequestContract
      *
      * @param commits consecutive pull request commits, oldest first, to review instead of the whole change; empty for all of it
      */
-    public record StartReview(PullRequestTarget target, List<String> commits)
+    public record StartReview(PullRequestTarget target, List<String> commits, Optional<Share> share)
             implements Operation, OnPullRequest
     {
         public StartReview
@@ -559,6 +560,45 @@ public final class CompanionRequestContract
             commits = ImmutableList.copyOf(commits);
             checkArgument(commits.size() <= 250 && commits.stream().allMatch(sha -> sha.matches("(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})"))
                     && commits.stream().distinct().count() == commits.size(), "Invalid review commits");
+            requireNonNull(share, "share is null");
+        }
+    }
+
+    /**
+     * Has the task of the user's own pull request fix these review comments, by their GitHub IDs.
+     *
+     * @param agent what a new task runs on, as the catalog names it; empty for what new work starts with, and for a task that is there already
+     */
+    public record FixComments(@JsonProperty("workspaceID") String workspaceId, int number, List<Long> comments, Optional<String> agent, Optional<Share> share)
+            implements Operation, InWorkspace
+    {
+        public FixComments
+        {
+            identifier(workspaceId);
+            comments = ImmutableList.copyOf(comments);
+            checkArgument(number > 0 && !comments.isEmpty() && comments.size() <= 10 && comments.stream().allMatch(id -> id > 0)
+                    && comments.stream().distinct().count() == comments.size(), "Invalid review comments");
+            requireNonNull(agent, "agent is null").ifPresent(CompanionRequestContract::identifier);
+            requireNonNull(share, "share is null");
+        }
+    }
+
+    /**
+     * That a chat shows how far what this starts is. The app on this Mac shows it, with what the phone knows of the chat; nothing here reads it.
+     *
+     * @param pull as owner/repo#12
+     * @param whom the GitHub user IDs of whom it is for
+     * @param again whether it reviews what changed since the user's last review
+     */
+    public record Share(String conversation, String pull, List<Long> comments, List<Long> whom, boolean again)
+    {
+        public Share
+        {
+            conversation = uuid(conversation);
+            text(pull, 256);
+            comments = ImmutableList.copyOf(comments);
+            whom = ImmutableList.copyOf(whom);
+            checkArgument(comments.size() <= 20 && whom.size() <= 20, "Too much to share");
         }
     }
 
@@ -789,7 +829,8 @@ public final class CompanionRequestContract
 
     public record Receipt(int version, @JsonProperty("requestID") String requestId, @JsonProperty("grantID") String grantId,
             @JsonProperty("phoneID") String phoneId, @JsonProperty("macID") String macId, String accountScope, String wireHash, long requestExpiresAt,
-            long revision, String status, boolean protectedOutcome, String message, long acceptedAt, long updatedAt, long expiresAt, Optional<Result> result) {}
+            long revision, String status, boolean protectedOutcome, String message, long acceptedAt, long updatedAt, long expiresAt, Optional<Result> result,
+            @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Share> share) {}
 
     public record Acknowledgement(@JsonProperty("requestID") String requestId, long revision, long expiresAt, String wireHash)
     {

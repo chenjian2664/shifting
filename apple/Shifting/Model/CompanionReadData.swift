@@ -214,11 +214,23 @@ struct ReadCatalog: Decodable, Equatable, Sendable {
   let generatedAt: Int64
   let workspaces: [ReadWorkspace]
   let circles: [ReadCircle]
+  /// What new work on it can run on, the one it starts with first; nil for a Mac from before it could be asked to fix a review comment.
+  var agents: [Agent]?
   let truncated: Bool
   let mac: ReadMacFacts
 
+  struct Agent: Decodable, Equatable, Sendable {
+    let id: String
+    let label: String
+  }
+
   fileprivate func validate() throws {
     try ReadBounds.envelope(version, generatedAt)
+    try ReadBounds.count(agents ?? [], 20)
+    try agents?.forEach {
+      try ReadBounds.id($0.id)
+      try ReadBounds.text($0.label, 200)
+    }
     if let model = mac.model {
       try ReadBounds.text(model, 64)
     }

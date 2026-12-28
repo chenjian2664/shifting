@@ -84,8 +84,8 @@ async function serve(): Promise<void> {
       message = view.message;
     },
     mac: () => Promise.resolve({ model: null, version: packageInfo.version }),
-    // A host has no screen to bring a task up on.
-    openTask: () => undefined,
+    // A host has no screen to bring a task up on, and no chat.
+    openTask: () => undefined, shareWork: () => undefined,
   });
   // The account's computers call this host's backend as their screens call their own.
   const calls = new BackendCalls(helper, origin, sessionToken);
