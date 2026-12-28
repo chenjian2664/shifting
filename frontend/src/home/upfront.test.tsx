@@ -23,7 +23,7 @@ import { pr } from '../pulls/fixtures/pullRequest';
 import { pullRequestItem } from './attention';
 import { Delivered, FailedChecks, MergeFacts, approvals } from './HomeCard';
 import { handoffChip } from './SlackHandoffTalk';
-import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, actingOf, holdState, shownHolds, undoSeconds, type Held } from './hold';
+import { BACK_MS, HoldContext, LINGER_MS, actingOf, holdState, shownHolds, type Held } from './hold';
 import type { AgendaItemDto, AgentRuleRunDto, EventReadDto, PullDecisionDto, SlackCardDto, SlackHandoffDto, WaitingDto } from '../types';
 import { ruleRunHistory } from '../assistant/ResultCards';
 import { BUILT_IN, ruleNotice, startNotice } from '../rules/fixtures/builtInRules';
@@ -483,12 +483,6 @@ const held = (fields: Partial<Held> = {}): Held => ({
 });
 
 describe('Hold and linger', () => {
-  it('counts Undo down from five seconds while held', () => {
-    expect(undoSeconds(held(), 10_000)).toBe(5);
-    expect(undoSeconds(held(), 10_000 + 4_100)).toBe(1);
-    expect(undoSeconds(held(), 10_000 + HOLD_MS + 500)).toBe(1);
-  });
-
   it('lingers in the past tense, then is gone; an open row stays until folded', () => {
     const ran = held({ phase: 'done', doneAt: 20_000 });
     expect(holdState(held(), 12_000)).toBe('held');

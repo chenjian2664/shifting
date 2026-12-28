@@ -11,21 +11,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CodeXml, ExternalLink, Maximize2, X } from 'lucide-react';
 import { JiraTypeIcon } from '@shifting/jira/renderer';
 import { refText } from '@shifting/ui/displayText';
 import { Button, Spinner } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { ApprovalCard, NoticeCard } from '../assistant/Cards';
-import { SmallCard, focusAnswer, useShownBeside } from '../assistant/SmallCard';
+import { SmallCard, focusAnswer } from '../assistant/SmallCard';
 import { useDigests } from '../assistant/useDigests';
 import { zoomReference } from '../githubReference';
 import { APPROVAL_NOTICE, type AppNotice } from '../notices/contracts';
 import { closedIssues } from '../pulls/PullDetails';
 import { routedPullRequestBridge } from '../pulls/PullRequestWorkspace';
 import type { AgendaTargetDto, PullRequestDetailDto } from '../types';
-import { LayerCovered } from '../Zoom';
 import { usePageHolds } from './hold';
 import { pullAsks, withAnswered, type PullAsk } from './pullAsks';
 import { repoKey } from './RefChips';
@@ -114,12 +113,11 @@ function Section({ title, count, children }: { title: ReactNode; count?: number;
 /** What an agent waits on, with the answers it takes, as Decide holds it. */
 function AgentAsks({ notice }: { notice: AppNotice }) {
   const { digests } = useDigests(useMemo(() => [notice], [notice]));
-  useShownBeside(useContext(LayerCovered) ? null : notice.id);
   const { workspaceId, taskId, reviewId } = notice;
   const open = () => zoomReference(reviewId === null ? { kind: 'task', workspaceId, taskId } : { kind: 'review', workspaceId, reviewId });
   return (
     <div className="mw-agent">
-      <SmallCard notice={notice} place="panel">
+      <SmallCard notice={notice}>
         {notice.id.startsWith(APPROVAL_NOTICE) ? <ApprovalCard notice={notice} conversation={null} onAnswered={() => {}} onOpen={open} />
           : <NoticeCard notice={notice} digest={digests.get(notice.id)} onOpen={open} onClear={() => window.bridge.removeAppNotice(notice.id)} />}
       </SmallCard>

@@ -14,7 +14,7 @@
 import type { ReviewNavigationTarget } from './agent-review/AgentReviewTab';
 
 // ponytail: one pending request at a time, as a comment request; asking for another pull request's finding replaces it.
-let pending: { key: string; target: ReviewNavigationTarget } | null = null;
+let pending: { key: string; target: ReviewNavigationTarget | 'review' } | null = null;
 
 const pullKey = (repo: string, number: number) => `${repo.toLowerCase()}#${number}`;
 
@@ -23,8 +23,13 @@ export function requestPullChanges(repo: string, number: number, target: Omit<Re
   pending = { key: pullKey(repo, number), target: { ...target, token: Date.now() } };
 }
 
-/** The finding this pull request's Changes was asked to show, once; null when none waits. */
-export function takePullChanges(repo: string, number: number): ReviewNavigationTarget | null {
+/** Has the next PR drawn for this pull request open on Agent review, where the comments of a finished review wait. */
+export function requestPullReview(repo: string, number: number): void {
+  pending = { key: pullKey(repo, number), target: 'review' };
+}
+
+/** What this pull request was asked to show, once: a finding in its Changes, or its agent review; null when nothing waits. */
+export function takePullChanges(repo: string, number: number): ReviewNavigationTarget | 'review' | null {
   if (pending === null || pending.key !== pullKey(repo, number)) return null;
   const { target } = pending;
   pending = null;

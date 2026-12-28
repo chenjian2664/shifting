@@ -40,6 +40,7 @@ import { taskStartKey } from '../../agents/taskStartPreferences';
 import type { CodeHostRef } from '../code-tests/contracts';
 import type { AgentReviewDto, ReviewDraftDto } from '../agent-review/contracts';
 import { reviewDraftFixture, reviewFixture } from '../agent-review/fixtures/review';
+import { requestPullReview, takePullChanges } from '../changesRequest';
 import '../../css/base.css';
 import '../../css/assistant.css';
 import '../../css/tailwind.css';
@@ -650,6 +651,22 @@ export async function runOverlayChangesStream(): Promise<string> {
     [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Agent review')?.click();
     for (let attempt = 0; attempt < 30 && streams.length < 2; attempt++) await settle();
     assert(streams.length === 2 && live().length === 1, `Summary must take the one review stream over from Changes, opened ${streams.length}, live ${live().length}`);
+    // The list of waiting tasks asks for the review's comments: over the pull request already on screen, and as it opens.
+    const chosen = () => host.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('aria-label');
+    const draw = (key: string) => flushSync(() => root.render(<PullsScreen key={key} initialPr={{ repo: review.repo, number: review.number ?? 0 }} initialReviewId={review.id}
+      repositoryScope={{ workspaceId: review.workspaceId, repository: review.repo }} onClose={() => {}} />));
+    draw('open');
+    host.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Overview"]')?.click();
+    for (let attempt = 0; attempt < 30 && !(chosen() === 'Overview' && streams.length > 2); attempt++) await settle();
+    for (const key of ['open', 'anew']) {
+      requestPullReview(review.repo, review.number ?? 0);
+      draw(key);
+      for (let attempt = 0; attempt < 30 && chosen() !== 'Agent review'; attempt++) await settle();
+      assert(chosen() === 'Agent review', `${key}: a review asked for by its comments must open on them, not on ${chosen()}`);
+      assert(takePullChanges(review.repo, review.number ?? 0) === null, 'What was asked for is asked once');
+      host.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Overview"]')?.click();
+      await settle();
+    }
     return 'Review overlay follows its review on Changes';
   }
   finally {

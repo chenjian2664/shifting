@@ -14,7 +14,7 @@
 import { expect, it } from 'vitest';
 import { deadline, runBrowserFixture, type ScenarioResult } from '../fixtures/browserFixture';
 
-it('asks from the bar in front of the reader, and keeps a task’s card beside it', async () => {
+it('asks from the bar in front of the reader, and counts the tasks that wait beside it', async () => {
   const results = await runBrowserFixture<ScenarioResult[]>({ prefix: 'shifting-ask-dock-', entry: 'src/assistant/fixtures/askDockBrowser.tsx', global: 'AskDock',
     styles: true, width: 1100, height: 640,
     // A hidden window has no focus, and its page would not hear where the keyboard goes.
@@ -24,5 +24,5 @@ it('asks from the bar in front of the reader, and keeps a task’s card beside i
       const results = await window.webContents.executeJavaScript('AskDock.run()');
     ` });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(22);
+  expect(results).toHaveLength(20);
 }, deadline(40_000));

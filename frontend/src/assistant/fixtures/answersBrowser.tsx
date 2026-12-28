@@ -21,7 +21,7 @@ import type { AnswerFixDto, AnswersClickDto, Bridge, ReviewAnswerDto, ReviewAnsw
 import { NoticesOnPage } from '../../pulls/NoticesOnPage';
 import { BUILT_IN, ruleNotice } from '../../rules/fixtures/builtInRules';
 import { NoticeCard } from '../Cards';
-import { SmallCard, SmallCards } from '../SmallCard';
+import { SmallCard } from '../SmallCard';
 import '../../index.css';
 import '../../css/assistant.css';
 
@@ -300,11 +300,11 @@ async function saysWhenTheyNoLongerWait(): Promise<void> {
   }
 }
 
-/** Beside My work and under a task's pill, the question leads and a comment's words have the room of its place. */
+/** Beside My work, the question leads and a comment's words have the room of its place. */
 async function leadsWithTheQuestionInASmallCard(): Promise<void> {
   stub(() => view('task-small'));
   const small = notice('task-small');
-  const shown = await render(<SmallCards><SmallCard notice={small} place="panel"><NoticeCard notice={small} onOpen={() => {}} onClear={() => {}} /></SmallCard></SmallCards>);
+  const shown = await render(<SmallCard notice={small}><NoticeCard notice={small} onOpen={() => {}} onClear={() => {}} /></SmallCard>);
   try {
     await until(() => shown.labels().includes('Push and reply'), 'The small card shows');
     assert(shown.host.querySelector('.small-card__words')?.textContent === 'Push 1 commit and reply to riley?' && shown.host.querySelector('.small-card__line')?.textContent?.startsWith('riley left 2 comments') === true,
@@ -315,7 +315,7 @@ async function leadsWithTheQuestionInASmallCard(): Promise<void> {
   for (const [answers, about] of [[[], 'Its checks fail'], [[CHANGED, ANSWERED], 'Its checks fail, and riley left 2 comments']] as const) {
     const fixed = notice('task-small-fix');
     stub(() => mended('task-small-fix', { answers: [...answers] }));
-    const both = await render(<SmallCards><SmallCard notice={fixed} place="panel"><NoticeCard notice={fixed} onOpen={() => {}} onClear={() => {}} /></SmallCard></SmallCards>);
+    const both = await render(<SmallCard notice={fixed}><NoticeCard notice={fixed} onOpen={() => {}} onClear={() => {}} /></SmallCard>);
     try {
       await until(() => both.labels().includes(answers.length === 0 ? 'Push' : 'Push and reply'), `The small card of a fix shows: ${both.text()}`);
       assert(both.host.querySelector('.small-card__line')?.textContent?.startsWith(about) === true, `Above it stands what is wrong: ${both.host.querySelector('.small-card__line')?.textContent}`);
@@ -331,13 +331,13 @@ async function asksAboutARuleOnThePage(): Promise<void> {
   const now = clock();
   const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
   for (const [number, updatedAt] of [[4529, ago(120)], [482, ago(1)]] as const) {
-    const quiet = await render(<SmallCards><NoticesOnPage repo="acme/warehouse" number={number} updatedAt={updatedAt} /></SmallCards>);
+    const quiet = await render(<NoticesOnPage repo="acme/warehouse" number={number} updatedAt={updatedAt} />);
     assert(quiet.text() === '', `Only where the user just did it: ${quiet.text()}`);
     quiet.dispose();
   }
   Date.now = () => now;
   const timers = controlTimers(HOLD_MS);
-  const shown = await render(<SmallCards><NoticesOnPage repo="Acme/Warehouse" number={4528} updatedAt={ago(1)} /></SmallCards>);
+  const shown = await render(<NoticesOnPage repo="Acme/Warehouse" number={4528} updatedAt={ago(1)} />);
   try {
     await until(() => shown.labels().includes('Yes, from now on'), 'The page asks where the merge was made');
     assert(shown.text().startsWith('Merge your approved pull requests for you from now on?') && shown.labels().includes('Not now'), `The question leads: ${shown.text()}`);
@@ -358,14 +358,14 @@ async function asksAboutARuleOnThePage(): Promise<void> {
 /** On the pull request’s own page a click waits five seconds with Undo, and what it sent shows although its notice is gone. */
 async function holdsTheClickOnThePage(): Promise<void> {
   const { calls, clicks } = stub(() => view('task-page'), [notice('task-page')]);
-  const other = await render(<SmallCards><NoticesOnPage repo="acme/warehouse" number={483} updatedAt={null} /></SmallCards>);
+  const other = await render(<NoticesOnPage repo="acme/warehouse" number={483} updatedAt={null} />);
   assert(other.text() === '', 'Another pull request shows nothing');
   other.dispose();
   const clock = Date.now;
   const now = clock();
   Date.now = () => now;
   const timers = controlTimers(HOLD_MS);
-  const shown = await render(<SmallCards><NoticesOnPage repo="Acme/Warehouse" number={482} updatedAt={null} /></SmallCards>);
+  const shown = await render(<NoticesOnPage repo="Acme/Warehouse" number={482} updatedAt={null} />);
   try {
     await until(() => shown.labels().includes('Push and reply'), 'The box shows on its pull request');
     button('Push and reply', shown.host).click();
@@ -450,7 +450,7 @@ export async function showPreview(which: 'fix' | 'both' | 'moved' | 'comment', o
   const read = which === 'fix' ? mended('task-look') : which === 'both' ? view('task-look', both) : which === 'comment' ? view('task-look', { answers: [LONG], otherFiles: [], additions: 26 })
     : mended('task-look', { state: 'MOVED', head: null, commits: 0, moved: { by: 'ana', commits: 1 }, otherFiles: [] });
   stub(() => read, [notice('task-look', read.state)]);
-  const shown = await render(<SmallCards><NoticesOnPage repo="acme/warehouse" number={482} updatedAt={null} /></SmallCards>);
+  const shown = await render(<NoticesOnPage repo="acme/warehouse" number={482} updatedAt={null} />);
   await until(() => shown.labels().includes('Open task'), 'The box shows');
   if (opened) element<HTMLButtonElement>('button.answer-row__head', shown.host).click();
   await settle();

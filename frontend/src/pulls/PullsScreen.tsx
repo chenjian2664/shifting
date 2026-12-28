@@ -960,19 +960,23 @@ function PullsContent({
   const projectedReview = currentReviewContext?.review ?? null;
   const draft = pendingReview.draft;
   const review = useMemo(() => reviewWithDraft(projectedReview, draft), [projectedReview, draft]);
-  // Home's review card asked for this pull request's Changes at a finding: shown once the review is here.
+  // Home's review card asked for this pull request's Changes at a finding, or the list of waiting tasks for its comments: shown once the review is here.
   useEffect(() => {
     if (review === null || selectedPrRepo === undefined || selectedPrNumber === undefined) return;
     const target = takePullChanges(selectedPrRepo, selectedPrNumber);
     if (target === null) return;
+    if (target === 'review') {
+      setDetailTab('review');
+      return;
+    }
     changes.changeCommitRange(null);
     setReviewNavigation(target);
     setFocusFindingId(null);
     setReviewCardFocus(null);
     setDetailTab('files');
-    // The setters and the range reset are stable; only a new review or selection can answer the request.
+    // The setters and the range reset are stable; only a new review or selection, or the same one asked for again, can answer the request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [review, selectedPrRepo, selectedPrNumber]);
+  }, [review, selectedPrRepo, selectedPrNumber, initialPr]);
   const reviewLoading = reviewKey !== null && currentReviewContext === null;
   const reviewError = currentReviewContext?.error ?? null;
   const authored = viewerLogin ? (detail?.author ?? selectedPr?.author)?.toLowerCase() === viewerLogin.toLowerCase() : selectedPr?.origin === 'AUTHORED';

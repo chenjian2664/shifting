@@ -3060,7 +3060,7 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   onAppNoticeOpen: (callback: (target: { taskId: string; workspaceId: string; turnId: string | null; reviewId: string | null; workItemId: string | null;
     artifact: boolean }) => void) => () => void;
   setNoticeSource: (key: string, taskId: string | null) => Promise<void>;
-  /** The notices Decide and the task pills list; each new one also shows once as the bottom-right alert. */
+  /** The notices Decide lists and the count of waiting tasks reads; each new one also shows once as the bottom-right alert. */
   readAppNotices: () => Promise<NoticeSnapshot>;
   onAppNotices: (callback: (state: NoticeSnapshot) => void) => () => void;
   openAppNotice: (id: string) => Promise<void>;

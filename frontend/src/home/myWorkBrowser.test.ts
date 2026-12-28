@@ -35,7 +35,7 @@ it('groups My work by status, acts with Undo, replies in place and moves Jira ti
         window.webContents.debugger.attach('1.3');
         const only = process.env.SHIFTING_MY_WORK_ONLY;
         for (const [name, show] of [['my-work', 'showPreview()'], ...['conflicts', 'checks', 'open'].map(which => ['stuck-' + which, 'showStuck("' + which + '")']), ...['top', 'end', 'pull'].map(which => ['issue-' + which, 'showIssue("' + which + '")']), ...['list', 'team', 'page', 'out', 'start'].map(which => ['jira-' + which, 'showJira("' + which + '")']),
-          ...['details', 'corner', 'both', 'answers', 'sent', 'approval', 'finished', 'working'].map(which => ['ask-' + which, 'showAsk("' + which + '")'])].filter(([name]) => !only || name.startsWith(only))) {
+          ...['details', 'answers', 'sent', 'approval'].map(which => ['ask-' + which, 'showAsk("' + which + '")'])].filter(([name]) => !only || name.startsWith(only))) {
           await window.webContents.executeJavaScript('MyWorkTests.' + show);
           for (const theme of ['light', 'dark']) {
             await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });

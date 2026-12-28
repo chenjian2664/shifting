@@ -168,9 +168,9 @@ function mergeReady(pull: DigestPull): boolean {
 /** A failed turn leaves its task open for another; a failed task, whose notice is keyed by the task, or an ended one's result takes none. */
 export const taskEnded = (notice: AppNotice): boolean => notice.id === `failed:${notice.taskId}` || notice.report?.state === 'COMPLETED';
 
-/** Whether the small card of a notice has the box for what its task does next. A question, a review, a rule's own report and a task that is over have none. */
-export const takesWords = (notice: AppNotice): boolean => !inDecision(notice) && notice.kind !== 'NEXT_WORK' && notice.reviewId === null
-  && !notice.id.startsWith(RULE_RESULT_NOTICE) && !notice.taskId.startsWith(RULE_NOTICE) && !taskEnded(notice);
+/** What a finished task's one step does for the user, as its card on Home says it after the ask. */
+export const NEXT_STEPS: Partial<Record<ActionId, string>> = { 'mark-ready': 'Mark it ready, so reviewers see it.', merge: 'Merge it; it has what a merge needs.',
+  'fix-ci': 'Its failing checks need a fix.', push: 'Push its branch; its commits are not pushed yet.', close: 'Close its pull request; it is still open.' };
 
 export function recommend(notice: AppNotice, digest: ResultDigest | undefined): ActionId | null {
   if (notice.id.startsWith(RULE_RESULT_NOTICE) || notice.taskId.startsWith('rule:')) return null;

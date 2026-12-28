@@ -30,7 +30,7 @@ import { zoomReference } from '../githubReference';
 import { clock, exactTime, plural, refText } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
-import { latestStep, newestSteps, PendingApprovalCard, shellCommand, type ApprovalDecider, type TaskStep } from '../agents/AgentConversation';
+import { latestStep, PendingApprovalCard, type ApprovalDecider, type TaskStep } from '../agents/AgentConversation';
 import { DECIDE_FOR_ME } from '../agents/contracts';
 import { useAssistantSuggestion } from '../agents/assistantSuggestion';
 import { approvalDecisions, approvalQuestions } from '../agents/model';
@@ -40,7 +40,6 @@ import { useQuestionFiles } from './questionFiles';
 import { taskAnswered } from '../agents/RunningTasks';
 import { TaskTypeIcon } from '../agents/TaskListCards';
 import { TASK_TYPES, type TaskType } from '../agents/taskList';
-import { currentPlan, projectTranscript, type PlanStep, type TranscriptTurn } from '../agents/transcript';
 import { writeAsked } from '../agents/WriteCard';
 import { SourceIcon } from '../cards/Card';
 import { RuleSource, type RuleHistory } from '../cards/RuleSource';
@@ -59,7 +58,6 @@ import StarterRows from '../rules/StarterRows';
 import { lookFirst, ruleJob, rulePlace, ruleWords, starterQuestion, starterSays } from '../rules/ruleWords';
 import { settingsRoute } from '../settings/routes';
 import { useLoaded } from '../settings/saves';
-import type { AgentEventEnvelope } from '../agents/events';
 import type { AddedFile, AgendaTargetDto, AgentPendingApprovalDto, AssistantDecisionLevel, AssistantRuleActionDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { useNow, useTimeLeft } from '../useNow';
@@ -132,7 +130,7 @@ const agentOf = (notice: Pick<AppNotice, 'reviewId'>): string => notice.reviewId
 
 /** The agent as its card names it: its part in the work, or on a small card, which has no line of facts, its own name. */
 export function useAgentName(notice: AppNotice): string {
-  return useHoldScope()?.small === undefined ? agentOf(notice) : laneLabel(notice.laneId);
+  return useHoldScope()?.small !== true ? agentOf(notice) : laneLabel(notice.laneId);
 }
 
 /** The agent on a card's facts line; its provider, model and effort are its tooltip. */
@@ -314,7 +312,7 @@ export function CardRow({ strip, state, tip, verdict, source, agent, rule, subje
   </>;
   const aside = side === undefined && expiresAt === undefined ? null
     : <span className="assistant-card__side">{side}{expiresAt !== undefined && <DeadlineTimer expiresAt={expiresAt} />}</span>;
-  if (scope?.small !== undefined && (decision !== undefined || request !== undefined)) {
+  if (scope?.small === true && (decision !== undefined || request !== undefined)) {
     // The question leads, and what it is about stands over it with its own time.
     const asks = request?.event.asks === true;
     const says = request === undefined
@@ -485,9 +483,6 @@ export type CardAction = { id: string; label: string; icon?: LucideIcon; run: He
 /** Actions that only open something, or a box on the card: Home's hold never delays them. */
 const OPENS: ReadonlySet<string> = new Set(['open', 'open-review', 'open-pr', 'open-task', 'open-checks', 'continue', 'draft', 'activate']);
 
-/** Those that open the work itself, as the arrow over a task's own card does. */
-const OPENS_WORK: ReadonlySet<string> = new Set(['open', 'open-review', 'open-task']);
-
 /** What a held action says while it waits and once it ran, by its id; any other keeps its own label. */
 const HELD: Record<string, (label: string) => [string, string]> = {
   approve: () => ['Approving', 'Approved'], merge: () => ['Merging', 'Merged'], ready: () => ['Marking ready', 'Marked ready'],
@@ -498,12 +493,12 @@ const HELD: Record<string, (label: string) => [string, string]> = {
   'turn-on': () => ['Turning it on', 'Turned on'], 'turn-off': () => ['Turning it off', 'Turned off'], 'not-now': () => ['Leaving it as it is', 'Nothing changed'],
 };
 
-export const heldWords = (action: CardAction): HoldWords => {
+const heldWords = (action: CardAction): HoldWords => {
   const [pending, done] = HELD[action.id]?.(action.label) ?? [`${action.label}…`, action.label];
   return { pending, done, icon: action.id === 'dismiss' ? EyeOff : action.icon ?? Check, tone: ['dismiss', 'keep', 'not-now', 'turn-off'].includes(action.id) ? 'muted' : 'success' };
 };
 
-export const DISMISS_WORDS: HoldWords = { pending: 'Dismissing', done: 'Dismissed', icon: EyeOff, tone: 'muted' };
+const DISMISS_WORDS: HoldWords = { pending: 'Dismissing', done: 'Dismissed', icon: EyeOff, tone: 'muted' };
 export const READ_WORDS: HoldWords = { pending: 'Marking read', done: 'Read', icon: Check, tone: 'muted' };
 
 /** An answer sent to an agent, as its held row says it. */
@@ -578,7 +573,7 @@ export function ActionBar({ primary: given, secondary = [], onAsk, asking = fals
       {Icon !== undefined && !away && <Icon size={14} aria-hidden="true" />}{action.label}{away && <ArrowUpRight size={14} aria-hidden="true" />}
     </Button>;
   };
-  const shown = secondary.filter(action => scope?.small !== 'corner' || !OPENS_WORK.has(action.id)).slice(0, 2);
+  const shown = secondary.slice(0, 2);
   const acts = scope === null ? [] : shown.filter(action => !opens(action));
   const others = scope === null ? [] : more.map((action): MoreChoice => {
     const Icon = action.icon;
@@ -631,9 +626,7 @@ export function ActionRow({ start, end, dismiss, more, error = null }: { start?:
 
 /** Opens the work a decision came from, where it can also be answered in words. */
 function ViewConversation({ onOpen }: { onOpen: () => void }) {
-  const scope = useHoldScope();
-  const home = scope !== null;
-  if (scope?.small === 'corner') return null;
+  const home = useHoldScope() !== null;
   return <Button variant={home ? 'ghost' : 'outline'} size="sm" type="button" className="assistant-button" title={home ? 'View the conversation' : undefined} onClick={onOpen}>
     {home ? <>Open task<ArrowUpRight size={14} aria-hidden="true" /></> : 'View conversation'}
   </Button>;
@@ -676,7 +669,7 @@ function answered(options: string[], text: string, recommended: number): Partial
  */
 export function ContextDrawer({ text, headline, repository, label = 'Context' }: { text: string; headline: string; repository: string; label?: string }) {
   const [open, setOpen] = useState(false);
-  const small = useHoldScope()?.small !== undefined;
+  const small = useHoldScope()?.small === true;
   const whole = text.trim();
   const lead = firstSentence(whole, Number.MAX_SAFE_INTEGER);
   const shown = headline.trim().replace(/…$/, '');
@@ -998,7 +991,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
   const left = useTimeLeft(expiresAt);
   const suggestion = useAssistantSuggestion(approval == null ? null : approvalId);
   const scope = useHoldScope();
-  const small = scope?.small !== undefined;
+  const small = scope?.small === true;
   const who = useAgentName(notice);
   const act = useCardAct();
 
@@ -1349,7 +1342,7 @@ function ReminderCard({ notice, onOpen, onClear }: NoticeCardProps) {
 
 /** The step a turn stopped on, while its task's history has one. */
 function StoppedOn({ taskId }: { taskId: string }) {
-  const { step } = useLive(taskId);
+  const step = useNewestStep(taskId);
   return step === null ? null : <div className="home-approval__need" title={step.text}><CirclePause size={16} aria-hidden="true" />{step.text}</div>;
 }
 
@@ -1373,7 +1366,7 @@ function TaskNoticeCard({ notice, digest, onOpen, onClear }: NoticeCardProps) {
   const suggestion = useAssistantSuggestion(asked ? notice.id : null);
   const scope = useHoldScope();
   const act = useCardAct();
-  const small = scope?.small !== undefined;
+  const small = scope?.small === true;
   const who = useAgentName(notice);
   const { task, model } = useAgentTask(asked && scope !== null && !small ? notice.taskId : null, notice.workspaceId);
   const { anyway, send: deliver } = useTaskAnswer(notice, scope === null ? answering.error !== null : scope.failed !== undefined);
@@ -1521,32 +1514,12 @@ export function OfferLine({ notice, offer, commits }: { notice: AppNotice; offer
   </div>;
 }
 
-/** brief: the notes the Assistant wrote when it started the task, which the task read before the user's words. */
-type Live = { step: TaskStep | null; steps: TaskStep[]; turnId: string | null; plan: PlanStep[] | null; output: string[] | null; brief: string | null };
-
-/** How many of a task's newest steps its line under Home's composer opens to. */
-const SHOWN_STEPS = 5;
-
-/** The newest command of the current turn and the last lines it printed. */
-function latestOutput(turns: TranscriptTurn[]): string[] | null {
-  const command = turns.at(-1)?.blocks.flatMap(block => block.kind === 'activity' ? block.members : []).findLast(member => member.kind === 'command');
-  if (command?.kind !== 'command') return null;
-  const lines = (command.output ?? '').split('\n').map(line => line.trimEnd()).filter(line => line !== '').slice(-2);
-  return [`$ ${shellCommand(command.command)}`, ...lines];
-}
-
-/** The task's newest step and its few before it, its current turn, its plan and its latest output, from its latest history page. */
-export function useLive(taskId: string): Live {
-  const [live, setLive] = useState<Live>({ step: null, steps: [], turnId: null, plan: null, output: null, brief: null });
+/** The task's newest step, from its latest history page. */
+function useNewestStep(taskId: string): TaskStep | null {
+  const [step, setStep] = useState<TaskStep | null>(null);
   useEffect(() => pollVisible(async () => {
-    try {
-      const events: AgentEventEnvelope[] = (await window.bridge.readAgentHistory(taskId)).events;
-      // ponytail: latestStep projects the same events again; fold the two into one projection if many tasks run at once.
-      const turns = projectTranscript(events);
-      setLive({ step: latestStep(events), steps: newestSteps(turns, events, SHOWN_STEPS), turnId: events.findLast(event => event.turnId !== null)?.turnId ?? null,
-        plan: currentPlan(turns)?.steps ?? null, output: latestOutput(turns), brief: turns[0]?.users[0]?.brief ?? null });
-    }
+    try { setStep(latestStep((await window.bridge.readAgentHistory(taskId)).events)); }
     catch { /* The last step stays through a failed read. */ }
   }, STEP_POLL_MS), [taskId]);
-  return live;
+  return step;
 }

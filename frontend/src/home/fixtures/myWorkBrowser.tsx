@@ -23,10 +23,7 @@ import { jiraConnection, jiraDetail, jiraIssue, jiraPage } from '../../jira/fixt
 import { TicketNotes } from '../../jira/JiraHost';
 import { JiraTicketLayer } from '../../jira/JiraScreen';
 import { jiraRoute, notifyJiraChanged, type JiraChange, type JiraChoice, type JiraConnection, type JiraIssue, type JiraIssueDetail, type JiraQuery, type JiraSprint } from '../../jira/contracts';
-import type { AgentEventEnvelope } from '../../agents/events';
 import type { RunningTask } from '../../agents/runningTaskModel';
-import { SmallCards } from '../../assistant/SmallCard';
-import TaskPills from '../../assistant/TaskPills';
 import type { AppNotice } from '../../notices/contracts';
 import { pr, prDetail, timelineActivity, timelineComment } from '../../pulls/fixtures/pullRequest';
 import { sendMerge } from '../../pulls/merges';
@@ -118,7 +115,7 @@ function installBridge(rows: PullRequestDto[], options: Options = {}) {
 const mergeCalls = (calls: ReturnType<typeof installBridge>) => calls.filter(call => call.operation === 'merge');
 
 /** The page with its five second waits under the test's own clock. */
-async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) {
+async function mount(hash = '#/work', remembered = false) {
   forgetCached('');
   forgetKept('my-work-page');
   forgetHolds();
@@ -138,9 +135,7 @@ async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) 
   let opens = 0;
   const onOpen = () => { opens++; };
   window.addEventListener(ZOOM_REFERENCE, onOpen);
-  // With `beside`, the tasks those notices are about show in the window's corner too.
-  flushSync(() => view.root.render(<SmallCards><div className="app-content" style={{ height: '100%', minWidth: 0 }}><WorkPage github /></div><TicketNotes /><HoldToasts onPage={route => { window.location.hash = route; }} />
-    {beside !== undefined && <div className="ask-dock"><TaskPills notices={beside} onActive={() => {}} /></div>}</SmallCards>));
+  flushSync(() => view.root.render(<><div className="app-content" style={{ height: '100%', minWidth: 0 }}><WorkPage github /></div><TicketNotes /><HoldToasts onPage={route => { window.location.hash = route; }} /></>));
   await until(() => view.host.querySelector('.mw-row, .mw-none:not(:empty), .jira-news__row, .jira-news__none, .jira-start, .slate-state') !== null, 'The page draws');
   await settle();
   return {
@@ -1849,17 +1844,6 @@ function installAsk(notice: AppNotice, options: string[], bridge: Partial<Bridge
   return calls;
 }
 
-const tasksPill = (host: HTMLElement) => element<HTMLButtonElement>('.task-pill', host, 'The tasks show beside the bar');
-/** Opens the task's own card in the corner. */
-async function openCorner(host: HTMLElement): Promise<HTMLElement> {
-  await until(() => host.querySelector('.task-pill') !== null, 'The task shows in the corner');
-  tasksPill(host).click();
-  await settle();
-  element<HTMLButtonElement>('.task-pop .slate-menu__item', host, 'It is listed').click();
-  await until(() => host.querySelector('.task-pop[aria-label="Cap the retry delay"]') !== null, 'Its card opens');
-  await settle();
-  return element<HTMLElement>('.task-pop', host);
-}
 const said47 = (card: ParentNode) => [...card.querySelectorAll('.small-card__words > p')].map(each => each.textContent).join(' | ');
 
 async function answersAnAgentInTheDetails(): Promise<void> {
@@ -1869,7 +1853,7 @@ async function answersAnAgentInTheDetails(): Promise<void> {
     calls.push({ operation: 'send', args });
     return { queued: false, moved: moved ? 'sam pushed a commit after this was asked' : null };
   } } as Partial<Bridge>);
-  const view = await mount('#/work', false, [ASKED]);
+  const view = await mount('#/work', false);
   const { host } = view;
   const card = () => element('.mw-panel .small-card', host, 'The details show what the agent asks');
   const sent = () => calls.filter(call => call.operation === 'send').map(call => call.args);
@@ -1901,12 +1885,6 @@ async function answersAnAgentInTheDetails(): Promise<void> {
     await settle();
     assert(card().querySelector('.assistant-drawer__body')?.textContent?.includes('the log names the client') === true, 'A fold opens under itself');
 
-    let corner = await openCorner(host);
-    assert(corner.querySelector('.small-card') === null && corner.querySelector('.small-card__beside')?.textContent === 'Its question is open in the detailsAnswer it', `The corner does not ask it twice: ${corner.textContent}`);
-    button('Answer it', corner).click();
-    await settle();
-    assert(host.querySelector('.task-pop') === null && document.activeElement === card().querySelector('textarea'), 'It goes to the field there');
-
     button('Go ahead', card()).click();
     await settle();
     assert(card().textContent === 'You decidedAsk riley to review #47 again?Go aheadClaude gets your answer in5sUndo', `The answer waits: ${card().textContent}`);
@@ -1919,36 +1897,43 @@ async function answersAnAgentInTheDetails(): Promise<void> {
     element<HTMLButtonElement>('[aria-label="Close the details"]', host).click();
     await view.pass();
     assert(JSON.stringify(sent().map(([task, words, , read]) => [task, words, read])) === '[["task-47","Ask riley to review #47 again.","read-1"]]', `It sends the agent's own words, on the read shown: ${JSON.stringify(sent())}`);
-    corner = await openCorner(host);
-    assert(corner.querySelector('[role="alert"]')?.textContent === 'sam pushed a commit after this was asked. Nothing was sent.', `With the details closed, the corner asks it, and says why nothing went: ${corner.textContent}`);
+    act(view.row(47)).click();
+    await until(() => host.querySelector('.mw-panel [role="alert"]')?.textContent === 'sam pushed a commit after this was asked. Nothing was sent.', 'Opened again, the details say why nothing went');
     moved = false;
-    button('Send anyway', corner).click();
+    button('Send anyway', card()).click();
     await view.pass();
     assert(sent().length === 2 && sent()[1][3] === undefined, 'The next one goes anyway');
-    assert(corner.querySelector('.small-card')?.textContent?.startsWith('Sent') === true && corner.querySelector('.small-card textarea') === null, `Sent, it does not ask again: ${corner.querySelector('.small-card')?.textContent}`);
+    assert(card().textContent?.startsWith('Sent') === true && card().querySelector('textarea') === null, `Sent, it does not ask again: ${card().textContent}`);
   }
   finally { view.dispose(); show(); }
 }
 
-async function answersATaskFromItsCard(): Promise<void> {
+/** Opens the details of the pull request whose agent asks, at what it asks. */
+async function openAsked(view: Awaited<ReturnType<typeof mount>>): Promise<HTMLElement> {
+  await until(() => view.row(47).querySelector('.mw-act')?.textContent === 'Answer', 'The row offers to answer');
+  act(view.row(47)).click();
+  await until(() => view.host.querySelector('.mw-agent') !== null, 'The details show what it asks');
+  return element<HTMLElement>('.mw-agent', view.host);
+}
+
+async function answersWithItsChoicesOrAnApproval(): Promise<void> {
   const show = showPage();
   try {
     // Several answers: the first is picked, and the user's own words take its place.
     const asks = { ...ASKED, id: 'question:turn-2', message: 'Keep the old wait behind a setting, or remove it?' };
     let calls = installAsk(asks, ['Keep it behind a setting', 'Remove it']);
-    let view = await mount('#/work', false, [asks]);
+    let view = await mount('#/work', false);
     try {
-      const corner = await openCorner(view.host);
-      await until(() => corner.querySelectorAll('[role="radio"]').length === 2, 'It offers both answers');
-      assert(said47(corner).startsWith(asks.message) && corner.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.startsWith('Keep it behind a setting') === true, 'Its own question leads, with its pick chosen');
-      assert(![...corner.querySelectorAll('button')].some(each => each.textContent === 'Open task'), 'The arrow over it already opens the task');
-      const field = element<HTMLTextAreaElement>('textarea', corner);
+      const asked = await openAsked(view);
+      await until(() => asked.querySelectorAll('[role="radio"]').length === 2, 'It offers both answers');
+      assert(said47(asked).startsWith(asks.message) && asked.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.startsWith('Keep it behind a setting') === true, 'Its own question leads, with its pick chosen');
+      const field = element<HTMLTextAreaElement>('textarea', asked);
       changeInput(field, 'Keep it until March');
       await settle();
-      assert(corner.querySelector('[role="radio"][aria-checked="true"]') === null, 'Typing unpicks them');
+      assert(asked.querySelector('[role="radio"][aria-checked="true"]') === null, 'Typing unpicks them');
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
       await settle();
-      assert(corner.querySelector('.small-card')?.textContent?.startsWith('You answered in your own words') === true && button('Undo', corner) !== undefined, `⌘↵ sends them: ${corner.querySelector('.small-card')?.textContent}`);
+      assert(asked.querySelector('.small-card')?.textContent?.startsWith('You answered in your own words') === true && button('Undo', asked) !== undefined, `⌘↵ sends them: ${asked.querySelector('.small-card')?.textContent}`);
       await view.pass();
       assert(calls.find(call => call.operation === 'send')?.args[1] === 'Keep it until March', 'With just those words');
     }
@@ -1956,20 +1941,20 @@ async function answersATaskFromItsCard(): Promise<void> {
 
     const approval = { ...ASKED, id: 'approval:a1', kind: 'APPROVAL' as const, expiresAt: new Date(Date.now() + 12 * 60_000).toISOString() };
     calls = installAsk(approval, []);
-    view = await mount('#/work', false, [approval]);
+    view = await mount('#/work', false);
     try {
-      const corner = await openCorner(view.host);
-      await until(() => corner.querySelector('.home-approval__what') !== null, 'It shows what would run');
-      assert(said47(corner) === 'Let Claude run a command outside the sandbox? | It needs the network to download one test image.', `An approval asks in one line, with why: ${said47(corner)}`);
-      button('Allow once', corner).click();
+      const asked = await openAsked(view);
+      await until(() => asked.querySelector('.home-approval__what') !== null, 'It shows what would run');
+      assert(said47(asked) === 'Let Claude run a command outside the sandbox? | It needs the network to download one test image.', `An approval asks in one line, with why: ${said47(asked)}`);
+      button('Allow once', asked).click();
       await settle();
-      assert(calls.length === 0 && corner.querySelector('.small-card textarea, .small-card .is-primary') === null, 'It waits with Undo, and nothing else can be clicked');
+      assert(calls.length === 0 && asked.querySelector('.small-card textarea, .small-card .is-primary') === null, 'It waits with Undo, and nothing else can be clicked');
       await view.pass();
       assert(JSON.stringify(calls[0]?.args.slice(0, 2)) === '["a1","ALLOW_ONCE"]' || JSON.stringify(calls[0]?.args.slice(0, 2)) === '["a1","ALLOW"]', `Then it is allowed: ${JSON.stringify(calls)}`);
     }
     finally { view.dispose(); }
 
-    view = await mount('#/work', false, [approval]);
+    view = await mount('#/work', false);
     try {
       const enter = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       await until(() => view.row(47).querySelector('.mw-act')?.textContent === 'Answer', 'The row offers to answer');
@@ -1980,24 +1965,6 @@ async function answersATaskFromItsCard(): Promise<void> {
       assert(!enter(), 'which the same key does not press at once, before anybody has read what would run');
     }
     finally { view.dispose(); }
-
-    const finished = { ...ASKED, id: 'finished:turn-3', kind: 'TURN_FINISHED' as const, delivery: 'PASSIVE' as const, report: null };
-    calls = installAsk(finished, []);
-    view = await mount('#/work', false, [finished]);
-    try {
-      const corner = await openCorner(view.host);
-      await until(() => corner.querySelector('.assistant-drawer') !== null, 'The report is behind its first sentence');
-      assert(corner.querySelector('.small-card__line')?.textContent?.startsWith('Claude finished') === true, `It says who finished: ${corner.textContent}`);
-      changeInput(element<HTMLTextAreaElement>('textarea', corner), 'Now cap the log too');
-      await settle();
-      assert(button('Send', corner) !== null && ![...corner.querySelectorAll('button')].some(each => each.textContent === 'Mark read'), 'Words for the next change can be sent');
-      changeInput(element<HTMLTextAreaElement>('textarea', corner), '');
-      await settle();
-      button('Mark read', corner).click();
-      await view.pass();
-      assert(JSON.stringify(calls) === '[{"operation":"remove","args":["finished:turn-3",true]}]', `Mark read lets the report go, once: ${JSON.stringify(calls)}`);
-    }
-    finally { view.dispose(); }
   }
   finally { show(); }
 }
@@ -2005,7 +1972,7 @@ async function answersATaskFromItsCard(): Promise<void> {
 export function run() {
   return runScenarios([
     ['answers an agent in the details', answersAnAgentInTheDetails],
-    ['answers a task from its card', answersATaskFromItsCard],
+    ['answers with its choices, or an approval', answersWithItsChoicesOrAnApproval],
     ['starts a fix with Undo', startsAFixWithUndo],
     ['says what stops a pull request, with its fix', saysWhatStopsAPull],
     ['changes a pull request in the details', changesAPullInTheDetails],
@@ -2176,33 +2143,20 @@ export async function showJira(which: 'list' | 'team' | 'page' | 'out' | 'start'
 
 let asking: (() => void) | undefined;
 
-/** What an agent asks: in the details, in the corner, in both, with several answers, for approval, once it finished, or while it works. */
-export async function showAsk(which: 'details' | 'corner' | 'both' | 'answers' | 'sent' | 'approval' | 'finished' | 'working'): Promise<void> {
+/** What an agent asks in the details: its own question, with several answers, once one was sent, or for approval. */
+export async function showAsk(which: 'details' | 'answers' | 'sent' | 'approval'): Promise<void> {
   asking?.();
   document.body.innerHTML = '';
   const hide = showPage();
-  const id = which === 'approval' ? 'approval:a1' : `${which === 'finished' ? 'finished' : 'question'}:${which}`;
-  const notice: AppNotice = { ...ASKED, id, ...which === 'approval' ? { kind: 'APPROVAL', expiresAt: new Date(Date.now() + 12 * 60_000).toISOString() } : which === 'finished' ? { kind: 'TURN_FINISHED', delivery: 'PASSIVE', report: null }
+  const notice: AppNotice = { ...ASKED, id: which === 'approval' ? 'approval:a1' : `question:${which}`, ...which === 'approval' ? { kind: 'APPROVAL', expiresAt: new Date(Date.now() + 12 * 60_000).toISOString() }
     : which === 'answers' ? { message: 'Keep the old wait behind a setting, or remove it?' } : {} };
-  const step = (sequence: number, argv: string, state: string): AgentEventEnvelope => ({ schemaVersion: 2, eventId: `step-${sequence}`, sequence, taskId: 'task-47', turnId: 'turn-1', occurredAt: ago(20 - sequence),
-    source: { providerThreadId: null, parentProviderThreadId: null, logicalAgentPath: null, providerTurnId: null, providerItemId: `step-${sequence}`, providerEventId: null }, type: 'command',
-    payload: { state, argv: [argv], output: null, exitCode: state === 'COMPLETED' ? 0 : null, truncated: false, cwd: '.', durationMs: null, actions: [{ kind: 'OTHER', name: null, path: null, query: null }], description: null } } as AgentEventEnvelope);
-  const working = which === 'working';
-  const events = [step(1, 'git log -3', 'COMPLETED'), step(2, 'mvn -pl client test', 'COMPLETED'), step(3, 'git push', working ? 'STARTED' : 'COMPLETED')];
-  installAsk(notice, which === 'answers' ? ['Keep it behind a setting', 'Remove it'] : ['Ask riley to review #47 again.'], {
-    readAppNotices: async () => ({ notices: working ? [] : [notice] }), listRunningTasks: async () => [{ ...RUNS, status: working ? 'RUNNING' : which === 'finished' ? 'COMPLETED' : 'WAITING', startedAt: ago(4) }],
-    readAgentHistory: async () => ({ events, firstSequence: 1, lastSequence: 3, beforeCursor: null, afterCursor: null, latestSequence: 3 }),
-  } as unknown as Partial<Bridge>);
+  installAsk(notice, which === 'answers' ? ['Keep it behind a setting', 'Remove it'] : ['Ask riley to review #47 again.']);
   document.body.style.margin = '0';
   document.body.style.background = 'var(--background)';
-  const view = await mount('#/work', false, working ? [] : [notice]);
+  const view = await mount('#/work', false);
   asking = () => { view.dispose(); hide(); };
-  if (['details', 'both', 'answers', 'sent'].includes(which)) {
-    await until(() => view.row(47).querySelector('.mw-act') !== null, 'The row says what the agent asks');
-    act(view.row(47)).click();
-  }
+  await openAsked(view);
   if (which === 'sent') { await until(() => view.host.querySelector('.mw-panel .is-primary') !== null, 'It asks'); button('Go ahead', view.host).click(); }
-  if (!['details', 'answers', 'sent'].includes(which)) await openCorner(view.host);
   await settle();
   (document.activeElement as HTMLElement | null)?.blur();
 }

@@ -61,7 +61,7 @@ export function taskAnswered(id: string): void {
 }
 
 /**
- * Every view in the window that lists running work (the sidebar, the pills and the Assistant) shares one read every five seconds.
+ * Every view in the window that lists running work (the sidebar, the count of waiting tasks and the Assistant) shares one read every five seconds.
  * The read stops with the last view, and a view mounted later starts from a fresh read.
  */
 function subscribeRunningTasks(listener: (tasks: RunningTask[]) => void): () => void {

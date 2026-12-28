@@ -11,9 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { clock, shortDate, weekdayDate, weekdayName } from '@shifting/ui/displayText';
+import { clock, plural, shortDate, weekdayDate, weekdayName } from '@shifting/ui/displayText';
 import type { AppPage } from '../AppSidebar';
-import { isLive, type RunningTask } from '../agents/runningTaskModel';
+import { plainLine } from '../agents/markdown';
+import type { RunningTask } from '../agents/runningTaskModel';
 import { pullRequestFromRoute, type ZoomedReference } from '../githubReference';
 import { reviewFromRoute } from '../reviews/route';
 import { issueAttentionKey } from '../home/attention';
@@ -22,7 +23,7 @@ import { isoDay } from '../recent/model';
 import { isDecision, type AppNotice } from '../notices/contracts';
 import { isWorkspaceSection, sectionNamed, settingsRoute } from '../settings/routes';
 import type { AgendaTargetDto, AssistantIntent, AssistantItemDto, AssistantReceiptDto, AssistantRowDto, AssistantSummaryDto, ReportSpan } from '../types';
-import { inDecision, laneOf, waitsOnUser, type Lane, type ResultDigest } from './results';
+import { NEXT_STEPS, inDecision, laneOf, openFindings, recommend, waitsOnUser, type Lane, type ResultDigest } from './results';
 import { workspaceLocationFromRoute, workspaceRoute, type WorkspaceTab } from '../workspaces/model';
 import type { About } from '../ContextChip';
 
@@ -177,46 +178,44 @@ export function localDay(at: string | number): string {
   return isoDay(new Date(at));
 }
 
-/** How a task shows beside the bar: at work, waiting on the user, or ended with a report not read yet. */
-export type PillState = 'working' | 'waiting' | 'done' | 'stopped' | 'failed';
-export type TaskPill = { task: RunningTask; state: PillState; notice: AppNotice | null };
-
-/** Who is up: the user, then a report to read, then the agents. */
-const TURN: Record<PillState, number> = { waiting: 0, failed: 1, stopped: 1, done: 1, working: 2 };
+/** A task that waits on the user, with the notice that says what for. */
+export type WaitingTask = { task: RunningTask; notice: AppNotice; digest?: ResultDigest };
 
 /**
- * The tasks shown as pills: those waiting on the user, those that ended with a report the user has not read, which is the task's notice
- * while it lasts, then those at work, each in Running's order, and the one whose card is `open`, until the user closes it. A task's
- * decision comes before its other notices, then its newest.
+ * The tasks that wait on the user, by the rule and in the order Home asks about them, each once: with its question, its approval, or a result
+ * that asks for a click. A notice that `skips` names asks for nothing now, and another of its task takes its place.
  */
-export function taskPills(tasks: RunningTask[], notices: AppNotice[], open: RunningTask | null = null): TaskPill[] {
-  // One that left the list is over, whatever it was last listed as.
-  const left: RunningTask[] = open === null || tasks.some(task => task.id === open.id) ? [] : [isLive(open) ? { ...open, status: 'COMPLETED' } : open];
-  return [...tasks, ...left].flatMap((task): TaskPill[] => {
-    const own = notices.filter(notice => notice.taskId === task.id).toSorted((left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt));
-    const notice = own.find(isDecision) ?? own[0] ?? null;
-    if (task.status === 'WAITING' || task.status === 'BLOCKED' || (notice !== null && isDecision(notice))) return [{ task, state: 'waiting', notice }];
-    if (task.status === 'RUNNING') return [{ task, state: 'working', notice }];
-    if (notice === null && task.id !== open?.id) return [];
-    return [{ task, state: task.status === 'FAILED' || notice?.kind === 'FAILURE' ? 'failed' : task.status === 'STOPPED' ? 'stopped' : 'done', notice }];
-  }).toSorted((left, right) => TURN[left.state] - TURN[right.state]);
+export function waitingTasks(notices: AppNotice[], tasks: RunningTask[], digests: ReadonlyMap<string, ResultDigest>, skips: (notice: AppNotice) => boolean = () => false): WaitingTask[] {
+  const listed = new Set<string>();
+  return decisionOrder(waitingCards(notices, tasks, digests)).flatMap(card => {
+    if (!('notice' in card) || skips(card.notice) || listed.has(card.notice.taskId)) return [];
+    const task = tasks.find(each => each.id === card.notice.taskId);
+    if (task === undefined) return [];
+    listed.add(task.id);
+    return [{ task, notice: card.notice, digest: card.digest }];
+  });
+}
+
+/** What a waiting task asks for, in one line. */
+export function waitsFor({ notice, digest }: Pick<WaitingTask, 'notice' | 'digest'>): string {
+  const step = recommend(notice, digest), review = digest?.review ?? null;
+  if (notice.kind !== 'TURN_FINISHED') return plainLine(notice.message);
+  if (step === 're-review') return 'New commits came after its review.';
+  if (step === 'approve') return 'It found nothing to comment on. Approve?';
+  const comments = review === null ? 0 : openFindings(review).length;
+  if (comments > 0) return `${plural(comments, 'comment')} to check${step === 'post-findings' ? ' before you review' : ''}`;
+  return step !== null && NEXT_STEPS[step] || plainLine(notice.message);
 }
 
 /**
  * What a task goes by, beside the icon that says its kind: a review or a backport by its pull request's title, and a review whose pull
  * request was not read yet by its number.
  */
-export function pillName({ kind, title, repository, pullRequestNumber, pullRequestTitle }: RunningTask): string {
+export function waitingName({ kind, title, repository, pullRequestNumber, pullRequestTitle }: RunningTask): string {
   if (kind !== 'REVIEW' && kind !== 'CHERRY_PICK') return title;
   // One that reviews a task's changes goes by that task.
   return pullRequestTitle || (kind === 'REVIEW' && pullRequestNumber !== null && !title.startsWith('Review: ') ? `${repoName(repository)} #${pullRequestNumber}`
     : title.replace(/^Review: /, ''));
-}
-
-/** How the tasks behind the count stand, such as "2 wait on you, 7 at work". */
-export function pillWords(waiting: number, working: number, reports: number): string {
-  return [waiting > 0 && `${waiting} ${waiting === 1 ? 'waits' : 'wait'} on you`, working > 0 && `${working} at work`, reports > 0 && `${reports} to read`]
-    .filter(part => part !== false).join(', ');
 }
 
 // Words that open a question, so ↵ answers them instead of starting work.

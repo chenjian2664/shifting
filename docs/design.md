@@ -27,7 +27,7 @@ and the resulting changes close enough to inspect together.
 | --- | --- |
 | Home and workspaces | Follow repositories, activity, and work that needs attention. |
 | Today | Start each working day with a few things worth doing first, each with its reason, picked by fixed rules from your own work; see what finished work gave and where to grow next. |
-| Assistant | Ask about your day, start or steer tasks, and point at what you mean, from one bar on every page; follow its tasks from pills beside it. |
+| Assistant | Ask about your day, start or steer tasks, and point at what you mean, from one bar on every page; see beside it how many tasks wait on you. |
 | Dictation | Speak into any composer, in your language or translated into another, and have it sent when you stop talking, after a countdown you can stop. |
 | Development tasks | Give Codex or Claude a request, follow its progress, inspect changes, and continue the conversation. |
 | Pull-request review | Understand the purpose of a change, read patches and checks, discuss findings privately, and choose what to publish. |
@@ -293,9 +293,10 @@ letters on what the page holds, such as lines of a change, a failing check, a
 comment or a card. What is picked goes to the Assistant as a reference, and its
 words or code as data, so only the user's own words can ask for anything. A task
 the Assistant starts gets the user's words as its request and the Assistant's
-notes as context, and the user can look the task over before it starts. Running
-tasks follow as pills beside the bar, and what waits on the user stays in
-Decide.
+notes as context, and the user can look the task over before it starts. Beside
+the bar stands only how many tasks wait on the user, which lists them and opens
+each where it asks. Work that runs or is done stays in the work list, and what
+waits on the user in Decide.
 
 A pull request and its linked tasks share a single place in Decide. A task
 without a pull request has its own place.

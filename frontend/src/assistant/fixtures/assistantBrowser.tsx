@@ -54,8 +54,6 @@ import { BUILT_IN, foundIn, ruleNotice, startNotice } from '../../rules/fixtures
 import { loadHandled, saveHandled, type AttentionItem } from '../../home/attention';
 import type { WorkItem } from '../../home/work';
 import HomeComposer from '../HomeComposer';
-import { SmallCards } from '../SmallCard';
-import TaskPills from '../TaskPills';
 import { dayLabel, localDay, onOpenAssistant, openAssistant, type AssistantRequest } from '../model';
 import type { DigestPull, DigestRequest, DigestReview, ResultDigest } from '../results';
 
@@ -536,98 +534,6 @@ async function offersWhatEnterDoes(): Promise<void> {
     assert(view.calls.sent[7][10] === 'drop the old cache', `A repository's name is not the user's words: ${JSON.stringify(sent(7))}`);
   }
   finally { view.dispose(); }
-}
-
-/**
- * Tasks show beside the bar: at work, waiting on the user, and ended with a report not read yet. A narrow window folds them into one count
- * that lists them; a wide one shows each as a pill. Each opens its task under it.
- */
-async function followsTasksFromPills(): Promise<void> {
-  const later = new Date(Date.now() + 3_600_000).toISOString();
-  const tasks: RunningTask[] = [{ ...RUNNING, kind: 'TASK' }, { ...RUNNING, id: 'task-1', title: 'Metadata cache', pullRequestTitle: 'Metadata cache' },
-    { ...RUNNING, id: 'task-2', title: 'Retry commit on conflict', pullRequestTitle: 'Retry commit on conflict', status: 'COMPLETED', expiresAt: later },
-    { ...RUNNING, id: 'task-3', title: 'Drop the old cache key', status: 'COMPLETED', expiresAt: later }];
-  const words: unknown[][] = [];
-  const hide = showPage();
-  const media = window.matchMedia;
-  const view = mount(VIEW, 0, NOTICES, tasks, undefined, undefined, { sendWordsToTask: async (...args: unknown[]) => { words.push(args); return { queued: false }; } });
-  // The working task was started by the Assistant, with its notes before the user's words.
-  history = [{ ...history[0], eventId: 'start-0', sequence: 0, type: 'user_message', payload: { attachments: [], deliveryKind: 'TURN',
-    text: 'Notes from the Assistant c0.\nThe assistant looked into this before starting the task.\n\nSnapshots are read in IcebergMetadata.\n\nUser comment:\nexpose the snapshot id' },
-  } as AgentEventEnvelope, ...history];
-  const dock = createFixtureRoot();
-  const draw = () => flushSync(() => dock.root.render(<SmallCards><div className="browser-workspace"><div className="ask-dock"><TaskPills notices={NOTICES} onActive={() => {}} /></div></div></SmallCards>));
-  const pills = () => [...dock.host.querySelectorAll<HTMLButtonElement>('.task-pill')];
-  const popover = () => dock.host.querySelector<HTMLElement>('.task-pop');
-  try {
-    // The fixture window is under 1800 px, so the tasks fold into one count.
-    draw();
-    await until(() => pills()[0]?.textContent === '1' && pills()[0].ariaLabel === 'Tasks: 1 waits on you, 1 at work, 1 to read', `The tasks fold into one count: ${pills().map(pill => pill.textContent).join(' | ')}`);
-    assert(pills().length === 1 && pills()[0].classList.contains('is-waiting'), 'The count turns amber while one waits on the user');
-    pills()[0].click();
-    await settle();
-    const rows = [...dock.host.querySelectorAll<HTMLButtonElement>('.task-pop .slate-menu__item')];
-    assert(JSON.stringify(rows.map(row => row.querySelector('.slate-menu__label')?.textContent)) === '["Metadata cache","Retry commit on conflict","Expose snapshot id in metadata"]',
-      `It lists what waits on the user first, then an unread report, then work; a read one is not listed: ${JSON.stringify(rows.map(row => row.textContent))}`);
-    rows[2].click();
-    await until(() => popover()?.querySelector('.task-pop__steps li') != null, 'The working task opens to its newest steps');
-    const notes = element<HTMLButtonElement>('.task-pop .agt-notes__fold', dock.host, 'A task the Assistant started shows its notes');
-    assert(notes.getAttribute('aria-expanded') === 'false' && popover()?.querySelector('.agt-notes__text') === null, 'Folded, since its words are the request');
-    notes.click();
-    await settle();
-    assert(popover()?.querySelector('.agt-notes__text')?.textContent === 'Snapshots are read in IcebergMetadata.',
-      `Opened, they are what the task read first: ${popover()?.querySelector('.agt-notes__text')?.textContent}`);
-    assert(/repository #31377 · \d+:\d\d/.test(popover()?.querySelector('.task-pop__meta')?.textContent ?? ''),
-      `Its line says where and how long: ${popover()?.querySelector('.task-pop__meta')?.textContent}`);
-    const reply = element<HTMLTextAreaElement>('.assistant-reply-to textarea', dock.host, 'It has a box for its next turn');
-    changeInput(reply, 'cover the empty case too');
-    enter(reply);
-    await until(() => words.length === 1, 'The words go to the task');
-    assert(words[0][0] === 'run-1' && words[0][1] === 'cover the empty case too', `To its next turn: ${JSON.stringify(words[0])}`);
-    press(element('.task-pop', dock.host, 'The popover shows'), 'Escape');
-    await settle();
-    assert(popover() === null, 'Esc puts it away');
-
-    // A wide window shows each task as a pill.
-    window.matchMedia = (query: string) => query === '(min-width: 1800px)'
-      ? { matches: true, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList : media.call(window, query);
-    draw();
-    await until(() => pills().length === 3, `Each task has its pill: ${pills().map(pill => pill.textContent).join(' | ')}`);
-    assert(JSON.stringify(pills().map(pill => pill.className)) === '["task-pill is-waiting","task-pill is-done","task-pill is-working"]'
-      && pills()[1].querySelector('.task-pill__dot') !== null && pills()[2].querySelector('.task-pill__dot') === null,
-    `Waiting in amber, done with a dot for the unread report, and working: ${JSON.stringify(pills().map(pill => pill.className))}`);
-    pills()[1].click();
-    await until(() => popover()?.getAttribute('aria-label') === 'Retry commit on conflict', 'A pill opens its own task');
-    assert(popover()?.querySelector('.small-card') != null, 'An ended task shows its report as a small card');
-    pills()[0].click();
-    await until(() => popover()?.querySelector('[data-card^="approval:"]') != null, 'A task waiting on the user shows what it asks');
-    pills()[2].click();
-    await until(() => popover()?.getAttribute('aria-label') === 'Expose snapshot id in metadata', 'The working task opens again');
-    const opened: unknown[] = [];
-    const listener = (event: Event) => { opened.push((event as CustomEvent).detail); };
-    window.addEventListener('shifting:zoom-reference', listener);
-    try { element<HTMLButtonElement>('button[aria-label="Open the task"]', dock.host, 'It opens the whole task').click(); }
-    finally { window.removeEventListener('shifting:zoom-reference', listener); }
-    await settle();
-    assert(JSON.stringify(opened) === '[{"kind":"task","taskId":"run-1","workspaceId":"ws1"}]' && popover() === null,
-      `Open the task shows it over the page and puts the popover away: ${JSON.stringify(opened)}`);
-    // A review's own task is not one the task layer opens, so a review opens its conversation.
-    pills()[1].click();
-    await until(() => popover()?.getAttribute('aria-label') === 'Retry commit on conflict', 'The ended review opens again');
-    opened.length = 0;
-    window.addEventListener('shifting:zoom-reference', listener);
-    try { element<HTMLButtonElement>('button[aria-label="Open the task"]', dock.host, 'It opens the whole review').click(); }
-    finally { window.removeEventListener('shifting:zoom-reference', listener); }
-    await settle();
-    assert(JSON.stringify(opened) === '[{"kind":"review","reviewId":"r7","workspaceId":"ws1"}]',
-      `A review opens its own conversation, not its task: ${JSON.stringify(opened)}`);
-  }
-  finally {
-    window.matchMedia = media;
-    dock.dispose();
-    view.dispose();
-    hide();
-  }
 }
 
 /** A part of a page the bar can point at, as a pull request page registers its header, files and picked lines. */
@@ -6151,7 +6057,7 @@ async function picksWhoAnswersInTheLine(): Promise<void> {
 
 export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
-    ['asks from the bar', asksFromTheBar], ['offers what Enter does', offersWhatEnterDoes], ['follows tasks from pills', followsTasksFromPills],
+    ['asks from the bar', asksFromTheBar], ['offers what Enter does', offersWhatEnterDoes],
     ['points at things on the page', pointsAtThingsOnThePage], ['adds files in the bar', addsFilesInTheBar], ['adds files on a card', addsFilesOnACard],
     ['offers set-up with chat off', offersSetUpWithChatOff],
     ['sends words to a repository', sendsWordsToARepository], ['picks stored items', picksStoredItems],
@@ -6279,7 +6185,7 @@ export async function showListPreview(style: AssistantListStyle | 'tasks' | 'dra
   await new Promise(resolve => setTimeout(resolve, 150));
 }
 
-export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-card' | 'landing' | 'medal' | 'running' | 'upfront' | 'upfront-today' | 'upfront-approval' | 'upfront-rule' | 'upfront-start' | 'upfront-starter' | 'upfront-stopped' | 'upfront-rule-done' | 'upfront-delivered' | 'upfront-stuck' | 'upfront-checks' | 'upfront-request' | 'upfront-week' | 'upfront-aside' | 'upfront-ask' | 'upfront-queue' | 'upfront-reply' | 'upfront-history' | 'upfront-timeline' | 'upfront-merged' | 'upfront-chore' | 'upfront-finished' | 'ask-who' | 'ask-automation' | 'ask-narrow' | 'ask-approval' | 'ask-reply' | 'ask-line' | 'code-reply' | 'code-changes' | 'comment-list' | 'comment-open' | 'comment-talk' | 'comment-evidence' | 'comment-narrow' | 'thread-open' | 'thread-narrow' | 'share-note' | 'share-off' | 'share-sent' | 'share-narrow' | 'share-fresh' | 'share-thread' | 'updates' | 'upfront-caught' | 'handled-line' | 'handled-open' | 'handled-narrow' | 'handled-free' | 'handled-told' | 'upfront-changes' | 'upfront-moved'): Promise<void> {
+export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-card' | 'landing' | 'medal' | 'upfront' | 'upfront-today' | 'upfront-approval' | 'upfront-rule' | 'upfront-start' | 'upfront-starter' | 'upfront-stopped' | 'upfront-rule-done' | 'upfront-delivered' | 'upfront-stuck' | 'upfront-checks' | 'upfront-request' | 'upfront-week' | 'upfront-aside' | 'upfront-ask' | 'upfront-queue' | 'upfront-reply' | 'upfront-history' | 'upfront-timeline' | 'upfront-merged' | 'upfront-chore' | 'upfront-finished' | 'ask-who' | 'ask-automation' | 'ask-narrow' | 'ask-approval' | 'ask-reply' | 'ask-line' | 'code-reply' | 'code-changes' | 'comment-list' | 'comment-open' | 'comment-talk' | 'comment-evidence' | 'comment-narrow' | 'thread-open' | 'thread-narrow' | 'share-note' | 'share-off' | 'share-sent' | 'share-narrow' | 'share-fresh' | 'share-thread' | 'updates' | 'upfront-caught' | 'handled-line' | 'handled-open' | 'handled-narrow' | 'handled-free' | 'handled-told' | 'upfront-changes' | 'upfront-moved'): Promise<void> {
   if (name === 'updates') {
     // Updates with the newest in full, on its own.
     preview?.dispose();
@@ -6680,24 +6586,6 @@ export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-
     preview = { dispose };
     // The medal moment turns and sparkles; the picture waits for its card and medals to settle.
     await new Promise(resolve => setTimeout(resolve, 1000));
-    return;
-  }
-  if (name === 'running') {
-    // A working task's pill opened to its newest steps, beside a pill waiting on the user and one with a report not read yet.
-    const later = new Date(Date.now() + 3_600_000).toISOString();
-    const hide = showPage();
-    const media = window.matchMedia;
-    window.matchMedia = (query: string) => query === '(min-width: 1800px)'
-      ? { matches: true, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList : media.call(window, query);
-    const view = mount(VIEW, 0, NOTICES, [{ ...RUNNING, kind: 'TASK' }, { ...RUNNING, id: 'task-1', title: 'Metadata cache' },
-      { ...RUNNING, id: 'task-2', title: 'Retry commit on conflict', status: 'COMPLETED', expiresAt: later }]);
-    const dock = createFixtureRoot();
-    flushSync(() => dock.root.render(<SmallCards><div className="browser-workspace"><div className="ask-dock" style={{ right: 330 }}>
-      <TaskPills notices={NOTICES} onActive={() => {}} /></div></div></SmallCards>));
-    preview = { dispose: () => { dock.dispose(); view.dispose(); window.matchMedia = media; hide(); } };
-    await new Promise(resolve => setTimeout(resolve, 800));
-    dock.host.querySelector<HTMLButtonElement>('.task-pill')?.click();
-    await new Promise(resolve => setTimeout(resolve, 500));
     return;
   }
   // The bar with the caret, over a page, before anything is asked.

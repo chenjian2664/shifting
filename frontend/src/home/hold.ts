@@ -93,10 +93,6 @@ export function holdState(held: Held, now: number): 'held' | 'running' | 'linger
   return held.doneAt !== null && now - held.doneAt <= LINGER_MS ? 'lingering' : 'gone';
 }
 
-/** Whole seconds of the hold left, from 5 to 1, for words that can't hold Slate's own countdown, such as a tip. */
-export const undoSeconds = (held: Pick<Held, 'at'>, now: number): number =>
-  Math.min(HOLD_MS / 1000, Math.max(1, Math.ceil((held.at + HOLD_MS - now) / 1000)));
-
 /** An action as its card shows it; one that failed gives the card back its buttons. */
 export const actingOf = ({ key, at, phase, pending, done }: Held): Acting | undefined =>
   phase === 'failed' ? undefined : { label: phase === 'done' ? done : pending, at, phase, onUndo: () => undo(key) };
@@ -226,9 +222,6 @@ export function again(key: string): void {
  */
 export const retryOf = <T,>(lost: Held | undefined, { pending }: { pending?: string }, step: T): T | (() => void) => lost === undefined || lost.pending === pending ? step : () => again(lost.key);
 
-/** Whether nothing has said yet how an action ended, read once everything on screen has drawn. */
-export const unsaid = (key: string): boolean => list.some(held => held.key === key && held.told !== true);
-
 /** The user has closed the window's word of how an action ended. */
 export const close = (key: string): void => patch(key, { told: true });
 
@@ -257,7 +250,7 @@ export function useHoldPage(page: HoldPage): readonly Held[] {
   return usePageHolds(page);
 }
 
-/** Whether the app's page is in view: the Assistant's bar and a task's card lie over it, and leave what is beside them in sight. */
+/** Whether the app's page is in view: the Assistant's bar and the list of waiting tasks lie over it, and leave what is beside them in sight. */
 export const PageInView = createContext<boolean | null>(null);
 
 /** Says that what calls it shows the action of this key and how it ends, that it is Home, or why a question was refused, while it is in view. */
@@ -312,11 +305,8 @@ export type Acting = { label: string; at: number; phase: WaitPhase; onUndo: () =
  */
 export type HoldScope = {
   hold: (words: HoldWords, run: HeldRun, subject?: Partial<HoldSubject>) => void;
-  /**
-   * Drawn small, with one question and its answer and none of its history: in the details beside My work, or in the card of a task beside the
-   * Assistant's bar, whose own arrow opens the task.
-   */
-  small?: 'panel' | 'corner';
+  /** Drawn small, with one question and its answer and none of its history: in the details beside My work. */
+  small?: true;
   /** Puts the card away for good, in place of a result's own Dismiss, which waits for Undo a second time. */
   clear?: () => void;
   /** The facts of the pull request a question's card is about, whose number opens it. */

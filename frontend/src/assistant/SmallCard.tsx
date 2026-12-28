@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { pressedAway } from '@shifting/ui/usePopoverDismiss';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Check, CircleCheck, CircleQuestionMark, TriangleAlert, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Check, CircleCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { WaitingEdge, beyondAsk, headWords, type DecisionAsk } from '../home/HomeCard';
 import { HoldSign, answerWords } from '../home/HoldSign';
 import { HoldContext, actingOf, hold, holdOver, useHoldScope, useHolds, useShowsHold, type Held, type HoldScope } from '../home/hold';
@@ -21,26 +21,6 @@ import { repoName } from '../home/work';
 import type { AppNotice } from '../notices/contracts';
 import { inDecision } from './results';
 import '../css/small-card.css';
-
-type Shared = {
-  /** The notice whose question the details beside My work show. */
-  beside: string | null;
-  setBeside: (id: string | null) => void;
-};
-
-const SmallCardsContext = createContext<Shared | null>(null);
-
-/** What every small card of the window shares. */
-export function SmallCards({ children }: { children: ReactNode }) {
-  const [beside, setBeside] = useState<string | null>(null);
-  return <SmallCardsContext.Provider value={{ beside, setBeside }}>{children}</SmallCardsContext.Provider>;
-}
-
-function useSmallCards(): Shared {
-  const shared = useContext(SmallCardsContext);
-  if (shared === null) throw new Error('A small card needs SmallCards around it');
-  return shared;
-}
 
 /** The action taken on a notice, on its own card or on one that stands for it, until it no longer says where the notice stands. */
 const heldFor = (holds: readonly Held[], { id, occurredAt }: AppNotice): Held | undefined =>
@@ -69,29 +49,10 @@ export const HeldDone = ({ held }: { held: Held }) =>
   <div className="small-card" role="status"><p className="small-card__line"><Check aria-hidden="true" />{held.done}</p></div>;
 
 /** Draws a notice's card small. The next notice in its place starts anew: what was picked and written for one question answers no other. */
-export function SmallCard({ notice, place, children }: { notice: AppNotice; place: 'panel' | 'corner'; children: ReactNode }) {
+export function SmallCard({ notice, children }: { notice: AppNotice; children: ReactNode }) {
   const { held, scope } = useNoticeHold(notice);
   if (held?.phase === 'done') return <HeldDone held={held} />;
-  return <HoldContext.Provider key={notice.id} value={{ ...scope, small: place }}>{children}</HoldContext.Provider>;
-}
-
-/** Says that the details show this notice's question, so the task's own card sends the user there instead of asking twice. */
-export function useShownBeside(id: string | null): void {
-  const { setBeside } = useSmallCards();
-  useEffect(() => { setBeside(id); return () => setBeside(null); }, [id, setBeside]);
-}
-
-/** A task's question on its own card, unless the details beside My work already ask it. */
-export function UnlessBeside({ notice, onAnswer, children }: { notice: AppNotice; onAnswer: () => void; children: ReactNode }) {
-  const { beside } = useSmallCards();
-  const answered = heldFor(useHolds(), notice);
-  if (beside !== notice.id) return <>{children}</>;
-  return <p className="small-card__line small-card__beside">
-    <CircleQuestionMark className="is-needs" aria-hidden="true" />
-    {answered === undefined || answered.phase === 'failed'
-      ? <><span>Its question is open in the details</span><button type="button" className="slate-tl-link small-card__end" onClick={() => { onAnswer(); focusAnswer(); }}>Answer it</button></>
-      : <span>You answered it in the details</span>}
-  </p>;
+  return <HoldContext.Provider key={notice.id} value={{ ...scope, small: true }}>{children}</HoldContext.Provider>;
 }
 
 /** Puts the caret in the details' answer, or on its button where nothing is written. That may allow what nobody has read yet, so what led there is not pressed twice. */

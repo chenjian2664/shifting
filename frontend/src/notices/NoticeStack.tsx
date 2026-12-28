@@ -57,7 +57,7 @@ function NoticeCard({ notice, active, onDismiss, onOpen }: { notice: AppNotice; 
   </article>;
 }
 
-/** The bottom-right alert: the newest notice not seen yet. Every notice waits in Home's Decide or a task's pill. */
+/** The bottom-right alert: the newest notice not seen yet. Every notice waits in Home's Decide. */
 export default function NoticeStack({ bridge = window.noticeBridge }: { bridge?: NoticeBridge }) {
   const [state, setState] = useState<NoticeSnapshot>({ notices: [], popupIds: [], viewedIds: [], active: false, maxHeight: 600 });
   const [error, setError] = useState<{ id: string; message: string } | null>(null);

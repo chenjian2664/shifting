@@ -19,8 +19,7 @@ import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import AppSidebar, { WindowBar, type AppPage } from './AppSidebar';
 import AssistantPage from './assistant/AssistantPage';
 import AskBar, { focusAskBar } from './assistant/AskBar';
-import { SmallCards } from './assistant/SmallCard';
-import TaskPills from './assistant/TaskPills';
+import WaitingTasks from './assistant/WaitingTasks';
 import { conversationFromRoute, screenRef } from './assistant/model';
 import BrowserRail from './BrowserRail';
 import { LeaveGroup, type BrowserGroup } from './BrowserGroup';
@@ -172,7 +171,7 @@ export default function App() {
   useEffect(watchSoft, []);
   useEffect(watchMainComposer, []);
   useEffect(watchTips, []);
-  return <AgentAvailabilityProvider><SmallCards><AppContent /></SmallCards></AgentAvailabilityProvider>;
+  return <AgentAvailabilityProvider><AppContent /></AgentAvailabilityProvider>;
 }
 
 function AppContent() {
@@ -390,9 +389,9 @@ function AppContent() {
   const takeMcpLaunch = useCallback(() => setMcpLaunch(null), []);
   const [composerFocus, setComposerFocus] = useState<{ route: string; workspaceId?: string } | null>(null);
   const [pageComposerFocus, setPageComposerFocus] = useState(false);
-  // The Assistant's bar with the caret or an answer, or a task pill's popover, is drawn above every page and layer, so their modals give way.
+  // The Assistant's bar with the caret or an answer, or the list of waiting tasks, is drawn above every page and layer, so their modals give way.
   const [askActive, setAskActive] = useState(false);
-  const [pillsActive, setPillsActive] = useState(false);
+  const [waitingActive, setWaitingActive] = useState(false);
   // Where a run of reviews draws its list: the left column, while it shows.
   const [runColumn, setRunColumn] = useState<HTMLElement | null>(null);
   const [windowState, setWindowState] = useState<WindowState>({ fullScreen: false, focused: true });
@@ -1263,7 +1262,7 @@ function AppContent() {
     openPage(hash);
   };
 
-  const layersCovered = appCovered || askActive || pillsActive;
+  const layersCovered = appCovered || askActive || waitingActive;
   // Only the tasks tab swaps its whole page for a route-owned task, so clicking that tab with
   // one open returns to the task list instead of doing nothing.
   const taskPageOpen = workspaceTab === 'tasks'
@@ -1476,7 +1475,7 @@ function AppContent() {
         <div className="ask-dock">
           <AskBar chatEnabled={assistantAvailable} onScreen={onScreen} notices={notices} onLeaveWebPage={backToApp} onPage={openPage}
             onOpened={() => setPageComposerFocus(true)} onActive={setAskActive} />
-          <TaskPills notices={notices} onActive={setPillsActive} />
+          <WaitingTasks notices={notices} onHome={page === 'home' && visibleLayer === undefined && !appCovered} onActive={setWaitingActive} />
         </div>
       )}
       <WorkListEdge width={workListWidth} hidden={listHidden} onWidth={setWorkListWidth} onHide={hide => { if (hide !== listHidden) toggleList(); }} />

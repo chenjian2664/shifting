@@ -20,9 +20,10 @@ import { workspaceAgentTaskRoute, workspaceIssueRoute, workspacePullRequestRoute
 import { settingsRoute } from '../settings/routes';
 import {
   CONVERSATIONS_ROUTE, answeredOffers, arrivedOpen, comeBack, conversationFromRoute, conversationRoute, createdDrafts, dayLabel, decisionOrder, endedTurns, inAnswerOrder, intentChoices,
-  linkRefs, localDay, matchingConversations, pillName, pillWords, taskPills,
+  linkRefs, localDay, matchingConversations, waitingName, waitingTasks, waitsFor,
   pageRoute, receiptPlace, receiptWords, reportActivity, refFromHref, refLabel, rowState, rowTitle, screenRef, takesSuggestion, timelineDays, waitingCards,
 } from './model';
+import type { DigestPull, DigestReview, ResultDigest } from './results';
 
 const target: AgendaTargetDto = { kind: 'PULL', workspaceId: 'ws', repo: 'owner/repository', number: 31402, id: null, connectionId: null, cloudId: null };
 
@@ -332,7 +333,7 @@ describe('answeredOffers', () => {
   });
 });
 
-describe('task pills', () => {
+describe('waiting tasks', () => {
   const notice = (id: string, kind: AppNotice['kind'], taskId: string, minute: number): AppNotice => ({
     delivery: 'INTERRUPT', deliveryReason: 'A decision needs your attention.', report: null,
     id, kind, taskId, workspaceId: 'ws', turnId: null, reviewId: null, title: id, pullRequest: null, pullRequestTitle: null, changes: null,
@@ -343,37 +344,42 @@ describe('task pills', () => {
     expiresAt: null, pullRequestNumber: null, branch: null, parentId: null, endedAt: null, model: null, issueNumber: null, jiraKey: null, waiting: false,
   });
 
-  it('shows work and what waits on the user, and an ended task only while its report is unread', () => {
-    const pills = taskPills([task('t1', 'RUNNING'), task('t2', 'RUNNING'), task('t3', 'WAITING'), task('t4', 'COMPLETED'), task('t5', 'COMPLETED'), task('t6', 'FAILED')],
-      [notice('approval:a', 'APPROVAL', 't2', 10), notice('finished:old', 'TURN_FINISHED', 't2', 5), notice('finished:t4', 'TURN_FINISHED', 't4', 20),
-        notice('failed:t6', 'FAILURE', 't6', 30)]);
-    expect(pills.map(pill => [pill.task.id, pill.state, pill.notice?.id ?? null])).toEqual([
-      ['t2', 'waiting', 'approval:a'], ['t3', 'waiting', null], ['t4', 'done', 'finished:t4'], ['t6', 'failed', 'failed:t6'], ['t1', 'working', null],
-    ]);
+  const digest = (review: Partial<DigestReview> | null, pull: Partial<DigestPull> = {}): ResultDigest => ({ noticeId: 'n', host: 'GitHub', options: [], asked: null, message: null, report: null, answer: null,
+    pull: { number: 7, title: 'Cap the delay', url: '', state: 'open', draft: false, mine: false, author: 'ana', head: 'h1', base: 'main', additions: 1, deletions: 1, files: 1, checks: [], approvers: [], youApproved: false, mergeBlocked: false,
+      mergeable: true, canMerge: false, ...pull },
+    review: review === null ? null : { reviewedHead: 'h1', currentHead: 'h1', filesRead: 1, filesChanged: 1, complete: true, omissions: [], warnings: [], commands: [], handled: 0, fixTask: null, submittedAt: null, findings: [], ...review } });
+  const finding = { id: 'f', label: 'F-1', title: '', body: '', severity: null, path: null, line: null, outdated: false, version: 0, revision: 1, ran: null };
+
+  it('are those Decide would ask about, in its order and each once, and never what runs or is done', () => {
+    const tasks = [task('t1', 'RUNNING'), task('t2', 'WAITING'), task('t3', 'WAITING'), task('t4', 'COMPLETED'), task('t5', 'COMPLETED'), task('t6', 'FAILED')];
+    const notices = [notice('question:t2', 'QUESTION', 't2', 10), notice('question:t2b', 'QUESTION', 't2', 12), { ...notice('approval:t3', 'APPROVAL', 't3', 30), expiresAt: '2026-10-17T09:45:00Z' },
+      notice('finished:t4', 'TURN_FINISHED', 't4', 20), { ...notice('finished:t5', 'TURN_FINISHED', 't5', 5), reviewId: 'r5', pullRequest: 'owner/repository#7' }, notice('failed:t6', 'FAILURE', 't6', 40),
+      notice('question:gone', 'QUESTION', 'gone', 1)];
+    const digests = new Map([['finished:t5', digest({ findings: [finding] })]]);
+    expect(waitingTasks(notices, tasks, digests).map(each => each.notice.id)).toEqual(['approval:t3', 'finished:t5', 'question:t2', 'failed:t6']);
+    expect(waitingTasks(notices, tasks, digests, each => ['approval:t3', 'question:t2'].includes(each.id)).map(each => each.notice.id)).toEqual(['finished:t5', 'question:t2b', 'failed:t6']);
   });
 
-  it('keeps the task whose card is open, however it ended and also once it left the list', () => {
-    const states = (tasks: RunningTask[], open: RunningTask) => taskPills(tasks, [], open).map(pill => [pill.task.id, pill.state]);
-    const open = task('t1', 'RUNNING');
-    expect(states([task('t1', 'COMPLETED'), task('t2', 'COMPLETED')], open)).toEqual([['t1', 'done']]);
-    expect(states([task('t1', 'STOPPED')], open)).toEqual([['t1', 'stopped']]);
-    expect(states([task('t2', 'RUNNING')], open)).toEqual([['t1', 'done'], ['t2', 'working']]);
-    expect(states([], task('t1', 'FAILED'))).toEqual([['t1', 'failed']]);
+  it('say in one line what they ask', () => {
+    const says = (kind: AppNotice['kind'], message: string, read?: ResultDigest, reviewId: string | null = null) =>
+      waitsFor({ notice: { ...notice('n', kind, 't1', 1), message, reviewId, pullRequest: 'owner/repository#7' }, digest: read });
+    expect(says('QUESTION', 'Keep `max_retries` for **one** more release?')).toBe('Keep max_retries for one more release?');
+    expect(says('FAILURE', 'The provider did not answer.')).toBe('The provider did not answer.');
+    expect(says('TURN_FINISHED', 'Done.', digest({ findings: [finding, finding] }), 'r1')).toBe('2 comments to check before you review');
+    expect(says('TURN_FINISHED', 'Done.', digest({ findings: [finding], fixTask: 't9' }, { mine: true }), 'r1')).toBe('1 comment to check');
+    expect(says('TURN_FINISHED', 'Done.', digest({ findings: [finding], currentHead: 'h2' }), 'r1')).toBe('New commits came after its review.');
+    expect(says('TURN_FINISHED', 'Done.', digest({}), 'r1')).toBe('It found nothing to comment on. Approve?');
+    expect(says('TURN_FINISHED', 'Done.', digest(null, { mine: true, draft: true }))).toBe('Mark it ready, so reviewers see it.');
   });
 
-  it('calls a review and a backport by their pull request, and any other task by its own name', () => {
+  it('go by the pull request they review or backport, and any other by its own name', () => {
     const named = (kind: RunningTask['kind'], title: string, pullRequestTitle: string | null = null, pullRequestNumber: number | null = 12) =>
-      pillName({ ...task('t1', 'RUNNING'), repository: 'owner/connectors', kind, title, pullRequestTitle, pullRequestNumber });
+      waitingName({ ...task('t1', 'RUNNING'), repository: 'owner/connectors', kind, title, pullRequestTitle, pullRequestNumber });
     expect(named('REVIEW', 'Review: Retry later', 'Retry an upload later')).toBe('Retry an upload later');
     expect(named('REVIEW', 'Review owner/connectors#12')).toBe('connectors #12');
     expect(named('REVIEW', 'Review: Retry later')).toBe('Retry later');
     expect(named('CHERRY_PICK', 'Backport: Sign downloads', 'Sign downloads')).toBe('Sign downloads');
     expect(named('TASK', 'Rename the setting', 'Give the setting its new name')).toBe('Rename the setting');
-  });
-
-  it('counts in words those that wait first', () => {
-    expect(pillWords(2, 7, 0)).toBe('2 wait on you, 7 at work');
-    expect(pillWords(1, 0, 3)).toBe('1 waits on you, 3 to read');
   });
 });
 

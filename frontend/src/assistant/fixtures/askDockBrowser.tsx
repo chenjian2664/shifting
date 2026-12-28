@@ -14,19 +14,21 @@
 import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
 import { flushSync } from 'react-dom';
 import { composerReads } from '../../fixtures/composerReads';
-import { assert, button, changeInput, controlTimers, element, otherKey, press as pressOn, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, otherKey, press as pressOn, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { About } from '../../ContextChip';
 import type { AssistantSummaryDto, Bridge, WorkspaceDto } from '../../types';
 import { refreshRunningTasks } from '../../agents/RunningTasks';
+import { forgetCached, setCached } from '../../dataCache';
+import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import { Send } from 'lucide-react';
-import { HOLD_MS, again, hold, useShowsHold } from '../../home/hold';
+import { HOLD_MS, forgetHolds, hold } from '../../home/hold';
 import HoldToasts from '../../home/HoldToasts';
 import type { AppNotice } from '../../notices/contracts';
+import { takePullChanges } from '../../pulls/changesRequest';
 import AskBar, { focusAskBar } from '../AskBar';
-import { SmallCards } from '../SmallCard';
-import TaskPills from '../TaskPills';
+import WaitingTasks from '../WaitingTasks';
 import { conversationRoute, openAssistant } from '../model';
 import { NEW, keepUnsentWords } from '../unsent';
 import { useAssistant } from '../useAssistant';
@@ -602,338 +604,149 @@ async function keepsAFollowUpWithItsAnswer(): Promise<void> {
   finally { dispose(); }
 }
 
-const TASK: RunningTask = { id: 'task-1', workspaceId: 'w1', title: 'Cap the retry delay', repository: 'owner/repo', kind: 'TASK', targetId: 'task-1', status: 'RUNNING', startedAt: new Date().toISOString(),
+const TASK: RunningTask = { id: 'task-1', workspaceId: 'w1', title: 'Cap the retry delay', repository: 'owner/repo', kind: 'TASK', targetId: 'task-1', status: 'WAITING', startedAt: new Date().toISOString(),
   expiresAt: null, pullRequestNumber: null, branch: null, parentId: null, endedAt: null, model: null, issueNumber: null, jiraKey: null, waiting: false };
-const notice = (id: string, kind: AppNotice['kind'], message: string, state = 'WAITING'): AppNotice => ({ delivery: 'INTERRUPT', deliveryReason: '', id, kind, taskId: TASK.id, workspaceId: 'w1', turnId: 'turn-1',
-  reviewId: null, title: TASK.title, pullRequest: null, pullRequestTitle: null, changes: null, laneId: 'claude', occurredAt: new Date().toISOString(), repository: 'owner/repo', message,
-  report: { delivery: 'INTERRUPT', deliveryReason: '', state, noticeId: id, target: null, sourceTurnId: 'turn-1', outcome: null, evidence: [], ruleActions: [], assessment: null } } as unknown as AppNotice);
-const REPORT = notice('finished:turn-1', 'TURN_FINISHED', 'The delay stops at 30 seconds.', 'IDLE');
-const QUESTION = notice('question:turn-2', 'QUESTION', 'Keep the old name for one more release?');
-const FAILURE = notice('failed:turn-3', 'FAILURE', 'The provider did not answer.');
+const task = (id: string, title: string, more: Partial<RunningTask> = {}): RunningTask => ({ ...TASK, id, targetId: id, title, ...more });
+const minutes = (count: number) => new Date(Date.now() + count * 60_000).toISOString();
+const notice = (id: string, kind: AppNotice['kind'], message: string, more: Partial<AppNotice> = {}): AppNotice => ({ delivery: 'INTERRUPT', deliveryReason: '', report: null, id, kind, taskId: TASK.id, workspaceId: 'w1',
+  turnId: 'turn-1', reviewId: null, title: TASK.title, pullRequest: null, pullRequestTitle: null, changes: null, laneId: 'claude', occurredAt: minutes(-18), repository: 'owner/repo', message, ...more });
+const QUESTION = notice('question:turn-1', 'QUESTION', 'Keep the old name for one more release?');
+const REVIEW = task('task-3', 'Review: Name the setting', { kind: 'REVIEW', targetId: 'review-3', status: 'COMPLETED', pullRequestNumber: 12, pullRequestTitle: 'Name the setting', endedAt: minutes(-60) });
+const REVIEWED = notice('finished:turn-3', 'TURN_FINISHED', 'Two comments.', { taskId: REVIEW.id, reviewId: 'review-3', pullRequest: 'owner/repo#12', occurredAt: minutes(-61) });
+const finding = (id: string) => ({ id, label: id, title: id, body: id, severity: null, path: null, line: null, outdated: false, version: 0, revision: 1, ran: null });
+const DIGEST = { host: 'GitHub', review: null, options: [], asked: null, message: null, report: null, answer: null, pull: null };
+const DIGESTS: Record<string, object> = { [REVIEWED.id]: { ...DIGEST,
+  pull: { number: 12, title: 'Name the setting', url: '', state: 'open', draft: false, mine: false, author: 'ana', head: 'h1', base: 'main', additions: 1, deletions: 1, files: 1, checks: [], approvers: [], youApproved: false, mergeBlocked: false,
+    mergeable: true, canMerge: false },
+  review: { reviewedHead: 'h1', currentHead: 'h1', filesRead: 1, filesChanged: 1, complete: true, omissions: [], warnings: [], commands: [], handled: 0, fixTask: null, submittedAt: null, findings: [finding('F-1'), finding('F-2')] } } };
 
-const ROW = '.task-pop.is-list .slate-menu__item';
+const ROW = '.waiting-list > .slate-menu__item';
 
-/** The pills over a page with a field of its own, whose tasks and notices change as a scenario says. */
-async function openPills() {
-  let tasks = [TASK];
-  const sent: { text: string; key: string }[] = [];
-  const net = { refusal: null as string | null, slow: false };
+/** The count beside the bar over a page with a field of its own, whose tasks and notices change as a scenario says. */
+async function openCount() {
+  let tasks: RunningTask[] = [], notices: AppNotice[] = [];
   window.bridge = { ...composerReads,
-    listRunningTasks: () => net.slow ? new Promise(() => {}) : Promise.resolve(tasks),
-    listAgentTaskChanges: async () => ({}),
-    readAgentHistory: async () => ({ events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0 }),
-    readNoticeDigests: async (notices: AppNotice[]) => notices.map(each => ({ noticeId: each.id, host: 'GitHub', pull: null, review: null, options: [], asked: null, message: null, report: null, answer: null })),
-    getAssistantSuggestion: async () => null,
-    removeAppNotice: async () => {},
-    sendWordsToTask: async (_task: string, text: string, key: string) => {
-      sent.push({ text, key });
-      if (net.refusal !== null) throw new Error(net.refusal);
-      return { queued: false };
-    },
+    listRunningTasks: async () => tasks,
+    readNoticeDigests: async (asked: { noticeId: string }[]) => asked.map(({ noticeId }) => ({ noticeId, ...DIGESTS[noticeId] ?? DIGEST })),
   } as unknown as Bridge;
-  const { root, host, dispose } = createFixtureRoot();
-  const draw = (notices: AppNotice[]) => flushSync(() => root.render(<SmallCards><input aria-label="Page" /><div className="browser-workspace"><div className="ask-dock">
-    <TaskPills notices={notices} onActive={() => {}} /></div></div><HoldToasts onPage={() => {}} /></SmallCards>));
+  const { root, host, dispose } = createFixtureRoot(), opened: ZoomedReference[] = [];
+  const hear = (event: Event) => { opened.push((event as CustomEvent<ZoomedReference>).detail); };
+  window.addEventListener(ZOOM_REFERENCE, hear);
+  const draw = (onHome = false) => flushSync(() => root.render(<><input aria-label="Page" /><div className="browser-workspace"><div className="ask-dock">
+    <WaitingTasks notices={notices} onHome={onHome} onActive={() => {}} /></div></div><HoldToasts onPage={() => {}} /></>));
   const show = showPage();
-  draw([]);
-  const card = () => host.querySelector<HTMLElement>('.task-pop:not(.is-list)');
+  draw();
   return {
-    host, sent, net, card,
-    pills: () => host.querySelectorAll('.task-pill').length,
-    boxes: () => [...host.querySelectorAll<HTMLTextAreaElement>('.task-pop textarea')],
-    page: () => element<HTMLInputElement>('[aria-label="Page"]', host),
+    host, draw, opened,
+    count: () => host.querySelector<HTMLButtonElement>('.waiting-count'),
+    list: () => host.querySelector('.waiting-list:not([data-leaving])'),
+    rows: () => [...host.querySelectorAll<HTMLButtonElement>(ROW)],
     /** The next reads of what runs and of what it says. */
-    now: async (next: RunningTask[], notices: AppNotice[] = []) => { tasks = next; refreshRunningTasks(); await settle(); draw(notices); await settle(); },
-    /** The next read of what they say comes alone. */
-    says: async (notices: AppNotice[]) => { draw(notices); await settle(); },
-    open: async () => {
-      await until(() => host.querySelector('.task-pill') !== null, 'The task has its pill');
-      pressOn(element('.task-pill', host));
-      await until(() => host.querySelector(ROW) !== null, 'It is listed');
-      pressOn(element(ROW, host));
-      await until(() => card() !== null, 'Its card opens');
-      await new Promise(done => setTimeout(done, 20));
-    },
-    dispose: () => { dispose(); show(); window.localStorage.removeItem('shifting.assistant-drafts'); },
+    now: async (next: RunningTask[], says: AppNotice[]) => { tasks = next; notices = says; refreshRunningTasks(); await settle(); draw(); await settle(); },
+    dispose: () => { dispose(); show(); window.removeEventListener(ZOOM_REFERENCE, hear); },
   };
 }
 
-async function keepsATasksCard(): Promise<void> {
-  const view = await openPills();
-  const meta = () => view.card()?.querySelector('.task-pop__meta')?.textContent ?? '';
+async function listsWhatWaits(): Promise<void> {
+  const view = await openCount();
   try {
-    await view.open();
-    const [box] = view.boxes();
-    assert(document.activeElement === box, 'Opened, its box has the caret');
-    changeInput(box, 'Cover the empty case');
-    await view.now([{ ...TASK, status: 'COMPLETED' }]);
-    assert(view.card() !== null && meta().endsWith('Done'), `Its task ends with nothing to report, and it says so: ${meta()}`);
-    assert(view.boxes()[0] === box && box.value === 'Cover the empty case' && document.activeElement === box, 'With the words and the caret where they were');
-    await view.now([]);
-    assert(view.card() !== null && meta().endsWith('Done'), 'It stays once the task left the list');
-    press(box, 'Escape');
-    await settle();
-    assert(view.card() === null && view.pills() === 0, 'The user closes it, and its pill goes too');
-    await view.now([TASK]);
-    await view.open();
-    press(view.boxes()[0], 'Escape');
-    await settle();
-    assert(view.card() === null && document.activeElement === view.host.querySelector('.task-pill'), 'One that is still listed gets the keyboard back');
+    await view.now([task('task-4', 'Retry an upload', { status: 'RUNNING' }), task('task-5', 'Sort the log', { status: 'COMPLETED', endedAt: minutes(-5) })],
+      [notice('finished:turn-5', 'TURN_FINISHED', 'The log is sorted.', { taskId: 'task-5' })]);
+    assert(view.count() === null, 'Work that runs, or is done and asks nothing, shows no count');
 
-    view.page().focus();
-    await view.now([TASK]);
-    assert(view.pills() === 1 && view.card() === null && document.activeElement === view.page(), 'At work again, it opens nothing and leaves the caret alone');
-    enter(view.page());
-    await view.open();
-    const [again] = view.boxes();
-    assert(again.value === 'Cover the empty case' && document.activeElement === again && again.selectionStart === again.value.length, `Its words are back, with the caret after them: ${again.value}`);
-    press(again, 'Enter');
-    assert(Number(view.sent.length) === 0, 'which the second Return on its row does not send');
-
-    view.net.refusal = 'The task is being moved';
-    enter(again);
-    await until(() => view.card()?.querySelector('[role="alert"]')?.textContent === 'The task is being moved', 'They could not go');
-    assert(again.value === 'Cover the empty case' && document.activeElement === again && !again.readOnly, 'So they are still there, with the caret');
-    enter(again);
-    await settle();
-    assert(view.sent.length === 2, 'Once more');
-    view.net.refusal = null;
-    changeInput(again, 'Cover the empty case too');
-    enter(again);
-    await until(() => again.value === '', 'They go');
-    assert(view.sent[0].key === view.sent[1].key && view.sent[2].key !== view.sent[1].key && view.sent[2].text === 'Cover the empty case too', 'The same words under the same key, others under their own');
+    await view.now([TASK, task('task-2', 'Drop the old table', {}), REVIEW, task('task-4', 'Retry an upload', { status: 'RUNNING' })],
+      [QUESTION, notice('approval:a2', 'APPROVAL', 'Run a command outside the sandbox', { taskId: 'task-2', occurredAt: minutes(-1), expiresAt: minutes(11.9) }), REVIEWED]);
+    await until(() => view.count()?.textContent === '3waiting', `Three wait: ${view.count()?.textContent}`);
+    assert(view.count()?.title === '3 tasks waiting on you' && view.count()?.ariaLabel === '3 tasks waiting on you', 'It says so in words');
+    view.count()?.click();
+    await until(() => view.rows().length === 3, 'A click lists them');
+    const says = view.rows().map(row => [row.querySelector('.slate-menu__label > span'), row.querySelector('small'), row.querySelector('.slate-menu__note')].map(each => each?.textContent).join(' | '));
+    assert(JSON.stringify(says) === JSON.stringify(['Drop the old table | Run a command outside the sandbox | 12m left', 'Name the setting | 2 comments to check before you review | 1h',
+      'Cap the retry delay | Keep the old name for one more release? | 18m']), `The first to run out leads, then the longest waiting, each with what it asks: ${JSON.stringify(says)}`);
+    view.draw(true);
+    assert(view.count() === null && view.list() === null, 'Home lists them itself');
   }
   finally { view.dispose(); }
 }
 
-async function handsTheWordsOver(): Promise<void> {
-  const view = await openPills();
-  const type = (words: string) => changeInput(view.boxes()[0], words);
-  const unsent = () => view.card()?.querySelector('.task-pop__unsent')?.textContent ?? null;
+async function opensWhereItAsks(): Promise<void> {
+  const view = await openCount();
+  const failed = task('task-6', 'Review: Sort the log', { kind: 'REVIEW', targetId: 'review-6', status: 'FAILED', pullRequestNumber: 13, pullRequestTitle: 'Sort the log' });
+  const pick = async (title: string) => {
+    view.count()?.click();
+    await until(() => view.list() !== null, 'The list opens');
+    view.rows().find(row => row.textContent?.includes(title))?.click();
+    await settle();
+    assert(view.list() === null, 'It closes behind the task');
+    return JSON.stringify(view.opened.at(-1));
+  };
   try {
-    await view.open();
-    type('Now name it in the log');
-    await view.now([{ ...TASK, status: 'COMPLETED' }], [REPORT]);
-    await until(() => view.card()?.querySelector('.small-card') !== null, 'The task reports');
-    const [box] = view.boxes();
-    assert(view.boxes().length === 1 && box.value === 'Now name it in the log' && document.activeElement === box && box.selectionStart === box.value.length,
-      `One box, with the words and the caret: ${view.boxes().map(each => each.value).join('|')}`);
-    type('Now name it in the log, please');
+    await view.now([TASK, REVIEW, failed], [QUESTION, REVIEWED, notice('failed:turn-6', 'FAILURE', 'The provider did not answer.', { taskId: failed.id, reviewId: 'review-6', pullRequest: 'owner/repo#13' })]);
+    await until(() => view.count()?.textContent === '3waiting', 'Three wait');
+    assert(await pick('Cap the retry delay') === '{"kind":"task","taskId":"task-1","workspaceId":"w1"}', `A question opens its task: ${JSON.stringify(view.opened.at(-1))}`);
+    assert(await pick('Name the setting') === '{"kind":"pull","repo":"owner/repo","number":12,"workspaceId":"w1","reviewId":"review-3"}', `A review opens its pull request: ${JSON.stringify(view.opened.at(-1))}`);
+    assert(takePullChanges('owner/repo', 12) === 'review' && takePullChanges('owner/repo', 12) === null, 'At its comments, once');
+    assert(await pick('Sort the log') === '{"kind":"review","reviewId":"review-6","workspaceId":"w1"}', `One that failed has none, so it opens its conversation: ${JSON.stringify(view.opened.at(-1))}`);
 
-    // A question is answered with words written for it alone.
-    await view.now([{ ...TASK, status: 'WAITING' }], [QUESTION]);
-    await until(() => view.card()?.textContent?.includes('Keep the old name') === true, 'The task asks');
-    assert(view.boxes().length === 1 && view.boxes()[0].value === '' && document.activeElement !== view.boxes()[0], 'Its answer starts empty, without the caret');
-    assert(unsent() === 'Not sent: Now name it in the log, please', `The other words wait beside it: ${unsent()}`);
-    type('Yes, one more');
-    await view.now([{ ...TASK, status: 'WAITING' }], [{ ...QUESTION, id: 'question:turn-8', message: 'Which name should it get?' }]);
-    await until(() => view.card()?.textContent?.includes('Which name should it get?') === true, 'Answered elsewhere, the task asks the next thing at once');
-    assert(view.boxes()[0].value === '', `Whose answer starts empty too: ${view.boxes()[0].value}`);
-    await view.now([{ ...TASK, status: 'WAITING' }], [QUESTION]);
-    assert(view.boxes()[0].value === 'Yes, one more', `Words stay with the question they answer: ${view.boxes()[0].value}`);
-    type('');
-
-    view.page().focus();
-    await view.now([TASK]);
-    assert(view.boxes()[0].value === 'Now name it in the log, please' && unsent() === null && document.activeElement === view.page(), 'At work again, their box is back with them, and takes no caret');
-
-    // Someone writing when the question comes types into nothing rather than into its answer.
-    view.boxes()[0].focus();
-    await view.now([{ ...TASK, status: 'WAITING' }], [QUESTION]);
-    assert(document.activeElement === view.card(), `The card takes the keys: ${document.activeElement?.className}`);
-    await view.now([TASK]);
-
-    view.boxes()[0].focus();
-    await view.now([{ ...TASK, status: 'FAILED' }], [FAILURE]);
-    await until(() => view.card()?.textContent?.includes('The provider did not answer.') === true, 'A turn fails');
-    assert(view.boxes().length === 1 && document.activeElement === view.boxes()[0] && view.boxes()[0].value === 'Now name it in the log, please', 'The task still takes words, in one box');
-    assert(view.card()?.querySelector('.assistant-button.is-primary')?.textContent === 'Send', 'Which its button sends');
-    for (const report of [{ ...REPORT, report: { ...REPORT.report, state: 'COMPLETED' } } as AppNotice, { ...REPORT, id: 'rule-result:r1:run-1' }]) {
-      await view.now([{ ...TASK, status: 'COMPLETED' }], [report]);
-      assert(view.boxes().length === 0 && unsent() === 'Not sent: Now name it in the log, please' && view.card()?.textContent?.includes('Send') === false,
-        `One that is over takes none, nor does a rule’s own report, and both give them back: ${view.card()?.textContent}`);
-    }
-
-    // A report is opened to be read, or to go on with words that wait in its box.
-    await view.now([{ ...TASK, status: 'COMPLETED' }], [REPORT]);
-    for (const words of ['', 'Now name it in the log']) {
-      type(words);
-      press(element('.task-pop', view.host), 'Escape');
-      await settle();
-      await view.open();
-      assert(document.activeElement === (words === '' ? view.card() : view.boxes()[0]), `Opened with “${words}”, the keyboard is in its place: ${document.activeElement?.className}`);
-    }
+    view.count()?.focus();
+    view.count()?.click();
+    await until(() => view.list() !== null, 'The list opens again');
+    press(element('.waiting-list', view.host), 'Escape');
+    await settle();
+    assert(view.list() === null && document.activeElement === view.count(), 'Escape closes it and gives the keyboard back');
   }
   finally { view.dispose(); }
 }
 
+/** An answer given anywhere counts at once, and one that could not go asks again; the window's toast says why. */
 async function followsTheAnswer(): Promise<void> {
   // The five seconds of Undo pass when the test says so.
   const timers = controlTimers(HOLD_MS);
   const clock = Date.now;
   const at = clock();
   Date.now = () => at;
-  const view = await openPills();
-  const count = () => element('.task-pill.is-count', view.host);
-  const asks = async () => { await view.now([{ ...TASK, status: 'WAITING' }], [QUESTION]); };
-  const answer = async (words: string) => {
-    await view.open();
-    changeInput(view.boxes()[0], words);
-    enter(view.boxes()[0]);
-    await until(() => view.card()?.textContent?.includes('Undo') === true, 'The answer waits with Undo');
-  };
+  const view = await openCount();
   try {
-    await asks();
-    assert(count().classList.contains('is-waiting') && count().title === '1 waits on you', `A task asks: ${count().title}`);
-    await answer('Keep it');
-    assert(!count().classList.contains('is-waiting') && count().title === '1 at work', `Answered, it asks for nothing: ${count().title}`);
-    assert(document.activeElement === view.card(), `The keyboard stays in the card without its box: ${document.activeElement?.className}`);
-    await takeBack(button('Undo'));
-    assert(count().classList.contains('is-waiting') && view.sent.length === 0, 'Undo brings the question back');
-
-    enter(view.boxes()[0]);
+    await view.now([TASK], [QUESTION]);
+    await until(() => view.count()?.textContent === '1waiting', 'A task asks');
+    hold(QUESTION.id, { pending: 'Sending: Keep it', done: 'Sent: Keep it', icon: Send }, { verdict: 'Keep the old name?', itemKey: 'repo#1', by: 'Dev agent' }, async () => { throw new Error('The task is being moved'); });
     await settle();
-    press(element('.task-pop', view.host), 'Escape');
-    await settle();
-    count().click();
-    await settle();
-    assert(element(ROW, view.host).className === 'slate-menu__item is-working' && element(`${ROW} > .slate-menu__note`, view.host).textContent === 'Your answer goes in 5s', 'The list says that it goes');
-    press(element('.task-pop', view.host), 'Escape');
-    await settle();
-    view.page().focus();
-    view.net.refusal = 'The task is being moved';
+    assert(view.count() === null, 'Answered, it asks for nothing');
+    await view.now([TASK], [QUESTION, notice('question:turn-2', 'QUESTION', 'Name it in the log too?', { occurredAt: minutes(-2) })]);
+    assert(view.count()?.textContent === '1waiting', 'Unless it asks something else, too');
+    await view.now([TASK], [QUESTION]);
     timers.tick();
-    await until(() => view.card() !== null, 'It could not go, so its card opens');
-    assert(view.card()?.querySelector('[role="alert"]')?.textContent === 'The task is being moved' && view.boxes()[0].value === 'Keep it' && document.activeElement === view.page(),
-      `With the reason and the words, and the caret stays where it was: ${view.card()?.textContent}`);
-    assert(count().classList.contains('is-waiting'), 'The task asks again');
-    press(element('.task-pop', view.host), 'Escape');
-    await asks();
-    assert(view.card() === null, 'Closed, it stays closed');
-
-    view.net.refusal = null;
-    await view.open();
-    view.net.slow = true;
-    element<HTMLButtonElement>('.task-pop .assistant-button.is-primary', view.host).click();
-    await settle();
-    timers.tick();
-    await until(() => !count().classList.contains('is-waiting') && count().title === '1 to read', `Sent, it asks for nothing until the task goes on: ${count().title}`);
-    await view.says([]);
-    assert(count().title === '1 at work', `Which it does, also while its question went and the tasks are still read: ${count().title}`);
+    await until(() => document.querySelector('.hold-toast[role="alert"]')?.textContent?.includes('The task is being moved') === true, 'It could not go, and the window says why');
+    assert(view.count()?.textContent === '1waiting', 'So the task asks again');
   }
-  finally { Date.now = clock; timers.restore(); view.dispose(); }
+  finally { Date.now = clock; timers.restore(); forgetHolds(); view.dispose(); }
 }
 
-/** The pill follows an answer given on Home too. One that failed opens the task's card only while nothing else says it, and no toast says it as well. */
-async function followsAnAnswerFromElsewhere(): Promise<void> {
-  const timers = controlTimers(HOLD_MS);
-  const clock = Date.now;
-  const at = clock();
-  Date.now = () => at;
-  const view = await openPills(), elsewhere = createFixtureRoot(), id = 'question:turn-7';
-  const Shows = () => { useShowsHold(id); return null; };
-  const title = () => element('.task-pill', view.host).title;
-  // Longer than the window's toast waits for something else to say it.
-  const quiet = async () => { await new Promise(done => setTimeout(done, 120)); await settle(); return document.querySelector('.hold-toast') === null; };
+async function leavesOutWhatWasSetAside(): Promise<void> {
+  const view = await openCount();
+  const setAside = async (nextHoldAt: string) => { setCached('seed:agenda:', { heldNotices: [QUESTION.id], nextHoldAt }); view.draw(); await settle(); };
   try {
-    await view.now([{ ...TASK, status: 'WAITING' }], [{ ...QUESTION, id }]);
-    hold(id, { pending: 'Sending: Keep it', done: 'Sent: Keep it', icon: Send }, { verdict: 'Keep the old name?', itemKey: 'repo#1', by: 'Dev agent' }, async () => { throw new Error('The task is being moved'); });
-    await settle();
-    assert(title() === '1 at work', `The pill says that it was answered: ${title()}`);
-    await until(() => document.querySelector('.hold-toast') !== null, 'With no card in sight, a toast has its Undo');
-    let toasted = false;
-    const watch = new MutationObserver(() => { toasted ||= document.querySelector('.hold-toast[role="alert"]') !== null; });
-    watch.observe(document.body, { childList: true, subtree: true });
-    timers.tick();
-    await until(() => view.card()?.querySelector('[role="alert"]')?.textContent === 'The task is being moved', 'Where nothing else says why it failed, its card does');
-    assert(await quiet() && !toasted, 'And no toast says it too, not even for a moment');
-    watch.disconnect();
-    press(element('.task-pop', view.host), 'Escape');
-    flushSync(() => elsewhere.root.render(<Shows />));
-    again(id);
-    await settle();
-    timers.tick();
-    await settle();
-    assert(await quiet() && view.card() === null, 'With its own card in sight, that one says it alone');
+    await view.now([TASK], [QUESTION]);
+    await until(() => view.count() !== null, 'A task asks');
+    await setAside(minutes(60));
+    assert(view.count() === null, 'Set aside on Home, it does not count');
+    await setAside(minutes(-1));
+    assert(view.count() !== null, 'Once it comes back, it does');
   }
-  finally { Date.now = clock; timers.restore(); elsewhere.dispose(); view.dispose(); }
-}
-
-async function sendsAReportsWordsAgain(): Promise<void> {
-  const timers = controlTimers(HOLD_MS);
-  const clock = Date.now;
-  const at = clock();
-  Date.now = () => at;
-  const view = await openPills();
-  const send = async () => { enter(view.boxes()[0]); await settle(); timers.tick(); await settle(); };
-  try {
-    await view.now([{ ...TASK, status: 'COMPLETED' }], [{ ...REPORT, id: 'finished:turn-6' }]);
-    await view.open();
-    changeInput(view.boxes()[0], 'Now name it in the log');
-    view.net.refusal = 'The backend is busy';
-    await send();
-    await until(() => view.card()?.querySelector('[role="alert"]')?.textContent === 'The backend is busy', 'They could not go');
-    press(element('.task-pop', view.host), 'Escape');
-    await settle();
-    await view.open();
-    assert(view.boxes()[0].value === 'Now name it in the log', `They wait in the box: ${view.boxes()[0].value}`);
-    view.net.refusal = null;
-    await send();
-    await until(() => view.sent.length === 2, 'Sent again');
-    assert(view.sent[0].key === view.sent[1].key, 'They arrive once');
-  }
-  finally { Date.now = clock; timers.restore(); view.dispose(); }
-}
-
-async function saysEachFailure(): Promise<void> {
-  const timers = controlTimers(HOLD_MS);
-  const clock = Date.now;
-  const at = clock();
-  Date.now = () => at;
-  const view = await openPills();
-  const second = { ...TASK, id: 'task-2', targetId: 'task-2', title: 'Name the setting', status: 'WAITING' as const };
-  try {
-    await view.now([{ ...TASK, status: 'WAITING' }, second],
-      [{ ...QUESTION, id: 'question:turn-4' }, { ...QUESTION, id: 'question:turn-5', taskId: 'task-2', title: 'Name the setting', message: 'Which name?' }]);
-    for (const [title, answer] of [['Cap the retry delay', 'Keep it'], ['Name the setting', 'retry.limit']]) {
-      element<HTMLButtonElement>('.task-pill', view.host).click();
-      await settle();
-      [...view.host.querySelectorAll<HTMLButtonElement>(ROW)].find(row => row.textContent?.includes(title))?.click();
-      await until(() => view.card()?.textContent?.includes(title) === true, title);
-      changeInput(view.boxes()[0], answer);
-      enter(view.boxes()[0]);
-      await settle();
-      press(element('.task-pop', view.host), 'Escape');
-      await settle();
-    }
-    await until(() => document.querySelectorAll('.hold-toast').length === 2, 'With their cards closed, each waits in a toast');
-    const named = [...document.querySelectorAll('.hold-toast .hold-sign__item')].map(each => each.textContent).join();
-    assert(named === 'repo,repo', `Which says where it is about, in words: ${named}`);
-    view.net.refusal = 'The task is being moved';
-    assert(timers.tick() === 2, 'Both go at once');
-    await until(() => view.card()?.querySelector('[role="alert"]') != null, 'Neither could');
-    assert(view.boxes()[0].value === 'Keep it', `The first says so: ${view.card()?.textContent}`);
-    press(element('.task-pop', view.host), 'Escape');
-    await until(() => view.boxes()[0]?.value === 'retry.limit', 'And the second once that one is closed');
-    press(element('.task-pop', view.host), 'Escape');
-    await settle();
-    await settle();
-    assert(view.card() === null, 'Each once');
-  }
-  finally { Date.now = clock; timers.restore(); view.dispose(); }
+  finally { forgetCached('seed:agenda:'); view.dispose(); }
 }
 
 async function opensNoListByItself(): Promise<void> {
-  const view = await openPills();
-  const list = () => view.host.querySelector('.task-pop.is-list');
+  const view = await openCount();
   try {
-    await until(() => view.pills() === 1, 'A task runs');
-    element<HTMLButtonElement>('.task-pill', view.host).click();
-    await until(() => list() !== null, 'The list opens');
-    await view.now([]);
-    assert(list() === null, 'It closes with nothing to list');
-    await view.now([TASK]);
-    assert(view.pills() === 1 && list() === null, 'And stays closed when the next one starts');
+    await view.now([TASK], [QUESTION]);
+    await until(() => view.count() !== null, 'A task asks');
+    view.count()?.click();
+    await until(() => view.list() !== null, 'The list opens');
+    await view.now([], []);
+    assert(view.list() === null, 'It closes with nothing to list');
+    await view.now([TASK], [QUESTION]);
+    assert(view.count() !== null && view.list() === null, 'And stays closed when the next one asks');
   }
   finally { view.dispose(); }
 }
@@ -954,11 +767,9 @@ export const run = () => runScenarios([
   ['An old conversation opens, or says why it can’t', opensAnOldOne],
   ['Words that go on with an old conversation stand at its end', goesOnWithAnOldOne],
   ['A half-written follow-up stays with its answer', keepsAFollowUpWithItsAnswer],
-  ['A task’s card stays until it is closed, with its words', keepsATasksCard],
-  ['Words for a task go on in its report, never in a question', handsTheWordsOver],
-  ['A pill asks for nothing once its card is answered', followsTheAnswer],
-  ['A pill follows an answer from elsewhere, and a failure is told once', followsAnAnswerFromElsewhere],
-  ['A report’s words that could not go are sent again as the same ones', sendsAReportsWordsAgain],
-  ['Two answers that could not go each say so', saysEachFailure],
-  ['The list of tasks never opens by itself', opensNoListByItself],
+  ['The count lists what waits, and what each task asks', listsWhatWaits],
+  ['A task in it opens where it asks', opensWhereItAsks],
+  ['An answered task does not count, until its answer could not go', followsTheAnswer],
+  ['Nor does one that was set aside on Home', leavesOutWhatWasSetAside],
+  ['The list never opens by itself', opensNoListByItself],
 ]);

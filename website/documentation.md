@@ -229,7 +229,7 @@ work, such as **3 need you** and **2 running**: click a count to open
 The line under it is the reviews people asked you for. With the Assistant on,
 its message box is at the foot of the page, for asking about the card, and the
 [Assistant's bar](#assistant) is
-at the top right of every app page, with your running tasks as pills beside it. A
+at the top right of every app page, and beside it, how many tasks wait on you. A
 workspace holds a repository’s tasks, PRs, work items, commits, and memory.
 
 - **Decide** shows what waits on you, one card at a time: people and the issues
@@ -815,17 +815,14 @@ your message, or gets its words, gets the files in its folder. Ask for a task
 later in the conversation, and the Assistant can still give it a file you added
 earlier. The files are kept with the conversation and go when it does.
 
-Tasks at work show as pills beside the bar: **Working**, **Waiting on you**, or
-**Done**, **Stopped** or **Failed** with a report you haven't read. Click one
-for its report or question, its newest steps, **Stop**, one box for your words,
-and the notes the Assistant gave it. The card stays open until you close it,
-also when the task ends, and words you haven't sent wait there for that task.
-What you answer or approve there waits five seconds with **Undo**, and its pill
-stops asking for you meanwhile. If it can't be done, the card opens again with
-the reason. If My work already shows the same question, **Answer it** takes you
-to it. Those that wait on you come first. In a narrow window the pills fold into
-one count, joined to the bar: in amber it says how many wait on you, or else how
-many are at work or have a report to read. Click it for the list. A
+When tasks wait on you, the bar has a count beside it, such as **3 waiting**.
+Click it to see each task with what it asks: a question, an approval with the
+time left, or a review with comments to check. Those that run out first come
+first, then those that have waited longest. Click a task to open it where it
+asks; a finished review opens on its pull request, at its comments. A task you
+answered, or set aside with **Later** on Home, doesn't count. Tasks that are at
+work or done show in the work list, and on Home there is no count, because Home
+lists what waits on you itself. A
 task the Assistant starts reads its notes first, but only your words can ask it
 to push or comment.
 When the conversation has read something that the task's repository may not use,

@@ -138,8 +138,9 @@ authenticated `/agent/notices` endpoint. Electron polls this local snapshot and
 keeps delivery deduplication and recent notices in memory for the session.
 Explicitly dismissed notice IDs are atomically saved in Electron's local app data
 before removing the card and restored before the first notice snapshot is applied.
-Home's Decide and the task pills beside the Assistant's bar list the current
-notices and answer approvals and questions with each task's own buttons. A
+Home's Decide lists the current notices and answers approvals and questions with
+each task's own buttons. On every other page the count beside the Assistant's bar
+reads the same notices by the same rule, and only opens a task where it asks. A
 separate sandboxed `WebContentsView` shows one short alert at the bottom right,
 above browser and editor views. Its restricted bridge can read, dismiss, resize,
 and open a notice at its card in Decide or navigate to a validated task; it

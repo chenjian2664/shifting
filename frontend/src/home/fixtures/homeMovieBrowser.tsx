@@ -21,8 +21,6 @@ import { NO_RECENT_WORK } from '../../recent/fixtures/noRecentWork';
 import '../../index.css';
 import AppSidebar from '../../AppSidebar';
 import HomePage from '../HomePage';
-import { SmallCards } from '../../assistant/SmallCard';
-import TaskPills from '../../assistant/TaskPills';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import type { DigestRequest, ResultDigest } from '../../assistant/results';
 import type { AppNotice } from '../../notices/contracts';
@@ -164,7 +162,7 @@ const { host, root } = createFixtureRoot();
 
 function render() {
   flushSync(() => root.render(
-    <SmallCards><div className="browser-workspace is-web-rail-hidden">
+    <div className="browser-workspace is-web-rail-hidden">
       <div className="app-surfaces">
         <div className="app-shell">
           <AppSidebar onOpenRecent={() => {}} width={320} workspace={null} />
@@ -173,8 +171,7 @@ function render() {
           </main>
         </div>
       </div>
-      <div className="ask-dock"><TaskPills notices={notices} onActive={() => {}} /></div>
-    </div></SmallCards>,
+    </div>,
   ));
 }
 
@@ -358,8 +355,7 @@ async function* scenes(act: (label: string, after: () => boolean, what: string) 
   await until(() => shown().includes(START.why) && !waits(5), 'The cancelled pick is ready to start again');
   assert(sent.length === 3, 'The cancelled pick never started');
 
-  // The movie's window is under 1800 px, where the tasks beside the bar fold into one count of what they are at.
-  yield* act('Start', () => host.querySelector('.task-pill')?.getAttribute('title') === '2 at work', 'The started work shows beside the bar');
+  yield* act('Start', () => shown().includes('Started'), 'The pick says that it was started');
   assert(sent[3] === START.ref, `Start started the pick: ${sent.join(', ')}`);
   yield 3200;
 }
