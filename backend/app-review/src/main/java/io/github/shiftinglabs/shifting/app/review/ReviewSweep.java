@@ -27,8 +27,6 @@ import io.github.shiftinglabs.shifting.app.memory.MemoryDelivery;
 import io.github.shiftinglabs.shifting.app.memory.MemoryService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
-import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
-import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
@@ -45,11 +43,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,8 +60,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.lineExcerpt;
-import static java.util.Comparator.comparing;
-import static java.util.Comparator.reverseOrder;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -82,8 +76,7 @@ public class ReviewSweep
     private static final Logger log = LoggerFactory.getLogger(ReviewSweep.class);
     private static final Duration MAXIMUM_RUNTIME = Duration.ofMinutes(25);
     private static final int MAX_HYPOTHESIS = 2000;
-    private static final int MAX_SAID = 60;
-    private static final int MAX_SAID_BYTES = 400;
+    private static final int MAX_DRAFT_BYTES = 400;
     /** Where {@link #candidate} writes the line of its lead. */
     private static final Pattern PLACE = Pattern.compile("^\\w+ at ([^:]+):(\\d+): ");
 
@@ -325,35 +318,14 @@ public class ReviewSweep
         List<String> said = new ArrayList<>();
         try {
             PullRequestRead route = pullRequests.prepareRead(review.workspaceId(), review.repo(), review.number().orElseThrow());
-            pullRequests.getPullRequestDetail(route).recentActivity().stream()
-                    .filter(item -> "review_thread".equals(item.eventType()) && item.payload() != null && !item.payload().comments().isEmpty())
-                    .map(PullRequestDetail.ActivityItem::payload)
-                    .sorted(comparing(PrTimelinePayload::resolved)
-                            .thenComparing(thread -> Optional.ofNullable(thread.comments().getLast().timestamp()).orElse(Instant.EPOCH), reverseOrder()))
-                    .limit(MAX_SAID)
-                    .forEach(thread -> said.add(thread(thread, route.login())));
+            said.addAll(ReviewEarlierComments.of(pullRequests.getPullRequestDetail(route), route.login()));
         }
         catch (RuntimeException failure) {
             log.warn("The comments on the pull request of review {} could not be read: {}", review.id(), failure.toString());
         }
         store.listFindings(review.id()).stream().filter(finding -> finding.state() == ReviewFinding.State.OPEN && !finding.runId().equals(run.id()))
-                .forEach(finding -> said.add("- " + ReviewPrompts.location(finding) + ", drafted by this review: " + lineExcerpt(finding.body(), MAX_SAID_BYTES)));
+                .forEach(finding -> said.add("- " + ReviewPrompts.location(finding) + ", drafted by this review: " + lineExcerpt(finding.body(), MAX_DRAFT_BYTES)));
         return said.isEmpty() ? "Nothing yet." : String.join("\n", said);
-    }
-
-    private static String thread(PrTimelinePayload thread, String login)
-    {
-        PrTimelineComment first = thread.comments().getFirst();
-        PrTimelineComment last = thread.comments().getLast();
-        Integer line = thread.outdated() ? thread.originalLine() : thread.line();
-        return "- " + thread.path() + (line == null ? "" : ("LEFT".equals(thread.side()) ? " old line " : " line ") + line)
-                + (thread.outdated() ? " before a later push" : "") + (thread.resolved() ? ", resolved. " : ", open. ")
-                + comment(first, login) + (last == first ? "" : " / last reply by " + comment(last, login));
-    }
-
-    private static String comment(PrTimelineComment comment, String login)
-    {
-        return (login.equalsIgnoreCase(comment.actor()) ? "the user" : comment.actor()) + ": " + lineExcerpt(Objects.toString(comment.body(), ""), MAX_SAID_BYTES);
     }
 
     private Optional<PullRequestDetail> detail(AgentReview review)

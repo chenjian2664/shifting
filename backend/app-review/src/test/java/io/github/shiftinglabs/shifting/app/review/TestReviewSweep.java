@@ -269,8 +269,9 @@ class TestReviewSweep
         store.insertFinding(draft("own", "run", ReviewFinding.State.OPEN, "found by this run"));
         when(pullRequests.getPullRequestDetail(route)).thenReturn(detail("Add the loader", "", ImmutableList.of(
                 thread(true, 5, comment("ALICE", 1, "rename   this\nfield"), comment("author", 2, "done")),
-                thread(false, 5, comment("bob", 3, "x".repeat(500))),
-                thread(false, null, comment("alice", 4, "why not throw here")))));
+                thread(false, 5, comment("bob", 3, "x".repeat(700))),
+                thread(false, null, comment("alice", 4, "why not throw here")),
+                new PullRequestDetail.ActivityItem("bob", "reviewed", NOW.plusSeconds(5), "Please squash the commits.", 9L, PrTimelinePayload.empty()))));
         AtomicReference<String> scope = new AtomicReference<>();
         AtomicReference<String> said = new AtomicReference<>();
         ReviewSweep sweep = sweep(Runnable::run, (task, prompt, context, started) -> {
@@ -287,10 +288,11 @@ class TestReviewSweep
                 "git range-diff " + BASE + ".." + old + " " + BASE + ".." + HEAD);
         // Unresolved ones first, then the latest; what this run itself drafted was not said before it.
         assertThat(said.get()).isEqualTo("""
+                - the text of a review. bob: Please squash the commits.
                 - src/App.java before a later push, open. the user: why not throw here
                 - src/App.java line 5, open. bob: %s…
                 - src/App.java line 5, resolved. the user: rename this field / last reply by author: done
-                - src/App.java R1, drafted by this review: drop the copy""".formatted("x".repeat(397)));
+                - src/App.java R1, drafted by this review: drop the copy""".formatted("x".repeat(597)));
         assertThat(sweep.take("review", "run")).hasSize(1);
     }
 

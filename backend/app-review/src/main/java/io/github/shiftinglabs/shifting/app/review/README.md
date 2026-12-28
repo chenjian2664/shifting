@@ -197,10 +197,10 @@ revise or withdraw a finding until the run ends.
 1. The second reader's assignment adds
    `agent-skills/shifting-review-sweep-alone.md`: nobody else looks for defects
    here, so it does that first. Its scope page adds the places of the new lines,
-   and a page of its own lists what was said on the pull request: its review
-   threads, unresolved first, and this review's open drafts. The reader neither
-   repeats nor reverses one unless the new lines show it was wrong. A comment of
-   the user's own that the change still does not do is a lead.
+   and a page of its own lists [what was already said](#what-was-already-said) on
+   the pull request and this review's open drafts. The reader neither repeats nor
+   reverses one unless the new lines show it was wrong. A comment of the user's
+   own that the change still does not do is a lead.
 2. When the read ends, its leads become the run's candidates, and the checker
    takes them in batches. Its assignment adds
    `agent-skills/shifting-review-check-alone.md`, the same earlier comments, the
@@ -314,6 +314,15 @@ shared repository, and a project module that a run neither builds nor finds in
 the private repository still resolves from the shared one. The tail needs Maven
 3.9. Ending the review deletes every head's directory; the operating system's
 temporary-file cleanup covers a review that never ends.
+
+## What was already said
+
+[ReviewEarlierComments](ReviewEarlierComments.java) writes one line for each
+review thread, with its place, its first comment and its last reply, for the text
+of each review, and for each comment in the conversation: what is open first, then
+the latest, at most 60. It leaves out the summaries and build notes of bots, what
+a comment folds away, and what only members of a GitLab project see, because
+everyone may read what the review posts.
 
 ## Follow-up on the user's own threads
 
@@ -939,6 +948,7 @@ The implementation is concentrated in the current review service:
 | Test check gate, its outcomes and the comparison with recorded runs | `core.review.ReviewTestCheck`, [ReviewInvestigationWriter](ReviewInvestigationWriter.java), [ReviewTestPaths](ReviewTestPaths.java), `LocalRun` records |
 | Reasons for a rejection, the readers' votes and points set aside | `core.review.ReviewCandidateValidation`, `core.review.ReviewAside`, [ReviewValidationPolicy](ReviewValidationPolicy.java), `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `takeAside` in [ReviewFindingService](ReviewFindingService.java) |
 | Private Maven repository per reviewed head | [ReviewMavenRepository](ReviewMavenRepository.java), `assignment` context, `end` in [AgentReviewService](AgentReviewService.java) |
+| What anyone already said on the pull request, for a read of the new lines | [ReviewEarlierComments](ReviewEarlierComments.java), `said` in [ReviewSweep](ReviewSweep.java) |
 | Verdicts on the user's own threads, kept on the findings that opened them | [ReviewOwnThreads](ReviewOwnThreads.java), `own_threads` in [ReviewContextReader](ReviewContextReader.java), `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `core.review.ReviewThreadVerdict`, `ReviewFinding.threadVerdict` |
 | Merge verdict and the reviewer's readiness judgment | [ReviewMergeVerdict](ReviewMergeVerdict.java), `readiness` in `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `core.review.ReviewReadiness` |
 | Comment form and the user's voice | [ReviewCommentForm](ReviewCommentForm.java), [ReviewVoice](ReviewVoice.java), `assignment.voice`, `PrDetailStore.findReviewThreadsStartedBy` |
