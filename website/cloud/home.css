@@ -3069,6 +3069,107 @@ h2 {
   background: oklch(0.2 0.03 262 / 20%);
 }
 
+/* The same card in two chats, and what ties them. */
+.two .stage {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 72px;
+}
+.two .side {
+  position: relative;
+  min-width: 0;
+}
+.two .window {
+  height: 548px;
+}
+.two .owner {
+  left: 50%;
+}
+.two .talk header {
+  padding-left: 16px;
+}
+.two .msg > div {
+  min-width: 0;
+}
+.two .work {
+  width: min(100%, 440px);
+}
+.two .chapters {
+  margin-top: 28px;
+}
+.tie {
+  position: absolute;
+  z-index: 3;
+  bottom: 87px;
+  left: calc(50% - 53px);
+  width: 146px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 14px 1px rgb(250 204 21 / 75%);
+}
+.tie i.on {
+  position: absolute;
+  top: -5px;
+  left: calc(100% - 12px);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pass 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes pass {
+  from {
+    left: 0;
+  }
+}
+.fold {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 -4px 0 -8px;
+  border-radius: 6px;
+  color: var(--quiet);
+}
+.fold svg {
+  transition: rotate 0.25s;
+}
+[data-at="9"] .fold svg {
+  rotate: 180deg;
+}
+.trail > .bare {
+  border-color: transparent;
+}
+/* Each step with its time, once someone unfolds it. */
+.work > .grow {
+  display: grid;
+  padding: 0;
+}
+.each {
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px 12px 14px;
+  border-top: 1px solid var(--edge);
+}
+.grow:not(.on) > .each {
+  border-width: 0;
+}
+.each p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.each svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--quiet);
+}
+.each time {
+  margin-left: auto;
+}
+
 /* From a Mac to an iPhone and back, by both ways at once. */
 .trip .outside {
   background: linear-gradient(oklch(0.37 0.105 283), oklch(0.5 0.13 310) 32%, oklch(0.7 0.14 5) 58%, oklch(0.8 0.125 48) 76%);
@@ -3845,6 +3946,16 @@ footer .foot {
   .so-far {
     grid-template-columns: minmax(0, 1fr);
   }
+  .two .stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+  .two .window {
+    height: 500px;
+  }
+  .tie {
+    display: none;
+  }
   .film:has(> .outside) {
     padding: 32px 32px 24px;
   }
@@ -3923,7 +4034,7 @@ footer .foot {
   .hero:is([data-now="1"], [data-now="2"]) .iphone {
     translate: 0 0;
   }
-  .owner.hers {
+  .both .owner.hers {
     display: none;
   }
   .chapters:not(.tall) {
@@ -3936,6 +4047,9 @@ footer .foot {
   .both .chapters b {
     display: block;
     font-size: 0.75rem;
+  }
+  .two .window {
+    height: 440px;
   }
   .so-far > div {
     --sun-at: calc(100% - 46px) 46px;
@@ -4048,6 +4162,12 @@ footer .foot {
 @container (max-width: 760px) {
   .window .trail > span {
     display: none;
+  }
+}
+/* Here the card has a window of its own. */
+@container (min-width: 480px) {
+  .two .window .trail > span {
+    display: inline;
   }
 }
 @container (max-width: 660px) {
