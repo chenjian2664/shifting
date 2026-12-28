@@ -12,17 +12,21 @@
  * limitations under the License.
  */
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 /**
  * Shared secret for the backend's agent, CI Autofix, and cherry-pick endpoints.
  * dev.sh exports it before starting both processes; a packaged app is the only
- * launcher of its own backend, so it mints one per launch. Main-process only —
+ * launcher of its own backend, so it mints one per launch, and hands it to a
+ * window it opens onto a Cloud host on that window's input. Main-process only —
  * the renderer never receives it, which is what keeps a page in the embedded
  * GitHub view from reaching those endpoints. Needs nothing from Electron, so
  * the backend's clients load without it.
  */
-const token = process.env.SHIFTING_DESKTOP_SESSION_TOKEN || randomBytes(32).toString('hex');
+const token = (process.env.SHIFTING_SESSION_FROM_INPUT === '1' ? readFileSync(0, 'utf8').trim() : process.env.SHIFTING_DESKTOP_SESSION_TOKEN)
+  || randomBytes(32).toString('hex');
 // Login shells, tools and other children of main must not inherit the launcher's session.
+delete process.env.SHIFTING_SESSION_FROM_INPUT;
 delete process.env.SHIFTING_DESKTOP_SESSION_TOKEN;
 
 /** Value for the backend's `X-Shifting-Session` header. */

@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import type { spawn } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 import { hostWindow } from '@shifting/remote/main';
@@ -32,12 +33,15 @@ function trustedHost(status: RemoteServerStatus) {
 }
 const host = trustedHost(connected);
 
-/** Each start of the app, with its own exit and kill. */
+/** Each start of the app, with its own exit and kill, and the session it finds on its input. */
 function launcher() {
-  const started: Array<{ command: string; args: string[]; env: Record<string, string | undefined>; child: EventEmitter & { kill: ReturnType<typeof vi.fn> } }> = [];
+  const started: Array<{ command: string; args: string[]; env: Record<string, string | undefined>; token: () => string; child: EventEmitter & { kill: ReturnType<typeof vi.fn> } }> = [];
   const launch = vi.fn((command: string, args: readonly string[], options: { env: Record<string, string | undefined> }) => {
-    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
-    started.push({ command, args: [...args], env: options.env, child });
+    const stdin = new PassThrough();
+    const child = Object.assign(new EventEmitter(), { kill: vi.fn(), stdin });
+    const read: Buffer[] = [];
+    stdin.on('data', (chunk: Buffer) => read.push(chunk));
+    started.push({ command, args: [...args], env: options.env, token: () => Buffer.concat(read).toString(), child });
     return child;
   }) as unknown as typeof spawn;
   return { launch, started };
@@ -53,9 +57,11 @@ describe('a task host’s own window', () => {
     expect(started).toHaveLength(1);
     expect(started[0].command).toBe(process.execPath);
     expect(started[0].args).toEqual(['/Users/me/shifting/frontend']);
-    const { SHIFTING_CLIENT_BACKEND: backend, SHIFTING_DESKTOP_SESSION_TOKEN: token, SHIFTING_CLIENT_NAME: name, SHIFTING_CLIENT_SERVER: server } = started[0].env;
+    const { SHIFTING_CLIENT_BACKEND: backend, SHIFTING_CLIENT_NAME: name, SHIFTING_CLIENT_SERVER: server } = started[0].env;
     expect(backend).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    await vi.waitFor(() => expect(started[0].token()).toMatch(/^[0-9a-f]{64}\n$/));
+    // Any program that runs as the same person can read what a process was started with.
+    expect(JSON.stringify([started[0].args, started[0].env])).not.toContain(started[0].token().trim());
     expect(started[0].env.SHIFTING_CLIENT_PROFILE).toBe(host.profile);
     expect([name, server]).toEqual(['Cloud host', 'shifting.example.com']);
     // The forwarder answers the window's main side, by the session it was handed.
@@ -75,7 +81,7 @@ describe('a task host’s own window', () => {
     const status = await windows.backend(host);
     await windows.show(host);
     expect(started[0].env.SHIFTING_CLIENT_BACKEND).toBe(status.url);
-    expect(started[0].env.SHIFTING_DESKTOP_SESSION_TOKEN).toBe(status.token);
+    await vi.waitFor(() => expect(started[0].token()).toBe(`${status.token}\n`));
     started[0].child.emit('exit', 0);
     expect((await fetch(`${status.url}/agent/tasks`)).status).toBe(403);
     await windows.show(host);
@@ -98,7 +104,8 @@ describe('a task host’s own window', () => {
     expect(started[0].child.kill).toHaveBeenCalledOnce();
     await windows.show(trustedHost(rejoined));
     expect(started[1].env.SHIFTING_CLIENT_PROFILE).not.toBe(started[0].env.SHIFTING_CLIENT_PROFILE);
-    expect(started[1].env.SHIFTING_DESKTOP_SESSION_TOKEN).not.toBe(started[0].env.SHIFTING_DESKTOP_SESSION_TOKEN);
+    await vi.waitFor(() => expect(started[1].token()).toMatch(/^[0-9a-f]{64}\n$/));
+    expect(started[1].token()).not.toBe(started[0].token());
     windows.update(null);
     expect(started[1].child.kill).toHaveBeenCalledOnce();
   });

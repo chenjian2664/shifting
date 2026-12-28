@@ -18,8 +18,8 @@ import { HOST } from '@shifting/remote/contracts';
 
 // Where this computer's work runs, and what that leaves this process. On this Mac, the app runs its own backend. On your Cloud host,
 // it's a client of your account: a device of its own, whose link helper reaches the host through your server. And a window the Mac
-// app opens onto its host forwards its backend calls through the Mac's helper, with the address and session SHIFTING_CLIENT_BACKEND
-// and SHIFTING_DESKTOP_SESSION_TOKEN give it. Main imports this first, so each keeps its own data folder before anything reads one.
+// app opens onto its host forwards its backend calls through the Mac's helper, with the address in SHIFTING_CLIENT_BACKEND
+// and the session it gets on its input. Main imports this first, so each keeps its own data folder before anything reads one.
 
 const address = process.env.SHIFTING_CLIENT_BACKEND ?? '';
 /** The forwarder's address on this Mac, when this process is a window onto a Cloud host. */

@@ -16,7 +16,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Forwarder, hostWindow, type ForwarderHelper, type RemoteHostWindow } from '@shifting/remote/main';
 import type { RemoteServerStatus } from '@shifting/remote/contracts';
 
-type Open = { child: ChildProcess; env: Record<string, string> };
+type Open = { child: ChildProcess; env: Record<string, string>; token: string };
 type Calling = { forwarder: Forwarder; url: Promise<string> };
 
 /**
@@ -35,16 +35,15 @@ export class CloudHostWindows {
     const id = host.profile;
     const running = this.open.get(id);
     if (running !== undefined) {
-      this.start(running.env);
+      this.start(running.env, running.token);
       return;
     }
     const { url, token } = await this.backend(host);
     // A second click can have waited on the same listener before either child was started.
     if (this.open.has(id)) return;
-    const env = { SHIFTING_CLIENT_BACKEND: url, SHIFTING_DESKTOP_SESSION_TOKEN: token, SHIFTING_CLIENT_NAME: host.name, SHIFTING_CLIENT_SERVER: host.server,
-      SHIFTING_CLIENT_PROFILE: host.profile };
-    const child = this.start(env);
-    this.open.set(id, { child, env });
+    const env = { SHIFTING_CLIENT_BACKEND: url, SHIFTING_CLIENT_NAME: host.name, SHIFTING_CLIENT_SERVER: host.server, SHIFTING_CLIENT_PROFILE: host.profile };
+    const child = this.start(env, token);
+    this.open.set(id, { child, env, token });
     child.once('exit', () => {
       if (this.open.get(id)?.child === child) this.open.delete(id);
     });
@@ -89,9 +88,14 @@ export class CloudHostWindows {
     this.update(null);
   }
 
-  private start(env: Record<string, string>): ChildProcess {
+  /** The session goes to the window's input: every program that runs as the same person can read what a process was started with. */
+  private start(env: Record<string, string>, token: string): ChildProcess {
     // The installed app starts itself; a development build starts Electron on this app's folder.
     const args = app.isPackaged ? [] : [app.getAppPath()];
-    return this.launch(process.execPath, args, { env: { ...process.env, ...env }, stdio: 'ignore' });
+    const child = this.launch(process.execPath, args, { env: { ...process.env, ...env, SHIFTING_SESSION_FROM_INPUT: '1' }, stdio: ['pipe', 'ignore', 'ignore'] });
+    // One that ends at once takes nothing.
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(`${token}\n`);
+    return child;
   }
 }
