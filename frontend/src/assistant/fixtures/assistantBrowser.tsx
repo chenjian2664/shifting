@@ -1898,7 +1898,7 @@ async function turnsARuleOnFromHome(): Promise<void> {
 }
 
 /** A merge that its rule could not do is one click on its card, for the commit that the rule had. A queue only takes it in, and the bar says so. */
-const UNMERGED: AppNotice = { ...notice('rule-action:builtin-merge-when-ready:pr:4021:rule:1:ready:abc123:FAILED', 'FAILURE', 'rule:builtin-merge-when-ready:pr:4021', QUEUE_MERGE.item.title),
+const UNMERGED: AppNotice = { ...notice('rule-action:builtin-merge-when-ready:pr:4021:rule:1:ready:abc123:FAILED:1792135800000', 'FAILURE', 'rule:builtin-merge-when-ready:pr:4021', QUEUE_MERGE.item.title),
   turnId: null, laneId: 'Rules', pullRequest: 'owner/repository#4021', pullRequestTitle: QUEUE_MERGE.item.title,
   message: 'Could not merge it: The merge queue dropped it because lint failed: an import is unused',
   ruleRun: { subject: 'owner/repository#4021', title: QUEUE_MERGE.item.title, occurredAt: '2026-10-16T07:10:00Z', verdict: 'PENDING', suggestion: true, outcome: 'FAILED',

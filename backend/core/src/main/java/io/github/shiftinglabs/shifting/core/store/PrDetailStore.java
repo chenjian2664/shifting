@@ -55,6 +55,9 @@ public interface PrDetailStore
     /** Reads only cached list badges; missing details have no entry. */
     Map<Long, PrStateSummary> findStates(Set<Long> prIds);
 
+    /** When each requested PR last went into its merge queue or left it; one that never did has no entry. */
+    Map<Long, Instant> findQueueTimes(Set<Long> prIds);
+
     /** Batched inputs for changed-since-read indicators, without discussion bodies or review hydration. */
     Map<Long, PrChangeSnapshot> findChangeSnapshots(Set<Long> prIds);
 

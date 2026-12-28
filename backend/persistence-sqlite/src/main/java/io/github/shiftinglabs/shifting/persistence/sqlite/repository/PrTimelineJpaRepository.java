@@ -64,8 +64,8 @@ public interface PrTimelineJpaRepository
     }
 
     @Query(value = """
-            SELECT pr_id AS prId, event FROM (
-                SELECT pr_id, event, ROW_NUMBER() OVER (PARTITION BY pr_id ORDER BY timestamp DESC, id DESC) AS position
+            SELECT pr_id AS prId, event, timestamp FROM (
+                SELECT pr_id, event, timestamp, ROW_NUMBER() OVER (PARTITION BY pr_id ORDER BY timestamp DESC, id DESC) AS position
                 FROM pr_timeline WHERE pr_id IN :ids AND event IN ('added_to_merge_queue', 'removed_from_merge_queue')
             ) WHERE position = 1
             """, nativeQuery = true)
@@ -76,6 +76,8 @@ public interface PrTimelineJpaRepository
         long getPrId();
 
         String getEvent();
+
+        String getTimestamp();
     }
 
     // Inline replies carry their own timestamps inside the payload, so every thread remains a candidate.

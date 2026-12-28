@@ -186,6 +186,34 @@ class TestRuleObserver
     }
 
     @Test
+    void aFailedMergeIsFollowedAgainOnceSomebodySendsItsCommitAnew()
+    {
+        String id = on("""
+                when: pull-request-ready
+                does: merge
+                agrees-when: merged
+                """);
+        RuleRun failed = RuleRun.automatic(rules.authorization(id, rules.list().getFirst().version()).orElseThrow(), "pr:7:rule:1:ready:head-1", "acme/warehouse#7", "Change",
+                SAVED).skip("Could not merge it").finished(RuleRun.Outcome.FAILED);
+        runs.save(failed);
+        when(pullRequests.findById(7L)).thenReturn(Optional.of(own(7, "octocat", PullRequestDetail.CiStatus.PASSING, true, "APPROVED", SAVED)));
+        ready(7, true);
+        tick(Duration.ofMinutes(1));
+        verify(work, never()).reconcileMerge(any());
+
+        when(work.sentAgain(eq(failed), any())).thenReturn(true);
+        tick(Duration.ofMinutes(1));
+        verify(work).reconcileMerge(failed);
+
+        // It merged, or somebody closed it.
+        PullRequest ended = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(ended.id()).thenReturn(7L);
+        when(pullRequests.findById(7L)).thenReturn(Optional.of(ended));
+        tick(Duration.ofMinutes(1));
+        verify(work, times(1)).reconcileMerge(any());
+    }
+
+    @Test
     void aMergeInterruptedBeforeItsRunReceiptIsReconciledEvenAfterDeletingTheRule()
     {
         String id = rule("""

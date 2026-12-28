@@ -226,6 +226,15 @@ public class SqlitePrDetailStore
 
     @Override
     @Transactional(readOnly = true)
+    public Map<Long, Instant> findQueueTimes(Set<Long> prIds)
+    {
+        requireNonNull(prIds, "prIds is null");
+        return prIds.isEmpty() ? ImmutableMap.of() : timelineRepo.findLatestQueueEvents(prIds).stream().filter(state -> state.getTimestamp() != null)
+                .collect(toImmutableMap(QueueState::getPrId, state -> Instant.parse(state.getTimestamp())));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Map<Long, PrChangeSnapshot> findChangeSnapshots(Set<Long> prIds)
     {
         requireNonNull(prIds, "prIds is null");

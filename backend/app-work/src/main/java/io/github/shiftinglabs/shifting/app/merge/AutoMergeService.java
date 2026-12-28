@@ -295,20 +295,24 @@ public class AutoMergeService
 
     /**
      * What comes of a merge that its queue dropped. The pull request goes in once more when checks failed there now, for the first time with this
-     * commit, and their logs say that they may pass; else the merge ends, with what those logs say.
+     * commit, and their logs say that they may pass; else the merge ends, with what those logs say, which tells the user whether to try it themselves.
      */
     private AutoMerge dropped(PullRequest pr, AutoMerge queued, List<PrTimelineEvent> timeline, String reason)
     {
         Instant pushed = Optional.ofNullable(pr.headPushedAt()).orElse(Instant.EPOCH);
-        // One that somebody took out after an earlier drop stays out.
         List<PrTimelineEvent> removals = timeline.stream()
                 .filter(event -> event.event().equals("removed_from_merge_queue") && event.timestamp() != null && event.timestamp().isAfter(pushed))
                 .sorted(comparing(PrTimelineEvent::timestamp))
-                .dropWhile(removal -> failedChecks(removal).isEmpty())
                 .toList();
-        Optional<CheckReruns.Reading> read = removals.size() == 1 ? reruns.readQueue(pr, failedChecks(removals.getFirst()).orElseThrow()) : Optional.empty();
-        return read.filter(CheckReruns.Reading::mayPass).isPresent() ? queueAgain(pr, queued)
-                : queued.ended(AutoMerge.Outcome.FAILED, read.map(found -> "The merge queue dropped it because " + found.why()).orElse(reason));
+        // Only the latest removal counts, so one that somebody took out after an earlier drop stays out.
+        Optional<CheckReruns.Reading> read = removals.stream().reduce((_, later) -> later).flatMap(AutoMergeService::failedChecks)
+                .flatMap(failed -> reruns.readQueue(pr, failed));
+        long drops = removals.stream().filter(removal -> failedChecks(removal).isPresent()).count();
+        if (drops == 1 && read.filter(CheckReruns.Reading::mayPass).isPresent()) {
+            return queueAgain(pr, queued);
+        }
+        return queued.ended(AutoMerge.Outcome.FAILED, read.map(found -> found.mayPass() ? "The merge queue dropped it " + (drops == 2 ? "twice" : drops + " times")
+                + ", the last time by chance: " + found.why() : "The merge queue dropped it because " + found.why()).orElse(reason));
     }
 
     /** The checks that failed in the queue; empty when the removal was for something else. */
@@ -417,9 +421,10 @@ public class AutoMergeService
         if (detail.isEmpty() || !expectedHead.equals(detail.orElseThrow().raw().headSha())) {
             return pending;
         }
-        if (prior.filter(value -> value.headSha().equals(expectedHead) && value.outcome().filter(AutoMerge.Outcome.QUEUED::equals).isPresent()).isPresent()) {
-            AutoMerge queued = prior.orElseThrow();
-            List<PrTimelineEvent> timeline = detail.orElseThrow().timeline();
+        List<PrTimelineEvent> timeline = detail.orElseThrow().timeline();
+        Optional<AutoMerge> underway = prior.filter(value -> value.headSha().equals(expectedHead)).flatMap(value -> underway(value, timeline));
+        if (underway.isPresent()) {
+            AutoMerge queued = underway.orElseThrow();
             AutoMerge observed = leftQueue(timeline, queued.startedAt().orElseThrow())
                     .map(reason -> authorized.getAsBoolean() ? dropped(pr, queued, timeline, reason) : queued.ended(AutoMerge.Outcome.FAILED, reason)).orElse(queued);
             store.save(observed);
@@ -460,8 +465,33 @@ public class AutoMergeService
     /** Whether this action has sent a merge of the pull request, whose result it still owes. */
     public boolean sent(long pullRequestId, String actionKey)
     {
-        return store.find("pr:" + pullRequestId)
-                .filter(merge -> merge.startedAt().isPresent() && merge.actionKey().filter(actionKey::equals).isPresent()).isPresent();
+        return sentBy(pullRequestId, actionKey).isPresent();
+    }
+
+    /** Whether somebody sent the commit again that this action could not merge, and what came of that is still to be told. */
+    public boolean sentAgain(long pullRequestId, String actionKey, StoredPrDetail detail)
+    {
+        return sentBy(pullRequestId, actionKey).filter(merge -> merge.headSha().equals(detail.raw().headSha()))
+                .flatMap(merge -> underway(merge, detail.timeline())).isPresent();
+    }
+
+    private Optional<AutoMerge> sentBy(long pullRequestId, String actionKey)
+    {
+        return store.find("pr:" + pullRequestId).filter(merge -> merge.startedAt().isPresent() && merge.actionKey().filter(actionKey::equals).isPresent());
+    }
+
+    /**
+     * The try in the queue that a merge still has to tell about: its own or a later one of the same commit, whoever made that. Empty once the
+     * latest one failed and that is told.
+     */
+    private static Optional<AutoMerge> underway(AutoMerge merge, List<PrTimelineEvent> timeline)
+    {
+        Instant sent = merge.startedAt().orElseThrow();
+        // Its own entry comes at once.
+        Optional<Instant> later = timeline.stream().filter(event -> event.event().equals("added_to_merge_queue") && event.timestamp() != null)
+                .map(PrTimelineEvent::timestamp).filter(sent.plus(CLOCK_SLACK)::isBefore).max(naturalOrder());
+        return merge.outcome().filter(outcome -> outcome == AutoMerge.Outcome.QUEUED || outcome == AutoMerge.Outcome.FAILED && later.isPresent())
+                .map(_ -> merge.started(later.orElse(sent)).ended(AutoMerge.Outcome.QUEUED, "In the merge queue"));
     }
 
     /** Approved on {@code head} with no change asked for, from a complete stored detail; a rule's ready event reads it the same way. */

@@ -82,6 +82,7 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.DelegatedPick;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
+import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PrStateSummary;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
@@ -89,6 +90,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
+import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
@@ -392,9 +394,22 @@ class TestAppNoticeService
         when(details.findStates(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, new PrStateSummary("open", false, true)));
         assertThat(service.alerts()).isEmpty();
 
-        // The queue dropped that try too.
         when(details.findStates(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, new PrStateSummary("open", false, false)));
-        assertThat(service.alerts()).singleElement().extracting(AppNotice::message).isEqualTo("Could not merge it: The merge queue dropped it");
+        String first = service.alerts().getFirst().id();
+        assertThat(service.alerts()).singleElement().extracting(AppNotice::message, AppNotice::occurredAt).containsExactly("Could not merge it: The merge queue dropped it", NOW);
+        // The queue dropped what somebody sent after that: nothing is said until the run tells why, and then it is another card, with its own time.
+        StoredPrDetail detail = StoredPrDetail.unread(mock(PrRawDetail.class, withSettings().mockMaker(INLINE)));
+        when(details.find(58L)).thenReturn(Optional.of(detail));
+        when(details.findQueueTimes(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, NOW.plusSeconds(7200)));
+        assertThat(service.alerts()).isEmpty();
+        when(ruleWork.tellsTheQueue(any(), eq(detail))).thenReturn(true);
+        assertThat(service.alerts()).singleElement().satisfies(notice -> {
+            assertThat(notice.occurredAt()).isEqualTo(NOW.plusSeconds(7200));
+            assertThat(notice.id()).startsWith(first).isNotEqualTo(first);
+        });
+        // One that it left before this merge was sent says nothing about it.
+        when(details.findQueueTimes(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, NOW.minusSeconds(7200)));
+        assertThat(service.alerts()).singleElement().extracting(AppNotice::occurredAt).isEqualTo(NOW);
 
         // Its checks fail by now, which is another card's to say.
         when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.FAILING, "open")));

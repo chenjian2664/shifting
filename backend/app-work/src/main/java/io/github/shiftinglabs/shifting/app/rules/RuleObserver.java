@@ -93,6 +93,7 @@ import java.util.stream.Stream;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.FAILED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.STARTED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.STARTING;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.WAITING;
@@ -222,6 +223,7 @@ public class RuleObserver
         Function<PullRequest, Optional<String>> viewers = viewers();
         Map<RuleDefinition.Event, List<Happened>> happened = new EnumMap<>(RuleDefinition.Event.class);
         Map<String, List<RuleRun>> records = saved.stream().collect(toImmutableMap(AgentRuleView::id, rule -> rules.record(rule.id())));
+        records.values().stream().flatMap(List::stream).filter(this::sentAgain).forEach(work::reconcileMerge);
         // The work suggestions started today, the local day the user lives in, for the daily limits.
         LocalDate today = LocalDate.ofInstant(now, ZoneId.systemDefault());
         Map<String, Integer> started = new HashMap<>();
@@ -360,6 +362,14 @@ public class RuleObserver
                 work.reconcileMerge(run);
             }
         }
+    }
+
+    /** Whether somebody sent the commit again that this run could not merge: its card then says what came of that too. */
+    private boolean sentAgain(RuleRun run)
+    {
+        return run.authorization().isPresent() && run.key().contains(":ready:") && run.outcome().filter(FAILED::equals).isPresent()
+                && pullRequests.findById(RuleWork.pullRequestId(run)).filter(PullRequest::open).flatMap(pr -> details.find(pr.id()))
+                        .filter(detail -> work.sentAgain(run, detail)).isPresent();
     }
 
     private static boolean reruns(AgentRuleView rule)

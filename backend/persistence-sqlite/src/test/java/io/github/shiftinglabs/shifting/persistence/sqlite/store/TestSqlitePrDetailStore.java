@@ -269,6 +269,11 @@ class TestSqlitePrDetailStore
         assertThat(store.findStates(ImmutableSet.of(prId)).get(prId).queued()).isFalse();
         store.saveCached(prId, withTimeline(store.find(prId).orElseThrow(), new PrTimelineEvent(4L, "added_to_merge_queue", "me", NOW.plusSeconds(1), null, Optional.empty())));
         assertThat(store.findStates(ImmutableSet.of(prId)).get(prId).queued()).isTrue();
+        // GitHub may leave the time out.
+        store.saveCached(prId + 2, withTimeline(avatarDetail(null), new PrTimelineEvent(5L, "removed_from_merge_queue", "me", null, null, Optional.empty())));
+        assertThat(store.findQueueTimes(ImmutableSet.of(prId, prId + 1, prId + 2, prId + 200)))
+                .containsExactlyInAnyOrderEntriesOf(ImmutableMap.of(prId, NOW.plusSeconds(1), prId + 1, NOW));
+        assertThat(store.findQueueTimes(ImmutableSet.of())).isEmpty();
     }
 
     @ParameterizedTest

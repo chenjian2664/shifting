@@ -2776,9 +2776,11 @@ the merge queue drops a pull request over failed checks, for the first time at
 that commit, their logs are read as the rerun rule reads those of a push. Where
 none says that the same code would fail again, the merge starts over once, with
 every check made anew; otherwise it waits for a new push, and its card says what
-the logs do and lets the user merge that commit themselves. Only a rule that is
-still on, as it was, sends a merge again, and only after a drop: a pull request
-that somebody took out of the queue stays out. A
+the logs do, whether chance or the change was the cause, and lets the user merge
+that commit themselves. The run follows what somebody sends after it failed too:
+it says nothing while the queue has it, and each drop is a card of its own that
+says why. Only a rule that is still on, as it was, sends a merge again, and only
+after a drop: a pull request that somebody took out of the queue stays out. A
 merge works wherever the user can write, watched or not, by the route the queue
 opens the pull request with, and only on one its own login opened. A rule
 limited to the user's own lines reads them from the watched repository's clone,

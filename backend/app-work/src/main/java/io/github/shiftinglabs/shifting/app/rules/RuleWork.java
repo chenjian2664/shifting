@@ -44,6 +44,7 @@ import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
+import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.merge.AutoMerge;
@@ -214,6 +215,23 @@ public class RuleWork
                 && run.outcome().filter(value -> value == QUEUED || value == UNKNOWN).isPresent();
     }
 
+    /** Whether somebody sent the commit again that this run could not merge, so that what came of that is still to be told. */
+    boolean sentAgain(RuleRun run, StoredPrDetail detail)
+    {
+        return merges.sentAgain(pullRequestId(run), action(run), detail);
+    }
+
+    /** Whether a run that could not merge tells what the merge queue did last: it sent the commit itself, and nobody did so again since. */
+    public boolean tellsTheQueue(RuleRun run, StoredPrDetail detail)
+    {
+        return merges.sent(pullRequestId(run), action(run)) && !sentAgain(run, detail);
+    }
+
+    private static String action(RuleRun run)
+    {
+        return run.ruleId() + ":" + run.key();
+    }
+
     private void dispatch(RuleRun run, Supplier<RuleRun> action)
     {
         String id = run.ruleId() + ":" + run.key();
@@ -371,7 +389,7 @@ public class RuleWork
     private RuleRun merge(RuleRun run, Optional<RuleDefinition> definition, BooleanSupplier authorized)
     {
         checkState(run.authorization().isPresent(), "Turn the merge rule on first");
-        String action = run.ruleId() + ":" + run.key();
+        String action = action(run);
         Optional<PullRequest> request = pullRequests.findById(pullRequestId(run));
         if (request.isEmpty()) {
             return merges.sent(pullRequestId(run), action) ? run : run.skip(GONE).finished(CANCELLED);
@@ -386,6 +404,10 @@ public class RuleWork
         AutoMerge result = merges.mergeAuthorized(route, pr, head, action,
                 fresh -> definition.filter(rule -> matches(rule, fresh, route.login()) && touches(rule, pr, route, fresh)).isPresent(), authorized);
         RuleRun.Outcome outcome = result.outcome().map(merge -> RuleRun.Outcome.valueOf(merge.name())).orElse(WAITING);
+        // What somebody else sent after this run failed is not its own work: it only tells that the queue dropped that too.
+        if (run.outcome().filter(FAILED::equals).isPresent() && outcome != FAILED && outcome != WAITING) {
+            return run;
+        }
         return outcome == FAILED || outcome == CANCELLED ? unmerged(run, outcome, result.message().orElseThrow()) : run.started("pr:" + pr.id()).finished(outcome);
     }
 
@@ -399,7 +421,7 @@ public class RuleWork
     private RuleRun failedLook(RuleRun run, RuntimeException failure)
     {
         long id = pullRequestId(run);
-        boolean sent = merges.sent(id, run.ruleId() + ":" + run.key());
+        boolean sent = merges.sent(id, action(run));
         if (!sent && mayPass(failure)) {
             log.info("Rule {} could not look at {} and tries again: {}", run.ruleId(), run.subject(), failure.toString());
             return run.started("pr:" + id).finished(WAITING);

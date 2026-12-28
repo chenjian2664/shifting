@@ -119,6 +119,17 @@ class TestAutoMergeService
     private static final Instant CREATED = Instant.parse("2026-10-01T00:00:00Z");
     private static final String REPO = "owner/repo";
     private static final String HEAD = "c".repeat(40);
+    private static final String MERGE_TEXT = """
+            ---
+            name: Merge approved pull requests
+            when: pull-request-ready
+            does: merge
+            agrees-when: merged
+            ---
+            Merge it.
+            """;
+    private static final AgentRuleView MERGE_RULE = new AgentRuleView("merge", MERGE_TEXT, AgentRule.Mode.AUTO, false, false, CREATED, CREATED, RuleText.parse(MERGE_TEXT),
+            false, false, false, true, false, 0, 5, 0, 0);
     private static final List<PrMergeQueueRemoval.FailedCheck> FAILED_IN_QUEUE = ImmutableList.of(
             new PrMergeQueueRemoval.FailedCheck("test", Optional.of("https://github.com/owner/repo/actions/runs/5/job/77")));
 
@@ -136,6 +147,7 @@ class TestAutoMergeService
     private final HeldAnswers held = mock(HeldAnswers.class);
     private final TaskTurnWords words = mock(TaskTurnWords.class);
     private final CheckReruns reruns = mock(CheckReruns.class);
+    private final InMemoryRuleRunStore runs = new InMemoryRuleRunStore();
     private final AutoMergeService service = new AutoMergeService(tasks, turns, mock(QueuedInputStore.class),
             mock(AgentServingGate.class, withSettings().mockMaker(MockMakers.INLINE)), ownership, pullRequests, ciRuns, reviewFixes, new MemoryStore(),
             replacements, settings, held, words, reruns, clock);
@@ -523,7 +535,7 @@ class TestAutoMergeService
         service.advance(task);
         assertThat(summary().state()).isEqualTo("QUEUED");
 
-        // Dropped again, it waits for a new push.
+        // Dropped again, it waits for a new push or the user, who hears that it was chance once more.
         Instant again = clock.instant();
         cache(HEAD, false, "clean", added, dropped, queueEvent("added_to_merge_queue", again.plusSeconds(5), PrTimelinePayload.empty()),
                 droppedForChecks(again.plus(Duration.ofMinutes(20))));
@@ -531,9 +543,9 @@ class TestAutoMergeService
         service.advance(task);
         service.advance(task);
         assertThat(summary().state()).isEqualTo("FAILED");
-        assertThat(summary().message()).contains("The merge queue removed the pull request (failed checks); a new push starts the wait again");
+        assertThat(summary().message()).contains("The merge queue dropped it twice, the last time by chance: The machine was lost");
         verify(pullRequests, times(2)).mergePullRequest(eq(taskRoute), anyLong(), anyString(), anyString());
-        verify(reruns, times(1)).readQueue(any(), any());
+        verify(reruns, times(2)).readQueue(any(), any());
     }
 
     @Test
@@ -594,50 +606,108 @@ class TestAutoMergeService
     void aRuleThatFollowsItsMergeSendsItOnceMoreAfterADropByChance()
     {
         PullRequestRead route = ruleReady(HEAD);
-        when(pullRequests.attentionRead(any())).thenReturn(route);
         when(pullRequests.mergePullRequest(route, 12L, "default", HEAD)).thenReturn(MergeResult.enqueued("Queued"));
-        PullRequestStore stored = mock(PullRequestStore.class);
-        when(stored.findById(12)).thenReturn(Optional.of(pullRequest()));
-        RuleAuthorization authorization = new RuleAuthorization("merge", "Merge approved pull requests", 1);
-        AgentRuleService rules = mock(AgentRuleService.class);
-        when(rules.authorization("merge", 1)).thenReturn(Optional.of(authorization));
-        InMemoryRuleRunStore runs = new InMemoryRuleRunStore();
-        RuleWork work = new RuleWork(mock(AgentReviewService.class), mock(AgentReviewStore.class), pullRequests, stored, mock(WorkspaceStore.class), mock(ItemTaskStarter.class),
-                tasks, turns, ownership, runs, MoreExecutors.newDirectExecutorService(), rules, service, mock(RuleLineOwnership.class), mock(AssistantFollowStore.class),
-                mock(AgentTurnService.class), mock(BriefService.class), reruns, mock(ReviewAnswers.class));
-        String text = """
-                ---
-                name: Merge approved pull requests
-                when: pull-request-ready
-                does: merge
-                agrees-when: merged
-                ---
-                Merge it.
-                """;
-        AgentRuleView rule = new AgentRuleView("merge", text, AgentRule.Mode.AUTO, false, false, CREATED, CREATED, RuleText.parse(text), false, false, false, true, false,
-                0, 5, 0, 0);
-        RuleRun run = RuleRun.automatic(authorization, "pr:12:rule:1:ready:" + HEAD, REPO + "#12", "Task", CREATED);
-        work.start(rule, run);
+        RuleWork work = started(route);
         assertThat(runs.pendingAutomatic()).singleElement().extracting(RuleRun::outcome).isEqualTo(Optional.of(RuleRun.Outcome.QUEUED));
 
         dropped(route);
         when(reruns.readQueue(any(), eq(FAILED_IN_QUEUE))).thenReturn(Optional.of(new CheckReruns.Reading(true, "The machine was lost")));
         work.reconcileMerge(runs.pendingAutomatic().getFirst());
         assertThat(runs.pendingAutomatic()).singleElement().extracting(RuleRun::outcome).isEqualTo(Optional.of(RuleRun.Outcome.WAITING));
-        work.start(rule, runs.pendingAutomatic().getFirst());
+        work.start(MERGE_RULE, runs.pendingAutomatic().getFirst());
 
         assertThat(runs.pendingAutomatic()).singleElement().extracting(RuleRun::outcome).isEqualTo(Optional.of(RuleRun.Outcome.QUEUED));
         verify(pullRequests, times(2)).mergePullRequest(route, 12L, "default", HEAD);
     }
 
+    /** What somebody sends after the rule failed is theirs: its run says nothing while the queue has it, then what came of that too. */
+    @Test
+    void aFailedMergeThatSomebodySendsAgainTellsWhatCameOfThatToo()
+    {
+        PullRequestRead route = ruleReady(HEAD);
+        when(pullRequests.mergePullRequest(route, 12L, "default", HEAD)).thenReturn(MergeResult.enqueued("Queued"));
+        Instant sent = clock.instant();
+        RuleWork work = started(route);
+        dropped(route);
+        when(reruns.readQueue(any(), eq(FAILED_IN_QUEUE))).thenReturn(Optional.of(new CheckReruns.Reading(false, "test failed: the rows come back unsorted")));
+        work.reconcileMerge(runs.pendingAutomatic().getFirst());
+        RuleRun failed = runs.findByRule("merge").getFirst();
+        assertThat(failed.skipped()).contains("Could not merge it: The merge queue dropped it because test failed: the rows come back unsorted");
+        assertThat(work.tellsTheQueue(failed, pullRequests.findStoredDetail(route).orElseThrow())).isTrue();
+        // Its own entry is no other try, also in an end that was stored with the time it was sent.
+        rows.computeIfPresent("pr:12", (_, merge) -> merge.started(sent));
+        assertThat(work.tellsTheQueue(failed, pullRequests.findStoredDetail(route).orElseThrow())).isTrue();
+
+        clock.advance(Duration.ofHours(1));
+        happens(route, queueEvent("added_to_merge_queue", clock.instant(), PrTimelinePayload.empty()));
+        assertThat(work.tellsTheQueue(failed, pullRequests.findStoredDetail(route).orElseThrow())).isFalse();
+        work.reconcileMerge(failed);
+        assertThat(runs.findByRule("merge")).containsExactly(failed);
+
+        clock.advance(Duration.ofMinutes(20));
+        happens(route, droppedForChecks(clock.instant()));
+        clock.advance(Duration.ofMinutes(2));
+        when(reruns.readQueue(any(), eq(FAILED_IN_QUEUE))).thenReturn(Optional.of(new CheckReruns.Reading(true, "The machine was lost")));
+        assertThat(work.tellsTheQueue(failed, pullRequests.findStoredDetail(route).orElseThrow())).isFalse();
+        work.reconcileMerge(failed);
+        RuleRun told = failed.skip("Could not merge it: The merge queue dropped it twice, the last time by chance: The machine was lost");
+        assertThat(runs.findByRule("merge")).containsExactly(told);
+        assertThat(work.tellsTheQueue(told, pullRequests.findStoredDetail(route).orElseThrow())).isTrue();
+        // What the queue does with a newer commit is not this run's to tell.
+        cache("d".repeat(40), false, "clean", queueEvent("added_to_merge_queue", clock.instant(), PrTimelinePayload.empty()));
+        assertThat(work.tellsTheQueue(told, pullRequests.findStoredDetail(taskRoute).orElseThrow())).isTrue();
+        verify(pullRequests, times(1)).mergePullRequest(route, 12L, "default", HEAD);
+        verify(reruns, times(2)).readQueue(any(), any());
+    }
+
+    @Test
+    void aFirstDropByChanceGetsItsSecondTryAlsoWhereTheUserSentTheMerge()
+    {
+        PullRequestRead route = ruleReady(HEAD);
+        when(pullRequests.mergePullRequest(route, 12L, "default", HEAD)).thenThrow(new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, "A review is required"))
+                .thenReturn(MergeResult.enqueued("Queued"));
+        RuleWork work = started(route);
+        RuleRun refused = runs.findByRule("merge").getFirst();
+        assertThat(refused.outcome()).contains(RuleRun.Outcome.FAILED);
+
+        clock.advance(Duration.ofHours(1));
+        dropped(route);
+        when(reruns.readQueue(any(), eq(FAILED_IN_QUEUE))).thenReturn(Optional.of(new CheckReruns.Reading(true, "The machine was lost")));
+        work.reconcileMerge(refused);
+        work.start(MERGE_RULE, runs.pendingAutomatic().getFirst());
+
+        assertThat(runs.pendingAutomatic()).singleElement().extracting(RuleRun::outcome).isEqualTo(Optional.of(RuleRun.Outcome.QUEUED));
+        verify(pullRequests, times(2)).mergePullRequest(route, 12L, "default", HEAD);
+    }
+
+    /** The merge rule, which has just started a run for the pull request read through {@code route}. */
+    private RuleWork started(PullRequestRead route)
+    {
+        when(pullRequests.attentionRead(any())).thenReturn(route);
+        PullRequestStore stored = mock(PullRequestStore.class);
+        when(stored.findById(12)).thenReturn(Optional.of(pullRequest()));
+        RuleAuthorization authorization = new RuleAuthorization("merge", "Merge approved pull requests", 1);
+        AgentRuleService rules = mock(AgentRuleService.class);
+        when(rules.authorization("merge", 1)).thenReturn(Optional.of(authorization));
+        RuleWork work = new RuleWork(mock(AgentReviewService.class), mock(AgentReviewStore.class), pullRequests, stored, mock(WorkspaceStore.class), mock(ItemTaskStarter.class),
+                tasks, turns, ownership, runs, MoreExecutors.newDirectExecutorService(), rules, service, mock(RuleLineOwnership.class), mock(AssistantFollowStore.class),
+                mock(AgentTurnService.class), mock(BriefService.class), reruns, mock(ReviewAnswers.class));
+        work.start(MERGE_RULE, RuleRun.automatic(authorization, "pr:12:rule:1:ready:" + HEAD, REPO + "#12", "Task", CREATED));
+        return work;
+    }
+
     /** The queue takes the pull request just sent through {@code route} and drops it over failed checks, long enough ago to count. */
     private void dropped(PullRequestRead route)
     {
+        happens(route, queueEvent("added_to_merge_queue", clock.instant().plusSeconds(5), PrTimelinePayload.empty()), droppedForChecks(clock.instant().plusSeconds(600)));
+        clock.advance(Duration.ofMinutes(12));
+    }
+
+    private void happens(PullRequestRead route, PrTimelineEvent... events)
+    {
         StoredPrDetail detail = pullRequests.findStoredDetail(route).orElseThrow();
         when(pullRequests.findStoredDetail(route)).thenReturn(Optional.of(new StoredPrDetail(detail.raw(), detail.reviews(),
-                ImmutableList.of(queueEvent("added_to_merge_queue", clock.instant().plusSeconds(5), PrTimelinePayload.empty()), droppedForChecks(clock.instant().plusSeconds(600))),
-                ImmutableList.of(), ImmutableList.of(), true)));
-        clock.advance(Duration.ofMinutes(12));
+                ImmutableList.<PrTimelineEvent>builder().addAll(detail.timeline()).add(events).build(), ImmutableList.of(), ImmutableList.of(), true)));
     }
 
     private static PrTimelineEvent droppedForChecks(Instant at)

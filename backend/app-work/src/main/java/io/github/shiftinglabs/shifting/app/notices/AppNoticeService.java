@@ -492,10 +492,13 @@ public class AppNoticeService
                 continue;
             }
             long prId = Long.parseLong(run.key().split(":", 3)[1]);
+            Optional<PullRequest> request = pullRequests.findById(prId);
+            Optional<Instant> dropped = failed ? request.filter(PullRequest::open).flatMap(pr -> droppedAt(run, pr)) : Optional.empty();
             // The workspace the queue opens it through, if any: a rule also acts in repositories nobody watches.
             String workspaceId = pullRequests.findHostingIdentity(prId).flatMap(identity -> workspaces.findByHostingRepositoryId(identity.repositoryId()))
                     .map(Workspace::id).orElseGet(() -> AppNotice.outside(prId));
-            pullRequests.findById(prId).filter(pr -> !failed || stands(run, pr)).map(pr -> new AppNotice("rule-action:" + run.ruleId() + ":" + run.key() + ":" + outcome,
+            request.filter(pr -> !failed || stands(run, pr, dropped)).map(pr -> new AppNotice(
+                    "rule-action:" + run.ruleId() + ":" + run.key() + ":" + outcome + dropped.map(at -> ":" + at.toEpochMilli()).orElse(""),
                     failed ? AppNotice.Kind.FAILURE : AppNotice.Kind.TURN_FINISHED, RULE_NOTICE + run.ruleId() + ":pr:" + prId, workspaceId, Optional.empty(), Optional.empty(),
                     pr.title(), Optional.of(run.subject()), Optional.of(pr.title()), Optional.empty(), Optional.empty(),
                     switch (outcome) {
@@ -503,7 +506,7 @@ public class AppNoticeService
                         case QUEUED -> "Waiting in the merge queue";
                         case UNKNOWN -> run.skipped().orElse("It may have merged; check the pull request before you merge it yourself");
                         default -> run.skipped().orElse("The automatic action could not finish");
-                    }, pr.repo(), "Rules", Optional.empty(), run.occurredAt(), Optional.empty(), Optional.of(run)))
+                    }, pr.repo(), "Rules", Optional.empty(), dropped.orElse(run.occurredAt()), Optional.empty(), Optional.of(run)))
                     .ifPresent(notice -> result.merge(notice.taskId(), notice, (retained, incoming) -> incoming.occurredAt().isAfter(retained.occurredAt()) ? incoming : retained));
         }
         return ImmutableList.copyOf(result.values());
@@ -511,9 +514,9 @@ public class AppNoticeService
 
     /**
      * Whether what failed still waits for the user: the pull request is open and, for a merge, still at its commit and not in the merge queue
-     * again, whoever put it there. Checks that fail by now or a conflict have a card of their own.
+     * again, whoever put it there, and the run tells what that queue did last. Checks that fail by now or a conflict have a card of their own.
      */
-    private boolean stands(RuleRun run, PullRequest pr)
+    private boolean stands(RuleRun run, PullRequest pr, Optional<Instant> dropped)
     {
         if (!pr.open() || !run.key().contains(":ready:")) {
             return pr.open();
@@ -523,7 +526,15 @@ public class AppNoticeService
         }
         Set<Long> id = ImmutableSet.of(pr.id());
         return Optional.ofNullable(details.findStates(id).get(pr.id())).filter(PrStateSummary::queued).isEmpty()
-                && Optional.ofNullable(details.findHeadShas(id).get(pr.id())).filter(head -> !run.key().endsWith(":ready:" + head)).isEmpty();
+                && Optional.ofNullable(details.findHeadShas(id).get(pr.id())).filter(head -> !run.key().endsWith(":ready:" + head)).isEmpty()
+                && (dropped.isEmpty() || details.find(pr.id()).filter(detail -> ruleWork.tellsTheQueue(run, detail)).isPresent());
+    }
+
+    /** When the merge queue dropped what a rule could not merge. Each time is a card of its own, so that it also reaches whoever cleared the last one. */
+    private Optional<Instant> droppedAt(RuleRun run, PullRequest pr)
+    {
+        return run.key().contains(":ready:") ? Optional.ofNullable(details.findQueueTimes(ImmutableSet.of(pr.id())).get(pr.id())).filter(run.occurredAt()::isBefore)
+                : Optional.empty();
     }
 
     /** A rule's suggestion whose work waits on the user. */

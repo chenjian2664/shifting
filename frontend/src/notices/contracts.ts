@@ -125,7 +125,7 @@ const failedRule = (notice: AppNotice): string => notice.ruleRun?.outcome === 'U
 /** What a rule did by itself, which no agent delivered. */
 const ruleActed = (notice: AppNotice): string => notice.ruleRun?.outcome === 'QUEUED' ? 'Queued by your rule' : 'Merged by your rule';
 /** The commit that a rule could not merge, which ends its run's key; null where it may have merged after all, and for whatever else a rule did. */
-export const unmergedCommit = (notice: AppNotice): string | null => /^rule-action:.*:ready:([^:]+):FAILED$/.exec(notice.id)?.[1] ?? null;
+export const unmergedCommit = (notice: AppNotice): string | null => /^rule-action:.*:ready:([^:]+):FAILED(?::\d+)?$/.exec(notice.id)?.[1] ?? null;
 export const noticeLabel = (notice: AppNotice): string => notice.id.startsWith(DECIDE_NOTICE) ? 'Move up?'
   : notice.id.startsWith(RULE_RESULT_NOTICE) ? 'Check suggestion'
     : notice.kind === 'FAILURE' && notice.taskId.startsWith(RULE_NOTICE) ? failedRule(notice)
