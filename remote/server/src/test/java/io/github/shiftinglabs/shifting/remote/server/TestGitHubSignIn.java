@@ -44,12 +44,16 @@ class TestGitHubSignIn
     private static final String EMAILS = """
             [{"email":"old@example.com","primary":false,"verified":true,"visibility":null},
             {"email":"jane@example.com","primary":true,"verified":true,"visibility":"private"}]""";
+    private static final String SECONDARY = """
+            [{"email":"other@example.com","primary":false,"verified":true}]""";
 
     private final List<Map<String, String>> forms = new CopyOnWriteArrayList<>();
     private final List<String> tokens = new CopyOnWriteArrayList<>();
+    private final List<String> emailQueries = new CopyOnWriteArrayList<>();
     private HttpServer server;
     private String token = TOKEN;
     private int emailsStatus = 200;
+    private Optional<String> firstPage = Optional.empty();
     private String emails = EMAILS;
     private String user = "{\"login\":\"jane-example\",\"id\":1002,\"type\":\"User\"}";
     private int userStatus = 200;
@@ -71,7 +75,11 @@ class TestGitHubSignIn
             // GitHub turns away a request that doesn't say what sent it.
             assertThat(exchange.getRequestHeaders().getFirst("User-Agent")).isNotBlank();
             tokens.add(exchange.getRequestHeaders().getFirst("Authorization"));
-            answer(exchange, emailsStatus, emails);
+            emailQueries.add(exchange.getRequestURI().getRawQuery());
+            if (firstPage.isPresent() && emailQueries.size() <= 5) {
+                exchange.getResponseHeaders().add("Link", "<http://127.0.0.1:" + server.getAddress().getPort() + "/user/emails?page=999>; rel=\"next\"");
+            }
+            answer(exchange, emailsStatus, emailQueries.size() == 1 ? firstPage.orElse(emails) : emails);
         });
         server.createContext("/user", exchange -> {
             tokens.add(exchange.getRequestHeaders().getFirst("Authorization"));
@@ -98,6 +106,42 @@ class TestGitHubSignIn
                 "grant_type", "authorization_code",
                 "code_verifier", "verifier"));
         assertThat(tokens).containsExactly("Bearer gho_test", "Bearer gho_test");
+    }
+
+    @Test
+    void findsThePrimaryEmailOnAnotherPageWithoutFollowingTheLinkAddress()
+    {
+        firstPage = Optional.of(SECONDARY);
+        assertThat(signIn()).hasValue(new SignedIn("github:1002", "jane@example.com", Optional.empty()));
+        assertThat(emailQueries).containsExactly("per_page=100&page=1", "per_page=100&page=2");
+        assertThat(tokens).containsExactly("Bearer gho_test", "Bearer gho_test", "Bearer gho_test");
+    }
+
+    @Test
+    void stopsAtAnUnverifiedPrimaryEvenWhenMorePagesAreAvailable()
+    {
+        firstPage = Optional.of("""
+                [{"email":"jane@example.com","primary":true,"verified":false}]""");
+        assertThat(signIn()).isEmpty();
+        assertThat(emailQueries).containsExactly("per_page=100&page=1");
+    }
+
+    @Test
+    void stopsLookingWhenThereIsNoNextPage()
+    {
+        emails = SECONDARY;
+        assertThat(signIn()).isEmpty();
+        assertThat(emailQueries).containsExactly("per_page=100&page=1");
+    }
+
+    @Test
+    void limitsHowManyPagesOneSignInCanRead()
+    {
+        firstPage = Optional.of(SECONDARY);
+        emails = SECONDARY;
+        assertThat(signIn()).isEmpty();
+        assertThat(emailQueries).hasSize(5);
+        assertThat(tokens).hasSize(5);
     }
 
     @Test

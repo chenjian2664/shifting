@@ -40,6 +40,7 @@ public class GitHubSignIn
         extends SignInProvider
 {
     private static final Logger log = LoggerFactory.getLogger(GitHubSignIn.class);
+    private static final int MAX_EMAIL_PAGES = 5;
 
     private final URI emails;
     private final URI user;
@@ -70,8 +71,7 @@ public class GitHubSignIn
     /** Who a code's person is on GitHub; empty when GitHub turns the code down, or their name is one chat can't show. */
     public Optional<GitHubUser> user(String code, String verifier, String returnAddress)
     {
-        return given(code, verifier, returnAddress, given -> given.accessToken().isEmpty() ? Optional.empty() : ask(user, given.accessToken().get(), User.class))
-                .flatMap(GitHubSignIn::named);
+        return given(code, verifier, returnAddress, this::account).flatMap(GitHubSignIn::named);
     }
 
     private static Optional<GitHubUser> named(User found)
@@ -86,19 +86,44 @@ public class GitHubSignIn
         if (given.accessToken().isEmpty()) {
             return Optional.empty();
         }
-        Optional<String> email = ask(emails, given.accessToken().get(), Email[].class).stream()
-                .flatMap(Arrays::stream)
-                .filter(found -> found.primary() && found.verified())
-                .map(Email::email)
-                .findFirst();
+        Optional<String> email = primaryEmail(given.accessToken().get());
         if (email.isEmpty()) {
             return Optional.empty();
         }
-        return ask(user, given.accessToken().get(), User.class)
+        return account(given)
                 .map(found -> new SignedIn("github:" + found.id(), email.get(), namesPeople ? named(found) : Optional.empty()));
     }
 
-    private <T> Optional<T> ask(URI address, String token, Class<T> type)
+    private Optional<User> account(Tokens given)
+            throws IOException, InterruptedException
+    {
+        if (given.accessToken().isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<HttpResponse<String>> response = ask(user, given.accessToken().get());
+        return response.isEmpty() ? Optional.empty() : Optional.ofNullable(MAPPER.readValue(response.get().body(), User.class));
+    }
+
+    private Optional<String> primaryEmail(String token)
+            throws IOException, InterruptedException
+    {
+        for (int page = 1; page <= MAX_EMAIL_PAGES; page++) {
+            // The Link header tells us whether to ask again. Never send the token to a URL from the response.
+            Optional<HttpResponse<String>> response = ask(URI.create(emails + "&page=" + page), token);
+            if (response.isEmpty()) {
+                return Optional.empty();
+            }
+            Optional<Email> primary = Arrays.stream(MAPPER.readValue(response.get().body(), Email[].class))
+                    .filter(Email::primary)
+                    .findFirst();
+            if (primary.isPresent() || response.get().headers().allValues("Link").stream().noneMatch(link -> link.contains("rel=\"next\""))) {
+                return primary.filter(Email::verified).map(Email::email);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<HttpResponse<String>> ask(URI address, String token)
             throws IOException, InterruptedException
     {
         HttpRequest request = HttpRequest.newBuilder(address)
@@ -112,7 +137,7 @@ public class GitHubSignIn
             log.warn("GitHub didn't answer a sign-in at {}: {}", address.getPath(), response.statusCode());
             return Optional.empty();
         }
-        return Optional.of(MAPPER.readValue(response.body(), type));
+        return Optional.of(response);
     }
 
     /** Whose account it is, by the fields a sign-in needs. */
