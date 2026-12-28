@@ -204,6 +204,32 @@ class TestWorkProgressReader
         assertThat(JsonContracts.mapper().writeValueAsString(ended)).doesNotContain("hunter2", "secret", "payments", "npm", "src", "migrate", "password");
     }
 
+    /** The commands, and what they said, are a real agent's. */
+    @Test
+    void readsWhatItCannotCountWithoutANumberAndTakesTheTestsAtTheirWord()
+    {
+        AgentTurn turn = turn(0);
+        when(turns.list(id)).thenReturn(ImmutableList.of(turn));
+        stands(RunningTask.Status.RUNNING, Optional.empty());
+        started(turn, 1);
+        command(turn, "looks", ActivityState.STARTED, "git status --short && git log --oneline -3 && ls -la", 5, Optional.empty());
+        assertThat(progress()).isEqualTo(goes(What.READ, 5, step(What.START, 0), step(What.READ, 5)));
+        tool(turn, "Read", "Read src/payments.js \u00b7 lines 1\u201340", 6);
+        tool(turn, "Read", "Read src/payments.js \u00b7 from line 40", 7);
+        command(turn, "writes", ActivityState.COMPLETED, "cat > src/key.js <<'EOF'\nexport const key = 1;\nEOF", 8, Optional.of(0));
+        assertThat(progress().steps()).containsExactly(step(What.START, 0), counted(What.READ, 5, 1));
+        command(turn, "prints", ActivityState.COMPLETED, "find src test -type f && for f in $(find src test -type f); do echo \"== $f\"; cat \"$f\"; done", 9, Optional.of(0));
+        assertThat(progress().steps()).containsExactly(step(What.START, 0), step(What.READ, 5));
+
+        says(turn, "first", "npm test 2>&1 | tail -25", "\u2139 pass 1\n\u2139 fail 1\n\u2139 cancelled 0\n\n\u2716 failing tests:", 24, false);
+        assertThat(progress().steps()).containsExactly(step(What.START, 0), step(What.READ, 5), tested(24, 1, Optional.of(false)));
+        says(turn, "second", "npm test 2>&1 | tail -12", "\u2139 pass 2\n\u2139 fail 0\n\u2139 cancelled 0", 28, false);
+        assertThat(progress().steps()).contains(tested(28, 2, Optional.of(true)));
+        // Its end may be what was cut away.
+        says(turn, "third", "npm test 2>&1 | cat", "\u2139 pass 2\n\u2139 fail 0\n", 40, true);
+        assertThat(progress().steps()).contains(tested(40, 3, Optional.empty()));
+    }
+
     @Test
     void workEndsAsItsTaskDoesAndWaitsWhereItsPersonIsNeeded()
     {
@@ -226,6 +252,10 @@ class TestWorkProgressReader
         assertThat(reader.ofTask(id, Optional.of(START.plusSeconds(90)))).contains(goes(What.START, 90, step(What.START, 90)));
         now.set(START.plusSeconds(151));
         assertThat(reader.ofTask(id, Optional.of(START.plusSeconds(90))).orElseThrow().end()).contains(new End(How.STOPPED, at(90)));
+        // Nobody stopped what couldn't start.
+        AgentTurn lost = turn(92).markDeliveryStarted(START.plusSeconds(92)).finishKnownUnsent(AgentMetrics.empty(), "No CLI", START.plusSeconds(93));
+        when(turns.list(id)).thenReturn(ImmutableList.of(turn, lost));
+        assertThat(reader.ofTask(id, Optional.of(START.plusSeconds(90))).orElseThrow().end()).contains(new End(How.FAILED, at(93)));
 
         // Without a moment it's what its person last asked for.
         assertThat(reader.ofTask(id, Optional.empty()).orElseThrow().steps()).containsExactly(step(What.START, 0));
@@ -355,6 +385,12 @@ class TestWorkProgressReader
     {
         add(turn, item(item), new AgentEventPayload.CommandActivity(state, ImmutableList.of(line), Optional.empty(), exitCode, false, Optional.empty(), Optional.empty(),
                 ImmutableList.of(), false, Optional.empty()), at);
+    }
+
+    private void says(AgentTurn turn, String item, String line, String output, long at, boolean truncated)
+    {
+        add(turn, item(item), new AgentEventPayload.CommandActivity(ActivityState.COMPLETED, ImmutableList.of(line), Optional.of(output), Optional.of(0), truncated,
+                Optional.empty(), Optional.empty(), ImmutableList.of(), false, Optional.empty()), at);
     }
 
     private void asks(AgentTurn turn, String approval, long at)

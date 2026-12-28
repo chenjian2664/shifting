@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 
@@ -47,9 +48,15 @@ final class StepTally
     private static final long LEAST_RUN = 15_000;
     private static final Set<String> LOOKING = ImmutableSet.of("Read", "Grep", "Glob", "LS", "WebSearch", "WebFetch");
     private static final Set<String> CHANGING = ImmutableSet.of("Edit", "MultiEdit", "NotebookEdit", "Write");
+    /** A shell command that begins by looking around, where its CLI doesn't say what it does. */
+    private static final Pattern LOOKS = Pattern.compile("(?:cd +\\S+ *(?:&&|;) *)?(?:cat(?! *(?:>|<<))|head|tail|nl|bat|less|awk|sed +-n|rg|grep|find|ls|tree|wc"
+            + "|git +(?:show|diff|log|blame|grep|status|ls-files))(?=\\s|$)");
+    /** One that prints files anywhere in it: which and how many can't be told. */
+    private static final Pattern PRINTS = Pattern.compile("(?:^|[;&(\\n]|\\|\\||\\bdo\\b|\\bthen\\b) *(?:cat(?! *(?:>|<<))|head|tail|nl|bat|less|awk|sed +-n)(?=\\s)");
 
     private final long startedAt;
     private final Set<String> read = new HashSet<>();
+    private boolean readMore;
     private final Map<String, Running> running = new HashMap<>();
     private final Set<String> waiting = new HashSet<>();
     private Optional<Long> readAt = Optional.empty();
@@ -94,7 +101,8 @@ final class StepTally
             case AgentEventPayload.ToolActivity tool -> {
                 if (LOOKING.contains(tool.name()) || tool.name().endsWith("code_query")) {
                     reads(at);
-                    tool.description().filter(ignored -> tool.name().equals("Read")).ifPresent(read::add);
+                    // Its description also says which lines, and a long file is read in parts.
+                    tool.description().filter(ignored -> tool.name().equals("Read")).map(said -> said.split(" · ")[0]).ifPresent(read::add);
                 }
                 else if (CHANGING.contains(tool.name())) {
                     changes(at);
@@ -121,7 +129,14 @@ final class StepTally
                     .forEach(read::add);
             return;
         }
-        Running known = running.computeIfAbsent(item, ignored -> new Running(at, TestCommands.in(String.join(" ", command.argv()))));
+        String line = String.join(" ", command.argv());
+        if (!running.containsKey(item) && command.actions().isEmpty()) {
+            readMore |= PRINTS.matcher(line).find();
+            if (LOOKS.matcher(line).lookingAt()) {
+                reads(at);
+            }
+        }
+        Running known = running.computeIfAbsent(item, ignored -> new Running(at, TestCommands.in(line)));
         boolean over = command.state() == ActivityState.COMPLETED || command.state() == ActivityState.FAILED;
         if (over) {
             running.remove(item);
@@ -130,7 +145,8 @@ final class StepTally
             testedAt = Optional.of(known.since());
             if (over) {
                 tests++;
-                passed = command.exitCode().filter(ignored -> found.decides()).map(code -> code == 0);
+                passed = command.exitCode().filter(ignored -> found.decides()).map(code -> code == 0)
+                        .or(() -> command.output().filter(ignored -> !command.truncated()).flatMap(TestCommands::outcome));
                 doing = new Now(What.START, at);
             }
             else {
@@ -167,7 +183,7 @@ final class StepTally
     List<Step> steps(List<TurnSnapshot.File> files)
     {
         ImmutableList.Builder<Step> steps = ImmutableList.builder();
-        readAt.ifPresent(at -> steps.add(Step.of(What.READ, at, read.size())));
+        readAt.ifPresent(at -> steps.add(Step.of(What.READ, at, readMore ? 0 : read.size())));
         changedAt.ifPresent(at -> steps.add(files.isEmpty() ? Step.of(What.CHANGE, at)
                 : new Step(What.CHANGE, at, Optional.of(files.size()), Optional.of(files.stream().mapToInt(TurnSnapshot.File::added).sum()),
                         Optional.of(files.stream().mapToInt(TurnSnapshot.File::removed).sum()), Optional.empty(), Optional.empty())));

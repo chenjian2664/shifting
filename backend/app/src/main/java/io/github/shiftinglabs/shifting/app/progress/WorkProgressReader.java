@@ -116,7 +116,8 @@ public class WorkProgressReader
             return Optional.empty();
         }
         AgentTask task = found.get();
-        List<AgentTurn> all = turns.list(id).stream().filter(turn -> !turn.knownUnsent()).sorted(Comparator.comparing(AgentTurn::createdAt)).collect(toImmutableList());
+        List<AgentTurn> stored = turns.list(id).stream().sorted(Comparator.comparing(AgentTurn::createdAt)).collect(toImmutableList());
+        List<AgentTurn> all = stored.stream().filter(turn -> !turn.knownUnsent()).collect(toImmutableList());
         Instant since = asked.or(() -> all.reversed().stream().filter(turn -> turn.developmentOrigin().isEmpty()).findFirst().map(AgentTurn::createdAt)).orElse(task.createdAt());
         List<AgentTurn> work = all.stream().filter(turn -> !turn.createdAt().isBefore(since)).collect(toImmutableList());
         Followed known = followed.asMap().computeIfAbsent(id + "@" + since.toEpochMilli(), ignored -> new Followed(since));
@@ -125,7 +126,8 @@ public class WorkProgressReader
                 read(id, work.getFirst(), known);
                 compare(task, work, known);
             }
-            return Optional.of(progress(task, work, row, since, known));
+            Optional<AgentTurn> lost = stored.stream().filter(turn -> turn.knownUnsent() && !turn.createdAt().isBefore(since)).findFirst();
+            return Optional.of(progress(task, work, row, since, lost, known));
         }
     }
 
@@ -169,7 +171,7 @@ public class WorkProgressReader
         }
     }
 
-    private WorkProgress progress(AgentTask task, List<AgentTurn> work, Optional<RunningTask> row, Instant since, Followed known)
+    private WorkProgress progress(AgentTask task, List<AgentTurn> work, Optional<RunningTask> row, Instant since, Optional<AgentTurn> lost, Followed known)
     {
         long now = clock.millis();
         Kind kind = row.filter(stands -> stands.kind() == RunningTask.Kind.CI_FIX).isPresent() ? Kind.CHECK : Kind.TASK;
@@ -179,7 +181,8 @@ public class WorkProgressReader
         if (work.isEmpty()) {
             // Behind what the task did before, or about to start.
             return live || since.plus(STARTS).isAfter(clock.instant()) ? new WorkProgress(kind, steps, Optional.of(known.tally.now(now)), Optional.empty())
-                    : ended(kind, steps, How.STOPPED, since.toEpochMilli());
+                    // It never reached the agent, or its person took it back.
+                    : ended(kind, steps, lost.isPresent() ? How.FAILED : How.STOPPED, lost.flatMap(AgentTurn::endedAt).orElse(since).toEpochMilli());
         }
         AgentTurn last = work.getLast();
         long end = last.endedAt().map(Instant::toEpochMilli).orElse(now);
