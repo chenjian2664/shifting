@@ -26,7 +26,7 @@ import { signIns, useUserProfile, type SignIn } from './settings/ProfilePage';
 import type { ProviderUsageDto, UserProfileDto } from './types';
 import './css/account-menu.css';
 
-const GUIDE = 'https://shifting-labs.github.io/shifting/documentation.html';
+const GUIDE = 'https://shiftingcode.com/documentation.html';
 const WIDTH = 292;
 
 // A missing bridge method in a fixture throws at once; this turns that into a rejection like any other failed read.

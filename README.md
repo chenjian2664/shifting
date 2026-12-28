@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://shifting-labs.github.io/shifting/">
+  <a href="https://shiftingcode.com/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg">
       <img alt="Shifting — visit the website" src="assets/wordmark.svg" width="420">
@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://shifting-labs.github.io/shifting/"><strong>Explore Shifting →</strong></a> ·
-  <a href="https://shifting-labs.github.io/shifting/paper-working-context.html"><strong>Read the paper →</strong></a><br>
+  <a href="https://shiftingcode.com/"><strong>Explore Shifting →</strong></a> ·
+  <a href="https://shiftingcode.com/paper-working-context.html"><strong>Read the paper →</strong></a><br>
   Built for macOS · Open source · Pre-1.0
 </p>
 
@@ -46,11 +46,11 @@ only what needs you: one decision at a time on Home, people first, each with
 five seconds to undo.
 
 **The paper behind it:
-[Quiet by default: working context, work recommendation and reward for developer assistants →](https://shifting-labs.github.io/shifting/paper-working-context.html)**<br>
+[Quiet by default: working context, work recommendation and reward for developer assistants →](https://shiftingcode.com/paper-working-context.html)**<br>
 How the Assistant keeps your working context, picks what comes next, and shows
 what finished work gained.
 
-[![Home's Decide card sends a reply, answers an agent's question, and merges a pull request one card at a time, then starts Today's next pick](website/dist/assets/app-home.webp)](https://shifting-labs.github.io/shifting/guide-assistant.html)
+[![Home's Decide card sends a reply, answers an agent's question, and merges a pull request one card at a time, then starts Today's next pick](website/dist/assets/app-home.webp)](https://shiftingcode.com/guide-assistant.html)
 
 ## Start anywhere, end in one pull request.
 
@@ -59,14 +59,14 @@ message, an email or a web page, or in your own words. The agent gets what
 is written there. The pull request shows where it all came from, and once it
 merges Shifting does what you planned for then.
 
-[![A pull request. The line under its title says that it came from Slack and a ticket. Beside it: its task, what happens when it merges, the linked issues and the messages about it](website/dist/assets/app-start-result.webp)](https://shifting-labs.github.io/shifting/#start-anywhere)
+[![A pull request. The line under its title says that it came from Slack and a ticket. Beside it: its task, what happens when it merges, the linked issues and the messages about it](website/dist/assets/app-start-result.webp)](https://shiftingcode.com/#start-anywhere)
 
 ## Shifting for iPhone.
 
 Decide, follow your agents, and check pull requests away from your desk. The
 iPhone app pairs with your Mac over Wi-Fi and iCloud.
 [Download it on the App Store](https://apps.apple.com/app/id6834653549) and
-read [the iPhone guide](https://shifting-labs.github.io/shifting/guide-iphone.html).
+read [the iPhone guide](https://shiftingcode.com/guide-iphone.html).
 
 <p align="center">
   <img src="website/dist/assets/app-iphone.webp" width="300" alt="Shifting on iPhone: a decision with Undo, Today, a pull request and its checks, and an Assistant chat">
@@ -77,7 +77,7 @@ read [the iPhone guide](https://shifting-labs.github.io/shifting/guide-iphone.ht
 Conversations, reviews, settings, and working copies stay on your computer.
 GitHub and model requests go to the services you connect.
 
-**[Visit the Shifting website →](https://shifting-labs.github.io/shifting/)** for downloads and guides.
+**[Visit the Shifting website →](https://shiftingcode.com/)** for downloads and guides.
 
 ---
 

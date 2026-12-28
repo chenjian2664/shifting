@@ -209,7 +209,7 @@ struct SettingsHome: View {
           }
         }
         GroupedSection(header: String(localized: "About"), big: true) {
-          Link(destination: URL(string: "https://shifting-labs.github.io/shifting/privacy.html")!) {
+          Link(destination: URL(string: "https://shiftingcode.com/privacy.html")!) {
             GroupedRow(title: String(localized: "Privacy policy")) { IconTile(icon: "hand") } trailing: {
               DesignIcon("arrow-up-right", size: 16).foregroundStyle(Slate.mutedForeground)
             }

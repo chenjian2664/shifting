@@ -3,252 +3,1608 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shifting — Don’t lose your understanding.</title>
     <meta
       name="description"
-      content="As your agents do more, your confidence should grow. Shifting brings GitHub and GitLab reviews and local coding agents into one Mac app."
+      content="Your agents write more code than anyone can read. Shifting runs them on your Mac and brings you the one thing that needs you. Free and open source."
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Shifting — Don’t lose your understanding." />
-    <meta property="og:description" content="As your agents do more, your confidence should grow. Shifting brings GitHub and GitLab reviews and local coding agents into one Mac app." />
-    <meta property="og:image" content="https://shifting-labs.github.io/shifting/assets/app-home.jpg" />
+    <meta
+      property="og:description"
+      content="Your agents write more code than anyone can read. Shifting runs them on your Mac and brings you the one thing that needs you."
+    />
+    <meta property="og:image" content="https://shiftingcode.com/assets/card.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#090b19" />
-    <title>Shifting — Don’t lose your understanding.</title>
+    <meta name="theme-color" content="#7c3aed" />
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="style.css?v=geist" />
-    <script src="reveal.js" defer></script>
-    <script src="start.js" defer></script>
-    <noscript><style>.places-row { display: none } .place { display: block; grid-area: auto; padding-top: 32px; visibility: visible; opacity: 1 }</style></noscript>
+    <link rel="preload" href="geist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css?v=lines" />
+    <link rel="stylesheet" href="home.css" />
     <script src="download.js" defer></script>
+    <script src="home.js" defer></script>
+    <script src="play.js" defer></script>
   </head>
   <body class="landing">
+    <!-- The app's icons: Lucide, ISC. -->
+    <svg width="0" height="0" class="sprite" aria-hidden="true">
+      <symbol id="i-activity" viewBox="0 0 24 24">
+        <path
+          d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"
+        />
+      </symbol>
+      <symbol id="i-alarm-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="13" r="8" />
+        <path d="M12 9v4l2 2" />
+        <path d="M5 3 2 6" />
+        <path d="m22 6-3-3" />
+        <path d="M6.38 18.7 4 21" />
+        <path d="M17.64 18.67 20 21" />
+      </symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+        <path d="m12 5 7 7-7 7" />
+      </symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24">
+        <path d="m5 12 7-7 7 7" />
+        <path d="M12 19V5" />
+      </symbol>
+      <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+        <path d="M7 7h10v10" />
+        <path d="M7 17 17 7" />
+      </symbol>
+      <symbol id="i-at-sign" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+      </symbol>
+      <symbol id="i-book-open" viewBox="0 0 24 24">
+        <path d="M12 5v16" />
+        <path
+          d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
+        />
+      </symbol>
+      <symbol id="i-bot" viewBox="0 0 24 24">
+        <path d="M12 8V4H8" />
+        <rect width="16" height="12" x="4" y="8" rx="2" />
+        <path d="M2 14h2" />
+        <path d="M20 14h2" />
+        <path d="M15 13v2" />
+        <path d="M9 13v2" />
+      </symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24">
+        <path d="M8 2v3" />
+        <path d="M16 2v3" />
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M3 9h18" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+      <symbol id="i-chevrons-right" viewBox="0 0 24 24">
+        <path d="m6 17 5-5-5-5" />
+        <path d="m13 17 5-5-5-5" />
+      </symbol>
+      <symbol id="i-circle-check" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="m16 9-5.5 5.5L8 12" />
+      </symbol>
+      <symbol id="i-circle-dot" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="1" />
+        <circle cx="12" cy="12" r="10" />
+      </symbol>
+      <symbol id="i-circle-question-mark" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+        <path d="M12 17h.01" />
+      </symbol>
+      <symbol id="i-circle-x" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="m15 9-6 6" />
+        <path d="m9 9 6 6" />
+      </symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></symbol>
+      <symbol id="i-code-xml" viewBox="0 0 24 24">
+        <path d="m18 16 4-4-4-4" />
+        <path d="m6 8-4 4 4 4" />
+        <path d="m14.5 4-5 16" />
+      </symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 15V3" />
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <path d="m7 10 5 5 5-5" />
+      </symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24">
+        <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+        <circle cx="12" cy="12" r="3" />
+      </symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24">
+        <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+        <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+        <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+        <path d="m2 2 20 20" />
+      </symbol>
+      <symbol id="i-file-code" viewBox="0 0 24 24">
+        <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+        <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+        <path d="M10 12.5 8 15l2 2.5" />
+        <path d="m14 12.5 2 2.5-2 2.5" />
+      </symbol>
+      <symbol id="i-file-text" viewBox="0 0 24 24">
+        <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+        <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+        <path d="M10 9H8" />
+        <path d="M16 13H8" />
+        <path d="M16 17H8" />
+      </symbol>
+      <symbol id="i-folder-git-2" viewBox="0 0 24 24">
+        <path d="M18 19a5 5 0 0 1-5-5v8" />
+        <path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5" />
+        <circle cx="13" cy="12" r="2" />
+        <circle cx="20" cy="19" r="2" />
+      </symbol>
+      <symbol id="i-git-merge" viewBox="0 0 24 24">
+        <circle cx="18" cy="18" r="3" />
+        <circle cx="6" cy="6" r="3" />
+        <path d="M6 21V9a9 9 0 0 0 9 9" />
+      </symbol>
+      <symbol id="i-git-pull-request" viewBox="0 0 24 24">
+        <circle cx="18" cy="18" r="3" />
+        <circle cx="6" cy="6" r="3" />
+        <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+        <line x1="6" x2="6" y1="9" y2="21" />
+      </symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+        <path d="M2 12h20" />
+      </symbol>
+      <symbol id="i-graduation-cap" viewBox="0 0 24 24">
+        <path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z" />
+        <path d="M22 10v6" />
+        <path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5" />
+      </symbol>
+      <symbol id="i-hand" viewBox="0 0 24 24">
+        <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" />
+        <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" />
+        <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
+        <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+      </symbol>
+      <symbol id="i-hash" viewBox="0 0 24 24">
+        <line x1="4" x2="20" y1="9" y2="9" />
+        <line x1="4" x2="20" y1="15" y2="15" />
+        <line x1="10" x2="8" y1="3" y2="21" />
+        <line x1="16" x2="14" y1="3" y2="21" />
+      </symbol>
+      <symbol id="i-history" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+        <path d="M12 7v5l4 2" />
+      </symbol>
+      <symbol id="i-house" viewBox="0 0 24 24">
+        <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+        <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      </symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24">
+        <path
+          d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"
+        />
+        <path d="M20.054 15.987H3.946" />
+      </symbol>
+      <symbol id="i-list-filter" viewBox="0 0 24 24">
+        <path d="M2 5h20" />
+        <path d="M6 12h12" />
+        <path d="M9 19h6" />
+      </symbol>
+      <symbol id="i-list-todo" viewBox="0 0 24 24">
+        <path d="M13 5h8" />
+        <path d="M13 12h8" />
+        <path d="M13 19h8" />
+        <path d="m3 17 2 2 4-4" />
+        <rect x="3" y="4" width="6" height="6" rx="1" />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      </symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24">
+        <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" />
+        <rect x="2" y="4" width="20" height="16" rx="2" />
+      </symbol>
+      <symbol id="i-message-square" viewBox="0 0 24 24">
+        <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />
+      </symbol>
+      <symbol id="i-messages-square" viewBox="0 0 24 24">
+        <path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+        <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" />
+      </symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24">
+        <path d="M12 19v3" />
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+        <rect x="9" y="2" width="6" height="13" rx="3" />
+      </symbol>
+      <symbol id="i-panel-left" viewBox="0 0 24 24">
+        <rect width="18" height="18" x="3" y="3" rx="2" />
+        <path d="M9 3v18" />
+      </symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24">
+        <rect x="14" y="3" width="5" height="18" rx="1" />
+        <rect x="5" y="3" width="5" height="18" rx="1" />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+        <path d="M12 5v14" />
+      </symbol>
+      <symbol id="i-refresh-cw" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+        <path d="M21 3v5h-5" />
+        <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+        <path d="M8 16H3v5" />
+      </symbol>
+      <symbol id="i-scale" viewBox="0 0 24 24">
+        <path d="M12 3v18" />
+        <path d="m19 8 3 8a5 5 0 0 1-6 0zV7" />
+        <path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1" />
+        <path d="m5 8 3 8a5 5 0 0 1-6 0zV7" />
+        <path d="M7 21h10" />
+      </symbol>
+      <symbol id="i-send" viewBox="0 0 24 24">
+        <path
+          d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"
+        />
+        <path d="m21.854 2.147-10.94 10.939" />
+      </symbol>
+      <symbol id="i-shield-alert" viewBox="0 0 24 24">
+        <path
+          d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+        />
+        <path d="M12 8v4" />
+        <path d="M12 16h.01" />
+      </symbol>
+      <symbol id="i-shield-check" viewBox="0 0 24 24">
+        <path
+          d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+        />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-signal" viewBox="0 0 24 24">
+        <path d="M2 20h.01" />
+        <path d="M7 20v-4" />
+        <path d="M12 20v-8" />
+        <path d="M17 20V8" />
+        <path d="M22 4v16" />
+      </symbol>
+      <symbol id="i-sliders-horizontal" viewBox="0 0 24 24">
+        <path d="M10 5H3" />
+        <path d="M12 19H3" />
+        <path d="M14 3v4" />
+        <path d="M16 17v4" />
+        <path d="M21 12h-9" />
+        <path d="M21 19h-5" />
+        <path d="M21 5h-7" />
+        <path d="M8 10v4" />
+        <path d="M8 12H3" />
+      </symbol>
+      <symbol id="i-sparkle" viewBox="0 0 24 24">
+        <path
+          d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"
+        />
+      </symbol>
+      <symbol id="i-sparkles" viewBox="0 0 24 24">
+        <path
+          d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"
+        />
+        <path d="M20 2v4" />
+        <path d="M22 4h-4" />
+        <circle cx="4" cy="20" r="2" />
+      </symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2" />
+        <path d="M12 20v2" />
+        <path d="m4.93 4.93 1.41 1.41" />
+        <path d="m17.66 17.66 1.41 1.41" />
+        <path d="M2 12h2" />
+        <path d="M20 12h2" />
+        <path d="m6.34 17.66-1.41 1.41" />
+        <path d="m19.07 4.93-1.41 1.41" />
+      </symbol>
+      <symbol id="i-ticket" viewBox="0 0 24 24">
+        <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+        <path d="M13 5v2" />
+        <path d="M13 17v2" />
+        <path d="M13 11v2" />
+      </symbol>
+      <symbol id="i-triangle-alert" viewBox="0 0 24 24">
+        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+        <path d="M12 9v4" />
+        <path d="M12 17h.01" />
+      </symbol>
+      <symbol id="i-undo-2" viewBox="0 0 24 24">
+        <path d="M9 14 4 9l5-5" />
+        <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+      </symbol>
+      <symbol id="i-users" viewBox="0 0 24 24">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <path d="M16 3.128a4 4 0 0 1 0 7.744" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <circle cx="9" cy="7" r="4" />
+      </symbol>
+      <symbol id="i-wifi" viewBox="0 0 24 24">
+        <path d="M12 20h.01" />
+        <path d="M2 8.82a15 15 0 0 1 20 0" />
+        <path d="M5 12.859a10 10 0 0 1 14 0" />
+        <path d="M8.5 16.429a5 5 0 0 1 7 0" />
+      </symbol>
+      <symbol id="i-wrench" viewBox="0 0 24 24">
+        <path
+          d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"
+        />
+      </symbol>
+      <symbol id="i-git-commit-horizontal" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3" />
+        <line x1="3" x2="9" y1="12" y2="12" />
+        <line x1="15" x2="21" y1="12" y2="12" />
+      </symbol>
+      <symbol id="i-loader-circle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></symbol>
+      <symbol id="i-share-2" viewBox="0 0 24 24">
+        <circle cx="18" cy="5" r="3" />
+        <circle cx="6" cy="12" r="3" />
+        <circle cx="18" cy="19" r="3" />
+        <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
+        <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
+      </symbol>
+    </svg>
+    <template id="side"
+      ><span class="home"
+        ><svg aria-hidden="true"><use href="#i-house" /></svg></span
+      ><span class="work"
+        ><svg aria-hidden="true"><use href="#i-list-todo" /></svg><i></i></span
+      ><span class="repos"
+        ><svg aria-hidden="true"><use href="#i-folder-git-2" /></svg></span
+      ><span
+        ><svg aria-hidden="true"><use href="#i-history" /></svg></span
+      ><span class="pulls"
+        ><svg aria-hidden="true"><use href="#i-git-pull-request" /></svg></span
+      ><span
+        ><svg aria-hidden="true"><use href="#i-circle-dot" /></svg></span
+      ><span
+        ><svg aria-hidden="true"><use href="#i-users" /></svg></span
+      ><span
+        ><svg aria-hidden="true"><use href="#i-calendar" /></svg></span
+      ><span
+        ><svg aria-hidden="true"><use href="#i-mail" /></svg
+      ></span>
+      <hr />
+      <b
+        ><svg aria-hidden="true"><use href="#i-chevrons-right" /></svg></b
+      ><b class="plus"
+        ><svg aria-hidden="true"><use href="#i-plus" /></svg></b
+      ><b class="face">J</b></template
+    >
     <a class="skip" href="#main">Skip to content</a>
-    <header class="header">
-      <a class="brand" href="index.html" aria-label="Shifting home"
-        ><img src="assets/logo.svg" width="30" height="30" alt="" />Shifting</a
-      >
-      <nav aria-label="Main navigation">
-        <a class="nav-features" href="#features">Features</a><a href="documentation.html">Docs</a><a href="design.html">Design</a
-        ><a href="paper-working-context.html">Paper</a
-        ><a class="nav-source" href="https://github.com/shifting-labs/shifting">GitHub</a>
-      </nav>
-    </header>
     <main id="main">
-      <section class="band">
-        <div class="wrap frame hero">
-          <div>
-            <p class="eyebrow">Shifting<span class="cursor" aria-hidden="true"></span></p>
-            <h1>Don’t lose your understanding.</h1>
-          </div>
-          <div class="hero-side">
-            <p>As your agents do more, your confidence should grow.</p>
-            <div class="actions">
-              <a class="button primary" data-macos-download href="https://github.com/shifting-labs/shifting/releases/latest"
-                >Download for Mac · Apple silicon</a
-              ><a class="text-link" href="guide-get-started.html#getting-started">Get started →</a>
+      <section class="hero">
+        <div class="wrap">
+          <header class="head">
+            <a class="brand" href="index.html" aria-label="Shifting home"
+              ><img src="assets/mark.svg" width="30" height="30" alt="" />Shifting</a
+            >
+            <nav class="nav" aria-label="Main navigation">
+              <a href="#features">Features</a><a href="documentation.html">Docs</a><a href="design.html">Design</a
+              ><a href="paper-working-context.html">Paper</a>
+            </nav>
+            <div class="enter">
+              <a class="anywhere" href="https://cloud.shiftingcode.com/"
+                ><img src="assets/anywhere.svg" width="18" height="18" alt="" />Shifting Anywhere</a
+              >
+              <a href="https://github.com/shifting-labs/shifting">GitHub</a>
             </div>
-            <p class="fine">Open source · Apache 2.0 · Early release</p>
-            <p class="fine">macOS 14+ · <a href="https://github.com/shifting-labs/shifting/releases/latest">Release notes and ZIP download</a></p>
+          </header>
+          <div class="opening">
+            <h1>Don’t lose your <span class="kept">understanding.</span></h1>
+            <p class="lead">
+              Your agents write more code than anyone can read. Shifting runs them on your Mac and brings you the one thing that needs you.
+            </p>
+            <div class="row">
+              <a class="btn primary lg for-mac" data-macos-download href="https://github.com/shifting-labs/shifting/releases/latest"
+                ><svg aria-hidden="true"><use href="#i-download" /></svg>Download for Mac</a
+              >
+              <a class="btn primary lg for-phone" href="https://apps.apple.com/app/id6834653549">Get the iPhone app</a>
+              <a class="btn lg" href="guide-get-started.html#getting-started">Get started</a>
+            </div>
           </div>
+          <figure
+            aria-label="Home on a Mac and an iPhone: an agent’s question, a colleague’s, a command allowed on the phone, and a merge"
+            class="film both"
+            data-still="1"
+            data-steps="1.1 3.4 1.3 1.2 0.8 3.8 1.3 1.1 2.4 1.3 1.1 3 1.3 1.6 4.6"
+          >
+            <div class="stage" aria-hidden="true">
+              <canvas class="wall"></canvas>
+              <p class="tally"><b>1,204</b><span>lines since 9:00</span><em>One waits for you</em></p>
+              <div class="window app">
+                <div class="bar">
+                  <span class="lights"><i></i><i></i><i></i></span><svg aria-hidden="true"><use href="#i-panel-left" /></svg
+                  ><svg aria-hidden="true"><use href="#i-chevron-left" /></svg
+                  ><svg class="off" aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                </div>
+                <nav class="side" data-at="home" data-face="J"></nav>
+                <aside class="list">
+                  <header>
+                    <b>Work</b><svg aria-hidden="true"><use href="#i-list-filter" /></svg
+                    ><svg aria-hidden="true"><use href="#i-sliders-horizontal" /></svg>
+                  </header>
+                  <h5>
+                    Working 4<svg aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                  </h5>
+                  <div class="item">
+                    <svg aria-hidden="true"><use href="#i-code-xml" /></svg><b class="busy">List every table setting in the guide</b
+                    ><i class="spin swap" data-in="0" data-out="8"></i><i class="dot swap" data-in="8" data-out="10"></i
+                    ><i class="spin swap" data-in="10"></i>
+                    <p><i class="repo q">Q</i>query-engine · no PR yet</p>
+                  </div>
+                  <div class="item">
+                    <svg aria-hidden="true"><use href="#i-code-xml" /></svg><b class="busy">Rename the retry setting</b
+                    ><i class="spin swap" data-in="0" data-out="1"></i><i class="dot swap" data-in="1" data-out="4"></i
+                    ><i class="spin swap" data-in="4"></i>
+                    <p><i class="repo q">Q</i>query-engine · no PR yet</p>
+                  </div>
+                  <div class="item">
+                    <svg class="open" aria-hidden="true"><use href="#i-git-pull-request" /></svg
+                    ><b class="busy">Split the scheduler queue by priority</b><i class="spin"></i>
+                    <p><i class="repo q">Q</i>query-engine · #4810</p>
+                  </div>
+                  <div class="item">
+                    <svg class="open" aria-hidden="true"><use href="#i-git-pull-request" /></svg
+                    ><b class="busy">Name the catalog in connection errors</b><i class="spin"></i>
+                    <p><i class="repo c">C</i>connectors · #1204</p>
+                  </div>
+                  <h5>
+                    Focus 3<svg aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                  </h5>
+                  <div class="item">
+                    <svg class="open" aria-hidden="true"><use href="#i-git-pull-request" /></svg
+                    ><b>Resume a sync after the last whole file</b>
+                    <p><i class="repo m">M</i>mirror · #512 · kenji-mori</p>
+                  </div>
+                  <div class="item">
+                    <span class="swap" data-in="0" data-out="13"
+                      ><svg class="open" aria-hidden="true"><use href="#i-git-pull-request" /></svg></span
+                    ><span class="swap" data-in="13"
+                      ><svg class="merged" aria-hidden="true"><use href="#i-git-merge" /></svg></span
+                    ><b>Read partition statistics in batches</b>
+                    <p><i class="repo l">L</i>lakehouse · #9960</p>
+                  </div>
+                  <div class="item">
+                    <svg aria-hidden="true"><use href="#i-circle-dot" /></svg><b>Statistics take minutes on wide tables</b>
+                    <p><i class="repo l">L</i>lakehouse · #9931</p>
+                  </div>
+                </aside>
+                <div class="page">
+                  <div class="tabs">
+                    <b
+                      >Decide <i class="swap" data-in="0" data-out="1">0</i><i class="swap" data-in="1" data-out="13">1</i
+                      ><i class="swap" data-in="13">0</i></b
+                    ><span>Today <i>1/4</i></span
+                    ><span>Updates</span><span>Week</span>
+                    <em class="star"
+                      ><svg aria-hidden="true"><use href="#i-sparkle" /></svg><i>3</i></em
+                    >
+                  </div>
+                  <p class="counts">
+                    <span class="swap" data-in="0" data-out="1"
+                      ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Nothing needs you</span
+                    ><span class="swap" data-in="1" data-out="13"><i class="dot"></i><b>1</b> needs you</span
+                    ><span class="swap" data-in="13"
+                      ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Nothing needs you</span
+                    ><span
+                      ><i class="spin"></i><b class="swap" data-in="0" data-out="1">4</b><b class="swap" data-in="1" data-out="4">3</b
+                      ><b class="swap" data-in="4" data-out="8">4</b><b class="swap" data-in="8" data-out="10">3</b
+                      ><b class="swap" data-in="10">4</b> running</span
+                    ><span class="wide"
+                      ><svg aria-hidden="true"><use href="#i-git-pull-request" /></svg><b>2</b> in review</span
+                    ><a
+                      >My work<svg aria-hidden="true"><use href="#i-arrow-right" /></svg
+                    ></a>
+                  </p>
+                  <div class="deck">
+                    <div class="clear" data-in="0" data-out="1">
+                      <p>
+                        <svg aria-hidden="true"><use href="#i-check" /></svg><b>Nothing left to decide</b>
+                      </p>
+                      <small>1 review to do · 3 picks for today</small>
+                    </div>
+                    <article class="card" data-in="1" data-out="4">
+                      <header>
+                        <svg aria-hidden="true"><use href="#i-code-xml" /></svg>
+                        <h3>Rename the retry setting</h3>
+                        <svg aria-hidden="true"><use href="#i-arrow-up-right" /></svg>
+                        <p>
+                          <i class="repo q">Q</i>northwind/query-engine<svg aria-hidden="true"><use href="#i-bot" /></svg>Dev agent
+                        </p>
+                      </header>
+                      <div class="ask">
+                        <h4>
+                          <svg aria-hidden="true"><use href="#i-circle-question-mark" /></svg>Keep max_retries working for one more
+                          release?<em>waiting 2m</em>
+                        </h4>
+                        <blockquote>Eleven catalogs in the example configurations still set the old name.</blockquote>
+                        <p class="pick on">
+                          <i></i>Keep it for one more release<small
+                            ><svg aria-hidden="true"><use href="#i-sparkle" /></svg>Recommended</small
+                          >
+                        </p>
+                        <p class="pick"><i></i>Remove it now</p>
+                        <div class="do">
+                          <span class="swap" data-in="0" data-out="3"
+                            ><b class="act" data-click="2"
+                              ><svg aria-hidden="true"><use href="#i-send" /></svg>Send answer</b
+                            ><i
+                              ><svg aria-hidden="true"><use href="#i-alarm-clock" /></svg>Later</i
+                            ><i class="wide"
+                              ><svg aria-hidden="true"><use href="#i-eye-off" /></svg>Dismiss</i
+                            ></span
+                          ><span class="swap" data-in="3"
+                            ><i class="ring"></i>Sending <small>4s</small
+                            ><b class="undo"
+                              ><svg aria-hidden="true"><use href="#i-undo-2" /></svg>Undo</b
+                            ></span
+                          ><a
+                            >Open task<svg aria-hidden="true"><use href="#i-arrow-up-right" /></svg
+                          ></a>
+                        </div>
+                      </div>
+                    </article>
+                    <article class="card" data-in="5" data-out="8">
+                      <header>
+                        <svg class="open" aria-hidden="true"><use href="#i-git-pull-request" /></svg>
+                        <h3>Resume a sync after the last whole file</h3>
+                        <svg aria-hidden="true"><use href="#i-arrow-up-right" /></svg>
+                        <p>
+                          <i class="state"
+                            ><svg aria-hidden="true"><use href="#i-git-pull-request" /></svg>Open</i
+                          ><i class="repo m">M</i>harbor/mirror #512<span class="plus">+164</span><span class="minus">−41</span
+                          ><span class="good"
+                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Checks pass</span
+                          >
+                        </p>
+                      </header>
+                      <div class="said">
+                        <p><i class="face">K</i><b>kenji-mori</b> · 1h ago</p>
+                        <p><u>@jordan</u> should a resumed sync check the files it already has, or trust them?</p>
+                      </div>
+                      <div class="ask">
+                        <h4>
+                          <svg aria-hidden="true"><use href="#i-at-sign" /></svg>Send this reply? You can change it first.<em
+                            >waiting 1h</em
+                          >
+                        </h4>
+                        <p class="field">
+                          Yes, check them. A half-written file would go unnoticed otherwise.<small
+                            ><svg aria-hidden="true"><use href="#i-sparkle" /></svg>Drafted</small
+                          >
+                        </p>
+                        <div class="do">
+                          <span class="swap" data-in="0" data-out="7"
+                            ><b class="act" data-click="6"
+                              ><svg aria-hidden="true"><use href="#i-send" /></svg>Send reply</b
+                            ><i
+                              ><svg aria-hidden="true"><use href="#i-alarm-clock" /></svg>Later</i
+                            ><i class="wide"
+                              ><svg aria-hidden="true"><use href="#i-eye-off" /></svg>Dismiss</i
+                            ></span
+                          ><span class="swap" data-in="7"
+                            ><i class="ring"></i>Sending <small>4s</small
+                            ><b class="undo"
+                              ><svg aria-hidden="true"><use href="#i-undo-2" /></svg>Undo</b
+                            ></span
+                          ><a
+                            >Open #512<svg aria-hidden="true"><use href="#i-arrow-up-right" /></svg
+                          ></a>
+                        </div>
+                      </div>
+                    </article>
+                    <article class="card" data-in="8" data-out="11">
+                      <header>
+                        <svg aria-hidden="true"><use href="#i-code-xml" /></svg>
+                        <h3>List every table setting in the guide</h3>
+                        <em class="left"><i class="ring"></i>3:22 left</em><svg aria-hidden="true"><use href="#i-arrow-up-right" /></svg>
+                        <p>
+                          <i class="repo q">Q</i>northwind/query-engine<svg aria-hidden="true"><use href="#i-bot" /></svg>Dev agent
+                        </p>
+                      </header>
+                      <div class="ask wants">
+                        <h4>
+                          <svg aria-hidden="true"><use href="#i-shield-alert" /></svg>Dev agent needs your approval<em>waiting 1m</em>
+                        </h4>
+                        <pre>git push --set-upstream origin table-settings-guide</pre>
+                        <div class="do">
+                          <span class="swap" data-in="0" data-out="10"
+                            ><b class="act"
+                              ><svg aria-hidden="true"><use href="#i-check" /></svg>Allow once</b
+                            ><i>Allow for this task</i><i>Deny</i
+                            ><i class="wide"
+                              ><svg aria-hidden="true"><use href="#i-alarm-clock" /></svg>Later</i
+                            ></span
+                          ><span class="swap good" data-in="10"
+                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Approved</span
+                          ><a
+                            >Open task<svg aria-hidden="true"><use href="#i-arrow-up-right" /></svg
+                          ></a>
+                        </div>
+                      </div>
+                    </article>
+                    <article class="card" data-in="11" data-out="14">
+                      <header>
+                        <svg class="open" aria-hidden="true"><use href="#i-git-pull-request" /></svg>
+                        <h3>Read partition statistics in batches</h3>
+                        <svg aria-hidden="true"><use href="#i-arrow-up-right" /></svg>
+                        <p>
+                          <i class="state"
+                            ><svg aria-hidden="true"><use href="#i-git-pull-request" /></svg>Open</i
+                          ><i class="repo l">L</i>northwind/lakehouse #9960<span class="plus">+88</span><span class="minus">−31</span>
+                        </p>
+                      </header>
+                      <div class="ask">
+                        <h4>
+                          <svg aria-hidden="true"><use href="#i-git-merge" /></svg>Merge this pull request now?<em>waiting 1h</em>
+                        </h4>
+                        <p class="facts">
+                          <span
+                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>sam-reyes approved</span
+                          ><span
+                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Checks pass</span
+                          ><span
+                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>No conflicts</span
+                          >
+                        </p>
+                        <div class="do">
+                          <span class="swap" data-in="0" data-out="13"
+                            ><b class="act" data-click="12"
+                              ><svg aria-hidden="true"><use href="#i-git-merge" /></svg>Merge</b
+                            ><i
+                              ><svg aria-hidden="true"><use href="#i-alarm-clock" /></svg>Later</i
+                            ><i class="wide"
+                              ><svg aria-hidden="true"><use href="#i-check" /></svg>Done</i
+                            ></span
+                          ><span class="swap merged" data-in="13"
+                            ><svg aria-hidden="true"><use href="#i-git-merge" /></svg>Merged</span
+                          ><a
+                            >Open #9960<svg aria-hidden="true"><use href="#i-arrow-up-right" /></svg
+                          ></a>
+                        </div>
+                      </div>
+                    </article>
+                    <div class="clear" data-in="14">
+                      <p>
+                        <svg aria-hidden="true"><use href="#i-check" /></svg><b>Nothing left to decide</b>
+                      </p>
+                      <small>1 review to do · 3 picks for today</small>
+                    </div>
+                  </div>
+                  <p class="box">
+                    <svg aria-hidden="true"><use href="#i-plus" /></svg>Ask the Assistant<span
+                      ><svg aria-hidden="true"><use href="#i-sparkle" /></svg>Assistant<svg aria-hidden="true">
+                        <use href="#i-chevron-down" /></svg></span
+                    ><b
+                      ><svg aria-hidden="true"><use href="#i-arrow-up" /></svg
+                    ></b>
+                  </p>
+                </div>
+              </div>
+              <div class="iphone">
+                <div class="screen app">
+                  <p class="status">
+                    <b>9:41</b><i class="island"></i><svg aria-hidden="true"><use href="#i-signal" /></svg
+                    ><svg aria-hidden="true"><use href="#i-wifi" /></svg>
+                  </p>
+                  <p class="top">
+                    <svg aria-hidden="true"><use href="#i-messages-square" /></svg
+                    ><span
+                      ><svg aria-hidden="true"><use href="#i-activity" /></svg><b class="swap" data-in="0" data-out="1">4 running</b
+                      ><b class="swap" data-in="1" data-out="4">3 running</b><b class="swap" data-in="4" data-out="8">4 running</b
+                      ><b class="swap" data-in="8" data-out="10">3 running</b><b class="swap" data-in="10">4 running</b
+                      ><svg aria-hidden="true"><use href="#i-chevron-down" /></svg
+                    ></span>
+                  </p>
+                  <p class="macs">
+                    <svg aria-hidden="true"><use href="#i-wifi" /></svg>Studio Mac
+                    <svg aria-hidden="true"><use href="#i-cloud" /></svg>Travel Mac
+                  </p>
+                  <p class="tabs">
+                    <b
+                      ><svg aria-hidden="true"><use href="#i-scale" /></svg>Decide <i class="swap" data-in="0" data-out="1">0</i
+                      ><i class="swap" data-in="1" data-out="13">1</i><i class="swap" data-in="13">0</i></b
+                    ><span
+                      ><svg aria-hidden="true"><use href="#i-sun" /></svg>Today</span
+                    ><span
+                      ><svg aria-hidden="true"><use href="#i-history" /></svg>Finished</span
+                    >
+                  </p>
+                  <div class="deck">
+                    <div class="clear" data-in="0" data-out="1">
+                      <p>
+                        <svg aria-hidden="true"><use href="#i-check" /></svg><b>Nothing left to decide</b>
+                      </p>
+                    </div>
+                    <article class="card" data-in="1" data-out="4">
+                      <h3>
+                        <svg aria-hidden="true"><use href="#i-circle-question-mark" /></svg><span>Rename the retry setting</span
+                        ><svg aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                      </h3>
+                      <p>Keep max_retries working for one more release?</p>
+                      <b class="act">Keep it one more release</b><b>Remove it now</b>
+                    </article>
+                    <article class="card" data-in="5" data-out="8">
+                      <h3>
+                        <svg aria-hidden="true"><use href="#i-at-sign" /></svg><span>Resume a sync after the…</span
+                        ><svg aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                      </h3>
+                      <p>kenji-mori asks if a resumed sync should check the files it already has.</p>
+                      <blockquote>Yes, check them. A half-written file would…</blockquote>
+                      <b class="act">Send reply<small>Drafted</small></b>
+                    </article>
+                    <article class="card" data-in="8" data-out="11">
+                      <h3>
+                        <svg aria-hidden="true"><use href="#i-shield-check" /></svg><span>List every table setting…</span
+                        ><svg aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                      </h3>
+                      <p>
+                        <svg aria-hidden="true"><use href="#i-code-xml" /></svg>Codex wants to run a command.
+                      </p>
+                      <pre>git push --set-upstream origin table-settings-guide</pre>
+                      <span class="swap" data-in="0" data-out="10"
+                        ><b class="act" data-click="9">Allow once<small>Recommended</small></b
+                        ><b>Deny</b></span
+                      >
+                      <span class="swap" data-in="10"
+                        ><b class="done"
+                          ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Approved</b
+                        ></span
+                      >
+                    </article>
+                    <article class="card" data-in="11" data-out="14">
+                      <h3>
+                        <svg aria-hidden="true"><use href="#i-git-merge" /></svg><span>Read partition statistics…</span
+                        ><svg aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                      </h3>
+                      <p>Approved, checks pass, no conflicts.</p>
+                      <b class="act">Merge<small>#9960</small></b
+                      ><b>Later</b>
+                    </article>
+                    <div class="clear" data-in="14">
+                      <p>
+                        <svg aria-hidden="true"><use href="#i-check" /></svg><b>Nothing left to decide</b>
+                      </p>
+                    </div>
+                  </div>
+                  <p class="dock">
+                    <i
+                      ><svg aria-hidden="true"><use href="#i-sparkles" /></svg></i
+                    ><svg aria-hidden="true"><use href="#i-plus" /></svg><span>Ask Studio Mac</span>
+                  </p>
+                  <i class="touch"></i>
+                </div>
+              </div>
+              <svg class="pointer" viewBox="0 0 24 24"><path d="M5 2.5v17l4.6-4.3 2.9 6.6 2.8-1.2-2.9-6.5H19z" /></svg>
+            </div>
+            <div class="chapters">
+              <button type="button" data-from="0"><i></i>An agent asks</button
+              ><button type="button" data-from="5"><i></i>A colleague asks</button
+              ><button type="button" data-from="8"><i></i>You’re not at your desk</button
+              ><button type="button" data-from="11"><i></i>Ready to merge</button
+              ><button type="button" class="play" aria-label="Pause">
+                <svg aria-hidden="true"><use href="#i-pause" /></svg><svg aria-hidden="true"><use href="#i-play" /></svg>
+              </button>
+            </div>
+          </figure>
         </div>
       </section>
-      <section class="band" aria-label="Works with">
-        <div class="wrap frame works">
-          <p class="eyebrow">Works with</p>
+      <section class="why">
+        <div class="wrap">
+          <h2>They wrote 2,318 lines today. Three needed you.</h2>
+          <figure
+            class="film day"
+            data-steps="2 1.6 2.4 1.6 2.4 1.6 1.8 5"
+            data-still="7"
+            aria-label="One day with four agents: 2,318 lines, and the three moments when one of them waited for you"
+          >
+            <div class="stage" aria-hidden="true">
+              <p class="hours"><span>9:00</span><span>12:00</span><span>15:00</span><span>18:00</span></p>
+              <div class="tracks"><canvas></canvas><i class="now"></i></div>
+              <p class="flag" style="--x: 0.2; --y: 1" data-in="1"><time>10:52</time>Keep the old setting?</p>
+              <p class="flag" style="--x: 0.5; --y: 0" data-in="3"><time>13:30</time>Push the branch?</p>
+              <p class="flag" style="--x: 0.8; --y: 2" data-in="5"><time>16:12</time>Merge #9960?</p>
+            </div>
+            <figcaption>
+              <span>One day with four agents, as an example.</span
+              ><button type="button" class="play" aria-label="Pause">
+                <svg aria-hidden="true"><use href="#i-pause" /></svg><svg aria-hidden="true"><use href="#i-play" /></svg>
+              </button>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section class="understand" id="features">
+        <div class="wrap">
+          <div class="say">
+            <h2>118 new lines. One of them matters.</h2>
+            <p class="lead">A second agent reads the change and shows you where to look. Nobody sees what it finds until you say so.</p>
+          </div>
+          <figure
+            class="film beside"
+            data-still="6"
+            data-steps="2.8 1.2 2.4 1.2 2 3.6 1.2 1.9 3.8 1.2 1.2 4.6"
+            aria-label="Reviewing a pull request in Shifting: its changes, its summary, the line an agent points at, a question about it, and the review"
+          >
+            <div class="chapters">
+              <button type="button" data-from="0">
+                <i></i><b>The change</b><span>118 new lines in six files, written by someone’s agent.</span>
+              </button>
+              <button type="button" data-from="2"><i></i><b>The summary</b><span>What it does and why, in two sentences.</span></button>
+              <button type="button" data-from="4">
+                <i></i><b>The line that matters</b><span>An agent of yours reads all of it, and points.</span>
+              </button>
+              <button type="button" data-from="7">
+                <i></i><b>Your questions</b><span>Ask until it’s clear. It stays between the two of you.</span>
+              </button>
+              <button type="button" data-from="10"><i></i><b>Your words</b><span>Only what you choose goes to GitHub.</span></button>
+              <button type="button" class="play" aria-label="Pause">
+                <svg aria-hidden="true"><use href="#i-pause" /></svg><svg aria-hidden="true"><use href="#i-play" /></svg>
+              </button>
+            </div>
+            <div class="stage" aria-hidden="true">
+              <div class="window app pull">
+                <div class="bar">
+                  <span class="lights"><i></i><i></i><i></i></span><svg aria-hidden="true"><use href="#i-panel-left" /></svg
+                  ><svg aria-hidden="true"><use href="#i-chevron-left" /></svg
+                  ><svg class="off" aria-hidden="true"><use href="#i-chevron-right" /></svg
+                  ><span class="where"><i class="repo m">M</i>harbor/<b>mirror</b></span
+                  ><em class="star"
+                    ><svg aria-hidden="true"><use href="#i-sparkle" /></svg
+                  ></em>
+                </div>
+                <nav class="side" data-at="pulls"></nav>
+                <div class="page">
+                  <header class="pr">
+                    <p>
+                      <svg class="open" aria-hidden="true"><use href="#i-git-pull-request" /></svg
+                      ><b>Stop a sync when the disk is almost full</b> #503<span class="tools"
+                        ><svg aria-hidden="true"><use href="#i-code-xml" /></svg
+                        ><span class="swap" data-in="0" data-out="4"
+                          ><svg aria-hidden="true"><use href="#i-eye" /></svg></span
+                        ><span class="swap" data-in="4" data-out="5"><i class="spin"></i></span
+                        ><span class="swap" data-in="5"
+                          ><i class="seen"
+                            ><svg aria-hidden="true"><use href="#i-eye" /></svg></i></span
+                        ><b class="act" data-click="10"
+                          ><span class="swap" data-in="0" data-out="10">Review</span
+                          ><span class="swap" data-in="10">Review <small>1</small></span></b
+                        ></span
+                      >
+                    </p>
+                    <p class="views">
+                      <span class="view"><i>Overview</i></span
+                      ><span class="view swap" data-in="0" data-out="2"
+                        ><b>Changes <small>6</small></b></span
+                      ><span class="view swap" data-in="2"
+                        ><i>Changes <small>6</small></i></span
+                      ><span class="view swap" data-in="0" data-out="2" data-click="1"><i>Agent review</i></span
+                      ><span class="view swap" data-in="2"><b>Agent review</b></span
+                      ><span class="view"><i>Editor</i></span
+                      ><em><span class="plus">+118</span> <span class="minus">−24</span></em>
+                    </p>
+                  </header>
+                  <div class="panes">
+                    <div class="diff" data-in="0" data-out="2">
+                      <p class="file">
+                        <svg aria-hidden="true"><use href="#i-chevron-down" /></svg
+                        ><code>src/main/java/mirror/sync/<b>DiskGuard.java</b></code
+                        ><em><span class="plus">+52</span> <span class="minus">−0</span></em>
+                      </p>
+                      <!-- Every space of the code counts. -->
+                      <!-- prettier-ignore -->
+                      <ol>
+                        <li><i>1</i>+ <em>package</em> mirror.sync;</li>
+                        <li><i>2</i>+ </li>
+                        <li><i>3</i>+ <em>import</em> java.nio.file.FileStore;</li>
+                        <li><i>4</i>+ <em>import</em> java.time.Clock;</li>
+                        <li><i>5</i>+ </li>
+                        <li><i>6</i>+ <em>import static</em> java.util.Objects.<u>requireNonNull</u>;</li>
+                        <li><i>7</i>+ </li>
+                        <li><i>8</i>+ <em>public final class</em> <u>DiskGuard</u></li>
+                        <li><i>9</i>+ {</li>
+                        <li><i>10</i>+     <em>private final</em> FileStore disk;</li>
+                        <li><i>11</i>+     <em>private final</em> SyncLog log;</li>
+                        <li><i>12</i>+     <em>private final</em> Clock clock;</li>
+                        <li><i>13</i>+ </li>
+                        <li><i>14</i>+     <em>public</em> <u>DiskGuard</u>(FileStore disk, SyncLog log, Clock clock)</li>
+                        <li><i>15</i>+     {</li>
+                        <li><i>16</i>+         <em>this</em>.disk = <u>requireNonNull</u>(disk, <q>"disk is null"</q>);</li>
+                        <li><i>17</i>+         <em>this</em>.log = <u>requireNonNull</u>(log, <q>"log is null"</q>);</li>
+                        <li><i>18</i>+         <em>this</em>.clock = <u>requireNonNull</u>(clock, <q>"clock is null"</q>);</li>
+                        <li><i>19</i>+     }</li>
+                        <li><i>20</i>+ </li>
+                        <li><i>21</i>+     <em>public double</em> <u>freeShare</u>()</li>
+                        <li><i>22</i>+             <em>throws</em> IOException</li>
+                        <li><i>23</i>+     {</li>
+                        <li><i>24</i>+         <em>double</em> total = disk.<u>getTotalSpace</u>();</li>
+                        <li><i>25</i>+         <em>return</em> disk.<u>getUsableSpace</u>() / total;</li>
+                        <li><i>26</i>+     }</li>
+                        <li><i>27</i>+ </li>
+                        <li><i>28</i>+     <em>public void</em> <u>start</u>(Sync sync)</li>
+                        <li><i>29</i>+             <em>throws</em> IOException</li>
+                        <li><i>30</i>+     {</li>
+                        <li><i>31</i>+         log.<u>opened</u>(sync, clock.<u>instant</u>());</li>
+                        <li><i>32</i>+         <em>if</em> (sync.<u>isEmpty</u>()) {</li>
+                        <li><i>33</i>+             <em>return</em>;</li>
+                        <li><i>34</i>+         }</li>
+                        <li><i>35</i>+         sync.<u>mirror</u>().<u>lock</u>();</li>
+                        <li><i>36</i>+         <em>long</em> from = clock.<u>millis</u>();</li>
+                      </ol>
+                    </div>
+                    <div class="summary" data-in="2">
+                      <div class="sheet">
+                        <p>
+                          <svg class="ai" aria-hidden="true"><use href="#i-sparkle" /></svg><b>AI summary</b><small>Read 3h ago</small>
+                        </p>
+                        <p>
+                          A sync now checks the free space of its target disk before it starts. With less than 5% free it stops and names
+                          the mirror, so a sync no longer fills the disk overnight.
+                        </p>
+                      </div>
+                      <div class="sheet rows swap" data-in="0" data-out="5">
+                        <p>
+                          <i class="sign"
+                            ><svg aria-hidden="true"><use href="#i-file-text" /></svg></i
+                          ><b>Brief</b><small>What it does, where it stands, your rules</small><u>Write brief</u>
+                        </p>
+                        <p>
+                          <i class="sign"
+                            ><svg aria-hidden="true"><use href="#i-eye" /></svg></i
+                          ><b>Review</b><small class="swap" data-in="0" data-out="4">6 files, 2 commits</small
+                          ><small class="swap" data-in="4">Reading DiskGuard.java</small
+                          ><u class="swap" data-in="0" data-out="4" data-click="3">Ask an agent</u
+                          ><u class="swap" data-in="4"><i class="spin"></i>Reviewing</u>
+                        </p>
+                        <p>
+                          <i class="sign"
+                            ><svg aria-hidden="true"><use href="#i-graduation-cap" /></svg></i
+                          ><b>Guide me</b><small>How the change works, page by page</small><u>Open</u>
+                        </p>
+                      </div>
+                      <div class="sheet finding" data-in="5">
+                        <p>
+                          <svg class="minus" aria-hidden="true"><use href="#i-triangle-alert" /></svg><b>High</b
+                          ><code>src/main/java/mirror/sync/<b>DiskGuard.java</b>:47–49</code
+                          ><svg aria-hidden="true"><use href="#i-lock" /></svg>
+                        </p>
+                        <div class="lines">
+                          <p><i>47</i>+ &nbsp;<em>if</em> (disk.<u>freeShare</u>() &lt; <s>MIN_FREE</s>) {</p>
+                          <p><i>48</i>+ &nbsp;&nbsp;&nbsp;&nbsp;<em>throw new</em> <u>DiskFullException</u>(sync.<u>mirror</u>());</p>
+                          <p><i>49</i>+ &nbsp;}</p>
+                        </div>
+                        <p>The free space is read once, before the first download. A long sync can still fill the disk.</p>
+                        <p class="do">
+                          <span class="swap" data-in="0" data-out="7"><i data-click="6">Ask</i></span
+                          ><span class="swap" data-in="7"><i class="is">Ask</i></span
+                          ><i>Resolve</i><span class="swap" data-in="0" data-out="10"><i data-click="9">Add to review</i></span
+                          ><span class="swap good" data-in="10"
+                            ><svg aria-hidden="true"><use href="#i-check" /></svg>Pending · in your review</span
+                          >
+                        </p>
+                        <div class="talk swap" data-in="7">
+                          <p class="mine">
+                            <span class="typed" data-in="7" data-out="8">Does it look again while it downloads?</span
+                            ><span class="swap" data-in="8">Does it look again while it downloads?</span>
+                          </p>
+                          <p class="swap" data-in="8">
+                            No. <code>freeShare()</code> runs once, in <code>start()</code>. A full sync then downloads about 40 GB without
+                            another look.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="sheet submit" data-in="11">
+                    <p><b>Submit review</b><small>#503</small></p>
+                    <blockquote>The free space is read once, before the first download. Could it look again before each one?</blockquote>
+                    <p class="pick on">
+                      <i></i><span>Request changes<small>Submit feedback that must be addressed before merging.</small></span>
+                    </p>
+                    <p><small>1 comment goes with it</small><b class="act">Request changes</b></p>
+                  </div>
+                </div>
+              </div>
+              <svg class="pointer" viewBox="0 0 24 24"><path d="M5 2.5v17l4.6-4.3 2.9 6.6 2.8-1.2-2.9-6.5H19z" /></svg>
+            </div>
+          </figure>
+          <figure
+            class="film trio"
+            data-steps="1.6 1.4 1.4 1.4 1.4 5"
+            data-still="5"
+            aria-label="Three more ways to understand a change: a guide that asks you questions, a brief by your rules, and the code itself"
+          >
+            <div class="stage">
+              <section class="tile">
+                <h3>A guide through the change</h3>
+                <p>A short book about one pull request. Now and then it asks you something.</p>
+                <div class="app leaf" aria-hidden="true">
+                  <p class="over">3 · Before the first download</p>
+                  <p>The guard asks the disk for its free share once, when a sync starts.</p>
+                  <h4>6% are free then. What happens at 4%?</h4>
+                  <p class="choices">
+                    <b>It stops</b
+                    ><b data-click="2"><span data-in="2">It goes on</span><span class="swap" data-in="0" data-out="2">It goes on</span></b>
+                  </p>
+                  <p class="feedback" data-in="3">
+                    <svg class="good" aria-hidden="true"><use href="#i-check" /></svg>Right: nothing looks again, so it goes on.
+                  </p>
+                </div>
+              </section>
+              <section class="tile">
+                <h3>Good or not, by your rules</h3>
+                <p>Say once what a good pull request has. Every brief checks it and says why.</p>
+                <div class="app leaf" aria-hidden="true">
+                  <p class="verdict">
+                    <span class="swap" data-in="0" data-out="4"><i class="spin"></i>Writing the brief</span
+                    ><b class="swap" data-in="4"
+                      ><svg aria-hidden="true"><use href="#i-triangle-alert" /></svg>Not good</b
+                    ><small>#503</small>
+                  </p>
+                  <p class="rule" data-in="1">
+                    <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>At least one approval
+                  </p>
+                  <p class="rule" data-in="2">
+                    <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>The guide says what changed
+                  </p>
+                  <p class="rule" data-in="3">
+                    <svg class="minus" aria-hidden="true"><use href="#i-circle-x" /></svg>Every new limit has a test<small
+                      >MIN_FREE has none</small
+                    >
+                  </p>
+                </div>
+              </section>
+              <section class="tile">
+                <h3>The code, ready to run</h3>
+                <p>Open the whole project as it is in the change, and run a test right there.</p>
+                <div class="app leaf code" aria-hidden="true">
+                  <p class="over">
+                    <svg aria-hidden="true"><use href="#i-file-code" /></svg>DiskGuardTest.java
+                  </p>
+                  <pre><i>18</i><em>@Test</em>
+<i>19</i><b data-click="1"><svg aria-hidden="true"><use href="#i-play" /></svg></b><em>void</em> <u>stopsWhenAlmostFull</u>()
+<i>20</i>{
+<i>21</i>    disk.<u>fill</u>(<s>0.96</s>);
+<i>22</i>    <u>assertThrows</u>(DiskFullException.<em>class</em>,</pre>
+                  <p class="ran">
+                    <span class="swap" data-in="0" data-out="2">Press the arrow to run it</span
+                    ><span class="swap" data-in="2" data-out="4"><i class="spin"></i>Running 1 test</span
+                    ><span class="swap good" data-in="4"
+                      ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>1 passed in 0.4 s</span
+                    >
+                  </p>
+                </div>
+              </section>
+            </div>
+            <figcaption>
+              <button type="button" class="play" aria-label="Pause">
+                <svg aria-hidden="true"><use href="#i-pause" /></svg><svg aria-hidden="true"><use href="#i-play" /></svg>
+              </button>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section class="start" id="start-anywhere">
+        <div class="wrap">
+          <div class="say">
+            <h2>Start where the work is.</h2>
+            <p class="lead">
+              A ticket, a message, an email, a page. Start the task right there, and the agent begins with what it says. No copying.
+            </p>
+          </div>
+          <figure
+            class="film begin"
+            data-steps="2.4 1 3.4 2.4 1 3.4 2.4 1 3.4 2.4 1 3.4 2.6 1 3.4"
+            data-still="2"
+            aria-label="Five places to start a task from: a Jira ticket, a Slack message, an email, a web page, and your own words"
+          >
+            <div class="chapters">
+              <button type="button" data-from="0">
+                <svg aria-hidden="true"><use href="#i-ticket" /></svg>Ticket<i></i></button
+              ><button type="button" data-from="3">
+                <svg aria-hidden="true"><use href="#i-hash" /></svg>Slack message<i></i></button
+              ><button type="button" data-from="6">
+                <svg aria-hidden="true"><use href="#i-mail" /></svg>Email<i></i></button
+              ><button type="button" data-from="9">
+                <svg aria-hidden="true"><use href="#i-globe" /></svg>Web page<i></i></button
+              ><button type="button" data-from="12">
+                <svg aria-hidden="true"><use href="#i-mic" /></svg>Your words<i></i></button
+              ><button type="button" class="play" aria-label="Pause">
+                <svg aria-hidden="true"><use href="#i-pause" /></svg><svg aria-hidden="true"><use href="#i-play" /></svg>
+              </button>
+            </div>
+            <div class="stage" aria-hidden="true">
+              <div class="origins">
+                <div class="app origin" data-in="0" data-out="3">
+                  <p class="over">
+                    <svg aria-hidden="true"><use href="#i-ticket" /></svg>DEMO-42<span class="swap" data-in="0" data-out="2">To Do</span
+                    ><span class="swap" data-in="2">In Progress</span>
+                  </p>
+                  <h3>Uploads over 10 MB fail without a word</h3>
+                  <p>Videos from customers are often 14 MB.</p>
+                  <p><mark>The page just stops and doesn’t say why.</mark></p>
+                  <p class="over">
+                    <svg aria-hidden="true"><use href="#i-message-square" /></svg>2 comments
+                  </p>
+                  <p class="do">
+                    <b class="act" data-click="1"
+                      ><svg aria-hidden="true"><use href="#i-play" /></svg>Start task</b
+                    >
+                  </p>
+                </div>
+                <div class="app origin" data-in="3" data-out="6">
+                  <p class="over">
+                    <svg aria-hidden="true"><use href="#i-hash" /></svg>uploads<span>2 messages</span>
+                  </p>
+                  <p class="from"><i class="face">SO</i><b>Sam Ortiz</b><small>10:31</small></p>
+                  <p><mark>A 14 MB video fails to upload. Is the limit 10 or 20 MB?</mark></p>
+                  <p class="from"><i class="face">RP</i><b>Riley Park</b><small>10:36</small></p>
+                  <p>The docs say 20. The server seems to stop at 10.</p>
+                  <p class="field">
+                    <span><u>@Assistant</u> which is right, and where is it set?</span>
+                  </p>
+                  <p class="do">
+                    <b class="act" data-click="4"
+                      ><svg aria-hidden="true"><use href="#i-sparkle" /></svg>Ask Assistant</b
+                    >
+                  </p>
+                </div>
+                <div class="app origin" data-in="6" data-out="9">
+                  <p class="over">
+                    <svg aria-hidden="true"><use href="#i-mail" /></svg>Inbox<span>9:12</span>
+                  </p>
+                  <h3>Could the limit be larger?</h3>
+                  <p class="from"><i class="face">PN</i><b>Priya Nair</b><small>to you</small></p>
+                  <p>Hi! Our course videos are 30 to 40 MB each.</p>
+                  <p><mark>Could uploads go up to 50 MB?</mark></p>
+                  <p>We would switch next month.</p>
+                  <p class="do">
+                    <b class="act" data-click="7"
+                      ><svg aria-hidden="true"><use href="#i-sparkle" /></svg>Ask about this</b
+                    >
+                  </p>
+                </div>
+                <div class="app origin" data-in="9" data-out="12">
+                  <p class="over">
+                    <svg aria-hidden="true"><use href="#i-globe" /></svg>wiki.example.com/uploads<span></span>
+                  </p>
+                  <h3>Upload limits</h3>
+                  <p>Every plan can upload files up to 20 MB. <mark>Larger files are cut into parts of 8 MB.</mark></p>
+                  <p>The limit is checked in the browser and on the server.</p>
+                  <p class="field"><span>Do what this page says for files over 20 MB</span></p>
+                  <p class="do">
+                    <b class="act" data-click="10"
+                      ><svg aria-hidden="true"><use href="#i-play" /></svg>Start a task</b
+                    >
+                  </p>
+                </div>
+                <div class="app origin say-it" data-in="12">
+                  <p class="over">
+                    <svg class="ai" aria-hidden="true"><use href="#i-sparkle" /></svg>Assistant<span>⌘J</span>
+                  </p>
+                  <p class="wave">
+                    <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+                    ><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+                  </p>
+                  <p class="words"><mark>The upload page should say why it stops.</mark></p>
+                  <p class="do">
+                    <b class="act" data-click="13"
+                      ><svg aria-hidden="true"><use href="#i-plus" /></svg>New task</b
+                    >
+                  </p>
+                </div>
+              </div>
+              <svg class="thread"><path pathLength="1" /></svg>
+              <div class="app became">
+                <p class="over">
+                  <svg aria-hidden="true"><use href="#i-code-xml" /></svg
+                  ><b class="swap" data-in="0" data-out="3">Say why an upload fails</b
+                  ><b class="swap" data-in="3" data-out="6">Find the right upload limit</b
+                  ><b class="swap" data-in="6" data-out="9">Allow uploads up to 50 MB</b
+                  ><b class="swap" data-in="9" data-out="12">Send large files in parts</b
+                  ><b class="swap" data-in="12">Say why an upload stops</b
+                  ><span class="swap busy-now" data-in="0"><i class="spin"></i></span>
+                </p>
+                <div class="turn">
+                  <div class="swap" data-in="2" data-out="3">
+                    <p class="yours">Fix what DEMO-42 describes</p>
+                    <p class="context">
+                      <small>Context</small
+                      ><span class="lit-chip"
+                        ><svg aria-hidden="true"><use href="#i-ticket" /></svg>DEMO-42</span
+                      ><span
+                        ><svg aria-hidden="true"><use href="#i-message-square" /></svg>2 comments</span
+                      ><span
+                        ><svg aria-hidden="true"><use href="#i-hash" /></svg>uploads</span
+                      >
+                    </p>
+                    <p>I’ll read the ticket and the upload page first.</p>
+                    <p class="step">
+                      Read 4 files<svg aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                    </p>
+                    <p>The server answers 413, but the page only knows 200. I’ll show its reason there.</p>
+                  </div>
+                  <div class="swap" data-in="5" data-out="6">
+                    <p class="yours">Which is right, and where is it set?</p>
+                    <p class="context">
+                      <small>Context</small
+                      ><span class="lit-chip"
+                        ><svg aria-hidden="true"><use href="#i-hash" /></svg>uploads, 2 messages</span
+                      >
+                    </p>
+                    <p>I’ll look where the limit is set. I change nothing.</p>
+                    <p class="step">
+                      Read 3 files<svg aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                    </p>
+                    <p>10 MB is right for now: <code>upload.max-size</code> in the server’s settings. The docs are wrong.</p>
+                  </div>
+                  <div class="swap" data-in="8" data-out="9">
+                    <p class="yours">What would 50 MB take?</p>
+                    <p class="context">
+                      <small>Context</small
+                      ><span class="lit-chip"
+                        ><svg aria-hidden="true"><use href="#i-mail" /></svg>Could the limit be larger?</span
+                      >
+                    </p>
+                    <p>I’ll check what 50 MB would mean for the server.</p>
+                    <p class="step">
+                      Read 5 files<svg aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                    </p>
+                    <p>Two places set the limit. One of them also sets the memory for each upload.</p>
+                  </div>
+                  <div class="swap" data-in="11" data-out="12">
+                    <p class="yours">Do what this page says for files over 20 MB</p>
+                    <p class="context">
+                      <small>Context</small
+                      ><span class="lit-chip"
+                        ><svg aria-hidden="true"><use href="#i-globe" /></svg>Upload limits</span
+                      >
+                    </p>
+                    <p>The page says parts of 8 MB, so I’ll start with the server’s side.</p>
+                    <p class="step">
+                      Read 6 files and edited 1<svg aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                    </p>
+                    <p>It takes parts now. Next, the browser cuts the file.</p>
+                  </div>
+                  <div class="swap" data-in="14">
+                    <p class="yours">The upload page should say why it stops</p>
+                    <p class="context">
+                      <small>Context</small
+                      ><span class="lit-chip"
+                        ><svg aria-hidden="true"><use href="#i-mic" /></svg>Your words</span
+                      >
+                    </p>
+                    <p>I’ll find where the page learns that an upload failed.</p>
+                    <p class="step">
+                      Read 2 files<svg aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                    </p>
+                    <p>It gets the reason and drops it. I’ll show it under the file’s name.</p>
+                  </div>
+                </div>
+                <p class="box">
+                  <svg aria-hidden="true"><use href="#i-plus" /></svg>Add to this turn<b
+                    ><svg aria-hidden="true"><use href="#i-arrow-up" /></svg
+                  ></b>
+                </p>
+              </div>
+              <svg class="pointer" viewBox="0 0 24 24"><path d="M5 2.5v17l4.6-4.3 2.9 6.6 2.8-1.2-2.9-6.5H19z" /></svg>
+            </div>
+            <figcaption>
+              <span
+                >Also from an issue, a merged pull request, an Epic, or your iPhone.
+                <a href="guide-agents.html#start-anywhere">See every place</a></span
+              >
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section class="rest">
+        <div class="wrap">
+          <h2>The small things get done without you.</h2>
+          <figure
+            class="film bento"
+            data-steps="1.8 1.3 1 0.9 0.9 1.2 1.4 1.2 5"
+            data-still="8"
+            aria-label="After a merge the planned steps run, a repeated job becomes a rule, and the iPhone answers from its lock screen"
+          >
+            <div class="stage">
+              <section class="tile wide">
+                <h3>After the merge, the rest follows.</h3>
+                <p>Tell the agent once what comes next. It’s planned in the pull request, and runs when it merges.</p>
+                <div class="app after" aria-hidden="true">
+                  <p class="over">
+                    <svg class="open" aria-hidden="true"><use href="#i-git-pull-request" /></svg>query-engine #4830<b
+                      class="act swap"
+                      data-in="0"
+                      data-out="2"
+                      data-click="1"
+                      ><svg aria-hidden="true"><use href="#i-git-merge" /></svg>Merge</b
+                    ><b class="gone swap" data-in="2"
+                      ><svg aria-hidden="true"><use href="#i-git-merge" /></svg>Merged</b
+                    >
+                  </p>
+                  <h4>When it merges</h4>
+                  <p class="plan">
+                    <svg aria-hidden="true"><use href="#i-ticket" /></svg><b>Set DEMO-218 to Done, with a comment</b
+                    ><small class="swap" data-in="0" data-out="3">In progress now</small
+                    ><small class="swap good" data-in="3"
+                      ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Done</small
+                    >
+                  </p>
+                  <p class="plan">
+                    <svg aria-hidden="true"><use href="#i-hash" /></svg><b>Tell ana in #query-engine</b
+                    ><small class="swap" data-in="0" data-out="4">“Large reports no longer run out of memory”</small
+                    ><small class="swap good" data-in="4"
+                      ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Sent</small
+                    >
+                  </p>
+                  <p class="plan">
+                    <svg aria-hidden="true"><use href="#i-code-xml" /></svg><b>Start “Describe spilling in the guide”</b
+                    ><small class="swap" data-in="0" data-out="5">Codex · goes on from here</small
+                    ><small class="swap good" data-in="5"><i class="spin"></i>Running</small>
+                  </p>
+                </div>
+              </section>
+              <section class="tile phone-tile">
+                <h3>In your pocket.</h3>
+                <p>An agent waits, and you’re out. Answer right on the lock screen.</p>
+                <div class="iphone" aria-hidden="true">
+                  <div class="screen lock">
+                    <i class="island"></i>
+                    <p class="date">Monday, December 28</p>
+                    <p class="time">9:41</p>
+                    <div class="note" data-in="1">
+                      <p>
+                        <img src="assets/logo.svg" width="26" height="26" alt="" /><span
+                          ><b>Studio Mac</b><small>now</small><br /><span class="swap" data-in="0" data-out="8">Approval</span
+                          ><span class="swap" data-in="8">Approved</span></span
+                        >
+                      </p>
+                      <p class="answers swap" data-in="6" data-out="8"><b data-click="7">Allow once</b><b>Open</b></p>
+                    </div>
+                    <i class="touch"></i>
+                  </div>
+                </div>
+                <a class="more" href="https://apps.apple.com/app/id6834653549">Get the iPhone app</a>
+              </section>
+              <section class="tile">
+                <h3>It learns what you repeat.</h3>
+                <p>Do the same thing five times, and Shifting offers to take it over.</p>
+                <div class="app leaf ask-rule" aria-hidden="true">
+                  <h4>
+                    <svg aria-hidden="true"><use href="#i-refresh-cw" /></svg>Rerun checks that failed by chance from now on?
+                  </h4>
+                  <p>It reads the log first and reruns each push once. A failure your change caused still comes to you.</p>
+                  <p><small>You reran the last 5 yourself</small></p>
+                  <p class="do">
+                    <span class="swap" data-in="0" data-out="4"><b class="act">Yes, from now on</b><i>Not now</i></span
+                    ><span class="swap good" data-in="4"
+                      ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>From now on</span
+                    >
+                  </p>
+                </div>
+              </section>
+              <section class="tile">
+                <h3>It fixes what broke.</h3>
+                <p>Checks fail, or a conflict comes up. An agent makes the fix, and you look at it before it goes out.</p>
+                <div class="app leaf fix" aria-hidden="true">
+                  <p class="check">
+                    <span class="swap" data-in="0" data-out="3"
+                      ><svg class="minus" aria-hidden="true"><use href="#i-circle-x" /></svg></span
+                    ><span class="swap" data-in="3" data-out="6"><i class="spin"></i></span
+                    ><span class="swap" data-in="6"
+                      ><svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg></span
+                    >build<small class="swap" data-in="0" data-out="3">failed</small
+                    ><small class="swap" data-in="3" data-out="6">running again</small><small class="swap" data-in="6">passed</small>
+                  </p>
+                  <p class="check">
+                    <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>lint<small>passed</small>
+                  </p>
+                  <p class="check">
+                    <svg aria-hidden="true"><use href="#i-wrench" /></svg><b>Codex fixed DiskGuardTest</b
+                    ><small><span class="plus">+4</span> <span class="minus">−1</span></small>
+                  </p>
+                  <p class="do">
+                    <span class="swap" data-in="0" data-out="3"
+                      ><b class="act" data-click="2"
+                        ><svg aria-hidden="true"><use href="#i-arrow-up" /></svg>Push the fix</b
+                      ><i>Later</i></span
+                    ><span class="swap good" data-in="3"
+                      ><svg aria-hidden="true"><use href="#i-check" /></svg>Pushed</span
+                    >
+                  </p>
+                </div>
+              </section>
+            </div>
+            <figcaption>
+              <span
+                >What goes out waits for your click, until you say “from now on”. <a href="guide-agents.html#rules">How rules work</a></span
+              ><button type="button" class="play" aria-label="Pause">
+                <svg aria-hidden="true"><use href="#i-pause" /></svg><svg aria-hidden="true"><use href="#i-play" /></svg>
+              </button>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section class="values" aria-labelledby="yours">
+        <div class="wrap">
+          <h2 id="yours">Yours, all the way.</h2>
           <ul>
-            <li>Codex</li>
-            <li>Claude Code</li>
-            <li>Antigravity CLI</li>
-            <li>DeepSeek API</li>
-            <li>GitHub CLI</li>
-            <li>GitLab</li>
+            <li>
+              <svg aria-hidden="true"><use href="#i-laptop" /></svg>
+              <h3>Your Mac</h3>
+              <p>Conversations, copies of the code, and your voice stay on it.</p>
+            </li>
+            <li>
+              <svg aria-hidden="true"><use href="#i-bot" /></svg>
+              <h3>Your agents</h3>
+              <p>Codex, Claude Code, Antigravity, or your own API key, such as DeepSeek.</p>
+            </li>
+            <li>
+              <svg aria-hidden="true"><use href="#i-hand" /></svg>
+              <h3>Your call</h3>
+              <p>You choose what reaches GitHub or GitLab.</p>
+            </li>
+            <li>
+              <svg aria-hidden="true"><use href="#i-book-open" /></svg>
+              <h3>Yours to read</h3>
+              <p>Shifting is open source, under Apache 2.0.</p>
+            </li>
           </ul>
         </div>
       </section>
-      <section class="band" id="features" aria-labelledby="assistant-title">
-        <div class="wrap frame agent">
-          <div class="agent-head">
+      <section class="people" id="anywhere">
+        <div class="wrap">
+          <div class="sky">
+            <i class="sun"></i>
+            <svg class="hills" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+              <path
+                class="far"
+                d="M0 108C13 112 51 130 76 136C102 141 127 145 152 143C178 141 203 130 229 126C254 121 279 117 305 114C330 112 356 112 381 110C406 108 432 101 457 102C483 103 508 108 533 115C559 122 584 138 610 143C635 149 660 148 686 148C711 148 737 143 762 141C787 139 813 142 838 136C863 131 889 119 914 109C940 100 965 83 990 77C1016 72 1041 74 1067 74C1092 74 1117 77 1143 77C1168 78 1194 74 1219 75C1244 75 1270 79 1295 80C1321 82 1346 84 1371 86C1397 87 1422 86 1448 88C1473 90 1498 95 1524 98C1549 101 1587 105 1600 106V400H0z"
+              />
+              <path
+                class="mid"
+                d="M0 192C16 186 63 165 94 161C125 156 157 161 188 164C220 168 251 178 282 181C314 184 345 180 376 183C408 186 439 193 471 199C502 205 533 218 565 220C596 222 627 216 659 211C690 206 722 195 753 189C784 183 816 182 847 177C878 172 910 166 941 161C973 156 1004 148 1035 147C1067 145 1098 150 1129 154C1161 158 1192 168 1224 171C1255 174 1286 174 1318 173C1349 171 1380 166 1412 163C1443 161 1475 158 1506 156C1537 154 1584 153 1600 153V400H0z"
+              />
+              <path
+                class="near"
+                d="M0 249C21 253 82 271 123 275C164 280 205 274 246 275C287 276 328 282 369 284C410 285 451 288 492 283C533 278 574 260 615 254C656 248 697 249 738 248C779 247 821 251 862 250C903 249 944 239 985 241C1026 243 1067 256 1108 261C1149 267 1190 276 1231 275C1272 274 1313 258 1354 253C1395 249 1436 249 1477 247C1518 245 1579 241 1600 240V400H0z"
+              />
+            </svg>
             <div>
-              <p class="eyebrow">Assistant · ⌘J</p>
-              <h2 id="assistant-title">One agent to rule them all.</h2>
-            </div>
-            <div>
-              <p>Talk to one agent. It starts the work, follows every task, and brings back only what needs you.</p>
-              <a class="more" href="guide-assistant.html">Explore the Assistant <span aria-hidden="true">›</span></a>
-              <a class="more" href="paper-working-context.html">Read the paper <span aria-hidden="true">›</span></a>
-            </div>
-          </div>
-          <figure class="shot">
-            <picture>
-              <source srcset="assets/app-home.jpg" media="(prefers-reduced-motion: reduce)" />
-              <img src="assets/app-home.webp" width="2200" height="1400" loading="lazy"
-                alt="Home's Decide card shows one decision at a time, people first. A pull request's description shows, the drafted reply under it goes to sam, an agent's question is answered, and the user's approved pull request is merged, each after five seconds with Undo. With everything decided, Today offers the next pick, and starting it marks the pick as started." />
-            </picture>
-          </figure>
-          <ol class="steps">
-            <li><span class="step">01</span><h3>Say it</h3><p>Type or speak, in your own words.</p></li>
-            <li><span class="step">02</span><h3>It acts</h3><p>It starts tasks and reviews, and updates pull requests.</p></li>
-            <li><span class="step">03</span><h3>It reports back</h3><p>Questions and results wait on Home, one at a time.</p></li>
-            <li><span class="step">04</span><h3>You decide</h3><p>Merges and risky steps happen only when you say so.</p></li>
-          </ol>
-        </div>
-      </section>
-      <section class="band" id="start-anywhere" aria-labelledby="start-anywhere-title">
-        <div class="wrap frame agent">
-          <div class="agent-head">
-            <div>
-              <p class="eyebrow">Tasks · ⇧⌘N</p>
-              <h2 id="start-anywhere-title">Start anywhere.</h2>
-            </div>
-            <div>
-              <p>Start a task right where you find the work. The agent reads what is written there, and one pull request keeps it all together.</p>
-              <a class="more" href="guide-agents.html#start-anywhere">See every place <span aria-hidden="true">›</span></a>
-            </div>
-          </div>
-          <div class="places">
-            <div class="places-row">
-              <div class="places-tabs" role="tablist" aria-label="Where a task starts, and what it becomes">
-                <button type="button" role="tab" id="slack-tab" aria-controls="slack-place" aria-selected="true">Slack message</button>
-                <button type="button" role="tab" id="ticket-tab" aria-controls="ticket-place" aria-selected="false" tabindex="-1">Jira ticket</button>
-                <button type="button" role="tab" id="issue-tab" aria-controls="issue-place" aria-selected="false" tabindex="-1">Issue</button>
-                <button type="button" role="tab" id="email-tab" aria-controls="email-place" aria-selected="false" tabindex="-1">Email</button>
-                <button type="button" role="tab" id="page-tab" aria-controls="page-place" aria-selected="false" tabindex="-1">Web page</button>
-                <button type="button" role="tab" id="pull-tab" aria-controls="pull-place" aria-selected="false" tabindex="-1">After a merge</button>
-                <button type="button" role="tab" id="words-tab" aria-controls="words-place" aria-selected="false" tabindex="-1">Your words</button>
-                <button type="button" role="tab" id="task-tab" aria-controls="task-place" aria-selected="false" tabindex="-1">The task</button>
-                <button type="button" role="tab" id="result-tab" aria-controls="result-place" aria-selected="false" tabindex="-1">The pull request</button>
-              </div>
-              <button type="button" class="places-stop" aria-label="Stop" title="Stop"
-                ><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z" /></svg
-              ></button>
-            </div>
-            <div class="place shown" role="tabpanel" id="slack-place" aria-labelledby="slack-tab" tabindex="0">
-              <p><strong>Ask under a Slack message.</strong> On Home, type @Assistant and your question. An agent reads the thread and answers. Turn that into a ticket, and “Fix it” starts the change.</p>
-              <div class="shot">
-                <img src="assets/app-start-slack.webp" width="2080" height="1360" loading="lazy" alt="A message from Slack waits on Home. Under it, the Assistant is asked which limit is right and where it is set." />
+              <p class="brand"><img src="assets/anywhere.svg" width="26" height="26" alt="" />Shifting Anywhere</p>
+              <h2>Leave your desk. Your work goes on.</h2>
+              <p class="lead">
+                Shifting’s cloud service connects your agents, your iPhone and the people you code with: real-time notifications and chats
+                today, agents on our computers in the works. Shifting works without it.
+              </p>
+              <div class="row">
+                <a class="btn lg dark" href="https://cloud.shiftingcode.com/"
+                  >Go to Shifting Anywhere<svg aria-hidden="true"><use href="#i-arrow-right" /></svg></a
+                ><span>By invite for now</span>
               </div>
             </div>
-            <div class="place" role="tabpanel" id="ticket-place" aria-labelledby="ticket-tab" tabindex="0">
-              <p><strong>Start from a ticket.</strong> Its description and comments go along, and a To Do ticket moves to In Progress.</p>
-              <div class="shot">
-                <img src="assets/app-start-ticket.webp" width="2080" height="1360" loading="lazy" alt="A Jira ticket about failing uploads, with its description, its comments and the button Start task." />
-              </div>
-            </div>
-            <div class="place" role="tabpanel" id="issue-place" aria-labelledby="issue-tab" tabindex="0">
-              <p><strong>Start from an issue.</strong> The same button on GitHub’s and GitLab’s issues, with the description and the comments.</p>
-              <div class="shot">
-                <img src="assets/app-start-issue.webp" width="2080" height="1360" loading="lazy" alt="The same problem as an issue, with the button Start task in its header." />
-              </div>
-            </div>
-            <div class="place" role="tabpanel" id="email-place" aria-labelledby="email-tab" tabindex="0">
-              <p><strong>Start from an email.</strong> “Ask about this” opens a new task about it. The agent reads the email and the answers to it.</p>
-              <div class="shot">
-                <img src="assets/app-start-email.webp" width="2080" height="1360" loading="lazy" alt="An email that asks for a larger upload limit, with the button Ask about this." />
-              </div>
-            </div>
-            <div class="place" role="tabpanel" id="page-place" aria-labelledby="page-tab" tabindex="0">
-              <p><strong>Start from a web page.</strong> Press “Ask” beside the page, say what to do, and start. Its text and links go along.</p>
-              <div class="shot">
-                <img src="assets/app-start-page.webp" width="2080" height="1360" loading="lazy" alt="A wiki page about upload limits. Beside it, the words for the task and the button Start a task." />
-              </div>
-            </div>
-            <div class="place" role="tabpanel" id="pull-place" aria-labelledby="pull-tab" tabindex="0">
-              <p><strong>Go on from a merge.</strong> “Start the next task” takes along what is still open, and the agent knows what was asked and answered before.</p>
-              <div class="shot">
-                <img src="assets/app-start-pull.webp" width="2080" height="1360" loading="lazy" alt="A merged pull request with an open comment from a reviewer, and the button Start the next task." />
-              </div>
-            </div>
-            <div class="place" role="tabpanel" id="words-place" aria-labelledby="words-tab" tabindex="0">
-              <p><strong>Or just say it.</strong> Press ⌘J, or ⌥Space in any other app, and type or speak.</p>
-              <div class="shot">
-                <img src="assets/app-start-words.webp" width="2080" height="1360" loading="lazy" alt="The Assistant’s bar over Home, with a sentence about the upload page and the button New task." />
-              </div>
-            </div>
-            <div class="place" role="tabpanel" id="task-place" aria-labelledby="task-tab" tabindex="0">
-              <p><strong>The agent knows where it came from.</strong> One line shows what it was given: what the work started from, what that links to, and what was found out before.</p>
-              <div class="shot">
-                <img src="assets/app-start-task.webp" width="2080" height="1360" loading="lazy" alt="The task that started from the ticket. The line Context names the ticket, the earlier answer, the Slack channel, a wiki page, an issue and a merged pull request." />
-              </div>
-            </div>
-            <div class="place" role="tabpanel" id="result-place" aria-labelledby="result-tab" tabindex="0">
-              <p><strong>And it all ends in one pull request.</strong> It shows where it came from and what was said about it. Its merge can tell the channel, close the ticket and start the next task.</p>
-              <div class="shot">
-                <img src="assets/app-start-result.webp" width="2080" height="1360" loading="lazy" alt="The pull request. The line under its title says that it came from Slack, an earlier answer and the ticket. Beside it: its task, what happens when it merges, the linked issues and the messages." />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-      <section class="band" aria-labelledby="why-title">
-        <div class="wrap frame pillars">
-          <h2 id="why-title">Agents help.<br />You decide.</h2>
-          <div>
-            <div class="pillar">
-              <span class="icon" aria-hidden="true"
-                ><svg viewBox="0 0 256 256"><path d="M152,96H104a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V104A8,8,0,0,0,152,96Zm-8,48H112V112h32Zm88,0H216V112h16a8,8,0,0,0,0-16H216V56a16,16,0,0,0-16-16H160V24a8,8,0,0,0-16,0V40H112V24a8,8,0,0,0-16,0V40H56A16,16,0,0,0,40,56V96H24a8,8,0,0,0,0,16H40v32H24a8,8,0,0,0,0,16H40v40a16,16,0,0,0,16,16H96v16a8,8,0,0,0,16,0V216h32v16a8,8,0,0,0,16,0V216h40a16,16,0,0,0,16-16V160h16a8,8,0,0,0,0-16Zm-32,56H56V56H200v95.87s0,.09,0,.13,0,.09,0,.13V200Z" /></svg
-              ></span>
-              <h3>Your models</h3>
-              <p>Codex, Claude Code, Antigravity, or your own API key.</p>
-            </div>
-            <div class="pillar">
-              <span class="icon" aria-hidden="true"
-                ><svg viewBox="0 0 256 256"><path d="M232,168h-8V72a24,24,0,0,0-24-24H56A24,24,0,0,0,32,72v96H24a8,8,0,0,0-8,8v16a24,24,0,0,0,24,24H216a24,24,0,0,0,24-24V176A8,8,0,0,0,232,168ZM48,72a8,8,0,0,1,8-8H200a8,8,0,0,1,8,8v96H48ZM224,192a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8v-8H224ZM152,88a8,8,0,0,1-8,8H112a8,8,0,0,1,0-16h32A8,8,0,0,1,152,88Z" /></svg
-              ></span>
-              <h3>Local first</h3>
-              <p>Conversations, working copies, and your voice stay on your Mac.</p>
-            </div>
-            <div class="pillar">
-              <span class="icon" aria-hidden="true"
-                ><svg viewBox="0 0 256 256"><path d="M72,128a134.63,134.63,0,0,1-14.16,60.47,8,8,0,1,1-14.32-7.12A118.8,118.8,0,0,0,56,128,71.73,71.73,0,0,1,83,71.8,8,8,0,1,1,93,84.29,55.76,55.76,0,0,0,72,128Zm56-8a8,8,0,0,0-8,8,184.12,184.12,0,0,1-23,89.1,8,8,0,0,0,14,7.76A200.19,200.19,0,0,0,136,128,8,8,0,0,0,128,120Zm0-32a40,40,0,0,0-40,40,8,8,0,0,0,16,0,24,24,0,0,1,48,0,214.09,214.09,0,0,1-20.51,92A8,8,0,1,0,146,226.83,230,230,0,0,0,168,128,40,40,0,0,0,128,88Zm0-64A104.11,104.11,0,0,0,24,128a87.76,87.76,0,0,1-5,29.33,8,8,0,0,0,15.09,5.33A103.9,103.9,0,0,0,40,128a88,88,0,0,1,176,0,282.24,282.24,0,0,1-5.29,54.45,8,8,0,0,0,6.3,9.4,8.22,8.22,0,0,0,1.55.15,8,8,0,0,0,7.84-6.45A298.37,298.37,0,0,0,232,128,104.12,104.12,0,0,0,128,24ZM94.4,152.17A8,8,0,0,0,85,158.42a151,151,0,0,1-17.21,45.44,8,8,0,0,0,13.86,8,166.67,166.67,0,0,0,19-50.25A8,8,0,0,0,94.4,152.17ZM128,56a72.85,72.85,0,0,0-9,.56,8,8,0,0,0,2,15.87A56.08,56.08,0,0,1,184,128a252.12,252.12,0,0,1-1.92,31A8,8,0,0,0,189,168a8.39,8.39,0,0,0,1,.06,8,8,0,0,0,7.92-7,266.48,266.48,0,0,0,2-33A72.08,72.08,0,0,0,128,56Zm57.93,128.25a8,8,0,0,0-9.75,5.75c-1.46,5.69-3.15,11.4-5,17a8,8,0,0,0,5,10.13,7.88,7.88,0,0,0,2.55.42,8,8,0,0,0,7.58-5.46c2-5.92,3.79-12,5.35-18.05A8,8,0,0,0,185.94,184.26Z" /></svg
-              ></span>
-              <h3>Your call</h3>
-              <p>You choose what reaches GitHub or GitLab.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-      <section class="band" aria-labelledby="iphone-title">
-        <div class="wrap frame feature">
-          <div class="feature-copy">
-            <p class="eyebrow">iPhone · On the App Store</p>
-            <h2 id="iphone-title">Your Mac's work,<br />in your pocket.</h2>
-            <p>Decide, follow your agents, and check pull requests away from your desk. It pairs with your Mac over Wi-Fi and iCloud.</p>
-            <a class="more" href="https://apps.apple.com/app/id6834653549">Download on the App Store <span aria-hidden="true">›</span></a>
-            <a class="more" href="guide-iphone.html">Read the iPhone guide <span aria-hidden="true">›</span></a>
-          </div>
-          <figure class="shot phone">
-            <picture>
-              <source srcset="assets/app-iphone.jpg" media="(prefers-reduced-motion: reduce)" />
-              <img src="assets/app-iphone.webp" width="603" height="1311" loading="lazy"
-                alt="Shifting on iPhone. Decide allows a command once with a few seconds to undo and moves to the next question, Today shows a pick, then Work opens a pull request and its checks, and the Assistant answers what is left on a task." />
-            </picture>
-          </figure>
-        </div>
-      </section>
-      <section class="band" id="get-started" aria-labelledby="start-title">
-        <div class="wrap frame cta">
-          <div>
-            <p class="eyebrow">Open source<span class="cursor" aria-hidden="true"></span></p>
-            <h2 id="start-title">Start with one repository.</h2>
-          </div>
-          <div class="actions">
-            <a class="button primary" data-macos-download href="https://github.com/shifting-labs/shifting/releases/latest"
-              >Download for Mac · Apple silicon</a
-            ><a class="text-link" href="https://github.com/shifting-labs/shifting/blob/main/CONTRIBUTING.md"
-              >Contribute on GitHub →</a
+            <figure
+              class="film chat"
+              data-steps="1.2 2.6 1.2 1.7 1.8 2.3 1.5 4.8"
+              data-still="7"
+              aria-label="A chat about pull request 41: you press Fix under a comment, both of you see how far your agent is, then it’s approved and merged"
             >
+              <div class="stage app" aria-hidden="true">
+                <p class="who"><i class="face">J</i><b>jane-example</b><small>3 repositories in common</small></p>
+                <div class="log">
+                  <p class="bubble mine">Could you take a look at <b>#41</b>?</p>
+                  <div class="grow" data-in="1">
+                    <div>
+                      <p class="bubble">Almost there. One thing before I approve:</p>
+                      <div class="asks">
+                        <p>
+                          <code>payments.ts:42</code><span class="late swap" data-in="5">Outdated</span><span>#41</span
+                          ><em class="swap" data-in="6"
+                            ><svg aria-hidden="true"><use href="#i-circle-check" /></svg>Resolved</em
+                          >
+                        </p>
+                        <p class="by"><i class="face">J</i><b>jane-example</b></p>
+                        <p>If the answer gets lost, the next try charges the card again.</p>
+                        <p>
+                          <b data-click="2"
+                            ><svg aria-hidden="true"><use href="#i-code-xml" /></svg><span class="swap" data-in="0" data-out="3">Fix</span
+                            ><span class="swap" data-in="3">Open task</span></b
+                          ><span>Open pull request</span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="grow" data-in="3">
+                    <div>
+                      <div class="shared">
+                        <p>
+                          <img src="assets/agent.svg" width="30" height="30" alt="" /><span
+                            ><b>Your agent</b
+                            ><small
+                              ><span class="swap" data-in="3" data-out="5">Fixes</span
+                              ><span class="swap" data-in="5">Fixed</span> jane-example’s comment</small
+                            ></span
+                          >
+                        </p>
+                        <p class="swap" data-in="3" data-out="4">
+                          <svg class="turns" aria-hidden="true"><use href="#i-loader-circle" /></svg>Reading the code
+                        </p>
+                        <p class="swap" data-in="4" data-out="5">
+                          <svg class="turns" aria-hidden="true"><use href="#i-loader-circle" /></svg>Changing the code
+                        </p>
+                        <p class="swap" data-in="5">
+                          <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>Pushed<code>8be21f0</code
+                          ><small>Tests passed</small>
+                        </p>
+                        <p class="swap" data-in="3" data-out="5">
+                          <svg aria-hidden="true"><use href="#i-share-2" /></svg>jane-example sees these steps
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="grow" data-in="6">
+                    <div>
+                      <p class="event">
+                        <svg class="good" aria-hidden="true"><use href="#i-circle-check" /></svg>jane-example approved <b>#41</b>
+                      </p>
+                    </div>
+                  </div>
+                  <div class="grow" data-in="7">
+                    <div>
+                      <p class="event">
+                        <svg class="merged" aria-hidden="true"><use href="#i-git-merge" /></svg>You merged <b>#41</b>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <svg class="pointer" viewBox="0 0 24 24"><path d="M5 2.5v17l4.6-4.3 2.9 6.6 2.8-1.2-2.9-6.5H19z" /></svg>
+              </div>
+            </figure>
           </div>
         </div>
+      </section>
+      <section class="end" id="get-started">
+        <svg class="emblem" viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="31.8" />
+          <path d="M37.1 37.9 43.2 62.1M56.8 37.9 62.9 62.1" />
+          <path class="on" d="M47 37.9 53 62.1" />
+        </svg>
+        <h2>Start with one repository.</h2>
+        <div class="row">
+          <a class="btn primary lg for-mac" data-macos-download href="https://github.com/shifting-labs/shifting/releases/latest"
+            ><svg aria-hidden="true"><use href="#i-download" /></svg>Download for Mac</a
+          >
+          <a class="btn primary lg for-phone" href="https://apps.apple.com/app/id6834653549">Get the iPhone app</a>
+          <a class="btn lg" href="https://github.com/shifting-labs/shifting">Read the code</a>
+        </div>
+        <p>
+          Free. For Macs with Apple silicon and macOS 14 or newer.
+          <a href="https://github.com/shifting-labs/shifting/releases/latest">Release notes</a>
+        </p>
       </section>
     </main>
-    <footer class="footer wrap">
-      <a class="brand" href="index.html"
-        ><img src="assets/logo.svg" width="24" height="24" alt="" />Shifting</a
-      >
-      <p>Review is all you need.</p>
+    <footer class="foot wrap">
+      <a class="brand" href="index.html"><img src="assets/logo.svg" width="24" height="24" alt="" />Shifting</a>
+      <span>Review is all you need.</span>
       <nav aria-label="Footer navigation">
-        <a href="documentation.html">Docs</a><a href="design.html">Design</a
-        ><a href="paper-working-context.html">Paper</a
+        <a href="documentation.html">Docs</a><a href="design.html">Design</a><a href="paper-working-context.html">Paper</a
+        ><a href="privacy.html">Privacy</a><a href="https://cloud.shiftingcode.com/">Shifting Anywhere</a
         ><a href="https://github.com/shifting-labs/shifting">Source</a
         ><a href="https://github.com/shifting-labs/shifting/blob/main/LICENSE">Apache 2.0</a>
       </nav>

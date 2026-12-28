@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'website/dist/**'
+      # The front page plays its drawings with the same script.
+      - 'website/cloud/play.js'
       - '.github/workflows/website.yml'
   workflow_dispatch:
 

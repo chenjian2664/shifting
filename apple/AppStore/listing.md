@@ -19,9 +19,9 @@ that many hours and minutes. Upload them in file order.
 | Primary category | Developer Tools |
 | Secondary category | Productivity |
 | Price | Free |
-| Privacy policy URL | https://shifting-labs.github.io/shifting/privacy.html |
+| Privacy policy URL | https://shiftingcode.com/privacy.html |
 | Support URL | https://github.com/shifting-labs/shifting/issues |
-| Marketing URL | https://shifting-labs.github.io/shifting/ |
+| Marketing URL | https://shiftingcode.com/ |
 | Copyright | 2026 Shifting Labs |
 
 Availability: every country and region except China mainland, iPhone only. Leave
@@ -70,7 +70,7 @@ GitHub or GitLab with your own token. Shifting collects nothing unless you turn
 on its online service. Then what your own devices tell each other passes through
 it locked, and it keeps your chats for 3 months.
 
-Requires Shifting for Mac, free at shifting-labs.github.io/shifting, and the
+Requires Shifting for Mac, free at shiftingcode.com, and the
 same iCloud account on your iPhone and Macs. To look around first, open
 Settings and tap Explore with sample data.
 

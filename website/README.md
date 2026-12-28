@@ -1,49 +1,48 @@
 # Shifting website
 
 The product landing page, user documentation, and design overview are
-static HTML and CSS in `dist/`. They need no dependency installation or build
-step. The logo comes from the repository's `assets/logo.svg`; typography uses
-Geist and Geist Mono from Google Fonts with system fallbacks. Icons are inline
-[Phosphor](https://phosphoricons.com) paths (MIT), except the GitLab card's
-tanuki from [Simple Icons](https://simpleicons.org) (CC0), which the app also
-uses, and those of `cloud.html` from [Lucide](https://lucide.dev) (ISC). No
-analytics, account system, or application data is embedded.
+static HTML, CSS and a little JavaScript in `dist/`. They need no dependency
+installation or build step, and load nothing from outside but the download's
+address. The logo comes from the repository's `assets/logo.svg`. Icons are the
+app's own, [Lucide](https://lucide.dev) (ISC); the paper's one is from
+[Phosphor](https://phosphoricons.com) (MIT). No analytics, account system, or
+application data is embedded.
 
 The landing page's download buttons resolve the latest stable GitHub release's
 Apple silicon DMG through the public GitHub API. They fall back to the latest
-release page if the request fails or no matching installer is available. The
-release-notes link also offers the ZIP. Verify the resolver with
+release page if the request fails or no matching installer is available. Whoever
+comes with a phone gets the iPhone app instead. Verify the resolver with
 `node --test scripts/website-download.test.mjs` from the repository root.
 
-The landing page stays short: a headline with one line, the tools it works
-with, the Assistant's band with its loop, four steps, and links to its guide
-and the design paper, the places where a task starts, three values, the iPhone
-row, and the download, each with a sentence or two. Framed bands separate the sections, and screenshots sit on
-flat gray panels. Put feature details in the guides, not on the landing page.
-Every page's header links the paper.
+The landing page has one idea, from the logo: three lines, and the one in the
+middle is lit. Agents write more lines than anyone can read, and Shifting lights
+the one that needs you. So yellow (`--lit`) stands for that alone, in every
+section, and for the download, which is what the page asks for. The page opens
+and ends as the logo's tile. The lines that rise behind the first window are
+drawn by `home.js`: one column for each agent, and an agent that waits for an
+answer stops writing, with its last line lit, for as long as its card is open.
 
-The places where a task starts are tabs over one picture (`start.js`). While they
-are in sight they go through once and rest on the pull request. Pointing at them
-or the focus inside holds them; the button beside them or picking one ends it.
-Under reduced motion they stay on the first, and without the script all of them
-show one below the other.
+It explains by drawings that move, one claim each, with a sentence or two. They
+are plain HTML in the app's own look and words, and show only what the app can
+do: when one of its screens changes, so does its drawing. The sample data is
+invented. `play.js` plays them, the same as for the service's overview; it and
+the fonts are links into `cloud/`, which the deployment follows. How a film's
+steps are marked is told below. Put feature details in the guides, not on the
+landing page.
 
-Keep the visual system closed. The dark values at the top of `style.css` are
-tinted toward one blue accent, filled for the call to action and lighter for
-links, labels and focus. The primary button
-and the landing hero carry the accent's soft glow, and hero headings a gradient
-on their text. The logo keeps its own violet. Font sizes use the Tailwind
-type scale with its paired line heights, and spacing uses 0, 2, 4, 8, 12, 16,
-24, 32, 40, 48, 64, 80, or 96 pixels. Motion uses the shared `--ease` curve,
-300 ms for color and 700 ms for the one-time section rise in `reveal.js`,
-which keeps the fade and drops the movement under reduced motion. Labels use
-sentence case.
+Keep the visual system closed. What all pages share stands at the top of
+`style.css`: the logo's violet, its yellow, and tints of the violet for
+surfaces, each with a light and a dark side (`light-dark()`). The reading pages
+follow the visitor's system; the landing page is always light, and its own
+layout is in `home.css`. Motion uses the shared `--ease` curve. Under reduced
+motion nothing travels, and each drawing shows its most telling step
+(`data-still`). Labels use sentence case.
 
 The service's pages, in [`cloud/`](cloud/), are a site of their own: the overview,
 the docs that say what's different from Shifting and what the service promises,
 and what it keeps about people. The service's server has them at the root of its
-address, and this site doesn't publish them: its `cloud.html` only says that the
-service is coming. Shifting's pages describe Shifting alone; whatever is true
+address, and this site doesn't publish them: its `cloud.html` only leads
+there. Shifting's pages describe Shifting alone; whatever is true
 only of the service belongs in `cloud/`. The folder brings its own styles, fonts
 and pictures and loads nothing from outside, and its links to Shifting's pages
 are whole addresses. A part people can't use yet says "Work in progress", and a
@@ -76,9 +75,10 @@ keyboard alone, and under reduced motion.
 
 ## Publish with GitHub Pages
 
-The public address is [shifting-labs.github.io/shifting](https://shifting-labs.github.io/shifting/).
+The public address is [shiftingcode.com](https://shiftingcode.com/).
 Enable it once in the repository's **Settings → Pages → Build and deployment**
-by selecting **GitHub Actions** as the source.
+by selecting **GitHub Actions** as the source. The domain stands
+there too, under **Custom domain**; the old `github.io` address leads to it.
 
 The [Deploy website workflow](../.github/workflows/website.yml) publishes
 `website/dist/` when that directory or the workflow changes on `main`. It can
@@ -95,8 +95,8 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory website/dist
 
 Open `http://127.0.0.1:4173/`. The service's pages preview the same way from
 `website/cloud`. Check the landing page, Docs index, eight topic
-guides, design page, the design paper and its Save as PDF print layout, `cloud.html`, and `404.html`; also check navigation,
-topic links, section reveals, the still cursor under reduced motion, and
+guides, design page, the design paper and its Save as PDF print layout, and `404.html`; also check navigation,
+topic links, both color schemes, the stills under reduced motion, and
 narrow layouts after edits. GitHub Pages serves `404.html` for missing pages;
 its relative links resolve for missing top-level pages only. The user guide lives in [`documentation.md`](documentation.md) and
 is presented in the Docs index (`dist/documentation.html`) and eight focused
@@ -113,19 +113,12 @@ publish internal specifications, implementation notes, or unverified release
 claims.
 
 The `dist/assets/app-*` images show the app's actual React components in its
-dark palette, captured at 2× scale. The landing page shows the Assistant on
-Home, the places where a task starts, and the iPhone app; the Assistant guide
-shows the open bar and dictation; the Agents guide shows what a started task
-knows, the pull request it ends in, and the two ways to add a rule; the iPhone
-guide shows the iPhone app.
-`app-development.jpg` and `app-ask-agent.jpg` are the app's own onboarding
-previews (`frontend/src/onboarding/FeaturePreview.tsx` imports them); the
-website does not show them. They show the whole app at 1440 × 900 with the
-Tasks list in `example/harbor`: a finished task beside its Changes, and the
-same task's draft pull request with a reviewer's comment and its open private
-thread. Their light copies are `development-light.jpg` and `review-light.jpg`
-in `frontend/src/onboarding/assets`, and `assistant-light.jpg` there is cut
-from `assistant-light.png` like `app-assistant.jpg`.
+dark palette, captured at 2× scale. The Assistant guide shows the open bar and
+dictation; the Agents guide shows what a started task knows, the pull request it
+ends in, and the two ways to add a rule; the iPhone guide shows the iPhone app.
+The repository README shows Home, that pull request and the iPhone app. Take
+them again when these screens change: the tests below fail where a picture would
+show something that couldn't be loaded.
 
 `app-assistant.jpg` comes from the Assistant browser test's screenshot mode,
 cropped from the dark capture: from `frontend/`, run
@@ -147,8 +140,7 @@ default dictation setting does: once the words stop, the strip counts down in
 real seconds and the words send themselves. The still is `frame-08.png`, where
 the strip shows the words as heard and the countdown starting.
 
-`app-home.webp` and its reduced-motion still `app-home.jpg` show the
-Assistant's band loop on Home. They come from
+`app-home.webp` shows Home's decisions one after the other. It comes from
 `src/home/homeMovieBrowser.test.ts`: from `frontend/`, run it with
 `SHIFTING_HOME_MOVIE_FRAMES=<folder>` through `npx vitest run`. Decide shows a
 pull request's description, goes down to the drafted reply and sends it,
@@ -156,20 +148,15 @@ answers an agent's question, and merges the user's approved pull request, one
 card at a time and each after its five seconds with Undo; Today then offers the
 next pick, and Start marks it as started. Encode the frames in order as an
 animated WebP at their full 2200 × 1400 size, with each frame's hold and
-quality 70, for example Pillow's `save_all` with `duration` and `method=6`. The
-still is the first frame as a JPEG.
+quality 70, for example Pillow's `save_all` with `duration` and `method=6`.
 
-The nine `app-start-*.webp` show the places where a task starts, what its agent
-knows, and the pull request it ends in, all from one made-up story in
-`example/harbor`. They come from `src/startPlacesBrowser.test.ts`: from
+`app-start-task.webp` shows what a started task's agent knows, and
+`app-start-result.webp` the pull request it ends in, both from one made-up story
+in `example/harbor`. They come from `src/startPlacesBrowser.test.ts`: from
 `frontend/`, run it with `SHIFTING_START_PLACES_PICTURES=<folder>` through
-`npx vitest run`. It writes one dark 2× PNG for each, named after it. At the seven
-places a ring stands around what to press; the test then presses it and checks
-that what follows has what stood there: the task that starts, the box of a new
-task, or the message to the Assistant. Encode each at its full 2080 × 1360 size as
-a still WebP with quality 80 and `method=6`.
-The web page in one of them is a stand-in, since the app draws real pages in a
-view of their own.
+`npx vitest run`. It writes one dark 2× PNG for each place a task starts from,
+and these two last, as `task` and `result`. Encode them at their full
+2080 × 1360 size as still WebPs with quality 80 and `method=6`.
 
 `app-rules.webp` and its reduced-motion still `app-rules.jpg` show Settings →
 Rules and Add a rule over it. They come from `src/rules/rulesMovieBrowser.test.ts`:
