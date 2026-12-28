@@ -287,6 +287,8 @@ public class AgentConfiguration
                         .mcpServers(task -> mcpServers.sessionServers(task.workspaceId().orElseThrow(), task.defaults().mcpServerIds()))
                         .issueBound(taskId -> workOrigins.getObject().bound(taskId))
                         .privateGiven(task -> privateItems.getObject().given(task))
+                        .hostClosed(task -> privateItems.getObject().hostClosed(task))
+                        .closedFolders(task -> privateItems.getObject().closedFolders(task))
                         .features(taskTools)
                         .build(),
                 new ReviewTurnInputResolver()

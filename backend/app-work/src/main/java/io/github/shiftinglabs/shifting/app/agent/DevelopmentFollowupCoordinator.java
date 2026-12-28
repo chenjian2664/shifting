@@ -39,6 +39,7 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.domain.CreatedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestReplacement;
@@ -89,6 +90,7 @@ public class DevelopmentFollowupCoordinator
     private final TaskPullRequestOwnership ownership;
     private final HeldAnswers held;
     private final TaskTurnWords words;
+    private final EarlyBackportStore early;
     private final ConcurrentMap<TaskId, Accepted> accepted = new ConcurrentHashMap<>();
     private final ConcurrentMap<TaskId, PendingPublication> publications = new ConcurrentHashMap<>();
 
@@ -96,8 +98,9 @@ public class DevelopmentFollowupCoordinator
             CiAutofixService ciAutofix, WorkspaceHostingService hosting, HostingIntegrations integrations, Clock clock,
             DevelopmentBranchService branches, ReviewFixService reviewFixes,
             HostingConnectionService connections, PullRequestReplacementStore replacements, IssueDevelopmentService development, TextOnlyHelper textOnly, ReviewRound reviewRound,
-            TaskPullRequestOwnership ownership, HeldAnswers held, TaskTurnWords words)
+            TaskPullRequestOwnership ownership, HeldAnswers held, TaskTurnWords words, EarlyBackportStore early)
     {
+        this.early = requireNonNull(early, "early is null");
         this.reviewRound = requireNonNull(reviewRound, "reviewRound is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.held = requireNonNull(held, "held is null");
@@ -687,7 +690,8 @@ public class DevelopmentFollowupCoordinator
         }
         WorkspaceHostingRead selected = publicationHosting(window.baseline());
         CreatedPullRequest created = integrations.of(selected.target()).writer().create(selected.target(),
-                route.headRepository(), route.headBranch(), route.baseBranch(), cleanTitle, route.server().provider().withoutCommands(cleanBody), true);
+                route.headRepository(), route.headBranch(), route.baseBranch(), early.withoutLinks(taskId, cleanTitle),
+                early.withoutLinks(taskId, route.server().provider().withoutCommands(cleanBody)), true);
         return "Pushed " + window.localHead() + "; created draft pull request " + created.url();
     }
 

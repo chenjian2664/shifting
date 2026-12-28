@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import lombok.Builder;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -63,16 +64,20 @@ public final class TaskToolCatalog
     private final Function<AgentTask, List<McpServer>> mcpServers;
     private final Predicate<String> issueBound;
     private final Predicate<AgentTask> privateGiven;
+    private final Predicate<AgentTask> hostClosed;
+    private final Function<AgentTask, List<Path>> closedFolders;
 
     @Builder
     private TaskToolCatalog(BridgeResolver<ReviewBridge> reviews, List<TaskTools> features, Function<AgentTask, List<McpServer>> mcpServers, Predicate<String> issueBound,
-            Predicate<AgentTask> privateGiven)
+            Predicate<AgentTask> privateGiven, Predicate<AgentTask> hostClosed, Function<AgentTask, List<Path>> closedFolders)
     {
         this.reviews = requireNonNull(reviews, "reviews is null");
         this.features = Maps.uniqueIndex(features, TaskTools::group);
         this.mcpServers = requireNonNull(mcpServers, "mcpServers is null");
         this.issueBound = requireNonNull(issueBound, "issueBound is null");
         this.privateGiven = requireNonNull(privateGiven, "privateGiven is null");
+        this.hostClosed = requireNonNull(hostClosed, "hostClosed is null");
+        this.closedFolders = requireNonNull(closedFolders, "closedFolders is null");
     }
 
     /** Whether a review offers its subagents the context they read; a review that does not works alone. */
@@ -97,6 +102,18 @@ public final class TaskToolCatalog
     public boolean privateGiven(AgentTask task)
     {
         return privateGiven.test(task);
+    }
+
+    /** Whether this task works on one side of a backport that the other side must not hear of, so it gets no login to a code host. */
+    public boolean hostClosed(AgentTask task)
+    {
+        return hostClosed.test(task);
+    }
+
+    /** The folders of other projects that this task may not read. */
+    public List<Path> closedFolders(AgentTask task)
+    {
+        return closedFolders.apply(task);
     }
 
     public SessionTools forSession(AgentTask task, AgentPermissionScope scope, AgentApprovalHandler approvals)

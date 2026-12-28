@@ -83,6 +83,7 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceProvisioningService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.CiResult;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.FailureEvidence;
@@ -198,6 +199,7 @@ class TestCiAutofixService
     private PullRequestCi ci;
     private CiLogReader ciLogs;
     private final PullRequestWriter writer = mock(PullRequestWriter.class);
+    private final EarlyBackportStore early = mock(EarlyBackportStore.class);
     private final PullRequestContentReader contents = mock(PullRequestContentReader.class);
     private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
     private final WorkspaceStore workspaceStore = mock(WorkspaceStore.class);
@@ -2484,6 +2486,19 @@ class TestCiAutofixService
     }
 
     @Test
+    void theCopyOfAPullRequestThatHasNotMergedStaysADraft()
+    {
+        CiAutofixRun run = greenDevelopmentRun("owned-early");
+        when(ci.deliveryChecks(any(), anyInt())).thenAnswer(_ -> deliveryChecks(true, ImmutableList.of(), ImmutableList.of()));
+        when(early.holdsDraft(run.scope().parentTaskId().orElseThrow())).thenReturn(true);
+
+        run = service.advance(service.advance(run.id()).id());
+
+        assertThat(run.finishReason()).contains(FinishReason.GREEN);
+        verify(writer, never()).markReady(any(), anyInt());
+    }
+
+    @Test
     void greenDevelopmentRunWaitsForEveryPullRequestCheckBeforeMarkingTheDraftReady()
     {
         CiAutofixRun run = greenDevelopmentRun("owned-ready");
@@ -2889,7 +2904,8 @@ class TestCiAutofixService
                 requestedClock,
                 requestedOwnership,
                 recovery,
-                mock(TextOnlyHelper.class));
+                mock(TextOnlyHelper.class),
+                early);
     }
 
     private AtomicReference<BranchRebase> deferRebases(boolean completeAfterFirst)

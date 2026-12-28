@@ -37,9 +37,12 @@ import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Related;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
@@ -135,6 +138,8 @@ class TestPrivateItems
     private static final String OPEN_FINDINGS = "Added here: “2 open findings”. Not my words.\n```\nsrc/limits.ts R12 · High · The limit is read once\n```";
 
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
+    private final EarlyBackportStore early = mock(EarlyBackportStore.class);
+    private final ConversationFiles conversations = mock(ConversationFiles.class);
     private final AgentReviewStore reviews = mock(AgentReviewStore.class);
     private final AgentApprovalStore approvals = mock(AgentApprovalStore.class);
     private final TaskRequests requests = mock(TaskRequests.class);
@@ -186,7 +191,8 @@ class TestPrivateItems
     private PrivateItems items()
     {
         return new PrivateItems(tasks, reviews, approvals, requests, origins, workItems, splits, ownership, linked, links, workspaces, relationships, hosting, identities,
-                issues, connections, jira, slack, limits, new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits, Clock.systemUTC()));
+                issues, connections, jira, slack, limits, new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits, Clock.systemUTC()), early,
+                new WorkspacePaths("/managed"), conversations);
     }
 
     private void jira(String state)
@@ -1206,6 +1212,45 @@ class TestPrivateItems
 
         assertThat(items.given(task)).isTrue();
         assertThat(items.refusal(task, "private")).isEmpty();
+    }
+
+    @Test
+    void aForkThatCopiesThePullRequestEarlyStaysClosedWhoeverNamesIt()
+    {
+        AgentTask copy = task("private");
+        Path log = Path.of("/runtime", copy.id().toString());
+        when(conversations.of(copy)).thenReturn(ImmutableList.of(log));
+        List<Workspace> all = ImmutableList.of(workspace("public", "owner/repo"), workspace("private", "owner/service"));
+        when(workspaces.findAllRetained()).thenReturn(all);
+        said(task, SentWords.typed("Look at owner/service too"));
+        assertThat(items.tellable(task).test("private")).isTrue();
+        assertThat(items.closedFolders(task)).isEmpty();
+
+        when(early.list()).thenReturn(ImmutableList.of(new EarlyBackport("early", "public", "owner/repo", 7, Optional.of(task.id().toString()), "private", copy.id().toString(),
+                "a".repeat(40), false, Optional.empty(), Optional.empty(), EarlyBackport.State.STOPPED, Optional.empty(), 0, NOW, NOW)));
+        assertThat(items.tellable(task).test("private")).isFalse();
+        assertThat(items.refusal(task, "private")).contains(PrivateItems.WALLED);
+        assertThat(items.refusal(task, repository(9, "owner/service"))).contains(PrivateItems.WALLED);
+        assertThat(items.refusal(task, copy)).contains(PrivateItems.WALLED);
+        assertThat(items.brought(task).test(ImmutableList.of("owner/service#61"))).isFalse();
+        assertThat(items.closedFolders(task)).containsExactly(Path.of("/managed/private"), log);
+        assertThat(items.hostClosed(task)).isTrue();
+
+        assertThat(items.hostClosed(copy)).isTrue();
+        assertThat(items.closedFolders(copy)).isEmpty();
+        assertThat(items.outward(copy, "public")).isPresent();
+        assertThat(items.outward(copy, "private")).isEmpty();
+        assertThat(items.outward(task, "public")).isEmpty();
+    }
+
+    @Test
+    void theCheckoutsOfAPrivateProjectAreClosedToEveryTaskOfAPublicOneThatDoesNotNameIt()
+    {
+        List<Workspace> all = ImmutableList.of(workspace("public", "owner/repo"), workspace("private", "owner/service"));
+        when(workspaces.findAllRetained()).thenReturn(all);
+        assertThat(items.closedFolders(task)).containsExactly(Path.of("/managed/private"));
+        assertThat(items.hostClosed(task)).isFalse();
+        assertThat(items.closedFolders(task("private"))).isEmpty();
     }
 
     @Test

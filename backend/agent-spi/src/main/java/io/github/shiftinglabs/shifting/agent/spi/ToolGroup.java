@@ -30,6 +30,7 @@ public enum ToolGroup
     LOOK_UP(ToolGroup::ownWork),
     DEVELOPMENT(ToolGroup::ownWork),
     RELATED_WORK(ToolGroup::ownWork),
+    EARLY_BACKPORT(ToolGroup::ownWork),
     JIRA(ToolGroup::writesAsTheUser),
     MAIL(ToolGroup::writesAsTheUser),
     STEPS(ToolGroup::writesAsTheUser),

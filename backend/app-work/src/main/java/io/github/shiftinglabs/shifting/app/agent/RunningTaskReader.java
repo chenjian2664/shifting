@@ -38,6 +38,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.CheckProgress;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickLifecycle;
@@ -115,13 +116,14 @@ public class RunningTaskReader
     private final SlackHandoffStore handoffs;
     private final HomeTaskStartStore homeStarts;
     private final BackportChainStore chains;
+    private final EarlyBackportStore early;
     private final Clock clock;
 
     public RunningTaskReader(WorkspaceStore workspaces, AgentTaskStore tasks, AgentTurnStore turns, AgentApprovalStore approvals, QueuedInputStore queues,
             AgentReviewStore reviews, CherryPickExecutionStore cherryPicks, CiAutofixStore ciFixes, CiAutofixService ciAutofix, PullRequestStore pullRequests,
             PrDetailStore pullDetails, TaskPullRequestOwnership ownership, RelatedWorkspaceWork related, IssueDevelopmentStore issues, JiraIssueTaskStore jiraIssues,
             ModelSettingsService models, TaskListDetailsStore details, RecentStore recent, SlackHandoffStore handoffs, HomeTaskStartStore homeStarts,
-            BackportChainStore chains, Clock clock)
+            BackportChainStore chains, EarlyBackportStore early, Clock clock)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
@@ -144,6 +146,7 @@ public class RunningTaskReader
         this.handoffs = requireNonNull(handoffs, "handoffs is null");
         this.homeStarts = requireNonNull(homeStarts, "homeStarts is null");
         this.chains = requireNonNull(chains, "chains is null");
+        this.early = requireNonNull(early, "early is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -179,6 +182,7 @@ public class RunningTaskReader
         chains.list().forEach(chain -> chain.requestingTaskId().ifPresent(asker -> IntStream.range(0, chain.hops().size())
                 .forEach(index -> cherryPicks.findByIdempotencyKey(chain.executionKey(index)).flatMap(CherryPickExecution::agentTaskId)
                         .ifPresent(copy -> parents.put(copy, asker)))));
+        early.list().forEach(copy -> copy.sourceTaskId().ifPresent(source -> parents.put(copy.targetTaskId(), source)));
         List<Group> groups = groups(retained, parents, pinned, pulls, since, now);
         Set<TaskId> ids = groups.stream().flatMap(group -> group.members().values().stream()).map(candidate -> candidate.task().id()).collect(toImmutableSet());
         Map<TaskId, AgentTurn> latest = turns.findLatest(ids);

@@ -22,11 +22,13 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
+import io.github.shiftinglabs.shifting.app.backport.EarlyBackportService;
 import io.github.shiftinglabs.shifting.app.cherrypick.CherryPickExecutionService;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.rebase.BranchRebaseService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun.Authorization;
@@ -245,7 +247,8 @@ class TestCiAutofixMonitoring
     private WorkflowMonitorJob monitor(CiAutofixStore store, AgentTaskStore taskStore, CiAutofixService service, AgentServingGate gate, Clock clock)
     {
         return new WorkflowMonitorJob(mock(CherryPickExecutionStore.class), mock(CherryPickExecutionService.class), store, service, pullRequests,
-                mock(BranchRebaseStore.class), mock(BranchRebaseService.class), mock(BackportChainStore.class), mock(BackportChainService.class), taskStore, gate, clock);
+                mock(BranchRebaseStore.class), mock(BranchRebaseService.class), mock(BackportChainStore.class), mock(BackportChainService.class),
+                mock(EarlyBackportStore.class), mock(EarlyBackportService.class), taskStore, gate, clock);
     }
 
     private static CiAutofixRun run()

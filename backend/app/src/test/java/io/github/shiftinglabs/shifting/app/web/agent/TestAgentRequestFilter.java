@@ -133,6 +133,8 @@ class TestAgentRequestFilter
             "POST, /api/workspaces/workspace-a/repository-context/spec-checks",
             "POST, /api/workspaces/workspace-a/memory/harvest",
             "POST, /api/workspaces/workspace-a/backport-chains",
+            "POST, /api/workspaces/workspace-a/pull-requests/7/early-backports",
+            "POST, /api/workspaces/workspace-a/early-backports/early-1/question",
             "POST, /api/workspaces/workspace-a/backport-chains/chain-1/resume"})
     void rejectsAgentOperationsUntilStartupRecoveryCompletes(String method, String path)
             throws Exception

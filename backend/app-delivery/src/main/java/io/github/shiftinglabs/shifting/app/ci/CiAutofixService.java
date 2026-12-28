@@ -53,6 +53,7 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceProvisioningService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.CiResult;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.FailureEvidence;
@@ -153,6 +154,7 @@ public class CiAutofixService
     private final DevelopmentCiOwnership ownership;
     private final ObjectProvider<AgentStartupRecovery> recovery;
     private final TextOnlyHelper textOnly;
+    private final EarlyBackportStore early;
     private final CiAutofixPromptBuilder promptBuilder = new CiAutofixPromptBuilder();
     private final Striped<Lock> advanceLocks = Striped.lock(64);
     private final CiInheritedFailures inheritedFailures;
@@ -177,8 +179,10 @@ public class CiAutofixService
             Clock clock,
             DevelopmentCiOwnership ownership,
             ObjectProvider<AgentStartupRecovery> recovery,
-            TextOnlyHelper textOnly)
+            TextOnlyHelper textOnly,
+            EarlyBackportStore early)
     {
+        this.early = requireNonNull(early, "early is null");
         this.textOnly = requireNonNull(textOnly, "textOnly is null");
         this.store = requireNonNull(store, "store is null");
         this.hosting = requireNonNull(hosting, "hosting is null");
@@ -1331,7 +1335,8 @@ public class CiAutofixService
         if (!checks.green()) {
             return Optional.of(run);
         }
-        if (checks.pullRequest().draft()) {
+        // A copy of a pull request that has not landed yet waits for it as a draft.
+        if (checks.pullRequest().draft() && !early.holdsDraft(run.scope().parentTaskId().orElseThrow())) {
             ownership.require(run);
             remote.integration().writer().markReady(remote.target(), number);
         }

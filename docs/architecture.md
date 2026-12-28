@@ -548,6 +548,20 @@ before Shifting read the new name, and when it watches them, so that this was so
 after the rename. Later the page may be a new repository's that nobody told Shifting
 about.
 
+A backport that runs before its pull request merges has a wall between its two sides
+when a public repository's pull request is copied into one that is not. `PrivateItems`
+keeps it, from the `early_backport` row, which is saved before the fork's task gets its
+first words. The tasks and reviews of the pull request can't have the fork named to
+them: its answers, memory and lists stay closed, also when the user names it. Neither
+side gets a login to the host, so Shifting publishes for both, and what the fork
+publishes links nowhere into the other repository. Apart from that wall, every task of
+a public repository finds the clones and worktrees of private ones closed on disk,
+unless the user brought that project to it. The sandbox enforces this; a build that
+Claude runs outside it is only told. What goes the other way is a request that the user
+sent: a public name in a fixed sentence, or their own words, in which every name must be
+in the public code. The fork's task reports causes through `report_backport_check` and
+writes none of it. The Assistant reads both sides and is not behind the wall.
+
 ### The pull request's page
 
 Asked for the story of a pull request, as that pull request's own page does, the

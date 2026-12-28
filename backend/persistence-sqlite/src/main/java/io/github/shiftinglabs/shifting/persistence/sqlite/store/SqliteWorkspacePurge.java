@@ -17,10 +17,12 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.core.backport.BackportChain;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
 import io.github.shiftinglabs.shifting.core.domain.RemoteSource;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.BackportChainEntity;
+import io.github.shiftinglabs.shifting.persistence.sqlite.entity.EarlyBackportEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.RemoteSourceEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.WorkspaceEntity;
 import jakarta.persistence.EntityManager;
@@ -54,6 +56,10 @@ final class SqliteWorkspacePurge
         if (entities.createQuery("FROM BackportChainEntity", BackportChainEntity.class).getResultList().stream()
                 .map(BackportChainEntity::toDomain).anyMatch(chain -> chain.involves(workspaceId)
                         && chain.state() != BackportChain.State.STOPPED && chain.state() != BackportChain.State.COMPLETED)) {
+            return true;
+        }
+        if (entities.createQuery("FROM EarlyBackportEntity", EarlyBackportEntity.class).getResultList().stream()
+                .map(EarlyBackportEntity::toDomain).anyMatch(backport -> backport.involves(workspaceId) && backport.state() == EarlyBackport.State.ACTIVE)) {
             return true;
         }
         Map<String, Object> parameters = ImmutableMap.of("workspaceId", workspaceId);

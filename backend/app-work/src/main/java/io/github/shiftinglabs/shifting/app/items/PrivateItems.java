@@ -34,8 +34,11 @@ import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Related;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
@@ -63,6 +66,7 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import org.springframework.stereotype.Component;
 
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -112,6 +116,8 @@ public class PrivateItems
     private static final Pattern REQUEST = Pattern.compile("(?i)(\\b(?:pr|mr|(?:pull|merge)[ -]request)s?[:\\s]\\s*[^\\s#]*)#(?=\\d)");
     // No task starts from an event any more, but one that did is still told by it.
     private static final Pattern GOOGLE = Pattern.compile("\\((?:Gmail message|Google Calendar event) \\S+\\)");
+    /** What the pull request's own side hears when it asks for the fork that copies it early. It asks nothing of the user, for no answer opens it. */
+    static final String WALLED = "Nothing of that repository is open here: this pull request is copied there before it merges, and what that finds stays there. Go on without it.";
     /** What was still open on the pull request that the user went on from: its findings, and its threads. */
     private static final Pattern OPEN_POINTS = Pattern.compile("Added here: “\\d+ open (?:finding|thread)s?”");
     // What everyone sees of a public repository. Its settings, security advisories and draft releases are not among it, and a GitLab issue may be
@@ -140,6 +146,9 @@ public class PrivateItems
     private final SlackGroup slack;
     private final SourceAccess access;
     private final HeldSources held;
+    private final EarlyBackportStore early;
+    private final WorkspacePaths paths;
+    private final ConversationFiles conversations;
     /** Tasks whose latest turn started with something private, so it cannot publish by itself. */
     private final Set<TaskId> guarded = ConcurrentHashMap.newKeySet();
     /** What a task's agent was told to ask the user for, each by all its names, so the turn that brings the answer starts with it. */
@@ -148,7 +157,7 @@ public class PrivateItems
     public PrivateItems(AgentTaskStore tasks, AgentReviewStore reviews, AgentApprovalStore approvals, TaskRequests requests, WorkOrigins origins, WorkItemStore workItems,
             RelatedWorkspaceWork splits, TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkLinkStore links, WorkspaceStore workspaces,
             WorkspaceRelationships relationships, WorkspaceHostingService hosting, HostingIdentityStore identities, RepositoryIssueStore issues, JiraConnections connections,
-            JiraClient jira, SlackGroup slack, SourceAccess access, HeldSources held)
+            JiraClient jira, SlackGroup slack, SourceAccess access, HeldSources held, EarlyBackportStore early, WorkspacePaths paths, ConversationFiles conversations)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -170,6 +179,9 @@ public class PrivateItems
         this.slack = requireNonNull(slack, "slack is null");
         this.access = requireNonNull(access, "access is null");
         this.held = requireNonNull(held, "held is null");
+        this.early = requireNonNull(early, "early is null");
+        this.paths = requireNonNull(paths, "paths is null");
+        this.conversations = requireNonNull(conversations, "conversations is null");
     }
 
     /** Whether anyone can read what this task publishes. */
@@ -193,6 +205,64 @@ public class PrivateItems
             guarded.remove(task.id());
         }
         return given;
+    }
+
+    /** Whether the task works on one side of a backport from a public repository into one that is not, so it gets no login to their host. */
+    public boolean hostClosed(AgentTask task)
+    {
+        String id = task.id().toString();
+        return walls().anyMatch(each -> each.targetTaskId().equals(id)) || !copiesOf(task).isEmpty();
+    }
+
+    /**
+     * What a task of a public repository may not read on this Mac: the clones and worktrees of every project that is not public, unless the
+     * user brought it to the task, and what the agents of a fork that copies its pull request said. The host's command line is another way in,
+     * which {@link #hostClosed} closes.
+     */
+    public List<Path> closedFolders(AgentTask task)
+    {
+        if (!publicTask(task)) {
+            return ImmutableList.of();
+        }
+        Predicate<String> tellable = tellable(task);
+        return Stream.concat(
+                workspaces.findAllRetained().stream().map(Workspace::id).filter(id -> !task.workspaceId().equals(Optional.of(id)) && !tellable.test(id)).map(paths::workspace),
+                copiesOf(task).stream().flatMap(each -> tasks.find(TaskId.valueOf(each.targetTaskId())).stream()).flatMap(other -> conversations.of(other).stream()))
+                .distinct().collect(toImmutableList());
+    }
+
+    /** Why a task of a fork that copies a public pull request may not start work there, or anywhere public; empty when it may. */
+    public Optional<String> outward(AgentTask task, String workspaceId)
+    {
+        return walls().anyMatch(each -> each.targetTaskId().equals(task.id().toString())) && hosting.publishesPublicly(workspaceId)
+                ? Optional.of("This task's repository is not public, so nothing goes from here to a public one. "
+                        + "Report what the pull request breaks with report_backport_check; the user decides what is asked there.")
+                : Optional.empty();
+    }
+
+    /** The early backports that have something to keep: out of a repository everyone reads, into one they do not. */
+    private Stream<EarlyBackport> walls()
+    {
+        return early.list().stream().filter(each -> hosting.publishesPublicly(each.sourceWorkspaceId()) && hosting.visibility(each.targetWorkspaceId()) != PUBLIC);
+    }
+
+    /** Those that copy the pull request this task develops or reviews. */
+    private List<EarlyBackport> copiesOf(AgentTask task)
+    {
+        List<EarlyBackport> here = walls().filter(each -> task.workspaceId().equals(Optional.of(each.sourceWorkspaceId()))).collect(toImmutableList());
+        if (here.isEmpty()) {
+            return here;
+        }
+        Optional<AgentReview> review = reviews.findReviewByTask(task.id().toString());
+        Set<String> ids = Stream.concat(Stream.of(task.id().toString()), review.flatMap(AgentReview::sourceTaskId).stream()).collect(toImmutableSet());
+        Set<Integer> numbers = Stream.concat(task.interactive() ? ownership.linkedPullRequest(task).stream().map(PullRequest::number) : Stream.empty(),
+                review.stream().flatMapToInt(each -> each.number().stream()).boxed()).collect(toImmutableSet());
+        return here.stream().filter(each -> each.sourceTaskId().filter(ids::contains).isPresent() || numbers.contains(each.number())).collect(toImmutableList());
+    }
+
+    private boolean walled(AgentTask task, String workspaceId)
+    {
+        return copiesOf(task).stream().anyMatch(each -> each.targetWorkspaceId().equals(workspaceId));
     }
 
     /** Whether what was brought may be given to the running turn. */
@@ -235,7 +305,11 @@ public class PrivateItems
     /** Why the task may not read this repository of its own host now; empty when it may. */
     public Optional<String> refusal(AgentTask task, HostingRepository repository)
     {
-        return identities.visibility(repository.id()) == PUBLIC ? Optional.empty() : refusal(task, repository.fullPath(), ImmutableList.of(repository.fullPath()));
+        if (identities.visibility(repository.id()) == PUBLIC) {
+            return Optional.empty();
+        }
+        return copiesOf(task).stream().anyMatch(each -> repository(each.targetWorkspaceId()).equalsIgnoreCase(repository.fullPath())) ? Optional.of(WALLED)
+                : refusal(task, repository.fullPath(), ImmutableList.of(repository.fullPath()));
     }
 
     /**
@@ -248,7 +322,10 @@ public class PrivateItems
     {
         String workspaceId = workspaces.findAll().stream().filter(each -> each.monitoredRepository().fullName().equalsIgnoreCase(workspace)).map(Workspace::id).findFirst()
                 .orElse(workspace);
-        return hosting.visibility(workspaceId) == PUBLIC ? Optional.empty() : refusal(task, repository(workspaceId), ImmutableList.of(repository(workspaceId)));
+        if (hosting.visibility(workspaceId) == PUBLIC) {
+            return Optional.empty();
+        }
+        return walled(task, workspaceId) ? Optional.of(WALLED) : refusal(task, repository(workspaceId), ImmutableList.of(repository(workspaceId)));
     }
 
     /** One of the user's own is theirs to keep there. */
@@ -320,6 +397,9 @@ public class PrivateItems
     /** Why the task may not read what another task answered; empty when it may. */
     public Optional<String> refusal(AgentTask task, AgentTask other)
     {
+        if (other.workspaceId().filter(workspaceId -> walled(task, workspaceId)).isPresent()) {
+            return Optional.of(WALLED);
+        }
         String key = WorkLink.task(other.id().toString());
         return task.workspaceId().flatMap(workspaceId -> held.refusal(workspaceId, other))
                 .or(() -> other.workspaceId().filter(workspaceId -> !task.workspaceId().equals(Optional.of(workspaceId))).flatMap(workspaceId -> refusal(task, workspaceId)))
@@ -356,7 +436,12 @@ public class PrivateItems
                 .flatMap(names -> names)
                 .map(name -> name.toLowerCase(Locale.ROOT))
                 .collect(toImmutableSet());
-        return names -> names.stream().anyMatch(name -> known.contains(name.toLowerCase(Locale.ROOT)) || words.stream().anyMatch(said -> UserWords.brings(said, name)));
+        // A fork that copies this pull request early stays closed, also when the user names it here.
+        Set<String> walled = copiesOf(task).stream().flatMap(each -> Stream.of(repository(each.targetWorkspaceId()), WorkLink.task(each.targetTaskId())))
+                .map(name -> name.toLowerCase(Locale.ROOT)).collect(toImmutableSet());
+        return names -> names.stream().map(name -> name.toLowerCase(Locale.ROOT))
+                        .noneMatch(name -> walled.stream().anyMatch(wall -> name.equals(wall) || name.startsWith(wall + "#")))
+                && names.stream().anyMatch(name -> known.contains(name.toLowerCase(Locale.ROOT)) || words.stream().anyMatch(said -> UserWords.brings(said, name)));
     }
 
     /** Whether the user named it in a message of this very task, and not only in what they quote or pasted there, or in an answer on one of its cards. */
@@ -369,6 +454,7 @@ public class PrivateItems
     public Predicate<String> tellable(AgentTask task)
     {
         Predicate<Collection<String>> brought = brought(task);
+        // A fork that copies this pull request is no longer brought, whoever names it.
         return workspaceId -> hosting.visibility(workspaceId) == PUBLIC || brought.test(ImmutableList.of(repository(workspaceId)));
     }
 

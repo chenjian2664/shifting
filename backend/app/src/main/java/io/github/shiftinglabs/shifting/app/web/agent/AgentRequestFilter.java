@@ -117,7 +117,7 @@ public final class AgentRequestFilter
                 // Writing a page, building repository context, checking specs, harvesting memory and running a backport chain
                 // each start agent sessions; reading what they saved does not.
                 || (path.startsWith("/api/workspaces/") && !read && (path.contains("/artifacts") || path.contains("/repository-context/")
-                        || path.endsWith("/memory/harvest") || path.contains("/backport-chains")));
+                        || path.endsWith("/memory/harvest") || path.contains("/backport-chains") || path.contains("/early-backports")));
     }
 
     private static boolean isStartupStatusRequest(HttpServletRequest request)

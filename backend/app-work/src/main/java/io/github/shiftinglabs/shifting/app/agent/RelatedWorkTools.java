@@ -292,6 +292,7 @@ public class RelatedWorkTools
 
     private void check(AgentTask task, String workspace)
     {
+        privateItems.getObject().outward(task, workspace).ifPresent(RelatedWorkTools::refuse);
         if (!task.workspaceId().equals(Optional.of(workspace))) {
             privateItems.getObject().refusal(task, workspace).ifPresent(RelatedWorkTools::refuse);
         }

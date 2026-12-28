@@ -101,8 +101,12 @@ final class AgentSessionPolicy
         boolean given = taskTools.privateGiven(task) && full && settings.permissionPolicy() == AgentPermissionPolicy.AUTO;
         // Work held for the user has no command line of the host and no push either, so only their click sends it.
         boolean held = full && turn.publicationHeld();
-        AgentPermissionScope base = new AgentPermissionScope(settings.permissionPolicy(), access, review, given || held || full && taskTools.issueBound(taskId))
-                .withReviewSandboxedCommands(given);
+        // Neither side of an early backport may write to the other or read it there, so Shifting publishes for both.
+        boolean hostClosed = taskTools.hostClosed(task);
+        AgentPermissionScope base = new AgentPermissionScope(settings.permissionPolicy(), access, review, given || held || full && (hostClosed || taskTools.issueBound(taskId)))
+                .withReviewSandboxedCommands(given)
+                .withHostClosed(hostClosed)
+                .withClosedFolders(taskTools.closedFolders(task));
         // Shifting's command rules lead the agent's instructions and tell Claude's own reviewer what to refuse.
         AgentPermissionScope scope = AgentCommandPolicy.apply(base
                 // Development and CI repair download dependencies while they build; a cherry-pick never needs the network.

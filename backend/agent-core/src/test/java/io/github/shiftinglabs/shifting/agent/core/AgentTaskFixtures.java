@@ -90,7 +90,8 @@ public final class AgentTaskFixtures
     /** A catalog in which no feature offers anything; a test sets the ones it uses. */
     public static TaskToolCatalogBuilder toolCatalog()
     {
-        return TaskToolCatalog.builder().issueBound(_ -> false).privateGiven(_ -> false).reviews(_ -> Optional.empty()).features(ImmutableList.of())
+        return TaskToolCatalog.builder().issueBound(_ -> false).privateGiven(_ -> false).hostClosed(_ -> false).closedFolders(_ -> ImmutableList.of())
+                .reviews(_ -> Optional.empty()).features(ImmutableList.of())
                 .mcpServers(_ -> ImmutableList.of());
     }
 

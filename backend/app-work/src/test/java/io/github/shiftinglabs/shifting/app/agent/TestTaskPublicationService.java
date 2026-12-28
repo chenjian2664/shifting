@@ -57,6 +57,7 @@ import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.domain.CreatedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
@@ -114,6 +115,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
@@ -163,7 +165,8 @@ class TestTaskPublicationService
     private final DevelopmentFollowupCoordinator delivery = mock(DevelopmentFollowupCoordinator.class);
     private final ObjectProvider<DevelopmentFollowupCoordinator> followups = mock();
     private final TaskPublicationService service = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
-            refresh, words, workItems, origins, samples, followups);
+            refresh, words, workItems, origins, samples, followups,
+                mock(EarlyBackportStore.class, CALLS_REAL_METHODS));
     private final WorkspaceHostingRead selected = HostingTestFixture.route("owner/repo", "token");
     private Optional<PullRequestRef> assigned = Optional.empty();
     private Optional<String> remoteHead = Optional.empty();
@@ -703,7 +706,7 @@ class TestTaskPublicationService
         TaskPublicationService currentService = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
                 refresh, new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
                         mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, origins,
-                samples, followups);
+                samples, followups, mock(EarlyBackportStore.class, CALLS_REAL_METHODS));
         when(turns.list(id)).thenReturn(ImmutableList.of(turn));
         List<ThreadAnswer> both = ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), true));
         List<ThreadAnswer> replyOnly = ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), false));
@@ -1069,7 +1072,8 @@ class TestTaskPublicationService
         userSaid(logs, message);
         return new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests, refresh,
                 new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
-                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, origins, samples, followups);
+                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, origins, samples, followups,
+                mock(EarlyBackportStore.class, CALLS_REAL_METHODS));
     }
 
     private WorkspaceHostingRead issueRoute(HostingProvider provider, String path)

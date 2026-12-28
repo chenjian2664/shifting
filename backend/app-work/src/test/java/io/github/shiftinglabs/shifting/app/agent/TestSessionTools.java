@@ -222,6 +222,8 @@ class TestSessionTools
                 .reviews(_ -> Optional.of(new ReviewBridge(ImmutableList.of(context, finish), "Review privately")))
                 .issueBound(_ -> false)
                 .privateGiven(_ -> false)
+                .hostClosed(_ -> false)
+                .closedFolders(_ -> ImmutableList.of())
                 .mcpServers(_ -> ImmutableList.of())
                 .features(ImmutableList.of(
                         new WorkItemTools(tasks, mock(), mock(), mock(), mock(WorkItemStore.class), mock(WorkLinkStore.class), mock(), nothingClosed(), mock(), mapper,

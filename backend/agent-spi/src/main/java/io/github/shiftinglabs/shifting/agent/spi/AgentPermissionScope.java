@@ -44,13 +44,15 @@ import static java.util.Objects.requireNonNull;
  * @param reviewerRules what Claude's own command reviewer must refuse, besides its defaults; empty leaves its auto mode off
  * @param reviewSandboxedCommands whether Claude's reviewer checks even sandboxed commands, which otherwise run unchecked
  * @param approveEveryEdit whether every file edit goes to the approval handler, even inside the session's own folders
+ * @param hostClosed whether every login to a code host stays closed, because the session works on one side of a backport that the other must not hear of
+ * @param closedFolders folders neither the agent nor its sandboxed commands may read, such as the checkouts of a private repository in a public one's task
  */
 @With
 public record AgentPermissionScope(
         AgentPermissionPolicy policy, SessionAccess access, boolean review, boolean publicationProtected, boolean network, boolean webSearch, boolean noSubagents,
         boolean approveEveryCommand, boolean fixedSandbox, boolean commits,
         boolean readOnlySubagents, List<Path> writableRoots, List<String> unsandboxedCommands, List<String> unixSockets, String standingInstructions,
-        List<String> reviewerContext, List<String> reviewerRules, boolean reviewSandboxedCommands, boolean approveEveryEdit)
+        List<String> reviewerContext, List<String> reviewerRules, boolean reviewSandboxedCommands, boolean approveEveryEdit, boolean hostClosed, List<Path> closedFolders)
 {
     private static final List<String> LOGIN_FILES = ImmutableList.of("~/.config/gh", "~/.config/git/credentials", "~/.git-credentials", "~/.netrc", "~/.ssh");
     /** A merge sends off what is planned for it, so only the user's click in Shifting or its own auto-merge makes one, whoever asks an agent. */
@@ -76,7 +78,7 @@ public record AgentPermissionScope(
     public AgentPermissionScope(AgentPermissionPolicy policy, SessionAccess access, boolean review, boolean publicationProtected)
     {
         this(policy, access, review, publicationProtected, false, false, false, false, false, false, false, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), "",
-                ImmutableList.of(), ImmutableList.of(), false, false);
+                ImmutableList.of(), ImmutableList.of(), false, false, false, ImmutableList.of());
     }
 
     public AgentPermissionScope
@@ -89,6 +91,7 @@ public record AgentPermissionScope(
         requireNonNull(standingInstructions, "standingInstructions is null");
         reviewerContext = ImmutableList.copyOf(reviewerContext);
         reviewerRules = ImmutableList.copyOf(reviewerRules);
+        closedFolders = ImmutableList.copyOf(closedFolders);
     }
 
     /** Whether the task holds something private while its repository is public: Shifting publishes for it, and every command is checked. */
@@ -123,7 +126,7 @@ public record AgentPermissionScope(
         }
         else if (!githubCommands()) {
             denied.add("git credential", "git push", "gh");
-            if (holdsPrivate()) {
+            if (holdsPrivate() || hostClosed) {
                 denied.add("glab");
             }
         }
@@ -147,12 +150,13 @@ public record AgentPermissionScope(
                     .ifPresent(value -> denied.add(Path.of(value).resolve("gh").toString(), Path.of(value).resolve("git/credentials").toString()));
             Optional.ofNullable(environment.get("GH_CONFIG_DIR")).filter(value -> !value.isBlank()).ifPresent(denied::add);
         }
-        if (holdsPrivate()) {
+        if (holdsPrivate() || hostClosed) {
             denied.add("~/.config/glab-cli", "~/Library/Application Support/glab-cli");
             Optional.ofNullable(environment.get("XDG_CONFIG_HOME")).filter(value -> !value.isBlank())
                     .map(value -> Path.of(value).resolve("glab-cli").toString()).ifPresent(denied::add);
             Optional.ofNullable(environment.get("GLAB_CONFIG_DIR")).filter(value -> !value.isBlank()).ifPresent(denied::add);
         }
+        closedFolders.forEach(folder -> denied.add(folder.toString()));
         return denied.build();
     }
 

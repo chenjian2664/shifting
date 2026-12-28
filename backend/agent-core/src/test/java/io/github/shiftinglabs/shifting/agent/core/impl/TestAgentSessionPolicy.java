@@ -124,6 +124,15 @@ class TestAgentSessionPolicy
         assertThat(issue.scope().holdsPrivate()).isFalse();
         assertThat(issue.scope().reviewSandboxedCommands()).isFalse();
         assertThat(issue.scope().deniedCommands()).contains("gh").doesNotContain("glab");
+
+        // One side of an early backport: no way to the host, and no look into the other side's folders.
+        Path fork = Path.of("/managed/fork");
+        AgentSessionContext side = context(AgentTaskFixtures.toolCatalog().hostClosed(task::equals).closedFolders(_ -> ImmutableList.of(fork)).build(), task);
+        assertThat(side.scope().publicationProtected()).isTrue();
+        assertThat(side.managedInstructions()).doesNotContain("This task holds something private");
+        var walled = TaskSessions.plan(side, ImmutableMap.of("HOME", "/home/ana"), CLOSED_FILES).options();
+        assertThat(walled.deniedCommands()).contains("gh", "glab", "git push");
+        assertThat(walled.deniedReads()).contains(fork, Path.of("/home/ana/.config/gh"), Path.of("/home/ana/.ssh"));
     }
 
     @Test

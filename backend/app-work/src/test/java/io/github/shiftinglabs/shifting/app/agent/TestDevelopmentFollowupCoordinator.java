@@ -48,6 +48,7 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionServ
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRunId;
 import io.github.shiftinglabs.shifting.core.domain.CreatedPullRequest;
@@ -98,6 +99,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
@@ -143,7 +145,8 @@ class TestDevelopmentFollowupCoordinator
     private final HeldAnswers heldAnswers = mock(HeldAnswers.class);
     private final TaskTurnWords words = mock(TaskTurnWords.class);
     private final DevelopmentFollowupCoordinator coordinator = new DevelopmentFollowupCoordinator(turns, turnStore, git, pending::add, ci, hosting, dispatch, clock, branches,
-            reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words);
+            reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words,
+                    mock(EarlyBackportStore.class, CALLS_REAL_METHODS));
     private final TaskId taskId = TaskId.random();
     private final TaskWorktree worktree = new TaskWorktree(taskId, "workspace", new RepositoryIdentity("owner", "repo"),
             Path.of("/tmp", taskId.toString()), "shifting/task/" + taskId, BASE);
@@ -1234,7 +1237,8 @@ class TestDevelopmentFollowupCoordinator
         var rejected = new DevelopmentFollowupCoordinator(turns, turnStore, git, ignored -> {
             throw new RejectedExecutionException("stopped");
         },
-                ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words);
+                ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words,
+                    mock(EarlyBackportStore.class, CALLS_REAL_METHODS));
         rejected.completed(outcome);
         verify(turns).failDevelopmentContinuation(eq(taskId), eq(source.id()), contains("Could not start"));
     }

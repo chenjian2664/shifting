@@ -59,6 +59,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.AppPreferences;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppTheme;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.domain.MergeResult;
@@ -151,7 +152,7 @@ class TestAutoMergeService
     private final InMemoryRuleRunStore runs = new InMemoryRuleRunStore();
     private final AutoMergeService service = new AutoMergeService(tasks, turns, mock(QueuedInputStore.class),
             mock(AgentServingGate.class, withSettings().mockMaker(MockMakers.INLINE)), ownership, pullRequests, ciRuns, reviewFixes, new MemoryStore(),
-            replacements, settings, held, words, reruns, clock);
+            replacements, settings, held, words, reruns, mock(EarlyBackportStore.class), clock);
     private final AgentTask task = task();
 
     @Test

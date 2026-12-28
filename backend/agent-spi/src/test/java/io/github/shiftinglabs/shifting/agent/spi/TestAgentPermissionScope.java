@@ -13,7 +13,11 @@
  */
 package io.github.shiftinglabs.shifting.agent.spi;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -28,6 +32,15 @@ class TestAgentPermissionScope
         // Settings are off until Shifting turns them on.
         assertThat(scope.network()).isFalse();
         assertThat(scope.withNetwork(true).network()).isTrue();
+    }
+
+    @Test
+    void oneSideOfAnEarlyBackportGetsNoLoginAndNoLookAtTheOther()
+    {
+        var scope = new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, false, true)
+                .withHostClosed(true).withClosedFolders(ImmutableList.of(Path.of("/managed/fork")));
+        assertThat(scope.deniedCommands()).contains("git push", "gh", "glab");
+        assertThat(scope.deniedReads(ImmutableMap.of())).contains("/managed/fork", "~/.config/gh", "~/.ssh", "~/.config/glab-cli");
     }
 
     private static final String DEVELOPMENT_POLICY = AgentCommandPolicy.instructions(new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, false));

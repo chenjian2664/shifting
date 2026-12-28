@@ -35,6 +35,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
@@ -113,12 +114,13 @@ public class AutoMergeService
     private final HeldAnswers held;
     private final TaskTurnWords words;
     private final CheckReruns reruns;
+    private final EarlyBackportStore early;
     private final Clock clock;
     private final BackgroundWorker worker = new BackgroundWorker("auto-merge", log);
 
     public AutoMergeService(AgentTaskStore tasks, AgentTurnStore turns, QueuedInputStore queue, AgentServingGate gate, TaskPullRequestOwnership ownership,
             PullRequestService pullRequests, CiAutofixStore ciRuns, ReviewFixService reviewFixes, AutoMergeStore store,
-            PullRequestReplacementStore replacements, AppSettingsService settings, HeldAnswers held, TaskTurnWords words, CheckReruns reruns, Clock clock)
+            PullRequestReplacementStore replacements, AppSettingsService settings, HeldAnswers held, TaskTurnWords words, CheckReruns reruns, EarlyBackportStore early, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -134,6 +136,7 @@ public class AutoMergeService
         this.held = requireNonNull(held, "held is null");
         this.words = requireNonNull(words, "words is null");
         this.reruns = requireNonNull(reruns, "reruns is null");
+        this.early = requireNonNull(early, "early is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -340,6 +343,9 @@ public class AutoMergeService
         if (task.developmentContinuationUnfinished() || task.worktreeMutationClaim().isPresent()
                 || turns.findActive(task.id()).isPresent() || queue.listQueued(task.id()).stream().anyMatch(input -> input.state().live())) {
             return Optional.of("Waiting for the task to finish its current work");
+        }
+        if (early.holdsDraft(task.id().toString())) {
+            return Optional.of("Waiting for the pull request it copies to merge");
         }
         Optional<AgentTurn> latest = turns.list(task.id()).stream().filter(turn -> turn.developmentOrigin().isEmpty()).reduce((previous, next) -> next);
         // A delivery that an error or a restart cut off left the latest request's work unpublished, though its turn completed.

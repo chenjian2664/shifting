@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
+import io.github.shiftinglabs.shifting.app.backport.EarlyBackportService;
 import io.github.shiftinglabs.shifting.app.cherrypick.CherryPickExecutionService;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
@@ -25,6 +26,8 @@ import io.github.shiftinglabs.shifting.app.rebase.BranchRebaseService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChain;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
@@ -69,6 +72,8 @@ public class WorkflowMonitorJob
     private final BranchRebaseService rebaseService;
     private final BackportChainStore chains;
     private final BackportChainService chainService;
+    private final EarlyBackportStore early;
+    private final EarlyBackportService earlyService;
     private final AgentTaskStore tasks;
     private final AgentServingGate servingGate;
     private final Clock clock;
@@ -81,7 +86,7 @@ public class WorkflowMonitorJob
             CherryPickExecutionStore cherryPicks, CherryPickExecutionService cherryPickService,
             CiAutofixStore ciRuns, CiAutofixService ciAutofix, PullRequestRefreshService pullRequests,
             BranchRebaseStore rebases, BranchRebaseService rebaseService,
-            BackportChainStore chains, BackportChainService chainService,
+            BackportChainStore chains, BackportChainService chainService, EarlyBackportStore early, EarlyBackportService earlyService,
             AgentTaskStore tasks, AgentServingGate servingGate, Clock clock)
     {
         this.cherryPicks = requireNonNull(cherryPicks, "cherryPicks is null");
@@ -93,6 +98,8 @@ public class WorkflowMonitorJob
         this.rebaseService = requireNonNull(rebaseService, "rebaseService is null");
         this.chains = requireNonNull(chains, "chains is null");
         this.chainService = requireNonNull(chainService, "chainService is null");
+        this.early = requireNonNull(early, "early is null");
+        this.earlyService = requireNonNull(earlyService, "earlyService is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.servingGate = requireNonNull(servingGate, "servingGate is null");
         this.clock = requireNonNull(clock, "clock is null");
@@ -157,6 +164,8 @@ public class WorkflowMonitorJob
             advanceEach("backport chain", chains.list().stream()
                     .filter(chain -> chain.state() == BackportChain.State.ACTIVE || chain.state() == BackportChain.State.STOPPING)
                     .sorted(Comparator.comparing(BackportChain::updatedAt)).limit(20).map(BackportChain::id).collect(toImmutableList()), chainService::advance);
+            advanceEach("early backport", early.list().stream().filter(each -> each.state() == EarlyBackport.State.ACTIVE && !each.merged())
+                    .map(EarlyBackport::id).collect(toImmutableList()), earlyService::advance);
         }
     }
 

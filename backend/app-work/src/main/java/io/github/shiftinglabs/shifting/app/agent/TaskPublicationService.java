@@ -44,6 +44,7 @@ import io.github.shiftinglabs.shifting.app.workitem.WorkItemPublicationService.P
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.domain.CreatedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
@@ -138,6 +139,7 @@ public class TaskPublicationService
     private final ObjectProvider<WorkOrigins> origins;
     private final CommentWordsService samples;
     private final ObjectProvider<DevelopmentFollowupCoordinator> followups;
+    private final EarlyBackportStore early;
     private final Striped<Lock> operations = Striped.lock(64);
     // ponytail: never trimmed; each entry is a turn that created an issue, and only its own later requests read it
     private final Set<TurnId> issueTurns = ConcurrentHashMap.newKeySet();
@@ -145,8 +147,9 @@ public class TaskPublicationService
     public TaskPublicationService(TaskPullRequestReplacementService replacements, AgentTurnStore turns, QueuedInputStore queue, DevelopmentGitInspector git,
             WorkspaceHostingService hosting, HostingIntegrations integrations, TaskPullRequestOwnership ownership, PullRequestService pullRequests,
             PullRequestRefreshService refresh, TaskTurnWords words, WorkItemPublicationService workItems, ObjectProvider<WorkOrigins> origins, CommentWordsService samples,
-            ObjectProvider<DevelopmentFollowupCoordinator> followups)
+            ObjectProvider<DevelopmentFollowupCoordinator> followups, EarlyBackportStore early)
     {
+        this.early = requireNonNull(early, "early is null");
         this.replacements = requireNonNull(replacements, "replacements is null");
         this.turns = requireNonNull(turns, "turns is null");
         this.queue = requireNonNull(queue, "queue is null");
@@ -270,8 +273,8 @@ public class TaskPublicationService
         checkState(selected.session().access().server().equals(route.server()) && selected.repository().fullPath().equals(route.baseRepository().fullName()),
                 "The publication repository changed");
         HostingTarget target = selected.target();
-        CreatedPullRequest created = integrations.of(target).writer().create(target, route.headRepository(), route.headBranch(), route.baseBranch(), title,
-                route.server().provider().withoutCommands(body), true);
+        CreatedPullRequest created = integrations.of(target).writer().create(target, route.headRepository(), route.headBranch(), route.baseBranch(),
+                early.withoutLinks(id.toString(), title), early.withoutLinks(id.toString(), route.server().provider().withoutCommands(body)), true);
         ownership.opened(task, created.number());
         return pushed + "Created draft pull request " + created.url() + ".";
     }
@@ -737,7 +740,7 @@ public class TaskPublicationService
         requireTask(id, turnId);
         try {
             PullRequestRead route = new PullRequestRead(selected.session(), selected.repository(), number, selected.login());
-            pullRequests.updateDescription(route, edit.body());
+            pullRequests.updateDescription(route, early.withoutLinks(id.toString(), edit.body()));
         }
         catch (RuntimeException failure) {
             throw new IllegalStateException("Description update outcome unknown; read the current description before trying again", failure);
