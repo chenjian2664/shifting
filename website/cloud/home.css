@@ -2887,6 +2887,138 @@ h2 {
   margin-top: 14px;
 }
 
+/* Which part of the service it's about. */
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  color: var(--muted);
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  font-weight: 500;
+}
+.kicker::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* What's there stands in the sun. What comes next is in the last hour before it rises. */
+.so-far {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.so-far > div {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 40px 44px 164px;
+  border-radius: 32px;
+}
+.today-sky {
+  --sun-at: calc(100% - 72px) 72px;
+  --far: oklch(0.8 0.06 240 / 60%);
+  --mid: oklch(0.73 0.065 240 / 65%);
+  --near: oklch(0.62 0.075 243 / 70%);
+  background:
+    radial-gradient(circle at var(--sun-at), #ffe873 0, #facc15 var(--sun-size, 43px), transparent calc(var(--sun-size, 43px) + 1px)),
+    radial-gradient(circle at var(--sun-at), oklch(0.95 0.09 95 / 75%), transparent 240px),
+    linear-gradient(oklch(0.84 0.075 243), oklch(0.94 0.028 235) 78%);
+}
+.next-sky {
+  --far: oklch(0.36 0.08 300);
+  --mid: oklch(0.26 0.06 285);
+  --near: oklch(0.17 0.04 268);
+  /* Its glow stays low behind the hills, so every word stands before the dark. */
+  background:
+    radial-gradient(ellipse 80% 62px at 58% calc(100% - 86px), oklch(0.86 0.13 75 / 90%), transparent),
+    linear-gradient(
+      to top,
+      oklch(0.83 0.1 52) 66px,
+      oklch(0.62 0.12 340) 112px,
+      oklch(0.42 0.1 300) 146px,
+      oklch(0.31 0.08 284) 190px,
+      oklch(0.2 0.05 268) 330px
+    );
+  color: #fff;
+}
+.so-far .hills {
+  z-index: -1;
+  /* Its hills stay below the last words. */
+  bottom: -46px;
+  height: 200px;
+}
+.so-far h3 {
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.so-far ul {
+  display: grid;
+  gap: 30px 40px;
+  margin: 30px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.today-sky ul {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.so-far li {
+  display: grid;
+  align-content: start;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 4px 14px;
+}
+.so-far li svg {
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.so-far h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.so-far li p {
+  grid-column: 2;
+  line-height: 1.5rem;
+  text-wrap: pretty;
+}
+.today-sky :is(li p, .small) {
+  color: oklch(0.32 0.035 262);
+}
+.next-sky :is(li p, .small) {
+  color: rgb(255 255 255 / 85%);
+}
+.next-sky em {
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 12%);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.so-far .small {
+  margin-top: 4px;
+}
+
 /* A film under a sky of its own. */
 .beside {
   display: grid;
@@ -3710,6 +3842,9 @@ footer .foot {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
+  .so-far {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .film:has(> .outside) {
     padding: 32px 32px 24px;
   }
@@ -3801,6 +3936,15 @@ footer .foot {
   .both .chapters b {
     display: block;
     font-size: 0.75rem;
+  }
+  .so-far > div {
+    --sun-at: calc(100% - 46px) 46px;
+    --sun-size: 26px;
+    padding: 28px 24px 164px;
+    border-radius: 24px;
+  }
+  .today-sky ul {
+    grid-template-columns: minmax(0, 1fr);
   }
   /* The days in small, and what happened in them below. */
   .race .stage {

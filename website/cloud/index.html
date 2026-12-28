@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Shifting Anywhere is chat for the people you code with, next to your agents, on your Mac and your iPhone."
+      content="Shifting’s cloud service: it connects your agents, your iPhone and the people you code with. Real-time notifications and chats today, agents on our computers in the works."
     />
     <meta name="theme-color" content="#a9d0f7" />
-    <title>Shifting Anywhere</title>
+    <title>Shifting Anywhere — Shifting’s cloud service</title>
     <link rel="icon" href="cloud.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="cloud.css" />
     <link rel="stylesheet" href="site.css" />
@@ -50,6 +50,16 @@
         <circle cx="18" cy="19" r="3" />
         <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
         <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
+      </symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24">
+        <path d="m12 14 4-4" />
+        <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+      </symbol>
+      <symbol id="i-server" viewBox="0 0 24 24">
+        <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
+        <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
+        <line x1="6" x2="6.01" y1="6" y2="6" />
+        <line x1="6" x2="6.01" y1="18" y2="18" />
       </symbol>
       <symbol id="i-panel-left" viewBox="0 0 24 24">
         <rect width="18" height="18" x="3" y="3" rx="2" />
@@ -410,17 +420,17 @@
           <header class="head">
             <a class="brand" href="index.html"><img src="cloud.svg" width="28" height="28" alt="" />Shifting Anywhere</a>
             <nav class="nav" aria-label="Main navigation">
-              <a href="#chat">What it does</a><a href="#turn-on">Turn it on</a><a href="docs.html">Docs</a
+              <a href="#what">What it does</a><a href="#turn-on">Turn it on</a><a href="docs.html">Docs</a
               ><a href="privacy.html">Privacy</a>
             </nav>
             <div class="enter"><a href="/sign-in">Sign in</a><a class="btn primary sm" href="/register">Create account</a></div>
           </header>
 
           <div class="opening">
-            <h1>Leave your desk.<br />Keep the conversation.</h1>
+            <h1>Leave your desk.<br />Your work goes on.</h1>
             <p class="lead">
-              Shifting Anywhere is chat for the people you code with, right next to your agents. It’s on your Mac and your iPhone, and both
-              always show the same.
+              Shifting Anywhere is Shifting’s cloud service. It connects your agents, your iPhone and the people you code with, so nothing
+              waits until you’re back at your desk.
             </p>
             <div class="go-on">
               <div class="row">
@@ -1084,8 +1094,77 @@
         </div>
       </section>
 
+      <section id="what">
+        <div class="wrap">
+          <div class="beside">
+            <h2>What it does today.<br />What comes next.</h2>
+            <p class="lead">Shifting runs on your Mac. Shifting Anywhere adds what has to work away from it, one step after another.</p>
+          </div>
+          <div class="so-far">
+            <div class="today-sky">
+              <h3>Today</h3>
+              <p class="small">With an invite code, for now.</p>
+              <ul>
+                <li>
+                  <svg aria-hidden="true"><use href="#i-bell-ring" /></svg>
+                  <h4>Real-time notifications</h4>
+                  <p>Your agent’s question is on your iPhone in about a second. You answer it there.</p>
+                </li>
+                <li>
+                  <svg aria-hidden="true"><use href="#i-messages-square" /></svg>
+                  <h4>Chats and groups</h4>
+                  <p>Talk about a pull request, and see how far each other’s agents are.</p>
+                </li>
+                <li>
+                  <svg aria-hidden="true"><use href="#i-laptop" /></svg>
+                  <h4>All your devices</h4>
+                  <p>Your chats are the same on each Mac and iPhone, and so is a memo that only you can open.</p>
+                </li>
+                <li>
+                  <svg aria-hidden="true"><use href="#i-shield-check" /></svg>
+                  <h4>Your account</h4>
+                  <p>You sign in with GitHub. Another Mac gets in only once you let it in, and you can take any device off.</p>
+                </li>
+              </ul>
+              <svg class="hills" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <use href="#h-far" />
+                <use href="#h-mid" />
+                <use href="#h-near" />
+              </svg>
+            </div>
+            <div class="next-sky">
+              <h3>Next</h3>
+              <p class="small">Not there yet, and it may still change.</p>
+              <ul>
+                <li>
+                  <svg aria-hidden="true"><use href="#i-server" /></svg>
+                  <h4>Agents on our computers <em>Work in progress</em></h4>
+                  <p>Their tasks go on while your Mac sleeps.</p>
+                </li>
+                <li>
+                  <svg aria-hidden="true"><use href="#i-users" /></svg>
+                  <h4>Teams <em>Planned</em></h4>
+                  <p>Who may see, start and approve what, in a group or a company.</p>
+                </li>
+                <li>
+                  <svg aria-hidden="true"><use href="#i-gauge" /></svg>
+                  <h4>Resources <em>Planned</em></h4>
+                  <p>How much may run at once, and for whom.</p>
+                </li>
+              </ul>
+              <svg class="hills" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <use href="#h-far" />
+                <use href="#h-mid" />
+                <use href="#h-near" />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="why">
         <div class="wrap">
+          <p class="kicker">Chats and groups</p>
           <h2>Agents made the code fast. Waiting for each other is still slow.</h2>
           <figure
             aria-label="The same review comment twice: as comments on GitHub it takes from Monday to Wednesday, in one chat it is merged on Monday afternoon"
@@ -1827,7 +1906,10 @@
       <section id="how">
         <div class="wrap">
           <div class="beside">
-            <h2>Your agent asks.<br />You answer from anywhere.</h2>
+            <div>
+              <p class="kicker">Real-time notifications</p>
+              <h2>Your agent asks.<br />You answer from anywhere.</h2>
+            </div>
             <p class="lead">A question reaches your iPhone in about a second. The two locks below travel at real speed.</p>
           </div>
           <figure
@@ -1949,14 +2031,14 @@
             </thead>
             <tbody>
               <tr>
-                <th scope="row">People</th>
-                <td>–</td>
-                <td>Chats and groups, by GitHub username</td>
-              </tr>
-              <tr>
-                <th scope="row">Your iPhone, when you’re out</th>
+                <th scope="row">Notifications, when you’re out</th>
                 <td>In a few seconds, through your iCloud</td>
                 <td>In about a second</td>
+              </tr>
+              <tr>
+                <th scope="row">Chats and groups</th>
+                <td>–</td>
+                <td>With people you find by their GitHub username</td>
               </tr>
               <tr>
                 <th scope="row">A memo for yourself</th>
@@ -1967,6 +2049,11 @@
                 <th scope="row">Your code and agents</th>
                 <td>On your Mac</td>
                 <td>On your Mac. On our computers too: work in progress</td>
+              </tr>
+              <tr>
+                <th scope="row">Teams</th>
+                <td>–</td>
+                <td>Who may see, start and approve what: planned</td>
               </tr>
               <tr>
                 <th scope="row">Account</th>
