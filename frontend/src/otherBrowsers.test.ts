@@ -23,7 +23,8 @@ beforeEach(() => { openExternal.mockClear(); });
 it('opens web pages, and starts an email with only who it goes to filled in', async () => {
   for (const url of ['https://example.com/a?b=c', 'mailto:admins@example.com']) await openOutside(url);
   expect(openExternal.mock.calls.flat()).toEqual(['https://example.com/a?b=c', 'mailto:admins@example.com']);
-  for (const url of ['mailto:admins@example.com?bcc=other@example.com', 'mailto:admins@example.com&cc=other@example.com', 'mailto:', 'file:///etc/hosts', 'slack://open', null]) {
+  for (const url of ['mailto:admins@example.com?bcc=other@example.com', 'mailto:admins@example.com&cc=other@example.com', 'mailto:admins@example.com,other@example.com',
+    'mailto:admins@example.com%0A', 'mailto:', 'https://user:pass@example.com/', 'https://', 'https://example.com/\n', 'file:///etc/hosts', 'slack://open', null]) {
     await expect(openOutside(url)).rejects.toThrow();
   }
   expect(openExternal).toHaveBeenCalledTimes(2);

@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app, shell } from 'electron';
+import { normalizeWebAddress } from './webAddress';
 
 export type OtherBrowser = { name: string; path: string };
 
@@ -34,8 +35,8 @@ export function otherBrowsers(): OtherBrowser[] {
 }
 
 function webAddress(url: unknown): string {
-  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('Only web addresses open in another browser.');
-  return url;
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || /\p{Cc}/u.test(url)) throw new Error('Only web addresses open in another browser.');
+  return normalizeWebAddress(url);
 }
 
 /** Opens the address in one of the other browsers found, chosen by its path. */
@@ -48,8 +49,8 @@ export async function openInOtherBrowser(url: unknown, browserPath: unknown): Pr
 
 /** Opens the address outside Shifting: in the default browser, or, when Shifting is it, in the first other browser found. An email address starts an email. */
 export async function openOutside(url: unknown): Promise<void> {
-  // No `?`, so nothing but who it goes to is filled in.
-  if (typeof url === 'string' && /^mailto:[^\s?&]+@[^\s?&]+$/.test(url)) return shell.openExternal(url);
+  // The chat server supplies one address. Exclude other recipients, headers and encoded delimiters.
+  if (typeof url === 'string' && /^mailto:[\p{L}\p{N}._+'!-]+@[\p{L}\p{N}.-]+$/u.test(url)) return shell.openExternal(url);
   const address = webAddress(url);
   const other = otherBrowsers()[0];
   if (app.isDefaultProtocolClient('https') && other) return openInOtherBrowser(address, other.path);
