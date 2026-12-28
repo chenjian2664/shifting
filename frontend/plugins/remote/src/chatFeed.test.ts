@@ -297,6 +297,35 @@ it('says nothing of someone blocked in a group, and doesn’t say words it cover
   feed.close();
 });
 
+it('tells only of the end of work, once something came of it, and only whom it was for', async () => {
+  const { feed, notify, sent, says, connected, drop } = connect(4_096);
+  const start = { what: 'start', at: 1 };
+  const work = (more: object, whom = [JANE.id]) => ({ kind: 'fix', pull: 'owner/repo#41', comments: [1], whom, agent: true, again: false, steps: [start], ...more });
+  const on = { now: { what: 'read', since: 1 } };
+  const pushed = { steps: [start, { what: 'push', at: 5, count: 2, commit: '8be21f0' }], end: { how: 'done', at: 5 } };
+  const shows = (change: number, more: object, from = SAM) => messages(5, from, { text: '', change, work: more });
+  const told = () => notify.mock.calls.splice(0).map(([, , , group, news]) => [group, news?.from, news?.text]);
+  await connected('one');
+  await expect(feed.share(WORDS, TALK, work(on) as never)).rejects.toThrow('The server takes no work now.');
+  await says({ ...people, work: true }, talk(), { kind: 'caughtUp' });
+  await feed.share(WORDS, TALK, work(on) as never);
+  expect(sent.at(-1)).toEqual({ kind: 'share', id: WORDS, conversation: TALK, work: work(on) });
+
+  await says(shows(5, work(on)), shows(6, work({ now: { what: 'wait', since: 2 } })), shows(7, work({ end: { how: 'done', at: 3 } })), shows(8, work({ end: { how: 'failed', at: 3 } })));
+  expect(told()).toEqual([]);
+  await says(shows(9, work(pushed)), shows(10, work(pushed)), shows(11, work({ ...pushed, end: { how: 'unshared', at: 6 } })));
+  expect(told()).toEqual([[undefined, 'sam-example’s agent', 'Fixed your comment and pushed 2 commits to #41']]);
+  // Not to the one whose it is, nor to anyone else, nor where they want no messages told.
+  await says(shows(12, work(on)), shows(13, work(pushed), JANE), shows(14, work(on)), shows(15, work(pushed, [SAM.id])), shows(16, work(on)), talk({ muted: true }), shows(17, work(pushed)), talk(), shows(18, work(on)));
+  expect(told()).toEqual([]);
+  // It ended while this Mac was away.
+  drop();
+  await connected('two');
+  await says({ ...people, work: true }, talk(), shows(19, work({ kind: 'review', comments: [], steps: [start, { what: 'post', at: 7, count: 1, verdict: 'approved' }], end: { how: 'done', at: 7 } })), { kind: 'caughtUp' });
+  expect(told()).toEqual([[undefined, 'sam-example', 'Approved #41: 1 comment']]);
+  feed.close();
+});
+
 it('shows chat as off without a helper, and stops looking until it’s asked', async () => {
   const { feed, helper, updates } = connect();
   helper.mockRejectedValue(new Error('This build does not include the iPhone connection helper.'));

@@ -16,6 +16,7 @@ import type { BrowserWindow } from 'electron';
 import type { RepositorySearchResultDto, WorkspaceDto } from '../types';
 import { publicRepositories, startChat } from './chatMain';
 
+const NO_WORK = { kept: '/nowhere/chat-work.json', progress: async () => null, activity: async () => [] };
 const { shown } = vi.hoisted(() => ({ shown: [] as { title: string; body: string }[] }));
 vi.mock('electron', () => ({ Notification: class {
   static isSupported = () => true;
@@ -62,7 +63,7 @@ it('names only repositories anyone on GitHub can see, asking about each once an 
 it('opens what a link or notification names now, or once a page still loading listens', async () => {
   const page = { isDestroyed: () => false, isLoading: vi.fn(() => true), send: vi.fn() };
   const window = { isDestroyed: () => false, isFocused: () => true, webContents: page } as unknown as BrowserWindow;
-  const { feed, open } = startChat({ helper: async () => ({}), workspaces: async () => [], find: async () => [], window: () => window, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json' });
+  const { feed, open } = startChat({ helper: async () => ({}), workspaces: async () => [], find: async () => [], window: () => window, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json', work: NO_WORK });
   try {
     open('join/AbCdEfGhIjKlMnOpQrStUv');
     await Promise.resolve();
@@ -83,7 +84,7 @@ it('catches up on the chats even while the work they’re about can’t be read 
     if (operation === 'chatSend') sent.push((JSON.parse((payload as { frame: string }).frame) as { frame: { kind: string } }).frame.kind);
     return operation === 'chatInbox' ? { chat: { state: 'connected', run: 'one' } } : {};
   };
-  const { feed } = startChat({ helper, workspaces: () => { throw new Error('The backend has not reported its port yet.'); }, find: async () => [], window: () => null, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json' });
+  const { feed } = startChat({ helper, workspaces: () => { throw new Error('The backend has not reported its port yet.'); }, find: async () => [], window: () => null, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json', work: NO_WORK });
   try {
     await feed.hint();
     await vi.waitFor(() => expect(sent).toEqual(['catchUp']));
@@ -102,7 +103,7 @@ it('says who came with your code even where notifications hide what messages say
   let waiting: object[] = [];
   const helper = async (operation: string) => operation !== 'chatInbox' ? {}
     : { chat: { state: 'connected', run: 'one', frames: Buffer.from(waiting.splice(0).map(frame => `${JSON.stringify({ type: 'chat', frame })}\n`).join('')).toString('base64') } };
-  const { feed } = startChat({ helper, workspaces: async () => [], find: async () => [], window: () => null, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json' });
+  const { feed } = startChat({ helper, workspaces: async () => [], find: async () => [], window: () => null, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json', work: NO_WORK });
   try {
     await feed.hint();
     waiting = [...frames, message(1, { event: 'joined' })];
@@ -110,6 +111,14 @@ it('says who came with your code even where notifications hide what messages say
     waiting = [message(2, { text: 'Hi' })];
     await feed.hint();
     expect(shown).toEqual([{ title: 'sam-example', body: 'Joined with your code' }, { title: 'sam-example', body: 'New message' }]);
+
+    // What came of work is nobody's words, so it's told all the same.
+    const work = { kind: 'fix', pull: 'owner/repo#41', comments: [1], whom: [jane.id], agent: true, again: false, steps: [{ what: 'start', at: 1 }] };
+    waiting = [message(9, { text: '', work: { ...work, now: { what: 'read', since: 1 } } })];
+    await feed.hint();
+    waiting = [message(9, { text: '', change: 10, work: { ...work, steps: [...work.steps, { what: 'push', at: 2, count: 1, commit: '8be21f0' }], end: { how: 'done', at: 2 } } })];
+    await feed.hint();
+    expect(shown.splice(2)).toEqual([{ title: 'sam-example’s agent', body: 'Fixed your comment and pushed 1 commit to #41' }]);
 
     // One in a group says where, and lets go of no file the window is just handing over.
     const [GROUP, GENERAL] = ['3f2504e0-4f89-41d3-9a0c-0305e82c3320', '3f2504e0-4f89-41d3-9a0c-0305e82c3321'];

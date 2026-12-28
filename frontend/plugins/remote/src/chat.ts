@@ -68,6 +68,8 @@ export type ChatPeople = {
   memo?: { conversation: string; github: RemoteGitHubUser };
   /** After how many days what's said here is deleted, but for what's pinned and your memo. A server without it keeps chat for good. */
   chatDays?: number;
+  /** The server takes how far work is. */
+  work?: boolean;
 };
 /**
  * A device of yours, and whether it's known to have all the keys that open your memo. One without `hasKeys` this Mac doesn't talk to, as a
@@ -79,6 +81,28 @@ export type ChatMemoDevice = { name: string; kind: 'mac' | 'client' | 'phone'; t
  * log, has the first of them here, and how many lines it has.
  */
 export type ChatFile = { id: string; name: string; size: number; picture?: { width: number; height: number }; words?: { start: string; lines: number } };
+/** What was done, or is: it started, read files, changed some, ran the tests or something else, waited for its person, checked what it found, left the rest to its person, pushed, or posted a review. */
+export type ChatWorkWhat = 'start' | 'read' | 'change' | 'test' | 'run' | 'wait' | 'check' | 'person' | 'push' | 'post';
+/** All that was done of one kind, since when: how many files, runs, waits, commits or comments, the lines added and removed, how long it waited in milliseconds, whether the last tests passed, the last commit, or what the review said. */
+export type ChatWorkStep = { what: ChatWorkWhat; at: number; count?: number; added?: number; removed?: number; took?: number; passed?: boolean; commit?: string; verdict?: 'approved' | 'changes' | 'commented' };
+/**
+ * One piece of work on a pull request and how far it is, as its person shows it: the review comments it answers and `whom` it's for, by their IDs on
+ * GitHub; whether an agent does it, and for a review whether it's only of what changed since the last one. Then its steps, each kind once, and what
+ * goes on `now` or how it ended; the server adds since when the computer it runs on is away. There are no words in it: each app says it in its own.
+ */
+export type ChatWork = {
+  kind: 'fix' | 'check' | 'review' | 'task';
+  /** As owner/repo#12. */
+  pull: string;
+  comments: number[];
+  whom: number[];
+  agent: boolean;
+  again: boolean;
+  steps: ChatWorkStep[];
+  now?: { what: ChatWorkWhat; since: number };
+  end?: { how: 'done' | 'failed' | 'stopped' | 'unshared'; at: number };
+  awaySince?: number;
+};
 /** A message as it stands: its place in the conversation, and the conversation's change that last touched it. */
 export type ChatMessage = {
   id: string;
@@ -107,6 +131,8 @@ export type ChatMessage = {
   reactions: { emoji: string; people: RemoteGitHubUser[] }[];
   /** A note in your memo that this Mac has no key for yet, as the server keeps it. */
   sealed?: string;
+  /** How far `from`'s work is, which it shows instead of words. */
+  work?: ChatWork;
 };
 /** A message pinned for everyone in its conversation, and who pinned it when. */
 export type ChatPin = { message: ChatMessage; by: RemoteGitHubUser; at: number };
@@ -316,6 +342,8 @@ export const MOST_SIDE = 100_000;
 export const MOST_SMALL = 256 * 1024;
 /** Of what a file says, in its message. */
 export const MOST_START = 1000;
+/** Review comments one piece of work answers, and people it's for. */
+export const MOST_WORK_FOR = 20;
 /** What a file's name can't have: a path, what can't be read, and marks that turn the reading order around, by which a program can pass for a picture. */
 export const UNNAMEABLE = /[/\\\p{Cc}\p{Cs}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 export const CHAT_CODE = /^[A-Za-z0-9_-]{22}$/;
@@ -324,6 +352,20 @@ export const NEWEST = Number.MAX_SAFE_INTEGER;
 export const CHAT_QUERY = /^[A-Za-z0-9-]{1,39}$/;
 export const CHAT_REPOSITORY = /^[a-z0-9_.-]{1,100}\/[a-z0-9_.-]{1,100}$/;
 export const NO_CHAT: ChatState = { link: 'unknown', catching: false, people: null, conversations: {}, groups: {}, outbox: [], found: null, searched: { everywhere: null, within: null }, files: {}, looked: null, linked: null, memoDevices: [] };
+
+const counted = (count: number, what: string): string => `${count} ${what}${count === 1 ? '' : 's'}`;
+const came = ({ end, steps }: ChatWork): ChatWorkStep | undefined => end?.how === 'done' ? steps.find(({ what }) => what === 'push' || what === 'post') : undefined;
+
+/** What came of work since it was told of `before`, for whom it was: who did what, as the server's notifications say it. Null while it goes on, and where nothing was pushed or posted. */
+export function workNews(login: string, before: ChatWork | undefined, work: ChatWork): { from: string; text: string } | null {
+  const step = came(work);
+  if (step === undefined || before !== undefined && JSON.stringify(came(before)) === JSON.stringify(step)) return null;
+  const pull = work.pull.slice(work.pull.indexOf('#'));
+  if (step.what === 'post') return { from: login, text: `${step.verdict === 'approved' ? 'Approved' : step.verdict === 'changes' ? 'Asked for changes on' : 'Reviewed'} ${pull}${step.count === undefined ? '' : `: ${counted(step.count, 'comment')}`}` };
+  const pushed = `ushed ${step.count === undefined ? 'new commits' : counted(step.count, 'commit')} to ${pull}`;
+  return { from: work.agent ? `${login}’s agent` : login,
+    text: work.kind !== 'fix' ? `P${pushed}` : `${work.comments.length > 1 ? `Fixed ${work.comments.length} comments` : 'Fixed your comment'} and p${pushed}` };
+}
 
 export const filesKey = ({ which, in: where = '' }: Pick<ChatFileList, 'which' | 'in'>): string => `${which} ${where}`;
 
@@ -655,13 +697,25 @@ const ACTIONS: Record<ChatAction['kind'], Record<string, Check>> = {
   join: code,
 };
 
+const what = oneOf('start', 'read', 'change', 'test', 'run', 'wait', 'check', 'person', 'push', 'post');
+const ids: Check = value => {
+  const read = list(whole(1), MOST_WORK_FOR)(value) as number[];
+  return kept(read, new Set(read).size === read.length);
+};
+const work = (strict: boolean): Check => value => {
+  const step = fields({ what, at: whole(1), count: maybe(whole(1)), added: maybe(whole(0)), removed: maybe(whole(0)), took: maybe(whole(0)), passed: maybe(flag), commit: maybe(pattern(/^[0-9a-f]{7,64}$/)),
+    verdict: maybe(oneOf('approved', 'changes', 'commented')) }, strict);
+  const read = fields({ kind: oneOf('fix', 'check', 'review', 'task'), pull: pattern(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}#[1-9]\d{0,9}$/), comments: ids, whom: ids, agent: flag, again: flag, steps: list(step),
+    now: maybe(fields({ what, since: whole(1) }, strict)), end: maybe(fields({ how: oneOf('done', 'failed', 'stopped', 'unshared'), at: whole(1) }, strict)), awaySince: maybe(whole(1)) }, strict)(value) as ChatWork;
+  return kept(read, read.steps[0]?.what === 'start' && new Set(read.steps.map(each => each.what)).size === read.steps.length && (read.now === undefined) !== (read.end === undefined));
+};
 const user = fields({ id: whole(1), login: pattern(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/) });
 const someone = { github: user, shared: whole(0) };
 // Blank text is fine here: what counts as blank is up to the server, and older messages are asked for from the first one read.
 const message = fields({ id: uuid, number: whole(1), change: whole(1), from: user, text: text(MOST_TEXT), files, offensive: maybe(flag), replyTo: maybe(uuid), thread: maybe(uuid),
   replies: maybe(fields({ count: whole(1), lastNumber: whole(1), lastAt: whole(0), people: list(user) })), reaches: list(whole(1)), posted: maybe(comment),
   event: maybe(oneOf('joined', 'added', 'left', 'removed', 'renamed', 'pinned')), sentAt: whole(0), editedAt: maybe(whole(0)), deleted: flag,
-  reactions: list(fields({ emoji, people: list(user) })), sealed: maybe(sealed => kept(pattern(/^[A-Za-z0-9+/]+={0,2}$/)(sealed), (sealed as string).length <= MOST_SEALED)) });
+  reactions: list(fields({ emoji, people: list(user) })), work: maybe(work(false)), sealed: maybe(sealed => kept(pattern(/^[A-Za-z0-9+/]+={0,2}$/)(sealed), (sealed as string).length <= MOST_SEALED)) });
 const listed = readable(fields(someone));
 const requests = readable(fields({ id: uuid, person: fields(someone), note: maybe(words(MOST_NOTE)), askedAt: whole(0), offensive: maybe(flag) }));
 // A report always has someone behind it.
@@ -679,7 +733,7 @@ const FRAMES: Record<ChatFrame['kind'], Record<string, Check>> = {
   found: { query: pattern(CHAT_QUERY), people: list(fields({ ...someone, askable: flag })) },
   state: { privacy: fields(privacy), notifications: fields(notifications), friends: listed, incoming: requests, outgoing: requests, blocked: listed,
     admins: maybe(list(whole(1))), contact: maybe(pattern(/^[^@\s]+@[^@\s]+$/)), reported: maybe(readable(fields({ message: uuid, standing: oneOf('waiting', 'left', 'suspended') }))), reports: maybe(reports),
-    room: maybe(fields({ used: whole(0), most: whole(1) })), memo: maybe(fields({ ...conversation, github: user })), chatDays: maybe(whole(1)) },
+    room: maybe(fields({ used: whole(0), most: whole(1) })), memo: maybe(fields({ ...conversation, github: user })), chatDays: maybe(whole(1)), work: maybe(flag) },
   conversation: { id: uuid, status: oneOf('open', 'request', 'waiting', 'hidden'), members: list(fields({ github: user, read: maybe(whole(0)) })),
     topic: maybe(fields({ ...group, name, last: whole(0) })), unread: whole(0), mentions: whole(0), muted: flag, pinned: flag },
   messages: { ...conversation, thread: maybe(uuid), gap: flag, before: maybe(whole(1)), messages: readable(message) },
@@ -705,6 +759,12 @@ export const checkedChatFile = (value: unknown): ChatFile | null => passed(file(
 
 /** What a note of the memo said before it was sealed, or null. */
 export const readNote = (value: unknown): Pick<ChatMessage, 'text' | 'files'> | null => passed(fields({ text: text(MOST_TEXT), files }), value) as Pick<ChatMessage, 'text' | 'files'> | null;
+
+/** How far work is, as this Mac says it, or null where the server would turn it away. */
+export const checkedChatWork = (value: unknown): ChatWork | null => {
+  const read = passed(work(true), value) as ChatWork | null;
+  return read?.awaySince === undefined ? read : null;
+};
 
 /** One thing the window asks for, or null when the server would turn it away. */
 export function checkedChatAction(value: unknown): ChatAction | null {

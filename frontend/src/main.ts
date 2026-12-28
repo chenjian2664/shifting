@@ -133,6 +133,7 @@ import { CodeTerminals, parseTerminalLaunch, terminalEnvironment } from './termi
 import { Dictation } from './dictation/dictation';
 import { HelperClient, type HelperReply } from './companion/HelperClient';
 import { startChat } from './chat/chatMain';
+import { registerSharedWork, type WorkProgress } from './chat/sharedWork';
 import { joinCode } from './chat/model';
 import { isLidClosedMode, parseLidClosedStatus } from './settings/lidClosedModel';
 import { CompanionHost, hardwareModel, type MacFacts } from './companion/CompanionHost';
@@ -1022,8 +1023,24 @@ function searchRepositories(query: string, limit: number): Promise<RepositorySea
 }
 /** Chat connects before the work it's about has started, which this waits for. */
 const workStarted = Promise.withResolvers<void>();
-const { feed: chatFeed, open: openChat } = startChat({ helper: remoteHelper, window: () => mainWindow, reveal: revealWindow, unsent: path.join(app.getPath('userData'), 'chat-unsent.json'),
-  workspaces: () => workStarted.promise.then(() => backendJson<WorkspaceDto[]>(`${backendBase()}/api/workspaces`)), find: name => searchRepositories(name, 1) });
+const { feed: chatFeed, work: sharedWork, open: openChat } = startChat({ helper: remoteHelper, window: () => mainWindow, reveal: revealWindow, unsent: path.join(app.getPath('userData'), 'chat-unsent.json'),
+  workspaces: () => workStarted.promise.then(() => backendJson<WorkspaceDto[]>(`${backendBase()}/api/workspaces`)), find: name => searchRepositories(name, 1),
+  work: {
+    kept: path.join(app.getPath('userData'), 'chat-work.json'),
+    progress: async (source, since) => {
+      await workStarted.promise;
+      const query = since === undefined ? undefined : { since: String(since) };
+      const url = source.kind === 'task' ? taskUrl(source.taskId, '/progress', query) : `${backendBase()}/api/agent-review/${encodeURIComponent(source.reviewId)}/progress?${new URLSearchParams(query)}`;
+      return backendJson<WorkProgress>(url).catch((failure: unknown) => {
+        if (failure instanceof BackendHttpError && failure.status === 404) return null;
+        throw failure;
+      });
+    },
+    activity: async (repository, number) => {
+      await workStarted.promise;
+      return backendJson(prUrl('/prs/stored/activity', repository, number));
+    },
+  } });
 companionHelper.onChatChange = () => void chatFeed.hint();
 
 const agentSubscriptions = new AgentSubscriptions((taskId, after, signal) => fetch(
@@ -2842,6 +2859,7 @@ function registerIpc(): void {
   browserTabs.downloads.watch(session.defaultSession);
   registerRemoteIpc({ ipc: ipcMain, invites: remoteInvites, gitHub: gitHubLink, helper: remoteHelper, chat: chatFeed,
     openHost: host => cloudHostWindows.show(host), openBrowser: openOutside });
+  registerSharedWork(ipcMain, sharedWork);
   ipcMain.handle('jira:issue:local-child', (_event, location: JiraLocation, id: string, title: string, description: string) => {
     const path = `/api/jira/connections/${encodeURIComponent(location.connectionId)}/sites/${encodeURIComponent(location.cloudId)}/issues/${encodeURIComponent(location.issueId)}/local-children`;
     return backendJson(`${backendBase()}${path}`, jsonInit('POST', { id, title, description })).then(parseWorkItem);
@@ -3383,6 +3401,7 @@ app.on('before-quit', event => {
   browserTabs.dispose();
   clearInterval(hostStatusTimer);
   chatFeed.close();
+  sharedWork.close();
   killBackend();
   cloudHostWindows.close();
   clientLink?.close();

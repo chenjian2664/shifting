@@ -18,6 +18,7 @@ import { ChatFeed, type ChatFeedHost, type ChatUnsent } from '@shifting/remote/m
 import { PrivateJsonFile } from '../privateFile';
 import type { RepositorySearchResultDto, WorkspaceDto } from '../types';
 import { CAME } from './model';
+import { SharedWorkFeed, type KeptShare, type SharedWorkHost } from './sharedWork';
 
 const HOUR_MS = 3_600_000;
 
@@ -78,7 +79,7 @@ function fileRequests(): ChatFeedHost['fetchFile'] {
  * Chat for the app's one window, with a macOS notification for each new message while Shifting isn't in front. `open` shows a conversation,
  * or the group behind a link, as `join/` and its code.
  */
-export function startChat({ helper, workspaces, find, window, reveal, unsent }: {
+export function startChat({ helper, workspaces, find, window, reveal, unsent, work: { kept, ...facts } }: {
   helper: ChatFeedHost['helper'];
   workspaces: () => Promise<WorkspaceDto[]>;
   /** The GitHub repository with this owner/name, as GitHub says it is now. */
@@ -87,7 +88,9 @@ export function startChat({ helper, workspaces, find, window, reveal, unsent }: 
   reveal: () => Promise<void>;
   /** The file for what hasn't gone yet. */
   unsent: string;
-}): { feed: ChatFeed; open: (what: string) => void } {
+  /** How far this Mac's work is, and the file for what of it is shown where. */
+  work: Pick<SharedWorkHost, 'progress' | 'activity'> & { kept: string };
+}): { feed: ChatFeed; work: SharedWorkFeed; open: (what: string) => void } {
   // One for each conversation: a newer message takes its place. Kept here, since one that's collected no longer hears its click.
   const shown = new Map<string, Notification>();
   let failed = false;
@@ -111,13 +114,14 @@ export function startChat({ helper, workspaces, find, window, reveal, unsent }: 
     fetchFile: fileRequests(),
     listening,
     unsent: new PrivateJsonFile<Partial<ChatUnsent>>(() => unsent, 'unsent chat messages', value => Array.isArray(value.messages) ? value : {}),
-    changed: update => send('chat:update', update),
+    changed: update => { send('chat:update', update); work.heard(update.events); },
     repositories: async () => named(await workspaces()),
-    notify: (message, conversation, showText, group) => {
+    notify: (message, conversation, showText, group, news) => {
       if (failed || window()?.isFocused() === true || !Notification.isSupported()) return;
       shown.get(conversation.id)?.close();
       const said = message.text === '' ? inShort(message.files ?? []) : message.text.slice(0, 300);
-      const notification = new Notification({ title: group === undefined ? message.from.login : `${message.from.login} in ${group}`, body: message.event === 'joined' ? CAME : showText ? said : 'New message' });
+      const who = news?.from ?? message.from.login;
+      const notification = new Notification({ title: group === undefined ? who : `${who} in ${group}`, body: news?.text ?? (message.event === 'joined' ? CAME : showText ? said : 'New message') });
       shown.set(conversation.id, notification);
       notification.on('click', () => open(conversation.id));
       notification.on('failed', (_event, error) => {
@@ -128,5 +132,11 @@ export function startChat({ helper, workspaces, find, window, reveal, unsent }: 
       notification.show();
     },
   });
-  return { feed, open };
+  const work = new SharedWorkFeed({
+    ...facts,
+    chat: feed,
+    kept: new PrivateJsonFile<{ shares: KeptShare[] }>(() => kept, 'what’s shown of your work', value => ({ shares: Array.isArray(value.shares) ? value.shares as KeptShare[] : [] })),
+    changed: shares => send('chat-work:changed', shares),
+  });
+  return { feed, work, open };
 }

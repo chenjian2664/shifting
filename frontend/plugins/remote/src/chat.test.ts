@@ -14,7 +14,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { applied, applyChat, checkedChatAction, filesKey, NO_CHAT, receivedChat, type ChatEvent, type ChatMessage, type ChatPeople, type ChatState } from './chat';
+import { applied, applyChat, checkedChatAction, checkedChatWork, filesKey, NO_CHAT, receivedChat, type ChatEvent, type ChatMessage, type ChatPeople, type ChatState, type ChatWork } from './chat';
 
 const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';
 const JANE = { id: 1002, login: 'jane-example' };
@@ -48,8 +48,8 @@ it('reads every example of the protocol, and sends only what the server takes', 
   for (const name of names) {
     const { frame } = JSON.parse(readFileSync(path.join(folder, `${name}.json`), 'utf8')) as { frame: { kind: string } };
     const read = fromServer.includes(name) ? receivedChat(frame) : checkedChatAction(frame);
-    // Main itself says what this Mac works in and holds, and asks for a pass, so the window can't.
-    if (['repositories', 'catchUp', 'pass'].includes(name)) expect(read, name).toBeNull();
+    // Main itself says what this Mac works in and holds, how far its work is, and asks for a pass, so the window can't.
+    if (['repositories', 'catchUp', 'pass', 'share'].includes(name)) expect(read, name).toBeNull();
     else expect(JSON.stringify(read).toLowerCase().length, name).toBe(JSON.stringify(frame).length);
   }
   // A field a later server adds is left out; one missing or of another kind drops the frame.
@@ -74,6 +74,18 @@ it('reads every example of the protocol, and sends only what the server takes', 
     { kind: 'join', code: 'short' }, { kind: 'search', query: ' ', page: 0 }, { kind: 'search', query: 'a'.repeat(101), page: 0 }, { kind: 'search', query: 'wait', page: -1 }, { kind: 'listFiles', which: 'mine', in: TALK, page: 0 }, { kind: 'listFiles', which: 'pictures', page: 0 }, { kind: 'posted', id: id(1), url: 'https://example.com/example/harbor/pull/482#discussion_r1' }]) {
     expect(checkedChatAction(refused), JSON.stringify(refused)).toBeNull();
   }
+});
+
+it('says how far work is only as the server takes it, and reads what a later one adds', () => {
+  const { frame: { work } } = JSON.parse(readFileSync(path.join(folder, 'share.json'), 'utf8')) as { frame: { work: ChatWork } };
+  expect(checkedChatWork(work)).toEqual(work);
+  const [first, ...rest] = work.steps;
+  for (const refused of [{ ...work, awaySince: 1 }, { ...work, now: undefined }, { ...work, end: { how: 'done', at: 1 } }, { ...work, steps: rest }, { ...work, steps: [first, first] }, { ...work, pull: 'example/harbor' },
+    { ...work, whom: [1, 1] }, { ...work, comments: [0] }, { ...work, command: 'npm test' }, { ...work, steps: [{ ...first, file: 'payments.ts' }] }, { ...work, steps: [{ ...first, commit: 'main' }] }]) {
+    expect(checkedChatWork(refused), JSON.stringify(refused)).toBeNull();
+  }
+  expect(receivedChat({ kind: 'messages', conversation: TALK, gap: false, messages: [message(1, 1, { text: '', work: { ...work, awaySince: 5, later: 1 } as ChatWork })] }))
+    .toMatchObject({ messages: [{ work: { ...work, awaySince: 5 } }] });
 });
 
 it('leaves out what it can’t read, and nothing that came with it', () => {

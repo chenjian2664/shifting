@@ -12,10 +12,17 @@
  * limitations under the License.
  */
 import { applied, CHAT_REPOSITORY, checkedChatAction, hiddenBy, MOST_FILE, NO_CHAT, receivedChat, SEAL_BYTES, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatFrame, type ChatLink,
-  type ChatMemoDevice, type ChatMessage, type ChatOutgoing, type ChatSnapshot, type ChatState, type ChatUpdate } from './chat';
+  type ChatMemoDevice, type ChatMessage, type ChatOutgoing, type ChatSnapshot, type ChatState, type ChatUpdate, type ChatWork, workNews } from './chat';
 import { ChatFiles, refusal, type ChatFilesHost } from './chatFiles';
 import type { RemoteServerStatus } from './contracts';
 import { Memo, sealedFile } from './memo';
+
+/** How far the work these messages show was known to be, by message; null where none of them shows any. */
+function workOf({ conversations }: ChatState, id: string, messages: ChatMessage[]): Map<string, ChatWork | undefined> | null {
+  if (messages.every(({ work }) => work === undefined)) return null;
+  const { messages: held = [], past } = conversations[id] ?? {};
+  return new Map(messages.map(message => [message.id, [...held, ...past?.messages ?? []].find(each => each.id === message.id)?.work]));
+}
 
 /** What hadn't gone yet, and whose it is: it mustn't go to another server, or as someone else. */
 export type ChatUnsent = { server: string; from: number; messages: ChatOutgoing[] };
@@ -31,8 +38,8 @@ export type ChatFeedHost = {
   listening?: () => void;
   /** The public repositories this Mac works in on GitHub, as owner/name, which the server counts for "people who share a repository". */
   repositories: () => Promise<string[]>;
-  /** A new message for this person, with what they let a notification show. */
-  notify: (message: ChatMessage, conversation: ChatConversation, showText: boolean, group?: string) => void;
+  /** A new message for this person, with what they let a notification show, or what came of work that was for them. */
+  notify: (message: ChatMessage, conversation: ChatConversation, showText: boolean, group?: string, news?: { from: string; text: string }) => void;
   /** Keeps on this Mac's disk what hasn't gone yet, as a crash gives no warning; it holds nothing when nothing waits. */
   unsent: { read: () => Partial<ChatUnsent>; write: (next: Partial<ChatUnsent>) => void };
 };
@@ -93,6 +100,11 @@ export class ChatFeed {
 
   close(): void {
     clearInterval(this.look);
+  }
+
+  /** Where chat stands, as main itself looks at it. */
+  get now(): ChatState {
+    return this.state;
   }
 
   snapshot(): ChatSnapshot {
@@ -170,9 +182,11 @@ export class ChatFeed {
       const event = changes[done++];
       const before = this.state;
       const latest = event.kind === 'messages' ? before.conversations[event.conversation]?.latest ?? 0 : 0;
+      const known = event.kind === 'messages' ? workOf(before, event.conversation, event.messages) : null;
       this.state = applied(before, event, own);
       if (event.kind === 'messages') {
         this.announce(latest, event.conversation, event.messages);
+        if (known !== null) this.announceWork(known, event.conversation, event.messages);
         for (const edit of this.edits) if (event.messages.some(({ id, text }) => id === edit.id && text === edit.text)) edit.saved();
       }
       if (event.kind === 'state') this.takesFiles = event.room !== undefined;
@@ -211,11 +225,27 @@ export class ChatFeed {
     if (!this.caughtUp || conversation === undefined || people === null || conversation.status !== 'open') return;
     const [me] = conversation.members;
     const { direct, mentions, groups } = people.notifications;
-    const wanted = (each: ChatMessage) => (each.event === undefined || each.event === 'joined' && conversation.topic === undefined) && hiddenBy(people, conversation, each) !== 'blocked' && (conversation.topic === undefined ? direct && !conversation.muted
+    const wanted = (each: ChatMessage) => each.work === undefined && (each.event === undefined || each.event === 'joined' && conversation.topic === undefined) && hiddenBy(people, conversation, each) !== 'blocked' && (conversation.topic === undefined ? direct && !conversation.muted
       : me !== undefined && each.reaches.includes(me.github.id) ? mentions : groups && !conversation.muted && each.thread === undefined);
     const seen = Math.max(latest, me?.read ?? 0);
     const message = messages.findLast(each => each.number > seen && !each.deleted && each.from.id !== me?.github.id && wanted(each));
     if (message !== undefined) this.host.notify(message, conversation, people.notifications.showText && hiddenBy(people, conversation, message) === null, this.state.groups[conversation.topic?.group ?? '']?.name);
+  }
+
+  /** Only the end of someone's work is told of, and only to whom it was for: in a group as what reaches them, else as a direct message is. */
+  private announceWork(known: Map<string, ChatWork | undefined>, id: string, messages: ChatMessage[]): void {
+    const { people, conversations, groups } = this.state;
+    const conversation = conversations[id];
+    if (!this.caughtUp || conversation === undefined || people === null || conversation.status !== 'open') return;
+    const me = conversation.members[0]?.github.id ?? 0;
+    const { topic, muted } = conversation;
+    if (!(topic === undefined ? people.notifications.direct && !muted : people.notifications.mentions)) return;
+    for (const message of messages) {
+      const { work, from } = message;
+      if (work === undefined || from.id === me || !work.whom.includes(me) || hiddenBy(people, conversation, message) !== null) continue;
+      const news = workNews(from.login, known.get(message.id), work);
+      if (news !== null) this.host.notify(message, conversation, true, groups[topic?.group ?? '']?.name, news);
+    }
   }
 
   /** A connection asks for what this Mac missed, and says what it works in once that's known: GitHub may take its time. */
@@ -288,6 +318,16 @@ export class ChatFeed {
       clearTimeout(late);
       this.edits.delete(edit);
     }
+  }
+
+  /** The server is there, this Mac caught up with it, and it takes how far work is. */
+  get takesWork(): boolean {
+    return this.state.link === 'connected' && !this.state.catching && this.state.people?.work === true;
+  }
+
+  /** How far this person's work is, in the message with this ID. It fails while the server can't take it, and nothing here sends it again. */
+  share(id: string, conversation: string, work: ChatWork): Promise<void> {
+    return this.takesWork ? this.send({ kind: 'share', id, conversation, work }) : Promise.reject(new Error('The server takes no work now.'));
   }
 
   /** Takes a message that didn't go off the outbox, and its files off the server. */
@@ -410,7 +450,7 @@ export class ChatFeed {
     finally { this.sending.delete(id); }
   }
 
-  private send(frame: ChatAction & { sealed?: string } | { kind: 'pass' } | { kind: 'repositories'; repositories: string[] } | { kind: 'catchUp'; seen: { conversation: string; change: number }[] }): Promise<void> {
+  private send(frame: ChatAction & { sealed?: string } | { kind: 'share'; id: string; conversation: string; work: ChatWork } | { kind: 'pass' } | { kind: 'repositories'; repositories: string[] } | { kind: 'catchUp'; seen: { conversation: string; change: number }[] }): Promise<void> {
     if (!this.takesFiles && (frame.kind === 'pass' || frame.kind === 'listFiles' || frame.kind === 'dropFile')) return Promise.reject(new Error('The server takes no files now.'));
     const next = this.sent.then(() => this.host.helper('chatSend', { frame: JSON.stringify({ type: 'chat', frame }) }));
     this.sent = next.catch(() => undefined);
