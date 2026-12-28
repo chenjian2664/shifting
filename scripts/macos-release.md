@@ -73,9 +73,10 @@ Development builds lack the profile, so their browser offers no passkeys.
 
 ## Verification and publishing
 
-Run **Release → Run workflow** on a branch to test new signing configuration.
+Run **Release → Run workflow** on `main` to test new signing configuration.
 It retains verified DMG and ZIP files as an Actions artifact for seven days,
-without publishing a GitHub release. A `v*` tag builds and publishes the same
+without publishing a GitHub release. Repository readers can download them
+during that time. A `v*` tag builds and publishes the same
 verified formats. The workflow builds for the macOS runner's architecture.
 
 After verification, `scripts/macos-update-manifest.mjs` writes an
@@ -118,5 +119,5 @@ signed and timestamped; each such JAR stays uncompressed as required by Spring
 Boot.
 
 Before a certificate expires, issue a replacement, update the two certificate
-secrets and signing identity, then verify a manual branch build. Revoke a
+secrets and signing identity, then verify a manual build on `main`. Revoke a
 compromised API key in App Store Connect and replace its secret and identifiers.

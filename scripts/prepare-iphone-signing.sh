@@ -3,10 +3,10 @@ set -euo pipefail
 
 # Prepares manual App Store signing for the iPhone release workflow: a temporary keychain with the Apple
 # Distribution certificate, checked App Store profiles for the app, its two notification extensions and its Live Activity,
-# apple/Local.xcconfig, and the upload key file.
-for name in VERSION APPLE_TEAM_ID APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_API_KEY_P8 APPLE_DISTRIBUTION_P12_BASE64 \
+# and apple/Local.xcconfig. The upload key is only needed after archiving and verification.
+for name in VERSION APPLE_TEAM_ID APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_DISTRIBUTION_P12_BASE64 \
   APPLE_DISTRIBUTION_P12_PASSWORD IPHONE_APP_STORE_PROFILE_BASE64 IPHONE_NOTIFICATION_SERVICE_PROFILE_BASE64 \
-  IPHONE_NOTIFICATION_CONTENT_PROFILE_BASE64 IPHONE_LIVE_ACTIVITY_PROFILE_BASE64 IPHONE_SIGNING_KEYCHAIN UPLOAD_KEY RUNNER_TEMP; do
+  IPHONE_NOTIFICATION_CONTENT_PROFILE_BASE64 IPHONE_LIVE_ACTIVITY_PROFILE_BASE64 IPHONE_SIGNING_KEYCHAIN RUNNER_TEMP; do
   if [ -z "${!name:-}" ]; then
     echo "Missing required iPhone release value: $name" >&2
     exit 1
@@ -14,13 +14,15 @@ for name in VERSION APPLE_TEAM_ID APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_API_KE
 done
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Use a version such as 1.0.0' >&2; exit 1; }
 
+# Keep secrets in the shell, out of subprocess environments.
+export -n APPLE_DISTRIBUTION_P12_BASE64 APPLE_DISTRIBUTION_P12_PASSWORD IPHONE_APP_STORE_PROFILE_BASE64 \
+  IPHONE_NOTIFICATION_SERVICE_PROFILE_BASE64 IPHONE_NOTIFICATION_CONTENT_PROFILE_BASE64 IPHONE_LIVE_ACTIVITY_PROFILE_BASE64
 umask 077
 certificate="$RUNNER_TEMP/shifting-distribution.p12"
 profile="$RUNNER_TEMP/shifting-iphone.mobileprovision"
 details="$RUNNER_TEMP/shifting-iphone-profile.plist"
 trap 'rm -f "$certificate" "$profile" "$details"' EXIT
 printf '%s' "$APPLE_DISTRIBUTION_P12_BASE64" | base64 --decode > "$certificate"
-printf '%s' "$APPLE_API_KEY_P8" > "$UPLOAD_KEY"
 
 keychain_password=$(openssl rand -base64 32)
 echo "::add-mask::$keychain_password"
@@ -30,7 +32,8 @@ security unlock-keychain -p "$keychain_password" "$IPHONE_SIGNING_KEYCHAIN"
 security list-keychains -d user -s "$IPHONE_SIGNING_KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
 security import "$certificate" -k "$IPHONE_SIGNING_KEYCHAIN" -P "$APPLE_DISTRIBUTION_P12_PASSWORD" -T /usr/bin/codesign
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$IPHONE_SIGNING_KEYCHAIN" > /dev/null
-curl --fail --silent --show-error --location https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$RUNNER_TEMP/AppleWWDRCAG3.cer"
+curl --proto '=https' --fail --silent --show-error --location https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$RUNNER_TEMP/AppleWWDRCAG3.cer"
+printf '%s  %s\n' dcf21878c77f4198e4b4614f03d696d89c66c66008d4244e1b99161aac91601f "$RUNNER_TEMP/AppleWWDRCAG3.cer" | shasum -a 256 --check
 security import "$RUNNER_TEMP/AppleWWDRCAG3.cer" -k "$IPHONE_SIGNING_KEYCHAIN"
 security find-identity -v -p codesigning "$IPHONE_SIGNING_KEYCHAIN" | grep -F "Apple Distribution"
 

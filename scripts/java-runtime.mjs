@@ -29,6 +29,13 @@ const javaArch = { arm64: 'aarch64', x64: 'x86_64' }[process.arch];
 if (!/^JAVA_VERSION="25(?:\.|"|\+)/m.test(release) || !release.includes('OS_NAME="Darwin"') || !release.includes(`OS_ARCH="${javaArch}"`)) {
   throw new Error(`Packaging requires a ${platform} JDK 25; set JAVA_HOME to that JDK`);
 }
+if (process.env.SHIFTING_SIGN_RELEASE === '1') {
+  // The linked runtime ships with the app. Check before reusing a cached image, too.
+  const version = /^JAVA_VERSION="25\.0\.(\d+)(?:\.(\d+))?(?:\+[^"]+)?"/m.exec(release);
+  if (!version || Number(version[1]) < 5 || (Number(version[1]) === 5 && Number(version[2] ?? 0) < 1)) {
+    throw new Error('Signed releases require JDK 25.0.5.1 or later in the 25 series');
+  }
+}
 
 // Temurin 25 links without jmods and cannot include jdk.jlink or its dependent jdk.jpackage. The rest are developer
 // tools that neither the backend nor the editor's Java server loads; the compiler alone carries a 10 MB ct.sym.

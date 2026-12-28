@@ -42,8 +42,9 @@ jobs:
     outputs:
       jobs: ${{ steps.pick.outputs.jobs }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           sparse-checkout: .github/iphone-test-jobs.json
           sparse-checkout-cone-mode: false
       # A job with no classes runs every class the others don't, so a new test class needs no CI change.
@@ -60,11 +61,14 @@ jobs:
           import fnmatch
           import json
           import os
+          import re
           import subprocess
 
           config = json.load(open('.github/iphone-test-jobs.json'))
           jobs = config['jobs']
           named = [c for job in jobs for c in job['classes']]
+          if any(not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name) for name in named):
+              raise SystemExit('Use a Swift test class name in the iPhone job list')
           for job in jobs:
               tests = [f'-only-testing:ShiftingUITests/{c}' for c in job['classes']] or [f'-skip-testing:ShiftingUITests/{c}' for c in named]
               job['tests'] = ' '.join(tests)
@@ -103,14 +107,16 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-      - name: Fetch SwiftFormat 0.64.6
-        uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
+      - name: Fetch SwiftFormat 0.64.6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
           repository: nicklockwood/SwiftFormat
           ref: 1bd6e843cfeb89b42088f663d9ae4c7ebcb3c143
           path: .tools/swiftformat
-          persist-credentials: false
       - name: Build formatter
         run: swift build --package-path .tools/swiftformat -c release --product swiftformat
       - name: Check formatting
@@ -132,7 +138,9 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       # For about ten minutes after a cold boot the simulator indexes, draws Home Screen widgets and refreshes system services; on
       # three cores app launches in that window took over a minute and timed out. Each job builds the app itself so that the
       # simulator settles during the build; fetching a shared build takes too little time for that.
@@ -185,16 +193,18 @@ jobs:
         # seen and fixed, not only run again. A test past 40 minutes, about twice the longest, has hung: it fails and the job goes
         # on, where a launch that hung once held its job to the 120-minute limit.
         env:
+          TEST_SELECTION: ${{ matrix.tests }}
           TEST_RUNNER_SHIFTING_WAIT_SCALE: '3'
           TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: '2'
-        run: >-
-          xcodebuild test-without-building
-          -xctestrun /tmp/shifting-iphone-build/Build/Products/*.xctestrun
-          -destination "platform=iOS Simulator,id=$SHIFTING_SIMULATOR_ID"
-          -resultBundlePath /tmp/shifting-iphone-tests.xcresult
-          -retry-tests-on-failure -test-iterations 2
-          -test-timeouts-enabled YES -default-test-execution-time-allowance 2400 -maximum-test-execution-time-allowance 2400
-          ${{ matrix.tests }}
+        run: |
+          read -r -a tests <<< "$TEST_SELECTION"
+          xcodebuild test-without-building \
+            -xctestrun /tmp/shifting-iphone-build/Build/Products/*.xctestrun \
+            -destination "platform=iOS Simulator,id=$SHIFTING_SIMULATOR_ID" \
+            -resultBundlePath /tmp/shifting-iphone-tests.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 2400 -maximum-test-execution-time-allowance 2400 \
+            "${tests[@]}"
       - name: Name tests that passed only when run again
         if: always()
         run: |
@@ -223,7 +233,7 @@ jobs:
           PY
       - name: Retain test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: iphone-test-results-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: /tmp/shifting-iphone-tests.xcresult
@@ -235,7 +245,9 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Build helper without signing
         run: >-
           xcodebuild build

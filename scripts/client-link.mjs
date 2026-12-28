@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SWIFT_IMAGE = "swift:6.3.3";
+const SWIFT_IMAGE = "swift:6.3.3@sha256:d537278870c89bf370127584b7953f11885b9255b64970e681f7473a7cebfbc6";
 const STATIC_SDK = {
   id: "swift-6.3.3-RELEASE_static-linux-0.1.0",
   url: "https://download.swift.org/swift-6.3.3-release/static-sdk/swift-6.3.3-RELEASE/swift-6.3.3-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz",

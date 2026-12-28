@@ -8,6 +8,8 @@ for name in APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_SIGNIN
   fi
 done
 
+# Keep secrets in the shell, out of subprocess environments.
+export -n APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY_P8 SHIFTING_HELPER_PROFILE_BASE64 SHIFTING_APP_PROFILE_BASE64
 printf 'SHIFTING_SIGNING_KEYCHAIN=%s\n' "$SHIFTING_SIGNING_KEYCHAIN" >> "${GITHUB_ENV:?GitHub Actions environment file is required}"
 umask 077
 # The iPhone helper's Developer ID profile; scripts/companion-helper.mjs checks and embeds it.
@@ -22,7 +24,6 @@ certificate="$RUNNER_TEMP/shifting-certificate.p12"
 api_key="$RUNNER_TEMP/shifting-api-key.p8"
 trap 'rm -f "$certificate" "$api_key"' EXIT
 printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$certificate"
-printf '%s' "$APPLE_API_KEY_P8" > "$api_key"
 keychain_password=$(openssl rand -base64 32)
 echo "::add-mask::$keychain_password"
 security create-keychain -p "$keychain_password" "$SHIFTING_SIGNING_KEYCHAIN"
@@ -31,10 +32,12 @@ security unlock-keychain -p "$keychain_password" "$SHIFTING_SIGNING_KEYCHAIN"
 security list-keychains -d user -s "$SHIFTING_SIGNING_KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
 security import "$certificate" -k "$SHIFTING_SIGNING_KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$SHIFTING_SIGNING_KEYCHAIN" > /dev/null
-curl --fail --silent --show-error --location https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+curl --proto '=https' --fail --silent --show-error --location https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+printf '%s  %s\n' f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a "$RUNNER_TEMP/DeveloperIDG2CA.cer" | shasum -a 256 --check
 security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$SHIFTING_SIGNING_KEYCHAIN"
 security find-identity -v -p codesigning "$SHIFTING_SIGNING_KEYCHAIN" | grep -F -- "$APPLE_SIGNING_IDENTITY"
 
 # Validation happens before the expensive build; the temporary key file is then removed.
+printf '%s' "$APPLE_API_KEY_P8" > "$api_key"
 xcrun notarytool store-credentials "$SHIFTING_NOTARY_PROFILE" --keychain "$SHIFTING_SIGNING_KEYCHAIN" \
   --key "$api_key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER"

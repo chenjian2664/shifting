@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 
@@ -8,6 +9,19 @@ const fallback = 'https://github.com/shifting-labs/shifting/releases/latest';
 const url = 'https://github.com/shifting-labs/shifting/releases/download/v1.2.3/Shifting-1.2.3-arm64.dmg';
 const asset = { name: 'Shifting-1.2.3-arm64.dmg', state: 'uploaded', browser_download_url: url };
 const release = { draft: false, prerelease: false, assets: [asset] };
+
+test('Pages can follow only the shared fonts and player outside the static site', () => {
+  const site = realpathSync(new URL('../website/', import.meta.url));
+  const dist = join(site, 'dist');
+  assert.ok(lstatSync(dist).isDirectory());
+  for (const name of readdirSync(dist, { recursive: true })) {
+    const path = join(dist, name);
+    if (!lstatSync(path).isSymbolicLink()) continue;
+    assert.ok(['geist.woff2', 'geist-mono.woff2', 'play.js'].includes(name), name);
+    assert.equal(realpathSync(path), join(site, 'cloud', name));
+    assert.ok(lstatSync(join(site, 'cloud', name)).isFile());
+  }
+});
 
 async function resolve(fetch) {
   const links = [{ href: fallback }, { href: fallback }];

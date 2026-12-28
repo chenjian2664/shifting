@@ -49,8 +49,20 @@ mvn versions:set -DnewVersion=0.5.2 -DgenerateBackupPoms=false
 `npm version --workspaces` leaves the `@shifting/*` dependency versions
 behind, so edit the frontend rows by hand. Then check that
 `git grep -n '<old version>'` finds only unrelated dependency versions.
-The release workflow refuses a tag that differs from the version in
-`frontend/package.json`.
+Before any signing or publication, the release workflow checks that the
+tagged commit is on `main` and that the tag, frontend version, backend
+version and Remote parent versions agree. Run `python3 scripts/test_release.py`
+to test the checks locally. Both CI and the release also run
+`python3 scripts/audit_npm.py`. It sends public dependency names and versions
+from the lockfile, including build tools, to npm's bulk advisory service.
+Workspace names and links stay local. A failed check or a High or Critical
+advisory blocks release before the signing job starts.
+
+Run `python3 scripts/audit_swift.py` to check the public Swift revisions
+from all three lockfiles against OSV. An advisory or a failed check blocks
+the Mac and iPhone signing jobs. After Mac packaging, CI and release run
+`python3 scripts/audit_npm.py --editor` to check the production dependencies
+of the bundled Rust extension before publishing.
 
 The iPhone app has its own version. A phone and a Mac talk only when their
 `CompanionProtocol.version` (in `apple/Packages/ShiftingSync`) matches, so
@@ -72,44 +84,41 @@ git push origin v0.1.0
 
 ### What happens automatically
 
-The `release.yml` workflow at `.github/workflows/release.yml` triggers on
-any tag matching `v*`:
+Pushing a `v*` tag runs the [release workflow](.github/workflows/release.yml).
+After the checks above, the build jobs run in parallel with read access.
 
-1. Spins up a `macos-latest` runner.
-2. Installs JDK 25 LTS + the Node 24 LTS version pinned in `.nvmrc`.
-3. Imports the signing certificate and notarization key into a
-   temporary keychain.
-4. Runs `npm ci` then `npm run make`. The Forge packaging hook
-   builds the Spring Boot JAR without tests, Checkstyle or license
-   checks; CI runs those gates. It builds the parts work on a Mac
-   downloads beside the app, the engine, the editor and Codex, as
-   signed bundles, and keeps the latest release's zip of each part
-   whose contents didn't change. Forge signs the app and staples its
-   notarization ticket.
-5. Checks the signature, ticket, and Gatekeeper on the app and the
-   app inside the ZIP, checks each part's signature and notarizes the
-   parts, then signs, notarizes, and staples the DMG.
-6. Writes `update-darwin-<arch>.json` beside the ZIP, naming each
-   part's zip with its size and SHA-256.
-7. Uploads the DMG, ZIP, update manifest, and the parts' zips to the
-   matching GitHub Release. The DMG also goes up as
-   `Shifting-arm64.dmg`, so `releases/latest/download/Shifting-arm64.dmg`
-   always leads to the newest one.
-8. Marks the release as a pre-release if the tag contains a `-`
-   (e.g. `v0.2.0-rc1`).
-9. Then, on an Ubuntu runner, packages Linux's app and uploads its
-   AppImage and .deb to the same release.
-10. Meanwhile, on an Ubuntu runner of each architecture, builds
-    Remote's server and Cloud host images and pushes them to GitHub's
-    registry as `ghcr.io/shifting-labs/shifting-server` and
-    `shifting-host`, tagged with the version and, unless it's a
-    pre-release, `latest`.
+1. On macOS, Forge packages the app, its engine, editor and Codex. It signs
+   them with Developer ID and submits them for notarization. Release checks
+   verify the app inside the ZIP as well as the installer, and create a
+   versioned update manifest with the size and SHA-256 of each download.
+2. On Linux, the client build makes an AppImage and a .deb.
+3. On native amd64 and arm64 runners, Maven verifies the message server and
+   its dependencies. Docker builds the server and the HTTPS proxy, then checks
+   the proxy's configuration with networking disabled. Grype checks
+   the finished archives against a fresh advisory database. A scanner
+   failure or a High or Critical finding stops publication for that tag,
+   even if no fix is available. Check the matches and rebuild with corrected
+   dependencies or an updated base image before retrying. Set the Actions
+   repository variable `SHIFTING_PUBLISH_TASK_HOST` to exactly `true` only when
+   ready to distribute the optional task host too.
+4. Once all builds pass, a fresh runner attaches the installers, update
+   manifest and parts to the release. The current Apple silicon DMG also
+   goes up as `Shifting-arm64.dmg` for the website. A tag containing a
+   hyphen, such as `v0.2.0-rc1`, creates a prerelease.
+5. Only after that, a separate runner publishes the images to GitHub's
+   container registry. It checks their architectures and source revision
+   before signing in and joins the two digests under the version. Only
+   stable releases update `latest`.
 
-If a check fails, nothing is uploaded to the release; the images
-publish on their own. You only have to fill in the release notes on
-github.com. After the first release with images, open each of the two
-packages under the organization's **Packages** and make it public, so
-servers can pull them without signing in.
+After the first release, check the visibility of the server and proxy packages under
+the organization's **Packages**. Make a package public only when everyone
+should be able to pull it. Fill in the release notes on GitHub.
+
+Update the Go image digest and the
+module pins in [Dockerfile.proxy](remote/deploy/Dockerfile.proxy) as
+security fixes arrive. When updating Caddy, remove each dependency override
+that the new stable release already includes. Check both architectures
+again with a manual release run on `main`.
 
 ### Manual fallback
 
@@ -117,8 +126,16 @@ If a tag run fails for a flaky reason, open it under **Actions →
 Release** and choose **Re-run failed jobs**. The Mac job stops when the
 release has its Mac files already: the app names its parts by their
 SHA-256, so other ones under the same names would leave whoever has
-that version without them. A run on a branch keeps verified installers
-as an Actions artifact without publishing.
+that version without them. A manual run on `main` keeps verified installers
+as Actions artifacts without publishing. You can retry publication with
+the same build artifacts while they are retained. Installer artifacts last
+seven days and image artifacts last one day.
+
+Anyone signed in with repository read access can
+[download Actions artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).
+That includes installers from a manual run and image archives from a tag run,
+even while the container packages are private. Keep the repository private
+until those artifacts are ready for public access or have expired.
 
 Don't publish a DMG built locally with `npm run make`. It is unsigned,
 so users would hit Gatekeeper's block, and it has no update manifest.
@@ -227,15 +244,15 @@ overwhelmingly run Apple Silicon by now.
 
 ---
 
-## Tag-protection rules (when there's > 1 maintainer)
+## Protect release access
 
-Tag pushes today only require repo Write access — for a solo project
-that's just the owner. Once collaborators land, harden:
+Use repository rulesets to restrict who can create, change or delete
+`v*` tags and require review of changes to `main`, especially workflows,
+build scripts and lockfiles. Check that CI passed for the tagged commit.
+Only grant repository write access to trusted maintainers. Code guards in
+a workflow cannot protect a signing secret from someone allowed to replace
+that workflow.
 
-- **Settings → Tags → Add tag protection rule → pattern `v*`**, restrict
-  who can create matching tags.
-- **Settings → Actions → require approval** for first-time contributors
-  so a tag push from a new collaborator pauses for review before
-  spending macOS-runner minutes.
-
-Not needed for Shifting today. Bookmark for later.
+Keep each external action pinned to a complete commit SHA. Verify the
+commit in the upstream repository when updating a pin, and run
+`actionlint .github/workflows/*.yml` before merging workflow changes.

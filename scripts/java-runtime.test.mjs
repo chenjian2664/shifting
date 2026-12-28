@@ -87,6 +87,19 @@ test('rejects an incompatible JDK or cross-architecture package', { skip: proces
   assert.match(result.stderr, /Mac of the same architecture/);
 });
 
+test('a signed build requires a patched JDK even when the local runtime was cached', { skip: process.platform !== 'darwin' }, async t => {
+  const { release, run } = await fixture(t);
+  const signed = () => run([], { SHIFTING_SIGN_RELEASE: '1' });
+  assert.equal(run().status, 0);
+  assert.match(signed().stderr, /25\.0\.5\.1/);
+  await release('25.0.5');
+  assert.notEqual(signed().status, 0);
+  await release('25.0.5.1');
+  assert.equal(signed().status, 0);
+  await release('25.0.6');
+  assert.equal(signed().status, 0);
+});
+
 test('preserves the previous runtime and removes staging files if linking fails', { skip: process.platform !== 'darwin' }, async t => {
   const { root, target, release, run } = await fixture(t);
   const built = run();
