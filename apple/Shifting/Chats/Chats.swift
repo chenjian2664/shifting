@@ -44,8 +44,8 @@ final class Chats {
   private(set) var across: [UUID: Int] = [:]
   /// The people whose pictures you asked to see, though they aren't your friends.
   private var shown: Set<Int64>
-  /// The chat on screen, which needs no banner.
-  @ObservationIgnored var onScreen: UUID?
+  /// The chat each page in front shows, which needs no banner, by page: a thread's is over its chat's.
+  @ObservationIgnored var onScreen: [UUID: UUID] = [:]
   /// Says why something didn't go.
   @ObservationIgnored var say: (String) -> Void = { _ in }
 
@@ -708,7 +708,7 @@ final class Chats {
   /// A banner for it, unless its chat is on screen; the server pushes only while chat isn't connected here.
   private func announce(_ before: ChatState, _ page: ChatPage) {
     announceWork(before, page)
-    guard let message = Self.wanted(before, state, page), onScreen != page.conversation, let conversation = state.conversations[page.conversation] else { return }
+    guard let message = Self.wanted(before, state, page), !onScreen.values.contains(page.conversation), let conversation = state.conversations[page.conversation] else { return }
     let content = UNMutableNotificationContent()
     let group = conversation.topic.flatMap { state.groups[$0.group]?.name }
     content.title = group.map { String(localized: "\(message.from.login) in \($0)") } ?? message.from.login
@@ -731,7 +731,7 @@ final class Chats {
   }
 
   private func announceWork(_ before: ChatState, _ page: ChatPage) {
-    guard onScreen != page.conversation, let conversation = state.conversations[page.conversation] else { return }
+    guard !onScreen.values.contains(page.conversation), let conversation = state.conversations[page.conversation] else { return }
     for (message, from, text) in Self.news(before, state, page) {
       let content = UNMutableNotificationContent()
       content.title = conversation.topic.flatMap { state.groups[$0.group]?.name }.map { String(localized: "\(from) in \($0)") } ?? from

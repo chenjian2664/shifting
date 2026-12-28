@@ -1286,14 +1286,14 @@ struct ChatsTests {
   }
 
   /// On screen until the window goes.
-  private func show(_ conversation: UUID, _ chats: Chats, _ companion: CompanionServer, slides: Bool = false) throws -> (window: UIWindow, view: UIView) {
+  private func show(_ conversation: UUID, _ chats: Chats, _ companion: CompanionServer, slides: Bool = false, shell: Shell = Shell()) throws -> (window: UIWindow, view: UIView) {
     let store = try AppStore(defaults: #require(UserDefaults(suiteName: "chats-\(UUID())")), recentFile: nil)
     let sync = CompanionSyncService(isEnabled: false)
     sync.enterSample(store: store, board: .answered)
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
-    let host = UIHostingController(rootView: Shown(conversation: conversation, slides: slides).environment(chats).environment(store).environment(sync).environment(companion).environment(Shell()).environment(Overlays())
-      .environment(HomeMemory()).environment(Talk()))
+    let host = UIHostingController(rootView: Shown(conversation: conversation, slides: slides).environment(chats).environment(store).environment(sync).environment(companion).environment(shell).environment(Overlays())
+      .environment(HomeMemory()).environment(Talk()).environment(\.scenePhase, .active))
     window.rootViewController = host
     window.isHidden = false
     return (window, host.view)
@@ -1310,6 +1310,26 @@ struct ChatsTests {
   private func lines(_ numbers: Range<Int>, _ rest: String) -> String {
     let messages = numbers.map { #"{"id":"\#(id($0))","number":\#($0),"change":\#($0),"from":{"id":1003,"login":"sam-example"},"text":"Message \#($0)","reaches":[],"sentAt":1,"deleted":false,"reactions":[]}"# }
     return #"{"type":"chat","frame":{"kind":"messages","conversation":"\#(talk)",\#(rest),"messages":[\#(messages.joined(separator: ","))]}}"#
+  }
+
+  @Test func aChatNeedsNoBannerOnlyWhileItsPageIsInFront() async throws {
+    let (chats, companion, servers) = try await connect()
+    try await eventually { servers.all.count == 1 }
+    let server = servers.all[0]
+    try welcome(server)
+    [Self.state, Self.opened, lines(1 ..< 4, #""gap":false"#), Self.caughtUp].forEach(server.deliver)
+    try await eventually { chats.state.caughtUp }
+    await OnScreen.take()
+    defer { OnScreen.free() }
+    let shell = Shell()
+    let (window, _) = try show(talk, chats, companion, slides: true, shell: shell)
+    defer { window.isHidden = true }
+    try await eventually { chats.onScreen.values.contains(talk) }
+    // Its thread is over it, and then both are left.
+    shell.push(ChatsRoute.thread(conversation: talk, message: id(2)))
+    try await eventually { shell.chatsPath.count == 2 && chats.onScreen.values.elementsEqual([talk]) }
+    shell.chatsPath = NavigationPath()
+    try await eventually { chats.onScreen.isEmpty }
   }
 
   /// On a busy iPhone too: one whose top counts as scrolled up to asks for the page before, which then holds the top in place.

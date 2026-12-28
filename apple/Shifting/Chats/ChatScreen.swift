@@ -197,6 +197,7 @@ struct ChatTalk<Header: View, Instead: View>: View {
   @ViewBuilder var instead: Instead
 
   @State private var visible = false
+  @State private var page = UUID()
   @State private var end = End()
   /// Shown from its end, or at a message jumped to, since it opened.
   @State private var placed = false
@@ -357,7 +358,11 @@ struct ChatTalk<Header: View, Instead: View>: View {
     .toolbar(.hidden, for: .navigationBar)
     .showsChatFile($looking, over: conversation?.id, thread: under?.id)
     .onAppear { visible = true }
-    .onDisappear { visible = false }
+    .onDisappear {
+      visible = false
+      // Nothing here hears of that once it's gone for good.
+      chats.onScreen[page] = nil
+    }
     .task {
       try? await Task.sleep(for: .milliseconds(500))
       settled = true
@@ -381,10 +386,8 @@ struct ChatTalk<Header: View, Instead: View>: View {
         readTo = standing.unread > 0 ? standing.members.first?.read ?? 0 : .max
       }
     }
+    .onChange(of: reading ? conversation?.id : nil, initial: true) { _, shown in chats.onScreen[page] = shown }
     .onChange(of: reading, initial: true) { _, now in
-      if let id = conversation?.id {
-        chats.onScreen = now ? id : chats.onScreen == id ? nil : chats.onScreen
-      }
       guard settled else { return }
       if !now {
         readTo = newest
