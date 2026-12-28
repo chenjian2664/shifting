@@ -28,6 +28,12 @@ it('shows the saved route and operates existing chain controls', async () => {
   expect(results).toEqual([{ name: 'backport chain groups, navigation, selection, Stop and Resume' }]);
 }, deadline(30_000));
 
+it('shows a pull request its place on a backport, with every commit it has', async () => {
+  const results = await fixture.run<ScenarioResult[]>({
+    width: 1100, height: 950, body: 'const results = await window.webContents.executeJavaScript("BackportChainsTests.runDetails()");' });
+  expect(results).toEqual([{ name: 'a pull request shows its place on a backport' }]);
+}, deadline(30_000));
+
 it('orders backport endpoints regardless of click or paste order', async () => {
   const results = await fixture.run<ScenarioResult[]>({
     width: 1100, height: 950, body: 'const results = await window.webContents.executeJavaScript("BackportChainsTests.runSelectionOrder()");' });

@@ -251,12 +251,14 @@ export function useTaskAttention(workspaces: TaskAttentionWorkspace[], every = T
   }, [state, key, laneNames, refresh]);
 }
 
+export type TaskCard = { taskId: string; state: TaskCardState; ci: AgentTaskDto['developmentCi'] };
+
 /**
- * One task's card state for a page that is not the task's own, re-read on the attention tick while the
+ * One task's card state and newest CI run for a page that is not the task's own, re-read on the attention tick while the
  * page is visible. Null without a task, and until the first read lands.
  */
-export function useTaskCardState(workspaceId: string | null, taskId: string | null): TaskCardState | null {
-  const [read, setRead] = useState<{ taskId: string; state: TaskCardState } | null>(null);
+export function useTaskCard(workspaceId: string | null, taskId: string | null): TaskCard | null {
+  const [read, setRead] = useState<TaskCard | null>(null);
   useEffect(() => {
     if (workspaceId === null || taskId === null) return;
     let active = true;
@@ -264,11 +266,11 @@ export function useTaskCardState(workspaceId: string | null, taskId: string | nu
     const stop = pollVisible(() => Promise.resolve().then(() => Promise.all([window.bridge.getAgentTask(taskId, workspaceId), window.bridge.listAgentTaskActivity(workspaceId)]))
       .then(([task, activity]) => {
         if (!active) return;
-        const state = taskCardState(task, activity[taskId] ?? null);
-        setRead(shown => shown?.taskId === taskId && JSON.stringify(shown.state) === JSON.stringify(state) ? shown : { taskId, state });
+        const next = { taskId, state: taskCardState(task, activity[taskId] ?? null), ci: task.developmentCi };
+        setRead(shown => JSON.stringify(shown) === JSON.stringify(next) ? shown : next);
       })
       .catch(() => {}), TASK_ATTENTION_POLL_MS);
     return () => { active = false; stop(); };
   }, [workspaceId, taskId]);
-  return read !== null && read.taskId === taskId ? read.state : null;
+  return read !== null && read.taskId === taskId ? read : null;
 }

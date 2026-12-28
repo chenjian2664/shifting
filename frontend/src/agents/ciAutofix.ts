@@ -52,6 +52,12 @@ export function ciWaitsWithoutYou(ci: Pick<AgentDevelopmentCiDto, 'status' | 'ca
   return ci.status === 'PAUSED' && !ci.canMessage;
 }
 
+/** What a live CI run adds to its task's row: what it does now, whether an agent works or the user is needed, and whether stopping it helps. */
+export function ciRow(ci: AgentDevelopmentCiDto | null | undefined): { says: string; status: 'running' | 'needs-you' | null; stoppable: boolean } | null {
+  if (ci == null || ci.status === 'FINISHED') return null;
+  return { says: ciActivity(ci), status: ci.status === 'PAUSED' ? ci.canMessage ? 'needs-you' : null : ci.activity === 'FIXING' ? 'running' : null, stoppable: !ciWaitsWithoutYou(ci) };
+}
+
 /** Only a standalone mention addresses CI; email addresses and longer handles stay ordinary text. */
 export function ciMessage(text: string): string | null {
   const mention = /(^|\s)@ci(?:\s+|$)/i;

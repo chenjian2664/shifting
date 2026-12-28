@@ -271,5 +271,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await settle();
       assert(Number(calls.cancels) === 1, 'Confirming aborts once');
     }, execution('CI_FIX', false), active),
+    await scenario('a backport’s copying says copied, never merged, and leaves the rest to its pull request', async host => {
+      await until(() => host.querySelector('.cpt-card.is-copied') !== null, 'A finished copy says so');
+      assert(host.querySelector('.cpt-card.is-copied')?.textContent === 'Copied 1 commitOpened #17Copied', 'It names the pull request it opened');
+      assert(host.textContent?.includes('Merged') === false, 'Copied commits are not merged ones');
+      assert(host.querySelector('[aria-label="Cherry-pick progress"]') === null, 'Stages, commits and checks are in the pull request’s own details');
+    }, { ...execution('APPLY', false), status: 'FINISHED', finishReason: 'COMPLETED', terminalAt: '2026-01-01T12:05:00Z',
+      lifecycle: lifecycle({ stage: 'APPLY', delivers: false }) }, active),
   ];
 }

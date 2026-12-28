@@ -136,7 +136,8 @@ class CompanionFixCommands
     {
         return agent.filter(not(models.agentModel(AgentModelType.DEVELOPMENT).configId()::equals))
                 .map(id -> models.get().providers().stream().filter(provider -> provider.id().equals(id)).findFirst()
-                        .map(provider -> new Launch(id, provider.selectedModel(), Optional.of(provider.selectedEffort()).filter(not(String::isBlank)), Optional.empty()))
+                        .map(provider -> new Launch(id, provider.selectedModel(), Optional.of(provider.selectedEffort()).filter(not(String::isBlank)),
+                                Optional.empty(), Optional.empty()))
                         .orElseThrow(() -> new CompanionRefused("That agent isn't set up on the Mac any more")));
     }
 

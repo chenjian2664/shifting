@@ -734,7 +734,7 @@ class TestCompanionCommandExecutor
         assertThat(result.kind()).isEqualTo("task");
         assertThat(result.id()).isEqualTo(task.id().toString());
         verify(pullTasks).assign("workspace", "example/project", number, false,
-                Optional.of(new PullRequestTaskService.Launch("claude", "opus", Optional.of("high"), Optional.empty())));
+                Optional.of(new PullRequestTaskService.Launch("claude", "opus", Optional.of("high"), Optional.empty(), Optional.empty())));
 
         ArgumentCaptor<StartAgentTurnCommand> command = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns).start(command.capture(), any());

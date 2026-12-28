@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
 import io.github.shiftinglabs.shifting.core.cherrypick.MergedPullRequestRange;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.persistence.sqlite.NativeSql;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,12 +87,23 @@ class TestSqliteBackportChainStore
         });
     }
 
+    @Test
+    void aChainSavedBeforeItsPullRequestsHadTasksStillReads()
+    {
+        var chain = store.createOrGet(chain());
+        entities.flush();
+        NativeSql.update(entities, "UPDATE backport_chain SET data = json_remove(data, '$.hops[0].taskId', '$.hops[0].report') WHERE id = ?", chain.id());
+        entities.clear();
+        assertThat(NativeSql.list(entities, "SELECT data FROM backport_chain WHERE id = ?", String.class, chain.id())).singleElement().asString().doesNotContain("taskId");
+        assertThat(store.find(chain.id())).contains(chain);
+    }
+
     private static BackportChain chain()
     {
         return new BackportChain(UUID.randomUUID().toString(), "p4", Optional.of("request"), Optional.of("source"), "task-branch", route(4), Optional.empty(), false,
                 ImmutableList.of(new Acceptance("request-key", Optional.of("turn"), ImmutableList.of("p3"), ImmutableList.of(-1))),
                 ImmutableList.of(new Hop(-1, route(3), "codex", Optional.of("model"), Optional.of("high"),
-                        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), false, false)),
+                        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), false, false, Optional.empty(), Optional.empty())),
                 State.ACTIVE, Optional.empty(), 0, Instant.EPOCH, Instant.EPOCH);
     }
 

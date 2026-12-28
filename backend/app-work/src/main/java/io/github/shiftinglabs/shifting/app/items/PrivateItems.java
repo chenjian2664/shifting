@@ -240,6 +240,12 @@ public class PrivateItems
                 : Optional.empty();
     }
 
+    /** Whether what is written in that workspace stays out of this task, whatever the user named: everyone reads the task's repository, and not that one. */
+    public boolean keptFrom(AgentTask task, String workspaceId)
+    {
+        return publicTask(task) && hosting.visibility(workspaceId) != PUBLIC;
+    }
+
     /** The early backports that have something to keep: out of a repository everyone reads, into one they do not. */
     private Stream<EarlyBackport> walls()
     {

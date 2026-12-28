@@ -538,9 +538,15 @@ public class CiAutofixService
         }
     }
 
-    /** Stops repairs still writing the development task's branch, so the user's turn goes first; runs that only watch CI continue. */
+    /**
+     * Stops repairs still writing the development task's branch, so the user's turn goes first; its runs that only watch CI continue. A run
+     * no task owns would push from another checkout, so that one stops either way. Another task's run is for the user to stop there.
+     */
     public void stopWriters(TaskId parentTaskId)
     {
+        findChild(parentTaskId).filter(task -> task.interactive() && task.ownsWorktree()).flatMap(ownership::foreignRun)
+                .filter(run -> run.scope().parentTaskId().isEmpty())
+                .ifPresent(run -> release(run.id(), "Stopped for your message to the pull request's task"));
         stopRuns(parentTaskId, DevelopmentCiOwnership::writing, FinishReason.CANCELLED,
                 "Stopped for your message to the task; CI Autofix starts again after the next push");
         // A repair task still holding the checkout without a writing run would keep the user's turn out.
@@ -743,6 +749,26 @@ public class CiAutofixService
             return withLock(advanceLocks.get(runId), () -> stopDevelopmentRun(get(runId), FinishReason.CANCELLED, "CI Autofix stopped by user"));
         }
         return withLock(advanceLocks.get(runId), () -> cancelLocked(runId));
+    }
+
+    /**
+     * Ends a run no development task owns, so that another task can write its branch at once. A cancelled run keeps the branch while its
+     * checkout holds unfinished edits; this one leaves them in that checkout, which cleaning up refuses to remove, and ends anyway.
+     */
+    public void release(CiAutofixRunId runId, String reason)
+    {
+        withLock(advanceLocks.get(runId), () -> {
+            CiAutofixRun run = get(runId);
+            checkArgument(run.scope().parentTaskId().isEmpty(), "A development task's own run is stopped with that task");
+            if (run.status() == Status.FINISHED) {
+                return run;
+            }
+            baseRebase.cancel(run);
+            cancelTurn(run);
+            CiAutofixRun released = store.update(run.finish(FinishReason.CANCELLED, reason, clock.instant()));
+            completeFinishedTask(released);
+            return released;
+        });
     }
 
     private CiAutofixRun cancelLocked(CiAutofixRunId runId)
@@ -1438,12 +1464,7 @@ public class CiAutofixService
             }
         }
         baseRebase.cancel(run);
-        run.currentTurnId().ifPresent(value -> {
-            AgentTurn turn = turnService.get(TurnId.valueOf(value));
-            if (turn.state().active()) {
-                turnService.cancel(turn.id());
-            }
-        });
+        cancelTurn(run);
         // A development run leaves its task's checkout, edits included, to that task; only a run's own checkout is kept for its changes.
         if (task.isPresent() && run.scope().parentTaskId().isEmpty()) {
             WorktreeSnapshot worktree;
@@ -1461,6 +1482,16 @@ public class CiAutofixService
         CiAutofixRun finished = store.update(run.finish(reason, message, now));
         completeFinishedTask(finished);
         return finished;
+    }
+
+    private void cancelTurn(CiAutofixRun run)
+    {
+        run.currentTurnId().ifPresent(value -> {
+            AgentTurn turn = turnService.get(TurnId.valueOf(value));
+            if (turn.state().active()) {
+                turnService.cancel(turn.id());
+            }
+        });
     }
 
     private CiAutofixRun preserveUnfinishedRun(CiAutofixRun run, String message, Instant now)

@@ -27,8 +27,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkSha;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
@@ -108,8 +110,10 @@ public record BackportChain(
     @Builder(builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
     public record Hop(int sourceHop, Route route, String laneId, Optional<String> model, Optional<String> effort,
             Optional<MergedPullRequestRange> landedSource, Optional<Selection> selection, Optional<Plan> plan, Optional<String> executionId, boolean publicationAttempted,
-            Optional<PullRequestRef> pullRequest, boolean completed, boolean noOp)
+            Optional<PullRequestRef> pullRequest, boolean completed, boolean noOp, Optional<String> taskId, Optional<String> report)
     {
+        public static final int MAXIMUM_REPORT = 8 * 1024;
+
         public Hop
         {
             requireNonNull(route, "route is null");
@@ -123,6 +127,9 @@ public record BackportChain(
             requireNonNull(pullRequest, "pullRequest is null");
             checkArgument(!publicationAttempted || executionId.isPresent(), "Publication needs an execution");
             checkArgument(!noOp || completed, "No-op must be complete");
+            checkOptionalText(taskId, "taskId", 100);
+            checkArgument(taskId.isEmpty() || pullRequest.isPresent(), "A task needs the pull request it works on");
+            checkOptionalText(report, "report", MAXIMUM_REPORT);
         }
 
         public Hop withSource(MergedPullRequestRange source)
@@ -173,6 +180,17 @@ public record BackportChain(
         public Hop withPullRequest(PullRequestRef pr)
         {
             return toBuilder().pullRequest(Optional.of(pr)).build();
+        }
+
+        /** The task that owns the pull request from here on, and what the agent that solved the conflicts said about them. */
+        public Hop withTask(String id, Optional<String> said)
+        {
+            return toBuilder().taskId(Optional.of(id)).report(said).build();
+        }
+
+        private Hop withoutWords()
+        {
+            return toBuilder().plan(Optional.empty()).report(Optional.empty()).build();
         }
 
         public Hop finish(boolean empty)
@@ -267,6 +285,19 @@ public record BackportChain(
     {
         Draft draft = toBuilder();
         draft.version = next;
+        return draft.build();
+    }
+
+    /** What a reader outside these workspaces may see: where each copy goes and how far it is, and none of the words written there. */
+    public BackportChain withoutWordsOf(Predicate<String> workspaces)
+    {
+        if (hops.stream().noneMatch(hop -> workspaces.test(hop.route().workspaceId()))) {
+            return this;
+        }
+        Draft draft = toBuilder();
+        // A chain stops for one reason, which may quote any of its repositories.
+        draft.reason = Optional.empty();
+        draft.hops = hops.stream().map(hop -> workspaces.test(hop.route().workspaceId()) ? hop.withoutWords() : hop).collect(toImmutableList());
         return draft.build();
     }
 

@@ -81,8 +81,11 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceProvisioningServic
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
+import io.github.shiftinglabs.shifting.core.backport.BackportChain;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
@@ -453,6 +456,7 @@ class TestRelatedWorkspaceWork
         ObjectProvider<BackportChainService> chainProvider = mock(ObjectProvider.class);
         var chainService = mock(BackportChainService.class);
         when(chainProvider.getObject()).thenReturn(chainService);
+        when(chainService.save(any(), any(), any())).thenReturn(chain());
         when(chainService.discover(source.id().toString(), sourceTurn.id())).thenReturn(new BackportChainService.BackportDiscovery("repository", ImmutableList.of()));
         var feature = new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, nothingClosed(), provider(held));
         SessionTools offered = feature.offer(attended(source.id().toString())).orElseThrow();
@@ -584,6 +588,33 @@ class TestRelatedWorkspaceWork
         AgentTask asked = service.started(source).getFirst();
         when(gate.refusal(source, asked)).thenReturn(Optional.of("Its answer opens with the user's next message"));
         assertThatThrownBy(() -> work.call("{\"action\":\"READ\",\"operationKey\":\"ask\"}")).hasMessage("Related work failed: Its answer opens with the user's next message");
+
+        // Also once the user named the private repository: this side hears where the backport is, never what was written there.
+        when(gate.keptFrom(source, "private")).thenReturn(true);
+        when(gate.refusal(source, "owner/service")).thenReturn(Optional.empty());
+        when(chains.read(any(), any(), any())).thenReturn(chain());
+        when(chains.save(any(), any(), any())).thenReturn(chain());
+        for (String request : ImmutableList.of("{\"action\":\"READ_CHAIN\",\"operationKey\":\"read\",\"chainId\":\"chain\"}",
+                "{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"chain\",\"destinations\":[\"owner/service\"]}")) {
+            assertThat(work.call(request)).contains("BLOCKED", "\"number\":61").doesNotContain("SecretModule", "SecretTitle", "SecretReason");
+        }
+    }
+
+    private static BackportChain chain()
+    {
+        BackportChain.Hop hop = new BackportChain.Hop(-1, route("private", 9, RepoRef.of("owner", "service")), "codex", Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.of(new BackportChain.Plan("a".repeat(40), new CherryPickExecution.PullRequestDraft("SecretTitle", ""))),
+                Optional.empty(), false, Optional.of(PullRequestRef.of("owner", "service", 61)), false, false, Optional.of("task"),
+                Optional.of("SecretModule needed a new import"));
+        return new BackportChain("chain", "repository", Optional.of("task"), Optional.empty(), "work", route("repository", 1, RepoRef.of("owner", "repo")),
+                Optional.of(PullRequestRef.of("owner", "repo", 7)), true,
+                ImmutableList.of(new BackportChain.Acceptance("key", Optional.empty(), ImmutableList.of("private"), ImmutableList.of(-1))),
+                ImmutableList.of(hop), BackportChain.State.BLOCKED, Optional.of("SecretReason"), 0, Instant.EPOCH, Instant.EPOCH);
+    }
+
+    private static BackportChain.Route route(String workspaceId, long repositoryId, RepoRef repository)
+    {
+        return new BackportChain.Route(workspaceId, repositoryId, repository, repositoryId, repository, "source", "push", "origin", "main");
     }
 
     @Test

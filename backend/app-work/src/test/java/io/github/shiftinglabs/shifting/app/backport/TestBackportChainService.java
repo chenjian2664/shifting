@@ -15,10 +15,16 @@ package io.github.shiftinglabs.shifting.app.backport;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
+import io.github.shiftinglabs.shifting.agent.core.AutomationLevel;
+import io.github.shiftinglabs.shifting.agent.core.EventId;
+import io.github.shiftinglabs.shifting.agent.core.LogMark;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
@@ -28,6 +34,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService.Request;
 import io.github.shiftinglabs.shifting.app.cherrypick.CherryPickCommitPreview;
@@ -55,6 +62,8 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChain;
 import io.github.shiftinglabs.shifting.core.backport.BackportChain.State;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution.FinishReason;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution.Range;
@@ -94,6 +103,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -103,6 +113,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static com.google.common.base.Preconditions.checkState;
+import static io.github.shiftinglabs.shifting.agent.core.AgentEventSource.root;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.integrations;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.pullRequests;
@@ -111,6 +122,7 @@ import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLA
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -127,11 +139,13 @@ import static org.mockito.Mockito.withSettings;
 class TestBackportChainService
 {
     private static final Instant NOW = Instant.EPOCH;
+    private static final TaskId COPYING = TaskId.random();
     private static final String BASE = "a".repeat(40);
     private static final String P4_SHA = "b".repeat(40);
     private static final String P3_SHA = "c".repeat(40);
     private static final String TARGET = "d".repeat(40);
     private final BackportChainStore chains = mock(BackportChainStore.class);
+    private final EarlyBackportStore early = mock(EarlyBackportStore.class);
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
@@ -154,11 +168,14 @@ class TestBackportChainService
     private final CiAutofixService ci = mock(CiAutofixService.class);
     private final PullRequestStore pullRequests = mock(PullRequestStore.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+    private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class);
+    private final AgentEventService events = mock(AgentEventService.class);
     private final Map<String, BackportChain> saved = new ConcurrentHashMap<>();
     private final Map<String, CherryPickExecution> children = new ConcurrentHashMap<>();
     private final Map<String, Workspace> workspaceData = new ConcurrentHashMap<>();
     private final Map<Integer, PullRequestIdentity> remote = new ConcurrentHashMap<>();
     private AgentTask source;
+    private AgentTask opened;
     private AgentTurn turn;
 
     @BeforeEach
@@ -168,6 +185,11 @@ class TestBackportChainService
         source = created(id, true, "Fix the build", TitleSource.USER, AgentLaneId.CODEX_CLI,
                 new TaskWorktree(id, "p4", new RepositoryIdentity("test", "p4"), Path.of("/tmp", id.toString()), "shifting/task/" + id, BASE),
                 new AgentTaskDefaults(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO), NOW);
+        var openedId = TaskId.random();
+        opened = created(openedId, true, "Backport: Fix", TitleSource.USER, AgentLaneId.CODEX_CLI,
+                new TaskWorktree(openedId, "p3", new RepositoryIdentity("test", "p3"), Path.of("/tmp", openedId.toString()), "shifting/task/" + openedId, BASE),
+                new AgentTaskDefaults(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO), NOW);
+        when(pullRequestTasks.assign(anyString(), anyString(), anyInt(), anyBoolean(), any())).thenReturn(opened);
         turn = AgentTurn.accepted(TurnId.random(), id, "human", new AgentTurnSettings(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO,
                 Duration.ofMinutes(5), ImmutableList.of(), Optional.empty(), Optional.empty()), NOW);
         when(related.eligible(source.id().toString())).thenReturn(Optional.of(source));
@@ -251,6 +273,20 @@ class TestBackportChainService
         assertThat(discovery.workspaces()).isEqualTo(catalogue);
         assertThat(saved).isEmpty();
         verify(executions, never()).start(any(), anyString(), any(), any());
+    }
+
+    @Test
+    void aPullRequestThatIsCopiedBeforeItsMergeIsNotCopiedAgainAfterIt()
+    {
+        EarlyBackport copy = new EarlyBackport("early", "p4", "test/p4", 4, Optional.empty(), "p3", TaskId.random().toString(), BASE, false, Optional.empty(), Optional.empty(),
+                EarlyBackport.State.ACTIVE, Optional.empty(), 0, NOW, NOW);
+        when(early.list()).thenReturn(ImmutableList.of(copy));
+        BackportChainService.StartRequest request = new BackportChainService.StartRequest("p4", 4, ImmutableList.of("p3"), ImmutableList.of(-1));
+        assertThatThrownBy(() -> service().start("p4", request)).hasMessageContaining("test/p3 copies this pull request already");
+        assertThat(saved).isEmpty();
+
+        when(early.list()).thenReturn(ImmutableList.of(copy.stopped(Optional.empty(), NOW)));
+        assertThat(service().start("p4", request).hops()).hasSize(1);
     }
 
     @Test
@@ -662,26 +698,144 @@ class TestBackportChainService
     }
 
     @Test
-    void resumeDoesNotReviveStoppedCiOrPublishAnotherPr()
+    void copyingThatAsksTheUserWaitsForThemAndGoesOnByItself()
+    {
+        var service = service();
+        var chain = ready(service, "p3");
+        var finished = children.get(chain.executionKey(0));
+        var paused = mock(CherryPickExecution.class, withSettings().mockMaker(MockMakers.INLINE).defaultAnswer(call -> call.getMethod().getName().equals("status")
+                ? CherryPickExecution.Status.PAUSED : call.getMethod().invoke(finished, call.getArguments())));
+        children.put(chain.executionKey(0), paused);
+        service.advance(chain.id());
+        assertThat(current(chain).state()).isEqualTo(State.ACTIVE);
+        assertThat(service.view(current(chain)).progress().getFirst().status()).isEqualTo("PAUSED");
+
+        children.put(chain.executionKey(0), finished);
+        service.advance(chain.id());
+        assertThat(current(chain).hops().getFirst().pullRequest()).isPresent();
+    }
+
+    @Test
+    void aPublishedPullRequestGetsOneTaskThatOwnsItsCiRepairs()
+    {
+        var service = service();
+        var chain = ready(service, "p3");
+        when(events.readMarked(COPYING, EnumSet.of(LogMark.ANSWER))).thenReturn(ImmutableList.of(answer(COPYING, "Kept the old helper"), answer(COPYING, "Renamed the call")));
+        service.advance(chain.id());
+        assertThat(current(chain).hops().getFirst().taskId()).isEmpty();
+        Mockito.verifyNoInteractions(ci);
+
+        service.advance(chain.id());
+        service.advance(chain.id());
+
+        var hop = current(chain).hops().getFirst();
+        assertThat(hop.taskId()).contains(opened.id().toString());
+        assertThat(hop.report()).contains("Kept the old helper\n\nRenamed the call");
+        verify(pullRequestTasks).assign("p3", "test/p3", 3, false,
+                Optional.of(new PullRequestTaskService.Launch("codex", "model", Optional.of("high"), Optional.of(AutomationLevel.CI_FIX), hop.report())));
+        verify(ci).startDevelopment(argThat(command -> command.pullRequestNumber() == 3 && command.workspaceId().equals("p3")
+                && command.idempotencyKey().equals("development-ci:" + opened.id() + ":3:" + remote.get(3).headSha())), eq(opened.id()), eq(remote.get(3)), eq(NOW));
+        verify(ci, never()).release(any(), anyString());
+        assertThat(current(chain).state()).isEqualTo(State.ACTIVE);
+    }
+
+    @Test
+    void aTaskThatCannotOpenIsTriedAgainWithoutAnotherPullRequest()
     {
         var service = service();
         var chain = ready(service, "p3");
         service.advance(chain.id());
-        var repo = RepoRef.of("test", "p3");
-        var stopped = CiAutofixRun.create(CiAutofixRunId.random(), "cherry-pick-delivery-ci:" + children.get(chain.executionKey(0)).id(),
-                new CiAutofixRun.Scope(PullRequestRef.of("test", "p3", 3), repo, "p3", repo, "test", "backport-p3", "main", "codex", Optional.empty()),
-                TARGET, TARGET, BASE, new CiAutofixRun.Authorization(NOW), NOW)
-                .finish(CiAutofixRun.FinishReason.CANCELLED, "CI cancelled; inspect retained work", NOW);
-        when(ciStore.findByIdempotencyKey(anyString())).thenReturn(Optional.of(stopped));
+        doThrow(new IllegalStateException("The pull request changed while its task was starting; try again")).doReturn(opened)
+                .when(pullRequestTasks).assign(anyString(), anyString(), anyInt(), anyBoolean(), any());
         service.advance(chain.id());
         assertThat(current(chain).state()).isEqualTo(State.BLOCKED);
+        assertThat(current(chain).reason()).get().asString().contains("try again");
+
         service.resume("p4", chain.id());
         service.advance(chain.id());
-        assertThat(current(chain).state()).isEqualTo(State.BLOCKED);
-        assertThat(current(chain).reason()).contains("CI cancelled; inspect retained work");
+
+        assertThat(current(chain).hops().getFirst().taskId()).contains(opened.id().toString());
         verify(delivery).deliverChain(chain.id(), 0, false);
-        verify(executions).start(any(), anyString(), any(), any());
-        Mockito.verifyNoInteractions(ci);
+    }
+
+    @Test
+    void aConversationThatIsGoneDoesNotKeepThePullRequestFromItsTask()
+    {
+        var service = service();
+        var chain = ready(service, "p3");
+        when(events.readMarked(any(), any())).thenThrow(new IllegalStateException("Task resources are gone"));
+        service.advance(chain.id());
+        service.advance(chain.id());
+        assertThat(current(chain).state()).isEqualTo(State.ACTIVE);
+        assertThat(current(chain).hops().getFirst().taskId()).contains(opened.id().toString());
+        assertThat(current(chain).hops().getFirst().report()).isEmpty();
+    }
+
+    @Test
+    void ciTheUserStoppedOrThatNeedsThemHoldsNoBackportUp()
+    {
+        var service = service();
+        var chain = ready(service, "p3");
+        service.advance(chain.id());
+        service.advance(chain.id());
+        var stopped = run(chain, Optional.of(opened.id().toString())).finish(CiAutofixRun.FinishReason.CANCELLED, "CI Autofix stopped by user", NOW);
+        when(ciStore.listByParentTaskId(opened.id().toString())).thenReturn(ImmutableList.of(stopped));
+        service.advance(chain.id());
+
+        assertThat(current(chain).state()).isEqualTo(State.ACTIVE);
+        assertThat(service.view(current(chain)).progress().getFirst().ci()).contains(stopped);
+        verify(ci, times(1)).startDevelopment(any(), any(), any(), any());
+        merge(3);
+        service.advance(chain.id());
+        service.advance(chain.id());
+        assertThat(current(chain).state()).isEqualTo(State.COMPLETED);
+    }
+
+    @Test
+    void aRunFromAReleasedVersionLetsGoOfTheBranchBeforeTheTaskTakesIt()
+    {
+        var service = service();
+        var chain = ready(service, "p3");
+        service.advance(chain.id());
+        var detached = run(chain, Optional.empty());
+        when(ciStore.findByIdempotencyKey("cherry-pick-delivery-ci:" + children.get(chain.executionKey(0)).id())).thenReturn(Optional.of(detached));
+        service.advance(chain.id());
+
+        var order = Mockito.inOrder(ci);
+        order.verify(ci).release(eq(detached.id()), anyString());
+        order.verify(ci).startDevelopment(any(), eq(opened.id()), any(), any());
+    }
+
+    @Test
+    void stopEndsTheRepairsOfAnUnmergedPullRequestOnly()
+    {
+        var service = service();
+        var chain = ready(service, "p3");
+        service.advance(chain.id());
+        service.advance(chain.id());
+        when(pullRequestTasks.find("p3", "test/p3", 3)).thenReturn(Optional.of(opened));
+        service.stop("p4", chain.id());
+        service.advance(chain.id());
+        assertThat(current(chain).state()).isEqualTo(State.STOPPED);
+        verify(ci).stopDevelopment(opened.id());
+
+        saved.compute(chain.id(), (_, value) -> value.withHop(0, value.hops().getFirst().finish(false), NOW).withState(State.STOPPING, Optional.empty(), NOW));
+        service.advance(chain.id());
+        verify(ci, times(1)).stopDevelopment(any());
+    }
+
+    private static CiAutofixRun run(BackportChain chain, Optional<String> parent)
+    {
+        var repo = RepoRef.of("test", "p3");
+        return CiAutofixRun.create(CiAutofixRunId.random(), "run:" + chain.id(),
+                new CiAutofixRun.Scope(PullRequestRef.of("test", "p3", 3), repo, "p3", repo, "test", "backport-p3", "main", "codex", parent),
+                TARGET, TARGET, BASE, new CiAutofixRun.Authorization(NOW), NOW);
+    }
+
+    private static AgentEventEnvelope answer(TaskId task, String text)
+    {
+        return new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 1, task, Optional.of(TurnId.random()), root(), NOW,
+                new AgentEventPayload.AssistantMessage(AgentEventPayload.MessageKind.ANSWER, AgentEventPayload.MessagePhase.FINAL, text));
     }
 
     @Test
@@ -855,7 +1009,7 @@ class TestBackportChainService
         return new BackportChainService(chains, workspaces, tasks, turns, related, relationships, repositories, remotes, models,
                 integrations(pullRequests(GITHUB, prs, mock(PullRequestWriter.class)), pullRequests(GITLAB, mock(PullRequestContentReader.class),
                         mock(PullRequestWriter.class))), hosting, landed, previews, executions, executionStore, delivery, ciStore, ci,
-                Clock.fixed(NOW, ZoneOffset.UTC), git, drafts, pullRequests, ownership);
+                Clock.fixed(NOW, ZoneOffset.UTC), git, drafts, pullRequests, ownership, pullRequestTasks, events, early);
     }
 
     private static Workspace workspace(int number)
@@ -889,6 +1043,7 @@ class TestBackportChainService
                         Optional.of(RepoRef.of("test", sourceSha.equals(P4_SHA) ? "p4" : "p3")), Optional.of("model"), Optional.of("high")),
                 Optional.of(draft(sourceSha)),
                 new Range(BASE, sourceSha, BASE), ImmutableList.of(item), false, NOW);
+        result = result.withAgentTask(COPYING.toString(), NOW);
         result = empty ? result.recordEmptySkipped(sourceSha, NOW) : result.recordApplied(sourceSha, TARGET, NOW);
         return result.finish(FinishReason.COMPLETED, empty ? "Already present" : "Complete", NOW);
     }

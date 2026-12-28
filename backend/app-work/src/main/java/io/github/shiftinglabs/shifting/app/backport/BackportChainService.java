@@ -15,13 +15,19 @@ package io.github.shiftinglabs.shifting.app.backport;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.Striped;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AutomationLevel;
+import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
+import io.github.shiftinglabs.shifting.agent.core.LogMark;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.cherrypick.CherryPickCommitPreview;
@@ -32,6 +38,7 @@ import io.github.shiftinglabs.shifting.app.cherrypick.PreviewCherryPickRangeComm
 import io.github.shiftinglabs.shifting.app.cherrypick.StartCherryPickExecutionCommand;
 import io.github.shiftinglabs.shifting.app.cherrypick.WorkspacePullRequestService;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
+import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
@@ -49,6 +56,8 @@ import io.github.shiftinglabs.shifting.core.backport.BackportChain.Hop;
 import io.github.shiftinglabs.shifting.core.backport.BackportChain.Route;
 import io.github.shiftinglabs.shifting.core.backport.BackportChain.State;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
+import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem;
@@ -63,12 +72,16 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestContentReader;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -83,21 +96,25 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.cut;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.ellipsize;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkSha;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
+import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 
 /** One bounded transition per tick. Existing execution, publication and CI services do the work. */
 @Service
 public class BackportChainService
 {
+    private static final Logger log = LoggerFactory.getLogger(BackportChainService.class);
     // How long a pull request read open is trusted while its stored row stays open; a stalled repository sync delays a merge by at most this.
     private static final Duration RECHECK = Duration.ofMinutes(10);
 
     private final BackportChainStore chains;
+    private final EarlyBackportStore early;
     private final WorkspaceStore workspaces;
     private final AgentTaskStore tasks;
     private final AgentTurnStore turns;
@@ -120,6 +137,8 @@ public class BackportChainService
     private final BackportDrafts drafts;
     private final PullRequestStore pullRequests;
     private final TaskPullRequestOwnership ownership;
+    private final PullRequestTaskService pullRequestTasks;
+    private final AgentEventService events;
     // ponytail: in memory, so a restart asks the hosting service about each waiting pull request once more.
     private final Map<PullRequestRef, Instant> readOpen = new ConcurrentHashMap<>();
     private final Striped<Lock> locks = Striped.lock(64);
@@ -131,8 +150,9 @@ public class BackportChainService
             WorkspaceHostingService hosting, MergedPullRequestResolver landed, CherryPickPreviewService previews,
             CherryPickExecutionService executions, CherryPickExecutionStore executionStore, WorkspacePullRequestService delivery,
             CiAutofixStore ciStore, CiAutofixService ciAutofix, Clock clock, GitCommandRunner git, BackportDrafts drafts, PullRequestStore pullRequests,
-            TaskPullRequestOwnership ownership)
+            TaskPullRequestOwnership ownership, PullRequestTaskService pullRequestTasks, AgentEventService events, EarlyBackportStore early)
     {
+        this.early = requireNonNull(early, "early is null");
         this.chains = requireNonNull(chains, "chains is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
@@ -156,6 +176,8 @@ public class BackportChainService
         this.drafts = requireNonNull(drafts, "drafts is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
+        this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
+        this.events = requireNonNull(events, "events is null");
     }
 
     public record SourcePullRequest(String workspaceId, int number)
@@ -284,6 +306,7 @@ public class BackportChainService
             });
             List<Route> earlier = previous.map(chain -> chain.hops().stream().map(Hop::route).collect(toImmutableList())).orElse(ImmutableList.of());
             List<Hop> next = newHops(sourceRoute, earlier, request.destinations(), parentIndices);
+            requireNoCopy(sourceRoute, sourcePr, next);
             Acceptance authority = new Acceptance(request.operationKey(), Optional.of(turnId.toString()), request.destinations(), parentIndices);
             if (previous.isPresent()) {
                 return chains.save(previous.orElseThrow().append(authority, next, clock.instant()));
@@ -316,10 +339,20 @@ public class BackportChainService
                     "Backports start from a pull request into %s %s", sourceRoute.repository().fullName(), sourceRoute.branch());
             checkArgument(pr.state() != PullRequestIdentity.State.CLOSED, "Source PR was closed without merging");
             List<Hop> hops = newHops(sourceRoute, ImmutableList.of(), request.destinations(), request.sourceHops());
+            requireNoCopy(sourceRoute, Optional.of(sourcePr), hops);
             Acceptance authority = new Acceptance("commits", Optional.empty(), request.destinations(), request.sourceHops());
             return chains.createOrGet(new BackportChain(id, workspaceId, Optional.empty(), Optional.empty(), pr.headBranch(), sourceRoute, Optional.of(sourcePr), false,
                     ImmutableList.of(authority), hops, State.ACTIVE, Optional.empty(), 0, clock.instant(), clock.instant()));
         });
+    }
+
+    /** A copy that runs before the merge brings what lands there, too. */
+    private void requireNoCopy(Route source, Optional<PullRequestRef> pullRequest, List<Hop> hops)
+    {
+        hops.stream().filter(hop -> hop.sourceHop() < 0).forEach(hop -> checkArgument(early.list().stream().noneMatch(copy -> copy.state() == EarlyBackport.State.ACTIVE
+                        && copy.sourceWorkspaceId().equals(source.workspaceId()) && pullRequest.filter(pr -> pr.number() == copy.number()).isPresent()
+                        && copy.targetWorkspaceId().equals(hop.route().workspaceId())),
+                "%s copies this pull request already, before its merge; stop that first", hop.route().repository().fullName()));
     }
 
     private List<Hop> newHops(Route source, List<Route> earlier, List<String> destinations, List<Integer> parents)
@@ -334,7 +367,7 @@ public class BackportChainService
             requireHop(from, to);
             var model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.of(to.workspaceId()));
             next.add(new Hop(parent, to, model.configId(), Optional.of(model.model()), model.effort(),
-                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), false, false));
+                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), false, false, Optional.empty(), Optional.empty()));
             routes.add(to);
         }
         return next.build();
@@ -348,7 +381,14 @@ public class BackportChainService
 
     public record View(BackportChain chain, String title, String requestingRepository, boolean archived, List<HopStatus> progress) {}
 
-    public record HopStatus(Optional<String> taskId, Optional<String> ciRunId, String status, Optional<String> summary) {}
+    /**
+     * How far a destination has come.
+     *
+     * @param position the commit being copied, counted from one
+     * @param conflicts how many copied commits had a conflict
+     * @param ci the newest CI run of the pull request's task
+     */
+    public record HopStatus(String status, Optional<String> summary, Optional<Integer> position, int commits, int conflicts, Optional<CiAutofixRun> ci) {}
 
     public View view(BackportChain chain)
     {
@@ -357,12 +397,14 @@ public class BackportChainService
         for (int index = 0; index < chain.hops().size(); index++) {
             var hop = chain.hops().get(index);
             var execution = executionStore.findByIdempotencyKey(chain.executionKey(index));
-            var run = execution.flatMap(value -> ciStore.findByIdempotencyKey("cherry-pick-delivery-ci:" + value.id()));
+            var run = hop.taskId().flatMap(id -> ciStore.listByParentTaskId(id).stream().max(comparing(CiAutofixRun::createdAt)));
+            List<CherryPickItem> items = execution.map(CherryPickExecution::items).orElse(ImmutableList.of());
             String status = hop.completed() ? hop.noOp() ? "ALREADY_PRESENT" : "MERGED"
                     : hop.pullRequest().isPresent() ? "WAITING_FOR_MERGE"
                     : execution.map(value -> value.status().name()).orElse((hop.landedSource().isPresent() || hop.selection().isPresent()) ? "STARTING" : "WAITING");
-            progress.add(new HopStatus(execution.flatMap(CherryPickExecution::agentTaskId), run.map(value -> value.id().toString()),
-                    status, run.flatMap(CiAutofixRun::summary).or(() -> execution.flatMap(CherryPickExecution::summary))));
+            progress.add(new HopStatus(status, run.flatMap(CiAutofixRun::summary).or(() -> execution.flatMap(CherryPickExecution::summary)),
+                    execution.flatMap(CherryPickExecution::cursor).map(CherryPickItem::position), items.size(),
+                    (int) items.stream().filter(item -> !item.conflictPaths().isEmpty()).count(), run));
         }
         String title = chain.requestingTaskId().isEmpty()
                 ? "Backport " + chain.sourcePullRequest().map(PullRequestRef::fullName).orElse(chain.source().repository().fullName())
@@ -565,7 +607,7 @@ public class BackportChainService
         }
         var execution = saved.orElseThrow(() -> new IllegalStateException("Backport execution is unavailable"));
         verifyExecution(chain, index, execution);
-        checkState(execution.status() != CherryPickExecution.Status.PAUSED, execution.summary().orElse("Cherry-pick needs attention"));
+        // One that paused asks the user in its own conversation, and goes on with the answer.
         if (execution.status() != CherryPickExecution.Status.FINISHED) {
             return false;
         }
@@ -662,7 +704,7 @@ public class BackportChainService
                 PullRequestRef.of(hop.route().repository().owner(), hop.route().repository().repo(), published)), clock.instant()));
     }
 
-    /** Ends the hop once its own pull request has merged. Until then the chain stops when the pull request's checks need the user. */
+    /** Ends the hop once its own pull request has merged. Until then the pull request's task has it: its repairs, the user's messages and what needs them. */
     private boolean followPublished(BackportChain chain, int index, CherryPickExecution execution)
     {
         Hop hop = chain.hops().get(index);
@@ -671,12 +713,53 @@ public class BackportChainService
             chains.save(chain.withHop(index, hop.finish(false), clock.instant()));
             return true;
         }
-        ciStore.findByIdempotencyKey("cherry-pick-delivery-ci:" + execution.id()).ifPresent(run -> {
-            checkState(run.status() != CiAutofixRun.Status.PAUSED, run.summary().orElse("CI needs attention"));
-            checkState(run.status() != CiAutofixRun.Status.FINISHED || run.finishReason().filter(CiAutofixRun.FinishReason.GREEN::equals).isPresent(),
-                    run.summary().orElse("CI stopped; inspect its run before continuing"));
-        });
+        if (hop.taskId().isEmpty()) {
+            openTask(chain, index, execution);
+            return true;
+        }
         return false;
+    }
+
+    /**
+     * Gives the published pull request its one task, with the CI repairs the chain was granted. Every step finds what an earlier try left, so a
+     * failure before the hop is saved only repeats them.
+     */
+    private void openTask(BackportChain chain, int index, CherryPickExecution execution)
+    {
+        Hop hop = chain.hops().get(index);
+        String workspaceId = hop.route().workspaceId();
+        PullRequestRef published = hop.pullRequest().orElseThrow();
+        Optional<String> report = report(execution);
+        stopDetachedCi(execution);
+        AgentTask task = pullRequestTasks.assign(workspaceId, hop.route().repository().fullName(), published.number(), false, hop.model()
+                .map(model -> new PullRequestTaskService.Launch(hop.laneId(), model, hop.effort(), Optional.of(AutomationLevel.CI_FIX), report)));
+        requireActive(chain.id());
+        PullRequestIdentity pr = identity(hop.route(), published);
+        AgentLaneId lane = task.defaults().developmentAutomation().flatMap(DevelopmentAutomation::ciLaneId).orElse(task.laneId());
+        ciAutofix.startDevelopment(new StartCiAutofixCommand(workspaceId, published.number(), lane, "development-ci:" + task.id() + ":" + published.number() + ":" + pr.headSha()),
+                task.id(), pr, clock.instant());
+        chains.save(chain.withHop(index, hop.withTask(task.id().toString(), report), clock.instant()));
+    }
+
+    /** What the agent said in each turn it solved a conflict in; none when every commit applied cleanly, or its conversation is gone. */
+    private Optional<String> report(CherryPickExecution execution)
+    {
+        Map<TurnId, String> answers = new LinkedHashMap<>();
+        try {
+            execution.agentTaskId().map(TaskId::valueOf).map(id -> events.readMarked(id, EnumSet.of(LogMark.ANSWER))).orElse(ImmutableList.of())
+                    .forEach(event -> event.rootAnswer().ifPresent(answer -> answers.put(event.turnId().orElseThrow(), answer.strip())));
+        }
+        catch (RuntimeException failure) {
+            log.warn("Cannot read what the agent of execution {} said", execution.id(), failure);
+        }
+        String said = String.join("\n\n", answers.values()).strip();
+        return said.isEmpty() ? Optional.empty() : Optional.of(ellipsize(said, Hop.MAXIMUM_REPORT));
+    }
+
+    /** Released versions watched a backport's checks with a run no task owned, which keeps every task off the branch. */
+    private void stopDetachedCi(CherryPickExecution execution)
+    {
+        ciStore.findByIdempotencyKey("cherry-pick-delivery-ci:" + execution.id()).ifPresent(run -> ciAutofix.release(run.id(), "The pull request's own task took over its checks"));
     }
 
     /**
@@ -779,8 +862,14 @@ public class BackportChainService
                 if (execution.status() != CherryPickExecution.Status.FINISHED) {
                     executions.cancel(execution.id(), execution.workspace().workspaceId());
                 }
-                ciStore.findByIdempotencyKey("cherry-pick-delivery-ci:" + execution.id()).ifPresent(run -> ciAutofix.cancel(run.id()));
+                stopDetachedCi(execution);
             });
+            Hop hop = chain.hops().get(index);
+            if (!hop.completed()) {
+                // The task may exist without the hop naming it, when Stop came while it was being opened.
+                hop.pullRequest().flatMap(pr -> pullRequestTasks.find(hop.route().workspaceId(), hop.route().repository().fullName(), pr.number()))
+                        .ifPresent(task -> ciAutofix.stopDevelopment(task.id()));
+            }
         }
     }
 

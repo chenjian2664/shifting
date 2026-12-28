@@ -11,33 +11,22 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Check, ChevronDown, Clock, Globe, Lock, Plus, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, Clock, Globe, Lock, TriangleAlert } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { Button, Failure, SegmentedControl, Textarea, WaitButton, WorkStatus } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
-import { pressedAway } from '@shifting/ui/usePopoverDismiss';
-import { zoomReference } from '../githubReference';
-import type { BackportChainViewDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { usePolled } from '../usePolled';
-import { DetailSection, DetailTool } from './DetailSection';
 import type { BackportAsk, BackportCause, BackportQuestion, EarlyBackportDto, EarlyBackportOffer, EarlyBackportPage } from './earlyBackports';
-import { leftOnTab, pullName } from './leftOnTab';
 import { PullRequestStateIcon } from './PullRequestStateIcon';
 import '../css/early-backport.css';
 
-const NOTHING: EarlyBackportPage & { chains: BackportChainViewDto[] } = { backports: [], destinations: [], chains: [] };
-const short = (repository: string) => repository.slice(repository.lastIndexOf('/') + 1);
+export const short = (repository: string) => repository.slice(repository.lastIndexOf('/') + 1);
 
-/** The backports a pull request is part of, before its merge and after it. */
-export function useBackports(workspaceId: string | undefined, number: number | undefined) {
-  return usePolled(`${workspaceId ?? ''} ${number ?? ''} backports`, async () => {
-    if (workspaceId === undefined || number === undefined) return NOTHING;
-    const page = await window.bridge.getEarlyBackports(workspaceId, number);
-    // Only a repository that another one is a fork of has chains to look for.
-    const chains = page.destinations.length === 0 ? [] : await window.bridge.getBackportChains(workspaceId);
-    return { ...page, chains: chains.filter(({ chain }) => chain.source.workspaceId === workspaceId && chain.sourcePullRequest?.number === number && chain.state !== 'STOPPED') };
-  });
+/** The copies of a pull request that is still open, or the one it is, and where it can go. */
+export function useEarlyBackports(workspaceId: string | undefined, number: number | undefined) {
+  return usePolled(`${workspaceId ?? ''} ${number ?? ''} backports`, async (): Promise<EarlyBackportPage> => workspaceId === undefined || number === undefined
+    ? { backports: [], destinations: [] } : window.bridge.getEarlyBackports(workspaceId, number));
 }
 
 /** The forms that a task put in its conversation. */
@@ -48,11 +37,11 @@ export function useBackportOffers(workspaceId: string | undefined, taskId: strin
 /** The one that copies another pull request into this one. */
 export const copyOf = (page: EarlyBackportPage | null): EarlyBackportDto | null => page?.backports.find(each => !each.source) ?? null;
 
-type Line = { icon: ReactNode; says: string; needs?: boolean };
+export type Line = { icon: ReactNode; says: string; needs?: boolean };
 const running = <WorkStatus status="running" />, needs = <TriangleAlert className="is-needed" aria-hidden="true" />, waits = <Clock aria-hidden="true" />;
 
 /** How the copy stands, as the copied pull request's own page tells it. */
-function sourceLine(backport: EarlyBackportDto): Line {
+export function sourceLine(backport: EarlyBackportDto): Line {
   const { state, reason, work, open, merged, draft, pullRequest } = backport;
   const pull = pullRequest === null ? waits : <PullRequestStateIcon pullRequest={{ state: 'open', draft: draft ?? false }} size={16} />;
   if (state === 'STOPPED') return { icon: pull, says: reason ?? 'Stopped' };
@@ -67,7 +56,7 @@ function sourceLine(backport: EarlyBackportDto): Line {
 }
 
 /** What the copied pull request breaks here, on one line however much that is. */
-function targetLine(backport: EarlyBackportDto): Line & { name: string } {
+export function targetLine(backport: EarlyBackportDto): Line & { name: string } {
   const { number, work, check, open, asked, waitsForAnswer, reason } = backport, causes = check?.causes ?? [], files = new Set(causes.flatMap(cause => cause.files)).size;
   const counted = `${plural(causes.length, 'change')} ${causes.length === 1 ? 'breaks' : 'break'} ${plural(files, 'file')}`;
   if (work === 'NEEDS_YOU') return { icon: needs, name: 'Its task needs you', says: 'Open the task to answer', needs: true };
@@ -76,53 +65,6 @@ function targetLine(backport: EarlyBackportDto): Line & { name: string } {
   if (causes.length === 0) return { icon: <Check aria-hidden="true" />, name: asked.length > 0 ? `#${number} has the changes now` : `#${number} breaks nothing here`, says: 'Every use was checked' };
   if (open > 0) return { icon: needs, name: counted, says: `${open} to ask #${number} for`, needs: true };
   return { icon: waitsForAnswer ? waits : work === 'WORKING' ? running : <Check aria-hidden="true" />, name: counted, says: waitsForAnswer ? `Asked #${number} for ${plural(asked.length, 'change')}` : 'Fixed here' };
-}
-
-function Row({ icon, name, says, needs: wanted, onOpen }: Line & { name: string; onOpen: () => void }) {
-  return <button type="button" className="pull-details__row is-tall" title={says} onClick={onOpen}><span className="pull-details__state">{icon}</span>
-    <span className="pull-details__name">{name}<small className={wanted ? 'is-needed' : undefined}>{says}</small></span></button>;
-}
-
-/**
- * The pull request's backports, in its details. Only the user sees them. `onOpenList` shows what breaks on the page itself; without it the pull
- * request opens on its own page there.
- */
-export function PullBackport({ repo, number, open, workspaceId, onOpenList }: { repo: string; number: number; open: boolean; workspaceId: string; onOpenList?: () => void }) {
-  const { value, changed } = useBackports(workspaceId, number);
-  const [starting, setStarting] = useState(false);
-  const { error, run } = useAsyncAction();
-  const page = value ?? NOTHING, copy = copyOf(page), going = page.backports.filter(each => each.source);
-  const canStart = open && page.destinations.length > 0;
-  if (copy === null && going.length === 0 && page.chains.length === 0 && !canStart) return null;
-  const stop = copy ?? going.find(each => each.state === 'ACTIVE');
-  const none = copy === null && going.length === 0 && page.chains.length === 0 && !starting;
-  const showList = () => {
-    if (onOpenList !== undefined) return onOpenList();
-    leftOnTab.set(pullName(repo, number), 'backport');
-    zoomReference({ kind: 'pull', repo, number, workspaceId });
-  };
-  return <DetailSection title="Backport" onlyYou none={none && 'None'} tools={<>
-    {stop?.state === 'ACTIVE' && !starting && <WaitButton variant="ghost" size="sm" className="pull-backport__stop" title="Stop following. The branch and its pull request stay."
-      onClick={() => run(async () => { await window.bridge.stopEarlyBackport(workspaceId, stop.id); await changed(); })}>Stop</WaitButton>}
-    {copy === null && canStart && <DetailTool label="Backport this pull request" icon={Plus} aria-expanded={starting} onClick={() => setStarting(value => !value)} />}
-  </>}>
-    {going.map(each => <Row key={each.id} {...sourceLine(each)} name={`${short(each.targetRepository)}${each.pullRequest === null ? '' : ` #${each.pullRequest}`}`}
-      onOpen={() => {
-        if (each.pullRequest === null) return zoomReference({ kind: 'task', workspaceId: each.targetWorkspaceId, taskId: each.targetTaskId });
-        if (each.open > 0) leftOnTab.set(pullName(each.targetRepository, each.pullRequest), 'backport');
-        zoomReference({ kind: 'pull', repo: each.targetRepository, number: each.pullRequest, workspaceId: each.targetWorkspaceId });
-      }} />)}
-    {page.chains.flatMap(({ chain }) => chain.hops.map(hop => ({ hop, merged: chain.sourceMerged }))).map(({ hop, merged }) => <Row key={hop.route.workspaceId}
-      icon={hop.pullRequest === null ? waits : <PullRequestStateIcon pullRequest={{ state: hop.completed ? 'merged' : 'open', draft: false }} size={16} />}
-      name={`${hop.route.repository.repo}${hop.pullRequest === null ? '' : ` #${hop.pullRequest.number}`}`} says={hop.completed ? 'Done' : hop.pullRequest !== null ? 'Open' : merged ? 'Copying' : `Starts when #${number} merges`}
-      onOpen={() => hop.pullRequest === null ? undefined : zoomReference({ kind: 'pull', repo: `${hop.pullRequest.owner}/${hop.pullRequest.repo}`, number: hop.pullRequest.number, workspaceId: hop.route.workspaceId })} />)}
-    {copy !== null && <><Row icon={<PullRequestStateIcon pullRequest={{ state: copy.merged ? 'merged' : 'open', draft: false }} size={16} />} name={`${short(copy.sourceRepository)} #${copy.number}`}
-      says={copy.merged ? 'Merged' : copy.state === 'STOPPED' ? copy.reason ?? 'Not followed any more' : 'Open · this stays a draft until it merges'}
-      onOpen={() => zoomReference({ kind: 'pull', repo: copy.sourceRepository, number: copy.number, workspaceId: copy.sourceWorkspaceId })} />
-      <Row {...targetLine(copy)} onOpen={() => copy.work === 'NEEDS_YOU' ? zoomReference({ kind: 'task', workspaceId: copy.targetWorkspaceId, taskId: copy.targetTaskId }) : showList()} /></>}
-    {starting && <BackportForm workspaceId={workspaceId} number={number} destinations={page.destinations} onClose={() => { pressedAway(); setStarting(false); }} onStarted={changed} />}
-    {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
-  </DetailSection>;
 }
 
 /** Where a backport goes and when it starts. Nothing starts before Start. */
@@ -226,9 +168,9 @@ function Cause({ cause, number, pick, fixed, onPick }: { cause: BackportCause; n
 
 /** The form that the pull request's own task put in its conversation, until its backport is there. */
 export function OfferedBackport({ workspaceId, number, first }: { workspaceId: string; number: number; first: string | null }) {
-  const { value, error, reload, changed } = useBackports(workspaceId, number);
+  const { value, error, reload, changed } = useEarlyBackports(workspaceId, number);
   if (value === null) return error === null ? null : <Failure line title="Couldn’t load the backport form" why={error} onRetry={reload} />;
-  const started = value.backports.some(each => each.source && each.state === 'ACTIVE') || value.chains.length > 0;
+  const started = value.backports.some(each => each.source && each.state === 'ACTIVE');
   return <section className="backport-offer" aria-label={`Backport #${number}`}><h3>Backport #{number}</h3>
     {started ? <p>It is under way. The pull request’s details show how it goes.</p>
       : value.destinations.length === 0 ? <p>No repository is linked as a Fork of this one any more.</p>

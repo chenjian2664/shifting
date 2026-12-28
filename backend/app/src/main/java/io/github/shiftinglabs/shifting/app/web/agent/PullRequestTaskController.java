@@ -51,7 +51,7 @@ public class PullRequestTaskController
     {
         checkArgument(request.laneId().isPresent() == request.model().isPresent(), "A provider and a model are chosen together");
         Optional<PullRequestTaskService.Launch> launch = request.laneId()
-                .map(lane -> new PullRequestTaskService.Launch(lane, request.model().orElseThrow(), request.effort(), request.automation()));
+                .map(lane -> new PullRequestTaskService.Launch(lane, request.model().orElseThrow(), request.effort(), request.automation(), Optional.empty()));
         return link(tasks.assign(request.workspaceId(), request.repo(), request.number(), request.confirmedOtherAuthor(), launch));
     }
 

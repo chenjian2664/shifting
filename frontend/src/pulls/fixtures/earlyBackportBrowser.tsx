@@ -16,7 +16,9 @@ import { assert, changeInput, element, press, runScenarios, settle, textButton, 
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import type { Bridge } from '../../types';
-import { BackportList, OfferedBackport, PullBackport } from '../EarlyBackport';
+import { BackportList, OfferedBackport } from '../EarlyBackport';
+import { PullBackport } from '../PullBackport';
+import { prDetail } from './pullRequest';
 import type { BackportQuestion, EarlyBackportDto, EarlyBackportPage } from '../earlyBackports';
 import '../../index.css';
 
@@ -53,7 +55,7 @@ function start(kept: Partial<EarlyBackportPage>): void {
   fixture.host.style.width = '320px';
 }
 const panel = async (open = true, number = 7) => {
-  flushSync(() => fixture.root.render(<div className="pull-details"><PullBackport repo="owner/project" number={number} open={open} workspaceId={number === 7 ? 'public' : 'fork'} onOpenList={() => opened.push('list')} /></div>));
+  flushSync(() => fixture.root.render(<div className="pull-details"><PullBackport detail={prDetail({ repo: number === 7 ? 'owner/project' : 'company/project-internal', number, state: open ? 'open' : 'closed' })} workspaceId={number === 7 ? 'public' : 'fork'} onOpenList={() => opened.push('list')} /></div>));
   await settle(); await settle();
 };
 const list = async (value: EarlyBackportDto) => {
@@ -95,6 +97,15 @@ export const run = () => runScenarios([
     textButton('After the merge', fixture.host).click(); await settle();
     textButton('Start', fixture.host).click(); await settle();
     assert(JSON.stringify(calls[0]) === JSON.stringify(['chain', 'public', { sourceWorkspaceId: 'public', number: 7, destinations: ['fork'], sourceHops: [-1] }]), `It waits for the merge: ${JSON.stringify(calls)}`);
+  }],
+  ['Two that are under way are told apart, and neither place is offered again', async () => {
+    start({ backports: [backport({ id: 'one', open: 0 }), backport({ id: 'two', targetWorkspaceId: 'lts', targetRepository: 'company/project-lts', pullRequest: 9 })],
+      destinations: [{ workspaceId: 'fork', repository: 'company/project-internal' }, { workspaceId: 'lts', repository: 'company/project-lts' }, { workspaceId: 'edge', repository: 'company/project-edge' }] });
+    await panel();
+    assert([...fixture.host.querySelectorAll('h3')].map(each => each.textContent).join(' | ') === 'Backport to project-internal | Backport to project-lts', `Each says where it goes: ${text()}`);
+    const plus = fixture.host.querySelectorAll<HTMLElement>('[aria-label="Backport this pull request"]');
+    assert(plus.length === 1, 'One way to a third'); press(plus[0]); await settle();
+    assert([...fixture.host.querySelectorAll('option')].map(each => each.textContent).join() === 'company/project-edge', 'which leaves out where it goes already');
   }],
   ['The copied side hears how many, and never what', async () => {
     start({ backports: [backport({ open: 2 })] }); await panel();

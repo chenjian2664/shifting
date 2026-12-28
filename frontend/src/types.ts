@@ -1848,11 +1848,14 @@ export type BackportChainViewDto = {
     sourcePullRequest: BackportChainPrDto | null; sourceMerged: boolean;
     acceptances: { operationKey: string; turnId: string | null; destinations: string[] }[];
     hops: { sourceHop: number; route: BackportChainRouteDto; executionId: string | null; pullRequest: BackportChainPrDto | null;
-      selection: { commits: string[]; tipSha: string } | null; landedSource: { commits: string[]; mergeSha: string } | null; completed: boolean; noOp: boolean }[];
+      selection: { commits: string[]; tipSha: string } | null; landedSource: { commits: string[]; mergeSha: string } | null; completed: boolean; noOp: boolean;
+      /** The task the pull request has, and what the agent that solved the conflicts said about them. */
+      taskId: string | null; report: string | null }[];
     state: 'ACTIVE' | 'BLOCKED' | 'STOPPING' | 'STOPPED' | 'COMPLETED'; reason: string | null; createdAt: string; updatedAt: string; version: number;
   };
   title: string; requestingRepository: string; archived: boolean;
-  progress: { taskId: string | null; ciRunId: string | null; status: string; summary: string | null }[];
+  /** How far each destination has come: the commit being copied, how many had a conflict, and the newest CI run of its pull request's task. */
+  progress: { status: string; summary: string | null; position: number | null; commits: number; conflicts: number; ci: AgentDevelopmentCiDto | null }[];
 };
 
 export type LinkedWorkspaceWorkDto = {

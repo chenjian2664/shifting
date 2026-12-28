@@ -50,6 +50,8 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
+import io.github.shiftinglabs.shifting.core.backport.BackportChain;
+import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackport.Ask;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackport.Asked;
@@ -105,6 +107,7 @@ public class EarlyBackportService
     /** How long the host's last answer is trusted while the stored row says nothing new. */
     private static final Duration RECHECK = Duration.ofMinutes(10);
     private final EarlyBackportStore store;
+    private final BackportChainStore chains;
     private final EarlyCommits commits;
     private final MergedPullRequestResolver landed;
     private final WorkspaceStore workspaces;
@@ -127,12 +130,14 @@ public class EarlyBackportService
     private final Striped<Lock> locks = Striped.lock(64);
     private final Map<String, Instant> asked = new ConcurrentHashMap<>();
 
-    public EarlyBackportService(EarlyBackportStore store, EarlyCommits commits, MergedPullRequestResolver landed, WorkspaceStore workspaces, WorkspaceRelationships relationships,
-            WorkspaceRepositoryService repositories, WorkspaceHostingService hosting, HostingIntegrations integrations, PullRequestStore pullRequests,
-            TaskPullRequestOwnership ownership, PullRequestTaskService pullRequestTasks, InteractiveAgentTaskCreator creator, AgentTaskStore tasks, AgentTurnStore turns,
-            AgentApprovalStore approvals, AgentTaskService taskService, AgentTurnService turnService, ModelSettingsService models, AppSettingsService settings, Clock clock)
+    public EarlyBackportService(EarlyBackportStore store, BackportChainStore chains, EarlyCommits commits, MergedPullRequestResolver landed, WorkspaceStore workspaces,
+            WorkspaceRelationships relationships, WorkspaceRepositoryService repositories, WorkspaceHostingService hosting, HostingIntegrations integrations,
+            PullRequestStore pullRequests, TaskPullRequestOwnership ownership, PullRequestTaskService pullRequestTasks, InteractiveAgentTaskCreator creator,
+            AgentTaskStore tasks, AgentTurnStore turns, AgentApprovalStore approvals, AgentTaskService taskService, AgentTurnService turnService,
+            ModelSettingsService models, AppSettingsService settings, Clock clock)
     {
         this.store = requireNonNull(store, "store is null");
+        this.chains = requireNonNull(chains, "chains is null");
         this.commits = requireNonNull(commits, "commits is null");
         this.landed = requireNonNull(landed, "landed is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
@@ -228,6 +233,8 @@ public class EarlyBackportService
             checkArgument(destinations(workspaceId).stream().anyMatch(each -> each.workspaceId().equals(destination)), "Link that repository as a Fork of this one first");
             relationships.requireRelated(workspaceId, destination);
             relationships.requireTransferAllowed(source.monitoredRepository(), workspaces.findById(destination).orElseThrow().monitoredRepository());
+            checkArgument(chains.list().stream().noneMatch(chain -> waitsFor(chain, workspaceId, number, destination)),
+                    "A backport there waits for the merge already; stop it first");
             PullRequestIdentity pr = identity(source, number);
             checkArgument(pr.state() == PullRequestIdentity.State.OPEN, "This pull request is not open any more; backport it after the merge");
             WorkspaceRepositoryContext fork = repositories.requireReadyRepository(destination);
@@ -252,6 +259,13 @@ public class EarlyBackportService
             taskService.rename(new RenameAgentTaskCommand(target, taskService.get(target).version(), clip("Backport: " + title)));
             return view(require(id), true);
         });
+    }
+
+    private static boolean waitsFor(BackportChain chain, String workspaceId, int number, String destination)
+    {
+        return (chain.state() == BackportChain.State.ACTIVE || chain.state() == BackportChain.State.BLOCKED) && chain.source().workspaceId().equals(workspaceId)
+                && chain.sourcePullRequest().filter(pr -> pr.number() == number).isPresent()
+                && chain.hops().stream().anyMatch(hop -> !hop.completed() && hop.route().workspaceId().equals(destination));
     }
 
     /** Ends it. The fork's branch, pull request and task stay. */

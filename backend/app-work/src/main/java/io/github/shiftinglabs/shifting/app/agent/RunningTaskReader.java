@@ -179,9 +179,11 @@ public class RunningTaskReader
             related.waiting(workspace.id()).forEach(link -> waitingForMerge.add(link.sourceTaskId()));
         }
         // So is a backport that a task asked for, which keeps no such link.
-        chains.list().forEach(chain -> chain.requestingTaskId().ifPresent(asker -> IntStream.range(0, chain.hops().size())
-                .forEach(index -> cherryPicks.findByIdempotencyKey(chain.executionKey(index)).flatMap(CherryPickExecution::agentTaskId)
-                        .ifPresent(copy -> parents.put(copy, asker)))));
+        chains.list().forEach(chain -> chain.requestingTaskId().ifPresent(asker -> IntStream.range(0, chain.hops().size()).forEach(index -> {
+            // The agent that copies the commits, and the task that has the pull request after it.
+            cherryPicks.findByIdempotencyKey(chain.executionKey(index)).flatMap(CherryPickExecution::agentTaskId).ifPresent(copy -> parents.put(copy, asker));
+            chain.hops().get(index).taskId().filter(task -> !task.equals(asker)).ifPresent(task -> parents.put(task, asker));
+        })));
         early.list().forEach(copy -> copy.sourceTaskId().ifPresent(source -> parents.put(copy.targetTaskId(), source)));
         List<Group> groups = groups(retained, parents, pinned, pulls, since, now);
         Set<TaskId> ids = groups.stream().flatMap(group -> group.members().values().stream()).map(candidate -> candidate.task().id()).collect(toImmutableSet());
@@ -198,6 +200,12 @@ public class RunningTaskReader
             for (Candidate candidate : group.members().values()) {
                 read(candidate, waitingTurns, Optional.ofNullable(latest.get(candidate.task().id()))).ifPresent(row -> rows.put(row.id(), row));
             }
+            // A backport's copying ends where the task on its pull request takes over.
+            Set<String> copied = rows.values().stream().filter(row -> row.kind() == Kind.CHERRY_PICK && row.status() == Status.COMPLETED)
+                    .filter(row -> rows.values().stream().anyMatch(other -> other.kind() == Kind.TASK && other.workspaceId().equals(row.workspaceId())
+                            && other.pullRequestNumber().equals(row.pullRequestNumber())))
+                    .map(RunningTask::id).collect(toImmutableSet());
+            rows.keySet().removeAll(copied);
             Optional<Instant> ended = rows.values().stream().flatMap(row -> row.endedAt().stream()).max(naturalOrder());
             Instant activeAt = ended.stream().reduce(group.activeAt(), maxBy(naturalOrder()));
             Instant changedAt = ended.stream().reduce(group.changedAt(), maxBy(naturalOrder()));
@@ -415,7 +423,11 @@ public class RunningTaskReader
             };
         }
         if (latest.isEmpty() && status == Status.COMPLETED) {
-            return Optional.empty();
+            // Without a turn nothing has happened yet, unless CI Autofix worked on the task's pull request, as on a backport's.
+            endedAt = ciFixes.listByParentTaskId(task.id().toString()).stream().flatMap(fix -> fix.terminalAt().stream()).max(naturalOrder());
+            if (endedAt.isEmpty()) {
+                return Optional.empty();
+            }
         }
         // A review's run spans several turns and starts a few seconds before its first one, so a running review counts from its run.
         Instant shownStart = run.filter(newest -> turnless || !newest.state().terminal()).map(ReviewRunOverview::createdAt).orElse(startedAt);

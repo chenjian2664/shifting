@@ -59,7 +59,8 @@ type Tab = 'stages' | 'commits' | 'ci';
 
 /**
  * A cherry-pick as a task: the agents' conversation on the left, and the stages, commits and CI
- * checks it moves through on the right. The cherry-pick agent and each CI round's agent keep their
+ * checks it moves through on the right. A backport's only copies the commits, so it is the conversation alone: its
+ * pull request's details show the rest. The cherry-pick agent and each CI round's agent keep their
  * own transcripts; they read as one conversation, in the order their turns started.
  */
 export default function CherryPickTaskScreen({ executionId, onBack, headerAction, onOpenPullRequest }: {
@@ -232,7 +233,7 @@ function CherryPickTask({ listed, onChange, lost, onBack, headerAction, onOpenPu
               connection="open" placeholder="Message the agent — it reads messages between steps" />}
           </AgentConversation>
         </section>
-        <TaskPaneDivider pane={pane} />
+        {lifecycle.delivers && <><TaskPaneDivider pane={pane} />
         <section className="agt-panel cpt-panel" style={{ width: pane.width ?? undefined }} aria-label="Cherry-pick progress">
           <PanelHead execution={execution} rounds={rounds} pull={pull.detail} waits={waits} held={held} acting={acting}
             tab={tab} onTab={setTab}
@@ -244,7 +245,7 @@ function CherryPickTask({ listed, onChange, lost, onBack, headerAction, onOpenPu
             {tab === 'commits' && <CommitsTab execution={execution} view={commitView} onView={setCommitView} />}
             {tab === 'ci' && <CiTab rounds={rounds} pull={pull.detail} unread={pull.error} onReadAgain={pull.refresh} published={pullNumber !== null} />}
           </div>
-        </section>
+        </section></>}
       </div>
     </div>
   );
@@ -277,7 +278,7 @@ function PanelHead({ execution, rounds, pull, waits, held, acting, tab, onTab, o
   const mergeReady = waits === 'merge' && pull !== null && !pull.draft && pull.mergeable !== false;
   const pullNumber = execution.delivery?.pullRequestNumber ?? null;
   const hint = finished
-    ? execution.finishReason === 'CANCELLED' ? 'Task aborted' : pullNumber !== null ? `Merged · PR #${pullNumber}` : 'Applied'
+    ? execution.finishReason === 'CANCELLED' ? 'Task aborted' : `Merged · PR #${pullNumber}`
     : held ? lifecycle.hold?.summary ?? execution.summary ?? 'Paused — needs your input'
       : waits === 'squash' ? `CI green — squash ${plural(lifecycle.commits.filter(commit => commit.fixupOf).length, 'fixup')}?`
         : lifecycle.stage === 'MERGE' ? greenRound(rounds.at(-1)) ? 'CI green on the squashed head' : 'Waiting for CI on the squashed head'
@@ -494,13 +495,13 @@ function CiTab({ rounds, pull, unread, onReadAgain, published }: {
   );
 }
 
-type MilestoneKind = 'rebase' | 'rebase-run' | 'ci-pass' | 'ci-fail' | 'squashed' | 'approve' | 'stopped' | 'merged' | 'aborted';
+type MilestoneKind = 'rebase' | 'rebase-run' | 'ci-pass' | 'ci-fail' | 'squashed' | 'approve' | 'stopped' | 'copied' | 'merged' | 'aborted';
 
 type Milestone = { key: string; kind: MilestoneKind; title: string; sub: string; body: string; at: string | null };
 
 const MILESTONE_LABEL: Record<MilestoneKind, string> = {
   rebase: 'Auto-rebase', 'rebase-run': 'Auto-rebase', 'ci-pass': 'CI', 'ci-fail': 'CI', squashed: 'Squash',
-  approve: 'Needs you', stopped: 'Needs you', merged: 'Merged', aborted: 'Aborted',
+  approve: 'Needs you', stopped: 'Needs you', copied: 'Copied', merged: 'Merged', aborted: 'Aborted',
 };
 
 /** What the execution did between agent turns: rebases, CI round results, the squash, and what waits on the user now. */
@@ -550,11 +551,14 @@ function milestoneCards(execution: CherryPickExecution, rounds: CiAutofixRunDto[
   }
   if (execution.status === 'PAUSED') {
     now.push({ key: 'paused', kind: 'stopped', title: 'Paused — needs you', sub: (execution.pauseReason ?? '').toLowerCase().replaceAll('_', ' '),
-      body: `${execution.summary ?? 'The worktree is preserved.'} Send a message or Resume to continue.`, at: null });
+      body: `${execution.summary ?? 'The worktree is preserved.'} Send a message${lifecycle.delivers ? ' or Resume' : ''} to continue.`, at: null });
   }
   if (execution.status === 'FINISHED') {
     now.push(execution.finishReason === 'CANCELLED'
       ? { key: 'end', kind: 'aborted', title: 'Task aborted', sub: execution.workBranch, body: execution.summary ?? '', at: execution.terminalAt }
+      // Copied is not merged: the backport's own pull request says when it is.
+      : !lifecycle.delivers ? { key: 'end', kind: 'copied', title: `Copied ${plural(execution.items.filter(item => item.result === 'APPLIED').length, 'commit')}`,
+        sub: execution.delivery?.pullRequestNumber ? `Opened #${execution.delivery.pullRequestNumber}` : '', body: '', at: execution.terminalAt }
       : { key: 'end', kind: 'merged', title: `Merged into ${execution.targetBranch}`, sub: execution.delivery?.pullRequestNumber ? `PR #${execution.delivery.pullRequestNumber}` : '',
         body: execution.summary ?? 'Task complete.', at: execution.terminalAt });
   }

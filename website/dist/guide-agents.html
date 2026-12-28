@@ -543,6 +543,17 @@
               <strong>@backport</strong> and its number or link in the
               destination's task composer. Each step waits for its PR to merge.
             </p>
+            <p>
+              Follow it under <strong>Backport</strong> in the details of any of
+              its PRs: the other repositories' rows say what happens there, such as
+              <strong>Copying commit 2 of 3</strong> or <strong>Fixing CI
+              1/6</strong>, and the backport's own PR lists the commits it has
+              now. That PR has one task, whose chat starts with what the agent
+              said about the conflicts. A message there stops CI Autofix and goes
+              first. The square beside the task stops CI Autofix alone;
+              <strong>Stop</strong> beside <strong>Backport</strong> ends the
+              whole backport and keeps its PRs and branches.
+            </p>
             <h3 id="backport-before-the-merge">Backport before the merge</h3>
             <p>
               To see what a pull request breaks in a repository that is a <strong>Fork</strong> of this one while it is still

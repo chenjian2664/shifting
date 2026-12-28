@@ -129,9 +129,9 @@ public class WorkspacePullRequestService
         requireAuthority.run();
         CreatedPullRequest created = remote.integration().writer().create(remote.target(), workspace.selectedRepository(), execution.workspace().workBranch(),
                 execution.workspace().targetBranch(), draft.title(), draft.body(), false);
-        CherryPickExecution saved = executions.save(execution.recordPullRequest(created.number(), created.url(), clock.instant()));
+        executions.save(execution.recordPullRequest(created.number(), created.url(), clock.instant()));
         requireAuthority.run();
-        activatePullRequest(workspace, saved, saved.delivery().orElseThrow());
+        pullRequestCatalog.observeWorkspacePullRequest(workspace.id(), created.number());
         return created.number();
     }
 
@@ -161,7 +161,7 @@ public class WorkspacePullRequestService
                         "The saved backport PR was closed or rerouted");
                 requireChain(chainId, index);
                 if (pr.state() == PullRequestIdentity.State.OPEN) {
-                    activatePullRequest(workspace, execution, stored);
+                    pullRequestCatalog.observeWorkspacePullRequest(workspace.id(), stored.pullRequestNumber().orElseThrow());
                 }
                 return stored.pullRequestNumber().orElseThrow();
             }
@@ -186,7 +186,7 @@ public class WorkspacePullRequestService
                 execution = executions.save(execution.recordPullRequest(pr.pullRequest().number(), pr.url(), clock.instant()));
                 if (pr.state() == PullRequestIdentity.State.OPEN) {
                     requireChain(chainId, index);
-                    activatePullRequest(workspace, execution, execution.delivery().orElseThrow());
+                    pullRequestCatalog.observeWorkspacePullRequest(workspace.id(), pr.pullRequest().number());
                 }
                 return pr.pullRequest().number();
             }
@@ -466,18 +466,5 @@ public class WorkspacePullRequestService
             return Optional.of("This execution has no saved pull-request draft.");
         }
         return Optional.empty();
-    }
-
-    private void activatePullRequest(Workspace workspace, CherryPickExecution execution, Delivery delivery)
-    {
-        int number = delivery.pullRequestNumber().orElseThrow();
-        pullRequestCatalog.observeWorkspacePullRequest(workspace.id(), number);
-        ciAutofix.start(new StartCiAutofixCommand(workspace.id(), number, new AgentLaneId(execution.workspace().laneId()), ciAutofixKey(execution)),
-                expectedCiPullRequest(execution));
-    }
-
-    private static String ciAutofixKey(CherryPickExecution execution)
-    {
-        return "cherry-pick-delivery-ci:" + execution.id();
     }
 }

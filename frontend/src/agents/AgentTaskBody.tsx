@@ -49,6 +49,7 @@ import { PlanButton, type PlanState } from './PlanButton';
 import { PlannedSteps, usePlannedSteps } from './PlannedSteps';
 import { OfferedBackport, useBackportOffers } from '../pulls/EarlyBackport';
 import { BackportChainCard, useBackportChains } from './BackportChains';
+import { BackportStart } from './BackportStart';
 import type { ReviewCardFocus, ReviewRequestTarget } from './instruction';
 import { TaskPill } from './TaskPill';
 import { TaskSourceAttachment } from './TaskSourceAttachment';
@@ -362,6 +363,7 @@ export function AgentTaskBody({
   });
   const backports = useBackportChains(state.task?.workspaceId);
   const offers = useBackportOffers(state.task?.workspaceId, state.task?.id);
+  const backport = backports.chains.find(view => view.chain.hops.some(hop => hop.taskId !== null && hop.taskId === state.task?.id));
   const sidePanel = useTaskPane();
   const before = historyBefore(state);
   const after = historyAfter(state);
@@ -614,6 +616,7 @@ export function AgentTaskBody({
       {state.notice !== null && <div className="agt-notice" role="alert">{state.notice}</div>}
 
       <AgentConversation
+        start={backport === undefined ? null : <BackportStart view={backport} index={backport.chain.hops.findIndex(hop => hop.taskId === state.task?.id)} />}
         turnRequest={(turnId, prompt) => linkedWork.incoming?.turnId === turnId ? <LinkedWorkRequest work={linkedWork.incoming} prompt={prompt} /> : null}
         turnFooter={turnId => <>{linkedWork.links.filter(work => work.sourceTaskId === state.task?.id && work.sourceTurnId === turnId)
           .map(work => <LinkedWorkCard key={`${work.createdAt}:${work.targetWorkspaceId}`} work={work} />)}
@@ -786,7 +789,7 @@ export function AgentTaskBody({
             renderHeader={taskPr === null ? undefined : host => <PullRequestHeader key={`${taskPr.repo.toLowerCase()}#${taskPr.number}`} {...host} pr={taskPr} detail={pullRequestDetail.detail}
               workspaceId={task?.workspaceId} threads={privateThreadsChoice} taskChoices={host.beside ? undefined : taskChoices} refreshing={pullRequestDetail.loading}
               onRefresh={pullRequestDetail.refresh} onDetailUpdate={pullRequestDetail.update} />}
-            taskStatus={taskStatus}
+            taskStatus={taskStatus} ciStopping={ciStopping} onStopCi={onStopCi}
             onShowTask={() => setTalkOpen(true)}
             onFillWindow={closeTalk}
             onClose={onTogglePanel}

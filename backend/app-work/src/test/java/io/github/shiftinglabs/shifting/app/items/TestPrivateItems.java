@@ -1241,6 +1241,9 @@ class TestPrivateItems
         assertThat(items.outward(copy, "public")).isPresent();
         assertThat(items.outward(copy, "private")).isEmpty();
         assertThat(items.outward(task, "public")).isEmpty();
+        assertThat(items.keptFrom(task, "private")).isTrue();
+        assertThat(items.keptFrom(task, "public")).isFalse();
+        assertThat(items.keptFrom(copy, "private")).isFalse();
     }
 
     @Test

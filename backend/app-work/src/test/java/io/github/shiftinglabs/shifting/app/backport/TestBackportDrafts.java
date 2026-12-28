@@ -352,6 +352,6 @@ class TestBackportDrafts
     {
         var landed = new MergedPullRequestRange(source, source.number(), "release", Instant.EPOCH, SOURCE, ImmutableList.of(SOURCE), BASE, ImmutableList.of(SOURCE));
         return new Hop(sourceHop, route, "codex", Optional.of("frozen-model"), Optional.of("high"), Optional.of(landed), Optional.empty(),
-                Optional.empty(), Optional.empty(), false, Optional.empty(), false, false);
+                Optional.empty(), Optional.empty(), false, Optional.empty(), false, false, Optional.empty(), Optional.empty());
     }
 }

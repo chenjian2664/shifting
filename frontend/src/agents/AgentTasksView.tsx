@@ -906,9 +906,11 @@ export default function AgentTasksView({
   const items = useMemo(() => {
     // A delivering cherry-pick runs its own CI rounds and shows them inside its task.
     const owned = new Set(work.executions?.flatMap((execution) => execution.lifecycle.ciRunIds));
+    // A backport's copying ends where the task on its pull request takes over.
+    const picks = work.executions?.filter((execution) => execution.lifecycle.delivers || execution.status !== 'FINISHED' || execution.delivery?.pullRequestNumber == null);
     return [
       ...work.reviews?.map(reviewItem) ?? [],
-      ...work.executions?.map(cherryPickItem) ?? [],
+      ...picks?.map(cherryPickItem) ?? [],
       ...latestCiRuns(work.runs?.filter((run) => !owned.has(run.id)) ?? []).map(ciFixItem),
     ];
   }, [work]);

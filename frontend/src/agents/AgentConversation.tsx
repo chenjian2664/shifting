@@ -1470,7 +1470,7 @@ function pendingTurn(message: PendingMessage, now: number): TranscriptTurn {
 }
 
 export function AgentConversation({
-  turns, agent, repository, durableTurns, durableTurnsLoading = false, models, now, scroll, connection, running, activeTurn, activeTurnId = activeTurn?.id, waiting, gap = false, pendingMessage = null,
+  start = null, turns, agent, repository, durableTurns, durableTurnsLoading = false, models, now, scroll, connection, running, activeTurn, activeTurnId = activeTurn?.id, waiting, gap = false, pendingMessage = null,
   activityChoice, turnChoice, onToggleTurn, onToggleActivity, onDecide,
   previews = {}, agentLabels = {}, pendingApprovals = [], generatedTurnIds, generatedBranch,
   onOpenAgent, children, transcriptFooter, turnFooter, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy, focusedDiscussion, onHoverDiscussion, label = 'Task transcript', empty = <div className="agt-empty">No activity yet.</div>,
@@ -1539,6 +1539,8 @@ export function AgentConversation({
   helping?: string | null;
   /** Puts the words of a turn that failed back into the message box; left out while there is none to write in. */
   onUseAgain?: UseAgain;
+  /** What came before the first turn; shown once the oldest history is. */
+  start?: React.ReactNode;
 }): React.JSX.Element {
   const onItsWay = scroll.after === null || scroll.following ? pendingMessage : null;
   // A steer goes into the turn at work, and a message to run next shows in the queue.
@@ -1635,8 +1637,9 @@ export function AgentConversation({
             <div className="agt-skeleton__bar is-3" /><div className="agt-skeleton__block" />
           </div>
         )}
+        {scroll.before === null && start}
         {turns.length === 0 && pending === null && connection !== 'connecting'
-          ? empty
+          ? !start && empty
           : turns.map((turn, index) => {
             const id = turnKey(turn.turnId);
             const open = turnChoice[id] ?? (turn.endedAt === null || turn.answer === null || keptOpen.includes(id));

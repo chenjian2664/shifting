@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { createElement } from 'react';
-import { useTaskCardState } from '../agents/attention';
+import { useTaskCard } from '../agents/attention';
+import { ciRow } from '../agents/ciAutofix';
 import { useAgentTask } from '../agents/lineage';
 import { useRelatedPullRequests } from '../agents/RelatedPullRequests';
 import { TaskEndLine } from '../agents/TaskEnd';
@@ -20,6 +21,7 @@ import { relativeTime } from '@shifting/ui/relativeTime';
 import { zoomReference } from '../githubReference';
 import { laneLabel } from '../settings/model';
 import type { AgentTaskDto, PullRequestTaskLink } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import type { PageTarget } from '../workListOpening';
 import type { AgentReviewDto } from './agent-review/contracts';
 import type { PullTask, PullWork } from './PullDetails';
@@ -29,12 +31,18 @@ import type { usePullRequestTaskActions } from './PullRequestTaskActions';
 const STATUS = { 'Needs you': 'needs-you', Running: 'running', Failed: 'failed' } as const;
 
 /** A development task as a page lists it: what it is called and what it is doing. */
-export function useDevelopmentTask(link: PullRequestTaskLink | null): { task: AgentTaskDto | null; row: Pick<PullTask, 'kind' | 'title' | 'agent' | 'status' | 'says'> | null } {
-  const card = useTaskCardState(link?.workspaceId ?? null, link?.taskId ?? null);
+export function useDevelopmentTask(link: PullRequestTaskLink | null): { task: AgentTaskDto | null; row: Pick<PullTask, 'kind' | 'title' | 'agent' | 'status' | 'says' | 'stopCi'> | null } {
+  const card = useTaskCard(link?.workspaceId ?? null, link?.taskId ?? null);
   const { task } = useAgentTask(link?.taskId ?? null, link?.workspaceId ?? '');
-  const status = card !== null && card.label in STATUS ? STATUS[card.label as keyof typeof STATUS] : null;
-  return { task, row: link === null ? null : { kind: 'development', title: task?.title ?? 'Development task', agent: task === null ? undefined : laneLabel(task.laneId), status,
-    says: status === 'running' ? 'Working' : status === null ? task === null ? null : relativeTime(task.updatedAt) : card?.label ?? null } };
+  const stop = useAsyncAction();
+  const label = card?.state.label;
+  const own = label !== undefined && label in STATUS ? STATUS[label as keyof typeof STATUS] : null;
+  // The user's turn stops a repair, so what the task itself does comes first.
+  const ci = own === null ? ciRow(card?.ci) : null;
+  const runId = card?.ci?.runId;
+  return { task, row: link === null ? null : { kind: 'development', title: task?.title ?? 'Development task', agent: task === null ? undefined : laneLabel(task.laneId), status: own ?? ci?.status ?? null,
+    says: own === 'running' ? 'Working' : own !== null ? label ?? null : ci !== null ? ci.says : task === null ? null : relativeTime(task.updatedAt),
+    stopCi: ci?.stoppable && runId !== undefined ? { busy: stop.busy, error: stop.error, run: () => void stop.run(() => window.bridge.cancelCiAutofixRun(runId)) } : undefined } };
 }
 
 /** The work around a pull request, for a page that is not its development task's own. */

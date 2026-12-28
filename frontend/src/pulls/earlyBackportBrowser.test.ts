@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'backports a pull request before its merge and asks for changes there with one message, in Chromium',
-  expected: 9,
+  expected: 10,
   timeout: 60_000,
   fixture: { prefix: 'shifting-early-backport-', entry: 'src/pulls/fixtures/earlyBackportBrowser.tsx', global: 'EarlyBackportTests', styles: true, timeoutMs: 40_000 },
 }]);

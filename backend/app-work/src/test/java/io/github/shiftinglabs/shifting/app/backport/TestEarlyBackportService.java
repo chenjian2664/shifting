@@ -52,6 +52,8 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
+import io.github.shiftinglabs.shifting.core.backport.BackportChain;
+import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackport.Ask;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackport.Cause;
@@ -99,6 +101,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
@@ -116,6 +119,7 @@ class TestEarlyBackportService
     private Path folder;
     private final GitCommandRunner git = new GitCommandRunner();
     private final EarlyBackportStore store = mock(EarlyBackportStore.class);
+    private final BackportChainStore chains = mock(BackportChainStore.class);
     private final Map<String, EarlyBackport> saved = new ConcurrentHashMap<>();
     private final MergedPullRequestResolver landed = mock(MergedPullRequestResolver.class);
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
@@ -191,7 +195,7 @@ class TestEarlyBackportService
             sent.add(call.getArgument(0));
             return null;
         });
-        service = new EarlyBackportService(store, new EarlyCommits(git, mock(CredentialService.class)), landed, workspaces, relationships, repositories, hosting,
+        service = new EarlyBackportService(store, chains, new EarlyCommits(git, mock(CredentialService.class)), landed, workspaces, relationships, repositories, hosting,
                 integrations(pullRequests(GITHUB, contents, mock(PullRequestWriter.class))), pullRequests, ownership, pullRequestTasks, creator, tasks, turns,
                 mock(AgentApprovalStore.class), taskService, turnService, models, settings, clock);
     }
@@ -250,6 +254,24 @@ class TestEarlyBackportService
             assertThatThrownBy(() -> reports(cause(name, Ask.KEEP_BESIDE))).as(name).isInstanceOf(IllegalArgumentException.class);
         }
         assertThat(sent).hasSize(1);
+    }
+
+    @Test
+    void aBackportThatWaitsForTheMergeThereIsNotJoinedByAnother()
+    {
+        BackportChain chain = mock(BackportChain.class, withSettings().mockMaker(MockMakers.INLINE).defaultAnswer(RETURNS_DEEP_STUBS));
+        when(chain.state()).thenReturn(BackportChain.State.ACTIVE);
+        when(chain.source().workspaceId()).thenReturn("public");
+        when(chain.sourcePullRequest()).thenReturn(Optional.of(PullRequestRef.of("test", "project", 7)));
+        BackportChain.Hop hop = mock(BackportChain.Hop.class, withSettings().mockMaker(MockMakers.INLINE).defaultAnswer(RETURNS_DEEP_STUBS));
+        when(hop.route().workspaceId()).thenReturn("fork");
+        when(chain.hops()).thenReturn(ImmutableList.of(hop));
+        when(chains.list()).thenReturn(ImmutableList.of(chain));
+        assertThatThrownBy(() -> service.start("public", 7, "fork")).hasMessageContaining("waits for the merge already");
+        assertThat(sent).isEmpty();
+
+        when(chain.state()).thenReturn(BackportChain.State.STOPPED);
+        assertThat(service.start("public", 7, "fork").source()).isTrue();
     }
 
     @Test

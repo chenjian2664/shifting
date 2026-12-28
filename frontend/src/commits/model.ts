@@ -427,7 +427,7 @@ export function cherryPickStatus(execution: CherryPickExecution, rounds: CiAutof
   const lifecycle = execution.lifecycle;
   if (execution.status === 'FINISHED') {
     if (execution.finishReason === 'CANCELLED') return { label: 'Aborted', tone: 'red' };
-    return { label: lifecycle.delivers ? 'Merged' : 'Applied', tone: 'green' };
+    return { label: lifecycle.delivers ? 'Merged' : 'Copied', tone: 'green' };
   }
   if (lifecycle.hold?.reason === 'USER') return { label: 'Paused', tone: 'neutral' };
   const waits = cherryPickWaitsFor(execution, rounds);

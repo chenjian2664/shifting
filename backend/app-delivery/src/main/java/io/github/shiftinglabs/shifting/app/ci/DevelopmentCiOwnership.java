@@ -154,22 +154,27 @@ public final class DevelopmentCiOwnership
         if (!owner.interactive() || owner.taskWorktree().isEmpty()) {
             return;
         }
-        var worktree = owner.taskWorktree().orElseThrow();
-        Optional<String> assignedBranch = assignment(owner)
-                .flatMap(pr -> workspaces.findHostingRepositoryId(pr.workspaceId()).flatMap(id -> pullRequests.findByHostingRepository(id, pr.number())))
-                .flatMap(pr -> Optional.ofNullable(pr.headRef()));
         // The task's own runs only watch CI; a user's turn stops their repairs before it reaches this check. The repair's own task is
         // that writer, and one live run per branch leaves no other.
         boolean ownRepair = !owner.id().equals(task.id()) && task.permissionPolicy() == AgentPermissionPolicy.CI_AUTOFIX;
         if (!ownRepair && store.listByParentTaskId(owner.id().toString()).stream().anyMatch(DevelopmentCiOwnership::writing)) {
             throw new AgentConflictException("CI Autofix is still repairing this task branch; wait for it or stop it first");
         }
-        store.findByActiveBranch(worktree.workspaceId(), worktree.physicalRepository().owner() + "/" + worktree.physicalRepository().name(),
-                        assignedBranch.orElse(worktree.generatedBranch()))
-                .filter(run -> run.scope().parentTaskId().filter(owner.id().toString()::equals).isEmpty())
-                .ifPresent(run -> {
-                    throw new AgentConflictException("CI Autofix owns this task branch; stop its run before starting source work");
-                });
+        if (foreignRun(owner).isPresent()) {
+            throw new AgentConflictException("CI Autofix owns this task branch; stop its run before starting source work");
+        }
+    }
+
+    /** The live run on the task's branch that is not the task's own, such as the one a cherry-pick started. It keeps every task off that branch. */
+    Optional<CiAutofixRun> foreignRun(AgentTask owner)
+    {
+        return owner.taskWorktree().flatMap(worktree -> store.findByActiveBranch(worktree.workspaceId(),
+                        worktree.physicalRepository().owner() + "/" + worktree.physicalRepository().name(),
+                        assignment(owner)
+                                .flatMap(pr -> workspaces.findHostingRepositoryId(pr.workspaceId()).flatMap(id -> pullRequests.findByHostingRepository(id, pr.number())))
+                                .flatMap(pr -> Optional.ofNullable(pr.headRef()))
+                                .orElse(worktree.generatedBranch())))
+                .filter(run -> run.scope().parentTaskId().filter(owner.id().toString()::equals).isEmpty());
     }
 
     /** The CI repair tasks that work in the development task's checkout, in any state. */

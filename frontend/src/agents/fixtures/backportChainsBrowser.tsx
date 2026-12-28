@@ -20,7 +20,11 @@ import { AgentHomeView } from '../AgentHome';
 import { BackportChainCard, BackportChainList } from '../BackportChains';
 import type { ComposerReference } from '../composerReference';
 import { usePreparedAgentInput } from '../preparedInput';
-import type { BackportChainViewDto, BackportChainRouteDto, ComposerSuggestionDto, CreateAgentTaskRequest, LinkedWorkspaceWorkDto, ModelProviderDto } from '../../types';
+import PullDetails from '../../pulls/PullDetails';
+import { pr, prDetail, timelineActivity } from '../../pulls/fixtures/pullRequest';
+import type { BackportChainViewDto, BackportChainRouteDto, ComposerSuggestionDto, CreateAgentTaskRequest, LinkedWorkspaceWorkDto, ModelProviderDto, PullRequestDetailDto } from '../../types';
+import { createFixtureRoot } from '../../fixtures/reactFixture';
+import { CI_PROJECTION } from './ciAutofix';
 import { assert, changeInput, controlTimers, otherKey, settle, element, textButton, until } from '../../fixtures/harness';
 import '../../css/base.css';
 import '../../css/home.css';
@@ -33,6 +37,7 @@ const route = (workspaceId: string, owner: string, repo: string): BackportChainR
 const p4 = route('p4', 'owner', 'repository');
 const p3 = route('p3', 'acme', 'internal');
 const p2 = route('p2', 'acme', 'private');
+const WAITING: BackportChainViewDto['progress'][number] = { status: 'WAITING', summary: null, position: null, commits: 0, conflicts: 0, ci: null };
 const base: BackportChainViewDto = {
   title: 'Fix dynamic filter behavior', requestingRepository: 'acme/private', archived: false,
   chain: {
@@ -40,13 +45,13 @@ const base: BackportChainViewDto = {
     sourceMerged: true, sourcePullRequest: { owner: 'owner', repo: 'repository', number: 24060 },
     acceptances: [{ operationKey: 'route', turnId: 'user-turn', destinations: ['p3', 'p2'] }],
     hops: [
-      { sourceHop: -1, route: p3, executionId: null, pullRequest: null, landedSource: null, selection: null, completed: false, noOp: false },
-      { sourceHop: 0, route: p2, executionId: null, pullRequest: null, landedSource: null, selection: null, completed: false, noOp: false },
+      { sourceHop: -1, route: p3, executionId: null, pullRequest: null, landedSource: null, selection: null, completed: false, noOp: false, taskId: null, report: null },
+      { sourceHop: 0, route: p2, executionId: null, pullRequest: null, landedSource: null, selection: null, completed: false, noOp: false, taskId: null, report: null },
     ],
     state: 'BLOCKED', reason: 'Landed range unclear. Select commits to continue.', createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z', version: 1,
   },
-  progress: [{ taskId: null, ciRunId: null, status: 'WAITING', summary: null }, { taskId: null, ciRunId: null, status: 'WAITING', summary: null }],
+  progress: [WAITING, WAITING],
 };
 export function mount() {
   const calls: unknown[][] = [];
@@ -123,7 +128,7 @@ export async function run() {
     assert(view.calls.some(call => JSON.stringify(call) === JSON.stringify(['p2', 'blocked', {
       version: 1, hopIndex: 0, oldest: 'b'.repeat(40), newest: 'a'.repeat(40),
     }])), 'Selection bound to chain, version and ordered endpoints');
-    button('Resume').click(); await settle();
+    button('Continue').click(); await settle();
     assert(view.calls.some(call => JSON.stringify(call) === JSON.stringify(['p2', 'blocked', 'ACTIVE'])), 'Resume uses owning workspace');
     const { stopBackportChain } = window.bridge, stopping = Promise.withResolvers<void>();
     window.bridge.stopBackportChain = async (...args) => { await stopping.promise; return stopBackportChain(...args); };
@@ -137,13 +142,75 @@ export async function run() {
     assert(!view.host.textContent?.includes('Requested in'), 'Compact conversation card');
     assert(nodes().map(node => node.querySelector('.backport-node__repo')?.textContent).join(' → ') === 'owner/repository → acme/internal → acme/private',
       'Route order preserved');
-    assert(view.host.querySelector('.backport-chain__head .pill')?.textContent === 'Queued' && nodes()[1].textContent?.includes('Opened backport PR') === true
-      && nodes()[2].textContent?.includes('Starts after acme/internal merges') === true, 'Each repository carries its own state');
+    assert(view.host.querySelector('.backport-chain__head .pill')?.textContent === 'Queued' && nodes()[1].textContent?.includes('Open') === true
+      && nodes()[2].textContent?.includes('Starts when #812 merges') === true, 'Each repository carries its own state');
     view.parallel(); await settle();
     assert(nodes()[2].querySelector('.backport-node__note')?.textContent?.startsWith('From owner/repository · ') === true, 'Sibling uses original source');
     assert(nodes()[0].querySelector('a.backport-node__repo') === null, 'Existing PR source has no invented source conversation');
     return [{ name: 'backport chain groups, navigation, selection, Stop and Resume' }];
   } finally { view.close(); }
+}
+
+const COPIED = '(cherry picked from commit ';
+const commit = (letter: string, message: string, minute: number) => timelineActivity({ eventType: 'committed', timestamp: `2026-01-01T00:0${minute}:00Z` },
+  { commitSha: letter.repeat(40), commitMessage: message });
+
+/** The same backport in the details of its own pull request, and of the one it came from. */
+export async function runDetails() {
+  const previous = window.bridge;
+  const ci = { ...CI_PROJECTION, status: 'ACTIVE' as const, activity: 'FIXING', attemptsUsed: 1, maxAttempts: 6, canMessage: false };
+  const calls: unknown[][] = [];
+  let view: BackportChainViewDto = { ...base, chain: { ...base.chain, id: 'live', state: 'ACTIVE', reason: null, hops: [
+    { ...base.chain.hops[0], executionId: 'execution-1', taskId: 'task-1', pullRequest: { owner: 'acme', repo: 'internal', number: 812 } }, base.chain.hops[1]] },
+    progress: [{ status: 'WAITING_FOR_MERGE', summary: null, position: null, commits: 2, conflicts: 1, ci }, WAITING] };
+  const other: BackportChainViewDto = { ...base, chain: { ...base.chain, id: 'other', sourcePullRequest: { owner: 'owner', repo: 'repository', number: 7 } } };
+  window.bridge = { ...previous, getBackportChains: async () => [other, view], getEarlyBackports: async () => ({ backports: [], destinations: [] }),
+    stopBackportChain: async (workspace: string, id: string) => {
+      calls.push([workspace, id]);
+      view = { ...view, chain: { ...view.chain, state: 'STOPPED', version: 2 } };
+      return view;
+    } };
+  const opened: unknown[] = [];
+  const zoomed = (event: Event): void => { opened.push((event as CustomEvent).detail); };
+  window.addEventListener('shifting:zoom-reference', zoomed);
+  const { host, root, dispose } = createFixtureRoot();
+  const stopped: string[] = [];
+  const show = async (detail: PullRequestDetailDto) => {
+    flushSync(() => root.render(<PullDetails key={detail.number} pr={pr({ repo: detail.repo, number: detail.number })} detail={detail} workspaceId="p3" work={{ start: [], task: null, related: { items: [] }, onPick: () => {},
+      tasks: [{ kind: 'development', title: 'Backport', status: 'running', says: 'Fixing CI 1/6', open: false, onOpen: () => {}, stopCi: { busy: false, error: null, run: () => stopped.push('ci') } }] }}
+      onRefresh={async () => {}} onDetailUpdate={() => {}} />));
+    await settle();
+  };
+  const section = () => element('[aria-label="Backport"]', host);
+  const rows = () => [...section().querySelectorAll('.pull-backport > li')].map(row => row.querySelector('.pull-details__name')?.childNodes[0].textContent + ' | ' + row.querySelector('small')?.textContent);
+  try {
+    // GitHub's own order can differ from the commits' own, and the pull request holds more commits than the backport planned.
+    await show(prDetail({ repo: 'Acme/Internal', number: 812, recentActivity: [
+      commit('c', 'fixup! Reuse the helper', 3), commit('a', 'Move the helper\n\n' + COPIED + 'd'.repeat(40) + ')', 1), commit('b', 'Reuse the helper\n\n' + COPIED + 'e'.repeat(40) + ')', 2)] }));
+    assert(host.querySelectorAll('[aria-label="Backport"]').length === 1, 'Only the backports that name this pull request show');
+    assert(rows().join('\n') === 'repository #24060 | Merged\nprivate | Starts when #812 merges', 'Every other repository says where it stands: ' + rows().join('\n'));
+    assert(section().querySelector('[aria-current]') === null && !rows().some(row => row.includes('#812 |')), 'The open pull request has no row of its own');
+    const commits = element<HTMLButtonElement>('.pull-backport__commits', section());
+    assert(commits.textContent === '3 commits in #812, 1 conflict fixed' && commits.getAttribute('aria-expanded') === 'false', 'Every commit on the pull request counts, folded: ' + commits.textContent);
+    commits.click(); await settle();
+    assert([...section().querySelectorAll('.pull-backport__list .pull-details__name')].map(row => row.textContent).join('\n')
+      === 'Move the helperaaaaaaa · copied\nReuse the helperbbbbbbb · copied\nfixup! Reuse the helperccccccc · fix', 'Commits read oldest first with what each is');
+    element<HTMLButtonElement>('.pull-backport button.is-tall', section()).click();
+    assert(JSON.stringify(opened) === JSON.stringify([{ kind: 'pull', repo: 'owner/repository', number: 24060, workspaceId: 'p4' }]), 'Another repository opens its pull request: ' + JSON.stringify(opened));
+    element<HTMLButtonElement>('[aria-label="Stop CI Autofix"]', host).click();
+    assert(stopped.length === 1 && calls.length === 0, 'The Task row stops CI Autofix alone');
+    [...section().querySelectorAll('button')].find(button => button.textContent === 'Stop')?.click(); await settle();
+    assert(JSON.stringify(calls) === JSON.stringify([['p2', 'live']]) && rows()[1] === 'private | Will not start'
+      && [...section().querySelectorAll('button')].some(button => button.textContent === 'Continue'), 'Stop ends the way there and can go on: ' + rows()[2]);
+
+    await show(prDetail({ repo: 'owner/repository', number: 24060, recentActivity: [commit('d', 'Move the helper', 1)] }));
+    assert(rows().length === 2 && !rows().some(row => row.startsWith('repository #24060')), 'The source shows where it goes: ' + rows().join(' / '));
+    assert(section().querySelector('.pull-backport__commits') === null, 'Its own commits are not a backport’s');
+
+    await show(prDetail({ repo: 'owner/repository', number: 99 }));
+    assert(host.querySelector('[aria-label="Backport"]') === null, 'A pull request in no backport has no such part');
+  } finally { dispose(); window.removeEventListener('shifting:zoom-reference', zoomed); window.bridge = previous; }
+  return [{ name: 'a pull request shows its place on a backport' }];
 }
 
 export async function runSelectionOrder() {

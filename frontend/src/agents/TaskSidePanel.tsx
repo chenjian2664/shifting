@@ -60,6 +60,7 @@ import type { ReviewCardFocus } from './instruction';
 import SubagentsPanel from './SubagentsPanel';
 import { NoPullRequestView, TaskChangesView, TaskPullRequestView, type TaskPullRequestChanges, type TaskPullRequestDetail } from './TaskPullRequestPanel';
 import { findConversationReview } from './agentConversations';
+import { ciRow } from './ciAutofix';
 import { DiscussionsPanel } from './discussions/DiscussionsPanel';
 import type { TaskDiscussions } from './discussions/useTaskDiscussions';
 import { useReviewCardFocus } from './reviewCardNavigation';
@@ -131,7 +132,7 @@ export default function TaskSidePanel({
   onPullRequestCommitRangeChange, onPullRequestPendingCommentsChange, workspaceId, branch, repository,
   activityChoice, onOpenAgent, onCloseAgent, onToggleActivity, onDecide, onSelectTab,
   onAskAgent, onAskAgentDisabled, onFixComment, localReview, reviewFocus, onCodeUnsavedChange,
-  width, showAgents, utilityTabs, onCloseUtility, related, pages, onPickRelated: pickRelated, renderHeader, taskStatus, onShowTask, onFillWindow, onClose, actions, onOpenReviewTask, onPrivateThreads, logChoice = null, onToggleLog = () => {}, historyUnloaded = false, onLoadEarlier = () => {}, historyLoading = false,
+  width, showAgents, utilityTabs, onCloseUtility, related, pages, onPickRelated: pickRelated, renderHeader, taskStatus, ciStopping = false, onStopCi, onShowTask, onFillWindow, onClose, actions, onOpenReviewTask, onPrivateThreads, logChoice = null, onToggleLog = () => {}, historyUnloaded = false, onLoadEarlier = () => {}, historyLoading = false,
 }: {
   agents: AgentNode[];
   historyUnloaded?: boolean;
@@ -195,6 +196,9 @@ export default function TaskSidePanel({
   /** The header of the task's own pull request; absent before it has one. */
   renderHeader?: (host: PullHeaderHost) => ReactNode;
   taskStatus: 'running' | 'needs-you' | null;
+  /** Stops the task's CI run; its failure shows in the conversation. */
+  onStopCi?: () => void;
+  ciStopping?: boolean;
   /** Brings the conversation back beside the pull request. */
   onShowTask: () => void;
   /** Leaves the pull request the whole window. */
@@ -364,10 +368,13 @@ export default function TaskSidePanel({
     else openPage(issuePage(target, title));
   };
   const findings = review === null ? null : reviewerOf(review);
+  // The user's turn stops a repair, so what the task itself does comes first.
+  const ci = taskStatus === null ? ciRow(task?.developmentCi) : null;
   const work: PullWork = {
     tasks: [
-      ...task?.interactive === true ? [{ kind: 'development' as const, title: task.title, agent: laneLabel(task.laneId), status: beside ? null : taskStatus,
-        says: taskStatus === 'running' ? 'Working' : taskStatus === 'needs-you' ? 'Needs you' : relativeTime(task.updatedAt), open: beside, onOpen: onShowTask }] : [],
+      ...task?.interactive === true ? [{ kind: 'development' as const, title: task.title, agent: laneLabel(task.laneId), status: (beside ? null : taskStatus) ?? ci?.status ?? null,
+        says: taskStatus === 'running' ? 'Working' : taskStatus === 'needs-you' ? 'Needs you' : ci?.says ?? relativeTime(task.updatedAt), open: beside, onOpen: onShowTask,
+        stopCi: ci?.stoppable && onStopCi !== undefined ? { busy: ciStopping, error: null, run: onStopCi } : undefined }] : [],
       ...review !== null && findings !== null ? [{ kind: 'review' as const, title: findings.title, status: findings.status, says: findings.says, open: false,
         onOpen: () => onOpenReviewTask({ kind: 'review', workspaceId: review.workspaceId, reviewId: review.id }) }] : [],
     ],

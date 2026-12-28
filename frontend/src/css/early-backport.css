@@ -12,8 +12,6 @@
  * limitations under the License.
  */
 /* A pull request that is copied into a fork before it merges: its lines in the details, and the list of what it breaks. */
-:root .pull-backport__stop { height: 28px; padding: 0 var(--space-2); color: var(--muted-foreground); font-weight: var(--font-weight-regular); }
-:root .pull-backport__stop:hover { color: var(--foreground); }
 .pull-details .is-needed { color: var(--warning-text); }
 
 .backport-list { box-sizing: border-box; min-width: 0; padding: var(--space-4) var(--space-6) var(--space-6); font-size: var(--ui-font-size); line-height: 20px; }

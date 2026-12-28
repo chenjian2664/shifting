@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Failure, Spinner } from '@shifting/ui/slate';
+import { Failure, Spinner, WaitButton } from '@shifting/ui/slate';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Clock, GitMerge, GitPullRequest, Pause, Play, RotateCcw, Square, X } from 'lucide-react';
 import { Pill, type CardTone } from '@shifting/ui/cards';
@@ -20,15 +20,19 @@ import { LayerCovered } from '../Zoom';
 import type { BackportChainPrDto, BackportChainViewDto, BackportChainRouteDto, GitCommitDto } from '../types';
 import { workspaceAgentTaskRoute, workspaceCherryPickRoute, workspacePullRequestRoute } from '../workspaces/model';
 import SelectRangeDialog from '../commits/SelectRangeDialog';
+import { ciActivity, ciRow } from './ciAutofix';
 import '../css/linked-work.css';
 import { errorMessage } from '../errorMessage';
 import '../css/backport-chains.css';
 
-export function useBackportChains(workspaceId?: string) {
+/** Every backport a repository takes part in. A page that follows only some of them names those as `follows`, and is read seldom while it has none. */
+export function useBackportChains(workspaceId?: string, follows?: (view: BackportChainViewDto) => boolean) {
   const [chains, setChains] = useState<BackportChainViewDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const covered = useContext(LayerCovered);
   const again = useRef(async () => {});
+  const followed = useRef(follows);
+  followed.current = follows;
   useEffect(() => {
     setChains([]); setError(null);
   }, [workspaceId]);
@@ -36,12 +40,14 @@ export function useBackportChains(workspaceId?: string) {
     if (!workspaceId || covered) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
+    let wait = 5000;
     const read = again.current = async () => {
       try {
         const next = await window.bridge.getBackportChains(workspaceId);
         if (active) { setChains(next); setError(null); }
+        wait = followed.current === undefined || next.some(followed.current) ? 5000 : 30_000;
       } catch (failure) { if (active) setError(errorMessage(failure)); }
-      finally { if (active) { clearTimeout(timer); timer = setTimeout(poll, 5000); } }
+      finally { if (active) { clearTimeout(timer); timer = setTimeout(poll, wait); } }
     };
     const poll = () => { if (!document.hidden) void read(); else timer = setTimeout(poll, 5000); };
     void read();
@@ -50,7 +56,7 @@ export function useBackportChains(workspaceId?: string) {
   return { chains, error, again: () => again.current() };
 }
 
-type Status = 'waiting' | 'running' | 'stopped' | 'blocked' | 'done';
+export type Status = 'waiting' | 'running' | 'stopped' | 'blocked' | 'done';
 const TONE: Record<Status, CardTone> = { waiting: 'neutral', running: 'blue', stopped: 'amber', blocked: 'red', done: 'green' };
 
 function StatusIcon({ status }: { status: Status }) {
@@ -60,7 +66,30 @@ function StatusIcon({ status }: { status: Status }) {
   return <Icon aria-hidden="true" />;
 }
 
-const repoName = (route: BackportChainRouteDto) => `${route.repository.owner}/${route.repository.repo}`;
+export const repoName = (route: BackportChainRouteDto) => `${route.repository.owner}/${route.repository.repo}`;
+
+/** What is happening at one destination, in words, for the backport's card and for its pull requests' details. */
+export function hopState({ chain, progress }: BackportChainViewDto, index: number): { status: Status; note: string } {
+  const hop = chain.hops[index];
+  const { status: step, position, commits, ci } = progress[index];
+  const previous = hop.sourceHop < 0 ? null : chain.hops[hop.sourceHop];
+  const current = !hop.completed && (previous === null || previous.completed);
+  if (hop.noOp) return { status: 'done', note: 'Already present — no PR needed' };
+  if (hop.completed) return { status: 'done', note: 'Merged' };
+  if (current && chain.state === 'BLOCKED') return { status: 'blocked', note: chain.reason ?? 'Needs your attention' };
+  if (hop.pullRequest !== null) {
+    const live = ciRow(ci);
+    if (live !== null) return { status: live.status === 'needs-you' ? 'blocked' : live.status ?? 'done', note: live.says };
+    return { status: 'done', note: ci?.finishReason === 'GREEN' ? ciActivity(ci) : 'Open' };
+  }
+  if (chain.state === 'STOPPED' || chain.state === 'STOPPING') return { status: 'stopped', note: 'Will not start' };
+  if (step === 'RUNNING') return { status: 'running', note: position === null ? 'Copying the commits' : `Copying commit ${position} of ${commits}` };
+  if (step === 'PAUSED') return { status: 'blocked', note: 'Needs your input' };
+  if (step === 'FINISHED') return { status: 'running', note: 'Opening the pull request' };
+  if (current && (hop.landedSource !== null || hop.selection !== null)) return { status: 'running', note: 'Preparing the commits' };
+  if (previous !== null) return { status: 'waiting', note: `Starts when ${previous.pullRequest === null ? repoName(previous.route) : `#${previous.pullRequest.number}`} merges` };
+  return { status: 'waiting', note: chain.sourcePullRequest === null ? 'Starts when the conversation’s pull request merges' : `Starts when #${chain.sourcePullRequest.number} merges` };
+}
 
 /** One repository on the route: its state is the dot, then its name, its PR or branch, and what is happening there. */
 function RouteNode({ dot, route, href, pr, note, status }: {
@@ -80,13 +109,13 @@ function RouteNode({ dot, route, href, pr, note, status }: {
   </li>;
 }
 
-export function BackportChainCard({ view, source = false }: { view: BackportChainViewDto; source?: boolean }) {
+/** What a backport's buttons do, and the commit picker one of them opens. `current` is the chain as the last button left it. */
+export function useBackportActions(view: BackportChainViewDto) {
   const [picker, setPicker] = useState<{ source: BackportChainRouteDto; hopIndex: number; commits: GitCommitDto[]; version: number } | null>(null);
   const [updated, setUpdated] = useState<BackportChainViewDto | null>(null);
   const { busy, error, run } = useAsyncAction();
-  const [pressed, setPressed] = useState('');
   const current = updated && updated.chain.id === view.chain.id && updated.chain.version > view.chain.version ? updated : view;
-  const { chain, progress } = current;
+  const { chain } = current;
   const change = (action: 'stop' | 'resume') => run(async () => {
     setUpdated(await (action === 'stop' ? window.bridge.stopBackportChain : window.bridge.resumeBackportChain)(chain.workspaceId, chain.id));
   });
@@ -102,37 +131,41 @@ export function BackportChainCard({ view, source = false }: { view: BackportChai
       finally { setPicker(null); }
     });
   };
+  const blockedAt = chain.state !== 'BLOCKED' ? -1 : chain.hops.findIndex(hop => !hop.completed && (hop.sourceHop < 0 || chain.hops[hop.sourceHop].completed));
+  const blocked = blockedAt < 0 ? undefined : chain.hops[blockedAt];
+  const choices: { label: string; icon: ReactNode; run: () => Promise<unknown> }[] = [];
+  if (chain.state === 'STOPPED') choices.push({ label: 'Continue', icon: <Play fill="currentColor" aria-hidden="true" />, run: () => change('resume') });
+  if (blocked && !blocked.executionId && !blocked.landedSource && !blocked.selection) {
+    choices.push({ label: 'Select commits', icon: null, run: () => selectCommits(blocked.sourceHop < 0 ? chain.source : chain.hops[blocked.sourceHop].route, blockedAt) });
+  }
+  else if (chain.state === 'BLOCKED') {
+    choices.push(blocked?.selection ? { label: 'Continue', icon: <Play fill="currentColor" aria-hidden="true" />, run: () => change('resume') }
+      : { label: 'Retry', icon: <RotateCcw aria-hidden="true" />, run: () => change('resume') });
+  }
+  // Stop stays on a queued or blocked chain too: it is the only way to end one.
+  if (chain.state === 'ACTIVE' || chain.state === 'BLOCKED') choices.push({ label: 'Stop', icon: <Square fill="currentColor" aria-hidden="true" />, run: () => change('stop') });
+  const dialog = picker && <SelectRangeDialog commits={picker.commits} scope={`${repoName(picker.source)} · ${picker.source.branch}`}
+    pullRequestRepo={repoName(picker.source)}
+    onOpenPullRequest={number => { window.location.hash = workspacePullRequestRoute(picker.source.workspaceId, number); }}
+    pending={busy} onCancel={() => setPicker(null)} onApply={anchors => void saveSelection(anchors)} />;
+  return { current, busy, error, choices, dialog };
+}
+
+export function BackportChainCard({ view, source = false }: { view: BackportChainViewDto; source?: boolean }) {
+  const { current, busy, error, choices, dialog } = useBackportActions(view);
+  const { chain } = current;
   const sequential = chain.hops.every((hop, index) => hop.sourceHop === index - 1);
   const stopped = chain.state === 'STOPPED' || chain.state === 'STOPPING';
   const hops = chain.hops.map((hop, index) => {
-    const previous = hop.sourceHop < 0 ? chain.source : chain.hops[hop.sourceHop].route;
-    const currentHop = !hop.completed && (hop.sourceHop < 0 || chain.hops[hop.sourceHop].completed);
-    const step = progress[index]?.status;
-    const [status, note]: [Status, string] = hop.noOp ? ['done', 'Already present — no PR needed']
-      : hop.completed ? ['done', 'Backport merged']
-      : currentHop && stopped ? ['stopped', 'Stopped · work and PRs kept']
-      : currentHop && chain.state === 'BLOCKED' ? ['blocked', chain.reason ?? 'Needs your attention']
-      : hop.pullRequest ? ['done', 'Opened backport PR']
-      : step === 'RUNNING' ? ['running', `Cherry-picking onto ${hop.route.branch}`]
-      : step === 'PAUSED' ? ['blocked', 'Cherry-pick needs your input']
-      : step === 'FINISHED' ? ['running', 'Cherry-pick finished']
-      : currentHop && (hop.landedSource || hop.selection) ? ['running', 'Preparing cherry-pick']
-      : ['waiting', hop.sourceHop < 0 && !chain.sourceMerged ? 'Starts automatically after merge' : `Starts after ${repoName(previous)} merges`];
-    return { hop, index, previous, currentHop, status, note: sequential ? note : `From ${repoName(previous)} · ${note}` };
+    const { status, note } = hopState(current, index);
+    return { hop, status, note: sequential ? note : `From ${repoName(hop.sourceHop < 0 ? chain.source : chain.hops[hop.sourceHop].route)} · ${note}` };
   });
   const [status, label]: [Status, string] = chain.state === 'COMPLETED' ? ['done', 'Done']
     : stopped ? ['stopped', chain.state === 'STOPPING' ? 'Stopping' : 'Stopped']
     : chain.state === 'BLOCKED' ? ['blocked', 'Blocked']
     : hops.some(item => item.status === 'running') ? ['running', 'Running'] : ['waiting', 'Queued'];
-  const blocked = chain.state === 'BLOCKED' ? hops.find(item => item.currentHop) : undefined;
-  const action = (text: string, icon: ReactNode, onClick: () => void) =>
-    <Button variant="outline" size="sm" type="button" className="sh-button backport-chain__action" pending={busy && pressed === text} disabled={busy && pressed !== text}
-      onClick={() => { setPressed(text); onClick(); }}>{icon}{text}</Button>;
   return <div className="linked-work-entry">
-    {picker && <SelectRangeDialog commits={picker.commits} scope={`${repoName(picker.source)} · ${picker.source.branch}`}
-      pullRequestRepo={repoName(picker.source)}
-      onOpenPullRequest={number => { window.location.hash = workspacePullRequestRoute(picker.source.workspaceId, number); }}
-      pending={busy} onCancel={() => setPicker(null)} onApply={anchors => void saveSelection(anchors)} />}
+    {dialog}
     {source && (chain.requestingTaskId === null
       ? <div className="linked-work-source">Started from Commits in {current.requestingRepository}</div>
       : <div className="linked-work-source">Requested in <a href={workspaceAgentTaskRoute(chain.workspaceId, chain.requestingTaskId)}>“{current.title}”</a> in {current.requestingRepository}</div>)}
@@ -141,14 +174,7 @@ export function BackportChainCard({ view, source = false }: { view: BackportChai
         <span className="backport-chain__title">Backport</span>
         <Pill tone={TONE[status]}><StatusIcon status={status} />{label}</Pill>
         <span className="backport-chain__actions">
-          {chain.state === 'STOPPED' && action('Resume', <Play fill="currentColor" aria-hidden="true" />, () => void change('resume'))}
-          {blocked && !blocked.hop.executionId && !blocked.hop.landedSource && !blocked.hop.selection
-            ? action('Select commits', null, () => void selectCommits(blocked.previous, blocked.index))
-            : chain.state === 'BLOCKED' && (blocked?.hop.selection
-              ? action('Resume', <Play fill="currentColor" aria-hidden="true" />, () => void change('resume'))
-              : action('Retry', <RotateCcw aria-hidden="true" />, () => void change('resume')))}
-          {/* Stop stays on a queued or blocked chain too: it is the only way to end one. */}
-          {(chain.state === 'ACTIVE' || chain.state === 'BLOCKED') && action('Stop', <Square fill="currentColor" aria-hidden="true" />, () => void change('stop'))}
+          {choices.map(choice => <WaitButton key={choice.label} variant="outline" size="sm" className="sh-button backport-chain__action" busy={busy} onClick={choice.run}>{choice.icon}{choice.label}</WaitButton>)}
         </span>
       </div>
       <ol className={`backport-rail${status === 'waiting' || status === 'stopped' ? ' is-dashed' : ''}`}>
@@ -158,7 +184,8 @@ export function BackportChainCard({ view, source = false }: { view: BackportChai
             {chain.sourceMerged ? <GitMerge aria-hidden="true" /> : <GitPullRequest aria-hidden="true" />}</Pill>}
           note={chain.sourceMerged ? 'Merged' : chain.sourcePullRequest ? 'Open · waiting to merge' : 'Waiting for the conversation’s published PR'} />
         {hops.map(item => <RouteNode key={item.hop.route.workspaceId} route={item.hop.route} pr={item.hop.pullRequest}
-          href={item.hop.executionId ? workspaceCherryPickRoute(item.hop.route.workspaceId, item.hop.executionId) : undefined}
+          href={item.hop.taskId ? workspaceAgentTaskRoute(item.hop.route.workspaceId, item.hop.taskId)
+            : item.hop.executionId ? workspaceCherryPickRoute(item.hop.route.workspaceId, item.hop.executionId) : undefined}
           dot={<Pill className="is-dot" tone={TONE[item.status]}><StatusIcon status={item.status} /></Pill>}
           note={item.note} status={item.status} />)}
       </ol>

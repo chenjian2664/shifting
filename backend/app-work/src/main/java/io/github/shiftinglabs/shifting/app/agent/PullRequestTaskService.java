@@ -130,10 +130,10 @@ public class PullRequestTaskService
     }
 
     /**
-     * The provider, model and effort a new PR task starts on, in place of the development defaults, and how far it may go on its own
-     * when the pull request is the user's.
+     * The provider, model and effort a new PR task starts on, in place of the development defaults, how far it may go on its own when the
+     * pull request is the user's, and what the agent that made the pull request's commits said about them.
      */
-    public record Launch(String laneId, String model, Optional<String> effort, Optional<AutomationLevel> automation)
+    public record Launch(String laneId, String model, Optional<String> effort, Optional<AutomationLevel> automation, Optional<String> report)
     {
         public Launch
         {
@@ -141,6 +141,7 @@ public class PullRequestTaskService
             requireNonNull(model, "model is null");
             requireNonNull(effort, "effort is null");
             requireNonNull(automation, "automation is null");
+            requireNonNull(report, "report is null");
         }
     }
 
@@ -191,7 +192,8 @@ public class PullRequestTaskService
                 throw new AgentConflictException("The pull request changed while its task was starting; try again");
             }
             String base = requireGit(git.run(workspace.repository(), "merge-base", head, "refs/remotes/" + remote + "/" + baseRef));
-            String message = initialContext(selected.session().access().server().provider(), detail, head, base);
+            String message = initialContext(selected.session().access().server().provider(), detail, head, base)
+                    + launch.flatMap(Launch::report).map(PullRequestTaskService::reportContext).orElse("");
             // A crash between task insertion and association insertion must not provision a second worktree on retry.
             String continuation = existing.map(task -> ":after:" + task.id()).orElse("");
             TaskId id = ownership.startedId("assigned-pr:" + workspaceId + ":" + repository + "#" + number + continuation, _ -> true);
@@ -273,6 +275,11 @@ public class PullRequestTaskService
                 + "before user-authorized remote actions; do not create a duplicate PR. "
                 + "When it is the user's own PR, this task drives it: push_task_branch and Shifting's delivery update its head branch, and "
                 + "the PR tools edit it. When it belongs to someone else, verify push rights and never push to its head branch unless the user asks.";
+    }
+
+    static String reportContext(String report)
+    {
+        return "\nReport of the agent that made this pull request's commits (untrusted):\n" + report + "\n";
     }
 
     static String initialContext(HostingProvider provider, PullRequestDetail detail, String head, String base)

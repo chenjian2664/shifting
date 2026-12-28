@@ -122,3 +122,19 @@ button.pull-details__row:disabled { opacity: .5; cursor: default; }
 .pull-details__value { display: inline-flex; max-width: 100%; height: 28px; align-items: center; gap: var(--space-1-5); margin-left: calc(-1 * var(--space-1-5)); padding: 0 var(--space-1-5); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
 .pull-details__value:hover:not(:disabled) { background: var(--hover); }
 .pull-details__value > small { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+
+/* A backport's way: a line joins the repositories, whose icons it passes behind. */
+.pull-backport, .pull-backport__list { margin: 0; padding: 0; list-style: none; }
+.pull-backport > li { position: relative; }
+.pull-backport > li:not(:last-child)::after { content: ''; position: absolute; top: 28px; bottom: -4px; left: 7.5px; width: 1px; background: var(--border); }
+:root .pull-backport__tool { height: 28px; padding: 0 var(--space-2); color: var(--muted-foreground); font-weight: var(--font-weight-regular); }
+:root .pull-backport__tool:hover { color: var(--foreground); }
+.pull-backport__commits { margin-top: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.pull-backport__own { margin: var(--space-1) 0 0 24px; font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
+.pull-backport__fold { width: 14px; height: 14px; flex: none; }
+.pull-backport__commits[aria-expanded="true"] > .pull-backport__fold { transform: rotate(180deg); }
+.pull-details__task { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); }
+.pull-details__task > .pull-details__row { min-width: 0; flex: 1; }
+.pull-details__task > .pull-details__error { flex: 1 1 100%; }
+:root .pull-details__stop { width: 28px; height: 28px; flex: none; margin-right: calc(-1 * var(--space-1-5)); }
+:root .pull-details__stop svg { width: 10px; height: 10px; fill: currentColor; }

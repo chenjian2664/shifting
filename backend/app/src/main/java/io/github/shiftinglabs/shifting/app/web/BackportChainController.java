@@ -14,7 +14,10 @@
 package io.github.shiftinglabs.shifting.app.web;
 
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
-import io.github.shiftinglabs.shifting.app.backport.BackportChainService.View;
+import io.github.shiftinglabs.shifting.app.backport.BackportChainService.HopStatus;
+import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
+import io.github.shiftinglabs.shifting.app.web.ci.CiAutofixHttpModels;
+import io.github.shiftinglabs.shifting.core.backport.BackportChain;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,47 +26,69 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static java.util.Objects.requireNonNull;
 
 @RestController
 @RequestMapping("/api/workspaces/{workspaceId}/backport-chains")
 public class BackportChainController
 {
     private final BackportChainService service;
+    private final CiAutofixService ciAutofix;
 
-    public BackportChainController(BackportChainService service)
+    public BackportChainController(BackportChainService service, CiAutofixService ciAutofix)
     {
-        this.service = service;
+        this.service = requireNonNull(service, "service is null");
+        this.ciAutofix = requireNonNull(ciAutofix, "ciAutofix is null");
     }
 
     @GetMapping
-    public List<View> list(@PathVariable String workspaceId)
+    public List<ChainResponse> list(@PathVariable String workspaceId)
     {
-        return service.list(workspaceId).stream().map(service::view).collect(toImmutableList());
+        return service.list(workspaceId).stream().map(this::response).collect(toImmutableList());
     }
 
     @PostMapping
-    public View start(@PathVariable String workspaceId, @RequestBody BackportChainService.StartRequest request)
+    public ChainResponse start(@PathVariable String workspaceId, @RequestBody BackportChainService.StartRequest request)
     {
-        return service.view(service.start(workspaceId, request));
+        return response(service.start(workspaceId, request));
     }
 
     @PostMapping("/{id}/source")
-    public View selectSource(@PathVariable String workspaceId, @PathVariable String id, @RequestBody BackportChainService.SelectSource selection)
+    public ChainResponse selectSource(@PathVariable String workspaceId, @PathVariable String id, @RequestBody BackportChainService.SelectSource selection)
     {
-        return service.view(service.selectSource(workspaceId, id, selection));
+        return response(service.selectSource(workspaceId, id, selection));
     }
 
     @PostMapping("/{id}/stop")
-    public View stop(@PathVariable String workspaceId, @PathVariable String id)
+    public ChainResponse stop(@PathVariable String workspaceId, @PathVariable String id)
     {
-        return service.view(service.stop(workspaceId, id));
+        return response(service.stop(workspaceId, id));
     }
 
     @PostMapping("/{id}/resume")
-    public View resume(@PathVariable String workspaceId, @PathVariable String id)
+    public ChainResponse resume(@PathVariable String workspaceId, @PathVariable String id)
     {
-        return service.view(service.resume(workspaceId, id));
+        return response(service.resume(workspaceId, id));
     }
+
+    private ChainResponse response(BackportChain chain)
+    {
+        BackportChainService.View view = service.view(chain);
+        return new ChainResponse(chain, view.title(), view.requestingRepository(), view.archived(), view.progress().stream().map(this::response).collect(toImmutableList()));
+    }
+
+    private HopResponse response(HopStatus hop)
+    {
+        return new HopResponse(hop.status(), hop.summary(), hop.position(), hop.commits(), hop.conflicts(),
+                hop.ci().map(run -> CiAutofixHttpModels.development(run, ciAutofix.pullRequestUrl(run), ciAutofix.canMessage(run))));
+    }
+
+    public record ChainResponse(BackportChain chain, String title, String requestingRepository, boolean archived, List<HopResponse> progress) {}
+
+    /** How far a destination has come; {@code ci} is what its pull request's own task shows. */
+    public record HopResponse(String status, Optional<String> summary, Optional<Integer> position, int commits, int conflicts,
+            Optional<CiAutofixHttpModels.DevelopmentResponse> ci) {}
 }

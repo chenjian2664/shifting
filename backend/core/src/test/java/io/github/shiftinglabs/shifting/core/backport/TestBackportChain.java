@@ -30,6 +30,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestBackportChain
 {
@@ -61,6 +62,11 @@ class TestBackportChain
         assertThat(executing.executionId()).contains("execution-1");
         assertOnlyChanged(executing, executing.publishing(), "publicationAttempted");
         assertThat(executing.publishing().publicationAttempted()).isTrue();
+
+        Hop opened = executing.publishing().withPullRequest(PullRequestRef.of("test", "p3", 8));
+        assertOnlyChanged(opened, opened.withTask("task-1", Optional.of("Kept the helper")), "taskId", "report");
+        assertThat(opened.withTask("task-1", Optional.of("Kept the helper")).report()).contains("Kept the helper");
+        assertThatThrownBy(() -> executing.withTask("task-1", Optional.empty())).isInstanceOf(IllegalArgumentException.class);
 
         assertOnlyChanged(hop, hop.finish(false), "completed");
         assertThat(hop.finish(false).completed()).isTrue();
@@ -95,7 +101,7 @@ class TestBackportChain
 
         Acceptance extension = new Acceptance("extend-key", Optional.empty(), ImmutableList.of("p5"), ImmutableList.of(0));
         Hop next = new Hop(0, route(5), "codex", Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), false, false);
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), false, false, Optional.empty(), Optional.empty());
         BackportChain completed = chain.withState(State.COMPLETED, Optional.empty(), NOW.plusSeconds(1));
         BackportChain extended = completed.append(extension, ImmutableList.of(next), NOW.plusSeconds(2));
         assertOnlyChanged(completed, extended, "acceptances", "hops", "state", "updatedAt");
@@ -106,6 +112,22 @@ class TestBackportChain
         BackportChain versioned = chain.withVersion(3);
         assertOnlyChanged(chain, versioned, "version");
         assertThat(versioned.version()).isEqualTo(3);
+    }
+
+    @Test
+    void aReaderOutsideGetsNoneOfTheWordsWrittenThere()
+    {
+        Hop copied = hop(route(3)).withPlan(new Plan(TIP, new PullRequestDraft("Backport the fix", "body"))).withExecution("execution-1").publishing()
+                .withPullRequest(PullRequestRef.of("test", "p3", 8)).withTask("task-1", Optional.of("Kept the helper"));
+        BackportChain blocked = chain().withHop(0, copied, NOW).withState(State.BLOCKED, Optional.of("compile failed in SecretModule"), NOW);
+
+        BackportChain outside = blocked.withoutWordsOf("p3"::equals);
+        assertOnlyChanged(blocked, outside, "reason", "hops");
+        assertThat(outside.reason()).isEmpty();
+        assertOnlyChanged(copied, outside.hops().getFirst(), "plan", "report");
+        assertThat(outside.hops().getFirst().plan()).isEmpty();
+        assertThat(outside.hops().getFirst().report()).isEmpty();
+        assertThat(blocked.withoutWordsOf("p4"::equals)).isEqualTo(blocked);
     }
 
     /** An update must leave every field it does not name exactly as it was. */
@@ -124,7 +146,7 @@ class TestBackportChain
     private static Hop hop(Route route)
     {
         return new Hop(-1, route, "codex", Optional.of("model"), Optional.of("high"),
-                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), false, false);
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), false, false, Optional.empty(), Optional.empty());
     }
 
     private static Route route(int number)

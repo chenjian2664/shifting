@@ -2622,6 +2622,15 @@ card. Read it, then press **Start task**, or leave it.
 **Backport** carries a PR down the line, one cherry-pick per repository.
 To ask before a PR merges, type **@backport** and its number or link in the
 destination's task composer. Each step waits for its PR to merge.
+
+Follow it under **Backport** in the details of any of its PRs: the other
+repositories' rows say what happens there, such as **Copying commit 2 of 3** or
+**Fixing CI 1/6**, and the backport's own PR lists the commits it has now. That PR has one
+task, whose chat starts with what the agent said about the conflicts. A message
+there stops CI Autofix and goes first. The square beside the task stops CI
+Autofix alone; **Stop** beside **Backport** ends the whole backport and keeps
+its PRs and branches.
+
 Each backport PR uses the destination repository’s template and title conventions
 from recently merged PRs. Without a clear convention, its title is
 **Backport: _source PR title_**.

@@ -54,7 +54,9 @@ import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionId;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionStore;
+import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRunId;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
@@ -555,6 +557,43 @@ class TestRunningTaskReader
         assertThat(reader.current()).singleElement().extracting(RunningTask::status).isEqualTo(Status.WAITING);
         when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.finish(CiAutofixRun.FinishReason.GREEN, "Passed", NOW)));
         assertThat(reader.current()).singleElement().satisfies(item -> {
+            assertThat(item.status()).isEqualTo(Status.COMPLETED);
+            assertThat(item.expiresAt()).contains(NOW.plus(Duration.ofHours(8)));
+        });
+    }
+
+    @Test
+    void aBackportShowsOnceAsTheTaskOnItsPullRequest()
+    {
+        AgentTask copying = task(false);
+        AgentTask task = task(true);
+        RepoRef repo = new RepoRef("owner", "repo");
+        String sha = "a".repeat(40);
+        CherryPickExecution copied = CherryPickExecution.create(CherryPickExecutionId.random(), "backport:chain:0",
+                        new CherryPickExecution.Workspace("workspace", repo, repo, "source", "origin", "main", "origin-main", "backport", Path.of("/tmp/running-task"),
+                                "codex", Optional.empty(), Optional.empty(), Optional.empty()),
+                        Optional.of(new CherryPickExecution.PullRequestDraft("Backport", "Body")), new CherryPickExecution.Range("b".repeat(40), sha, "b".repeat(40)),
+                        ImmutableList.of(CherryPickItem.planned(1, sha, "b".repeat(40), "Fix", Optional.empty(), CherryPickItem.Disposition.TO_CHERRY_PICK)), false, NOW)
+                .recordApplied(sha, "c".repeat(40), NOW).finish(CherryPickExecution.FinishReason.COMPLETED, "Copied", NOW)
+                .recordPush("origin", "backport", "c".repeat(40), NOW).recordPullRequest(42, "https://github.com/upstream/repo/pull/42", NOW);
+        when(cherryPicks.findByAgentTaskId(copying.id().toString())).thenReturn(Optional.of(copied));
+        when(tasks.listByWorkspace("workspace")).thenReturn(ImmutableList.of(copying, task));
+        when(details.workflowPulls(ImmutableSet.of(copying.id().toString()))).thenReturn(ImmutableMap.of(copying.id().toString(), new WorkflowPull(42, NOW)));
+        when(turns.findLatest(ImmutableSet.of(copying.id(), task.id()))).thenReturn(ImmutableMap.of());
+        assertThat(reader.current()).singleElement().extracting(RunningTask::kind).isEqualTo(Kind.CHERRY_PICK);
+
+        when(ownership.linkedPullRequests("workspace", ImmutableList.of(task))).thenReturn(ImmutableMap.of(task.id().toString(), developmentPullRequest("open")));
+        CiAutofixRun run = developmentCi(task);
+        when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run));
+        assertThat(reader.current()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(task.id().toString());
+            assertThat(item.kind()).isEqualTo(Kind.TASK);
+            assertThat(item.status()).isEqualTo(Status.RUNNING);
+        });
+        // It never had a turn of its own, and still stays listed once CI passed.
+        when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.finish(CiAutofixRun.FinishReason.GREEN, "Passed", NOW)));
+        assertThat(reader.current()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(task.id().toString());
             assertThat(item.status()).isEqualTo(Status.COMPLETED);
             assertThat(item.expiresAt()).contains(NOW.plus(Duration.ofHours(8)));
         });

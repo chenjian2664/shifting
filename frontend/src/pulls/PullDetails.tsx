@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { CircleCheck, CircleDot, CodeXml, Eye, Plus, X, type LucideIcon } from 'lucide-react';
+import { CircleCheck, CircleDot, CodeXml, Eye, Plus, Square, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Button, WorkStatus, WORK_INPUT_ICONS, type WorkStatusValue } from '@shifting/ui/slate';
@@ -31,8 +31,8 @@ import { usePolled } from '../usePolled';
 import { summarize } from '../workitems/model';
 import { DetailSection, DetailTool } from './DetailSection';
 import { loadPreview } from './MarkdownBody';
-import { PullBackport } from './EarlyBackport';
 import { PullChecks } from './MergeBox';
+import { PullBackport } from './PullBackport';
 import type { PullDetailUpdater } from './pullDetail';
 import { openEpic, usePullRequestEpic } from './PullRequestEpic';
 import { PullRequestStateIcon } from './PullRequestStateIcon';
@@ -58,6 +58,8 @@ export type PullTask = {
   /** Whether its conversation is open beside the page. */
   open: boolean;
   onOpen: () => void;
+  /** Ends the CI repair or watch it has now. */
+  stopCi?: { busy: boolean; error: string | null; run: () => void };
 };
 
 /** What the page knows about the work around a pull request. */
@@ -150,7 +152,7 @@ export default function PullDetails({ pr, detail, work, contributorsWorkspaceId,
     {people.reviewers}
     <PullChecks key={`${detail.repo}#${detail.number}`} pr={pr} detail={detail} onRefresh={onRefresh} />
     <Tasks work={work} page={detail.title} />
-    {workspaceId !== undefined && <PullBackport key={`backport:${detail.repo}#${detail.number}`} repo={detail.repo} number={detail.number} open={detail.state?.toLowerCase() === 'open'} workspaceId={workspaceId} onOpenList={onOpenBackport} />}
+    {workspaceId !== undefined && <PullBackport key={`backport:${detail.repo}#${detail.number}`} detail={detail} workspaceId={workspaceId} onOpenList={onOpenBackport} />}
     {people.labels}
     {workspaceId !== undefined && <PullSteps key={`steps:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
     <LinkedIssues key={`issues:${detail.repo}#${detail.number}`} detail={detail} url={detail.htmlUrl ?? pr.htmlUrl} task={work.task} tickets={tickets ?? NO_TICKETS} workspaceId={workspaceId} canEdit={detail.viewerCanWrite || authored}
@@ -199,11 +201,15 @@ export function Tasks({ work, page }: { work: Pick<PullWork, 'tasks' | 'start' |
     onClick={event => setMenu(menu === null ? event.currentTarget.getBoundingClientRect() : null)} />}>
     {tasks.map(task => {
       const Icon = TASK_ICONS[task.kind];
-      return <button key={task.kind} type="button" className={`pull-details__row${task.end === undefined ? '' : ' is-tall'}`} aria-current={task.open || undefined} title={task.title} onClick={task.onOpen}>
-        {task.status === null ? <Icon className="pull-details__state" aria-hidden="true" /> : <WorkStatus status={task.status} />}
-        <span className="pull-details__name">{taskName(task, page)}{task.end}</span>
-        {task.end === undefined && task.says !== null && <small>{task.says}</small>}
-      </button>;
+      return <div key={task.kind} className="pull-details__task">
+        <button type="button" className={`pull-details__row${task.end === undefined ? '' : ' is-tall'}`} aria-current={task.open || undefined} title={task.title} onClick={task.onOpen}>
+          {task.status === null ? <Icon className="pull-details__state" aria-hidden="true" /> : <WorkStatus status={task.status} />}
+          <span className="pull-details__name">{taskName(task, page)}{task.end}</span>
+          {task.end === undefined && task.says !== null && <small>{task.says}</small>}
+        </button>
+        {task.stopCi !== undefined && <DetailTool label="Stop CI Autofix" icon={Square} className="pull-details__stop" disabled={task.stopCi.busy} onClick={task.stopCi.run} />}
+        {task.stopCi?.error != null && <div className="pull-details__error" role="alert">Could not stop CI Autofix. {task.stopCi.error}</div>}
+      </div>;
     })}
     {tasks.length === 0 && start.map(choice => <button key={choice.id} type="button" className="pull-details__row" disabled={choice.disabled} aria-busy={choice.pending || undefined} title={choice.hint} onClick={() => choice.run()}>
       <span className="pull-details__state">{choice.icon}</span><span className="pull-details__name">{choice.label}</span></button>)}

@@ -102,8 +102,10 @@ import io.github.shiftinglabs.shifting.core.ci.CiRerunResult;
 import io.github.shiftinglabs.shifting.core.ci.CiRun;
 import io.github.shiftinglabs.shifting.core.ci.CiStep;
 import io.github.shiftinglabs.shifting.core.ci.RerunFailedJobsCommand;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
@@ -125,6 +127,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockMakers;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
@@ -177,6 +180,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestCiAutofixService
 {
@@ -203,6 +207,8 @@ class TestCiAutofixService
     private final PullRequestContentReader contents = mock(PullRequestContentReader.class);
     private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
     private final WorkspaceStore workspaceStore = mock(WorkspaceStore.class);
+    private final PullRequestTaskStore assignments = mock(PullRequestTaskStore.class);
+    private final PullRequestStore pullRequests = mock(PullRequestStore.class);
     private AgentTaskService taskService;
     private AgentTurnService turnService;
     private AgentCompletionService completionService;
@@ -326,7 +332,7 @@ class TestCiAutofixService
         taskStore = mock(AgentTaskStore.class);
         turnStore = mock(AgentTurnStore.class);
         runtimes = new AgentRuntimeRegistry(mock(AgentTaskStore.class), ignored -> {}, ignored -> false, true);
-        ownership = new DevelopmentCiOwnership(store, taskStore, turnStore, mock(PullRequestTaskStore.class), mock(PullRequestStore.class),
+        ownership = new DevelopmentCiOwnership(store, taskStore, turnStore, assignments, pullRequests,
                 workspaceStore, eventService, runtimes);
         service = service(store, Clock.fixed(NOW, ZoneOffset.UTC), ownership);
     }
@@ -1907,6 +1913,49 @@ class TestCiAutofixService
         assertThat(preserved.status()).isEqualTo(Status.PAUSED);
         verify(completionService, never()).complete(any());
         verify(completionService, never()).cleanupWorktree(any());
+    }
+
+    @Test
+    void aMessageToThePullRequestsTaskTakesTheBranchFromAnotherRunHalfwayThroughAnEdit()
+    {
+        AgentTask owner = developmentParent().withDevelopmentContinuation(false, NOW);
+        CiAutofixRun run = service.start(startCommand("foreign-run"));
+        assertThat(run.currentTurnId()).isPresent();
+        when(worktreeService.inspect(taskWorktree)).thenReturn(worktree(true, HEAD));
+        doReturn(owner).when(taskService).get(owner.id());
+        assertThatThrownBy(() -> ownership.requireSourceAdmission(owner)).isInstanceOf(AgentConflictException.class).hasMessageContaining("owns this task branch");
+
+        service.stopWriters(owner.id());
+
+        ownership.requireSourceAdmission(owner);
+        assertThat(store.run.status()).isEqualTo(Status.FINISHED);
+        assertThat(store.run.finishReason()).contains(FinishReason.CANCELLED);
+        verify(turnService).cancel(turnId);
+        // Its unfinished edits stay: only the guarded cleanup may remove that checkout, and it refuses one with changes.
+        verify(worktreeService, never()).delete(any());
+        verify(gitService, never()).push(any());
+    }
+
+    @Test
+    void aMessageLeavesAnotherTasksOwnRunAndIsRefusedClearly()
+    {
+        AgentTask parent = developmentParent();
+        CiAutofixRun run = service.startDevelopment(startCommand("other-task"), openParent(parent), publishedPr(), NOW);
+        TaskId other = TaskId.random();
+        AgentTask second = created(other, true, "Second", TitleSource.USER, AgentLaneId.CLAUDE_CLI,
+                new TaskWorktree(other, "workspace-1", REPOSITORY, temporaryDirectory.resolve(other.toString()), "shifting/task/" + other, HEAD),
+                AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW);
+        doReturn(second).when(taskService).get(other);
+        PullRequest pr = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pr.headRef()).thenReturn(run.scope().headRef());
+        when(assignments.findByTaskId(other.toString())).thenReturn(Optional.of(new PullRequestTask(other.toString(), "workspace-1", "shifting/sample", 2234, "PR")));
+        when(workspaceStore.findHostingRepositoryId("workspace-1")).thenReturn(Optional.of(1L));
+        when(pullRequests.findByHostingRepository(1L, 2234)).thenReturn(Optional.of(pr));
+
+        service.stopWriters(other);
+
+        assertThat(store.run.status()).isNotEqualTo(Status.FINISHED);
+        assertThatThrownBy(() -> ownership.requireSourceAdmission(second)).isInstanceOf(AgentConflictException.class).hasMessageContaining("owns this task branch");
     }
 
     @Test

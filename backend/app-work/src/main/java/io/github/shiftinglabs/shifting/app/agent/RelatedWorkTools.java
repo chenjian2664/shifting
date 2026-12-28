@@ -40,6 +40,7 @@ import io.github.shiftinglabs.shifting.app.backport.BackportChainService.Backpor
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.BackportWorkspace;
+import io.github.shiftinglabs.shifting.core.backport.BackportChain;
 import io.github.shiftinglabs.shifting.support.JsonContracts;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -209,7 +210,7 @@ public class RelatedWorkTools
                     yield read(task, view);
                 }
                 case DiscoverBackport ignored -> discover(task, turnId);
-                case ReadChain read -> chains.getObject().read(taskId, turnId, read.chainId());
+                case ReadChain read -> told(task, chains.getObject().read(taskId, turnId, read.chainId()));
                 case Start start -> {
                     start.workspaceId().ifPresent(destination -> check(task, destination));
                     yield told(task, services.getObject().start(taskId, turnId, start.request(workspaceId), start.waits().orElse(false)));
@@ -218,7 +219,7 @@ public class RelatedWorkTools
                 case SaveChain save -> {
                     Stream.concat(save.destinations().stream(), save.sourcePullRequest().map(BackportChainService.SourcePullRequest::workspaceId).stream())
                             .forEach(workspace -> check(task, workspace));
-                    yield chains.getObject().save(taskId, turnId, save.request(taskId));
+                    yield told(task, chains.getObject().save(taskId, turnId, save.request(taskId)));
                 }
             };
             return mapper.writeValueAsString(result);
@@ -267,6 +268,11 @@ public class RelatedWorkTools
     {
         return refusal(task, view).<Object>map(reason -> mapper.createObjectNode().put("linkId", view.linkId()).put("targetTaskId", view.targetTaskId())
                 .put("targetWorkspaceId", view.targetWorkspaceId()).put("state", view.state()).put("leftOut", reason)).orElseGet(() -> read(task, view));
+    }
+
+    private BackportChain told(AgentTask task, BackportChain chain)
+    {
+        return chain.withoutWordsOf(workspace -> privateItems.getObject().keptFrom(task, workspace));
     }
 
     /** The other task's answer may retell what that one had. */

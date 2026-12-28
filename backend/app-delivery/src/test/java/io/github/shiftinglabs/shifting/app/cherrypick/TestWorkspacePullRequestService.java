@@ -121,11 +121,7 @@ class TestWorkspacePullRequestService
                 eq("PR title"), eq("PR body"), eq(false));
         verify(fixture.pullRequestCatalog(), times(2))
                 .observeWorkspacePullRequest("workspace", 12);
-        verify(fixture.ciAutofix(), times(2)).start(argThat(command ->
-                command.workspaceId().equals("workspace")
-                        && command.pullRequestNumber() == 12
-                        && command.laneId().toString().equals("lane")),
-                argThat(identity -> identity.baseBranch().equals("main") && identity.headSha().equals(PARENT_SHA)));
+        verifyNoInteractions(fixture.ciAutofix());
         assertThat(result).isEqualTo(repeated).isEqualTo(12);
         assertThat(fixture.executions().find(fixture.executionId()).orElseThrow().delivery().orElseThrow().pullRequestUrl()).contains("https://github.com/owner/project/pull/12");
     }
@@ -144,7 +140,7 @@ class TestWorkspacePullRequestService
                 eq("PR title"), eq("PR body"), eq(false));
         verify(fixture.pullRequestCatalog())
                 .observeWorkspacePullRequest("workspace", 12);
-        verify(fixture.ciAutofix()).start(any(), any());
+        verifyNoInteractions(fixture.ciAutofix());
     }
 
     @Test
@@ -177,7 +173,7 @@ class TestWorkspacePullRequestService
         assertThat(fixture.service().deliverChain(chain.id(), 0, false)).isEqualTo(12);
 
         verify(fixture.pullRequests(), times(1)).create(any(), any(), any(), any(), any(), any(), anyBoolean());
-        verify(fixture.ciAutofix(), times(1)).start(any(), any());
+        verifyNoInteractions(fixture.ciAutofix());
     }
 
     @Test
@@ -219,7 +215,7 @@ class TestWorkspacePullRequestService
 
         verify(fixture.git(), never()).pushBranch(any(), any(), any());
         verify(fixture.pullRequests()).create(any(), eq(RepoRef.of("owner", "project")), eq(WORK_BRANCH), eq("main"), eq("PR title"), eq("PR body"), eq(false));
-        verify(fixture.ciAutofix()).start(any(), any());
+        verifyNoInteractions(fixture.ciAutofix());
     }
 
     @Test
@@ -268,7 +264,7 @@ class TestWorkspacePullRequestService
         assertThat(fixture.service().deliverChain(chain.id(), 0, true)).isEqualTo(12);
         verify(fixture.git(), never()).pushBranch(any(), any(), any());
         verifyNoInteractions(fixture.pullRequests());
-        verify(fixture.ciAutofix()).start(any(), any());
+        verifyNoInteractions(fixture.ciAutofix());
     }
 
     @Test
@@ -445,7 +441,8 @@ class TestWorkspacePullRequestService
                 false,
                 ImmutableList.of(new BackportChain.Acceptance("key", Optional.of("turn"), ImmutableList.of("workspace"), ImmutableList.of(-1))),
                 ImmutableList.of(new BackportChain.Hop(-1, BackportChain.Route.of(fixture.workspace()), "lane", Optional.empty(), Optional.empty(),
-                        Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(fixture.executionId().toString()), true, Optional.empty(), false, false)),
+                        Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(fixture.executionId().toString()), true, Optional.empty(), false, false,
+                        Optional.empty(), Optional.empty())),
                 BackportChain.State.ACTIVE, Optional.empty(), 0, NOW, NOW);
         when(fixture.chains().find(chain.id())).thenReturn(Optional.of(chain));
         return chain;

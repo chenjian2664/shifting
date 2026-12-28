@@ -33,7 +33,7 @@
 
 .cpt-card.is-ci-pass,
 .cpt-card.is-squashed,
-.cpt-card.is-merged {
+.cpt-card:is(.is-merged, .is-copied) {
   --cpt-tone: var(--success-text);
   --cpt-soft: var(--success-subtle);
   --cpt-line: color-mix(in oklab, var(--success) 40%, transparent);

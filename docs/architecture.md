@@ -557,8 +557,9 @@ side gets a login to the host, so Shifting publishes for both, and what the fork
 publishes links nowhere into the other repository. Apart from that wall, every task of
 a public repository finds the clones and worktrees of private ones closed on disk,
 unless the user brought that project to it. The sandbox enforces this; a build that
-Claude runs outside it is only told. What goes the other way is a request that the user
-sent: a public name in a fixed sentence, or their own words, in which every name must be
+Claude runs outside it is only told. A chain and an early copy never bring the same
+pull request into the same repository. What goes the other way is a request that the
+user sent: a public name in a fixed sentence, or their own words, in which every name must be
 in the public code. The fork's task reports causes through `report_backport_check` and
 writes none of it. The Assistant reads both sides and is not behind the wall.
 
@@ -2962,6 +2963,18 @@ to the chain. The orders of a cherry-pick's agent name the pull requests that it
 commits come from, also right after a merge, when the synchronized history does not
 know the commits yet. `look_up` opens them, and the new pull request is saved as what
 came from them.
+
+The chain then opens one interactive task on the pull request, as **Start
+development** there would, and starts CI Autofix as that task's own run. Repairs, the
+user's messages and Stop therefore follow the rules every task has, and the chain
+only waits for the merge: CI that needs the user or that they stopped does not block it. The
+copying agent's own task stays workflow-owned and is never handed to the user;
+its answers are saved on the chain and shown before the new task's first turn.
+
+A CI run that belongs to no task, such as a cherry-pick's, pushes from a checkout
+of its own, so it keeps every task off its branch. A message to a task on that
+branch ends the run first. Edits its agent left unfinished stay in its checkout,
+which guarded cleanup refuses to remove.
 
 Provider login profiles live outside repositories. Named Claude and Codex profiles have
 either global or repository ownership. Gateway tokens use the encrypted credential

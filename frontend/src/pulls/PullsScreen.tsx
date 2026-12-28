@@ -51,7 +51,7 @@ import { PullRunContext } from './pullRun';
 import type { AgentReviewDto, ReviewDraftDto, ReviewEvent } from './agent-review/contracts';
 import { draftCommentCommit, latestReviewDraft, mergeReviewFindings, pendingDraftCount, reviewWithDraft } from './agent-review/model';
 import { tabKeyTarget } from '../tabNavigation';
-import { BackportList, copyOf, useBackports } from './EarlyBackport';
+import { BackportList, copyOf, useEarlyBackports } from './EarlyBackport';
 import { leftOnTab } from './leftOnTab';
 import PullRequestViews, { viewCounts, type HeaderTab } from './PullRequestViews';
 import { LostMark, PageTabs, TaskBar } from '../agents/TaskTopBar';
@@ -953,7 +953,7 @@ function PullsContent({
   if (detailTab === 'code' && codeTabKey !== reviewKey) setCodeTabKey(reviewKey);
   if (detailTab === 'review' && summaryTabKey !== reviewKey) setSummaryTabKey(reviewKey);
   const workspaceId = currentReviewContext?.workspaceId;
-  const backports = useBackports(workspaceId, selectedPr?.number);
+  const backports = useEarlyBackports(workspaceId, selectedPr?.number);
   const copied = copyOf(backports.value);
   // The list went, as when another repository has a pull request with this number.
   if (detailTab === 'backport' && backports.value !== null && copied === null) setDetailTab('overview');
