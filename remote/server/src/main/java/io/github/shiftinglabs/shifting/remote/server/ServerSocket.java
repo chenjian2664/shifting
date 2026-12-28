@@ -1493,8 +1493,8 @@ public class ServerSocket
         String text = text(frame);
         synchronized (connection.heard) {
             if (!text.equals(connection.heard.put(frame.getClass(), text))) {
-                // An admin's says more: once that changed, the next refresh brings what's right then.
-                sendPrivate(connection, text, recipient, recipient::equals);
+                // An admin's says more. Once that changed, it counts as never heard, and the next refresh brings what's right then.
+                sendPrivate(connection, text, recipient, now -> now.equals(recipient) || unheard(connection, frame, text));
             }
         }
     }
@@ -1547,6 +1547,16 @@ public class ServerSocket
         catch (IOException impossible) {
             throw new UncheckedIOException(impossible);
         }
+    }
+
+    /** What was held back may be right all the same, read just after its device's rights changed: without this, no refresh would send it again. */
+    private boolean unheard(Connection connection, ServerFrame frame, String text)
+    {
+        synchronized (connection.heard) {
+            connection.heard.remove(frame.getClass(), text);
+        }
+        changed.add(connection.device.accountId());
+        return false;
     }
 
     private void send(Connection connection, ServerFrame frame)
