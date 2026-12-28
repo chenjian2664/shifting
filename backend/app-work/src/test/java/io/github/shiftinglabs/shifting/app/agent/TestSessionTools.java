@@ -226,7 +226,7 @@ class TestSessionTools
                 .closedFolders(_ -> ImmutableList.of())
                 .mcpServers(_ -> ImmutableList.of())
                 .features(ImmutableList.of(
-                        new WorkItemTools(tasks, mock(), mock(), mock(), mock(WorkItemStore.class), mock(WorkLinkStore.class), mock(), nothingClosed(), mock(), mapper,
+                        new WorkItemTools(tasks, mock(), mock(), mock(), mock(WorkItemStore.class), mock(WorkLinkStore.class), mock(), nothingClosed(), mock(), mock(), mapper,
                                 Clock.systemUTC()),
                         new PullRequestCheckTools(tasks, workspaces, mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE)),
                                 mock(PullRequestStore.class), mock(PullRequestService.class), mock(PrDetailStore.class), mock(WorkspaceHostingService.class),

@@ -23,13 +23,18 @@ import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
+import io.github.shiftinglabs.shifting.app.agenda.ReadyWork;
 import io.github.shiftinglabs.shifting.app.agent.LookUpTools;
+import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicService;
+import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
+import io.github.shiftinglabs.shifting.app.service.epic.InMemoryEpicStore;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
@@ -37,8 +42,10 @@ import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemContextLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
+import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
@@ -51,6 +58,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
@@ -59,6 +67,7 @@ import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.not
 import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -76,6 +85,7 @@ class TestWorkItemTools
 {
     private final LookUpTools names = mock(LookUpTools.class);
     private final HeldSources held = mock(HeldSources.class);
+    private final RelatedWorkspaceWork related = mock(RelatedWorkspaceWork.class);
 
     @Test
     void agentCreationIsLocalScopedIdempotentAndRevokedWithTheTask()
@@ -95,7 +105,7 @@ class TestWorkItemTools
         beans.registerSingleton("work", work);
         beans.registerSingleton("catalog", catalog);
         WorkItemTools feature = new WorkItemTools(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names),
+                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names), provider(related),
                 new ObjectMapper().findAndRegisterModules(), Clock.systemUTC());
         Tool tool = tools(feature, attended(taskId)).get("work_items");
         assertThatThrownBy(() -> tool.call("{\"action\":\"CREATE\",\"source\":\"GITHUB\"}"))
@@ -149,8 +159,8 @@ class TestWorkItemTools
         beans.registerSingleton("catalog", catalog);
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         WorkItemTools feature = new WorkItemTools(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names), mapper,
-                Clock.systemUTC());
+                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names),
+                provider(related), mapper, Clock.systemUTC());
         Tool tool = tools(feature, attended(taskId)).get("work_items");
         assertThatThrownBy(() -> tool.call("{\"action\":\"MARK_EPIC\",\"id\":\"local-item\",\"workspaceId\":\"other\"}"))
                 .hasMessageContaining("Unknown field: workspaceId");
@@ -168,6 +178,76 @@ class TestWorkItemTools
         JsonNode assigned = mapper.readTree(tool.call("{\"action\":\"ASSIGN_EPIC\",\"id\":\"existing-child\",\"epicId\":\"epic:LOCAL:local-item\"}"));
         assertThat(assigned.path("id").asText()).isEqualTo("existing-child");
         assertThat(assigned.path("movedFrom").asText()).isEqualTo("LOCAL:other");
+    }
+
+    @Test
+    void anAgentSavesWhoDoesEachPartOfAnEpicAndWhatThePartsWaitOn()
+            throws Exception
+    {
+        AgentTask task = task("Raise the limit");
+        AgentTask split = task("Raise it for exports");
+        AgentTask other = task("The user's own");
+        AgentTaskStore tasks = mock(AgentTaskStore.class);
+        when(tasks.find(task.id())).thenReturn(Optional.of(task));
+        when(related.started(task)).thenReturn(ImmutableList.of(split));
+        WorkspaceStore workspaces = mock(WorkspaceStore.class);
+        when(workspaces.findById("workspace")).thenReturn(Optional.of(mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE))));
+        GoalReferenceReader references = mock(GoalReferenceReader.class);
+        for (AgentTask each : ImmutableList.of(task, split)) {
+            when(references.requireLink("workspace", GoalItemKind.TASK, each.id().toString())).thenReturn(GoalReferenceReader.taskLink(each));
+        }
+        when(references.view(eq("workspace"), any())).thenAnswer(call -> {
+            GoalItem link = call.getArgument(1);
+            return new GoalItemView(link.kind(), link.key(), link.label(), link.title(), GoalItemState.WORKING, "Running", false, Optional.empty(), Optional.empty(),
+                    Optional.of(Instant.EPOCH), Optional.empty());
+        });
+        AgentUnitOfWork transactions = new AgentUnitOfWork()
+        {
+            @Override
+            public <T> T execute(Supplier<T> work)
+            {
+                return work.get();
+            }
+        };
+        WorkItemService work = new WorkItemService(new InMemoryWorkItemStore(), workspaces, references, mock(EpicSources.class), new InMemoryEpicStore(), tasks, transactions,
+                Clock.systemUTC());
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        Tool tool = tools(new WorkItemTools(tasks, provider(mock(WorkItemCatalog.class)), provider(work), provider(mock(EpicService.class)), mock(WorkItemStore.class),
+                mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names), provider(related), mapper, Clock.systemUTC()),
+                attended(task.id().toString())).get("work_items");
+
+        String part = "{\"action\":\"CREATE\",\"operationKey\":\"%s\",\"title\":\"%s\",\"description\":\"Done when it runs\",\"epicId\":\"LOCAL:epic\"%s}";
+        String first = mapper.readTree(tool.call(part.formatted("1", "Uploads", ",\"task\":\"this\""))).path("id").asText();
+        String second = mapper.readTree(tool.call(part.formatted("2", "Exports", ",\"task\":\"task:" + split.id() + "\""))).path("id").asText();
+        String waiting = part.formatted("3", "Imports", ",\"waitsOn\":[\"work:" + first + "\"]");
+        JsonNode third = mapper.readTree(tool.call(waiting));
+        assertThat(third.path("blockedBy")).extracting(JsonNode::asText).containsExactly(first);
+        // Sent again, it is the same item, and nothing is saved twice.
+        assertThat(mapper.readTree(tool.call(waiting)).path("revision")).isEqualTo(third.path("revision"));
+
+        List<WorkItemView> parts = work.list("workspace");
+        assertThat(parts).extracting(WorkItemView::title, WorkItemView::state).containsExactlyInAnyOrder(
+                tuple("Uploads", WorkItem.State.WORKING), tuple("Exports", WorkItem.State.WORKING), tuple("Imports", WorkItem.State.PLANNED));
+        assertThat(work.forTask(split.id().toString())).map(WorkItem::id).contains(second);
+        // What a task does already is not offered, and what waits only once the other is done.
+        assertThat(ReadyWork.ready(parts)).isEmpty();
+        work.change("workspace", first, new WorkItemCommand("finish", parts.stream().filter(item -> item.id().equals(first)).findFirst().orElseThrow().revision(),
+                WorkItemCommand.Action.FINISH, Optional.empty(), Optional.empty(), Optional.empty(), "", Optional.empty(), Optional.empty(), false));
+        assertThat(ReadyWork.ready(work.list("workspace"))).extracting(WorkItemView::title).containsExactly("Imports");
+
+        assertThatThrownBy(() -> tool.call(part.formatted("4", "Reports", ",\"task\":\"" + other.id() + "\"")))
+                .hasMessage("Work item call failed: task is \"this\" or the targetTaskId of a task that this one started");
+        assertThatThrownBy(() -> tool.call("{\"action\":\"CREATE\",\"operationKey\":\"5\",\"title\":\"Loose\",\"description\":\"Text\",\"waitsOn\":[\"work:" + first + "\"]}"))
+                .hasMessage("Work item call failed: waitsOn needs epicId, since work waits only on work of its own Epic");
+        assertThatThrownBy(() -> tool.call(part.formatted("6", "Reports", ",\"waitsOn\":\"" + first + "\"")))
+                .hasMessage("Work item call failed: waitsOn must list at most 16 work items");
+        assertThat(work.list("workspace")).hasSize(3);
+    }
+
+    private static AgentTask task(String title)
+    {
+        return created(TaskId.random(), Optional.of("workspace"), true, title, AgentLaneId.CODEX_CLI, new RepositoryIdentity("owner", "repo"), Path.of("/tmp/task"),
+                AgentPermissionPolicy.AUTO, Instant.EPOCH);
     }
 
     @Test
@@ -198,6 +278,10 @@ class TestWorkItemTools
         assertThatThrownBy(() -> shown.call("{\"action\":\"LINK_CONTEXT\",\"id\":\"own\",\"targetId\":\"closed\"}")).hasMessage("Work item call failed: DEMO-9 is private");
         assertThatThrownBy(() -> shown.call("{\"action\":\"LINK_CONTEXT\",\"id\":\"own\",\"targetId\":\"elsewhere\"}")).hasMessage("Work item call failed: #4 is private");
         verify(shown.catalog(), never()).linkContext(any(), any(), anyLong(), any());
+        // So would waiting on it, which names it in the item's history.
+        assertThatThrownBy(() -> shown.call("{\"action\":\"CREATE\",\"operationKey\":\"wait\",\"title\":\"Part\",\"description\":\"Text\",\"epicId\":\"LOCAL:epic\","
+                + "\"waitsOn\":[\"closed\"]}")).hasMessage("Work item call failed: DEMO-9 is private");
+        verifyNoInteractions(shown.work());
         for (String id : ImmutableList.of("issue", "linked", "made", "epic", "named")) {
             assertThat(shown.call("{\"action\":\"LINK_CONTEXT\",\"id\":\"own\",\"targetId\":\"" + id + "\"}").path("id").asText()).isEqualTo("own");
         }
@@ -253,6 +337,7 @@ class TestWorkItemTools
         private final WorkItemStore items = mock(WorkItemStore.class);
         private final HeldSources held = mock(HeldSources.class);
         private final PrivateItems gate = mock(PrivateItems.class);
+        private final RelatedWorkspaceWork related = mock(RelatedWorkspaceWork.class);
         private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         private final Tool tool;
 
@@ -270,7 +355,7 @@ class TestWorkItemTools
             beans.registerSingleton("catalog", catalog);
             beans.registerSingleton("work", work);
             tool = tools(new WorkItemTools(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                    beans.getBeanProvider(EpicService.class), items, links, provider(held), provider(gate), provider(mock(LookUpTools.class)), mapper,
+                    beans.getBeanProvider(EpicService.class), items, links, provider(held), provider(gate), provider(mock(LookUpTools.class)), provider(related), mapper,
                     Clock.systemUTC()), attended(task.id().toString())).get("work_items");
         }
 
@@ -370,8 +455,8 @@ class TestWorkItemTools
         beans.registerSingleton("catalog", catalog);
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         WorkItemTools feature = new WorkItemTools(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names), mapper,
-                Clock.systemUTC());
+                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names),
+                provider(related), mapper, Clock.systemUTC());
         Tool tool = tools(feature, attended(taskId)).get("work_items");
         assertThatThrownBy(() -> tool.call("{\"action\":\"LINK_CONTEXT\",\"id\":\"local-item\",\"targetId\":\"other\",\"workspaceId\":\"other\"}"))
                 .hasMessageContaining("Unknown field: workspaceId");

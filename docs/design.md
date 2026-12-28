@@ -240,7 +240,9 @@ or the next task: on the user's words it is done once the pull request opens or
 merges, or they are asked then, and an agent's own idea for it waits for them.
 
 Epics are Shifting's local planning groups. A user or agent can mark a local work
-item as an Epic and assign related work to it. A GitHub issue or Jira ticket can
+item as an Epic and assign related work to it. An agent that plans the parts says
+which part waits for which, and which of its own tasks does one now, so a merge
+finishes that part and the next one can be offered. A GitHub issue or Jira ticket can
 also provide an Epic's context; its classification and work membership remain
 local and do not change the remote issue, ticket, or hierarchy.
 

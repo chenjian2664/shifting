@@ -120,11 +120,13 @@ final class TaskCommand
             - A change that needs an earlier one goes into the same pull request, or waits until that one merges. Do not build a pull request on \
             another one's branch.
 
-            Before you change code, save the direction with work_items, when it is offered: one item for the goal, marked as an Epic, whose description has \
-            the end, what shows it, the numbers measured now, and all changes in order. Add to it one item, in order, for each change that neither this task \
-            nor a split makes now. An agent that sees nothing else reads such an item, and the request of a split, so say what to change and where, \
-            the evidence, what it waits for, what is out of scope, to check first that nobody made the change meanwhile, and the rules below for changes \
-            and pull requests. The Epic is private: never mention it in a commit or a pull request.
+            When it takes more than one pull request, start the splits, then save the direction with work_items, when it is offered, before you change code. \
+            Make one item for the goal, marked as an Epic, whose description has the end, what shows it, the numbers measured now, and all changes in order. \
+            Add to it one item for each pull request, in order: with task "this" for the one made here, with a split's targetTaskId as task for the one that \
+            it makes, and with waitsOn for one that others have to merge before. A direction that fits this pull request needs no items.
+            An agent that sees nothing else reads an item that nobody works on yet, and the request of a split, so say what to change and where, \
+            the evidence, what is out of scope, to check first that nobody made the change meanwhile, and the rules below for changes and pull requests. \
+            The Epic is private: never mention it in a commit or a pull request.
 
             Implement each change:
             - Put preparation first, such as a rename, a move or a shared helper, in commits of its own without a change in behavior.

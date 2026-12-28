@@ -2269,10 +2269,15 @@ first surveys the code, leaves out what others work on or a maintainer declined,
 then shows up to three directions, each with where it ends, what proves it, its
 risks, and its changes in order. Nothing is committed until you choose one. The
 changes then become one pull request with ordered commits, or separate pull requests
-that don't need each other, three at most to begin with. The whole plan is saved as
-an Epic in **Work items**, which nobody else sees, with an item for each change that
-is left; start the next one there when reviewers are ready. A pull request is never
+that don't need each other, three at most to begin with. A pull request is never
 built on another one's branch.
+
+When the work takes more than one pull request, the plan is saved as an Epic in
+**Work items**, which nobody else sees, with an item for each of them. An item is
+done when its pull request merges. One that needs another waits for it, and **Next
+in Epic** then offers what to start next. Because the Epic is private, the later
+turns of its tasks in a public repository can't use the host's command line or push;
+Shifting publishes for them.
 
 While a task starts, one line under your message names the step it is on and how
 long it has taken. Click the line to see every step. You can already type:

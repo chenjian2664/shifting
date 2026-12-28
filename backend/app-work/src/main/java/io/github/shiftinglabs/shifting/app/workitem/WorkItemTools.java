@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.workitem;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
@@ -31,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agent.LookUpTools;
+import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicService;
@@ -49,7 +51,9 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -68,13 +72,17 @@ public class WorkItemTools
         implements TaskTools
 {
     private static final String TOOL_NAME = "work_items";
+    // The phone shows this many.
+    private static final int MAXIMUM_BLOCKERS = 16;
     private static final String INSTRUCTION = """
             Shifting keeps work items of its own beside issues and tickets. work_items writes them; look_up reads and finds them. Name one in id,
             epicId or targetId as look_up does: work:…, epic:…, DEMO-7 or owner/repo#12.
             CREATE saves a private local item only, with its complete description and acceptance criteria so another task can continue without losing context.
             Supply a stable operationKey for retries. MARK_EPIC with a local item's id makes it an Epic without publishing anything; create then mark a new Epic,
-            and pass it as CREATE's epicId for subtasks. ASSIGN_EPIC with an existing local item's id and the epicId assigns that work to the Epic. Assignment does
-            not start an agent task.
+            and pass it as CREATE's epicId for subtasks. There waitsOn lists the items of the same Epic whose pull requests have to merge first, and task says who
+            does the work now: "this" for this task, or the targetTaskId of a task that you started. Leave task out for work that nobody does yet. An item is done
+            when its task's pull request merges; Shifting then offers the user the next one that waits on nothing. ASSIGN_EPIC with an existing local item's id
+            and the epicId assigns that work to the Epic. Assignment does not start an agent task.
             LINK_CONTEXT and UNLINK_CONTEXT take a local item's id and targetId to add or remove a reference to a work item, issue or ticket in this workspace.
             References do not change ownership, Epic membership, dependencies or remote data, and do not assign that work to you.
             Epic subtasks and their membership are local, including under issue or Jira Epics. Do not create issues or tickets
@@ -91,6 +99,8 @@ public class WorkItemTools
             "id", ImmutableMap.of("type", "string"), "operationKey", ImmutableMap.of("type", "string"),
             "title", ImmutableMap.of("type", "string", "maxLength", 500),
             "description", ImmutableMap.of("type", "string", "maxLength", 65536), "epicId", ImmutableMap.of("type", "string"),
+            "waitsOn", ImmutableMap.of("type", "array", "maxItems", MAXIMUM_BLOCKERS, "items", ImmutableMap.of("type", "string", "maxLength", 200)),
+            "task", ImmutableMap.of("type", "string", "maxLength", 200),
             "targetId", ImmutableMap.of("type", "string", "maxLength", 200)), "action"));
 
     private final AgentTaskStore tasks;
@@ -102,12 +112,13 @@ public class WorkItemTools
     private final ObjectProvider<HeldSources> held;
     private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectProvider<LookUpTools> names;
+    private final ObjectProvider<RelatedWorkspaceWork> related;
     private final ObjectMapper mapper;
     private final Clock clock;
 
     public WorkItemTools(AgentTaskStore tasks, ObjectProvider<WorkItemCatalog> catalog, ObjectProvider<WorkItemService> work, ObjectProvider<EpicService> epics,
             WorkItemStore items, WorkLinkStore links, ObjectProvider<HeldSources> held, ObjectProvider<PrivateItems> privateItems, ObjectProvider<LookUpTools> names,
-            ObjectMapper mapper, Clock clock)
+            ObjectProvider<RelatedWorkspaceWork> related, ObjectMapper mapper, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.catalog = requireNonNull(catalog, "catalog is null");
@@ -118,6 +129,7 @@ public class WorkItemTools
         this.held = requireNonNull(held, "held is null");
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.names = requireNonNull(names, "names is null");
+        this.related = requireNonNull(related, "related is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -152,7 +164,7 @@ public class WorkItemTools
             checkArgument(args != null && args.isObject(), "Expected an object");
             String action = text(args, "action", 20);
             Set<String> allowed = switch (action) {
-                case "CREATE" -> ImmutableSet.of("action", "operationKey", "title", "description", "epicId");
+                case "CREATE" -> ImmutableSet.of("action", "operationKey", "title", "description", "epicId", "waitsOn", "task");
                 case "MARK_EPIC" -> ImmutableSet.of("action", "id");
                 case "ASSIGN_EPIC" -> ImmutableSet.of("action", "id", "epicId");
                 case "LINK_CONTEXT", "UNLINK_CONTEXT" -> ImmutableSet.of("action", "id", "targetId");
@@ -163,16 +175,17 @@ public class WorkItemTools
                 String id = id(task, text(args, key, 200), key.equals("epicId"));
                 // What a link is removed from may be gone by now, and removing it tells nothing.
                 if (!action.equals("UNLINK_CONTEXT") || !key.equals("targetId")) {
-                    names.getObject().limit(task.id(), id).ifPresent(reason -> {
-                        throw new IllegalArgumentException(id + " is " + reason);
-                    });
+                    checkLimit(task, id);
                 }
                 ((ObjectNode) args).put(key, id);
             });
+            List<String> blockers = blockers(task, args);
+            Optional<String> worker = worker(task, args);
             boolean publicTask = privateItems.getObject().publicTask(task);
             if (publicTask) {
-                Stream.of("id", "epicId", "targetId").filter(args::has).filter(key -> !action.equals("UNLINK_CONTEXT") || !key.equals("targetId"))
-                        .map(key -> text(args, key, 200)).map(id -> catalog.getObject().read(workspaceId, EpicSources.localId(id).orElse(id)))
+                Stream.concat(Stream.of("id", "epicId", "targetId").filter(args::has).filter(key -> !action.equals("UNLINK_CONTEXT") || !key.equals("targetId"))
+                                .map(key -> text(args, key, 200)), blockers.stream())
+                        .map(id -> catalog.getObject().read(workspaceId, EpicSources.localId(id).orElse(id)))
                         .filter(item -> isPrivate(task, item) && !near(task, item))
                         .flatMap(item -> privateItems.getObject().refusal(task, name(item), names(item)).stream()).findFirst().ifPresent(reason -> {
                             throw new IllegalArgumentException(reason);
@@ -191,7 +204,7 @@ public class WorkItemTools
                     links.save(new WorkLink(WorkLink.work(id), CAME_FROM, WorkLink.task(taskId), workspaceId, clock.instant(), WorkLink.taskTitle(clip(task.title(), 200)),
                             Optional.empty()));
                     held.getObject().wrote(task, id);
-                    yield created;
+                    yield arranged(created, blockers, worker);
                 }
                 case "MARK_EPIC" -> {
                     String id = text(args, "id", 200);
@@ -224,6 +237,54 @@ public class WorkItemTools
         catch (JsonProcessingException failure) {
             throw new IllegalArgumentException("Invalid work item JSON", failure);
         }
+    }
+
+    /** The new item with what it waits on and the task that does it. Sent again, it changes only what is still missing. */
+    private WorkItemView arranged(WorkItemView created, List<String> blockers, Optional<String> worker)
+    {
+        WorkItemView item = created;
+        for (String blocker : blockers) {
+            if (!item.blockedBy().contains(blocker)) {
+                item = work.getObject().change(item.workspaceId(), item.id(), new WorkItemCommand(UUID.randomUUID().toString(), item.revision(), WorkItemCommand.Action.BLOCK,
+                        Optional.empty(), Optional.empty(), Optional.empty(), "", Optional.empty(), Optional.of(blocker), false));
+            }
+        }
+        return worker.isPresent() ? work.getObject().link(item.workspaceId(), item.id(), item.revision(), GoalItemKind.TASK, worker.orElseThrow()) : item;
+    }
+
+    private List<String> blockers(AgentTask task, JsonNode args)
+    {
+        if (!args.has("waitsOn")) {
+            return ImmutableList.of();
+        }
+        checkArgument(args.has("epicId"), "waitsOn needs epicId, since work waits only on work of its own Epic");
+        checkArgument(args.path("waitsOn") instanceof ArrayNode list && list.size() <= MAXIMUM_BLOCKERS
+                        && StreamSupport.stream(list.spliterator(), false).allMatch(JsonNode::isTextual),
+                "waitsOn must list at most %s work items", MAXIMUM_BLOCKERS);
+        List<String> blockers = StreamSupport.stream(args.path("waitsOn").spliterator(), false).map(name -> id(task, name.asText(), false)).distinct()
+                .collect(toImmutableList());
+        blockers.forEach(id -> checkLimit(task, id));
+        return blockers;
+    }
+
+    /** The task that does the work: this one, or one that it started, so that no agent hands work to a task of the user's. */
+    private Optional<String> worker(AgentTask task, JsonNode args)
+    {
+        if (!args.has("task")) {
+            return Optional.empty();
+        }
+        String name = text(args, "task", 200);
+        String id = name.equals("this") ? task.id().toString() : AgendaRefs.kind(name) == AgendaRefs.Kind.TASK ? AgendaRefs.id(name) : name;
+        checkArgument(id.equals(task.id().toString()) || related.getObject().started(task).stream().anyMatch(started -> started.id().toString().equals(id)),
+                "task is \"this\" or the targetTaskId of a task that this one started");
+        return Optional.of(id);
+    }
+
+    private void checkLimit(AgentTask task, String id)
+    {
+        names.getObject().limit(task.id(), id).ifPresent(reason -> {
+            throw new IllegalArgumentException(id + " is " + reason);
+        });
     }
 
     /** The id behind a name of {@code look_up}. An id stays as it is. */

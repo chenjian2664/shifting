@@ -22,7 +22,7 @@ import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
 /**
- * A user's decision on one work item.
+ * A decision on one work item: the user's, or an agent's on what the item it just made waits on.
  *
  * @param blocker the same Epic's work that BLOCK makes this item wait on, or UNBLOCK stops it waiting on
  * @param releaseDependents whether DROP also stops the work waiting on this item from waiting on it
