@@ -1,4 +1,18 @@
 {
+	# A failed upstream request can include a sign-in callback or an authorization header.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+				request>remote_ip delete
+				request>remote_port delete
+				request>client_ip delete
+				resp_headers delete
+			}
+		}
+	}
 	servers {
 		# One request at a time on each connection. HTTP/2 lets each ask for hundreds of things at once: with that, one computer took all of the web
 		# server's memory, and it was gone for everyone.
@@ -15,6 +29,8 @@
 # Let's Encrypt certificate for the server's domain; WebSocket connections pass through as they are.
 {$SHIFTING_SERVER_HOST} {
 	header Strict-Transport-Security max-age=31536000
+	# Only the public service mounts a website.
+	import *.caddy
 	# The pictures and files of chat come in pieces of 256 KB at most. They go on as they come: the server reads none of one whose sender it
 	# doesn't know, and holding them here would let anyone fill the memory.
 	handle /v1/files/* {

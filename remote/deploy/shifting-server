@@ -2,6 +2,7 @@
 # Serves with no arguments; `shifting-server setup [email]`, `invite <email>`, `invites`, `codes [how many]`, `people`, `remove <email or device>`,
 # `suspend <email>` or `unsuspend <email>` manage the running server's people and their devices.
 set -e
+umask 077
 if [ "$SHIFTING_SERVER_TLS" = self ]; then
   # On a private address the server serves TLS with a key made once; Macs check its fingerprint on first contact.
   # ponytail: a fixed store password; the file sits on the server's own volume, which only it reads.

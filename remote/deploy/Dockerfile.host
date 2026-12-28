@@ -2,17 +2,17 @@
 # that isn't root. Built from the repository root after the jars and the phone part:
 #   mvn -f backend/pom.xml -pl :app,:remote-worker -am package -DskipTests
 #   npm --prefix frontend run build:host --workspace=@shifting/remote
-FROM node:22-bookworm-slim AS node
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS node
 
 # The link helper, with Swift's own libraries inside, so the host needs only the system's libcurl, which on Ubuntu 26.04 has the
 # WebSocket support the server needs.
-FROM swift:6.3.3 AS link
+FROM swift:6.3.3@sha256:d537278870c89bf370127584b7953f11885b9255b64970e681f7473a7cebfbc6 AS link
 COPY apple/Packages/ShiftingSync /src/apple/Packages/ShiftingSync
 COPY remote/apple/ShiftingRemote /src/remote/apple/ShiftingRemote
 RUN swift build -c release --static-swift-stdlib --product shifting-host-link --package-path /src/remote/apple/ShiftingRemote \
     && cp "$(swift build -c release --package-path /src/remote/apple/ShiftingRemote --show-bin-path)/shifting-host-link" /shifting-host-link
 
-FROM eclipse-temurin:25-jdk
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
 # Git and ripgrep for the agents; bubblewrap and socat for Claude's sandbox; jq for the review gates; tini reaps the
 # processes the agents leave, so stopping one can be checked; curl for the health check.
 RUN apt-get update \

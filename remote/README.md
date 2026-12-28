@@ -56,7 +56,7 @@ flowchart LR
 ```
 
 - **Only people the server's admins invite get in.** Your own Mac sets up with
-  a one-time line the server prints, which makes you its admin; everyone else
+  a one-time line from the setup command, which makes you its admin. Everyone else
   joins with an invite. Each person approves their own next computers, which
   show the same six digits as one they have. Knowing the address lets nobody
   in, and phones join through their Mac.
@@ -97,15 +97,16 @@ keeps chat.
 - **Tasks on a server are turned on one repository at a time.** A public
   repository needs one tap. A private or internal one shows what goes to the
   server and who runs it, and asks you to confirm for that repository.
-- **The server copies code from GitHub or GitLab,** with a token limited to the
-  repositories you picked. It never copies your Mac's folders, so changes you
-  haven't pushed stay on your Mac.
+- **The task host copies code from GitHub or GitLab.** The classic GitHub
+  token the host asks for can reach repositories beyond those you pick.
+  Only give it an account whose repositories you trust the host with.
+  It never copies your Mac's folders, so changes you haven't pushed stay on your Mac.
 
 ## How it's run
 
 - **On one small server,** yours or your company's, with a domain or on a
   private network.
-- **You join** with the line the server prints, which makes you its admin.
+- **You join** with the line the setup command prints, which makes you its admin.
   Anyone else joins with an invite from an admin. Phones follow their Mac.
 - **Tasks run** on each person's Mac, or on a task host.
 - **There are admins and members.** Admins invite and remove people. Company
@@ -122,19 +123,22 @@ keeps chat.
   pointing at the server, and an AAAA record if it has IPv6.
 - **Ports 80 and 443 open.** Port 80 is only for the certificate.
 
-### Start the server
+### Start a self-hosted server
 
 On the server:
 
 ```bash
 git clone --depth 1 https://github.com/shifting-labs/shifting.git
 cd shifting/remote/deploy
+umask 077
 printf 'SHIFTING_SERVER_HOST=shifting.example.com\nSHIFTING_SERVER_ADMIN=you@example.com\n' > .env
 docker compose up -d
-docker compose logs server
+docker compose exec server shifting-server setup
 ```
 
-The log shows a setup line. On your Mac, open **Settings → Remote server**,
+Run the setup command in a private terminal. Its line gives admin access,
+works once for 15 minutes and replaces the previous line. Using a new line for
+an existing admin removes all their other devices. On your Mac, open **Settings → Remote server**,
 paste it under **Invite or setup line** and choose **Continue**. That makes
 your account, with you as the server's admin. The certificate comes from
 Let's Encrypt and renews by itself.
@@ -239,7 +243,7 @@ The task host asks to join your account, and your Mac shows six digits under
 Mac and type the ones the host prints:
 
 ```bash
-docker compose exec host shifting-host confirm 482913
+docker compose exec host shifting-host confirm
 ```
 
 Then sign in its agents and GitHub, and name who its commits are by:
@@ -283,6 +287,11 @@ host, once no task runs there.
   sandbox itself without a helper, which Ubuntu doesn't.
 
 ### Update
+
+Before the first update from the stock Caddy image, back up the volumes and
+stop the old proxy. Change ownership of its `caddy-data` volume and contents
+to UID and GID 65532 so the new proxy can renew certificates. Keep keys
+private and leave the separate `server-data` volume owned by UID 999.
 
 ```bash
 git pull

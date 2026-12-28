@@ -4,6 +4,8 @@
 services:
   server:
     image: ghcr.io/shifting-labs/shifting-server:latest
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     build:
       context: ../..
       dockerfile: remote/deploy/Dockerfile
@@ -26,7 +28,19 @@ services:
       # - ./AuthKey.p8:/run/apns.p8:ro
     restart: unless-stopped
   caddy:
-    image: caddy:2
+    image: ghcr.io/shifting-labs/shifting-proxy:latest
+    build:
+      context: ../..
+      dockerfile: remote/deploy/Dockerfile.proxy
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    sysctls:
+      # Permit the unprivileged proxy to bind the existing ports inside this container.
+      net.ipv4.ip_unprivileged_port_start: "80"
+    tmpfs:
+      - /config:uid=65532,gid=65532,mode=0700,size=1048576,noexec,nosuid,nodev
     ports:
       - "80:80"
       - "443:443"
