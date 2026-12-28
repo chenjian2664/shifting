@@ -25,7 +25,7 @@ import { runCiAutofixScenarios } from './ciAutofixBrowser';
 import { CI_PROJECTION, CI_RUN } from './ciAutofix';
 import { runDevelopmentDeliveryScenarios } from './developmentDeliveryBrowser';
 import { LOCAL_COMMITS_ONLY } from '../developmentAutomation';
-import { assert, changeInput, closeMenu, element, headerChoice, settle } from '../../fixtures/harness';
+import { assert, changeInput, closeMenu, element, headerChoice, settle, until } from '../../fixtures/harness';
 import type { WorktreeChangesDto, WorktreeChangesRequest } from '../../pulls/code-tests/contracts';
 import { errorMessage } from '../../errorMessage';
 import '../../css/base.css';
@@ -595,8 +595,9 @@ async function pullRequestLookupPolicy(initiallyRunning = false): Promise<{ name
       assert(!bridge.commands.some(command => command.name === 'startAgentTurn'), 'Opening the task must not submit a prompt');
       return [{ name: 'An active task immediately shows its linked PR without starting work' }];
     }
+    await until(() => lookups() > 0, 'A settled task must look up its branch pull requests once');
+    await settle();
     const settled = lookups();
-    assert(settled > 0, 'A settled task must look up its branch pull requests once');
     const input = element<HTMLTextAreaElement>('textarea', host, 'Composer must exist');
     changeInput(input, 'Keep this draft');
     task = { ...task, version: task.version + 1 };
@@ -617,13 +618,13 @@ async function pullRequestLookupPolicy(initiallyRunning = false): Promise<{ name
     turn = { ...turn, version: turn.version + 1, state: 'COMPLETED', endedAt: '2026-01-01T12:01:00Z' };
     task = { ...task, version: task.version + 1, mutationClaim: null };
     emit('TURN_COMPLETED');
+    await until(() => lookups() > settled, 'A settled latest turn must refresh the task pull requests');
     await settle();
     const afterTurn = lookups();
-    assert(afterTurn > settled, 'A settled latest turn must refresh the task pull requests');
     task = { ...task, version: task.version + 1, developmentContinuationUnfinished: false };
     emit('DEVELOPMENT_AUTOMATION_UPDATED');
+    await until(() => lookups() > afterTurn, 'Final automation settlement without another turn must refresh the task PR list');
     await settle();
-    assert(lookups() > afterTurn, 'Final automation settlement without another turn must refresh the task PR list');
     assert(input.value === 'Keep this draft', 'Lookups must preserve the composer draft');
 
     const afterAutomation = lookups();
