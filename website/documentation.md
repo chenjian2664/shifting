@@ -1614,9 +1614,10 @@ Watch the repository and pick a ready Review model first.
    **Cancel** discards changes to the selection. **Review again** later covers
    the whole pull request.
 2. Read the findings; the brief explains the change itself. The reviewer knows
-   what the work was asked to do: the words you started its task with, and the
-   issue, ticket, work item, page or Slack messages it came from, as they were
-   then, or the subject of the email. So it can say when a part is missing. It
+   what the work was asked to do: the words you started its task with, the text
+   of a ticket they name, and the issue, ticket, work item, page or Slack
+   messages it came from, as they were then, or the subject of the email. So it
+   can say when a part is missing. It
    never sees the agent's answers, your later messages to that task, or a task
    you started from the pull request. Each finding appears as soon as the agent
    confirms it and stays Provisional until the review finishes. Each finding

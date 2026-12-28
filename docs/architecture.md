@@ -301,6 +301,7 @@ flowchart LR
 | --- | --- | --- |
 | The user's own words, typed or spoken: the new-task box, the Assistant's bar, the phone | With each thing that they picked, attached or named | What those things say |
 | An issue, a ticket or a work item: its page, an Epic, a row on Home, a rule that the user turned on | In the start's own table, with the item | Its description and comments; those of a ticket are read right then |
+| An issue, from its page on the phone | As a link to the issue | Its description and comments |
 | An open pull request: its page, a comment to fix, a conflict, a failed check | As that pull request's task | Its newest commit, description, latest comments and checks; on GitLab the agent looks the comments up |
 | A merged or closed pull request: its page, or a step that waited for the merge | As a link to the pull request | What was asked and answered in its newest task; from its page also the open findings and threads |
 | A Slack thread, from its card on Home | As a link to the thread | Its first and newest messages. This task only answers a question: it changes no code and publishes nothing |
@@ -335,20 +336,21 @@ when Shifting opens it or delivers to it, when the task's page looks for its pul
 requests, and with each pull request refresh for every open task, which also finds one
 opened by hand or right before a stop. One that takes another's place is saved for
 every task of that one. And something *came from* something else: a task from a Slack
-message, an email, a web page that was attached, an ended task or the merged or closed
-pull request it goes on from, a ticket from an agent's answer, a pull request from the
-one it replaced or brings over as a backport. A task *read* what its agent opened, and
-each earlier task whose request or last answer its start list told. The user *named*
-what their words bring to it, and what could *not* be *read* stays with the reason
-until it opens, by its key or by its address. When a task last *read the comments* on
-a ticket, by its agent or in its start list, is the one fact whose time moves. And a
-task was *told* something of a Jira site or a website, of which the link holds only
-the site. No screen shows these two: only the count of new comments asks for the one,
-and only the user's limits below for the other. A start from an issue, a ticket, a
-work item, a pull request or a task that split it off stays in its own table. A pull
-request is named by its hosting repository's own row and its number, so a renamed
-repository keeps its history, and a workspace that switches between a fork and its
-upstream does not mix theirs.
+message, an email, a web page that was attached, an issue that the phone shows, an
+ended task or the merged or closed pull request it goes on from, a ticket from an
+agent's answer, a pull request from the one it replaced or brings over as a backport.
+A task *read* what its agent opened, and each earlier task whose request or last
+answer its start list told. The user *named* what their words bring to it, and what
+could *not* be *read* stays with the reason until it opens, by its key or by its
+address. When a task last *read the comments* on a ticket, by its agent or in its
+start list, is the one fact whose time moves. And a task was *told* something of a
+Jira site or a website, of which the link holds only the site. No screen shows these
+two: only the count of new comments asks for the one, and only the user's limits below
+for the other. Any other start from an issue, and one from a ticket, a work item, a
+pull request or a task that split it off, stays in its own table. A pull request is
+named by its hosting repository's own row and its number, so a renamed repository
+keeps its history, and a workspace that switches between a fork and its upstream does
+not mix theirs.
 
 ### What every agent hears first
 
@@ -361,20 +363,22 @@ the work stands. What the message itself names always stands there, up to ten th
 and what was named before gives way to it. Of what could not be read the agent hears
 of two things and how many more there are; the task's page has all of it. Then come
 the texts of what it started from and what the user named, at most 8,000 characters in
-all, between marks that no text can imitate. What was asked and answered in the newest
-task that worked on what this one came from follows, at least its first 2,000
-characters: it is what the next round goes on from, and a public pull request does not
-say why it was made so. Any other earlier task is a line with the beginning of its
-last answer, and so is this one for a repair. The readers and rules of `look_up`
-decide what stands there. The first turn reads side by side for at most five seconds
-in all; what is late, and every later turn, is told as it is saved. Slack is not asked
-for the list at all: a thread stands there with who wrote it while a copy is kept or
-once a task of the repository read it, else by its link alone, which is no failure. A
-start that makes a new task from a ticket first reads what was said on it, for at most
-five seconds and before it holds the ticket; what is late is saved after the start.
-The list then takes the saved copy. The list never fails a turn. What was told is
-saved on the turn as `TurnStart`, which is how the next turn knows that the
-conversation still has it.
+all, between marks that no text can imitate. Whoever has a text already sees no reason
+to open the thing again, so the list says what it leaves out: how many more things,
+links and tasks there are, what the task may not know of, and which text had no room.
+What was asked and answered in the newest task that worked on what this one came from
+follows, at least its first 2,000 characters: it is what the next round goes on from,
+and a public pull request does not say why it was made so. Any other earlier task is a
+line with the beginning of its last answer, and so is this one for a repair. The
+readers and rules of `look_up` decide what stands there. The first turn reads side by
+side for at most five seconds in all; what is late, and every later turn, is told as
+it is saved. Slack is not asked for the list at all: a thread stands there with who
+wrote it while a copy is kept or once a task of the repository read it, else by its
+link alone, which is no failure. A start that makes a new task from a ticket first
+reads what was said on it, for at most five seconds and before it holds the ticket;
+what is late is saved after the start. The list then takes the saved copy. The list
+never fails a turn. What was told is saved on the turn as `TurnStart`, which is how
+the next turn knows that the conversation still has it.
 
 With a message of the user's, the agent also hears of new comments on the tickets that
 the task came from, read or was given by name, one line for each: "DEMO-7 has 2 new
@@ -408,13 +412,31 @@ the user starts, and as it is saved in any other. When a read fails, an old copy
 with its age and the reason. A name only picks a connected service and a thing there,
 so no address in a text is ever requested, and an issue that was moved is not
 followed. An answer names the first links of each kind: what the service says, what
-the text names, and what is saved in both directions. Then comes a page of the text
-between two marks that no text can imitate, and what people said stands indented under
-who said it. What could not be read is said in the first line. What is saved counts
-for a task when its own account read it, or when everyone can read it, and a model
-account that belongs to another repository gets only the latter. On GitLab a saved
-copy counts only for its own account, and not at all in a public project, since it may
-hold notes for members only.
+the text names, what is saved in both directions, and what else names the thing. Then
+comes a page of the text between two marks that no text can imitate, and what people
+said stands indented under who said it. What could not be read is said in the first
+line. What is saved counts for a task when its own account read it, or when everyone
+can read it, and a model account that belongs to another repository gets only the
+latter. On GitLab a saved copy counts only for its own account, and not at all in a
+public project, since it may hold notes for members only.
+
+A ticket brings the pages under its web links, which are no part of its text. Each
+comment on an issue, a request or a ticket has its id, since a link to one comment
+opens the whole thing and ends in that id. An earlier task tells what the user asked
+and what its agent answered, also on its question cards, what stood beside the user's
+words, such as the open findings of a review, and the names of the files that came
+along.
+
+A chain of work can be entered anywhere, but people write a link in one direction
+only: the ticket names the issue, and the issue does not know the ticket. So for each
+thing that opens, the readers look through what Shifting has saved for words that name
+it: tickets with their comments, open issues, pull requests, messages in Slack
+channels of the last 30 days, and the user's own work item. `LookUp` recognizes a name
+there just as it does in the thing's own text, so what one end shows, the other end
+shows too. Nobody is asked for this, and direct messages are left out, since they were
+written for the people they went to. Of a page or an email that no task was given,
+Shifting has no copy, so nothing leads there. A task that had one does, and each thing
+also names the tasks whose agents read it.
 
 ### What stays out
 
@@ -483,24 +505,25 @@ public issue or pull request, and in a public GitLab project everything that peo
 wrote there, since a saved note need not say that it is for members only. The command
 line and the MCP servers a user picks are not asked: the agent's orders tell it to
 stay with public repositories there. In `look_up` a private thing leads on: what it
-links to opens too, and a ticket or a thread in Slack that was opened once stays open
-to the task. A link to any message of a thread names the thread, as its card does. A
-Slack channel needs more, in a private repository too: the user has to name it in a
-message of the task itself. Its threads open with it. What Shifting's own texts name
-waits for the user, since an agent's answer or a stranger's issue title may stand in a
-task, a work item or an Epic. So does what an email names, for anyone can send one,
-what an issue names that only members see, for anyone can file one, what a thread or a
-channel in Slack names, and which thread a handed-over card links to, for strangers
-write in an open workspace, and what the user tied to work that everyone may read. A
-repository counts as public when the one it pushes to or the one its pull requests go
-to is public. The host's answer is kept on the repository's row with every read of it;
-without one, a task's own repository counts as public and any other as private. What
-was saved before a rename still has the old name. A name that no repository has any
-more means those that had it, so a pick, an issue that was opened and the one that
-work began with are as public as they are. The address of a page means them only when
-its text was sent before Shifting read the new name, and when it watches them, so that
-this was soon after the rename. Later the page may be a new repository's that nobody
-told Shifting about.
+links to opens too, but not what only names it or went on from it, and a ticket or a
+thread in Slack that was opened once stays open to the task. A link to any message of
+a thread names the thread, as its card does. A Slack channel needs more, in a private
+repository too: the user has to name it in a message of the task itself. Its threads
+open with it. What Shifting's own texts name waits for the user, since an agent's
+answer or a stranger's issue title may stand in a task, a work item or an Epic. So
+does what an email names, for anyone can send one, what an issue names that only
+members see, for anyone can file one, what a thread or a channel in Slack names, and
+which thread a handed-over card links to, for strangers write in an open workspace,
+and what the user tied to work that everyone may read. A repository counts as public
+when the one it pushes to or the one its pull requests go to is public. The host's
+answer is kept on the repository's row with every read of it; without one, a task's
+own repository counts as public and any other as private. What was saved before a
+rename still has the old name. A name that no repository has any more means those that
+had it, so a pick, an issue that was opened and the one that work began with are as
+public as they are. The address of a page means them only when its text was sent
+before Shifting read the new name, and when it watches them, so that this was soon
+after the rename. Later the page may be a new repository's that nobody told Shifting
+about.
 
 ### The pull request's page
 
@@ -2387,7 +2410,8 @@ can cite: the words that started each task before the pull request, or before on
 whose place it took, and what those tasks came from. That is an issue, a ticket or a
 work item with its text as it was then, an attached page, Slack messages, the request
 of the agent that split the task off, a pull request by its title, and an email by its
-subject. It never holds
+subject. A ticket that those words only name is told with its text, too, since a
+reviewer can open none. It never holds
 an answer, a later message, a comment or a task started from the pull request, since
 those can carry what somebody already found, and what was asked in another repository
 stays there. A review of a task's own change is told about that task alone.
