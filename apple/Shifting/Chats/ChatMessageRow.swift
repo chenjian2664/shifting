@@ -35,6 +35,8 @@ struct ChatMessageRow: View {
   var newReply = false
   /// Everyone in the group, whose names stand out.
   var named: Set<String> = []
+  /// The chat it's in, where something can be started from it.
+  var conversation: UUID?
   /// Only in a chat both sides opened.
   var canAct = false
   /// Opens its thread; nil where there are none.
@@ -47,6 +49,10 @@ struct ChatMessageRow: View {
   var go: (ChatMessage) -> Void = { _ in }
   /// Shows one of its files.
   var look: (ChatFile) -> Void = { _ in }
+  /// How far its sender's work is, which it shows instead of words, and where.
+  var work: (words: ChatWorkWords, conversation: UUID)?
+  /// What the message it answers says, where that shows someone's work.
+  var quotedWork: String?
   let hold: () -> Void
 
   /// As wide as the face, which grows with the text.
@@ -101,7 +107,8 @@ struct ChatMessageRow: View {
     let gone = row.message?.deleted == true || hidden != nil
     let cards = gone ? [] : ChatCards.links(in: row.text)
     let text = gone ? "" : ChatLink.without(chats.github.commentsShown(cards), in: row.text)
-    let hasBubble = gone || quoted != nil || !text.isEmpty
+    let shows = gone ? nil : work
+    let hasBubble = shows == nil && (gone || quoted != nil || !text.isEmpty)
     return HStack(alignment: .top, spacing: 12) {
       if mine {
         EmptyView()
@@ -121,6 +128,9 @@ struct ChatMessageRow: View {
               edited
             }
           }
+          if let shows, let message = row.message {
+            ChatWorkCard(message: message, words: shows.words, conversation: shows.conversation).padding(.leading, mine ? face + 12 : 0)
+          }
           if hasBubble || !row.files.isEmpty {
             VStack(alignment: side, spacing: 6) {
               if hasBubble {
@@ -137,7 +147,7 @@ struct ChatMessageRow: View {
         }
         if let message = row.message, !message.deleted {
           if hidden == nil {
-            ChatCards(text: message.text, from: message.from.login)
+            ChatCards(text: message.text, from: message.from.login, conversation: conversation)
           }
           if !message.reactions.isEmpty {
             reactions(message)
@@ -171,7 +181,7 @@ struct ChatMessageRow: View {
   }
 
   @ViewBuilder private var edited: some View {
-    if row.message?.editedAt != nil, row.message?.deleted == false {
+    if row.message?.editedAt != nil, row.message?.deleted == false, row.message?.work == nil {
       Text("Edited").slateCaption()
     }
   }
@@ -202,7 +212,7 @@ struct ChatMessageRow: View {
   @ViewBuilder private func quote(_ quoted: ChatRow?) -> some View {
     let picture = quoted.flatMap { quotedKept == nil && !chats.coversPictures(of: $0.from.id) ? $0.files.first { $0.picture != nil } : nil }
     if let message = quoted?.message {
-      Button { go(message) } label: { quote(message.from.login, quotedKept ?? message.words, picture) }.buttonStyle(.plain)
+      Button { go(message) } label: { quote(message.from.login, quotedKept ?? quotedWork ?? message.words, picture) }.buttonStyle(.plain)
     } else {
       quote(quoted?.from.login, quoted?.words ?? String(localized: "An earlier message"), picture)
     }
@@ -445,10 +455,10 @@ struct ChatMessageSheet: View {
         }
       }
       files
-      if chats.state.canReport(message.from.id, message: message.id), message.from.id != you {
+      if chats.state.canReport(message.from.id, message: message.id), message.from.id != you, message.work == nil {
         action("flag", String(localized: "Report message")) { overlays.sheet { ChatReportSheet(person: message.from, message: message) } }
       }
-      if message.from.id == you, canEdit {
+      if message.from.id == you, canEdit, message.work == nil {
         action("pencil", String(localized: "Edit"), edit)
       }
       if message.from.id == you || admin {

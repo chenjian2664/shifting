@@ -128,7 +128,7 @@ struct ChatPinsPage: View {
               chats.jump = ChatJump(conversation: id, to: pin.message)
               dismiss()
             } label: {
-              ChatHitRow(message: pin.message, own: own, text: chats.state.kept(pin.message, in: conversation)?.words ?? pin.message.words,
+              ChatHitRow(message: pin.message, own: own, text: chats.state.kept(pin.message, in: conversation)?.words ?? conversation?.says(pin.message)?.quote ?? pin.message.words,
                          under: own ? nil : pin.by.id == conversation?.me?.id ? String(localized: "Pinned by you") : String(localized: "Pinned by \(pin.by.login)"))
             }
             .buttonStyle(.plain)

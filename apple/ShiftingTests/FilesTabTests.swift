@@ -43,7 +43,7 @@ struct FilesTabTests {
       window.rootViewController = nil
     }
     window.rootViewController = UIHostingController(rootView: NavigationStack { PullRequestScreen(request: request, tab: .files) }
-      .environment(store).environment(sync).environment(Overlays()).environment(Shell()).environment(Talk()).environment(HomeMemory()))
+      .environment(store).environment(sync).environment(Chats(server: sync.server)).environment(Overlays()).environment(Shell()).environment(Talk()).environment(HomeMemory()))
     window.layoutIfNeeded()
     // Rows are 52 points high.
     let first = height(in: window)

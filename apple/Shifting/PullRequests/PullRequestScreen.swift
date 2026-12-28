@@ -51,6 +51,7 @@ extension PatchRoute {
 struct PullRequestScreen: View {
   enum Tab { case conversation, checks, files }
 
+  @Environment(Chats.self) private var chats
   @Environment(AppStore.self) private var store
   @Environment(CompanionSyncService.self) private var sync
   @Environment(Overlays.self) private var overlays
@@ -962,7 +963,7 @@ struct PullRequestScreen: View {
       let commits = act == .privateReview ? await reviewCommits() : []
       overlays.sheet {
         PullRequestConfirm(act: act, request: request, detail: current, mac: Feed(store: store, sync: sync).mac(request.macID), login: login, commits: commits,
-                           seenHead: store.seenHead(request), run: { range, rebase in run(act, context: context, range: range, rebase: rebase) })
+                           seenHead: store.seenHead(request), chat: act == .privateReview ? chat : nil) { range, rebase, shares in run(act, context: context, range: range, rebase: rebase, shares: shares) }
       }
     }
   }
@@ -1125,7 +1126,17 @@ struct PullRequestScreen: View {
     }
   }
 
-  private func run(_ act: PullRequestConfirm.Act, context: PullRequestActionContext?, range: [String], rebase: Bool) {
+  private var item: ChatItem {
+    ChatItem(repository: request.repository, number: request.number)
+  }
+
+  /// The chat whose people may see how far a review of it is, when its Mac can show them.
+  private var chat: ChatConversation? {
+    guard store.isOnGitHubCom(request.repository), !Feed(store: store, sync: sync).mac(request.macID).isHost, !sync.agents(of: request.macID, store).isEmpty else { return nil }
+    return chats.state.chat(about: item)
+  }
+
+  private func run(_ act: PullRequestConfirm.Act, context: PullRequestActionContext?, range: [String], rebase: Bool, shares: Bool) {
     overlays.dismiss()
     guard let context, !store.isPreview else {
       overlays.show(toast: String(localized: "Sample data · nothing was sent"))
@@ -1140,7 +1151,12 @@ struct PullRequestScreen: View {
       }
       switch act {
       case .privateReview:
-        if await sync.send(.startReview(target: context.target, commits: range), macID: context.macID, store: store) == nil {
+        // A part of the commits is what's new to whoever reviews.
+        let share = chat.flatMap { chat -> WorkShare? in
+          ChatSharing.keep(chat.id, shares)
+          return shares ? WorkShare(conversation: chat.id, pull: "\(item.repository)#\(item.number)", whom: chats.state.person(named: request.author, in: chat.id).map { [$0.id] } ?? [], again: !range.isEmpty) : nil
+        }
+        if await sync.send(.startReview(target: context.target, commits: range, share: share), macID: context.macID, store: store) == nil {
           overlays.show(toast: String(localized: "Couldn’t save the review request on this iPhone"))
         }
       case .merge, .close, .deleteBranch, .updateBranch:
@@ -1347,8 +1363,12 @@ struct PullRequestConfirm: View {
   let login: String?
   let commits: [HostingCommit]
   let seenHead: String?
-  /// The commits a private review covers, empty for all, and whether Update branch rebases.
-  let run: ([String], Bool) -> Void
+  /// The chat whose people may see how far a private review is.
+  var chat: ChatConversation?
+  /// The commits a private review covers, empty for all, whether Update branch rebases, and whether the chat sees how far a review is.
+  let run: ([String], Bool, Bool) -> Void
+  @Environment(Chats.self) private var chats
+  @State private var shares: Bool?
   @Environment(Overlays.self) private var overlays
   @State private var rebase = false
   @State private var range: ClosedRange<Int>?
@@ -1380,7 +1400,10 @@ struct PullRequestConfirm: View {
           }
         }
       }
-      Button(button) { run(selectedCommits, rebase || !github) }
+      if let chat {
+        ChatShareToggle(name: chats.state.place(of: chat), review: true, on: Binding { shares ?? ChatSharing.isOn(chat.id) } set: { shares = $0 })
+      }
+      Button(button) { run(selectedCommits, rebase || !github, chat.map { shares ?? ChatSharing.isOn($0.id) } == true) }
         .buttonStyle(SlateButtonStyle(kind: act == .close || act == .deleteBranch ? .destructive : .default, wide: true))
       Button("Cancel") { overlays.dismiss() }.buttonStyle(SlateButtonStyle(kind: .outline, wide: true))
     }

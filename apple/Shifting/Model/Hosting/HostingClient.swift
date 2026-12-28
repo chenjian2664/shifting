@@ -225,16 +225,20 @@ struct HostingComment: Equatable, Sendable {
 
 /// What someone decided about a pull request, and when.
 struct HostingVerdict: Equatable, Sendable {
-  enum Kind: Sendable { case approved, changesRequested, merged }
+  enum Kind: Sendable { case approved, changesRequested, merged, closed, ready, pushed, failed, passed }
 
   let kind: Kind
   let actor: String
   let at: Date
   /// False for an approval from someone who can't push, which doesn't count toward merging.
   var counts = true
+  /// How many commits were pushed.
+  var commits = 1
+  /// Which checks failed.
+  var checks: [String] = []
 }
 
-/// What a chat's card shows of a pull request or an issue, in one read, and what the chat says was decided about it. `threads` are its
+/// What a chat's card shows of a pull request or an issue, in one read, and what the chat says happened to it. `threads` are its
 /// review threads, when a link names a comment.
 struct HostingItem: Equatable, Sendable {
   let title: String
@@ -250,6 +254,10 @@ struct HostingItem: Equatable, Sendable {
   var reviewDecision: String?
   var threads: [HostingThread] = []
   var verdicts: [HostingVerdict] = []
+  /// A pull request's own branch, the checks that fail on its last commit, and when the last of those, or of all once every one passed, was done.
+  var branch: String?
+  var failing: [String] = []
+  var checkedAt: Date?
 }
 
 /// Someone's public profile.

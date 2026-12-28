@@ -139,6 +139,18 @@ struct GitHubClient: HostingClient {
           ... on PullRequest {
             \(Self.lightRow) additions deletions mergedBy { login } \(threads ? reviewThreads : "")
             reviews(last: 50, states: [APPROVED, CHANGES_REQUESTED]) { nodes { state submittedAt authorCanPushToRepository author { login } } }
+            headRefName
+            news: timelineItems(last: 60, itemTypes: [PULL_REQUEST_COMMIT, CLOSED_EVENT, READY_FOR_REVIEW_EVENT]) { nodes {
+              __typename
+              ... on PullRequestCommit { commit { committedDate author { user { login } } } }
+              ... on ClosedEvent { createdAt actor { login } }
+              ... on ReadyForReviewEvent { createdAt actor { login } }
+            } }
+            checkSuites: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+              __typename
+              ... on CheckRun { name conclusion completedAt }
+              ... on StatusContext { context state createdAt }
+            } } } } } }
           }
         }
       }
@@ -918,7 +930,52 @@ struct GitHubClient: HostingClient {
   private struct ItemData: Decodable {
     struct Node: Decodable {
       struct Review: Decodable { let state: String; let submittedAt: Date?; let authorCanPushToRepository: Bool; let author: Login? }
-      private enum Key: CodingKey { case issueState, title, updatedAt, author, additions, deletions, reviewThreads, reviews, mergedBy }
+      struct News: Decodable {
+        struct Commit: Decodable {
+          struct Author: Decodable { let user: Login? }
+          let committedDate: Date?
+          let author: Author?
+        }
+
+        let __typename: String
+        let commit: Commit?
+        let createdAt: Date?
+        let actor: Login?
+
+        /// What happened, and when; a commit has its writer's name on GitHub only where that's known.
+        var verdict: HostingVerdict? {
+          switch __typename {
+          case "PullRequestCommit": commit?.committedDate.map { HostingVerdict(kind: .pushed, actor: commit?.author?.user?.login ?? "", at: $0) }
+          case "ClosedEvent": createdAt.map { HostingVerdict(kind: .closed, actor: actor?.login ?? "ghost", at: $0) }
+          case "ReadyForReviewEvent": createdAt.map { HostingVerdict(kind: .ready, actor: actor?.login ?? "ghost", at: $0) }
+          default: nil
+          }
+        }
+      }
+
+      struct Checked: Decodable {
+        struct Commit: Decodable {
+          struct Rollup: Decodable { let contexts: Connection<Check> }
+          let statusCheckRollup: Rollup?
+        }
+
+        struct Check: Decodable {
+          let name: String?
+          let conclusion: String?
+          let completedAt: Date?
+          let context: String?
+          let state: String?
+          let createdAt: Date?
+
+          var failed: Bool {
+            ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"].contains(conclusion ?? state ?? "")
+          }
+        }
+
+        let commit: Commit
+      }
+
+      private enum Key: CodingKey { case issueState, title, updatedAt, author, additions, deletions, reviewThreads, reviews, mergedBy, headRefName, news, checkSuites }
 
       let item: HostingItem?
 
@@ -938,10 +995,17 @@ struct GitHubClient: HostingClient {
             HostingVerdict(kind: review.state == "APPROVED" ? .approved : .changesRequested, actor: review.author?.login ?? "ghost", at: $0, counts: review.state != "APPROVED" || review.authorCanPushToRepository)
           }
         }
+        let branch = try values.decodeIfPresent(String.self, forKey: .headRefName)
+        let news = try (values.decodeIfPresent(Connection<News>.self, forKey: .news)?.nodes ?? []).compactMap { $0?.verdict }
+        let checks = try (values.decodeIfPresent(Connection<Checked>.self, forKey: .checkSuites)?.nodes.first??.commit.statusCheckRollup?.contexts.nodes ?? []).compactMap(\.self)
         item = try Row(from: decoder).pullRequest(viewer: "").map { pull in
           let merged = pull.state == .merged ? pull.endedAt.map { HostingVerdict(kind: .merged, actor: merger ?? "ghost", at: $0) } : nil
+          // GitHub closes what it merges.
+          let happened = news.filter { $0.kind != .closed || pull.state != .merged }
+          let failing = checks.filter(\.failed)
           return HostingItem(title: pull.title, author: pull.author, state: pull.state, updatedAt: pull.updatedAt, draft: pull.draft, additions: additions, deletions: deletions,
-                             checks: pull.checkCounts, reviewDecision: pull.reviewDecision, threads: (threads?.nodes ?? []).compactMap { $0?.thread }, verdicts: reviews + (merged.map { [$0] } ?? []))
+                             checks: pull.checkCounts, reviewDecision: pull.reviewDecision, threads: (threads?.nodes ?? []).compactMap { $0?.thread }, verdicts: reviews + (merged.map { [$0] } ?? []) + happened,
+                             branch: branch, failing: failing.compactMap { $0.name ?? $0.context }, checkedAt: (failing.isEmpty ? checks : failing).compactMap { $0.completedAt ?? $0.createdAt }.max())
         }
       }
     }

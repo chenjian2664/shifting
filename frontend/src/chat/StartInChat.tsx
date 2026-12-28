@@ -70,7 +70,10 @@ export function FixInChat({ reference, detail, comments, conversation, label = '
   const [asking, setAsking] = useState<{ workspaceId: string; running?: { laneId: string } } | null>(null);
   const { busy, run } = useAsyncAction();
   const key = comments.map(({ comment }) => comment.remoteId).join();
-  const task = useStarted(key);
+  const here = useStarted(key);
+  // One an iPhone asked for has a card, too, whose task runs here.
+  const shown = useShares().find(({ source, about }) => source.kind === 'task' && about.kind === 'fix' && comments.every(({ comment }) => about.comments.includes(comment.remoteId ?? 0)));
+  const task = here ?? (shown?.source.kind === 'task' ? { id: shown.source.taskId, workspaceId: shown.source.workspaceId } : undefined);
   if (!same(you, detail.author) || task === undefined && !(app.any && open(detail) && comments.some(({ payload }) => !payload.resolved))) return null;
   const { repo, number, headRef } = detail;
   const ask = () => run(async () => {

@@ -187,6 +187,79 @@ enum ChatSample {
   static let people = ["kenji-mori": HostingProfile(id: 2, login: "kenji-mori", name: "Kenji Mori", bio: "Maintains harbor/mirror. Likes boring, correct code.")]
 
   #if DEBUG
+    /// One evening on a pull request, as each of two people has it: work goes on, waits, was pushed, or is reviewed again.
+    enum WorkScene: String {
+      case live = "chats-work", waits = "chats-work-waits", fix = "chats-work-fix", mine = "chats-work-mine", rests = "chats-work-rests", list = "chats-work-list"
+
+      /// One of the sample's own: a Mac has a task on the first.
+      var item: ChatItem {
+        ChatItem(repository: "sample/app", number: self == .fix ? 142 : 147)
+      }
+    }
+
+    private static let jane = GitHubUser(id: 1002, login: "jane-example")
+    private static let author = GitHubUser(id: 1001, login: "sam-example")
+
+    private static func fixing(_ item: ChatItem, _ now: Date, to: ChatWork.What?, since: Int = 0, ended: ChatWork.How? = nil, away: Int64? = nil) -> ChatWork {
+      var steps = [ChatWork.Step(what: .start, at: ago(27, now)), .init(what: .read, at: ago(25, now), count: 7), .init(what: .change, at: ago(11, now), count: 4, added: 64, removed: 12)]
+      if to != .wait {
+        steps.append(.init(what: .wait, at: ago(5, now), took: 4 * 60000))
+        steps.append(.init(what: .test, at: ago(1, now), passed: ended == .done ? true : nil))
+      } else {
+        steps.append(.init(what: .wait, at: ago(since, now)))
+      }
+      if ended == .done {
+        steps.append(.init(what: .push, at: ago(0, now), count: 1, commit: "8be21f0" + String(repeating: "3", count: 33)))
+      }
+      return ChatWork(kind: .fix, pull: item.key, comments: [42], whom: [jane.id], agent: true, again: false, steps: steps, now: to.map { .init(what: $0, since: ago(since, now)) },
+                      end: ended.map { .init(how: $0, at: ago(0, now)) }, awaySince: away)
+    }
+
+    static func work(_ scene: WorkScene, now: Date = .now) -> ChatState {
+      let mine = [.waits, .fix, .mine].contains(scene)
+      let (you, other) = mine ? (author, jane) : (jane, author)
+      var state = state(now: now)
+      state.people?.work = true
+      state.people?.friends = [ChatPerson(github: other, shared: 3)]
+      state.conversations = [:]
+      state.groups = [:]
+      var said = [message(9700, author, "Could you take a look at \(scene.item.key)?", ago(46, now)),
+                  message(9701, jane, "Almost there. One thing before I approve:\n\(scene.item.pullURL?.absoluteString ?? "")#discussion_r42", ago(29, now))]
+      func shows(_ number: Int, _ from: GitHubUser, _ at: Int64, _ work: ChatWork) -> ChatMessage {
+        var shown = message(number, from, "", at)
+        shown.work = work
+        shown.editedAt = work.end?.at ?? work.now?.since
+        return shown
+      }
+      if scene != .fix {
+        said.append(message(9702, author, "Good catch. My agent is on it.", ago(28, now)))
+      }
+      switch scene {
+      case .fix: break
+      case .live, .list: said.append(shows(9703, author, ago(27, now), fixing(scene.item, now, to: .test, since: 1)))
+      case .waits: said.append(shows(9703, author, ago(27, now), fixing(scene.item, now, to: .wait, since: 2)))
+      case .rests: said.append(shows(9703, author, ago(27, now), fixing(scene.item, now, to: .test, since: 1, away: ago(6, now))))
+      case .mine: said.append(shows(9703, author, ago(27, now), fixing(scene.item, now, to: nil, ended: .done)))
+      }
+      if [.live, .waits, .list].contains(scene) {
+        said.append(message(9704, jane, "No rush. I’m around until six.", ago(9, now)))
+      }
+      if scene == .mine {
+        said.append(message(9705, jane, "That was quick. Looking at it now.", ago(9, now)))
+        said.append(shows(9706, jane, ago(8, now), ChatWork(kind: .review, pull: scene.item.key, comments: [], whom: [author.id], agent: true, again: true, steps: [
+          .init(what: .start, at: ago(8, now)), .init(what: .read, at: ago(6, now), count: 5), .init(what: .check, at: ago(3, now)), .init(what: .person, at: ago(1, now)),
+        ], now: .init(what: .person, since: ago(1, now)))))
+      }
+      add(ChatStanding(id: withKenji, status: .open, members: [.init(github: you, read: said.count), .init(github: other, read: said.count)], unread: 0, mentions: 0, muted: false), said, to: &state)
+      return state
+    }
+
+    static func workItems(_ scene: WorkScene, now: Date = .now) -> [String: HostingItem] {
+      let comment = HostingComment(actor: "jane-example", body: "If the answer gets lost, the next try charges the card again. Each order needs its own key.", at: now, url: "\(scene.item.pullURL?.absoluteString ?? "")#discussion_r42")
+      return [scene.item.key: HostingItem(title: "Retry failed payments", author: "sam-example", state: .open, updatedAt: now, additions: 38, deletions: 6, checks: CheckCounts(passed: 12, failed: 0, pending: 0),
+                                          threads: [HostingThread(path: "src/payments.ts", line: 42, resolved: false, outdated: false, comments: [comment], side: "RIGHT", hunk: nil, id: "42")], branch: "retries")]
+    }
+
     /// `--ui-screen chats-‹page›`: a page of the sample chats.
     @MainActor static func open(_ screen: String, in shell: Shell, _ chats: Chats) {
       let route: ChatsRoute? = switch screen {
@@ -228,6 +301,19 @@ enum ChatSample {
           }
         }
       }
+      if let scene = WorkScene(rawValue: screen) {
+        Task {
+          try? await Task.sleep(for: .seconds(1))
+          chats.show(sample: nil)
+          chats.show(sample: work(scene))
+          chats.github.show(sample: workItems(scene), people: [:])
+          if scene == .list {
+            shell.area = .chats
+          } else {
+            shell.open(chat: .chat(withKenji))
+          }
+        }
+      }
       if screen == "chats-settings" {
         shell.area = .settings
         shell.settingsPath = NavigationPath([SettingsRoute.chat])
@@ -256,7 +342,7 @@ enum ChatSample {
 
   private static func numbered(_ message: ChatMessage, _ number: Int) -> ChatMessage {
     ChatMessage(id: message.id, number: number, change: number, from: message.from, text: message.text, files: message.files, replyTo: message.replyTo, thread: message.thread,
-                replies: message.replies, event: message.event, sentAt: message.sentAt, reactions: message.reactions, sealed: message.sealed)
+                replies: message.replies, event: message.event, sentAt: message.sentAt, editedAt: message.editedAt, reactions: message.reactions, sealed: message.sealed, work: message.work)
   }
 
   private static func direct(_ id: UUID, _ other: GitHubUser, status: ChatStanding.Status = .open, unread: Int, read: Int, pinned: Bool = false, in state: inout ChatState,

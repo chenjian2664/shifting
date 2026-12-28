@@ -51,8 +51,11 @@ struct ListedChat: Identifiable {
   let latest: ChatConversation
   /// What you're sending there now.
   var going: ChatOutgoing?
-  /// Its last words on one line, in a group with who said them.
+  /// Its last words on one line, in a group with who said them, and since when they stand there.
   let preview: String
+  var at: Date?
+  /// How someone's work stands that the line is about.
+  var tone: ChatWorkWords.Tone?
   let unread: Int
   var named: ChatConversation?
 
@@ -98,13 +101,41 @@ extension ChatConversation {
     messages.isEmpty && topic?.last != 0
   }
 
-  /// A new topic waits for its first message at the top.
+  /// A new topic waits for its first message at the top. Work that goes on leaves its chat where it is: it would move up with each step.
   fileprivate var lastAt: Int64 {
-    messages.last?.sentAt ?? (isEmptied ? 0 : .max)
+    guard let last = messages.last?.sentAt else { return isEmptied ? 0 : .max }
+    return topic == nil ? messages.reduce(last) { max($0, $1.work?.end == nil ? 0 : $1.workAt) } : last
+  }
+
+  /// What stands for a chat in the list: between two people how far someone's work is while it goes on, or how it ended where nothing was said
+  /// since; else its last words. In a group so much goes on that only words count.
+  fileprivate var stands: (message: ChatMessage, at: Int64)? {
+    let words = messages.last { $0.work == nil }.map { (message: $0, at: $0.sentAt) }
+    if let words, topic != nil {
+      return words
+    }
+    let works = messages.filter { $0.work != nil }.map { (message: $0, at: $0.workAt) }
+    return works.last { $0.message.work?.goesOn == true } ?? (works + (words.map { [$0] } ?? [])).max { $0.at < $1.at }
+  }
+
+  /// What the work a message shows says to this person; nil for any other message.
+  func says(_ message: ChatMessage, in group: ChatGroup? = nil) -> ChatWorkWords? {
+    message.deleted ? nil : message.work.map {
+      ChatWorkWords(from: message.from, work: $0, you: me?.id ?? 0, others: group?.people.map(\.github) ?? standing.members.dropFirst().map(\.github))
+    }
   }
 }
 
 extension ChatMessage {
+  /// Since when the work it shows stands as it does: as the server saw it, or by the clock of its Mac, which may be ahead of the server's.
+  fileprivate var workAt: Int64 {
+    guard let work else { return sentAt }
+    if let end = work.end, end.how == .unshared {
+      return end.at
+    }
+    return work.awaySince ?? min(editedAt ?? sentAt, work.end?.at ?? work.now?.since ?? sentAt)
+  }
+
   /// What it says on one line, without Markdown's marks, or what its files are when it says nothing.
   var words: String {
     deleted ? String(localized: "Message deleted") : text.isEmpty ? files.map(ChatText.inShort) ?? "" : ChatText.words(text)
@@ -187,13 +218,31 @@ extension ChatState {
     if let going {
       return String(localized: "You: \(going.files.isEmpty ? ChatText.words(going.text) : ChatText.inShort(going.files))")
     }
-    guard let last = conversation.messages.last else { return nothing(in: conversation, yet: conversation.topic == nil ? "" : String(localized: "No messages yet")) }
+    guard let last = conversation.stands?.message else { return nothing(in: conversation, yet: conversation.topic == nil ? "" : String(localized: "No messages yet")) }
+    if let says = conversation.says(last), kept(last, in: conversation) == nil {
+      return led(says.line.words, last, in: conversation)
+    }
     if last.event != nil {
       let between = conversation.topic == nil
       return between && last.event == .joined && last.from.id != conversation.me?.id ? ChatMessage.came : last.eventText(you: conversation.me, between: between)
     }
     let words = kept(last, in: conversation)?.words ?? (last.deleted ? nil : last.files.map(ChatText.inShort)) ?? last.words
-    return last.from.id == conversation.me?.id ? String(localized: "You: \(words)") : conversation.topic == nil ? words : "\(last.from.login): \(words)"
+    return last.from.id == conversation.me?.id ? String(localized: "You: \(words)") : led(words, last, in: conversation)
+  }
+
+  /// With who said it, where that could be anyone.
+  private func led(_ words: String, _ message: ChatMessage, in conversation: ChatConversation) -> String {
+    conversation.topic == nil || message.from.id == conversation.me?.id ? words : "\(message.from.login): \(words)"
+  }
+
+  /// Since when a chat's line in the list stands there, and how the work stands that it's about.
+  private func stood(_ conversation: ChatConversation, _ going: ChatOutgoing?) -> Date? {
+    going?.sentAt ?? conversation.stands.map { Date(milliseconds: $0.at) }
+  }
+
+  private func tone(_ conversation: ChatConversation, _ going: ChatOutgoing?) -> ChatWorkWords.Tone? {
+    guard going == nil, let last = conversation.stands?.message, kept(last, in: conversation) == nil else { return nil }
+    return conversation.says(last)?.line.tone
   }
 
   /// What a chat without a message says: that nothing came `yet`, or that what did is gone.
@@ -218,14 +267,15 @@ extension ChatState {
     let people = filter == .groups ? [] : direct.filter { $0.standing.status != .request }
       .map { chat -> ListedChat in
         let going = going(to: [chat])
-        return ListedChat(conversation: chat, name: chat.other?.login ?? "", latest: chat, going: going, preview: preview(chat, going: going), unread: chat.standing.unread)
+        return ListedChat(conversation: chat, name: chat.other?.login ?? "", latest: chat, going: going, preview: preview(chat, going: going), at: stood(chat, going), tone: tone(chat, going), unread: chat.standing.unread)
       }
     let grouped = filter == .people ? [] : groups.values.compactMap { group -> ListedChat? in
       let topics = topics(of: group)
       guard let general = topics.first, general.id == group.general else { return nil }
       let latest = topics.filter { !$0.messages.isEmpty }.max { $0.lastAt < $1.lastAt } ?? general
       let going = going(to: topics)
-      return ListedChat(conversation: general, name: group.name, group: group, latest: latest, going: going, preview: preview(latest, going: going), unread: topics.reduce(0) { $0 + $1.calls })
+      return ListedChat(conversation: general, name: group.name, group: group, latest: latest, going: going, preview: preview(latest, going: going), at: stood(latest, going),
+                        tone: tone(latest, going), unread: topics.reduce(0) { $0 + $1.calls })
     }
     return (people + grouped).compactMap { chat -> ListedChat? in
       guard filter != .unread || chat.unread > 0 else { return nil }
@@ -360,7 +410,7 @@ struct ChatRow: Identifiable {
       if before.map({ !Calendar.current.isDate($0.sentAt, inSameDayAs: row.sentAt) }) ?? true {
         rows[index].day = ChatTime.day(row.sentAt, now: now)
       }
-      if !marked, let message = row.message, message.number > readTo, row.from.id != me.id, message.event == nil {
+      if !marked, let message = row.message, message.number > readTo, row.from.id != me.id, message.event == nil, message.work == nil {
         rows[index].isNew = true
         marked = true
       }

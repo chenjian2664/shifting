@@ -698,7 +698,7 @@ final class Chats {
     let muted = conversation.standing.muted
     let seen = max(before.conversations[page.conversation]?.latest ?? 0, me.read ?? 0)
     return page.messages.last { message in
-      message.number > seen && !message.deleted && message.from.id != me.github.id && (message.event == nil || message.event == .joined && conversation.topic == nil)
+      message.number > seen && !message.deleted && message.work == nil && message.from.id != me.github.id && (message.event == nil || message.event == .joined && conversation.topic == nil)
         && state.kept(message, in: conversation) != .blocked
         && (conversation.topic == nil ? notifications.direct && !muted
           : message.reaches.contains(me.github.id) ? notifications.mentions : notifications.groups && !muted && message.thread == nil)
@@ -707,6 +707,7 @@ final class Chats {
 
   /// A banner for it, unless its chat is on screen; the server pushes only while chat isn't connected here.
   private func announce(_ before: ChatState, _ page: ChatPage) {
+    announceWork(before, page)
     guard let message = Self.wanted(before, state, page), onScreen != page.conversation, let conversation = state.conversations[page.conversation] else { return }
     let content = UNMutableNotificationContent()
     let group = conversation.topic.flatMap { state.groups[$0.group]?.name }
@@ -717,6 +718,30 @@ final class Chats {
     content.threadIdentifier = page.conversation.uuidString.lowercased()
     content.userInfo = ["chat": ["conversation": page.conversation.uuidString, "message": message.id.uuidString]]
     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: message.id.uuidString.lowercased(), content: content, trigger: nil))
+  }
+
+  /// What came of work that someone showed how far it was, for whom it was: its end alone notifies.
+  static func news(_ before: ChatState, _ state: ChatState, _ page: ChatPage) -> [(message: ChatMessage, from: String, text: String)] {
+    guard state.caughtUp, before.caughtUp, page.before == nil, let conversation = state.conversations[page.conversation], conversation.standing.status == .open,
+          let notifications = state.people?.notifications, conversation.topic == nil ? notifications.direct && !conversation.standing.muted : notifications.mentions else { return [] }
+    return page.messages.compactMap { message in
+      guard state.kept(message, in: conversation) != .blocked, let news = conversation.says(message)?.news(since: before.message(message.id, in: page.conversation)?.work) else { return nil }
+      return (message, news.from, news.text)
+    }
+  }
+
+  private func announceWork(_ before: ChatState, _ page: ChatPage) {
+    guard onScreen != page.conversation, let conversation = state.conversations[page.conversation] else { return }
+    for (message, from, text) in Self.news(before, state, page) {
+      let content = UNMutableNotificationContent()
+      content.title = conversation.topic.flatMap { state.groups[$0.group]?.name }.map { String(localized: "\(from) in \($0)") } ?? from
+      // It says no one's words.
+      content.body = text
+      content.sound = .default
+      content.threadIdentifier = page.conversation.uuidString.lowercased()
+      content.userInfo = ["chat": ["conversation": page.conversation.uuidString, "message": message.id.uuidString]]
+      UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: message.id.uuidString.lowercased(), content: content, trigger: nil))
+    }
   }
 
   /// The conversation a chat notification names, pushed by the server or shown by this app.

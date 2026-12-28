@@ -256,7 +256,8 @@ struct ChatTalk<Header: View, Instead: View>: View {
     let messages = own && past == nil ? all.filter { [first = firstDrawn] in $0.number >= first } : all
     let locked = own ? all.count(where: { $0.sealed != nil }) : 0
     let mentions = under == nil && !own ? ChatReview.mentions(in: messages, topic: conversation?.topic?.name) : []
-    let reviews = ChatReview.happened(to: mentions, until: past?.messages.last.map { Date(milliseconds: $0.sentAt) } ?? .distantFuture) { chats.github.item($0, store: store)?.verdicts ?? [] }
+    let reviews = ChatReview.happened(to: mentions, until: past?.messages.last.map { Date(milliseconds: $0.sentAt) } ?? .distantFuture) { chats.github.verdicts($0, store: store) }
+      .filter { !$0.isSaid(by: messages) }
     let rows = ChatRow.rows((under.map { [$0] } ?? []) + (conversation?.told(messages) ?? messages), reviews: reviews, outbox: past == nil ? outbox : [], me: me, readTo: under == nil ? readTo ?? .max : .max)
     // What's pinned is known wherever it is.
     let byID = Dictionary(((conversation?.pins ?? []).map { ChatRow.row($0.message) } + rows).map { ($0.id, $0) }) { $1 }
@@ -578,7 +579,7 @@ struct ChatTalk<Header: View, Instead: View>: View {
 
   private func said(_ row: ChatRow, _ byID: [UUID: ChatRow], me: GitHubUser) -> some View {
     let direct = conversation?.topic == nil ? conversation : nil
-    let lastMine = direct?.messages.last { $0.from.id == me.id }
+    let lastMine = direct?.messages.last { $0.from.id == me.id && $0.work == nil }
     let canThread = under == nil && conversation?.topic != nil
     let replies = row.message?.replies
     let quoted = row.replyTo.map { byID[$0] }
@@ -586,10 +587,11 @@ struct ChatTalk<Header: View, Instead: View>: View {
     return ChatMessageRow(row: row, you: me, between: conversation?.topic == nil, quoted: quoted, kept: kept(row), quotedKept: kept(quoted ?? nil),
                           read: lastMine.map { $0.id == row.id && direct?.standing.members.last?.read ?? 0 >= $0.number } == true,
                           newReply: replies.map { $0.lastNumber > max(readTo ?? .max, opened[row.id] ?? 0) && $0.people.first?.id != me.id } == true,
-                          named: Set(people.map { $0.login.lowercased() }), canAct: conversation?.standing.status == .open,
+                          named: Set(people.map { $0.login.lowercased() }), conversation: conversation?.standing.status == .open ? conversation?.id : nil, canAct: conversation?.standing.status == .open,
                           openThread: canThread ? { openThread(row.id) } : nil, found: found?.id == row.id ? found?.query : nil, lit: lit && found?.id == row.id,
                           go: { message in chats.jump = conversation.map { ChatJump(conversation: $0.id, to: message, in: under) } },
-                          look: { file in conversation.flatMap { row.shared(file, in: $0.id, under: under?.number) }.map { looking = $0 } })
+                          look: { file in conversation.flatMap { row.shared(file, in: $0.id, under: under?.number) }.map { looking = $0 } },
+                          work: row.message.flatMap { says($0) }.flatMap { words in conversation.map { (words, $0.id) } }, quotedWork: quoted?.flatMap(\.message).flatMap { says($0) }?.quote)
     {
       guard let message = row.message else { return }
       overlays.sheet {
@@ -600,6 +602,10 @@ struct ChatTalk<Header: View, Instead: View>: View {
       }
     }
     .id(row.id)
+  }
+
+  private func says(_ message: ChatMessage) -> ChatWorkWords? {
+    conversation.flatMap { held in held.says(message, in: held.topic.flatMap { chats.state.groups[$0.group] }) }
   }
 
   /// Pins a message of the chat or topic itself, or takes it off, for everyone in it.
@@ -643,7 +649,7 @@ private struct ChatPinBar: View {
           if !conversation.isMemo {
             Text("Pinned").fixedSize()
           }
-          Text(chats.state.kept(message, in: conversation)?.words ?? message.words).foregroundStyle(Slate.foreground).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+          Text(chats.state.kept(message, in: conversation)?.words ?? conversation.says(message)?.quote ?? message.words).foregroundStyle(Slate.foreground).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minHeight: 36).contentShape(Rectangle().inset(by: -4))
       }
@@ -720,7 +726,7 @@ private struct ChatComposer: View {
           VStack(alignment: .leading, spacing: 0) {
             Text(answering.edits ? own ? String(localized: "Edit note") : String(localized: "Edit message") : answering.row.from.id == conversation?.me?.id ? String(localized: "Reply to yourself")
               : String(localized: "Reply to \(answering.row.from.login)")).slateText(.caption).foregroundStyle(Slate.foreground)
-            Text(answering.row.words).slateCaption().lineLimit(1)
+            Text(answering.row.message.flatMap { conversation?.says($0)?.quote } ?? answering.row.words).slateCaption().lineLimit(1)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           SlateIconButton(icon: "x", size: 16, label: String(localized: "Cancel")) { self.answering = nil }

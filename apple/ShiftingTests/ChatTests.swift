@@ -97,8 +97,8 @@ struct ChatFrameTests {
     ]
     let said: Set = ["found", "state", "conversation", "messages", "caughtUp", "group", "gone", "linked", "looked", "pins", "searched", "listedFiles", "passed"]
     let names = try FileManager.default.contentsOfDirectory(atPath: Self.examples.path).map { $0.replacing(".json", with: "") }
-    // The Mac's chat alone says which repositories people share, and shows admins what's reported.
-    let onMac: Set = ["repositories", "judge"]
+    // The Mac's chat alone says which repositories people share, shows admins what's reported, and says how far the work on it is.
+    let onMac: Set = ["repositories", "judge", "share"]
     #expect(Set(names) == said.union(asked.keys).union(onMac))
     for name in names where !onMac.contains(name) {
       let example = try Data(contentsOf: Self.examples.appending(path: "\(name).json"))
@@ -109,6 +109,12 @@ struct ChatFrameTests {
       }
     }
     #expect(ChatFrame.read(Data(#"{"type":"chat","frame":{"kind":"typing"}}"#.utf8)) == nil)
+    guard case let .messages(page) = try ChatFrame.read(Data(contentsOf: Self.examples.appending(path: "messages.json"))), case let .state(people) = try ChatFrame.read(Data(contentsOf: Self.examples.appending(path: "state.json"))) else {
+      Issue.record("Neither reads")
+      return
+    }
+    // Work that ended with a review, and work whose Mac is gone.
+    #expect(page.messages.compactMap(\.work).map(\.kind) == [.review, .fix] && page.messages.compactMap { $0.work?.awaySince }.count == 1 && people.work == true)
   }
 
   /// Counted on from, some numbers would close the app.

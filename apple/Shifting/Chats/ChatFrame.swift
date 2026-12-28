@@ -97,6 +97,8 @@ struct ChatPeople: Codable, Equatable {
   var memo: Memo?
   /// After how many days what's said here is deleted, but for what's pinned and your memo. A server without it keeps chat for good.
   var chatDays: Int?
+  /// The server shows others how far your work is.
+  var work: Bool?
 }
 
 struct ChatRoom: Codable, Equatable {
@@ -214,6 +216,8 @@ struct ChatMessage: Codable, Equatable, Identifiable {
   var reactions: [Reaction] = []
   /// A note in your memo that this iPhone has no key for yet, as the server keeps it.
   var sealed: String?
+  /// How far its sender's work is, which it shows instead of saying something.
+  var work: ChatWork?
 }
 
 /// Where a conversation stands. You come first of its members; the other's `read` is left out while they don't show it. A group's

@@ -193,7 +193,7 @@ extension ChatListRow where Face == ChatListFace {
   /// A chat, or the topic of it that has the words searched for.
   init(chat: ListedChat, query: String? = nil) {
     self.init(name: chat.name, preview: chat.named?.topic.map { ChatLink.topic($0.name)?.short ?? $0.name } ?? chat.preview, query: query,
-              time: (chat.going?.sentAt ?? chat.latest.messages.last.map { Date(milliseconds: $0.sentAt) }).map { ChatTime.listed($0) }, unread: chat.unread, muted: chat.muted) { ChatListFace(chat: chat) }
+              tone: chat.named == nil ? chat.tone : nil, time: chat.at.map { ChatTime.listed($0) }, unread: chat.unread, muted: chat.muted) { ChatListFace(chat: chat) }
   }
 }
 
@@ -214,6 +214,8 @@ struct ChatListRow<Face: View>: View {
   let name: String
   let preview: String
   var query: String?
+  /// How someone's work stands that the line is about.
+  var tone: ChatWorkWords.Tone?
   var time: String?
   var unread = 0
   var bold = true
@@ -236,7 +238,16 @@ struct ChatListRow<Face: View>: View {
           }
         }
         HStack(spacing: 8) {
-          ChatMarked(text: preview, query: query).slateText(.muted).foregroundStyle(new ? Slate.foreground : Slate.mutedForeground).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+          HStack(spacing: 6) {
+            switch tone {
+            case .going: Spinner(size: 12, color: Slate.mutedForeground)
+            case .needs: DesignIcon("hand", size: 14).foregroundStyle(Slate.warningText)
+            case .done: DesignIcon("circle-check", size: 14).foregroundStyle(Slate.successText)
+            case .waits, .rests, nil: EmptyView()
+            }
+            ChatMarked(text: preview, query: query).slateText(.muted).foregroundStyle(new || tone == .needs ? Slate.foreground : Slate.mutedForeground).lineLimit(1)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
           UnreadCount(unread, quiet: muted)
         }
       }

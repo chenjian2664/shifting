@@ -157,7 +157,15 @@ struct GitHubClientTests {
           {"state": "APPROVED", "submittedAt": "2033-05-18T03:33:20Z", "authorCanPushToRepository": false, "author": null}]},
           "reviewThreads": {"nodes": [{"id": "T1", "isResolved": false, "isOutdated": false,
           "path": "src/a.ts", "line": 3, "originalLine": 3, "originalStartLine": null, "diffSide": "RIGHT", "opening": {"nodes": [{"diffHunk": "@@ -1 +1 @@"}]}, "comments": {"nodes": [
-            {"id": "C1", "url": "https://github.com/example/project/pull/12#discussion_r99", "body": "Cap it?", "createdAt": "2033-05-17T03:33:20Z", "author": {"__typename": "User", "login": "sam-example"}}]}}]}}
+            {"id": "C1", "url": "https://github.com/example/project/pull/12#discussion_r99", "body": "Cap it?", "createdAt": "2033-05-17T03:33:20Z", "author": {"__typename": "User", "login": "sam-example"}}]}}]},
+          "headRefName": "retries", "news": {"nodes": [
+            {"__typename": "PullRequestCommit", "commit": {"committedDate": "2033-05-17T03:33:20Z", "author": {"user": {"login": "author-user"}}}},
+            {"__typename": "PullRequestCommit", "commit": {"committedDate": "2033-05-18T03:33:20Z", "author": {"user": null}}},
+            {"__typename": "ReadyForReviewEvent", "createdAt": "2033-05-18T03:33:20Z", "actor": {"login": "author-user"}}, null]},
+          "checkSuites": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+            {"__typename": "CheckRun", "name": "build", "conclusion": "SUCCESS", "completedAt": "2033-05-18T04:33:20Z"},
+            {"__typename": "CheckRun", "name": "test (node 22)", "conclusion": "FAILURE", "completedAt": "2033-05-18T03:33:20Z"},
+            {"__typename": "StatusContext", "context": "deploy", "state": "PENDING", "createdAt": "2033-05-18T03:33:20Z"}]}}}}]}}
         """
       case 13: #"{"__typename": "Issue", "title": "Slow start", "issueState": "CLOSED", "updatedAt": "2033-05-17T03:33:20Z", "author": null}"#
       default: "null"
@@ -169,7 +177,11 @@ struct GitHubClientTests {
     #expect(!pull.isIssue && pull.state == .open && pull.author == "author-user" && pull.additions == 5 && pull.deletions == 2 && pull.checks?.passed == 11)
     #expect(pull.threads.first?.hunk == "@@ -1 +1 @@" && pull.threads.first?.comments.first?.url?.hasSuffix("#discussion_r99") == true)
     let day = Date(timeIntervalSince1970: 2_000_000_000 - 24 * 3600)
-    #expect(pull.verdicts == [.init(kind: .changesRequested, actor: "sam-example", at: day), .init(kind: .approved, actor: "ghost", at: day.addingTimeInterval(24 * 3600), counts: false)])
+    let next = day.addingTimeInterval(24 * 3600)
+    #expect(pull.verdicts == [.init(kind: .changesRequested, actor: "sam-example", at: day), .init(kind: .approved, actor: "ghost", at: next, counts: false),
+                              .init(kind: .pushed, actor: "author-user", at: day), .init(kind: .pushed, actor: "", at: next), .init(kind: .ready, actor: "author-user", at: next)])
+    // When the failed ones were done, not the ones that passed.
+    #expect(pull.branch == "retries" && pull.failing == ["test (node 22)"] && pull.checkedAt == next)
     let issue = try await client(token).item(repository: "example/project", number: 13, threads: false)
     #expect(issue.isIssue && issue.state == .closed && issue.author == "ghost" && issue.title == "Slow start")
     await #expect(throws: HostingClientError.notFound) { try await client(token).item(repository: "example/project", number: 14, threads: false) }

@@ -22,6 +22,10 @@ import SwiftUI
 final class ChatGitHub {
   private var items: [String: HostingItem] = [:]
   private(set) var people: [String: HostingProfile] = [:]
+  /// What this iPhone's sign-in can't open.
+  private var closed: Set<String> = []
+  /// Which checks failed as this iPhone last saw a pull request's fail, and when all passed after it: GitHub itself only says how they stand now.
+  private var failures: [String: (at: Date, checks: [String], passedAt: Date?)] = [:]
   @ObservationIgnored private var readAt: [String: Date] = [:]
 
   /// A card on screen is asked for again after this long.
@@ -42,6 +46,28 @@ final class ChatGitHub {
     }
   }
 
+  func isClosed(_ item: ChatItem) -> Bool {
+    closed.contains(item.key)
+  }
+
+  /// What happened to a pull request, its checks included.
+  func verdicts(_ item: ChatItem, store: AppStore) -> [HostingVerdict] {
+    let failure = failures[item.key]
+    return (self.item(item, store: store)?.verdicts ?? []) + (failure.map { [HostingVerdict(kind: .failed, actor: "", at: $0.at, checks: $0.checks)] } ?? [])
+      + (failure?.passedAt.map { [HostingVerdict(kind: .passed, actor: "", at: $0)] } ?? [])
+  }
+
+  func seeChecks(_ key: String, _ item: HostingItem) {
+    guard let at = item.checkedAt else { return }
+    let known = failures[key]
+    if !item.failing.isEmpty {
+      let goesOn = known.map { $0.passedAt == nil } == true
+      failures[key] = (goesOn ? known?.at ?? at : at, item.failing, nil)
+    } else if let known, known.passedAt == nil, at > known.at, item.checks?.pending == 0 {
+      failures[key] = (known.at, known.checks, at)
+    }
+  }
+
   /// Its page, a pull request's once it's known to be one.
   func url(_ item: ChatItem, store: AppStore) -> URL? {
     self.item(item, store: store).map { $0.isIssue ? item.url : item.pullURL } ?? item.url
@@ -58,8 +84,11 @@ final class ChatGitHub {
         read.threads = items[item.key]?.threads ?? []
       }
       items[item.key] = read
+      closed.remove(item.key)
+      seeChecks(item.key, read)
     } catch HostingClientError.notFound {
       // Asked again only once it's old.
+      closed.insert(item.key)
     } catch {
       readAt[key] = nil
     }
@@ -107,6 +136,11 @@ final class ChatGitHub {
     items = sample
     self.people = people
     readAt = [:]
+    closed = []
+    failures = [:]
+    for (key, item) in sample {
+      seeChecks(key, item)
+    }
   }
 }
 
@@ -117,6 +151,8 @@ struct ChatCards: View {
   let text: String
   /// Who sent it, so a comment someone else wrote says so.
   let from: String
+  /// Where it's said, for what can be started from there.
+  var conversation: UUID?
 
   /// What gets a card. A message that links more keeps the rest as links, so a pasted list never fills the chat.
   static func links(in text: String) -> [ChatLink] {
@@ -130,7 +166,7 @@ struct ChatCards: View {
   }
 
   var body: some View {
-    ForEach(Self.links(in: text)) { ChatCard(link: $0, from: from) }
+    ForEach(Self.links(in: text)) { ChatCard(link: $0, from: from, conversation: conversation) }
     if let code = ChatText.joinCode(text) {
       Button { shell.push(ChatsRoute.join(code: code)) } label: {
         ChatEmbed(icon: "users", color: Slate.mutedForeground) {
@@ -173,6 +209,7 @@ private struct ChatCard: View {
   @Environment(\.openURL) private var openURL
   let link: ChatLink
   let from: String
+  let conversation: UUID?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -182,7 +219,7 @@ private struct ChatCard: View {
       case let .item(item): card(item)
       case let .comment(item, id):
         if let found = chats.github.comment(item, id: id) {
-          comment(found.thread, found.comment, on: item)
+          comment(found.thread, found.comment, id, on: item)
         } else {
           card(item)
         }
@@ -234,7 +271,7 @@ private struct ChatCard: View {
   }
 
   /// A review comment: what it's on, where, and its words.
-  private func comment(_ thread: HostingThread, _ comment: HostingComment, on item: ChatItem) -> some View {
+  private func comment(_ thread: HostingThread, _ comment: HostingComment, _ id: Int64, on item: ChatItem) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       Button { openURL(link.url) } label: {
         VStack(alignment: .leading, spacing: 8) {
@@ -264,6 +301,26 @@ private struct ChatCard: View {
       }
       .buttonStyle(.plain)
       MarkdownView(text: comment.body, size: 14, repository: item.repository, style: .conversation, tags: [:]).foregroundStyle(Slate.foreground)
+      let fix = conversation.map { ChatFixButton(item: item, id: id, author: comment.actor, resolved: thread.resolved, conversation: $0) }
+      let pull = Button("Open pull request") { openURL(link.url) }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 16) {
+          fix
+          pull
+          Button("Open on GitHub") { UIApplication.shared.open(link.url) }
+        }
+        // Its page leads there, too.
+        HStack(spacing: 16) {
+          fix
+          pull
+        }
+        VStack(alignment: .leading, spacing: 0) {
+          fix
+          pull
+        }
+      }
+      .lineLimit(1).fixedSize(horizontal: false, vertical: true)
+      .buttonStyle(ChatCardLink())
     }
     .chatEmbed()
     .onTapGesture { openURL(link.url) }

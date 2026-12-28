@@ -90,7 +90,7 @@ keeps chat.
 | --- | --- | --- | --- |
 | Nothing | your Mac | calls to GitHub and your model providers, and your private iCloud | you, and those services |
 | Messages through a server | your Mac | sealed messages, with device IDs, times and sizes, and which ones are status or notifications; when the Mac goes to sleep; your email, your account's number at Google or GitHub if you sign in with them, your GitHub username, and the Mac's name; your iPhone's push token, and a token for each Live Activity it shows, with that activity's phase, step count and start time | the server can't read messages; it sees who talks to whom, keeps a message, sealed, on its disk for up to a day until its device takes it, and keeps the push token a week after your iPhone last connects, and a Live Activity's token until it ends, 12 hours at most |
-| Chat with people on the server | your Mac | your chat messages, with the pictures and files in them, your reactions and read marks; the chats and messages you pin; the words you search messages for, which it doesn't keep; your friends, requests and the people you block; the messages and people you report, and why; your groups and their topics; the names of the public GitHub repositories you follow in Shifting, never of private ones, from which it counts how many you share with someone; your memo, sealed, with when you added each note or file and how large it is | whoever runs the server, which keeps them, not sealed, for good or for the days it's set to; the people you write to, and everyone in a group, also who joins later; the server's admins, for a message someone reports and up to 5 before it, with their pictures made small; others on the server see your GitHub username and how many repositories you share, unless you turn that off; only your own devices open your memo |
+| Chat with people on the server | your Mac | your chat messages, with the pictures and files in them, your reactions and read marks; the chats and messages you pin; the words you search messages for, which it doesn't keep; your friends, requests and the people you block; the messages and people you report, and why; your groups and their topics; where you show it, how far your agent or your review is on a pull request: which one, the steps with their times and counts, and the commit it pushed; the names of the public GitHub repositories you follow in Shifting, never of private ones, from which it counts how many you share with someone; your memo, sealed, with when you added each note or file and how large it is | whoever runs the server, which keeps them, not sealed, for good or for the days it's set to; the people you write to, and everyone in a group, also who joins later; the server's admins, for a message someone reports and up to 5 before it, with their pictures made small; others on the server see your GitHub username and how many repositories you share, unless you turn that off; only your own devices open your memo |
 | Tasks on a server | the server, for the repositories you pick | those repositories' code; the tasks' prompts, steps and results; agent sign-ins; a GitHub token | whoever runs the server |
 | Work on your own server | the server, for everything | everything the app works on; the computer keeps only its keys and settings | whoever runs the server |
 
@@ -179,6 +179,16 @@ says who may write to you, what notifies you, and turns chat off.
   starts, those that database doesn't know move to `files-unknown`, and after 7
   days there they're deleted; started with the right database before that, it
   takes them back.
+- **How far work on a pull request is** can stand in a chat it was mentioned in.
+  The dialog that starts an agent or a review has a switch for it, off the first
+  time; after that it's as you last left it in that chat. The card there and
+  **Share progress** on the task's or the pull request's page turn it on and off
+  while it goes on. The others see its steps with their times, how many files it
+  read and changed, when it waits for you, and what it pushed or posted; never
+  what you or the agent write, commands, file names, code that isn't pushed, or
+  what a review found before you post it. Only its end notifies, and only those
+  it was for. Your Mac says how it goes, so while that is asleep the card says
+  since when it's paused.
 - **How long chat is kept** is up to the server: for good, or for a number of
   days in `.env` as `SHIFTING_SERVER_CHAT_DAYS`, at least 30; then run
   `docker compose up -d` again. Messages older than that are deleted for good,
