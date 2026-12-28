@@ -20,7 +20,7 @@ import { AnswerField, Delivered, FailedChecks, MergeFacts, RepoName, approvals, 
 import { ItemFacts } from '../home/RefChips';
 import { caretAtEnd } from '../home/ReplyBox';
 import { requestTaskFix } from '../agents/taskFix';
-import { RULE_RESULT_NOTICE, noticeLabel, noticeWorkspace, toldFinish, type AppNotice } from '../notices/contracts';
+import { RULE_RESULT_NOTICE, noticeLabel, noticeWorkspace, toldFinish, unmergedCommit, type AppNotice } from '../notices/contracts';
 import { PullRequestWorkspaceProvider, routedPullRequestBridge } from '../pulls/PullRequestWorkspace';
 import { ReviewDialog } from '../pulls/PullsScreen';
 import { PendingReviewCards } from '../pulls/PullChanges';
@@ -52,7 +52,7 @@ import {
   askSuggestions, checkCounts, findingPlace, firstSentence, headMoved, openFindings, recommend, SEVERITIES, sentences, severityCounts, shortCommand, takesWords, taskEnded, waitsOnUser, walkthroughSections,
   type ActionId, type DigestCommand, type DigestFinding, type DigestPull, type DigestReview, type Lane, type ResultDigest,
 } from './results';
-import { settledToday, useSettled } from './settled';
+import { settledToday, useSettled, type ReceiptLink } from './settled';
 import { keepUnsentWords, keyOf, letGo, useUnsentWords } from './unsent';
 import { useHoldScope, useKept } from '../home/hold';
 import { withAlso } from '../home/PullCovers';
@@ -404,7 +404,7 @@ function ReviewResultCard({ notice, lane, digest, host, children }: CardProps) {
           if (!sent) { if (target !== null) host.show(target); return; }
           settleCard({ noticeId: notice.id, icon: CircleCheck, tone: 'success', lead: 'Approved', rest: `${name} · at ${sha(review.reviewedHead)}`, link: viewOn(digest, host) });
         } };
-      case 'merge': return mergeAction(notice, pull, name, digest, host);
+      case 'merge': return mergeAction(notice, pull, name, viewOn(digest, host));
       case 'post-findings': return reviewDraft;
       case 'fix-findings': return fix;
       case 'open-review': return openReview;
@@ -467,13 +467,15 @@ function reviewSource(notice: AppNotice, pull: DigestPull | null, review: Digest
     .filter(part => part !== null).join(' · ');
 }
 
-function mergeAction(notice: AppNotice, pull: DigestPull | null, name: string, digest: ResultDigest | undefined, host: CardHost): CardAction | null {
+/** Merges the pull request of a card at the commit the card is about. A branch with a merge queue only takes it in, and the card then says so. */
+function mergeAction(notice: AppNotice, pull: { head: string | null; base: string | null } | null, name: string, link: ReceiptLink | undefined, label?: string): CardAction | null {
   const pullRef = pullOf(notice);
   if (pull === null || pullRef === null) return null;
-  const into = pull.base ?? 'its base branch';
-  return { id: 'merge', label: `Merge PR #${pull.number}`, icon: GitMerge, confirm: `Merge PR #${pull.number} into ${into}? This can’t be undone.`, run: async () => {
-    await mergePull(pullRef.repo, pullRef.number, pull.head, notice.workspaceId);
-    settleCard({ noticeId: notice.id, icon: GitMerge, tone: 'purple', lead: 'Merged', rest: `${name} into ${into}`, link: viewOn(digest, host) });
+  const into = pull.base ?? 'its base branch', number = `PR #${pullRef.number}`;
+  return { id: 'merge', label: label ?? `Merge ${number}`, icon: GitMerge, confirm: `Merge ${number} into ${into}? This can’t be undone.`, run: async () => {
+    const did = await mergePull(pullRef.repo, pullRef.number, pull.head, noticeWorkspace(notice) ?? undefined);
+    settleCard({ noticeId: notice.id, icon: GitMerge, tone: did === 'Merged' ? 'purple' : 'muted', lead: did, rest: `${name} into ${into}`, link });
+    return did;
   } };
 }
 
@@ -682,7 +684,7 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
         await window.bridge.markPrReadyForReview(pullRef.repo, pullRef.number, notice.workspaceId);
         settleCard({ noticeId: notice.id, icon: GitPullRequestArrow, lead: 'Marked ready', rest: name, link: { label: 'Open PR', open: () => { if (target !== null) host.show(target); } } });
       } };
-      case 'merge': return mergeAction(notice, pull, name, digest, host);
+      case 'merge': return mergeAction(notice, pull, name, viewOn(digest, host));
       case 'fix-ci': return { id: 'fix-ci', label: 'Let Shifting fix CI', icon: Wrench, run: words(
         // The checks' names are not the user's words; the agent lists the failing ones itself.
         `Checks are failing on PR #${pull?.number}. Read their logs and fix them.`, 'Fixing CI') };
@@ -876,13 +878,16 @@ function RuleResultCard({ notice, lane, digest, host, children }: CardProps) {
   );
 }
 
-/** A rule's own action on a pull request, such as waiting in the merge queue or failing, with what the rule allowed. */
+/** A rule's own action on a pull request, such as waiting in the merge queue or failing, with what the rule allowed. A merge that failed is the user's to try. */
 function RuleActionCard({ notice, lane, host, children }: CardProps) {
   const run = notice.ruleRun;
   const target = pullTarget(notice);
   const failed = notice.kind === 'FAILURE';
   const home = useHoldScope() !== null;
   const Mark = failed ? CircleX : run?.outcome === 'QUEUED' ? GitMerge : PackageCheck;
+  const openPull: CardAction = { id: 'open-pr', label: 'Open PR', run: async () => { if (target !== null) host.show(target); else host.openNotice(notice.id); } };
+  const commit = unmergedCommit(notice);
+  const merge = commit === null ? null : mergeAction(notice, { head: commit, base: null }, pullName(notice, null), { label: openPull.label, open: () => void openPull.run() }, 'Merge');
   return (
     <CardRow strip={failed ? 'failed' : STRIPS[lane]} verdict={sentence(notice.message)}
       request={{ mark: GitPullRequest, kind: 'Pull request', title: heading(notice), facts: <NoticeFacts notice={notice} />,
@@ -892,8 +897,7 @@ function RuleActionCard({ notice, lane, host, children }: CardProps) {
       rule={run == null ? undefined : ruleRunHistory(run, run.authorization?.ruleName ?? 'Rule')}
       subject={<NoticeSubject notice={notice} />} side={<Age at={notice.occurredAt} />}
       state={failed ? <StatePill text={noticeLabel(notice)} tone="danger" /> : run?.outcome === 'QUEUED' ? <StatePill text="Queued" tone="accent" spinning /> : <StatePill text="Result" tone="success" />}
-      actions={<ActionBar secondary={[{ id: 'open-pr', label: 'Open PR', run: async () => { if (target !== null) host.show(target); else host.openNotice(notice.id); } }]}
-        onClear={() => clearCard(notice)} />}>
+      actions={<ActionBar primary={merge} secondary={[openPull]} onClear={() => clearCard(notice)} />}>
       {children}
       {!home && <RuleReceipt notice={notice} />}
     </CardRow>

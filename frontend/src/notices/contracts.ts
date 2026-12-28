@@ -122,6 +122,8 @@ export const toldFinish = (notice: AppNotice): boolean => notice.kind === 'TURN_
 export const unreadFinish = (notice: AppNotice): boolean => notice.kind === 'TURN_FINISHED' && notice.report?.state === 'ATTENTION';
 /** What a rule's action that failed or lost its answer says; only a merge has `:ready:` in its run's key, which the id holds. */
 const failedRule = (notice: AppNotice): string => notice.ruleRun?.outcome === 'UNKNOWN' ? 'Check the pull request' : notice.id.includes(':ready:') ? 'Merge failed' : 'Rule failed';
+/** The commit that a rule could not merge, which ends its run's key; null where it may have merged after all, and for whatever else a rule did. */
+export const unmergedCommit = (notice: AppNotice): string | null => /^rule-action:.*:ready:([^:]+):FAILED$/.exec(notice.id)?.[1] ?? null;
 export const noticeLabel = (notice: AppNotice): string => notice.id.startsWith(DECIDE_NOTICE) ? 'Move up?'
   : notice.id.startsWith(RULE_RESULT_NOTICE) ? 'Check suggestion'
     : notice.kind === 'FAILURE' && notice.taskId.startsWith(RULE_NOTICE) ? failedRule(notice)

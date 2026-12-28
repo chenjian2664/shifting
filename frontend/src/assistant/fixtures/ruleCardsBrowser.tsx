@@ -805,13 +805,22 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       finally { outside.dispose(); }
       const run = notice.ruleRun;
       if (run == null) throw new Error('The result needs its rule run');
-      const uncertain = render({ ...notice, kind: 'FAILURE', ruleRun: { ...run, outcome: 'UNKNOWN' } }, true);
+      const merge = `rule-action:${RULE}:pr:4530:rule:2:ready:abc123`;
+      const uncertain = render({ ...notice, id: `${merge}:UNKNOWN`, kind: 'FAILURE', ruleRun: { ...run, outcome: 'UNKNOWN' } }, true);
       try {
         assert(uncertain.host.querySelector('[data-strip="failed"]') !== null && button('Open PR', uncertain.host) !== null && !uncertain.host.textContent?.includes('Retry'),
           'Unknown remote outcomes need attention, never a retry or completion claim');
         assert(uncertain.host.textContent?.includes('Check the pull request') && !uncertain.host.textContent.includes('Failed'), 'It may have merged, so the card does not call it failed');
+        assert(uncertain.host.querySelector('[data-action="merge"]') === null, 'Nor does it offer to merge it again');
       }
       finally { uncertain.dispose(); }
+      const failed = render({ ...notice, id: `${merge}:FAILED`, kind: 'FAILURE', message: 'Could not merge it', ruleRun: { ...run, outcome: 'FAILED' } }, true);
+      try {
+        button('Merge', failed.host).click();
+        await settle();
+        assert(failed.host.textContent?.includes('Merge PR #4530 into its base branch?'), `In the panel a merge asks first: ${failed.host.textContent}`);
+      }
+      finally { failed.dispose(); }
     }],
     ['shows the Assistant assessment inline and opens the full private review', async () => {
       const summary = 'The cache now reuses block reads. One correctness risk needs your review: invalidation can leave stale data after a write.';

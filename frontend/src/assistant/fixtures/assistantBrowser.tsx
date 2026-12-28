@@ -1897,6 +1897,53 @@ async function turnsARuleOnFromHome(): Promise<void> {
   }
 }
 
+/** A merge that its rule could not do is one click on its card, for the commit that the rule had. A queue only takes it in, and the bar says so. */
+const UNMERGED: AppNotice = { ...notice('rule-action:builtin-merge-when-ready:pr:4021:rule:1:ready:abc123:FAILED', 'FAILURE', 'rule:builtin-merge-when-ready:pr:4021', QUEUE_MERGE.item.title),
+  turnId: null, laneId: 'Rules', pullRequest: 'owner/repository#4021', pullRequestTitle: QUEUE_MERGE.item.title,
+  message: 'Could not merge it: The merge queue dropped it because lint failed: an import is unused',
+  ruleRun: { subject: 'owner/repository#4021', title: QUEUE_MERGE.item.title, occurredAt: '2026-10-16T07:10:00Z', verdict: 'PENDING', suggestion: true, outcome: 'FAILED',
+    skipped: 'Could not merge it: The merge queue dropped it because lint failed: an import is unused',
+    authorization: { ruleId: 'builtin-merge-when-ready', ruleName: 'Merge approved pull requests', ruleVersion: 1 } } };
+async function mergesWhatARuleCouldNot(): Promise<void> {
+  const clock = Date.now;
+  let now = clock();
+  Date.now = () => now;
+  const timers = controlTimers(HOLD_MS);
+  let headSha = 'newer';
+  const sent: unknown[][] = [], gone: string[] = [];
+  const view = upFrontFixture({ question: false, notices: [UNMERGED], waiting: [QUEUE_MERGE], pulls: async () => [{ pull: 'owner/repository#4021', lead: UNMERGED.id,
+    covered: [`wait:${QUEUE_MERGE.item.ref}`], held: [], covers: [], fixing: null, also: null, question: null }] });
+  window.bridge = { ...window.bridge, findStoredPullRequest: async (repo: string, number: number) => pr({ id: number, repo, number }), refreshPullRequestDetailByRef: async () => ({}),
+    fetchPullRequestDetailByRef: async (repo: string, number: number) => prDetail({ repo, number, viewerCanWrite: true, headSha }), fetchMergeMode: async () => ({ mergeQueue: true }),
+    mergePr: async (...args: unknown[]) => { sent.push(args); return { merged: false, queued: true }; }, removeAppNotice: async (id: string) => { gone.push(id); } } as unknown as Bridge;
+  const card = () => element<HTMLElement>('.assistant-card.is-request', view.host, 'The merge that failed has the card');
+  const merge = async () => {
+    buttonIn(card(), 'Merge')?.click();
+    await settle();
+    assert(acting(card()) === 'Merging5sUndo', `The merge can still be undone: ${acting(card())}`);
+    now += HOLD_MS;
+    assert(timers.tick() > 0, 'It runs after its hold');
+  };
+  try {
+    await settle();
+    await settle();
+    assert(view.host.querySelector('.upfront__tab.is-decide .upfront__tab-count')?.textContent === '1' && card().textContent?.includes(UNMERGED.message) === true, `One card says why it failed: ${card().textContent}`);
+    assert(card().querySelector('.assistant-actions button')?.textContent === 'Merge', `Merging it leads: ${card().querySelector('.assistant-actions')?.textContent}`);
+    await merge();
+    await until(() => card().textContent?.includes('New commits arrived after this card was drawn.') === true, 'A commit the rule never had is not merged');
+    assert(sent.length === 0 && gone.length === 0, 'Nothing was sent, and the card stays');
+    headSha = 'abc123';
+    await merge();
+    await until(() => barNote(view.host) === 'Merge requested', `The queue took it: ${barNote(view.host)}`);
+    assert(JSON.stringify(sent) === JSON.stringify([[4021, 'owner/repository', 4021, 'when-ready', 'abc123', 'ws1']]) && gone.join() === UNMERGED.id, `It is sent once, and its card goes: ${JSON.stringify(sent)} ${gone.join()}`);
+  }
+  finally {
+    view.dispose();
+    timers.restore();
+    Date.now = clock;
+  }
+}
+
 /** Home once a merge the user clicked there went out, so the next card leads; `tick` lets what is held next run, `stop` gives the clock back. */
 async function mergedOnHome() {
   const clock = Date.now;
@@ -6121,7 +6168,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['answers an approval on Home', answersAnApprovalOnHome],
     ['talks a thread over', talksAThreadOver], ['asks either agent about a thread', asksEitherAgentAboutAThread], ['sends a reply only over what was seen', sendsAReplyOnlyOverWhatWasSeen], ['replies in a thread of the activity', repliesInAThreadOfTheActivity],
     ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['says both of two failures', saysBothOfTwoFailures], ['closes an issue from Decide', closesAnIssueFromDecide], ['says which history it could not read', saysWhichHistoryItCouldNotRead], ['hands one decision over to the next', handsOneDecisionOver], ['brings back a pick that was not saved', bringsBackAPickThatWasNotSaved], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
-    ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome], ['asks where the user just did it', asksWhereTheUserJustDidIt],
+    ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome], ['merges what a rule could not', mergesWhatARuleCouldNot], ['asks where the user just did it', asksWhereTheUserJustDidIt],
     ['checks an answer before it is sent', checksAnAnswerBeforeItIsSent], ['asks again from Finished', asksAgainFromFinished], ['holds agent cards in Decide', holdsAgentCardsInDecide],
     ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['leads with what can help failing checks', leadsWithWhatCanHelpFailingChecks], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],
     ['names the rule behind each card', namesTheRuleBehindEachCard], ['lists what the Assistant handled', listsWhatTheAssistantHandled],

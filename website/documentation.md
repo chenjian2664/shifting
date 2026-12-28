@@ -2697,7 +2697,8 @@ counted in the last 30 days.
 - **Merge approved pull requests**: Shifting merges your own pull request once
   it is approved and its checks pass. It checks both again right before. When
   the merge queue drops it for a check that failed by chance, it goes in once
-  more.
+  more. If that fails too, or your change made the check fail, a card on Home
+  says why and has **Merge**, to try again yourself.
 - **Prepare reviews**: an agent reads a change before you do. What it finds
   waits for you as drafts that only you see. It counts a request that names
   you, not one that asks only your team.
