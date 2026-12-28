@@ -543,6 +543,27 @@
               <strong>@backport</strong> and its number or link in the
               destination's task composer. Each step waits for its PR to merge.
             </p>
+            <h3 id="backport-before-the-merge">Backport before the merge</h3>
+            <p>
+              To see what a pull request breaks in a repository that is a <strong>Fork</strong> of this one while it is still
+              open, press <strong>+</strong> beside <strong>Backport</strong> in its details. Pick the repository and
+              <strong>Now</strong>, then <strong>Start</strong>. An agent there copies the commits as they are, and opens a draft,
+              so that repository's CI runs beside this one's. It copies them again when they change, and what landed after the
+              merge. The draft stays one until then. When you ask for it in the pull request's task, the agent puts the same form
+              in the conversation; nothing starts before you press <strong>Start</strong>.
+            </p>
+            <p>
+              The agent checks every use of what the pull request changed before it fixes anything. The copy's
+              <strong>Backport</strong> tab lists what breaks by the public change that causes it. For each, choose
+              <strong>Ask</strong> or <strong>Fix here</strong>. <strong>Send</strong> gives the pull request's own task one message
+              with exactly the lines you see. Fixes in the copy go on by themselves.
+            </p>
+            <p>
+              When the fork is private, nothing of it reaches the public side by itself: that pull request's agents can't open its
+              folders, its task or its repository, and the fork's agent can't push or write there. What you can ask for is a fixed
+              sentence about a name from the public code. Your own words are checked before they go: a name that the public code
+              doesn't have stops them. That finds names, not meaning, so read what you send.
+            </p>
           </section>
           <section id="rules">
             <h2>Let Shifting do the work you repeat</h2>

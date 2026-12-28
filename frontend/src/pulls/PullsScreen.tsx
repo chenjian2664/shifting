@@ -51,6 +51,8 @@ import { PullRunContext } from './pullRun';
 import type { AgentReviewDto, ReviewDraftDto, ReviewEvent } from './agent-review/contracts';
 import { draftCommentCommit, latestReviewDraft, mergeReviewFindings, pendingDraftCount, reviewWithDraft } from './agent-review/model';
 import { tabKeyTarget } from '../tabNavigation';
+import { BackportList, copyOf, useBackports } from './EarlyBackport';
+import { leftOnTab } from './leftOnTab';
 import PullRequestViews, { viewCounts, type HeaderTab } from './PullRequestViews';
 import { LostMark, PageTabs, TaskBar } from '../agents/TaskTopBar';
 import { reviewerOf } from './reviewerOf';
@@ -392,9 +394,6 @@ export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelec
 export default function PullsScreen(props: Parameters<typeof PullsContent>[0]) {
   return <PullRequestWorkspaceProvider workspaceId={props.repositoryScope?.workspaceId} server={props.repositoryScope?.server} capabilities={props.repositoryScope?.capabilities} repository={props.repositoryScope?.repository}><PullsContent {...props} /></PullRequestWorkspaceProvider>;
 }
-
-/** The tab each pull request was left on, for as long as the app runs, so it opens there again. */
-const leftOnTab = new Map<string, HeaderTab>();
 
 function PullsContent({
   initialPr,
@@ -947,13 +946,17 @@ function PullsContent({
   const shownPull = reviewWorkspace !== undefined || run !== null ? null : openedName;
   if (shownPull !== null && tabOf !== shownPull) {
     setTabOf(shownPull);
-    setDetailTab(leftOnTab.get(shownPull) ?? detailTab);
+    setDetailTab(leftOnTab.get(shownPull) ?? (detailTab === 'backport' ? 'overview' : detailTab));
   }
   useEffect(() => { if (tabOf !== null && !agentView) leftOnTab.set(tabOf, coveredAgentTab.current); }, [tabOf, agentView, detailTab]);
   // The selection can change without pick() (history, Recent, a route); an open Tears of time follows it to the new PR.
   if (detailTab === 'code' && codeTabKey !== reviewKey) setCodeTabKey(reviewKey);
   if (detailTab === 'review' && summaryTabKey !== reviewKey) setSummaryTabKey(reviewKey);
   const workspaceId = currentReviewContext?.workspaceId;
+  const backports = useBackports(workspaceId, selectedPr?.number);
+  const copied = copyOf(backports.value);
+  // The list went, as when another repository has a pull request with this number.
+  if (detailTab === 'backport' && backports.value !== null && copied === null) setDetailTab('overview');
   const projectedReview = currentReviewContext?.review ?? null;
   const draft = pendingReview.draft;
   const review = useMemo(() => reviewWithDraft(projectedReview, draft), [projectedReview, draft]);
@@ -1176,7 +1179,7 @@ function PullsContent({
     </>}
     details={{ shown: details.shown, onToggle: details.onToggle, status: work.tasks.find(task => task.status !== null)?.status }}
     views={<PullRequestViews tab={agentView ? null : detailTab} changes="files" codeDisabled={codeTabShown || codeTaskLoading ? undefined : 'Watch this repository to explore its code'}
-      counts={viewCounts(selectedPr, detail)}
+      counts={{ ...viewCounts(selectedPr, detail), backport: copied === null ? undefined : copied.check?.causes.length ?? 0 }}
       onTab={next => {
         if (next === 'files' && detailTab !== 'files') recordDiffOpened();
         setDetailTab(next);
@@ -1348,7 +1351,7 @@ function PullsContent({
           {reviewWorkspace !== undefined && <div className="agt-panel__scroll" ref={setAgentBodyTarget} hidden={!agentView} />}
           {detail !== null && pendingReview.error !== null && <Unread line title="Couldn’t load all of this pull request" why={pendingReview.error} onRetry={pendingReview.refresh} />}
           <PullColumns details={details} hidden={agentView} aside={detail === null ? <DetailsSkeleton lines={lines} /> : <PullDetails key={detail.id} pr={selectedPr} detail={detail} work={work}
-            contributorsWorkspaceId={scopedWorkspaceId} workspaceId={workspaceId} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} />}>
+            contributorsWorkspaceId={scopedWorkspaceId} workspaceId={workspaceId} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} onOpenBackport={() => setDetailTab('backport')} />}>
           {detail === null ? (
             <DetailSkeleton pr={selectedPr} lines={lines} overview={detailTab === 'overview'} onHeading={beside || detailTab !== 'overview' ? undefined : setHeading} onRetry={refreshDetail}>
               {detailError !== null && <Unread title="Couldn’t load this pull request" why={detailError} onRetry={refreshDetail} />}
@@ -1424,6 +1427,7 @@ function PullsContent({
             </div>}
             </>
           )}
+          {detailTab === 'backport' && copied !== null && <div className="pull-detail__body"><BackportList backport={copied} onChanged={backports.changed} /></div>}
           {(['overview', 'files'] as const).map(view => <KeptPage key={`${view}:${selectedPr.id}`} shown={detailTab === view}><DetailBody
               localReview={localReview}
               privateThreads={privateThreads}

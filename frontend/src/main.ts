@@ -26,6 +26,7 @@ import type { TeamDirectory } from './teams/types';
 import { parseUnifiedWorkItem, parseWorkItemContextLink, type Publication, parseConcludedEpics, parseEpicDraftReply, parseEpicJoin, parseEpicRecord, type EpicDraftMessage, parseWorkItem, type CreateWorkItem, type WorkItemDecision, parseGoalItem, parseList, type GoalItemKind, type CloseRule,
   parseWorkDraftReply, type WorkDraftRequest } from './workitems/contracts';
 import { parsePullMessages } from './pulls/messages';
+import type { BackportQuestion } from './pulls/earlyBackports';
 import { parseNextTaskReply, parsePullStep, parsePullSteps, parseTaskSteps, parseWaitingSteps, type StepAnswer, type StepBridge } from './pulls/steps';
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import fs from 'node:fs';
@@ -2928,6 +2929,13 @@ function registerIpc(): void {
     backendJson(workItemsUrl(workspaceId, `/${encodeURIComponent(itemId)}/close/dismiss`), { method: 'POST' }).then(parseWorkItem));
   ipcMain.handle('work-items:ready-to-close', () =>
     backendJson(`${backendBase()}/api/work-items/ready-to-close`).then(items => parseList(items, parseWorkItem, 'work items')));
+  ipcMain.handle('early-backports:get', (_event, workspaceId: string, number: number) => backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/early-backports`)));
+  ipcMain.handle('early-backports:start', (_event, workspaceId: string, number: number, destination: string) =>
+    backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/early-backports`), jsonInit('POST', { destination })));
+  ipcMain.handle('early-backports:stop', (_event, workspaceId: string, id: string) => backendJson(workspaceUrl(workspaceId, `/early-backports/${encodeURIComponent(id)}/stop`), jsonInit('POST', {})));
+  ipcMain.handle('early-backports:ask', (_event, workspaceId: string, id: string, question: BackportQuestion) =>
+    backendJson(workspaceUrl(workspaceId, `/early-backports/${encodeURIComponent(id)}/question`), jsonInit('POST', question)));
+  ipcMain.handle('early-backports:offers', (_event, workspaceId: string, taskId: string) => backendJson(workspaceUrl(workspaceId, `/tasks/${encodeURIComponent(taskId)}/early-backport-offers`)));
   ipcMain.handle('pull-steps:get', (_event, workspaceId: string, number: number) => backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/steps`)).then(parsePullSteps));
   ipcMain.handle('pull-steps:task', (_event, workspaceId: string, taskId: string) =>
     backendJson(workspaceUrl(workspaceId, `/tasks/${encodeURIComponent(taskId)}/steps`)).then(parseTaskSteps));

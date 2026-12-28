@@ -437,7 +437,7 @@ export default function TaskSidePanel({
     {actions}
   </>} />;
   const views = <PullRequestViews without={empty.map(each => each.view)} label="Side panel" changes={pullRequest === null ? 'changes' : 'files'} tab={view} counts={pullRequest === null ? undefined : viewCounts(pullRequest, detail)}
-    onTab={key => onSelectTab(key === 'overview' ? 'pr' : key)} codeDisabled={codeAvailable ? undefined : 'The task’s worktree is unavailable'}
+    onTab={key => { if (key !== 'backport') onSelectTab(key === 'overview' ? 'pr' : key); }} codeDisabled={codeAvailable ? undefined : 'The task’s worktree is unavailable'}
     end={pullRequest !== null && <LineDelta additions={(detail ?? pullRequest).additions} deletions={(detail ?? pullRequest).deletions} />} />;
   const conflictFix = task?.interactive === true && workspaceId !== undefined ? { workspaceId, developerTask: { workspaceId, taskId: task.id }, authored } : undefined;
   const header = renderHeader?.({ beside, compact: tab !== 'pr' || scrolled, heading: tab === 'pr' ? heading : null, views,

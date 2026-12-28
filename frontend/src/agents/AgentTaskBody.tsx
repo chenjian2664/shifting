@@ -47,6 +47,7 @@ import {
 import { AutomationControl, AutomationPill } from './AutomationControl';
 import { PlanButton, type PlanState } from './PlanButton';
 import { PlannedSteps, usePlannedSteps } from './PlannedSteps';
+import { OfferedBackport, useBackportOffers } from '../pulls/EarlyBackport';
 import { BackportChainCard, useBackportChains } from './BackportChains';
 import type { ReviewCardFocus, ReviewRequestTarget } from './instruction';
 import { TaskPill } from './TaskPill';
@@ -360,6 +361,7 @@ export function AgentTaskBody({
     taskId: state.task?.issueSource == null && state.task?.jiraSource == null ? state.task?.id : undefined,
   });
   const backports = useBackportChains(state.task?.workspaceId);
+  const offers = useBackportOffers(state.task?.workspaceId, state.task?.id);
   const sidePanel = useTaskPane();
   const before = historyBefore(state);
   const after = historyAfter(state);
@@ -617,6 +619,7 @@ export function AgentTaskBody({
           .map(work => <LinkedWorkCard key={`${work.createdAt}:${work.targetWorkspaceId}`} work={work} />)}
           {backports.chains.filter(view => view.chain.requestingTaskId === state.task?.id && view.chain.acceptances[0]?.turnId === turnId)
             .map(view => <BackportChainCard key={view.chain.id} view={view} />)}
+          {offers.filter(offer => offer.turnId === turnId && state.task !== null).map(offer => <OfferedBackport key={offer.number} workspaceId={state.task?.workspaceId ?? ''} number={offer.number} first={offer.destination} />)}
           {state.task !== null && <PlannedSteps task={state.task} planned={planned} turnId={turnId} onChanged={stepsChanged} />}</>}
         turns={turns} repository={repository} durableTurns={state.turns} durableTurnsLoading={durableTurnsLoading} models={models} now={now} scroll={scroll} workspaceId={state.task?.workspaceId} asking={asking} helping={helping} onUseAgain={useAgain}
         localReview={localReview} onOpenReview={onOpenReview} issueSource={state.task?.issueSource} jiraSource={state.task?.jiraSource} workItem={workItem}

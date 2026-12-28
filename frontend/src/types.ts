@@ -30,6 +30,7 @@ import type { RemoteBridge } from '@shifting/remote/contracts';
 import type { SharedWorkBridge } from './chat/sharedWork';
 import type { JiraBridge, JiraSourceRequest, JiraTaskSource } from './jira/contracts';
 import type { MessageBridge } from './pulls/messages';
+import type { BackportQuestion, EarlyBackportDto, EarlyBackportOffer, EarlyBackportPage } from './pulls/earlyBackports';
 import type { StepBridge } from './pulls/steps';
 import type { TeamActivityQuery, TeamActivitySnapshot, TeamCircleInput, TeamCreateInput, TeamDirectory, TeamMemberInput } from './teams/types';
 import { AgentEventEnvelope } from './agents/events';
@@ -3222,6 +3223,13 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   watchRepository: (command: WatchRepositoryCommand) => Promise<WorkspaceDto>;
   listWorkspaces: () => Promise<WorkspaceDto[]>;
   getBackportChains: (workspaceId: string) => Promise<BackportChainViewDto[]>;
+  /** The backports this pull request is part of, on either side, and where it can go. */
+  getEarlyBackports: (workspaceId: string, number: number) => Promise<EarlyBackportPage>;
+  startEarlyBackport: (workspaceId: string, number: number, destination: string) => Promise<EarlyBackportDto>;
+  stopEarlyBackport: (workspaceId: string, id: string) => Promise<EarlyBackportDto>;
+  /** Sends one message to the pull request's own task; refused with the reason when a word in it is not public. */
+  askEarlyBackport: (workspaceId: string, id: string, question: BackportQuestion) => Promise<EarlyBackportDto>;
+  getEarlyBackportOffers: (workspaceId: string, taskId: string) => Promise<EarlyBackportOffer[]>;
   /** Starts a backport of one pull request of `sourceWorkspaceId`; each destination copies from the source (-1) or an earlier one. */
   startBackportChain: (workspaceId: string, request: { sourceWorkspaceId: string; number: number; destinations: string[]; sourceHops: number[] }) => Promise<BackportChainViewDto>;
   selectBackportSource: (workspaceId: string, id: string, selection: { version: number; hopIndex: number; oldest: string; newest: string }) => Promise<BackportChainViewDto>;

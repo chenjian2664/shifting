@@ -2626,6 +2626,31 @@ Each backport PR uses the destination repository’s template and title conventi
 from recently merged PRs. Without a clear convention, its title is
 **Backport: _source PR title_**.
 
+### Backport before the merge
+
+To see what a pull request breaks in a repository that is a **Fork** of this one
+while it is still open, press **+** beside **Backport** in its details. Pick the
+repository and **Now**, then **Start**. An agent there copies the commits as they
+are, and opens a draft, so that repository's CI runs beside this one's. It copies
+them again when they change, and what landed after the merge. The draft stays one
+until then. **After the merge** waits instead. When you ask for it in the pull
+request's task, the agent puts the same form in the conversation; nothing starts
+before you press **Start**.
+
+The agent checks every use of what the pull request changed before it fixes
+anything. The copy's **Backport** tab lists what breaks by the public change that
+causes it, with the files that use it. For each, choose **Ask** or **Fix here**.
+**Send** gives the pull request's own task one message with exactly the lines you
+see. Fixes in the copy go on by themselves; one that the next version makes
+unnecessary is taken out again.
+
+When the fork is private, nothing of it reaches the public side: that pull
+request's agents can't open its folders, its task or its repository, the fork's
+agent can't push or write there, and its page tells only you how many changes are
+open. What you can ask for is a fixed sentence about a name from the public code.
+Your own words are checked before they go: a name that the public code doesn't
+have stops them. That finds names, not meaning, so read what you send.
+
 ## Your account
 
 Your photo at the foot of the left column opens your menu, with your plan limits at

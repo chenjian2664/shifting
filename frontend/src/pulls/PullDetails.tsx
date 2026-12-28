@@ -31,6 +31,7 @@ import { usePolled } from '../usePolled';
 import { summarize } from '../workitems/model';
 import { DetailSection, DetailTool } from './DetailSection';
 import { loadPreview } from './MarkdownBody';
+import { PullBackport } from './EarlyBackport';
 import { PullChecks } from './MergeBox';
 import type { PullDetailUpdater } from './pullDetail';
 import { openEpic, usePullRequestEpic } from './PullRequestEpic';
@@ -103,7 +104,7 @@ export function usePullDetails(view: HeaderTab | null, page: string) {
     return () => sized.disconnect();
   }, [columns]);
   const room = width >= (view === 'files' || view === 'changes' || view === 'code' ? ROOM.code : ROOM.reading);
-  const shown = choice?.key === key ? choice.shown : room && view === 'overview';
+  const shown = choice?.key === key ? choice.shown : room && (view === 'overview' || view === 'backport');
   return { columns: setColumns, shown, over: !room, onToggle: () => setChoice({ key, shown: !shown }), onClose: () => setChoice({ key, shown: false }) };
 }
 
@@ -126,7 +127,7 @@ export function PullColumns({ details, aside, hidden = false, children }: { deta
 }
 
 /** A pull request's details, beside its page: who reviews it, its checks, its tasks, and what it is linked to. */
-export default function PullDetails({ pr, detail, work, contributorsWorkspaceId, workspaceId, onRefresh, onDetailUpdate }: {
+export default function PullDetails({ pr, detail, work, contributorsWorkspaceId, workspaceId, onRefresh, onDetailUpdate, onOpenBackport }: {
   pr: PullRequestDto;
   detail: PullRequestDetailDto;
   work: PullWork;
@@ -135,6 +136,8 @@ export default function PullDetails({ pr, detail, work, contributorsWorkspaceId,
   workspaceId?: string;
   onRefresh: () => Promise<unknown>;
   onDetailUpdate: PullDetailUpdater;
+  /** Shows on the page itself what a copied pull request breaks here. */
+  onOpenBackport?: () => void;
 }): React.JSX.Element {
   const people = usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate });
   const viewerLogin = useViewer(true)?.login;
@@ -147,6 +150,7 @@ export default function PullDetails({ pr, detail, work, contributorsWorkspaceId,
     {people.reviewers}
     <PullChecks key={`${detail.repo}#${detail.number}`} pr={pr} detail={detail} onRefresh={onRefresh} />
     <Tasks work={work} page={detail.title} />
+    {workspaceId !== undefined && <PullBackport key={`backport:${detail.repo}#${detail.number}`} repo={detail.repo} number={detail.number} open={detail.state?.toLowerCase() === 'open'} workspaceId={workspaceId} onOpenList={onOpenBackport} />}
     {people.labels}
     {workspaceId !== undefined && <PullSteps key={`steps:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
     <LinkedIssues key={`issues:${detail.repo}#${detail.number}`} detail={detail} url={detail.htmlUrl ?? pr.htmlUrl} task={work.task} tickets={tickets ?? NO_TICKETS} workspaceId={workspaceId} canEdit={detail.viewerCanWrite || authored}

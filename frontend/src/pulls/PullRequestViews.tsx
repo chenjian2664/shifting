@@ -15,7 +15,7 @@ import type { ReactNode } from 'react';
 import { moveTab } from '../tabNavigation';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
 
-export type HeaderTab = 'overview' | 'files' | 'changes' | 'review' | 'code';
+export type HeaderTab = 'overview' | 'backport' | 'files' | 'changes' | 'review' | 'code';
 
 /** How much a view holds, or about how much while that is still being read, which only keeps the number's place. */
 type Count = number | { about: number };
@@ -29,7 +29,7 @@ export const viewCounts = (pr: PullRequestDto, detail: PullRequestDetailDto | nu
 export default function PullRequestViews({ tab, changes, counts = {}, onTab, codeDisabled, end, children, without = [], label = 'Pull request views' }: {
   tab: HeaderTab | null;
   changes: 'changes' | 'files';
-  counts?: { overview?: Count; changes?: Count };
+  counts?: { overview?: Count; changes?: Count; /** Only a copy of another pull request has this view. */ backport?: Count };
   onTab: (tab: HeaderTab) => void;
   codeDisabled?: string;
   children?: ReactNode;
@@ -41,6 +41,7 @@ export default function PullRequestViews({ tab, changes, counts = {}, onTab, cod
 }) {
   const views: { key: HeaderTab; label: string; count?: Count; title?: string; disabled?: string }[] = [
     { key: 'overview', label: 'Overview', count: counts.overview },
+    ...counts.backport === undefined ? [] : [{ key: 'backport' as const, label: 'Backport', count: counts.backport }],
     { key: changes, label: 'Changes', count: counts.changes },
     { key: 'review', label: 'Agent review' },
     { key: 'code', label: 'Editor', title: 'Explore code in Tears of time', disabled: codeDisabled },
