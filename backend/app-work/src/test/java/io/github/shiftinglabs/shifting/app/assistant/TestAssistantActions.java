@@ -1347,7 +1347,15 @@ class TestAssistantActions
         assertThat(started().message()).isEqualTo(typed("/contribute around snapshot ids"));
 
         assertThat(act(message, "{\"op\":\"start_task\",\"from\":\"work:w22\",\"command\":\"contribute\",\"words\":\"around snapshot ids\"}"))
-                .isEqualTo("{\"outcome\":\"error\",\"message\":\"command is contribute or backport, with a workspace\"}");
+                .isEqualTo("{\"outcome\":\"error\",\"message\":\"command is contribute, contribute_series or backport, with a workspace\"}");
+    }
+
+    @Test
+    void startsASeriesOfContributionsAsItsOwnCommand()
+    {
+        act(message("start a series of contributions around snapshot ids", ImmutableList.of()), ImmutableMap.of("ws:ws1", SERVED),
+                "{\"op\":\"start_task\",\"workspace\":\"ws:ws1\",\"command\":\"contribute_series\",\"words\":\"around snapshot ids\"}");
+        assertThat(started().message()).isEqualTo(typed("/contribute series around snapshot ids"));
     }
 
     @Test
@@ -1397,6 +1405,8 @@ class TestAssistantActions
         assertThat(started().message()).isEqualTo(typed("/contribute"));
         commands.startCommand("c1", "/Contribute @repo-repository performance", "k3", ImmutableList.of());
         assertThat(started().message()).isEqualTo(typed("/contribute performance"));
+        commands.startCommand("c1", "/contribute @repo-repository series performance", "k9", ImmutableList.of());
+        assertThat(started().message()).isEqualTo(typed("/contribute series performance"));
         assertThat(commands.startCommand("c1", "@repo-repository /contribute docs", "k4", ImmutableList.of()).text()).isEqualTo("Started a task");
         assertThat(started().message()).isEqualTo(typed("/contribute docs"));
 

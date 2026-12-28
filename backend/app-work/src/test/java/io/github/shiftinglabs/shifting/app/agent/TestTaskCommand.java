@@ -17,9 +17,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.app.agent.TaskCommand.CAPABILITY;
 import static io.github.shiftinglabs.shifting.app.agent.TaskCommand.FOCUSES;
 import static io.github.shiftinglabs.shifting.app.agent.TaskCommand.contribute;
 import static io.github.shiftinglabs.shifting.app.agent.TaskCommand.expand;
+import static io.github.shiftinglabs.shifting.app.agent.TaskCommand.series;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestTaskCommand
@@ -42,6 +44,22 @@ class TestTaskCommand
                 .doesNotContain(FOCUSES.get("cleanup"));
         assertThat(expand("/contribute cleanup")).isEqualTo(contribute(Optional.of(FOCUSES.get("cleanup"))).strip());
         assertThat(expand("/contribute performances")).isEqualTo(contribute(Optional.empty()) + "\nperformances");
+    }
+
+    @Test
+    void seriesLooksForOneGoalAndLetsTheUserChooseIt()
+    {
+        String any = series(Optional.empty());
+        assertThat(expand("/contribute series")).isEqualTo(any.strip());
+        assertThat(expand("/Contribute  Series metadata listing in the connectors")).isEqualTo(any + "\nmetadata listing in the connectors");
+        assertThat(any).contains("Until I choose, commit nothing").contains(FOCUSES.values()).contains(CAPABILITY);
+        assertThat(contribute(Optional.empty())).doesNotContain(CAPABILITY);
+
+        assertThat(expand("/contribute series performance in the CSV reader"))
+                .isEqualTo(series(Optional.of(FOCUSES.get("performance"))) + "\nin the CSV reader")
+                .contains("Every change in it is of this kind:\n- A performance improvement")
+                .doesNotContain(FOCUSES.get("cleanup"), CAPABILITY);
+        assertThat(expand("/contribute seriesly")).isEqualTo(contribute(Optional.empty()) + "\nseriesly");
     }
 
     @Test

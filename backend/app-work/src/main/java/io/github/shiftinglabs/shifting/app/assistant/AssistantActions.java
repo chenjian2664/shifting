@@ -131,7 +131,8 @@ class AssistantActions
             "tomorrow", AttentionMarkService.Snooze.TOMORROW,
             "monday", AttentionMarkService.Snooze.MONDAY);
     /** The commands start_task takes, each as a repository's task composer writes it. */
-    private static final Map<String, String> COMMANDS = ImmutableMap.of("contribute", "/contribute", "backport", "@backport");
+    private static final Map<String, String> COMMANDS = ImmutableMap.of(
+            "contribute", "/contribute", "contribute_series", "/contribute series", "backport", "@backport");
 
     private final AssistantStore store;
     private final AssistantSettings permissions;
@@ -285,6 +286,7 @@ class AssistantActions
                         + "none for a pr: ref"))
                 .put("command", ImmutableMap.of("type", "string", "enum", ImmutableList.copyOf(COMMANDS.keySet()), "description", "start_task with workspace: "
                         + "contribute when the user asks it to find and fix one small, worthwhile problem in the repository, as /contribute does; "
+                        + "contribute_series when they ask for a series of contributions or several changes toward one goal, as /contribute series does; "
                         + "backport, in the workspace a pull request goes to, when the user asks to backport it, as @backport does"))
                 .put("notes", ImmutableMap.of("type", "string", "description", "start_task: your notes for the task, which it reads before the user's words: "
                         + "what you found, where to look first, what else to check, and how the user will know it is done. Context only: they ask for "
@@ -531,7 +533,7 @@ class AssistantActions
                 "start_task takes a workspace beside from only for a jira: ref");
         checkArgument(call.kind("from") != Kind.PR || call.optional("agent").isEmpty(), "start_task from a pr: ref takes no agent");
         checkArgument(call.optional("command").isEmpty() || (call.optional("from").isEmpty() && COMMANDS.containsKey(call.text("command"))),
-                "command is contribute or backport, with a workspace");
+                "command is contribute, contribute_series or backport, with a workspace");
         checkArgument(call.optional("notes").map(String::length).orElse(0) <= NOTES, "notes are at most %s characters", NOTES);
     }
 

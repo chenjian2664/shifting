@@ -114,9 +114,13 @@ struct AssistantPresentationTests {
     #expect(offered("/contribute ")?.count == 4 && offered("/contribute @r")?.first == "/contribute @repo-project ")
     #expect(offered("/contribute @repo-to") == ["/contribute @repo-tool "] && offered("/contribute too") == ["/contribute @repo-tool "])
     #expect(offered("@repo-tool /") == ["@repo-tool /contribute "])
-    #expect(offered("/contribute @repo-tool ")?.count == 5 && offered("@repo-tool /contribute ")?.count == 5)
+    #expect(offered("/contribute @repo-tool ")?.count == 6 && offered("@repo-tool /contribute ")?.count == 6)
     #expect(offered("/contribute @repo-tool b") == ["/contribute @repo-tool bug "])
     #expect(offered("@repo-tool /contribute per") == ["@repo-tool /contribute performance "])
+    // A series takes one of the kinds after it.
+    #expect(offered("@repo-tool /contribute ser") == ["@repo-tool /contribute series "])
+    #expect(offered("/contribute @repo-tool series ")?.count == 5)
+    #expect(offered("@repo-tool /contribute series per") == ["@repo-tool /contribute series performance "])
     // @backport keeps owner/name, which the Mac's Assistant reads.
     #expect(offered("@backport d") == ["@backport example/docs ", "@backport other/docs "])
     // The @ button's shortcuts move words already typed after an @repo- still to name, and put @backport after them.

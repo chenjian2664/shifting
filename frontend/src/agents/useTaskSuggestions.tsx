@@ -13,7 +13,7 @@
  */
 import { Loading } from '@shifting/ui/slate';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type TextareaHTMLAttributes } from 'react';
-import { BookMarked, BookOpen, Bug, CircleDot, Eraser, FileText, FlaskConical, Gauge, GitBranch, GitPullRequest, MessageSquare, NotebookPen, Plug } from 'lucide-react';
+import { BookMarked, BookOpen, Bug, CircleDot, Eraser, FileText, FlaskConical, Gauge, GitBranch, GitPullRequest, ListOrdered, MessageSquare, NotebookPen, Plug } from 'lucide-react';
 import BotFace, { type BotName } from '../BotFace';
 import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
@@ -39,6 +39,8 @@ const FOCUSES = [
   { name: 'tests', detail: 'A missing test or a flaky one', icon: FlaskConical },
   { name: 'docs', detail: 'Docs or messages that disagree with the code', icon: BookOpen },
 ];
+/** The backend's TaskCommand reads it right after /contribute; a focus may follow it. */
+const SERIES = { name: 'series', detail: 'Several changes toward one goal you choose', icon: ListOrdered };
 const BACKPORTS = 'Merged pull requests';
 /** The words that open a list of stored items to pick from, anywhere in the draft. */
 export const PICKS: Record<string, { kind: ComposerItemKind; label: string; icon: ReactNode }> = {
@@ -85,11 +87,11 @@ function pickSearch(cursor: Cursor): PickSearch | null {
   return { ...found, query: found.query.slice(match[2].length + 1), kind: match[2].toLowerCase() };
 }
 
-/** The word after /contribute, which in a composer in no repository comes after its @repo- on either side. */
-function focusSearch(cursor: Cursor, scoped: boolean): Search | null {
-  const match = (scoped ? /^\s*(?:\/contribute[ \t]+@repo-\S+|@repo-\S+[ \t]+\/contribute)[ \t]+(\S*)$/i : /^\s*\/contribute[ \t]+(\S*)$/i)
-    .exec(cursor.value.slice(0, cursor.caret));
-  return match === null ? null : word(cursor, match[1]);
+/** The word after /contribute or its series, which in a composer in no repository comes after its @repo- on either side. */
+function focusSearch(cursor: Cursor, scoped: boolean): Search & { series: boolean } | null {
+  const match = (scoped ? /^\s*(?:\/contribute[ \t]+@repo-\S+|@repo-\S+[ \t]+\/contribute)[ \t]+(series[ \t]+)?(\S*)$/i
+    : /^\s*\/contribute[ \t]+(series[ \t]+)?(\S*)$/i).exec(cursor.value.slice(0, cursor.caret));
+  return match === null ? null : { ...word(cursor, match[2]), series: match[1] !== undefined };
 }
 
 /** One choice in the list; the draft keeps the caret while it is clicked. */
@@ -160,7 +162,7 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
     .sort((a, b) => Number(leads(b)) - Number(leads(a)));
   const focusWord = current === null || agents !== undefined || search !== null || found !== null || pickWord !== null ? null : focusSearch(current, scoped);
   // A word that names no focus closes the list, so Enter sends it as the user's own instructions.
-  const focuses = focusWord === null ? null : FOCUSES.filter(each => each.name.startsWith(focusWord.query.toLowerCase()));
+  const focuses = focusWord === null ? null : (focusWord.series ? FOCUSES : [...FOCUSES, SERIES]).filter(each => each.name.startsWith(focusWord.query.toLowerCase()));
   const focusing = focuses !== null && focuses.length > 0 ? focuses : null;
   const listing = search !== null || pickWord !== null || found !== null || focusing !== null;
   const before = current === null || listing ? null : draft.slice(0, current.caret);

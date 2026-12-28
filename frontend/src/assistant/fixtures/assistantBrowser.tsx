@@ -701,7 +701,7 @@ async function sendsWordsToARepository(): Promise<void> {
     enter(input);
     await settle();
     assert(String(input.value) === '@repo-repository /contribute '
-      && JSON.stringify(options().map(text => /^[a-z]+/.exec(text)?.[0])) === '["bug","performance","cleanup","tests","docs"]',
+      && JSON.stringify(options().map(text => /^[a-z]+/.exec(text)?.[0])) === '["bug","performance","cleanup","tests","docs","series"]',
       `After /contribute, it offers its focus words: ${input.value} ${options()}`);
     changeInput(input, '/co');
     await settle();
@@ -713,7 +713,10 @@ async function sendsWordsToARepository(): Promise<void> {
     await settle();
     enter(input);
     await settle();
-    assert(String(input.value) === '/contribute @repo-repository ' && options().length === 5, `Then its focus words: ${input.value} ${options()}`);
+    assert(String(input.value) === '/contribute @repo-repository ' && options().length === 6, `Then its focus words: ${input.value} ${options()}`);
+    changeInput(input, '/contribute @repo-repository series ');
+    await settle();
+    assert(options().length === 5, `A series takes one of the kinds too: ${options()}`);
     changeInput(input, '/contribute @repo-repository cl');
     await settle();
     enter(input);

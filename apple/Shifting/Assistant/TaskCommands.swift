@@ -54,13 +54,15 @@ struct TaskCommandSuggestions: View {
     Option(icon: "git-branch", title: "@backport", detail: "Backport a PR through related workspaces", text: "@backport "),
   ]
 
-  /// The Mac's TaskCommand.FOCUSES: the word after /contribute and its repository that narrows it to one kind of change.
+  /// The Mac's TaskCommand.FOCUSES: the word after /contribute and its repository that narrows it to one kind of change. Its series
+  /// comes last, and one of the kinds may follow it.
   static let focuses = [
     (name: "bug", detail: "A problem users hit, with a regression test", icon: "bug"),
     (name: "performance", detail: "Faster or leaner, with before and after numbers", icon: "gauge"),
     (name: "cleanup", detail: "Simpler code, same behavior", icon: "eraser"),
     (name: "tests", detail: "A missing test or a flaky one", icon: "flask-conical"),
     (name: "docs", detail: "Docs or messages that disagree with the code", icon: "book-open"),
+    (name: "series", detail: "Several changes toward one goal you choose", icon: "list-ordered"),
   ]
 
   /// The @ button's shortcuts. @repo- and /contribute lead the message, so words already typed move after the @repo- whose
@@ -117,9 +119,12 @@ struct TaskCommandSuggestions: View {
         Option(icon: "book-marked", title: $0, text: "\(slot.head)@repo-\(tag($0, among: repositories)) \(slot.tail)")
       })
     }
-    if let match = draft.wholeMatch(of: /(?i)(\s*(?:\/contribute[ \t]+@repo-\S+|@repo-\S+[ \t]+\/contribute)[ \t]+)(\S*)/) {
-      let typed = match.2.lowercased()
-      return (.focus, focuses.filter { $0.name.hasPrefix(typed) }.map { Option(icon: $0.icon, title: $0.name, detail: $0.detail, text: "\(match.1)\($0.name) ") })
+    if let match = draft.wholeMatch(of: /(?i)(\s*(?:\/contribute[ \t]+@repo-\S+|@repo-\S+[ \t]+\/contribute)[ \t]+)(series[ \t]+)?(\S*)/) {
+      let typed = match.3.lowercased()
+      let offered = match.2 == nil ? focuses[...] : focuses.dropLast()
+      return (.focus, offered.filter { $0.name.hasPrefix(typed) }.map {
+        Option(icon: $0.icon, title: $0.name, detail: $0.detail, text: "\(match.1)\(match.2 ?? "")\($0.name) ")
+      })
     }
     // A slash command leads the message, or follows its @repo-.
     if let match = draft.wholeMatch(of: /(?i)(\s*(?:@repo-\S+[ \t]+)?)(\/\S*)/) {
@@ -161,12 +166,12 @@ struct TaskCommandSuggestions: View {
     }
   }
 
-  /// A menu's panel: a quiet label, then rows of an icon's tile, a title and one line of description; five rows at most.
+  /// A menu's panel: a quiet label, then rows of an icon's tile, a title and one line of description; six rows at most.
   private func panel(_ title: String, options: [Option]) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(title).slateText(.caption).foregroundStyle(Slate.mutedForeground)
         .padding(EdgeInsets(top: 12, leading: 12, bottom: 4, trailing: 12))
-      ForEach(Array(options.prefix(5)), id: \.text) { option in
+      ForEach(Array(options.prefix(6)), id: \.text) { option in
         Button { pick(option.text) } label: { row(option) }
           .buttonStyle(.plain)
       }

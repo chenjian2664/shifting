@@ -172,7 +172,8 @@ public class AssistantService
             work to go out: use send_answers, with all they said about that PR in words, and start no task for it. When it needs the user's look,
             or the app refuses, say what they have to look at. When they want it done differently, or it is not ready, start_task gives its task
             their words.
-            To find and fix one small, worthwhile problem in a repository, start_task with its workspace and command contribute.
+            To find and fix one small, worthwhile problem in a repository, start_task with its workspace and command contribute. For a series of
+            contributions toward one goal, the command is contribute_series; its task asks the user to choose the goal before it changes anything.
             To backport a pull request, start_task with the workspace it goes to and command backport. It need not be merged yet: Shifting
             waits for it to merge, then opens the backport pull request.
             When the user's latest message states a standing choice for their work, such as "always…", "never…", "from now on…" or

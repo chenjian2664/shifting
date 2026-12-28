@@ -316,15 +316,21 @@ export async function runComposer() {
       await key('Enter');
       const options = () => [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')];
       assert(value() === '/contribute ' && view.host.querySelector('.agt-backport-hint') === null && view.sends.length === 0
-        && JSON.stringify(options().map(each => each.firstChild?.nextSibling?.textContent)) === '["bug","performance","cleanup","tests","docs"]'
+        && JSON.stringify(options().map(each => each.firstChild?.nextSibling?.textContent)) === '["bug","performance","cleanup","tests","docs","series"]'
         && options().every(each => each.getAttribute('aria-selected') === 'false') && !input.hasAttribute('aria-activedescendant'),
         'Choosing contribute offers the focus words with none chosen');
       await key('ArrowUp');
-      assert(input.getAttribute('aria-activedescendant')?.endsWith('-docs') === true, 'ArrowUp from no focus chooses the last one');
+      assert(input.getAttribute('aria-activedescendant')?.endsWith('-series') === true, 'ArrowUp from no focus chooses the last one');
       await type('/contribute PER');
       assert(options().length === 1 && option()?.getAttribute('aria-selected') === 'true', 'A typed letter picks the matching focus');
       await key('Enter');
       assert(value() === '/contribute performance ' && option() === null && view.sends.length === 0, 'Enter completes the focus without sending');
+      await type('/contribute se'); await key('Enter');
+      assert(value() === '/contribute series ' && view.sends.length === 0
+        && JSON.stringify(options().map(each => each.firstChild?.nextSibling?.textContent)) === '["bug","performance","cleanup","tests","docs"]'
+        && options().every(each => each.getAttribute('aria-selected') === 'false'), 'A series offers its focus words with none chosen');
+      await type('/contribute series PER'); await key('Enter');
+      assert(value() === '/contribute series performance ' && option() === null && view.sends.length === 0, 'Enter completes the focus of a series');
       await type('/contribute flaky');
       assert(option() === null, 'A word that names no focus closes the list');
       await type('@'); await key('Tab');

@@ -2263,6 +2263,17 @@ automation setting decides how far it goes. Leave **Auto-merge** off for these
 tasks: review and confirm the change yourself before it merges, so the
 contribution is your work, not only the agent's.
 
+For larger work toward one goal, put **series** after the command, as in
+`/contribute series` or `/contribute series performance metadata listing`. The task
+first surveys the code, leaves out what others work on or a maintainer declined,
+then shows up to three directions, each with where it ends, what proves it, its
+risks, and its changes in order. Nothing is committed until you choose one. The
+changes then become one pull request with ordered commits, or separate pull requests
+that don't need each other, three at most to begin with. The whole plan is saved as
+an Epic in **Work items**, which nobody else sees, with an item for each change that
+is left; start the next one there when reviewers are ready. A pull request is never
+built on another one's branch.
+
 While a task starts, one line under your message names the step it is on and how
 long it has taken. Click the line to see every step. You can already type:
 **Run next** lines up a message for after the first turn, and words you have not
