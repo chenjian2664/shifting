@@ -909,6 +909,32 @@ class TestRuleObserver
     }
 
     @Test
+    void aStartThatEndsWhileTheRecordIsLookedAtIsNotMadeAgain()
+    {
+        String id = on("""
+                when: pull-request-updated
+                does: review
+                agrees-when: reviewed
+                """);
+        candidates(pullRequest(7, "octocat", null, null, SAVED.plusSeconds(60), "clean"));
+        when(work.starting(any())).thenReturn(true);
+        tick(Duration.ofMinutes(2));
+        RuleRun starting = rules.record(id).getFirst();
+        assertThat(starting.authorization()).isPresent();
+        assertThat(starting.starting()).isTrue();
+
+        // It ends once the next pass has read the record.
+        RuleRun done = starting.started("review:review-7").because("it names you").finished(RuleRun.Outcome.STARTED);
+        when(work.starting(any())).thenAnswer(_ -> {
+            runs.save(done);
+            return false;
+        });
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).containsExactly(done);
+        verify(work, times(1)).start(any(), any());
+    }
+
+    @Test
     void aSuggestionStillStartingWhenShiftingStoppedIsSetAsideAndOthersTakeTheirWorksVerdict()
     {
         String id = on("""

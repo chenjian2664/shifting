@@ -302,7 +302,8 @@ public class RuleObserver
             }
             for (RuleRun run : record) {
                 if (run.authorization().isPresent() && !run.key().contains(":ready:") && !run.needsReconciliation() && run.starting() && !work.starting(run)) {
-                    work.start(rule, run);
+                    // As in judge: the start may have ended, and saved what came of it, after this pass read the record.
+                    runs.find(run.ruleId(), run.key()).filter(RuleRun::starting).ifPresent(left -> work.start(rule, left));
                 }
             }
         }
