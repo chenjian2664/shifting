@@ -88,6 +88,10 @@ export class Memo {
     return conversation !== undefined && this.conversations.has(conversation);
   }
 
+  remember(conversations: string[]): void {
+    for (const id of conversations) this.conversations.add(id);
+  }
+
   /** Without a key there's no memo here, and nothing can go in it. */
   get ready(): boolean {
     return this.keys.length > 0;

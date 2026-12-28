@@ -32,14 +32,15 @@ const acceptChunk: ChatFeedHost['fetchFile'] = async (_server, path, init) =>
   Response.json(Number(/at=(\d+)/.exec(path)?.[1] ?? 0) + (init.body as Uint8Array).length);
 
 /** A helper that hands chat over as the real one does: what waits as bytes, a few at a time, so frames and characters are cut anywhere. */
-function connect(most = 37, disk: { kept: Partial<ChatUnsent> } = { kept: {} }, github = JANE) {
+function connect(most = 37, disk: { kept: Partial<ChatUnsent> } = { kept: {} }, github = JANE, membership: { key?: string; joinedAt?: number } = {}) {
   let waiting = Buffer.alloc(0);
   let state = 'connecting';
   let run: string | undefined;
   let memo: { keys: string[]; devices: object[] } | undefined;
   const sent: { kind: string; [field: string]: unknown }[] = [];
   const helper = vi.fn<ChatFeedHost['helper']>(async (operation, payload) => {
-    if (operation === 'serverStatus') return { server: { host: 'chat.example.com', account: { github } } };
+    if (operation === 'serverStatus') return { server: { host: 'chat.example.com', key: membership.key,
+      account: { github, devices: [{ deviceID: WORDS.toUpperCase(), thisDevice: true, joinedAt: membership.joinedAt ?? 1 }] } } };
     if (operation === 'chatSend') {
       if (state !== 'connected') throw new Error('Chat isn’t connected now.');
       const { frame } = JSON.parse((payload as { frame: string }).frame) as { frame: { kind: string } };
@@ -171,6 +172,93 @@ it('goes on with what hadn’t gone when Shifting last ran, for the same person 
   await third.turnOff();
   expect(disk.kept).toEqual({});
   for (const { feed } of [first, second, other, third]) feed.close();
+});
+
+it('keeps unsent messages and files with the same server key and device membership', async () => {
+  const disk: { kept: Partial<ChatUnsent> } = { kept: {} };
+  const membership = { key: 'a'.repeat(64), joinedAt: 10 };
+  const first = connect(37, disk, JANE, membership);
+  await first.connected('one');
+  await first.says(people, talk(), { kind: 'caughtUp' });
+  first.drop();
+  await first.feed.hint();
+  await first.feed.act({ kind: 'send', id: WORDS, conversation: TALK, text: 'For this server' });
+  first.feed.files.give(LOG.id, new Uint8Array(5));
+  const saved = structuredClone(disk.kept);
+  const same = connect(37, disk, JANE, { ...membership, key: membership.key.toUpperCase() });
+  await same.connected('restart');
+  expect(same.feed.now.outbox).toMatchObject([{ id: WORDS }]);
+  same.feed.close();
+  for (const changed of [{ ...membership, key: 'b'.repeat(64) }, { ...membership, joinedAt: 11 }]) {
+    const next = connect(37, { kept: saved }, JANE, changed);
+    await next.connected('restart');
+    expect(next.feed.now.outbox).toEqual([]);
+    next.feed.close();
+  }
+  membership.joinedAt++;
+  await first.connected('another membership');
+  await first.says(people, talk(), { kind: 'caughtUp' });
+  expect(first.feed.now.outbox).toEqual([]);
+  expect(first.feed.files.has(LOG)).toBe(false);
+  expect(first.sent.filter(({ kind }) => kind === 'send')).toEqual([]);
+  first.feed.close();
+});
+
+it('does not send to a new connection while the helper is checking its account', async () => {
+  const membership = { joinedAt: 1 };
+  const { feed, helper, sent, connected, says } = connect(37, { kept: {} }, JANE, membership);
+  await connected('one');
+  await says(people, talk(), { kind: 'caughtUp' });
+  let started: () => void = () => {};
+  let resume: () => void = () => {};
+  const checking = new Promise<void>(resolve => { started = resolve; });
+  const finish = new Promise<void>(resolve => { resume = resolve; });
+  const request = helper.getMockImplementation();
+  if (!request) throw new Error('Missing helper');
+  helper.mockImplementation(async (operation, payload) => {
+    if (operation === 'serverStatus') {
+      started();
+      await finish;
+    }
+    return request(operation, payload);
+  });
+  const changing = connected('two');
+  await checking;
+  await feed.act({ kind: 'send', id: WORDS, conversation: TALK, text: 'For the original account' });
+  await vi.advanceTimersByTimeAsync(0);
+  membership.joinedAt++;
+  resume();
+  await changing;
+  await says(people, talk(), { kind: 'caughtUp' });
+  expect(sent.filter(({ kind }) => kind === 'send')).toEqual([]);
+  expect(feed.now.outbox).toEqual([]);
+  feed.close();
+});
+
+it('remembers what was a private note across a restart even when the server no longer names the memo', async () => {
+  const disk: { kept: Partial<ChatUnsent> } = { kept: {} };
+  const keys = [Buffer.alloc(32, 1).toString('base64')];
+  const first = connect(37, disk);
+  first.setMemo({ keys, devices: [] });
+  await first.connected('one');
+  await first.says({ ...people, memo: { conversation: TALK, github: JANE } }, { kind: 'caughtUp' });
+  first.drop();
+  await first.feed.hint();
+  await first.feed.act({ kind: 'send', id: WORDS, conversation: TALK, text: 'For me alone' });
+  first.feed.close();
+
+  const next = connect(37, disk);
+  await next.connected('two');
+  await next.says(people, talk(), { kind: 'caughtUp' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(next.sent.filter(({ kind }) => kind === 'send')).toEqual([]);
+  expect(next.feed.now.outbox).toMatchObject([{ id: WORDS, text: 'For me alone' }]);
+  next.setMemo({ keys, devices: [] });
+  await next.connected('three');
+  await next.says(people, talk(), { kind: 'caughtUp' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(next.sent.filter(({ kind }) => kind === 'send')).toEqual([{ kind: 'send', id: WORDS, conversation: TALK, text: '', sealed: expect.any(String) as string }]);
+  next.feed.close();
 });
 
 it('lets everything else go on in between, however much a server sends at once', async () => {

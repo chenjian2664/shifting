@@ -16,7 +16,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { MOST_FILE, pictureType, SEAL_BYTES, type ChatFile, type ChatRefusal } from './chat';
+import { checkedChatFile, MOST_FILE, MOST_SMALL, pictureType, SEAL_BYTES, UUID, type ChatFile, type ChatRefusal } from './chat';
 import type { MemoFile } from './memo';
 
 /** The server this Mac is on; a private one also with the key it must have, as the start of its hash in hex. */
@@ -81,6 +81,7 @@ async function bytesIn(reply: Response, piece: boolean): Promise<Bytes> {
 /** Tries again after a wait that doubles, while `again` says it's worth it. */
 async function tries<T>(work: () => Promise<T>, signal?: AbortSignal, again = mayPass): Promise<T> {
   for (let failed = 1; ; failed++) {
+    signal?.throwIfAborted();
     try { return await work(); }
     catch (error) {
       if (signal?.aborted === true || failed === TRIES || !again(error)) throw error;
@@ -100,6 +101,7 @@ export class ChatFiles {
   /** What the window gave to send, until the server has its message. */
   private readonly given = new Map<string, Given>();
   private readonly small = new Map<string, Bytes>();
+  private account = new AbortController();
   private way: Promise<{ server: ChatServer; token: string }> | null = null;
   private pass: ((token: string) => void) | null = null;
   private running = 0;
@@ -113,6 +115,7 @@ export class ChatFiles {
 
   /** A new connection may be to another server, which mustn't see this one's pass. */
   startOver(): void {
+    this.pass = null;
     this.way = null;
   }
 
@@ -141,6 +144,8 @@ export class ChatFiles {
   /** Someone else may turn chat on next. */
   forget(): void {
     this.startOver();
+    this.account.abort();
+    this.account = new AbortController();
     this.given.clear();
     this.small.clear();
   }
@@ -183,9 +188,10 @@ export class ChatFiles {
   }
 
   private async pieces(id: string, size: number): Promise<Bytes> {
+    const { signal } = this.account;
     const all = new Uint8Array(size);
     for (let at = 0; at < size;) {
-      const piece = await this.piece(id, at);
+      const piece = await this.piece(id, at, signal);
       all.set(piece.subarray(0, size - at), at);
       at += piece.length;
     }
@@ -194,27 +200,37 @@ export class ChatFiles {
 
   /** What the window's own addresses show, a picture's `small/` one, and what they `save/`, a file by its size and name. Only what starts as a picture is ever given as one. */
   async answer(address: string): Promise<Response> {
-    const { pathname, searchParams } = new URL(address);
-    const [how, id] = pathname.split('/');
-    const size = Number(searchParams.get('size'));
+    // The protocol is reachable independently of chat:save, so validate before using any address with a bearer token.
+    const url = URL.parse(address);
+    if (url === null || url.protocol !== 'shifting-chat:' || url.host !== '' || url.hash !== '') return new Response(null, { status: 400 });
+    const [how, id, extra] = url.pathname.split('/');
+    if (extra !== undefined || !UUID.test(id)) return new Response(null, { status: 400 });
     try {
-      if (how === 'small') {
+      if (how === 'small' && url.search === '') {
         const small = await this.smallOf(id);
-        const type = pictureType(small);
+        const type = small.length <= MOST_SMALL ? pictureType(small) : null;
         return type === null ? new Response(null, { status: 415 }) : new Response(small, { headers: { 'Content-Type': type } });
       }
-      return new Response(this.host.memo(id) === null ? this.stream(id, size, await this.piece(id, 0)) : await this.read(id, size), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(size),
-        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(searchParams.get('name') ?? '').replace(/['()*]/g, sign => `%${sign.charCodeAt(0).toString(16)}`)}` } });
+      const file = checkedChatFile({ id, size: Number(url.searchParams.get('size')), name: url.searchParams.get('name') });
+      if (how !== 'save' || file === null) return new Response(null, { status: 400 });
+      const { name, size } = file;
+      const { signal } = this.account;
+      const body = this.host.memo(id) === null ? this.stream(id, size, await this.piece(id, 0, signal), signal) : await this.read(id, size);
+      return new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(size),
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, sign => `%${sign.charCodeAt(0).toString(16)}`)}` } });
     }
     catch (error) { return new Response(null, { status: error instanceof Refused ? error.status : 504 }); }
   }
 
-  private stream(id: string, size: number, first: Bytes): ReadableStream<Bytes> {
+  private stream(id: string, size: number, first: Bytes, account: AbortSignal): ReadableStream<Bytes> {
     const stop = new AbortController();
+    const signal = AbortSignal.any([account, stop.signal]);
     let at = 0;
     return new ReadableStream({
       pull: async to => {
-        const piece = at === 0 ? first : await this.piece(id, at, stop.signal);
+        signal.throwIfAborted();
+        const piece = at === 0 ? first : await this.piece(id, at, signal);
+        if (piece.length > size - at) throw new Error('The file exceeds its stated size.');
         at += piece.length;
         to.enqueue(piece);
         if (at >= size) to.close();
@@ -227,7 +243,9 @@ export class ChatFiles {
     let bytes = this.given.get(id)?.small ?? this.small.get(id);
     if (bytes === undefined) {
       const memo = this.host.memo(id);
-      bytes = await tries(() => this.request(`${id}/small`));
+      const { signal } = this.account;
+      bytes = await tries(() => this.request(`${id}/small`, { signal }), signal);
+      signal.throwIfAborted();
       if (memo !== null) bytes = opened(memo, bytes, 'small');
     }
     this.keep(id, bytes);
@@ -242,8 +260,9 @@ export class ChatFiles {
     for (const [each, { length }] of [...this.small].reverse()) if ((room -= length) < 0) this.small.delete(each);
   }
 
-  private async piece(id: string, at: number, signal?: AbortSignal): Promise<Bytes> {
+  private async piece(id: string, at: number, signal: AbortSignal): Promise<Bytes> {
     const bytes = this.given.get(id)?.bytes.subarray(at) ?? await tries(() => this.request(`${id}?at=${at}`, { signal }, true), signal);
+    signal.throwIfAborted();
     if (bytes.length === 0) throw new Error('The file ends early.');
     return bytes;
   }
@@ -258,8 +277,10 @@ export class ChatFiles {
     else this.running++;
     try {
       for (let again = false; ; again = true) {
+        init.signal?.throwIfAborted();
         const way = this.way ??= this.open();
         const { server, token } = await way;
+        if (this.way !== way) throw new Refused(401);
         const signal = AbortSignal.any([AbortSignal.timeout(REQUEST_MS), ...init.signal == null ? [] : [init.signal]]);
         const reply = await this.host.fetch(server, path, { ...init, signal, headers: { Authorization: `Bearer ${token}` } });
         const bytes = await bytesIn(reply, piece);

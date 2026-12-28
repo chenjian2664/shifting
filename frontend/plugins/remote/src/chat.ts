@@ -615,7 +615,8 @@ const LAST = 8.64e15;
 const whole = (least: number): Check => value => kept(value, Number.isInteger(value) && (value as number) >= least && (value as number) <= LAST);
 const atMost = (most: number): Check => value => kept(whole(1)(value), (value as number) <= most);
 const flag: Check = value => kept(value, typeof value === 'boolean');
-const uuid: Check = value => (pattern(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)(value) as string).toLowerCase();
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const uuid: Check = value => (pattern(UUID)(value) as string).toLowerCase();
 /** No control characters but line breaks and tabs. */
 const text = (most: number): Check => value => kept(value, typeof value === 'string' && value.length <= most && !/[^\P{Cc}\n\t]|\p{Cs}/u.test(value));
 /** Words a person wrote: text that isn't blank. */

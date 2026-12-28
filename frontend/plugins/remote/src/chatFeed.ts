@@ -24,8 +24,14 @@ function workOf({ conversations }: ChatState, id: string, messages: ChatMessage[
   return new Map(messages.map(message => [message.id, [...held, ...past?.messages ?? []].find(each => each.id === message.id)?.work]));
 }
 
-/** What hadn't gone yet, and whose it is: it mustn't go to another server, or as someone else. */
-export type ChatUnsent = { server: string; from: number; messages: ChatOutgoing[] };
+/** A device's membership survives restarts. Leaving and joining again gives it a new joinedAt, even with the same GitHub identity. */
+type Membership = { server: string; key?: string; from: number; deviceID: string; joinedAt: number };
+export type ChatUnsent = Membership & { memo: string[]; messages: ChatOutgoing[] };
+
+function belongsTo(saved: Partial<Membership>, current: Membership): boolean {
+  return saved.server === current.server && saved.key === current.key && saved.from === current.from
+    && saved.deviceID === current.deviceID && saved.joinedAt === current.joinedAt;
+}
 
 export type ChatFeedHost = {
   /** One operation on the helper that keeps the server connection. */
@@ -80,7 +86,7 @@ export class ChatFeed {
   /** It caught up once since chat came on, so what comes now is new to this Mac's person. */
   private caughtUp = false;
   /** Whose messages are kept on disk, once what waited there from the last time is here. */
-  private whose: Omit<ChatUnsent, 'messages'> | null = null;
+  private whose: Membership | null = null;
   private hinted = false;
   private draining: Promise<void> | null = null;
   /** Frames go out one at a time, in the order they were said. */
@@ -89,7 +95,7 @@ export class ChatFeed {
 
   constructor(private readonly host: ChatFeedHost) {
     this.files = new ChatFiles({
-      server: async () => (await host.helper('serverStatus')).server as { host: string; key?: string } | undefined ?? null,
+      server: async () => this.whose === null ? null : { host: this.whose.server, key: this.whose.key },
       fetch: host.fetchFile,
       askPass: () => this.send({ kind: 'pass' }),
       memo: id => this.memo.file(id),
@@ -142,16 +148,31 @@ export class ChatFeed {
     const chat = (value ?? {}) as { state?: unknown; run?: unknown; frames?: unknown; memo?: { keys: string[]; devices: ChatMemoDevice[] } };
     if (!LINKS.includes(chat.state)) return;
     const link = chat.state as ChatLink;
-    const run = typeof chat.run === 'string' ? chat.run : null;
+    const run = link !== 'off' && typeof chat.run === 'string' ? chat.run : null;
     const events: ChatEvent[] = [{ kind: 'link', link }];
     const starts = run !== null && run !== this.run && link === 'connected';
     if (run !== this.run) {
+      this.files.startOver();
       this.partial = Buffer.alloc(0);
       if (run !== null) events.push({ kind: 'run' });
-      // One that dropped before it was asked what this Mac missed starts over with the next connection.
-      this.run = starts ? run : null;
+      // Keep queued sends out of the new connection while the helper checks whose it is.
+      this.run = null;
       this.takesFiles = false;
     }
+    if (starts || this.whose === null && link === 'connected' && this.state.people === null && chat.frames) {
+      const current = await this.membership();
+      if (this.whose !== null && current === null) {
+        // The welcome may arrive before the account. Wait for it without throwing away anything this person hasn't sent yet.
+        this.run = null;
+        this.apply([{ kind: 'link', link: 'connecting' }]);
+        return;
+      }
+      if (current !== null) {
+        if (this.whose !== null && !belongsTo(this.whose, current)) this.apply([{ kind: 'link', link: 'off' }]);
+        if (this.whose === null) this.restore(current);
+      }
+    }
+    if (starts) this.run = run;
     const { keys, devices = [] } = chat.memo ?? {};
     if (JSON.stringify(devices) !== JSON.stringify(this.state.memoDevices)) events.push({ kind: 'memoDevices', devices });
     events.push(...this.memo.take(keys, this.state.conversations[this.state.people?.memo?.conversation ?? '']));
@@ -250,9 +271,9 @@ export class ChatFeed {
 
   /** A connection asks for what this Mac missed, and says what it works in once that's known: GitHub may take its time. */
   private async begin(): Promise<void> {
-    this.files.startOver();
-    if (this.whose === null) await this.restore();
+    const run = this.run;
     void this.host.repositories().then(repositories => {
+      if (run !== this.run) return;
       const names = [...new Set(repositories.map(name => name.toLowerCase()))].filter(name => CHAT_REPOSITORY.test(name)).slice(0, MOST_REPOSITORIES);
       return this.send({ kind: 'repositories', repositories: names });
     }).catch(() => undefined);
@@ -260,23 +281,36 @@ export class ChatFeed {
     await this.send({ kind: 'catchUp', seen }).catch(() => undefined);
   }
 
+  private async membership(): Promise<Membership | null> {
+    const now = (await this.host.helper('serverStatus').catch(() => null))?.server as RemoteServerStatus | undefined;
+    const from = now?.account?.github?.id;
+    const device = now?.account?.devices.find(each => each.thisDevice);
+    if (now === undefined || from === undefined || device === undefined || device.joinedAt <= 0 || now.key !== undefined && !/^[0-9a-f]{64}$/i.test(now.key)) return null;
+    return { server: now.host, key: now.key?.toUpperCase(), from, deviceID: device.deviceID.toLowerCase(), joinedAt: device.joinedAt };
+  }
+
   /**
    * What hadn't gone when Shifting last ran is back in the outbox before this Mac hears what it missed, which takes out what did arrive. Files
    * were only in memory, so a message with some waits for its person.
    */
-  private async restore(): Promise<void> {
-    const now = (await this.host.helper('serverStatus').catch(() => null))?.server as RemoteServerStatus | undefined;
-    const me = now?.account?.github?.id;
-    if (now === undefined || me === undefined) return;
-    const { server, from, messages = [] } = this.host.unsent.read();
-    this.apply((server === now.host && from === me ? messages : []).flatMap(({ unsent, why, there: _there, ...message }): ChatEvent[] =>
-      [{ kind: 'sending', message }, ...unsent || message.files !== undefined ? [{ kind: 'unsent', id: message.id, why } as const] : []]));
-    this.whose = { server: now.host, from: me };
+  private restore(current: Membership): void {
+    const saved = this.host.unsent.read();
+    const { memo, messages = [] } = saved;
+    if (belongsTo(saved, current) && Array.isArray(memo)) {
+      // A server needn't name the memo again. Restoring its notes as ordinary chat would send their words in the clear.
+      this.memo.remember(memo);
+      this.apply(messages.flatMap(({ unsent, why, there: _there, ...message }): ChatEvent[] =>
+        [{ kind: 'sending', message }, ...unsent || message.files !== undefined ? [{ kind: 'unsent', id: message.id, why } as const] : []]));
+    }
+    this.whose = current;
     this.keepOutbox();
   }
 
   private keepOutbox(): void {
-    if (this.whose !== null) this.keep(this.state.outbox.length === 0 ? {} : { ...this.whose, messages: this.state.outbox });
+    if (this.whose === null) return;
+    const messages = this.state.outbox;
+    const memo = [...new Set(messages.flatMap(({ conversation }) => conversation !== undefined && this.memo.is(conversation) ? [conversation] : []))];
+    this.keep(messages.length === 0 ? {} : { ...this.whose, memo, messages });
   }
 
   /** A full disk costs only this. */
@@ -288,7 +322,7 @@ export class ChatFeed {
   /** One thing the window asks for. A message goes to the outbox first, and stays there until the server sends it back; an edit settles once it does. */
   async act(value: unknown): Promise<void> {
     const action = checkedChatAction(value);
-    if (action === null) throw new Error('Chat can’t send that.');
+    if (action === null || this.state.link === 'off' || this.state.link === 'unknown') throw new Error('Chat can’t send that.');
     if (action.kind === 'send') {
       const { kind: _kind, ...message } = action;
       const { files = [] } = message;
@@ -379,7 +413,8 @@ export class ChatFeed {
   }
 
   private async deliverAll(): Promise<void> {
-    const next = () => this.state.outbox.find(({ id, unsent, conversation }) => !unsent && !this.went.has(id) && (this.memo.ready || !this.memo.is(conversation)));
+    const next = () => this.run === null || this.state.link !== 'connected' ? undefined
+      : this.state.outbox.find(({ id, unsent, conversation }) => !unsent && !this.went.has(id) && (this.memo.ready || !this.memo.is(conversation)));
     while (this.wanted) {
       this.wanted = false;
       for (let waiting = next(); waiting !== undefined; waiting = next()) {
@@ -404,10 +439,11 @@ export class ChatFeed {
     if (message === undefined) return false;
     const { conversation, githubID, text, files, replyTo, thread } = message;
     const frame = { kind: 'send', id, conversation, githubID, text, files, replyTo, thread } as const;
+    const run = this.run;
     const gone = await this.send(this.memo.is(conversation) ? { ...frame, ...this.memo.words(message), files: files?.map(sealedFile) } : frame).then(() => true, () => false);
     if (gone) {
       setTimeout(() => {
-        if (this.state.link === 'connected' && this.waiting(id) !== undefined) this.apply([{ kind: 'unsent', id }]);
+        if (this.run === run && this.state.link === 'connected' && this.waiting(id) !== undefined) this.apply([{ kind: 'unsent', id }]);
       }, ECHO_MS).unref?.();
     }
     return gone;
@@ -452,7 +488,11 @@ export class ChatFeed {
 
   private send(frame: ChatAction & { sealed?: string } | { kind: 'share'; id: string; conversation: string; work: ChatWork } | { kind: 'pass' } | { kind: 'repositories'; repositories: string[] } | { kind: 'catchUp'; seen: { conversation: string; change: number }[] }): Promise<void> {
     if (!this.takesFiles && (frame.kind === 'pass' || frame.kind === 'listFiles' || frame.kind === 'dropFile')) return Promise.reject(new Error('The server takes no files now.'));
-    const next = this.sent.then(() => this.host.helper('chatSend', { frame: JSON.stringify({ type: 'chat', frame }) }));
+    const run = this.run;
+    const next = this.sent.then(() => {
+      if (run === null || this.run !== run || this.state.link !== 'connected') throw new Error('Chat isn’t connected now.');
+      return this.host.helper('chatSend', { frame: JSON.stringify({ type: 'chat', frame }) });
+    });
     this.sent = next.catch(() => undefined);
     return next.then(() => undefined);
   }

@@ -156,6 +156,41 @@ it('asks for a new pass when the server wants one, and never shows one server an
   expect(asked).toHaveLength(4);
 });
 
+it('refuses malformed file addresses before making any authenticated request', async () => {
+  const { files, asked } = server();
+  for (const address of ['invalid', 'shifting-chat:small/unknown', `shifting-chat:small/${id(1)}/extra`, `shifting-chat:save/${id(1)}`,
+    chatFileAddress('save', { ...file(1, 4), name: 'a/b' }), chatFileAddress('save', file(1, 0)), chatFileAddress('save', file(1, 50_000_000))]) {
+    expect((await files.answer(address)).status).toBe(400);
+  }
+  expect(asked).toEqual([]);
+});
+
+it('stops downloads at sign-out, including a thumbnail that arrives after the next account signs in', async () => {
+  const { files, setTrouble, asked } = server();
+  const address = chatFileAddress('small', file(1, PNG.length));
+  let finish: () => void = () => { throw new Error('No thumbnail request'); };
+  setTrouble(() => new Response(new ReadableStream({
+    start(controller) {
+      finish = () => { controller.enqueue(Uint8Array.from(PNG)); controller.close(); };
+    },
+  })));
+  const old = files.answer(address);
+  await vi.advanceTimersByTimeAsync(0);
+  files.forget();
+  finish();
+  expect((await old).ok).toBe(false);
+  setTrouble(null);
+  expect((await files.answer(address)).status).toBe(404);
+  expect(asked).toHaveLength(2);
+});
+
+it('never saves more bytes than the file declared', async () => {
+  const { files, held } = server();
+  held.set(id(1), { bytes: PNG, size: PNG.length });
+  const saved = await files.answer(chatFileAddress('save', file(1, 2)));
+  await expect(saved.arrayBuffer()).rejects.toThrow('exceeds its stated size');
+});
+
 it('shows only what is a picture, and saves anything as a file of its name', async () => {
   const { files, held, asked } = server();
   const bytes = bytesOf(700_000);
