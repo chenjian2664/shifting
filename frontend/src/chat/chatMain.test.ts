@@ -108,6 +108,27 @@ it('opens what a link or notification names now, or once a page still loading li
   finally { feed.close(); }
 });
 
+it('keeps a link until the window that shows it listens, while the app still opens and in each new window', async () => {
+  // Its page is there long before the app is, which has to wait for the backend first.
+  const loaded = () => ({ isDestroyed: () => false, isLoading: () => false, send: vi.fn() });
+  let page = loaded();
+  const window = () => ({ isDestroyed: () => false, isFocused: () => true, webContents: page }) as unknown as BrowserWindow;
+  const { feed, open } = startChat({ helper: async () => ({}), workspaces: async () => [], find: async () => [], window, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json', work: NO_WORK });
+  try {
+    for (const link of ['join/AbCdEfGhIjKlMnOpQrStUv', 'join/BbCdEfGhIjKlMnOpQrStUv']) {
+      page = loaded();
+      open(link);
+      await new Promise(resolve => { setImmediate(resolve); });
+      expect(page.send).not.toHaveBeenCalled();
+      feed.snapshot();
+      expect(page.send.mock.calls).toEqual([['chat:open', link]]);
+      open('general');
+      await vi.waitFor(() => expect(page.send).toHaveBeenLastCalledWith('chat:open', 'general'));
+    }
+  }
+  finally { feed.close(); }
+});
+
 it('catches up on the chats even while the work they’re about can’t be read yet', async () => {
   const sent: string[] = [];
   const helper = async (operation: string, payload?: object) => {

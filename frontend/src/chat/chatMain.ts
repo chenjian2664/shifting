@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { createHash, X509Certificate } from 'node:crypto';
-import { Notification, session, type BrowserWindow, type Session } from 'electron';
+import { Notification, session, type BrowserWindow, type Session, type WebContents } from 'electron';
 import { inShort, webAddress } from '@shifting/remote/contracts';
 import { ChatFeed, type ChatFeedHost, type ChatUnsent } from '@shifting/remote/main';
 import { PrivateJsonFile } from '../privateFile';
@@ -99,15 +99,23 @@ export function startChat({ helper, workspaces, find, window, reveal, unsent, wo
     const page = window();
     if (page !== null && !page.isDestroyed() && !page.webContents.isDestroyed()) page.webContents.send(channel, payload);
   };
-  // A page still loading, as when the link starts Shifting, hears of it once it listens.
+  // A page listens once it has asked for the chats, which a new window's does only when the app in it has opened. Until then a link waits.
+  let listener: WebContents | undefined;
   let opening: string | null = null;
-  const open = (what: string) => {
-    opening = what;
-    void reveal().then(() => { if (window()?.webContents.isLoading() === false) listening(); }).catch(error => console.warn('Unable to open a chat', error));
-  };
-  const listening = () => {
+  const tell = () => {
     if (opening !== null) send('chat:open', opening);
     opening = null;
+  };
+  const open = (what: string) => {
+    opening = what;
+    void reveal().then(() => {
+      const page = window()?.webContents;
+      if (page !== undefined && page === listener && !page.isLoading()) tell();
+    }).catch(error => console.warn('Unable to open a chat', error));
+  };
+  const listening = () => {
+    listener = window()?.webContents;
+    tell();
   };
   const named = publicRepositories(find);
   const feed = new ChatFeed({
