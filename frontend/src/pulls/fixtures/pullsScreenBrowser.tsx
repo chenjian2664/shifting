@@ -2624,6 +2624,8 @@ export async function runPrivateThreads(answeredBy: 'task' | 'review' | 'history
       && host.textContent?.includes(`on carol’s comment · only the ${both ? 'agents see' : 'agent sees'} this`) === true,
       `Ask must bring carol’s private thread forward, with both agents on the user’s own pull request: ${both}`);
     if (retained) { changeInput(field, 'Which lookup does it avoid?'); await settle(); }
+    // The one before it was asked with the same key, within a double press on a quick machine.
+    otherKey(field);
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
     await settle();
     const expected = answeredBy === 'task'
