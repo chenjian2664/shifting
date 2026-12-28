@@ -29,11 +29,13 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ConnectGitHub
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.DeleteAccount;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Envelope;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Exchange;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.GitHubConnected;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Hello;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Leave;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Manage;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Paired;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Presence;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.PushToken;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Request;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Revoke;
@@ -1084,6 +1086,57 @@ class TestHostileDevices
     }
 
     @Test
+    void whoReadsNothingLeavesRoomForTheOthers()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        TestDevice sam = member(SAM, false, new TestDevice());
+        TestDevice silent = phoneOf(jane);
+        TestDevice janes = phoneOf(jane);
+        TestDevice sams = phoneOf(sam);
+        for (TestDevice phone : ImmutableList.of(silent, janes, sams)) {
+            phone.connect(port).greet(TestServerSocket.HOST);
+            phone.caughtUp();
+        }
+        // The networks take the first few, and the next one waits here.
+        silent.stopReading();
+        byte[] large = new byte[3 * 1024 * 1024];
+        for (int index = 0; index < 5; index++) {
+            jane.send(jane.envelope(UUID.randomUUID(), silent, large));
+        }
+        await(() -> ServerSocket.UNSENT.get() > large.length);
+        Thread.sleep(500);
+        long waits = ServerSocket.UNSENT.get();
+        assertThat(waits).isGreaterThan(large.length);
+        // Others leave room for one more and a half, which isn't for whoever has one waiting already.
+        long others = ServerSocket.MOST_UNSENT_IN_ALL - waits * 5 / 2;
+        ServerSocket.UNSENT.addAndGet(others);
+        try {
+            jane.send(jane.envelope(UUID.randomUUID(), janes, large));
+            assertThat(janes.closeCode()).isEqualTo(1013);
+            Envelope another = sam.envelope(UUID.randomUUID(), sams, large);
+            sam.send(another);
+            assertThat(sams.next()).isInstanceOfSatisfying(Envelope.class, came -> assertThat(came.id()).isEqualTo(another.id()));
+
+            // Cut off, the silent one still counts, as what was on its way to it stays in memory a while.
+            for (int index = 0; index < 200; index++) {
+                jane.send(new Exchange(silent.id, new byte[ServerFrame.MAX_EXCHANGE_BYTES]));
+            }
+            Presence seen = jane.presence();
+            while (!seen.deviceId().equals(silent.id) || seen.state() != Presence.State.AWAY) {
+                seen = jane.presence();
+            }
+            assertThat(ServerSocket.UNSENT.get() - others).isGreaterThan(large.length);
+            TestDevice again = janes.twin().connect(port);
+            again.greet(TestServerSocket.HOST);
+            assertThat(again.closeCode()).isEqualTo(1013);
+        }
+        finally {
+            ServerSocket.UNSENT.addAndGet(-others);
+        }
+    }
+
+    @Test
     void nothingComesInCompressed()
             throws Exception
     {
@@ -1480,7 +1533,8 @@ class TestHostileDevices
                 ImmutableList.of(), Optional.empty()));
         fill(topic, sam, 4_000, "Nightly run");
         long seen = jdbc.queryForObject("SELECT changes FROM chat_conversation WHERE id = ?", Long.class, topic.toString());
-        assertThat(statements(() -> devices.removePerson("sam-example@example.com"))).isLessThan(60);
+        // Not one for each message; what the server's own round asks meanwhile counts too.
+        assertThat(statements(() -> devices.removePerson("sam-example@example.com"))).isLessThan(100);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_message WHERE from_id = ? AND deleted = 0 AND event IS NULL", Integer.class, sam)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_message WHERE text = 'Nightly run'", Integer.class)).isZero();
         // Whoever was away hears of it, and that nobody answers in the thread any more.

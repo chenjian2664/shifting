@@ -122,6 +122,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.function.ToLongFunction;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Suppliers.memoize;
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -161,16 +163,19 @@ public class ServerSocket
     static final int MOST_STRANGERS = 500;
     /** Characters of unfinished messages one account's devices may have here together: two of the longest. */
     static final int MOST_UNFINISHED = 2 * MAX_FRAME_BYTES;
-    /** The same for everyone's: at two bytes each in a buffer half empty, at most half the memory. */
+    /** The same for everyone's: at two bytes each in a buffer half empty, at most half the memory. {@link #fits Who} may have how much of it. */
     private static final long MOST_UNFINISHED_IN_ALL = Runtime.getRuntime().maxMemory() / 8;
     private static final int DELIVERIES = 10_000;
     /** Characters that may wait to go out to one device; past them it isn't reading. Its envelopes wait in its mailbox, all but the one that's on its way. */
     private static final int MOST_UNSENT = 8 * 1024 * 1024;
     /** Pages of a book's changes for a phone that isn't let in any more: far more than come while its app is closed. */
     private static final int MOST_PAGES = 20;
-    /** The same for everyone's, at a byte each an eighth of the memory: past that, a device may have only a few waiting. */
+    /** The same for everyone's, at a byte each an eighth of the memory. {@link #fits Who} may have how much of it. */
     static final long MOST_UNSENT_IN_ALL = Runtime.getRuntime().maxMemory() / 8;
-    static final int FEW_UNSENT = 256 * 1024;
+    /** So many of an account's always may wait. Not of each device: one that comes back again and again has many connections that aren't gone yet. */
+    static final int FEW_UNSENT = 1024 * 1024;
+    /** So many for one connection aren't worth counting. */
+    private static final int LITTLE_UNSENT = 16 * 1024;
     /** How often every connected device is checked though nothing changed, for what runs out by itself, such as a phone's note. It reads all about everyone. */
     private static final Duration FULL_PASS = Duration.ofMinutes(10);
     /** How often what's over is deleted, and what was deleted leaves the disk. */
@@ -209,6 +214,8 @@ public class ServerSocket
     private final long startedAt;
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Connection> connections = Maps.newConcurrentMap();
+    /** Closed while something was on its way out to them, which stays in memory until their network gives up. */
+    private final Set<Connection> leaving = Sets.newConcurrentHashSet();
     private final Map<UUID, Connection> admitted = Maps.newConcurrentMap();
     /** Devices waiting on their requests to join, by device ID. */
     private final Map<UUID, Connection> asking = Maps.newConcurrentMap();
@@ -337,6 +344,12 @@ public class ServerSocket
             this.seenAt = now;
             this.pingedAt = now;
         }
+
+        /** The characters it has here of messages that aren't done with. */
+        private long unfinished()
+        {
+            return gathered.length() + taking;
+        }
     }
 
     /** The chats a device still has to hear as they stand because of this person, and the change it holds of each; {@code asked} when it waits to hear that those were all. */
@@ -369,6 +382,8 @@ public class ServerSocket
         if (connection == null) {
             return;
         }
+        leaving.add(connection);
+        connection.outgoing.execute(() -> leaving.remove(connection));
         int unfinished = connection.gathered.length();
         connection.gathered = new StringBuilder();
         if (connection.device != null) {
@@ -425,20 +440,32 @@ public class ServerSocket
         }
     }
 
-    /** Whether so much more of an unfinished message fits: each is whole in memory until it's done with, so an account has its share, and everyone's have theirs. */
+    /** Whether so much more of an unfinished message fits: each is whole in memory until it's done with. */
     private boolean roomFor(Connection connection, int more)
     {
-        String account = connection.device.accountId();
-        long ofAccount = more;
-        long inAll = more;
-        for (Connection other : admitted.values()) {
-            int unfinished = other.gathered.length() + other.taking;
-            inAll += unfinished;
-            if (other.device.accountId().equals(account)) {
-                ofAccount += unfinished;
-            }
-        }
-        return ofAccount <= MOST_UNFINISHED && inAll <= MOST_UNFINISHED_IN_ALL;
+        long ofAccount = ofAccount(connection, Connection::unfinished);
+        long taken = connections.values().stream().mapToLong(Connection::unfinished).sum();
+        return ofAccount + more <= MOST_UNFINISHED && fits(more, taken, MOST_UNFINISHED_IN_ALL, ofAccount - connection.unfinished());
+    }
+
+    /**
+     * Whether so much more fits in a room that everyone shares, for an account that has so much there {@code besides}. Once a third of the room is
+     * taken, each account has only one large message there at a time. So nobody alone can take it from the others, by reading nothing or ending
+     * nothing: it takes many people together.
+     */
+    private static boolean fits(int more, long taken, long room, long besides)
+    {
+        return taken + more <= (besides <= FEW_UNSENT ? room : room / 3);
+    }
+
+    /** What all devices of a connection's account have here together, also over connections that are closed and not gone yet. */
+    private long ofAccount(Connection connection, ToLongFunction<Connection> has)
+    {
+        Optional<String> account = Optional.ofNullable(connection.device).map(Admitted::accountId);
+        return Stream.concat(connections.values().stream(), leaving.stream())
+                .filter(other -> other == connection || account.isPresent() && Optional.ofNullable(other.device).map(Admitted::accountId).equals(account))
+                .mapToLong(has)
+                .sum();
     }
 
     private void receive(Connection connection, String text)
@@ -1420,7 +1447,7 @@ public class ServerSocket
     }
 
     /** Sends a device what it hears again and again, such as its account, unless it's as it last heard it. */
-    private static void tell(Connection connection, ServerFrame frame)
+    private void tell(Connection connection, ServerFrame frame)
     {
         String text = text(frame);
         synchronized (connection.heard) {
@@ -1480,13 +1507,13 @@ public class ServerSocket
         }
     }
 
-    private static void send(Connection connection, ServerFrame frame)
+    private void send(Connection connection, ServerFrame frame)
     {
         send(connection, text(frame));
     }
 
     /** A frame goes out after those before it, and this never waits for the device. One that has stopped reading is cut off. */
-    private static void send(Connection connection, String text)
+    private void send(Connection connection, String text)
     {
         if (!connection.closing && mayWait(connection, text.length())) {
             connection.outgoing.execute(() -> write(connection, text));
@@ -1494,11 +1521,15 @@ public class ServerSocket
     }
 
     /** Counts characters that wait for a device until {@link #write} is done with them. False, and it's cut off, once they're too many: it isn't reading. */
-    private static boolean mayWait(Connection connection, int characters)
+    private boolean mayWait(Connection connection, int characters)
     {
         long theirs = connection.unsent.addAndGet(characters);
-        long all = UNSENT.addAndGet(characters);
-        if (theirs <= FEW_UNSENT || theirs <= MOST_UNSENT && all <= MOST_UNSENT_IN_ALL) {
+        long taken = UNSENT.getAndAdd(characters);
+        if (theirs <= LITTLE_UNSENT) {
+            return true;
+        }
+        long besides = ofAccount(connection, other -> other.unsent.get()) - characters;
+        if (theirs <= MOST_UNSENT && (besides + characters <= FEW_UNSENT || fits(characters, taken, MOST_UNSENT_IN_ALL, besides))) {
             return true;
         }
         gone(connection, characters);
@@ -1515,7 +1546,7 @@ public class ServerSocket
     }
 
     /** {@link #write Writes} what was read from the database only now that its turn is here. False when it's too much, which ends the connection. */
-    private static boolean writeNow(Connection connection, String text)
+    private boolean writeNow(Connection connection, String text)
     {
         if (!mayWait(connection, text.length())) {
             return false;
