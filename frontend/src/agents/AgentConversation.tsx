@@ -12,21 +12,23 @@
  * limitations under the License.
  */
 
-import { clock, plural, shortDate } from '@shifting/ui/displayText';
+import { clock, exactTime, plural, shortDate } from '@shifting/ui/displayText';
 import type { BotName } from '../BotFace';
 import type { JiraTaskSource } from '../jira/contracts';
 import { JiraIcon } from '@shifting/jira/renderer';
-import { ArrowDown,BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleDashed,CircleEllipsis,CircleQuestionMark,CircleStop,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Image,ListChecks,ListEnd,ListPlus,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
+import { ArrowDown,BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleDashed,CircleEllipsis,CircleQuestionMark,CircleStop,CircleX,CornerDownRight,FilePenLine,FolderOpen,Globe,Image,ListChecks,ListEnd,ListPlus,MessageCircleQuestion,MessageSquare,MessageSquareReply,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
 import hljs from 'highlight.js/lib/common';
 import React,{ useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import { Chevron } from '../Chevron';
 import { Critter,randomCritter,type CritterKind } from './Critter';
 import '../css/agents.css';
 import { displayModelName } from '../settings/model';
+import { ruleFacts, useRuleSource } from '../rules/messageRule';
+import { ruleRoute } from '../settings/routes';
 import LocalReviewThreadCard from '../pulls/local-review/LocalReviewThreadCard';
 import type { LocalReviewMessageDto, LocalReviewThreads } from '../pulls/local-review/types';
 import { findingFixRequest } from '../pulls/local-review/conversation';
-import { commentFixRequest, conflictFixRequest, reviewFixRequest, slackHandoffRequest } from './taskFix';
+import { commentFixRequest, conflictFixRequest, goOnRequest, heldRequest, homeFixRequest, queuedTitle, reviewFixRequest, reviewRoundRequest, rulesCheckRequest, slackHandoffRequest } from './taskFix';
 import { linkIssueNumbers } from '../pulls/MarkdownBody';
 import { TO_AGENT } from './pasted';
 import PickedText from './PickedText';
@@ -41,7 +43,7 @@ import { MEMORY_CHANGED } from '../memory/model';
 import type { AddedFile, AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTaskDefaultsDto,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
 import { AgentMark } from './AgentMark';
 import AssistantNotes from './AssistantNotes';
-import { developmentTurnRequest,draftPullRequestRequest,refineSummaryRequest } from './DevelopmentFacts';
+import { developmentTurnRequest } from './developmentRequest';
 import { ciAutofixRequest } from './ciAutofix';
 import { assistantAnswer, workflowRequest } from './WorkflowRequest';
 import type { AgentEventEnvelope } from './events';
@@ -68,7 +70,8 @@ import { askedLine, WriteCard, writeAsked } from './WriteCard';
 import { WorkingLabel } from '../NavRow';
 import Toast from '../Toast';
 import TurnReceipt from './TurnReceipt';
-import { InstructionCard, type Instruction, type ReviewRequest, type ReviewRequestTarget } from './InstructionCard';
+import { InstructionCard } from './InstructionCard';
+import { factTime, quotedTitle, type Instruction, type InstructionFact, type InstructionLink, type ReviewRequest, type ReviewRequestTarget } from './instruction';
 import { agentDisplayName,agentName,activitySummary,itemKey,memberFailed,projectTranscript,rememberedMemory,SETTLED,subagentStands,turnKey,turnLabel,turnStatus,type ActivityBlock,type ActivityMember,type ApprovalBlock,type ApprovalReads,type CommandAction,type CommandMember,type FileMember,type PlanStep,type ToolMember,type TranscriptTurn,type TurnBlock } from './transcript';
 
 /**
@@ -976,10 +979,9 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
   // Development follow-up and CI repair prompts open with these lines. They only delay the message; the
   // durable turn alone decides between card and bubble, so a typed lookalike still shows as sent.
   const openingPending = durableTurnsLoading && durable === undefined && turn.turnId !== null && /^(?:Shifting · |Verified current CI context:\n)/.test(opening?.text ?? '');
-  const refineRequest = opening?.delivery === 'TURN' ? refineSummaryRequest(durable) : null;
-  const developmentRequest = opening?.delivery === 'TURN' ? developmentTurnRequest(durable) ?? workflowRequest(durable, opening.text) : null;
-  const request = opening?.delivery === 'TURN' ? draftPullRequestRequest(durable, opening, generatedBranch) : null;
-  const ciRequest = opening?.delivery === 'TURN' ? ciAutofixRequest(durable, opening.text) : null;
+  const [rule, refreshRule] = useRuleSource(durable?.id, durable?.rule);
+  const generated = opening?.delivery !== 'TURN' ? null : developmentTurnRequest(durable, opening.text, generatedBranch) ?? workflowRequest(durable, opening.text)
+    ?? assistantAnswer(durable, opening.text) ?? ciAutofixRequest(durable, opening.text);
   // Legacy source responses lack the ID; ordinal 1 is known only when history includes its beginning.
   const jiraRequest = jiraSource != null && turn.turnId != null && (jiraSource.initialTurnId != null
     ? turn.turnId === jiraSource.initialTurnId : first && turn.ordinal === 1);
@@ -998,36 +1000,34 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
       ?? localThread?.messages.findLast(message => message.author === 'USER' && message.body === sent?.[2]);
     const reviewRequest = reviewRequests?.find(message => message.messageEventId === user.id
       || (index === 0 && user.delivery !== 'STEER' && turn.turnId !== null && message.turnId === turn.turnId));
-    const reviewTarget = reviewRequest?.target;
-    const fixRequest = findingFixRequest(user.text, durable?.taskId) ?? commentFixRequest(user.text) ?? reviewFixRequest(user.text)
-      ?? conflictFixRequest(user.text) ?? slackHandoffRequest(user.text);
-    const fixTarget = fixRequest?.target;
     const startsTurn = index === 0 && user.delivery === 'TURN';
     const openingRequest = startsTurn ? turnRequest?.(user.text) ?? null : null;
-    const answered = startsTurn ? assistantAnswer(durable, user.text) : null;
-    const answerTurnId = turn.turnId;
-    const instruction: Instruction | null = localThread !== undefined && localReview !== undefined ? {
-      action: `${localMessage !== undefined && localThread.messages.find(message => message.author === 'USER')?.id === localMessage.id ? 'Ask about' : 'Reply to'} ${localThread.learningAnchor ? 'summary' : 'review'}`,
-      topic: localThread.learningAnchor?.title ?? `${localThread.path}:${localThread.side === 'LEFT' ? 'L' : 'R'}${localThread.line}`,
+    const reviewed = reviewRequest ?? findingFixRequest(user.text, durable?.taskId);
+    const firstWords = localThread?.messages.find(message => message.author === 'USER');
+    const found: Instruction | null = localThread !== undefined && localReview !== undefined ? {
+      icon: localMessage !== undefined && firstWords?.id === localMessage.id ? MessageCircleQuestion : MessageSquareReply,
+      title: quotedTitle(localMessage?.body ?? sent?.[2] ?? firstWords?.body ?? ''), from: 'you',
+      about: localThread.learningAnchor?.title ?? `${localThread.path.slice(localThread.path.lastIndexOf('/') + 1)}:${localThread.line}`,
       card: <LocalReviewThreadCard {...localReview} thread={localThread} />,
-      // A code thread lives in Changes, not Summary, so its card opens in place with the whole thread and Reply.
-      onOpen: onOpenReview === undefined || !localThread.learningAnchor ? undefined : () => onOpenReview({ kind: 'local', threadId: localThread.id }),
+      // A code thread lives in Changes, not Summary, so only its card here has it, with the whole thread and Reply.
+      links: onOpenReview === undefined || !localThread.learningAnchor ? [] : [{ label: 'Open in Agent review', onActivate: () => onOpenReview({ kind: 'local', threadId: localThread.id }) }],
     } : openingRequest !== null ? null
-      : answered !== null && answerTurnId !== null ? { icon: Sparkle, action: 'Decided for you', topic: `${answered.answer} · ${answered.because}`,
-        links: [{ label: WRONG_LABELS[wrong], title: WRONG_TITLES[wrong], onActivate: () => {
-          if (wrong === 'idle' || wrong === 'failed') markWrong({ answerTurnId });
-        } }] }
-      : startsTurn && jiraRequest && jiraSource != null ? { icon: JiraIcon, action: 'Start development', topic: jiraSource.key }
-      : startsTurn && issueRequest && issueSource != null ? { icon: CircleDot, action: 'Start development', topic: `${issueSource.repo} #${issueSource.number}` }
-      : reviewRequest !== undefined ? { ...reviewRequest, onOpen: onOpenReview !== undefined && reviewTarget !== undefined ? () => onOpenReview(reviewTarget) : undefined }
-      : fixRequest !== null ? { ...fixRequest, onOpen: onOpenReview !== undefined && fixTarget !== undefined ? () => onOpenReview(fixTarget) : undefined }
-      : index === 0 && ciRequest !== null ? ciRequest
-      : index === 0 && request !== null ? { icon: GitPullRequest, action: request.action,
-        topic: [request.head, request.base === null ? null : `→ ${request.base}`].filter(Boolean).join(' ') || 'Pull request' }
-      : index === 0 && refineRequest !== null ? { topic: refineRequest }
-      : index === 0 && developmentRequest !== null ? developmentRequest
-      : null;
-    return { sent, localThread, startsTurn, openingRequest, instruction };
+      : startsTurn && jiraRequest && jiraSource != null ? { icon: JiraIcon, title: `Start on “${jiraSource.title}”`, from: 'you', about: jiraSource.key }
+      : startsTurn && issueRequest && issueSource != null ? { icon: CircleDot, title: `Start on “${issueSource.title}”`, from: 'you', about: `${issueSource.repo.slice(issueSource.repo.indexOf('/') + 1)} #${issueSource.number}` }
+      : reviewed ?? commentFixRequest(user.text) ?? reviewFixRequest(user.text) ?? heldRequest(user.text) ?? rulesCheckRequest(user.text) ?? reviewRoundRequest(user.text) ?? goOnRequest(user.text)
+        ?? conflictFixRequest(user.text) ?? homeFixRequest(user.text) ?? slackHandoffRequest(user.text) ?? (index === 0 ? generated : null);
+    const byRule = index === 0 && user.delivery !== 'STEER' ? rule : null;
+    if (found === null) return { sent, localThread, startsTurn, openingRequest, byRule, instruction: null };
+    const target = reviewed?.target, answerTurnId = found.from === 'assistant' ? turn.turnId : null;
+    const links: InstructionLink[] = [...found.links ?? [],
+      ...onOpenReview === undefined || target === undefined ? [] : [{ label: target.kind === 'finding' ? 'Open the finding' : 'Open in Agent review', onActivate: () => onOpenReview(target) }],
+      ...answerTurnId === null ? [] : [{ label: wrong === 'idle' ? 'That was wrong' : WRONG_LABELS[wrong], title: WRONG_TITLES[wrong], onActivate: () => { if (wrong === 'idle' || wrong === 'failed') markWrong({ answerTurnId }); } }],
+      ...byRule === null ? [] : [{ label: 'See all it did', title: 'What this rule did, in Settings', onActivate: () => { window.location.hash = ruleRoute(byRule.id); } }]];
+    const sentAt = Number.isNaN(Date.parse(user.at)) ? null : factTime(exactTime(user.at));
+    const facts: InstructionFact[] = [...found.facts ?? [], ...byRule !== null ? ruleFacts(byRule, user.at)
+      : found.because !== undefined ? [['Started by', [found.because, sentAt].filter(Boolean).join(' · ')] as InstructionFact] : sentAt === null ? [] : [['Sent', sentAt] as InstructionFact]];
+    const instruction: Instruction = { ...found, links, facts, ...byRule === null ? {} : { from: 'rule' as const, name: `Your rule “${byRule.name}”` } };
+    return { sent, localThread, startsTurn, openingRequest, byRule, instruction };
   };
   const ownWords = (): boolean => {
     if (generatedRequest || opening === undefined) return false;
@@ -1035,7 +1035,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
     return sent === null && openingRequest === null && instruction === null;
   };
   const renderUser = (user: TranscriptTurn['users'][number], index: number): React.ReactNode => {
-    const { sent, localThread, startsTurn, openingRequest, instruction } = requestOf(user, index);
+    const { sent, startsTurn, openingRequest, byRule, instruction } = requestOf(user, index);
     const way = user.id === PENDING ? sending?.unconfirmed ? 'Checking acceptance…' : 'Sending…' : user.delivery === 'STEER' ? 'Steered into the running turn' : 'Queued';
     // Pages the message attached show as the chips its composer showed; their pictures leave the row of images.
     const { words, pages } = splitPages(user.text);
@@ -1053,8 +1053,8 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
       <React.Fragment key={user.id}>
         {first && index === 0 && <div className="agt-stamp">{stamp(user.at, now)}</div>}
         {startsTurn && openingPending ? null : instruction !== null ? (
-          <div className={`agt-user${localThread === undefined ? '' : ' agt-local-review'}`} data-history-anchor={user.id}>
-            <InstructionCard {...instruction} prompt={user.text}>{files}</InstructionCard>
+          <div className="agt-user" data-history-anchor={user.id}>
+            <InstructionCard {...instruction} note={user.id === PENDING ? way : undefined} onOpen={byRule === null ? undefined : refreshRule} prompt={user.text}>{files}</InstructionCard>
           </div>
         ) : <div className="agt-user" data-history-anchor={user.id}>
           {openingRequest !== null ? openingRequest : (
@@ -1197,8 +1197,8 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
               <span className="agt-queue__pill" title={input.pauseReason ?? undefined}>{QUEUE_LABELS[state] ?? 'Waiting'}</span>
             )}
             {state === 'STARTING' && <Spinner className="agt-muted" />}
-            <span className="agt-queue__text" title={shownPicks(input.preview).text}>
-              <PickedText text={input.preview} />
+            <span className="agt-queue__text" title={queuedTitle(input.preview) ?? shownPicks(input.preview).text}>
+              {queuedTitle(input.preview) ?? <PickedText text={input.preview} />}
               {state === 'UNCERTAIN' && <span className="agt-muted"> — never re-sends by itself</span>}
             </span>
             {(input.attachmentCount ?? 0) > 0 && (

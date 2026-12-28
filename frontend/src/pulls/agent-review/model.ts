@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { ListChecks, type LucideIcon } from 'lucide-react';
-import type { ReviewRequest, ReviewRequestTarget } from '../../agents/InstructionCard';
+import { Eye, FileText, ListChecks, MessageCircleQuestion, MessageSquareReply, Search } from 'lucide-react';
+import { quotedTitle, type ReviewRequest, type ReviewRequestTarget } from '../../agents/instruction';
 import type { AgentEventEnvelope } from '../../agents/events';
 import { formatDuration } from '../../agents/transcript';
 import { clock, plural, shortSha } from '@shifting/ui/displayText';
@@ -564,10 +564,10 @@ export function reviewConversationEvents(events: AgentEventEnvelope[], requests:
   return visible.length === events.length ? events : visible;
 }
 
-const FOLLOW_UPS: Partial<Record<ReviewRunDto['steps'][number]['kind'], { action: string; retry: string; icon?: LucideIcon }>> = {
-  INVESTIGATE: { action: 'Investigate', retry: 'Retry investigation' },
-  COLLECT_EVIDENCE: { action: 'Collect evidence', retry: 'Retry evidence collection' },
-  VALIDATE: { action: 'Validate candidates', retry: 'Retry validation', icon: ListChecks },
+const FOLLOW_UPS: Partial<Record<ReviewRunDto['steps'][number]['kind'], Pick<ReviewRequest, 'icon' | 'title'>>> = {
+  INVESTIGATE: { icon: Search, title: 'Look into the change' },
+  COLLECT_EVIDENCE: { icon: ListChecks, title: 'Collect evidence' },
+  VALIDATE: { icon: ListChecks, title: 'Check what the review found' },
 };
 
 /**
@@ -586,16 +586,16 @@ export function reviewRequests(review: AgentReviewDto): ReviewRequest[] {
   const questions = review.messages.filter(message => message.author === 'USER').map((message): ReviewRequest => {
     const finding = review.findings.find(item => item.id === message.findingId);
     const run = review.runs.find(item => item.id === (message.runId ?? finding?.runId));
-    const topic = finding ? `${finding.label} · ${finding.revision === message.targetRevision ? finding.title : 'Review finding'}`
-      : message.findingId !== null ? 'Review finding' : 'Whole review';
+    const about = finding ? `finding ${finding.label}` : message.findingId !== null ? 'a review finding' : 'the whole review';
     // A question about no finding belongs to the review's one thread, whatever card an earlier version asked it on.
     const target: ReviewRequestTarget | undefined = run ? message.findingId !== null
       ? { kind: 'finding', runId: run.id, findingId: message.findingId }
       : { kind: 'card', runId: run.id, cardId: `${run.id}:ask` } : undefined;
     const targetKey = JSON.stringify(target ?? [message.runId, message.findingId]);
-    const action = seen.has(targetKey) ? 'Reply to review' : 'Ask about review';
+    const first = !seen.has(targetKey);
     seen.add(targetKey);
-    return { action, topic, turnId: message.turnId, messageEventId: message.messageEventId, target };
+    return { icon: first ? MessageCircleQuestion : MessageSquareReply, title: quotedTitle(message.body), from: 'you', about, items: [{ text: message.body.trim() }],
+      ...finding && finding.revision === message.targetRevision ? { facts: [['Finding', finding.title]] } : {}, turnId: message.turnId, messageEventId: message.messageEventId, target };
   });
   const generatedTurnIds = new Set([...review.shiftingTurnIds, ...review.runs.flatMap(run => run.turnIds)]);
   const generated = [...generatedTurnIds].map((turnId): ReviewRequest => {
@@ -604,13 +604,13 @@ export function reviewRequests(review: AgentReviewDto): ReviewRequest[] {
     const step = followUp ? turnSteps(run)[run.turnIds.indexOf(turnId)] : undefined;
     const named = step && FOLLOW_UPS[step.kind];
     const incremental = run?.scope === 'INCREMENTAL';
+    const [icon, title] = run !== undefined && isExplanationRun(run) ? [FileText, 'Explain the change again']
+      : followUp ? named === undefined ? [Eye, 'Go on with the review'] : [named.icon, step?.retry ? `${named.title} again` : named.title]
+      : [Eye, incremental ? 'Review the new commits' : run?.scope === 'COMMITS' ? 'Review the chosen commits' : review.number === null ? 'Review the changes' : `Review pull request #${review.number}`];
     return {
-      // A run that only explained the change, from a version that had one, keeps its name.
-      action: run !== undefined && isExplanationRun(run) ? 'Refresh explanation' : followUp ? (named === undefined ? 'Follow-up review' : step?.retry ? named.retry : named.action)
-        : incremental ? 'Review new commits' : run?.scope === 'COMMITS' ? 'Review chosen commits' : review.number === null ? 'Review changes' : 'Review pull request',
-      generated: true,
-      icon: named?.icon,
-      topic: review.number !== null ? `${review.repo} #${review.number}` : `${review.repo} · ${review.replay ? 'Past change' : 'Local changes'}`,
+      // Nothing saved says whether the user or an automatic step asked for a review; a rule that did is named by its turn.
+      icon, title, from: 'shifting', name: followUp ? undefined : 'Agent review', generated: true,
+      about: review.number !== null ? undefined : review.replay ? 'a past change' : 'local changes',
       turnId,
       target: run ? { kind: 'card', runId: run.id, cardId: `${run.id}:details` } : undefined,
     };

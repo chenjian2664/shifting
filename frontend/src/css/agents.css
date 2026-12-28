@@ -3240,51 +3240,54 @@ button.agt-item-source:focus-visible { border-radius: var(--radius-sm); }
 
 .agt-local-review { margin: var(--space-4) 0; min-width: 0; }
 
-/* An instruction is one quiet full-width row; it unfolds to the exact prompt the agent received. */
-.agt-instruction {
-  width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--card);
-}
-
-.agt-instruction__row { display: flex; align-items: center; height: 36px; }
+/* What an agent was asked is one full-width row, the same for every kind: the job, what is asked, and who asked. It opens in place. */
+.agt-instruction { width: 100%; min-width: 0; overflow: clip; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
+.agt-instruction__row { border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .agt-instruction__row:hover { background: var(--hover); }
-.agt-instruction__open,
-.agt-instruction__toggle { height: 100%; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.agt-instruction__open { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--space-2); padding: 0 0 0 var(--space-3); text-align: left; }
-.agt-instruction__toggle { display: grid; place-items: center; flex: none; padding: 0 var(--space-2-5) 0 var(--space-2); color: var(--muted-foreground); }
-.agt-instruction__toggle > svg { width: 14px; height: 14px; transition: transform 0.18s; }
-.agt-instruction__toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
-.agt-instruction__open:focus-visible,
-.agt-instruction__toggle:focus-visible { outline-offset: -2px; }
-.agt-instruction__icon { flex: none; width: 14px; height: 14px; color: var(--muted-foreground); }
-.agt-instruction__icon.lucide-git-pull-request { width: 16px; height: 16px; color: var(--success-text); }
-.agt-instruction__action { flex: none; max-width: 70%; font-size: var(--ui-font-size); }
-.agt-instruction__action,
-.agt-instruction__topic,
-.agt-instruction__text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.agt-instruction__topic { flex: 1; min-width: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 20px; }
-.agt-instruction__text { flex: 1; min-width: 0; font-size: var(--ui-font-size); }
-/* A request row names where it came from; the toggle takes the rest of the row, so a click there still unfolds the prompt. */
-.agt-instruction__row.has-links .agt-instruction__open { flex: 0 1 auto; }
-.agt-instruction__row.has-links .agt-instruction__topic { flex: 0 1 auto; min-width: 48px; font: inherit; font-size: var(--ui-font-size); }
-.agt-instruction__row.has-links .agt-instruction__toggle { display: flex; flex: 1; min-width: 32px; justify-content: flex-end; }
-.agt-instruction__links { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--space-1-5); padding-left: var(--space-1-5); font-size: var(--ui-font-size); }
-.agt-instruction__links::before { content: '·'; flex: none; color: var(--muted-foreground); }
-.agt-instruction__link { display: inline-flex; flex: none; min-width: 0; align-items: center; gap: var(--space-1); padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--brand-text); font: inherit; cursor: pointer; }
-.agt-instruction__link:first-of-type { flex: 0 1 auto; min-width: 56px; }
-.agt-instruction__link > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.agt-instruction__link > svg { flex: none; width: 14px; height: 14px; }
-.agt-instruction__link:hover > span { text-decoration: underline; }
+.agt-instruction__row:focus-visible { border-radius: calc(var(--radius-lg) - 1px); outline-offset: -2px; }
+.agt-instruction__icon { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-md); background: var(--muted); }
+.agt-instruction__icon > svg { width: 16px; height: 16px; }
+.agt-instruction__icon > .lucide-git-pull-request { color: var(--success-text); }
+.agt-instruction__from { display: flex; min-width: 0; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.agt-instruction__from > svg { flex: none; width: 12px; height: 12px; }
+.agt-instruction__from > .lucide-sparkle { color: var(--brand-text); }
+.agt-instruction__from > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agt-instruction__end { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.agt-instruction__end > svg { width: 14px; height: 14px; transition: transform var(--motion-base); }
+.agt-instruction.is-open > .agt-instruction__row .agt-instruction__end > svg { transform: rotate(180deg); }
+.agt-instruction__content { border-top: 1px solid var(--border); }
+.agt-instruction__extra { padding: var(--space-3) var(--space-3) 0; font-size: var(--ui-font-size); overflow-wrap: anywhere; }
+.agt-instruction__extra > .agt-user__files { margin-bottom: 0; }
+.agt-instruction__items { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2-5); margin: 0; padding: var(--space-3) var(--space-3) 0; list-style: none; }
+.agt-instruction__items > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-0-5); min-width: 0; overflow-wrap: anywhere; }
+.agt-instruction__items > li > code { color: var(--muted-foreground); font: var(--code-font-size)/16px var(--font-mono); }
+/* The fold above counts lines of text, so long code gets the height of the exact message. */
+.agt-instruction__items .md-code-block pre { max-height: 180px; overflow: auto; }
+.agt-instruction__items .markdown-body { padding: 0; font-size: var(--ui-font-size); line-height: 20px; }
+.agt-instruction__facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); margin: 0; padding: var(--space-3) var(--space-3) 0; font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
+.agt-instruction__facts > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-3); }
+.agt-instruction__facts dt { color: var(--muted-foreground); }
+.agt-instruction__facts dd { margin: 0; }
+.agt-instruction__links { display: flex; min-width: 0; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.agt-instruction__link { display: inline-flex; width: fit-content; max-width: 100%; min-width: 0; align-items: center; gap: var(--space-1); padding: 0; border: 0; border-radius: var(--radius-sm); background: none;
+  color: var(--brand-text); font: inherit; font-size: var(--font-size-sm); line-height: 16px; cursor: pointer; }
+.agt-instruction__link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agt-instruction__link > svg { flex: none; width: 12px; height: 12px; }
+.agt-instruction__link:hover { text-decoration: underline; }
+.agt-instruction__exact { margin: var(--space-3) var(--space-2) 0; padding: var(--space-1) 0; border-top: 1px solid var(--border); }
+.agt-instruction__exact > :first-child { display: flex; align-items: center; justify-content: space-between; }
+.agt-instruction__exact > :first-child > button:first-child { display: inline-flex; height: 24px; align-items: center; gap: var(--space-1); padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground);
+  font: inherit; font-size: var(--font-size-sm); line-height: 16px; cursor: pointer; }
+.agt-instruction__exact > :first-child > button:first-child:hover { background: var(--hover); color: var(--foreground); }
+.agt-instruction__exact > :first-child > button:first-child > svg { width: 14px; height: 14px; transition: transform var(--motion-base); }
+.agt-instruction__exact > :first-child > button[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.agt-instruction__exact .pr-copy-button { display: grid; width: 24px; height: 24px; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; }
+.agt-instruction__exact .pr-copy-button:hover { background: var(--hover); color: var(--foreground); }
+.agt-instruction__exact .pr-copy-button.is-copied { color: var(--success-text); }
+.agt-instruction__exact .pr-copy-button svg { width: 14px; height: 14px; }
+.agt-instruction__exact > .agt-instruction__prompt > pre { padding: var(--space-1) var(--space-1) var(--space-2); }
 .agt-instruction__meta { padding: var(--card-pad-y) var(--space-3) 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
 .agt-instruction__meta code { font: var(--code-font-size) var(--font-mono); color: var(--foreground); }
-
-.agt-instruction__content { border-top: 1px solid var(--border); background: var(--fill); }
-.agt-instruction__extra { padding: var(--card-pad-y) var(--space-3) 0; font-size: var(--ui-font-size); overflow-wrap: anywhere; }
-.agt-instruction__extra > .agt-user__files { margin-bottom: 0; }
 .agt-instruction__prompt { position: relative; }
 .agt-instruction__prompt > pre { max-height: 180px; overflow: auto; margin: 0; padding: var(--card-pad-y) var(--space-9) var(--card-pad-y) var(--space-3); color: var(--foreground); font: var(--code-font-size)/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 :is(.agt-instruction__prompt, .agt-codebox) > .pr-copy-button { position: absolute; top: var(--space-1-5); right: var(--space-1-5); display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--muted); color: var(--foreground); cursor: pointer; }

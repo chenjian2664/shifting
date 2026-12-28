@@ -172,9 +172,8 @@ describe('issue development conversation', () => {
   it.each([source.instructions, ''])('shows a compact source request over its prompt without the source instructions (%s)', instructions => {
     const markup = body({ task: { ...task('t-1', 'OPEN', 'Issue development'), issueSource: { ...source, instructions } },
       connection: 'open', events: [message] });
-    expect(markup).toContain('Start development');
-    expect(markup).toContain('aria-label="Start development: upstream/app #7"');
-    expect(markup).toContain('Fix upload timeout');
+    expect(markup).toContain('title="Start on “Fix upload timeout”">Start on “Fix upload timeout”</div>');
+    expect(markup).toContain('<span>You · app #7</span>');
     expect(markup.match(new RegExp(rawPrompt, 'g'))).toEqual([rawPrompt]);
     expect(markup).toContain(`<pre>${rawPrompt}</pre>`);
     expect(markup).toContain('flow.png');
@@ -189,8 +188,8 @@ describe('issue development conversation', () => {
       updatedAt: source.updatedAt, initialTurnId: opening.turnId, instructions: 'Internal source instructions' };
     const jiraTask = { ...task('t-1', 'OPEN', 'Jira development'), jiraSource };
     const markup = body({ task: jiraTask, connection: 'open', events: [message] });
-    expect(markup).toContain('Start development');
-    expect(markup).toContain('aria-label="Start development: ENG-1007"');
+    expect(markup).toContain('Start on “Fix upload timeout”</div>');
+    expect(markup).toContain('<span>You · ENG-1007</span>');
     expect(markup).toContain('flow.png');
     expect(markup).toContain(`<pre>${rawPrompt}</pre>`);
     expect(markup).not.toContain('Internal source instructions');
@@ -220,7 +219,7 @@ describe('issue development conversation', () => {
     const markup = body({ task: { ...task('t-1', 'OPEN', 'Other turn'), issueSource: { ...source, initialTurnId: 'different-turn' } },
       connection: 'open', events: [message] });
     expect(markup).toContain(rawPrompt);
-    expect(markup).not.toContain('Start development');
+    expect(markup).not.toContain('Start on “');
   });
 });
 

@@ -167,7 +167,7 @@ describe('task attention', () => {
       repo: 'owner/repository', url: '', title: 'Checkpoint drops deletion vectors', body: '',
     };
     const generated = { author: 'USER' as const, text: 'INTERNAL GENERATED PROMPT', at: '2026-09-27T10:00:00Z', turnId: 'turn-1' };
-    expect(taskLastMessage(task('t', { issueSource }), activity({ lastMessage: generated }))?.text).toBe('Start development · owner/repository #31190');
+    expect(taskLastMessage(task('t', { issueSource }), activity({ lastMessage: generated }))?.text).toBe('Start on “Checkpoint drops deletion vectors”');
     expect(taskLastMessage(task('t', { issueSource }), activity({ lastMessage: { ...generated, turnId: 'turn-2', text: 'Also add a test' } }))?.text)
       .toBe('Also add a test');
     expect(taskLastMessage(task('t'), activity({ lastMessage: generated }))?.text).toBe('INTERNAL GENERATED PROMPT');

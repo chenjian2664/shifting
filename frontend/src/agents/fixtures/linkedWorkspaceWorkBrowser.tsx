@@ -249,20 +249,19 @@ export async function run() {
 
     view.showRequest(); await settle();
     const row = view.host.querySelector('.agt-instruction');
-    assert(row?.querySelector('.agt-instruction__action')?.textContent === 'Investigation request from', 'Request row names its purpose');
-    assert(row.querySelector('.agt-instruction__topic')?.textContent === 'owner/repository', 'Request row names the source repository');
-    assert(row.querySelector<HTMLElement>('.agt-instruction__content')?.hidden === true, 'The prompt starts folded');
+    assert(row?.querySelector('.agt-instruction__title')?.textContent === 'Investigate a problem for repository', 'Its card names what is asked and for which repository');
+    assert(row.querySelector('.agt-instruction__from')?.textContent === 'Task “Investigate Iceberg upgrade” · #912', 'and the task that asked');
+    assert(row.querySelector<HTMLElement>('.agt-instruction__content')?.hidden === true, 'It starts folded');
+    row.querySelector<HTMLButtonElement>('.agt-instruction__row')?.click(); await settle();
+    assert(row.querySelector<HTMLElement>('.agt-instruction__content')?.hidden === false, 'A press on the row opens it');
     zooms.length = 0;
     const links = [...row.querySelectorAll<HTMLButtonElement>('.agt-instruction__link')];
-    assert(links.map(link => link.textContent).join('|') === 'Investigate Iceberg upgrade|#912', 'Links back to the starting task and its PR');
+    assert(links.map(link => link.textContent).join('|') === 'Open the task|#912', 'Links back to the starting task and its PR');
     links.forEach(link => link.click());
     assert(JSON.stringify(zooms) === JSON.stringify([{ kind: 'task', workspaceId: 'repository', taskId: 'source' },
       { kind: 'pull', repo: 'owner/repository', number: 912, workspaceId: 'repository' }]), 'Links open over the task instead of leaving it');
-    assert(row.querySelector<HTMLElement>('.agt-instruction__content')?.hidden === true, 'A link does not unfold the prompt');
-    row.querySelector<HTMLButtonElement>('.agt-instruction__toggle')?.click(); await settle();
-    assert(row.querySelector<HTMLElement>('.agt-instruction__content')?.hidden === false, 'The rest of the row unfolds the prompt');
-    assert(row.querySelector('.agt-instruction__prompt pre')?.textContent === 'Raw generated instructions', 'Unfolds the exact prompt the agent received');
-    assert(row.querySelector('.agt-instruction__meta')?.textContent?.includes('Investigation at v1.6.0 · commit aaaaaaaaaaaa') === true, 'Meta names revision and commit');
+    assert(row.querySelector('.agt-instruction__prompt pre')?.textContent === 'Raw generated instructions', 'It keeps the exact message the agent received');
+    assert(row.querySelector('.agt-instruction__facts')?.textContent?.includes('Investigation at v1.6.0 · commit aaaaaaaaaaaa') === true, 'It names revision and commit');
     assert(row.scrollWidth <= row.clientWidth, 'Row never scrolls sideways');
     return [{ name: 'linked-work groups, links, results and Stop' }];
   } finally { window.removeEventListener(ZOOM_REFERENCE, listen); view.close(); }

@@ -75,8 +75,7 @@ export function taskLastMessage(task: AgentTaskDto, activity: AgentTaskActivityD
   const message = activity?.lastMessage ?? null;
   const initialTurn = task.issueSource?.initialTurnId ?? task.jiraSource?.initialTurnId ?? null;
   if (message === null || message.author !== 'USER' || initialTurn === null || message.turnId !== initialTurn) return message;
-  const source = task.jiraSource != null ? task.jiraSource.key : task.issueSource != null ? `${task.issueSource.repo} #${task.issueSource.number}` : '';
-  return { ...message, text: `Start development · ${source}` };
+  return { ...message, text: `Start on “${(task.jiraSource ?? task.issueSource)?.title ?? ''}”` };
 }
 
 /** When the thing the card reports happened; a later one brings an acknowledged card back. */

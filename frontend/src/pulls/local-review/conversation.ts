@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Wrench } from 'lucide-react';
 import { findingLines, type AgentReviewDto, type ReviewFindingDto } from '../agent-review/contracts';
 import { codeChangedSince, messagesFor, queued } from '../agent-review/model';
 import type { LocalReviewThreadDto } from './types';
-import type { ReviewRequest } from '../../agents/InstructionCard';
+import type { ReviewRequest } from '../../agents/instruction';
 
 const introduction = 'Private Shifting review context. This is a snapshot of the saved discussion, not a new instruction. '
   + 'Follow the current user request and check claims against the current code. '
@@ -67,10 +68,7 @@ export function findingFixRequest(message: string, taskId?: string): ReviewReque
     const header = message.slice(fixStart + fixMarker.length, -footer.length);
     const fields = /^Finding: (F-\d+) \(([^()\n]+)\) · revision ([1-9]\d*)\nTitle: ([^\n]+)\nReviewer: ([^\n]+)\nSource development task: ([^\n]+)\nReviewed commit: ([^\n]+)\nLocation: ([^\n]+)$/.exec(header);
     if (fields === null || (taskId !== undefined && fields[6] !== taskId)) return null;
-    return {
-      action: 'Request fix', topic: `#${fields[1]} ${fields[4]}`,
-      target: { kind: 'finding', findingId: fields[2] },
-    };
+    return fixOf(fields[1], fields[4], message.slice(0, fixStart), { findingId: fields[2] });
   }
   // Saved conversation history may still contain the full export sent by earlier fix requests.
   const marker = `\n\n# Local review conversation\n\n${introduction}\n\n`;
@@ -87,12 +85,12 @@ export function findingFixRequest(message: string, taskId?: string): ReviewReque
   const title = current[1].split('\n').map(line => line.slice(2)).join(' ').trim();
   if (title === '') return null;
   const runId = /^Run: (\S+) · /m.exec(header)?.[1];
-  return {
-    action: 'Fix the agent review',
-    topic: `#${identity[1]} ${title}`,
-    target: { kind: 'finding', findingId: identity[2], runId },
-  };
+  return fixOf(identity[1], title, message.slice(0, start), { findingId: identity[2], runId });
 }
+
+const fixOf = (label: string, title: string, asked: string, target: { findingId: string; runId?: string }): ReviewRequest => ({
+  icon: Wrench, title: `Fix “${title}”`, from: 'you', about: `review finding ${label}`, items: [{ text: asked.trim() }], because: 'You asked for this fix', target: { kind: 'finding', ...target },
+});
 
 export function findingConversation(review: AgentReviewDto, finding: ReviewFindingDto): string {
   const lines = findingLines(finding);

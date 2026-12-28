@@ -23,11 +23,13 @@ import type { TranscriptTurn } from './transcript';
 
 const base = parseAgentTurn(contracts.turn);
 const cases = [
-  ['CHERRY_PICK', 'Resolve only this cherry-pick.\nSubject: Fix scan', 'Resolve cherry-pick', 'Fix scan'],
-  ['REBASE', 'Resolve only this rebase conflict.\nWork branch: topic', 'Resolve rebase', 'topic'],
-  ['CONTEXT_BUILD', 'Check the code in directory x', 'Check specifications', 'Candidate gaps'],
-  ['CONTEXT_BUILD', 'Reproduce one spec check candidate', 'Verify specification gap', 'Reproduction test'],
-  ['CONTEXT_BUILD', 'Learn repository memory for a/b', 'Learn repository memory', 'Maintainer guidance'],
+  ['CHERRY_PICK', 'Resolve only this cherry-pick.\nSubject: Fix scan', 'Solve the cherry-pick conflict', ' · “Fix scan”'],
+  ['CHERRY_PICK', 'Resolve only this rebase conflict.\nWork branch: topic', 'Solve the rebase conflict', ' · topic'],
+  ['CHERRY_PICK', 'Build and test this cherry-picked range.\nTarget branch: release/481', 'Build and test the backport', ' · release/481'],
+  ['REBASE', 'Resolve only this rebase conflict.\nWork branch: topic', 'Solve the rebase conflict', ' · topic'],
+  ['CONTEXT_BUILD', 'Check the code in directory x', 'Check the code against the specs', ''],
+  ['CONTEXT_BUILD', 'Reproduce one spec check candidate', 'Prove a gap in the specs with a test', ''],
+  ['CONTEXT_BUILD', 'Learn repository memory for a/b', 'Learn from what maintainers said', ''],
 ] as const;
 
 function render(durable: AgentTurnDto | undefined, users: TranscriptTurn['users']) {
@@ -37,12 +39,12 @@ function render(durable: AgentTurnDto | undefined, users: TranscriptTurn['users'
     activityChoice={{}} previews={{}} agentLabels={{}} onToggle={() => {}} onToggleActivity={() => {}} />);
 }
 
-it.each(cases)('folds the %s workflow request to its row over the sent prompt', (kind, prompt, action, topic) => {
+it.each(cases)('folds the %s workflow request to its row over the sent prompt', (kind, prompt, title, about) => {
   const durable = parseAgentTurn({ ...contracts.turn, workflowRequest: kind });
   const user: TranscriptTurn['users'][number] = { id: 'request', text: prompt, attachments: [], delivery: 'TURN', at: '' };
   const html = render(durable, [user]);
-  expect(html).toContain(`class="agt-instruction__action">${action}<`);
-  expect(html).toContain(`title="${topic}">${topic}</span>`);
+  expect(html).toContain(`title="${title}">${title}</div>`);
+  expect(html).toContain(`<span>Shifting’s next step${about}</span>`);
   expect(html).toContain('aria-expanded="false"');
   expect(html).toContain('class="agt-instruction__content" hidden=""');
   expect(html).toContain(`<pre>${prompt}</pre>`);
@@ -68,11 +70,13 @@ it('shows the answer the Assistant sent for the user as its own row, with a way 
     'The user handed this decision to Shifting\'s Assistant, which answered it from the user\'s own requests in this task: You asked to make the check pass.',
     'Go on with that answer only.'].join('\n');
   const durable = parseAgentTurn({ ...contracts.turn, workflowRequest: 'ASSISTANT_CONTINUATION' });
-  expect(assistantAnswer(durable, prompt)).toEqual({ answer: 'Rebase now', because: 'You asked to make the check pass.' });
+  expect(assistantAnswer(durable, prompt)).toMatchObject({ title: 'Chose “Rebase now” for you', from: 'assistant',
+    facts: [['Question', 'The fix is merged on main. Rebase onto it now?'], ['Why', 'You asked to make the check pass.']] });
   const html = render(durable, [{ id: 'answer', text: prompt, attachments: [], delivery: 'TURN', at: '' }]);
-  expect(html).toContain('class="agt-instruction__action">Decided for you<');
-  expect(html).toContain('Rebase now · You asked to make the check pass.');
-  expect(html).toContain('>Wrong</span>');
+  expect(html).toContain('>Chose “Rebase now” for you</div>');
+  expect(html).toContain('<span>The Assistant · you asked to make the check pass</span>');
+  expect(html).toContain('<dt>Why</dt><dd>You asked to make the check pass.</dd>');
+  expect(html).toContain('<span>That was wrong</span>');
   expect(html).not.toContain('agt-user__bubble');
 
   // A typed lookalike, or another continuation of the Assistant's, stays a message.

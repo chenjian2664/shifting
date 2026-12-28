@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { ListChecks } from 'lucide-react';
+import { Eye, ListChecks, MessageCircleQuestion, MessageSquareReply } from 'lucide-react';
+import { quotedTitle } from '../../agents/instruction';
 import { describe, expect, it } from 'vitest';
 import {
   ASIDE_DROPPED,
@@ -214,7 +215,7 @@ describe('review status', () => {
     expect(reviewProgress(collectingAgain)?.phase).toBe('Current pass: Evidence collection');
     expect(reviewStatus({ ...collecting, queuedInputIds: ['q1'] }).chip).toBe('Reviewing · 1 queued');
     expect(reviewStatus({ ...validating, activeTurn: { id: 'discussion-turn', state: 'RUNNING', startedAt: null, cancellationRequestedAt: null } }).label).toBe('Running');
-    expect(reviewRequests(validating).find(request => request.turnId === 'turn-1')?.action).toBe('Follow-up review');
+    expect(reviewRequests(validating).find(request => request.turnId === 'turn-1')?.title).toBe('Go on with the review');
   });
 
   it('keeps incomplete accepted coverage provisional and never reports a clean result', () => {
@@ -400,7 +401,7 @@ describe('run selection', () => {
     expect(reviewStatus(value)).toMatchObject({ label: 'Running', busy: true });
     expect(reviewProgress(value)).toEqual(reviewProgress(original));
     expect(reviewRequests(value).find(request => request.turnId === refresh.turnIds[0])).toMatchObject({
-      action: 'Refresh explanation', target: { kind: 'card', runId: refresh.id, cardId: `${refresh.id}:details` },
+      title: 'Explain the change again', target: { kind: 'card', runId: refresh.id, cardId: `${refresh.id}:details` },
     });
     const failed = { ...value, runs: [...original.runs, { ...refresh, state: 'FAILED' as const }] };
     expect(reviewStatus(failed)).toEqual(reviewStatus(original));
@@ -649,15 +650,15 @@ describe('review request topics', () => {
       { ...message, id: 'answer', author: 'AGENT' },
     ] });
     expect(requests).toHaveLength(6);
-    expect(requests[0]).toMatchObject({ action: 'Ask about review', topic: 'Whole review' });
-    expect(requests[1].action).toBe('Reply to review');
-    expect(requests[2].topic).toBe(`${review.findings[0].label} · ${review.findings[0].title}`);
+    expect(requests[0]).toMatchObject({ icon: MessageCircleQuestion, title: quotedTitle(message.body), from: 'you', about: 'the whole review', items: [{ text: message.body }] });
+    expect(requests[1]).toMatchObject({ icon: MessageSquareReply, title: '“Follow up”' });
+    expect(requests[2]).toMatchObject({ about: `finding ${review.findings[0].label}`, facts: [['Finding', review.findings[0].title]] });
     // A question an earlier version asked on one of the reviewer's explanation cards joins the same thread.
-    expect(requests[3]).toMatchObject({ action: 'Reply to review', topic: 'Whole review' });
-    expect(requests[4].topic).toBe('Whole review');
+    expect(requests[3]).toMatchObject({ icon: MessageSquareReply, about: 'the whole review' });
+    expect(requests[4].about).toBe('the whole review');
     const olderQuestion: ReviewMessageDto = { ...message, findingId: review.findings[0].id };
     expect(reviewRequests({ ...review, findings: [{ ...review.findings[0], revision: 2, title: 'Revised finding' }],
-      messages: [olderQuestion] })[0].topic).toBe(`${review.findings[0].label} · Review finding`);
+      messages: [olderQuestion] })[0].facts).toBeUndefined();
   });
 });
 
@@ -667,10 +668,10 @@ describe('review request navigation and generated turns', () => {
     const local = reviewFixture({ number: null, sourceTaskId: 'source-task' });
     const requests = reviewRequests(local);
     expect(requests.filter(request => request.generated)).toHaveLength(1);
-    expect(requests.find(request => request.generated)).toMatchObject({ action: 'Review changes', topic: `${local.repo} · Local changes` });
-    expect(requests.find(request => request.action === 'Ask about review')?.generated).toBeUndefined();
+    expect(requests.find(request => request.generated)).toMatchObject({ title: 'Review the changes', name: 'Agent review', about: 'local changes' });
+    expect(requests.find(request => request.from === 'you')?.generated).toBeUndefined();
     const replay: AgentReviewDto = { ...local, sourceTaskId: null, replay: { id: 'replay', number: 7, memory: false } };
-    expect(reviewRequests(replay).find(request => request.generated)?.topic).toBe(`${local.repo} · Past change`);
+    expect(reviewRequests(replay).find(request => request.generated)?.about).toBe('a past change');
   });
 
   it('opens the details of the run a generated turn belongs to', () => {
@@ -689,12 +690,12 @@ describe('review request navigation and generated turns', () => {
     const requests = reviewRequests({ ...review, messages: [], runs: [original, updated],
       shiftingTurnIds: [...original.turnIds, 'update-turn', 'repair-turn', 'missing-run-turn'] });
     expect(requests).toHaveLength(4);
-    expect(requests[0]).toMatchObject({ action: 'Review pull request', topic: `${review.repo} #${review.number}`, turnId: original.turnIds[0],
+    expect(requests[0]).toMatchObject({ title: `Review pull request #${review.number}`, about: undefined, turnId: original.turnIds[0],
       target: { kind: 'card', runId: original.id, cardId: `${original.id}:details` } });
-    expect(requests[1]).toMatchObject({ action: 'Review new commits', turnId: 'update-turn',
+    expect(requests[1]).toMatchObject({ title: 'Review the new commits', turnId: 'update-turn',
       target: { kind: 'card', runId: updated.id, cardId: `${updated.id}:details` } });
-    expect(requests[2]).toMatchObject({ action: 'Retry investigation', turnId: 'repair-turn', target: { kind: 'card', runId: updated.id, cardId: `${updated.id}:details` } });
-    expect(requests[3]).toMatchObject({ action: 'Review pull request', turnId: 'missing-run-turn' });
+    expect(requests[2]).toMatchObject({ title: 'Look into the change again', name: undefined, turnId: 'repair-turn', target: { kind: 'card', runId: updated.id, cardId: `${updated.id}:details` } });
+    expect(requests[3]).toMatchObject({ title: `Review pull request #${review.number}`, turnId: 'missing-run-turn' });
     expect(requests[3].target).toBeUndefined();
     expect(reviewRequests({ ...review, messages: [], shiftingTurnIds: [] })).toHaveLength(1);
   });
@@ -705,9 +706,9 @@ describe('review request navigation and generated turns', () => {
     const run = { ...review.runs[0], turnIds: ['t1', 't2', 't3', 't4', 't5', 't6'],
       steps: [step(1, 'INVESTIGATE'), step(2, 'VALIDATE', true), step(3, 'COLLECT_EVIDENCE'), step(4, 'VALIDATE'), step(5, 'VALIDATE', true)] };
     const requests = reviewRequests({ ...review, messages: [], shiftingTurnIds: [], runs: [run] });
-    expect(requests.map(request => request.action)).toEqual(
-      ['Review pull request', 'Validate candidates', 'Retry validation', 'Collect evidence', 'Validate candidates', 'Retry validation']);
-    expect(requests.map(request => request.icon)).toEqual([undefined, ListChecks, ListChecks, undefined, ListChecks, ListChecks]);
+    expect(requests.map(request => request.title)).toEqual([`Review pull request #${review.number}`, 'Check what the review found', 'Check what the review found again', 'Collect evidence',
+      'Check what the review found', 'Check what the review found again']);
+    expect(requests.map(request => request.icon)).toEqual([Eye, ListChecks, ListChecks, ListChecks, ListChecks, ListChecks]);
   });
 
   it('keeps a question on the run it was asked about, in the review’s one thread', () => {
@@ -722,8 +723,8 @@ describe('review request navigation and generated turns', () => {
       { ...user, id: 'agent-answer', author: 'AGENT' },
     ] });
     expect(requests[0].target).toEqual({ kind: 'card', runId: run.id, cardId: `${run.id}:ask` });
-    expect(requests[1]).toMatchObject({ action: 'Reply to review', target: requests[0].target });
-    expect(requests[2]).toMatchObject({ action: 'Reply to review', target: requests[0].target });
+    expect(requests[1]).toMatchObject({ icon: MessageSquareReply, target: requests[0].target });
+    expect(requests[2]).toMatchObject({ icon: MessageSquareReply, target: requests[0].target });
     expect(requests[3].target).toEqual({ kind: 'finding', runId: run.id, findingId: review.findings[0].id });
     expect(requests.filter(request => !request.generated)).toHaveLength(4);
   });

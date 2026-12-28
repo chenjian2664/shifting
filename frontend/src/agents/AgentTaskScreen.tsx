@@ -47,7 +47,7 @@ import { useNow } from '../useNow';
 import { LayerCovered } from '../Zoom';
 import { RemovedFromQueue, type ApprovalDecider, type AttachmentPreview } from './AgentConversation';
 import { AgentTaskBody } from './AgentTaskBody';
-import type { ReviewCardFocus } from './InstructionCard';
+import type { ReviewCardFocus } from './instruction';
 import ProviderSignInDialog from './ProviderSignInDialog';
 import { taskPullRequest } from './TaskPullRequestPanel';
 import type { PanelTab, UtilityTab } from './TaskSidePanel';

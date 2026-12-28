@@ -13,7 +13,7 @@
  */
 
 import { useEffect, type RefObject } from 'react';
-import type { ReviewCardFocus, ReviewRequestTarget } from './InstructionCard';
+import type { ReviewCardFocus, ReviewRequestTarget } from './instruction';
 
 /** Search only the destination pane: the transcript may contain another copy of this discussion. */
 export function focusReviewCard(container: HTMLElement, target: ReviewRequestTarget): boolean {

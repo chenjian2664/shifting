@@ -17,7 +17,7 @@ import { useHoverPopover } from '../ReferenceCard';
 import { useAsyncAction } from '../useAsyncAction';
 import { LayerCovered } from '../Zoom';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, CornerDownRight, CornerUpLeft, GitBranchPlus, GitMerge, GitPullRequest, Hourglass, Square, X } from 'lucide-react';
+import { Check, ChevronDown, CornerDownRight, CornerUpLeft, GitBranchPlus, GitMerge, GitPullRequest, Hourglass, Search, Square, Wrench, X } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { zoomReference } from '../githubReference';
 import type { LinkedWorkspaceWorkDto } from '../types';
@@ -28,7 +28,8 @@ import { workspaceAgentTaskRoute } from '../workspaces/model';
 import RepoAvatar from '../RepoAvatar';
 import { renderMarkdown } from './markdown';
 import { stamp } from './AgentConversation';
-import { InstructionCard, InstructionPrompt, type InstructionLink } from './InstructionCard';
+import { InstructionCard, InstructionPrompt } from './InstructionCard';
+import type { InstructionLink } from './instruction';
 import { Card } from '../cards/Card';
 import { CheckCounts, PrStateChip } from '../pulls/PrChips';
 import { errorMessage } from '../errorMessage';
@@ -384,17 +385,18 @@ export function SplitChips({ taskId, links, incoming, onShowSplits }: {
   </>;
 }
 
-/** The started task's first turn: one row naming where the request came from, unfolding to the exact prompt. */
+/** The started task's first turn: the card that names the task its request came from. */
 export function LinkedWorkRequest({ work, prompt }: { work: LinkedWorkspaceWorkDto; prompt: string }) {
-  const investigation = work.purpose === 'INVESTIGATE';
   const source = work.sourcePullRequest;
-  const links: InstructionLink[] = [{ label: work.sourceTitle, title: `Open the starting task: ${work.sourceTitle}`,
+  const repository = work.sourceRepository.slice(work.sourceRepository.indexOf('/') + 1);
+  const links: InstructionLink[] = [{ label: 'Open the task', title: `Open the starting task: ${work.sourceTitle}`,
     onActivate: () => zoomReference({ kind: 'task', workspaceId: work.sourceWorkspaceId, taskId: work.sourceTaskId }) }];
   if (source !== null) links.push({ label: `#${source.number}`, icon: GitPullRequest, title: `Open #${source.number} · ${source.title}`,
     onActivate: () => zoomReference({ kind: 'pull', repo: work.sourceRepository, number: source.number, workspaceId: work.sourceWorkspaceId }) });
-  return <InstructionCard icon={CornerDownRight} action={work.kind === 'SAME' ? 'Split from' : investigation ? 'Investigation request from' : 'Fix request from'}
-    topic={work.sourceRepository} links={links} prompt={prompt}
-    meta={<>{requestMeta(work)}{work.waits && <> · when this task’s pull request merges, {work.sourceTitle} continues</>}</>} />;
+  const [icon, title] = work.kind === 'SAME' ? [CornerDownRight, 'Take over a part of another task']
+    : work.purpose === 'INVESTIGATE' ? [Search, `Investigate a problem for ${repository}`] : [Wrench, `Fix a problem for ${repository}`];
+  return <InstructionCard icon={icon} title={title} from="task" name={`Task “${work.sourceTitle}”`} about={source === null ? undefined : `#${source.number}`} items={[{ text: work.question }]}
+    facts={[['Started at', requestMeta(work)], ...work.waits ? [['Then', `When this task’s pull request merges, ${work.sourceTitle} goes on`] as [string, string]] : []]} links={links} prompt={prompt} />;
 }
 
 export function LinkedWorkList({ links, read, error, onRetry }: { links: LinkedWorkspaceWorkDto[]; read: boolean; error: string | null; onRetry: () => Promise<void> }) {

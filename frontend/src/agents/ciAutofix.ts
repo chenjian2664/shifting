@@ -12,7 +12,10 @@
  * limitations under the License.
  */
 
+import { Wrench } from 'lucide-react';
+import { refText } from '@shifting/ui/displayText';
 import type { AgentDevelopmentCiDto, AgentTurnDto } from '../types';
+import type { Instruction } from './instruction';
 import { runtimeStatus, type AgentTaskState } from './model';
 
 export function ciActivity(ci: Pick<AgentDevelopmentCiDto, 'status' | 'activity' | 'attemptsUsed' | 'maxAttempts' | 'finishReason' | 'canMessage'>): string {
@@ -72,12 +75,9 @@ export function ciMessageUnavailable(state: AgentTaskState, message: string | nu
 }
 
 /** Only the CI task's opening template is folded; user replies and steering remain ordinary messages. */
-export function ciAutofixRequest(turn: AgentTurnDto | undefined, text: string) {
+export function ciAutofixRequest(turn: AgentTurnDto | undefined, text: string): Instruction | null {
   if (turn?.settings?.permissionPolicy !== 'CI_AUTOFIX') return null;
   const repository = /^Verified current CI context:\n- Pull request: ([^\s#]+\/[^\s#]+#[1-9]\d*)\n/.exec(text)?.[1];
   if (repository === undefined) return null;
-  return {
-    action: 'Fix CI',
-    topic: repository,
-  };
+  return { icon: Wrench, title: 'Fix the failing checks', from: 'shifting', name: 'CI Autofix', because: `The checks failed on ${refText(repository)}` };
 }

@@ -56,7 +56,7 @@ import { laneLabel } from '../settings/model';
 import { workspaceReviewTaskRoute } from '../workspaces/model';
 import type { PageTarget } from '../workListOpening';
 import { useOutputWheel, type ApprovalDecider } from './AgentConversation';
-import type { ReviewCardFocus } from './InstructionCard';
+import type { ReviewCardFocus } from './instruction';
 import SubagentsPanel from './SubagentsPanel';
 import { NoPullRequestView, TaskChangesView, TaskPullRequestView, type TaskPullRequestChanges, type TaskPullRequestDetail } from './TaskPullRequestPanel';
 import { findConversationReview } from './agentConversations';

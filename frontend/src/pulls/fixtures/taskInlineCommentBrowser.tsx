@@ -284,8 +284,8 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
     finishRefresh(); await settle();
     const localCard = host.querySelector<HTMLElement>('.pull-diff-code [data-local-review-thread]');
     assert(localCard !== null && localCard.textContent?.includes(request.body) === true, 'The saved comment must stay at its diff line');
-    for (let attempt = 0; attempt < 20 && host.querySelector(`.agt-local-review [data-local-review-thread="${request.id}"]`) === null; attempt++) await settle();
-    const transcriptCard = fixtureElement<HTMLElement>(`.agt-local-review [data-local-review-thread="${request.id}"]`, host, 'Task transcript must load the saved private card after the bounded history refresh');
+    for (let attempt = 0; attempt < 20 && host.querySelector(`.agt-transcript [data-local-review-thread="${request.id}"]`) === null; attempt++) await settle();
+    const transcriptCard = fixtureElement<HTMLElement>(`.agt-transcript [data-local-review-thread="${request.id}"]`, host, 'Task transcript must load the saved private card after the bounded history refresh');
     assert(transcriptCard.textContent?.includes(request.body) === true
       && transcriptCard.querySelector('.is-excerpt')?.textContent?.includes(request.code) === true,
     'Task transcript card must show the human comment and its reference code');
@@ -325,10 +325,9 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
       assert(timelineCard?.textContent?.includes('Resolved') === true && timelineCard.textContent?.includes('The implementation is simpler now.') === true,
         'The PR timeline must show the same resolved user/agent discussion');
       assertViewerAvatar(timelineCard);
-      for (let attempt = 0; attempt < 20 && ![...host.querySelectorAll('.agt-instruction__open')].some(candidate => candidate.textContent?.includes('Reply to review')); attempt++) await settle();
-      const replyRequest = [...host.querySelectorAll<HTMLButtonElement>('.agt-instruction__open')]
-        .find(candidate => candidate.textContent?.includes('Reply to review'));
-      assert(replyRequest !== undefined, 'A transcript reply must keep its private discussion card');
+      for (let attempt = 0; attempt < 20 && host.querySelector('.agt-instruction__row .lucide-message-square-reply') === null; attempt++) await settle();
+      const replyRequest = host.querySelector('.agt-instruction__row .lucide-message-square-reply')?.closest<HTMLButtonElement>('button');
+      assert(replyRequest != null, 'A transcript reply must keep its private discussion card');
       const replyCard = replyRequest.closest<HTMLElement>('.agt-instruction');
       replyRequest.click(); await settle();
       const inlineThread = replyCard?.querySelector<HTMLElement>(`[data-local-review-thread="${request.id}"]`);
@@ -343,24 +342,28 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
       assert(![...host.querySelectorAll('button')].some(element => element.textContent === 'Start review')
         && host.querySelector('.agt-panel [data-learning-card]') === null && host.querySelector('.agt-panel [aria-label="What changed"]') === null,
         'The development PR must show no summary cards of the agent\'s own, and start no review unasked');
-      const earlierRequest = [...host.querySelectorAll<HTMLButtonElement>('.agt-instruction__open')]
+      const earlierRequest = [...host.querySelectorAll<HTMLButtonElement>('.agt-instruction__row')]
         .find(candidate => candidate.textContent?.includes('Earlier limitations'));
       assert(earlierRequest !== undefined, 'Questions once asked on a summary card must retain their transcript navigation');
       host.querySelector<HTMLButtonElement>('[aria-label="Open pages"] [aria-label^="Close #"]')?.click(); await settle();
       assert(host.querySelector('.agt-panel') === null, 'Fixture must exercise navigation from a hidden panel');
-      earlierRequest.click(); await settle();
+      const follow = async (row: HTMLButtonElement) => {
+        row.click(); await settle();
+        [...row.closest('.agt-instruction')?.querySelectorAll<HTMLButtonElement>('.agt-instruction__link') ?? []].find(link => link.textContent === 'Open in Agent review')?.click(); await settle();
+      };
+      await follow(earlierRequest);
       const earlierCard = host.querySelector<HTMLDetailsElement>('.agt-panel .agr-local-comments [data-local-review-thread="earlier-learning-thread"]');
       assert(earlierCard?.open === true && earlierCard.textContent?.includes('Why was the offline build unavailable?') === true,
         'A question once asked on a summary card must open with the task\'s private comments, with its saved card and discussion');
       assert(earlierCard.contains(document.activeElement), 'Its navigation must focus the exact discussion inside the side panel');
-      const removedRequest = [...host.querySelectorAll<HTMLButtonElement>('.agt-instruction__open')]
+      const removedRequest = [...host.querySelectorAll<HTMLButtonElement>('.agt-instruction__row')]
         .find(candidate => candidate.textContent?.includes('Supporting evidence & tests'));
       const removedCard = host.querySelector<HTMLDetailsElement>('.agt-panel .agr-local-comments [data-local-review-thread="removed-learning-thread"]');
       assert(removedRequest !== undefined && removedCard !== null && removedCard.textContent?.includes('The offline build was unavailable.') === true,
         'Every such question stays listed, with the card text it was asked about');
       removedCard.open = false;
-      removedRequest.click(); await settle();
-      assert(removedCard.open && removedCard.contains(document.activeElement), 'The green request header must open and focus the exact saved discussion');
+      await follow(removedRequest);
+      assert(removedCard.open && removedCard.contains(document.activeElement), 'The card of a question must lead to the exact saved discussion');
       assert(composer.value === 'Keep my unrelated draft' && host.querySelector('[aria-label="Remove image draft.png"]') !== null,
         'Review navigation must preserve the user’s draft and image attachment');
     }

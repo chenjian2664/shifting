@@ -468,7 +468,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         release();
         const card = () => host.querySelector('[data-history-anchor="question-turn"] .agt-instruction');
         for (let attempt = 0; attempt < 30 && card() === null; attempt++) await settle();
-        assert(card()?.textContent?.includes('Ask about review') === true && card()?.querySelector('.agt-instruction__prompt > pre')?.textContent === prompt,
+        assert(card()?.querySelector('[class*="lucide-message-circle-question"]') != null && card()?.querySelector('.agt-instruction__prompt > pre')?.textContent === prompt,
           'Show the compact card over its prompt without waiting for turn details');
         assert(maximum === 1 && !exposed, 'Review reads must stay sequential and the raw prompt must never show as a message');
       }

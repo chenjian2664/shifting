@@ -19,7 +19,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Bell, Check, CircleSlash, Ellipsis, Eye, GitPullRequest, Maximize2, MessageCircle, MessageSquareCheck, PanelRight, Search, UserRound, X } from 'lucide-react';
 import { startTransition, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { findConversationReview, followAgentReview } from '../agents/agentConversations';
-import type { ReviewCardFocus } from '../agents/InstructionCard';
+import type { ReviewCardFocus } from '../agents/instruction';
 import TaskPaneDivider, { useTaskPane } from '../agents/TaskPaneDivider';
 import { useUnsavedCode } from '../ide/UnsavedChanges';
 import '../css/pulls.css';

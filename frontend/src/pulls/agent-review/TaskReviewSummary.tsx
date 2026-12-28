@@ -16,7 +16,7 @@ import { shortSha } from '@shifting/ui/displayText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { ReviewCardFocus } from '../../agents/InstructionCard';
+import type { ReviewCardFocus } from '../../agents/instruction';
 import type { AgentTaskDto, PullRequestViewer } from '../../types';
 import { workspaceReviewTaskRoute } from '../../workspaces/model';
 import { errorMessage } from '../../errorMessage';

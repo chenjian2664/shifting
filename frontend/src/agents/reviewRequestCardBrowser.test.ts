@@ -100,6 +100,20 @@ it('folds development follow-ups to one row over their sent prompt', async () =>
     [false, true].flatMap(snapshot => (kind === 'CREATE_DRAFT_PR' ? [false, true] : [false]).map(existing => ({ width, kind, snapshot, existing }))))));
 }, deadline(30_000));
 
+it('shows what a rule asked for as one card that names the rule and says where the message comes from', async () => {
+  const widths = await fixture.run<number[]>({
+    body: `
+      const results = [];
+      for (const width of [760, 320]) {
+        window.setContentSize(width, 900);
+        await untilWidth(width);
+        results.push(await window.webContents.executeJavaScript('ReviewRequestTests.ruleRequest()'));
+      }
+    `,
+  });
+  expect(widths).toEqual([760, 320]);
+}, deadline(30_000));
+
 it('folds current and historical review prompts behind the request row', async () => {
   const results = await fixture.run<{ width: number; snapshot: boolean }[]>({
     body: `

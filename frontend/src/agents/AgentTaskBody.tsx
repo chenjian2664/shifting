@@ -48,7 +48,7 @@ import { AutomationControl, AutomationPill } from './AutomationControl';
 import { PlanButton, type PlanState } from './PlanButton';
 import { PlannedSteps, usePlannedSteps } from './PlannedSteps';
 import { BackportChainCard, useBackportChains } from './BackportChains';
-import type { ReviewCardFocus, ReviewRequestTarget } from './InstructionCard';
+import type { ReviewCardFocus, ReviewRequestTarget } from './instruction';
 import { TaskPill } from './TaskPill';
 import { TaskSourceAttachment } from './TaskSourceAttachment';
 import { useTaskWorkItem } from './WorkItemPrompt';

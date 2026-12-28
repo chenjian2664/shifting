@@ -22,7 +22,7 @@ import { ThinComposer } from '../../Composer';
 import AddRepoModal from '../../AddRepoModal';
 import { ConfirmDialog } from '../../ConfirmDialog';
 import { PendingApprovalCard, type ApprovalDecider } from '../../agents/AgentConversation';
-import type { ReviewCardFocus, ReviewRequestTarget } from '../../agents/InstructionCard';
+import type { ReviewCardFocus, ReviewRequestTarget } from '../../agents/instruction';
 import { ProviderAvatar } from '../../agents/ProviderIcon';
 import {
   agentTaskReducer,

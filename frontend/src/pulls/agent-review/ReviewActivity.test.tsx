@@ -183,7 +183,8 @@ describe('the unified review conversation', () => {
     const steered: AgentEventEnvelope = { ...first, eventId: 'steered-input', sequence: 3,
       payload: { ...first.payload, text: 'Also check cancellation', deliveryKind: 'STEER' } };
     const html = render({ events: [...props.events, steered] });
-    expect(html.match(/agt-instruction__action">Review pull request/g)).toHaveLength(1);
+    expect(html.match(/>Review pull request #\d+<\/div>/g)).toHaveLength(1);
+    expect(html).toContain('<span>Agent review</span>');
     expect(html).not.toContain('Shifting · Review request');
     expect(html).toMatch(/<pre>[^<]*Review the authentication change/);
     expect(html).toContain('Also check cancellation');
@@ -201,13 +202,17 @@ describe('compact review requests', () => {
   const question = { ...base.messages[0], runId: base.runs[0].id, cardId: `${base.runs[0].id}:limitations`,
     body: 'Which Maven commands did you run?\nPlease include the flags.', turnId: first.turnId };
 
+  // The first line of the question is the title; the card has all of it.
+  const asked = '“Which Maven commands did you run?”</div>';
+
   it('waits for review metadata before rendering an unfamiliar input and shows a known card immediately', () => {
     const event = { ...questionEvent, turnId: 'new-question-turn' };
     const pending = render({ review: base, events: [event], reviewSequence: 0 });
     expect(pending).not.toContain(prompt);
     expect(pending).not.toContain('agt-user__bubble');
     const html = render({ review: { ...base, messages: [{ ...question, turnId: event.turnId }] }, events: [event], reviewSequence: 0 });
-    expect(html).toContain('aria-label="Ask about review: Whole review"');
+    expect(html).toContain(asked);
+    expect(html).toContain('<span>You · the whole review</span>');
     expect(html).toContain(`<pre>${prompt}</pre>`);
     expect(html).not.toContain('agt-user__bubble');
     // Only a completed review read can establish that an unmatched input is ordinary user text.
@@ -219,7 +224,8 @@ describe('compact review requests', () => {
     const onFinding: ReviewMessageDto = { ...question, findingId: finding.id, targetRevision: finding.revision };
     const review = { ...base, messages: [onFinding] };
     const html = render({ review, events: [questionEvent], findingCard: value => <article data-finding-card={value.id} /> });
-    expect(html).toContain(`Ask about review</span><span class="agt-instruction__topic" title="${finding.label} · ${finding.title}">`);
+    expect(html).toContain(asked);
+    expect(html).toContain(`<span>You · finding ${finding.label}</span>`);
     expect(html).toContain(`<article data-finding-card="${finding.id}"></article>`);
     expect(render({ review, events: [questionEvent] })).not.toContain('data-finding-card');
   });
@@ -228,8 +234,8 @@ describe('compact review requests', () => {
     const review = parseAgentReview(JSON.parse(JSON.stringify({ ...base, messages: [question] })));
     const html = render({ review, events: [questionEvent] });
     expect(html).toContain('<article class="agt-instruction">');
-    expect(html).toContain('Ask about review');
-    expect(html).toContain('Whole review');
+    expect(html).toContain(asked);
+    expect(html).toContain('<span>You · the whole review</span>');
     expect(html).toContain(`<pre>${prompt}</pre>`);
     expect(html).not.toContain('agt-user__bubble');
   });
@@ -241,7 +247,8 @@ describe('compact review requests', () => {
       payload: { ...first.payload, text: 'Also check cancellation', deliveryKind: 'STEER' } };
     const html = render({ review: { ...base, messages: [question, reply] }, events: [questionEvent, replyEvent, steer] });
     expect(html.match(/class="agt-instruction"/g)).toHaveLength(2);
-    expect(html).toContain('Reply to review');
+    expect(html).toContain('“Why did you choose those flags?”</div>');
+    expect(html).toContain('lucide-message-square-reply');
     expect(html).toContain('Also check cancellation');
     expect(html).toContain('Steered into the running turn');
     const ordinary = render({ review: { ...base, messages: [{ ...question, author: 'AGENT' }] }, events: [{ ...questionEvent, turnId: 'ordinary-turn' }] });
@@ -255,7 +262,7 @@ describe('compact review requests', () => {
     const queued = { ...question, queuedInputId: 'queued-question', messageEventId: first.eventId, turnId: 'retry-turn' };
     const event: AgentEventEnvelope = { ...questionEvent, payload: { ...first.payload, text: prompt, deliveryKind: 'QUEUED' } };
     const html = render({ review: parseAgentReview({ ...base, messages: [queued] }), events: [event], reviewSequence: 0 });
-    expect(html).toContain('Ask about review');
+    expect(html).toContain(asked);
     expect(html).toContain(`<pre>${prompt}</pre>`);
     const waiting = render({ review: { ...base, messages: [{ ...queued, turnId: null, messageEventId: null }], queuedInputIds: ['queued-question'] }, events: [] });
     expect(waiting).toContain(question.body);

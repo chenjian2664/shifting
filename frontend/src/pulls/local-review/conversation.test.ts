@@ -30,8 +30,8 @@ it('sends a short fix request with a tool lookup instead of the saved evidence a
   expect(message).not.toContain(finding.body);
   for (const evidence of finding.evidence) expect(message).not.toContain(evidence.excerpt);
   for (const reply of review.messages) expect(message).not.toContain(reply.body);
-  expect(findingFixRequest(message, 'developer')).toEqual({
-    action: 'Request fix', topic: '#F-1 Fix the analyzer and preserve ordering', target: { kind: 'finding', findingId: finding.id },
+  expect(findingFixRequest(message, 'developer')).toMatchObject({
+    title: 'Fix “Fix the analyzer and preserve ordering”', from: 'you', about: 'review finding F-1', items: [{ text: instruction }], target: { kind: 'finding', findingId: finding.id },
   });
   expect(findingFixRequest(message, 'another-task')).toBeNull();
   const expanded = { ...finding, body: finding.body.repeat(100), evidence: Array.from({ length: 100 }, () => finding.evidence[0]) };
@@ -56,8 +56,8 @@ it('projects saved fix requests without depending on the current finding title o
   const finding = { ...review.findings[0], revision: 2, title: 'Fix the analyzer\nand preserve ordering' };
   const instruction = 'Please address this finding.\n\nKeep the public API.';
   const message = `${instruction}\n\n${findingConversation(review, finding)}`;
-  expect(findingFixRequest(message, 'developer')).toEqual({
-    action: 'Fix the agent review', topic: `#${finding.label} Fix the analyzer and preserve ordering`,
+  expect(findingFixRequest(message, 'developer')).toMatchObject({
+    title: 'Fix “Fix the analyzer and preserve ordering”', about: `review finding ${finding.label}`, items: [{ text: instruction }],
     target: { kind: 'finding', findingId: finding.id, runId: review.runs[0].id },
   });
   expect(findingFixRequest(message)).not.toBeNull();

@@ -34,6 +34,7 @@ import WorkspaceIssuesScreen from '../WorkspaceIssuesScreen';
 import WorkspaceShell from '../WorkspaceShell';
 import type { DevelopmentIssue } from '../issueDevelopment';
 import { workspaceAgentTaskRoute, workspaceIssueTaskRoute, workspaceRoute, type WorkspaceTab } from '../model';
+import '../../index.css';
 import '../../css/base.css';
 import '../../css/agents.css';
 import '../../css/issues.css';
@@ -363,14 +364,14 @@ export async function mountIssueConversation(running = false): Promise<{ x: numb
   assert(sourceBox.height <= 44 && below >= sourceBox.bottom && below - sourceBox.bottom <= 12, `Source must remain compact immediately above input (${sourceBox.height}px tall, ${below - sourceBox.bottom}px above it)`);
   assert(sourceBox.right <= innerWidth && sourceBox.left >= 0 && composerBox.bottom <= innerHeight, 'Dock must fit the viewport');
   const request = conversationHost.querySelector<HTMLElement>('.agt-instruction');
-  assert(request !== null && request.querySelector('.agt-instruction__row')?.textContent === 'Start developmentupstream/app #7'
+  assert(request !== null && request.querySelector('.agt-instruction__from')?.textContent === 'You · app #7'
     && request.textContent?.includes('flow.png') === true,
   'Compact first request must retain the source and image attachments, including on old backend responses');
   assert(!conversationHost.innerText.includes('INTERNAL GENERATED') && request.querySelector('.agt-instruction__prompt > pre')?.textContent?.includes('INTERNAL GENERATED') === true,
     'The provider prompt must stay folded inside the request card');
-  assert(request.getBoundingClientRect().height <= 44 && request.getBoundingClientRect().right <= innerWidth,
+  assert(request.getBoundingClientRect().height <= 56 && request.getBoundingClientRect().right <= innerWidth,
     'First request must stay a compact row at normal and narrow widths');
-  const reference = request.querySelector<HTMLElement>('.agt-instruction__topic');
+  const reference = request.querySelector<HTMLElement>('.agt-instruction__from > span');
   assert(reference !== null && reference.clientWidth >= reference.scrollWidth,
     'The issue reference must remain readable at normal and narrow widths');
   if (running) {

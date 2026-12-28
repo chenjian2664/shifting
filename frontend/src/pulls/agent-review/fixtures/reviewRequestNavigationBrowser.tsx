@@ -24,6 +24,7 @@ import PullsScreen from '../../PullsScreen';
 import type { ReviewMessageDto, ReviewRunDto } from '../contracts';
 import type { LocalReviewThreadDto } from '../../local-review/types';
 import { reviewFixture } from './review';
+import '../../../index.css';
 import '../../../css/base.css';
 import '../../../css/agents.css';
 import '../../../css/agent-review.css';
@@ -151,14 +152,13 @@ export async function run(): Promise<string[]> {
       return card;
     };
     for (const card of conversation.querySelectorAll<HTMLElement>('.agt-instruction')) {
-      assert(card.getBoundingClientRect().height <= 40, 'Long requests must collapse to one row');
-      const toggle = card.querySelector<HTMLButtonElement>('.agt-instruction__toggle');
-      const open = card.querySelector<HTMLButtonElement>('.agt-instruction__open');
-      assert(toggle !== null && open !== null && toggle !== open, 'Opening the review and expanding text must be separate keyboard actions');
+      assert(card.getBoundingClientRect().height <= 56, 'Long requests must collapse to one row');
+      const row = card.querySelector<HTMLButtonElement>('.agt-instruction__row');
+      assert(row !== null && row.querySelector('button, a') === null, 'The row opens the card, and what it leads to is a press of its own');
     }
-    assert(request('turn-review').textContent?.includes('Review pull request') === true,
+    assert(request('turn-review').textContent?.includes(`Review pull request #${review.number}`) === true,
       'The initial generated request must use the same compact presentation');
-    assert(request('turn-reply').textContent?.includes('Reply to review') === true, 'Repeated discussion input must retain its reply label');
+    assert(request('turn-reply').querySelector('.lucide-message-square-reply') !== null, 'Repeated discussion input must stay a reply');
     results.push('Actual review workspace replays one-row instruction cards and preserves ordinary input');
 
     const target = (selector: string) => {
@@ -184,9 +184,9 @@ export async function run(): Promise<string[]> {
     };
     const open = async (turnId: string, selector: string) => {
       const card = request(turnId);
-      const control = card.querySelector<HTMLButtonElement>('.agt-instruction__open');
-      assert(control !== null && /^Open .+ in Agent review$/.test(control.getAttribute('aria-label') ?? ''),
-        'Request navigation must have an explicit accessible destination');
+      if (!card.classList.contains('is-open')) { card.querySelector<HTMLButtonElement>('.agt-instruction__row')?.click(); await settle(); }
+      const control = [...card.querySelectorAll<HTMLButtonElement>('.agt-instruction__link')].find(link => ['Open in Agent review', 'Open the finding'].includes(link.textContent ?? ''));
+      assert(control !== undefined, 'Request navigation must have an explicit accessible destination');
       control.click();
       await verifyTarget(selector);
     };
@@ -213,8 +213,8 @@ export async function run(): Promise<string[]> {
       'Saved user messages must display the repository account avatar');
     button(pane, 'Changes').click(); await settle();
     const localCard = request('turn-local');
-    const inPlace = localCard.querySelector<HTMLButtonElement>('.agt-instruction__open');
-    assert(inPlace !== null && !/in Agent review$/.test(inPlace.getAttribute('aria-label') ?? ''), 'A code discussion card must not lead to Summary');
+    const inPlace = localCard.querySelector<HTMLButtonElement>('.agt-instruction__row');
+    assert(inPlace !== null && localCard.querySelector('.agt-instruction__link') === null, 'A code discussion card must not lead to Summary');
     inPlace.click(); await settle();
     assert(button(pane, 'Changes').getAttribute('aria-selected') === 'true' && localCard.classList.contains('is-open')
       && localCard.querySelector('[data-local-review-thread="local-navigation"]') !== null,
@@ -230,7 +230,7 @@ export async function run(): Promise<string[]> {
     await open('turn-reply', `[data-review-card="${current.id}:ask"]`);
     assert(earlier() === null, 'Returning to the current reply must restore the latest review');
     const replyCard = request('turn-reply');
-    const toggle = fixtureElement<HTMLButtonElement>('.agt-instruction__toggle', replyCard, 'Reply must have its own disclosure');
+    const toggle = fixtureElement<HTMLButtonElement>('.agt-instruction__exact button[aria-expanded]', replyCard, 'The exact message must have its own disclosure');
     toggle.click(); await settle();
     assert(toggle.getAttribute('aria-expanded') === 'true' && replyCard.querySelector('.agt-instruction__prompt > pre')?.textContent === internal,
       'The separate disclosure must expose the exact sent prompt');

@@ -98,8 +98,8 @@ describe('Local review conversation projection', () => {
 it('folds local review replies around the specific saved user message', () => {
   const reply = { ...thread.messages[0], id: 'reply', turnId: 'turn-2', body: 'Why does it need instance state?' };
   const html = render({ ...turn, turnId: reply.turnId }, { ...actions, threads: [{ ...thread, messages: [...thread.messages, reply] }] });
-  const row = html.match(/<div class="agt-instruction__row">[^]*?<\/button>/)?.[0];
-  expect(row).toContain('Reply to review');
+  const row = html.match(/<button[^>]*class="[^"]*agt-instruction__row[^]*?<\/button>/)?.[0];
+  expect(row).toContain(`“${reply.body}”`);
   expect(row).not.toContain(thread.messages[0].body);
   expect(html).toContain(reply.body);
   expect(html).toContain('<article class="agt-instruction">');

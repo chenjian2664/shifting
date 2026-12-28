@@ -23,7 +23,7 @@ import { useTaskDiscussions } from '../../agents/discussions/useTaskDiscussions'
 import type { QuestionFiles } from '../../assistant/questionFiles';
 import { reviewThreadBridge } from '../PrivateThread';
 import SubagentsPanel from '../../agents/SubagentsPanel';
-import type { ReviewRequestTarget } from '../../agents/InstructionCard';
+import type { ReviewRequestTarget } from '../../agents/instruction';
 import { AgentConversation, ConversationComposer, ConversationQueue, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory, type ConversationQueuedInput } from '../../agents/AgentConversation';
 import { PlanButton } from '../../agents/PlanButton';
 import { currentPlan, projectAgents, projectTranscript, withApprovalAuthority } from '../../agents/transcript';
@@ -182,7 +182,8 @@ export default function ReviewActivity({
       localReview={localReview} reviewRequests={findingCard === undefined ? requests : requests.map(request => {
         const target = request.target;
         const finding = target?.kind === 'finding' ? review.findings.find(item => item.id === target.findingId) : undefined;
-        return finding === undefined ? request : { ...request, card: findingCard(finding) };
+        // The finding's own card has the question and all that was said on it.
+        return finding === undefined ? request : { ...request, card: findingCard(finding), items: undefined, facts: undefined };
       })} onOpenReview={onOpenReview}
       connection={connection} gap={gap} running={running} activeTurn={review.activeTurn} waiting={waiting} pendingMessage={visiblePendingMessage}
       activityChoice={activityChoice} turnChoice={turnChoice} pendingApprovals={pendingApprovals}

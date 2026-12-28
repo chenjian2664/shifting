@@ -2681,9 +2681,15 @@ have done the same thing often enough in a row.
 
 **Settings → Agents → Rules** lists them, after what happens when an agent
 finishes a task. **On** has what Shifting does for you, **Watching** what it
-only counts. Each one has a switch, and **Remove rule** in its **…**. Click a
-name to read what the rule does, turn it on or off there, and see each time it
+only counts. Each one has a switch, and **Remove rule** in its **…**. The rules
+that are on stand with the busiest first, and say how often they did their job
+in **7 days**, **30 days** or a **Year**. Click a name to read what the rule
+does, turn it on or off there, and see what it did in the last year and what it
 counted in the last 30 days.
+
+When a rule asks an agent for something, the card in the task names the rule.
+Open the card to see what started the rule and when, what the agent was given,
+and what came of it. **See all it did** opens the rule here.
 
 ### What it can do for you
 

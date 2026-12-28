@@ -26,7 +26,7 @@ import { LostMark } from './TaskTopBar';
 import RelatedPrView from './RelatedPrView';
 import { useRelatedPullRequests } from './RelatedPullRequests';
 import { useUnsavedCode } from '../ide/UnsavedChanges';
-import type { ReviewCardFocus } from './InstructionCard';
+import type { ReviewCardFocus } from './instruction';
 import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import { mergeReviewFindings } from '../pulls/agent-review/model';
 import { errorMessage } from '../errorMessage';
