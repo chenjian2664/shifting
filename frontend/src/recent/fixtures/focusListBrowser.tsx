@@ -410,7 +410,8 @@ async function viewAndHandoff() {
     setPinned({ key: 'acme/lakehouse#812', title: 'Old report title', reference: '#812',
       target: { kind: 'pull', workspaceId: 'a', repo: 'acme/lakehouse', number: 812 } }, true);
     refreshRunningTasks();
-    await until(() => links('Working').includes(split.title), 'A split with its own PR remains visible even when the parent PR is pinned');
+    await until(() => links('Pinned').includes(split.title), 'A split with its own PR stays under the pull request it came from when that is pinned');
+    assert(group('Working') === null || !links('Working').includes(split.title), 'and shows only there');
     assert(titles('Pinned').includes('Filter reports by date') && links('Pinned').includes(review.title),
       'The pinned group uses the current PR title and keeps its own linked tasks');
     const standalone = { ...task(100, 'Review the preflight checks', '', 9), id: 'before-pr', targetId: 'early-review', kind: 'REVIEW' as const,

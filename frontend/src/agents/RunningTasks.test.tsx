@@ -161,6 +161,18 @@ describe('Working sidebar', () => {
     expect(row(nav([opened, review], 'task:one'), 'task:one')).toContain('aria-current="page"');
   });
 
+  it('keeps what a pinned pull request’s task started in another repository under it', () => {
+    const values = new Map([['shifting.attention.pinned.v1', JSON.stringify([{ key: `${task.repository}#7`, title: 'Cache manifests', reference: '#7',
+      target: { kind: 'pull', repo: task.repository, number: 7, workspaceId: 'ws-1' } }])]]);
+    vi.stubGlobal('window', { localStorage: { getItem: (key: string) => values.get(key) ?? null, setItem: () => {} } });
+    const dev: RunningTask = { ...task, id: 'dev', targetId: 'dev', pullRequestNumber: 7 };
+    const copy: RunningTask = { ...task, id: 'copy', targetId: 'copy', workspaceId: 'fork', repository: 'company/fork', title: 'Backport: Cache manifests', parentId: 'dev' };
+    const html = nav([dev, copy]);
+    expect(html.match(/data-id="task:copy"/g)).toHaveLength(1);
+    expect(html.indexOf('data-id="task:copy"')).toBeGreaterThan(html.indexOf('aria-label="Pinned"'));
+    expect(html).not.toContain('aria-label="Working"');
+  });
+
   it('draws a pinned task past its eight hours with the tasks split from it under it', () => {
     const values = new Map([['shifting.attention.pinned.v1', JSON.stringify([{ key: 'task:pinned', title: 'Fix the connector',
       target: { kind: 'task', workspaceId: 'ws-1', taskId: 'pinned' } }])]]);

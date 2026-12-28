@@ -153,7 +153,12 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const listed = runningTasks.filter(task => !removedFromRunning(task, removed));
   const pinnedKeys = new Set(pinnedItems.map(item => item.key));
   // A pinned task takes the tasks split from it along.
-  const branch = (task: RunningTask): TaskNode => ({ task, children: listed.filter(each => each.parentId === task.id && each.id !== task.id).map(branch) });
+  const branch = (task: RunningTask, among = listed): TaskNode => ({ task, children: among.filter(each => each.parentId === task.id && each.id !== task.id).map(each => branch(each, among)) });
+  /** The tasks on a pull request with what they started, wherever that works. */
+  const treesOf = (linked: RunningTask[]) => {
+    const among = [...listed, ...linked.filter(task => !listed.includes(task))];
+    return linked.filter(task => !linked.some(each => each.id === task.parentId)).map(task => branch(task, among));
+  };
   const pins = pinnedItems.map(item => {
     const { target } = item;
     const linked = target.kind === 'pull' ? tasksOnPull(available, target.repo, target.number, target.workspaceId) : [];
@@ -161,9 +166,9 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
       : target.kind === 'review' ? available.find(each => each.kind === 'REVIEW' && each.targetId === target.reviewId) : undefined;
     const title = linked.find(each => each.pullRequestTitle)?.pullRequestTitle ?? item.title;
     const node = task !== undefined && target.kind === 'task' ? branch(task) : undefined;
-    return { item, linked, task, node, title };
+    return { item, linked, task, node, title, trees: treesOf(linked) };
   });
-  const taken = new Set(pins.flatMap(({ linked, task, node }) => [...linked, ...task === undefined ? [] : [task], ...node === undefined ? [] : flatten(node.children)])
+  const taken = new Set(pins.flatMap(({ trees, task, node }) => [...flatten(trees), ...task === undefined ? [] : [task], ...node === undefined ? [] : flatten(node.children)])
     .map(task => task.id));
   const runningIds = new Set([...listed.map(task => task.id), ...pins.flatMap(({ task }) => task ? [task.id] : [])]);
   const runningPulls = new Set(available.flatMap(task => task.pullRequestNumber !== null && runningIds.has(task.id)
@@ -262,10 +267,9 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   }
 
   const pinned = pins.filter(({ item, linked, task, title }) => matchesFilter(filter, title, item.reference, 'repo' in item.target ? item.target.repo : null,
-    task?.title, task?.pullRequestTitle, ...linked.map(each => each.title))).map(({ item, linked, task, node, title }): WorkItemData => {
+    task?.title, task?.pullRequestTitle, ...linked.map(each => each.title))).map(({ item, trees, task, node, title }): WorkItemData => {
     const { target } = item;
     if (node !== undefined) return standsForPullRequest(node.task) ? pullItem([node], node.task.pullRequestNumber, 'pinned') : taskItem(node, 'pinned');
-    const trees = target.kind === 'pull' ? taskTree(linked) : [];
     const id = `pinned:${item.key}`;
     const pr = target.kind === 'pull' ? stored(target.repo, target.number, target.workspaceId) : null;
     const name = pr?.title ?? title;
@@ -285,7 +289,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   });
 
   // A pull request a sub-task opened shows under that sub-task, so it leaves Working.
-  const underTasks = new Set(subtaskPulls([...roots, ...pins.flatMap(({ node }) => node === undefined ? [] : [node])]));
+  const underTasks = new Set(subtaskPulls([...roots, ...pins.flatMap(({ node, trees }) => node === undefined ? trees : [node])]));
   const working = [...groups].filter(([key]) => !underTasks.has(key)).map(([, nodes]) => {
     const number = nodes[0].task.pullRequestNumber;
     return number === null ? taskItem(nodes[0], 'working') : pullItem(nodes, number, 'working');
@@ -324,8 +328,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
       rows.set(`task:${link.id}`, { label: link.title, menu: [], open: () => openFromWorkList({ kind: 'task', workspaceId: link.workspaceId, taskId: link.id }) });
       return { id: `task:${link.id}`, kind: 'code', title: link.title, selected: onScreen(`task:${link.id}`) };
     });
-    const trees = taskTree(linked);
-    const own = onPull(trees, 'focus', true);
+    const own = onPull(treesOf(linked), 'focus', true);
     return { id, kind: ROW_KIND[row.type], title, state: pull === null ? undefined : stateOf(row.pullRequest ?? pr), repo: row.repo === null ? undefined : repoOf(row.repo),
       number: row.number ?? undefined, author: row.mine ? undefined : authorOf(pr), ...task === undefined ? {} : mark(task),
       // A task's Recent key is the screen key its page has.
