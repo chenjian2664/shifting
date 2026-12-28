@@ -763,6 +763,8 @@ uses your model allowance.
    Click another button to do that instead, or press **⌘Enter** to just get an
    answer. **Draft first**, or **Tab**, shows the task before it starts: your
    words and the Assistant's notes, both yours to edit, then **Start task**.
+   When your words are about the issue, ticket, task or pull request on the
+   page, the new task reads that too, as far as its repository may.
    **+** adds [files or photos](#assistant-files), or a pull request, issue,
    ticket or work item, to your words. Under the box, choose the repository a
    task starts in, and the model.
@@ -2139,7 +2141,7 @@ work, and its agent gets what is written there.
 | A local work item, or work in an [Epic](#epics) | **Start task**, or the play icon in the Epic | What the item says |
 | A [Slack message](#slack) on Home | **@Assistant** at the start of the reply box, then your question | The thread; of a long one its first and newest messages |
 | An [email](#gmail-and-google-calendar) | **Ask about this** | The email and the answers to it |
-| A [web page](#web-pages) | **Ask**, say what to do, then **Start a task** | The page's text and links, and what you selected |
+| A [web page](#web-pages) | **Ask**, say what to do, then **Start a task** | The page's text and links, and what you selected; its address when the text can't go |
 | An open [pull request](#pull-requests) | **Start development**; on your own also **Fix** beside a comment, **Fix conflicts**, and **Fix it** on Home | The change, its description, comments and checks |
 | A merged or closed pull request | **Start the next task** | Its open findings and comments, and what was asked and answered before |
 | **Today** or [**My work**](#my-work) | **Start** or **Start task** | The issue, ticket or work item of that row |
@@ -2171,11 +2173,13 @@ Some tasks start by themselves: the next one that you planned for
 [when a pull request merges](#decide-what-happens-when-it-merges), and those of your
 [rules](#rules), such as a first version for an issue or ticket newly assigned to you.
 
-The line **Context** under your message names what went along, what that links to and
-what was found out before. The task's pull request shows the rest: under the title
-where it came from, and in the details its tasks, the tickets behind it, the messages
-about it and what happens when it merges. A task that goes on from there knows what
-was asked and answered before.
+The line **Context** under your message names what went along, what that links
+to and what was found out before. The task's pull request shows the rest:
+under the title where it came from, and in the details its tasks, the tickets
+behind it, the messages about it and what happens when it merges. A task that
+goes on from there knows what was asked and answered before. An issue or a
+ticket that an agent created for later leads back to the task it came up in.
+What you add while an agent works counts just the same.
 
 <a id="agent-tasks"></a>
 
