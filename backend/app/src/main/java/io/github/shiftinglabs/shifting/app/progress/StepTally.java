@@ -48,8 +48,10 @@ final class StepTally
     private static final long LEAST_RUN = 15_000;
     private static final Set<String> LOOKING = ImmutableSet.of("Read", "Grep", "Glob", "LS", "WebSearch", "WebFetch");
     private static final Set<String> CHANGING = ImmutableSet.of("Edit", "MultiEdit", "NotebookEdit", "Write");
+    /** The shell some CLIs name before the command itself. */
+    private static final Pattern SHELL = Pattern.compile("^\\S*sh +-\\w+ +['\"]?");
     /** A shell command that begins by looking around, where its CLI doesn't say what it does. */
-    private static final Pattern LOOKS = Pattern.compile("(?:cd +\\S+ *(?:&&|;) *)?(?:cat(?! *(?:>|<<))|head|tail|nl|bat|less|awk|sed +-n|rg|grep|find|ls|tree|wc"
+    private static final Pattern LOOKS = Pattern.compile("(?:(?:cd +\\S+|pwd) *(?:&&|;) *)?(?:cat(?! *(?:>|<<))|head|tail|nl|bat|less|awk|sed +-n|rg|grep|find|ls|tree|wc"
             + "|git +(?:show|diff|log|blame|grep|status|ls-files))(?=\\s|$)");
     /** One that prints files anywhere in it: which and how many can't be told. */
     private static final Pattern PRINTS = Pattern.compile("(?:^|[;&(\\n]|\\|\\||\\bdo\\b|\\bthen\\b) *(?:cat(?! *(?:>|<<))|head|tail|nl|bat|less|awk|sed +-n)(?=\\s)");
@@ -61,6 +63,8 @@ final class StepTally
     private final Set<String> waiting = new HashSet<>();
     private Optional<Long> readAt = Optional.empty();
     private Optional<Long> changedAt = Optional.empty();
+    /** The first command that may have changed files since they were last compared: what a shell does to them the log doesn't say. */
+    private Optional<Long> touchedAt = Optional.empty();
     private Optional<Long> testedAt = Optional.empty();
     private Optional<Long> waitedAt = Optional.empty();
     private int tests;
@@ -130,10 +134,14 @@ final class StepTally
             return;
         }
         String line = String.join(" ", command.argv());
-        if (!running.containsKey(item) && command.actions().isEmpty()) {
-            readMore |= PRINTS.matcher(line).find();
-            if (LOOKS.matcher(line).lookingAt()) {
+        if (!running.containsKey(item)) {
+            String shell = SHELL.matcher(line).replaceFirst("");
+            readMore |= PRINTS.matcher(shell).find();
+            if (LOOKS.matcher(shell).lookingAt()) {
                 reads(at);
+            }
+            else {
+                touchedAt = touchedAt.or(() -> Optional.of(at));
             }
         }
         Running known = running.computeIfAbsent(item, ignored -> new Running(at, TestCommands.in(line)));
@@ -174,9 +182,19 @@ final class StepTally
         }
     }
 
-    boolean changed()
+    /** Whether files may differ from when they were last compared. */
+    boolean mayHaveChanged()
     {
-        return changedAt.isPresent();
+        return changedAt.isPresent() || touchedAt.isPresent();
+    }
+
+    /** What comparing the files said by then, which counts however they were changed. */
+    void compared(boolean differ, long at)
+    {
+        if (differ) {
+            changedAt = changedAt.or(() -> touchedAt).or(() -> Optional.of(at));
+        }
+        touchedAt = Optional.empty();
     }
 
     /** What was done so far, in the order it began, with the files that differ by now. */

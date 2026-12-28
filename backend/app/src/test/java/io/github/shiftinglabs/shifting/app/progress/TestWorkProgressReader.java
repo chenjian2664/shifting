@@ -230,6 +230,37 @@ class TestWorkProgressReader
         assertThat(progress().steps()).contains(tested(40, 3, Optional.empty()));
     }
 
+    /** Another real agent's: it changes files from a script in its shell, of which its log says no more than that. */
+    @Test
+    void findsWhatAShellChangedInTheFilesThemselves()
+    {
+        AgentTurn turn = turn(0);
+        when(turns.list(id)).thenReturn(ImmutableList.of(turn));
+        stands(RunningTask.Status.RUNNING, Optional.empty());
+        TurnSnapshot snapshot = TurnSnapshot.started(turn.id().toString(), id.toString(), "a".repeat(40));
+        when(snapshots.find(turn)).thenReturn(Optional.of(snapshot));
+        when(snapshots.changed(any(), eq(snapshot), eq(snapshot))).thenReturn(Optional.of(ImmutableList.of()));
+        started(turn, 1);
+        shell(turn, "looks", "/bin/zsh -lc 'git status --short --branch'", 7, 0);
+        assertThat(progress()).isEqualTo(goes(What.READ, 7, step(What.START, 0), step(What.READ, 7)));
+        reads(turn, "README.md", 9);
+        assertThat(progress().steps()).containsExactly(step(What.START, 0), counted(What.READ, 7, 1));
+        shell(turn, "more", "/bin/zsh -lc \"cat src/bank.js && git log -5 --oneline\"", 10, 0);
+        assertThat(progress().steps()).containsExactly(step(What.START, 0), step(What.READ, 7));
+        // Nothing differs after a command that might have changed something.
+        shell(turn, "installs", "/bin/zsh -lc 'npm ci'", 20, 0);
+        now.set(START.plusSeconds(60));
+        assertThat(progress().steps()).containsExactly(step(What.START, 0), step(What.READ, 7));
+
+        when(snapshots.changed(any(), eq(snapshot), eq(snapshot))).thenReturn(Optional.of(ImmutableList.of(new TurnSnapshot.File("test/payments.test.js", 7, 0),
+                new TurnSnapshot.File("src/payments.js", 1, 1))));
+        shell(turn, "script", "/bin/zsh -lc \"python3 - <<'PY'\np='src/payments.js'\nopen(p,'w').write(s)\nPY\nnpm test\"", 70, 1);
+        shell(turn, "commits", "/bin/zsh -lc 'git commit -am \"Make payment retries idempotent\"'", 76, 0);
+        now.set(START.plusSeconds(120));
+        Step changed = new Step(What.CHANGE, at(70), Optional.of(2), Optional.of(8), Optional.of(1), Optional.empty(), Optional.empty());
+        assertThat(progress().steps()).containsExactly(step(What.START, 0), step(What.READ, 7), changed, tested(70, 1, Optional.of(false)));
+    }
+
     @Test
     void workEndsAsItsTaskDoesAndWaitsWhereItsPersonIsNeeded()
     {
@@ -385,6 +416,13 @@ class TestWorkProgressReader
     {
         add(turn, item(item), new AgentEventPayload.CommandActivity(state, ImmutableList.of(line), Optional.empty(), exitCode, false, Optional.empty(), Optional.empty(),
                 ImmutableList.of(), false, Optional.empty()), at);
+    }
+
+    private void shell(AgentTurn turn, String item, String line, long at, int exitCode)
+    {
+        add(turn, item(item), new AgentEventPayload.CommandActivity(ActivityState.COMPLETED, ImmutableList.of(line), Optional.of("hunter2"), Optional.of(exitCode), false,
+                Optional.empty(), Optional.empty(), ImmutableList.of(new CommandAction(CommandActionKind.OTHER, Optional.of(line), Optional.empty(), Optional.empty())), false,
+                Optional.empty()), at);
     }
 
     private void says(AgentTurn turn, String item, String line, String output, long at, boolean truncated)

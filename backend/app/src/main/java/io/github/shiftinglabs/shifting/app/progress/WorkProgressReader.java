@@ -159,7 +159,7 @@ public class WorkProgressReader
         AgentTurn last = work.getLast();
         Instant now = clock.instant();
         boolean over = last.state().terminal();
-        if (over ? known.comparedTo.filter(turn -> turn.id().equals(last.id())).isPresent() : !known.tally.changed() || now.isBefore(known.comparedAt.plus(COMPARED))) {
+        if (over ? known.comparedTo.filter(turn -> turn.id().equals(last.id())).isPresent() : !known.tally.mayHaveChanged() || now.isBefore(known.comparedAt.plus(COMPARED))) {
             return;
         }
         known.comparedAt = now;
@@ -167,7 +167,10 @@ public class WorkProgressReader
         Optional<TurnSnapshot> start = snapshots.find(work.getFirst());
         Optional<TurnSnapshot> end = snapshots.find(last);
         if (start.isPresent() && end.isPresent()) {
-            snapshots.changed(task, start.get(), end.get()).ifPresent(files -> known.files = files);
+            snapshots.changed(task, start.get(), end.get()).ifPresent(files -> {
+                known.files = files;
+                known.tally.compared(!files.isEmpty(), last.endedAt().orElse(now).toEpochMilli());
+            });
         }
     }
 
