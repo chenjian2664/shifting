@@ -30,7 +30,7 @@ export function buildArguments(root, arch, derived, team = null, release = false
   if (!['arm64', 'x86_64'].includes(arch)) throw new Error('Unsupported companion helper architecture');
   const common = ['build', '-project', join(root, 'apple', 'Shifting.xcodeproj'), '-scheme', 'ShiftingMacHelper', '-configuration', release ? 'Release' : 'Debug',
     '-destination', 'generic/platform=macOS', '-derivedDataPath', derived, `ARCHS=${arch}`, 'ONLY_ACTIVE_ARCH=NO'];
-  if (release) return [...common, 'CODE_SIGNING_ALLOWED=NO', 'SHIFTING_CLOUDKIT_ENABLED=YES'];
+  if (release) return [...common, '-onlyUsePackageVersionsFromResolvedFile', 'CODE_SIGNING_ALLOWED=NO', 'SHIFTING_CLOUDKIT_ENABLED=YES'];
   return team === null ? [...common, 'CODE_SIGNING_ALLOWED=NO', 'SHIFTING_CLOUDKIT_ENABLED=NO']
     : [...common, '-allowProvisioningUpdates', '-allowProvisioningDeviceRegistration', 'SHIFTING_CLOUDKIT_ENABLED=YES'];
 }

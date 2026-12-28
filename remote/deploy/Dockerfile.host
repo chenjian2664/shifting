@@ -9,7 +9,7 @@ FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc201
 FROM swift:6.3.3@sha256:d537278870c89bf370127584b7953f11885b9255b64970e681f7473a7cebfbc6 AS link
 COPY apple/Packages/ShiftingSync /src/apple/Packages/ShiftingSync
 COPY remote/apple/ShiftingRemote /src/remote/apple/ShiftingRemote
-RUN swift build -c release --static-swift-stdlib --product shifting-host-link --package-path /src/remote/apple/ShiftingRemote \
+RUN swift build -c release --force-resolved-versions --static-swift-stdlib --product shifting-host-link --package-path /src/remote/apple/ShiftingRemote \
     && cp "$(swift build -c release --package-path /src/remote/apple/ShiftingRemote --show-bin-path)/shifting-host-link" /shifting-host-link
 
 FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677

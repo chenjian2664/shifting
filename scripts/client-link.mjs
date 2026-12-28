@@ -44,7 +44,7 @@ mkdirSync(target, { recursive: true });
 if (system === "darwin") {
   const swiftArch = { arm64: "arm64", x64: "x86_64" }[arch];
   if (swiftArch === undefined) throw new Error(`A Mac's link helper builds for arm64 or x64, not ${arch}`);
-  const options = ["-c", "release", "--arch", swiftArch, "--product", "shifting-client-link", "--package-path", remote];
+  const options = ["-c", "release", "--force-resolved-versions", "--arch", swiftArch, "--product", "shifting-client-link", "--package-path", remote];
   execFileSync("swift", ["build", ...options], { stdio: "inherit" });
   const built = execFileSync("swift", ["build", ...options, "--show-bin-path"], { encoding: "utf8" }).trim();
   copyFileSync(join(built, "shifting-client-link"), join(target, "shifting-client-link"));
@@ -62,7 +62,7 @@ if (system === "darwin") {
     }
     const seeded = existsSync(join(scratch, "checkouts"));
     execFileSync("docker", ["run", "--rm", "-v", SDK_VOLUME, "-v", `${root}:/src:ro`, "-v", `${scratch}:/build`, SWIFT_IMAGE,
-      "swift", "build", "-c", "release", ...seeded ? ["--skip-update"] : [], "--swift-sdk", `${triple}-swift-linux-musl`, "-Xlinker", "-s",
+      "swift", "build", "-c", "release", "--force-resolved-versions", ...seeded ? ["--skip-update"] : [], "--swift-sdk", `${triple}-swift-linux-musl`, "-Xlinker", "-s",
       "--product", "shifting-client-link", "--package-path", "/src/remote/apple/ShiftingRemote", "--scratch-path", "/build"], { stdio: "inherit" });
     copyFileSync(join(scratch, `${triple}-swift-linux-musl`, "release", "shifting-client-link"), join(target, "shifting-client-link"));
   } finally {

@@ -60,7 +60,10 @@ advisory blocks release before the signing job starts.
 
 Run `python3 scripts/audit_swift.py` to check the public Swift revisions
 from all three lockfiles against OSV. An advisory or a failed check blocks
-the Mac and iPhone signing jobs. After Mac packaging, CI and release run
+the Mac and iPhone signing jobs. The release builds of the iPhone app,
+Mac helper, client links and optional task host require the locked Swift
+versions. If the manifest changes, refresh and review the affected
+`Package.resolved` files before tagging. After Mac packaging, CI and release run
 `python3 scripts/audit_npm.py --editor` to check the production dependencies
 of the bundled Rust extension before publishing.
 

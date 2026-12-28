@@ -52,6 +52,7 @@ test('requires an explicit complete app and rejects development helper release p
 test('a signed release builds the Production helper unsigned and requires everything that signs it', () => {
   const args = buildArguments('/source', 'arm64', '/tmp/build', null, true);
   assert.equal(args[args.indexOf('-configuration') + 1], 'Release');
+  assert.ok(args.includes('-onlyUsePackageVersionsFromResolvedFile'));
   assert.ok(args.includes('CODE_SIGNING_ALLOWED=NO') && args.includes('SHIFTING_CLOUDKIT_ENABLED=YES'));
   assert.ok(!args.some(value => /Provision|Registration/.test(value)));
   assert.equal(releaseSigning({}), null);
