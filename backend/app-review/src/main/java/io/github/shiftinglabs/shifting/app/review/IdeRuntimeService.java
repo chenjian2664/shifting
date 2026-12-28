@@ -85,7 +85,7 @@ public class IdeRuntimeService
     private static final Pattern LISTENING = Pattern.compile("Extension host agent listening on (\\d+)\\r?\\n");
     private static final Duration CLIENT_TIMEOUT = Duration.ofSeconds(90);
     // The oldest release the bundled Java extension accepts for its language server.
-    private static final int MINIMUM_JAVA_SERVER_RELEASE = 21;
+    private static final int MINIMUM_JAVA_SERVER_RELEASE = 25;
     // The Java extension's default arguments with its 2 GB heap cap raised: eight parallel builders of a large multi-module
     // project run out at 2 GB, leaving class folders half written for test launches. The cap stays fixed: a share of a large
     // Mac's memory grew one idle server past 13 GB around a 2 GB live set. G1 replaces the extension's parallel collector, which

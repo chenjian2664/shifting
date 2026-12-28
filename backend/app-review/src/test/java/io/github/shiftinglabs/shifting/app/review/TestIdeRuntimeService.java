@@ -251,7 +251,7 @@ class TestIdeRuntimeService
         Files.createDirectories(javaState.getParent());
         Files.writeString(javaState, "shared");
         Path jdk = directory.resolve("jdk-26");
-        when(login.javaHomeAtLeast(21)).thenReturn(Optional.of(jdk));
+        when(login.javaHomeAtLeast(25)).thenReturn(Optional.of(jdk));
         runtime.open(worktree);
         assertThat(new ObjectMapper().readTree(settings.toFile()).required("java.jdt.ls.java.home").asText()).isEqualTo(jdk.toString());
         assertThat(storage.resolve("redhat.java")).doesNotExist();

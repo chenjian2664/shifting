@@ -4,6 +4,11 @@
   "vscodeCommit": "987c9597516278c9fcf10d963a0592ce1384ab93",
   "serverVersion": "1.121.03429",
   "serverCommit": "824c4c46a288b839f13b24022655329c2aeb9f81",
+  "node": {
+    "version": "22.24.0",
+    "darwin-arm64": "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
+    "darwin-x64": "c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741"
+  },
   "server": {
     "darwin-arm64": {
       "url": "https://github.com/VSCodium/vscodium/releases/download/1.121.03429/vscodium-reh-darwin-arm64-1.121.03429.tar.gz",
@@ -17,17 +22,17 @@
   "extensions": [
     {
       "id": "redhat.java",
-      "version": "1.56.0",
+      "version": "1.59.0",
       "license": "EPL-2.0",
-      "source": "https://github.com/redhat-developer/vscode-java/tree/v1.56.0",
+      "source": "https://github.com/redhat-developer/vscode-java/tree/v1.59.0",
       "platforms": {
         "darwin-arm64": {
-          "url": "https://open-vsx.org/api/redhat/java/darwin-arm64/1.56.0/file/redhat.java-1.56.0@darwin-arm64.vsix",
-          "sha256": "0326b19b55d378dfdd11cc01a86eb6c90fcc42755c542f6261179be41d7e1812"
+          "url": "https://open-vsx.org/api/redhat/java/darwin-arm64/1.59.0/file/redhat.java-1.59.0@darwin-arm64.vsix",
+          "sha256": "7b23ae139a409b7c131ec1582ceea1cfebce08e1aff148862dc62a7e4b96695b"
         },
         "darwin-x64": {
-          "url": "https://open-vsx.org/api/redhat/java/darwin-x64/1.56.0/file/redhat.java-1.56.0@darwin-x64.vsix",
-          "sha256": "08de8c954a3230f4823276baee066db1f9c1a283cd36b445f19ac7d90c4beffe"
+          "url": "https://open-vsx.org/api/redhat/java/darwin-x64/1.59.0/file/redhat.java-1.59.0@darwin-x64.vsix",
+          "sha256": "2e08a5454366f8ab62c67ede163c4721e3f02b28a2bf6a243df108f7054604f8"
         }
       }
     },
@@ -71,7 +76,21 @@
       "id": "rust-lang.rust-analyzer",
       "version": "0.4.3072",
       "license": "MIT OR Apache-2.0",
-      "source": "https://github.com/rust-lang/rust-analyzer",
+      "source": "https://github.com/rust-lang/rust-analyzer/tree/65ac641199d5b0dacb075c4db95f0bfe784d0386",
+      "client": {
+        "url": "https://codeload.github.com/rust-lang/rust-analyzer/tar.gz/65ac641199d5b0dacb075c4db95f0bfe784d0386",
+        "sha256": "f9ab80ca36f860d2aac385d185597b271582fe2574c297dc9bbccf04291364cc",
+        "patches": {
+          "brace-expansion": {
+            "version": "2.1.7",
+            "integrity": "sha512-uZbew1NqdmPDTMJ8ah1y+b+9QEJrfkXFk3RcTQw3X0jW/xRUvFKsg1CfQdSYGdTbXZWExtU3J3ccxtnfw1Fi0g=="
+          },
+          "semver": {
+            "version": "7.8.6",
+            "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="
+          }
+        }
+      },
       "platforms": {
         "darwin-arm64": {
           "url": "https://open-vsx.org/api/rust-lang/rust-analyzer/darwin-arm64/0.4.3072/file/rust-lang.rust-analyzer-0.4.3072@darwin-arm64.vsix",
@@ -102,7 +121,7 @@
     },
     {
       "name": "Node-LICENSE.txt",
-      "url": "https://raw.githubusercontent.com/nodejs/node/v22.22.1/LICENSE",
+      "url": "https://raw.githubusercontent.com/nodejs/node/v22.24.0/LICENSE",
       "sha256": "c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4"
     }
   ]

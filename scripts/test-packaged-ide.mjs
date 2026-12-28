@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { access, cp, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -26,6 +26,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const parts = resolve(process.argv[2] ?? join(root, 'frontend', 'vendor', 'parts'));
 const resources = join(parts, 'Editor.bundle', 'Contents', 'Resources');
 const manifest = JSON.parse(await readFile(join(resources, 'ide', 'runtimeManifest.json'), 'utf8'));
+const node = join(resources, 'ide', 'server', 'node');
+assert.equal(execFileSync(node, ['--version'], { encoding: 'utf8', env: {} }).trim(), `v${manifest.node.version}`);
 const extension = manifest.extensions.find(entry => entry.id === 'redhat.java');
 assert.ok(extension, 'The Java extension must be bundled');
 const extensionRoot = join(resources, 'ide', 'extensions', `${extension.id}-${extension.version}`);

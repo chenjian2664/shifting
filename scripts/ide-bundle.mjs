@@ -48,6 +48,31 @@ async function cached(artifact) {
   return path;
 }
 
+// Newer Rust VSIXs require a newer editor protocol. Rebuild just the JS client from the
+// matching upstream revision until a compatible extension ships these dependency fixes.
+async function rebuildRustClient(extracted, directory, client) {
+  const revision = client.url.split('/').pop();
+  const source = `rust-analyzer-${revision}/editors/code`;
+  const cwd = join(extracted, 'client');
+  await mkdir(cwd);
+  execFileSync('/usr/bin/tar', ['-xzf', await cached(client), '-C', cwd, '--strip-components=3',
+    `${source}/src`, `${source}/package.json`, `${source}/package-lock.json`]);
+  const lockPath = join(cwd, 'package-lock.json');
+  const original = await readFile(lockPath);
+  if (!original.equals(await readFile(join(directory, 'package-lock.json')))) throw new Error('Rust client source and VSIX disagree');
+  const lock = JSON.parse(original.toString());
+  for (const [name, patch] of Object.entries(client.patches)) {
+    Object.assign(lock.packages[`node_modules/${name}`], patch, {
+      resolved: `https://registry.npmjs.org/${name}/-/${name}-${patch.version}.tgz`,
+    });
+  }
+  await writeFile(lockPath, JSON.stringify(lock));
+  execFileSync('npm', ['ci', '--prefix', cwd, '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd });
+  execFileSync(join(root, 'frontend/node_modules/.bin/esbuild'), ['src/main.ts', '--bundle', '--minify', '--external:vscode',
+    '--format=cjs', '--platform=node', '--target=node20', `--outfile=${join(directory, 'out/main.js')}`], { cwd });
+  await copyFile(lockPath, join(directory, 'package-lock.json'));
+}
+
 const current = await readFile(join(target, '.manifest'), 'utf8').catch(error => {
   if (error.code !== 'ENOENT') throw error;
 });
@@ -66,6 +91,16 @@ try {
   if (product.commit !== manifest.serverCommit || serverPackage.version !== manifest.serverVersion) {
     throw new Error('The pinned IDE server identity does not match the manifest');
   }
+
+  // Keep the native extension ABI while updating Node independently of the pinned editor protocol.
+  const version = manifest.node.version;
+  const archive = `node-v${version}-${platform}`;
+  const node = await cached({
+    url: `https://nodejs.org/dist/v${version}/${archive}.tar.gz`,
+    sha256: manifest.node[platform],
+  });
+  await rm(join(serverDirectory, 'node'));
+  execFileSync('/usr/bin/tar', ['-xzf', node, '-C', serverDirectory, '--strip-components=2', `${archive}/bin/node`]);
 
   // No built-in command extensions: these include Git writes, authentication and auto-starting helpers.
   // Syntax/theme contributions come from the separately pinned frontend bundle.
@@ -90,6 +125,7 @@ try {
     }
     // The backend selects the user's JDK or its own bundled Java for the language server.
     if (extension.id === 'redhat.java') await rm(join(directory, 'jre'), { recursive: true, force: true });
+    if (extension.id === 'rust-lang.rust-analyzer') await rebuildRustClient(extracted, directory, extension.client);
     await rename(directory, join(extensions, `${extension.id}-${extension.version}`));
     await rm(extracted, { recursive: true });
   }

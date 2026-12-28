@@ -497,10 +497,18 @@ engine and its Java options, and adds about 130 MB to the backend's memory. A
 folder that holds `failed` means that engine starts without one. Source runs
 through `./dev.sh` have none.
 
-The IDE's Java language server uses a suitable installed JDK when available,
-otherwise the backend's Java runtime. The IDE bundle omits the Java extension's
-duplicate runtime. `node scripts/test-packaged-ide.mjs` verifies that the Java
-language server initializes with the shared bundled runtime and an empty `PATH`.
+The IDE's Java language server uses an installed JDK 25 or newer when
+available, otherwise the backend's Java runtime. The IDE bundle omits the
+Java extension's duplicate runtime. `node scripts/test-packaged-ide.mjs`
+checks the pinned Node version and starts the language server with the
+shared Java runtime and an empty `PATH`.
+
+The editor manifest pins a separate Node patch within the extension
+host's ABI. Until the editor can use a newer Rust extension, the build
+recompiles its JavaScript client from matching upstream sources with
+patched dependencies and npm lifecycle scripts disabled. Update the
+VSIX, source revision and checksums together. Remove the rebuild when
+the compatible upstream client includes the fixes.
 
 Work on a Mac launches the engine's Java directly, so users do not need a
 separate JDK. Development still uses the tools listed above. Verify runtime
