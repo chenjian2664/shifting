@@ -19,7 +19,7 @@ import type { GitHubReference, GitHubReferencePreview } from '../githubReference
 import { ReferenceLink } from '../pulls/MarkdownBody';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
 import { pullState } from './LinkCards';
-import { itemKey, linksOf, topicAbout } from './links';
+import { itemKey, type mentions } from './links';
 import { checksSeen } from './previews';
 import { showsWork, stepOf, workPull, type WorkMessage } from './work';
 
@@ -43,17 +43,6 @@ const DID = {
   PASSED: { words: 'Checks pass again on', Icon: CircleCheck, tone: 'success' },
 } as const;
 const HAPPENED: Record<string, keyof typeof DID> = { merged: 'MERGED', closed: 'CLOSED', ready_for_review: 'READY', committed: 'PUSHED', APPROVED: 'APPROVED', CHANGES_REQUESTED: 'CHANGES_REQUESTED' };
-
-/** What these messages mention on GitHub, and since when; what a topic is about counts from its first message. */
-export function mentions(messages: readonly ChatMessage[], topic?: string): Map<string, { reference: GitHubReference; since: number }> {
-  const found = new Map<string, { reference: GitHubReference; since: number }>();
-  const about = topic === undefined ? null : topicAbout(topic);
-  if (about !== null && messages.length > 0) found.set(itemKey(about.reference), { reference: about.reference, since: messages[0].sentAt });
-  for (const message of messages) {
-    for (const link of linksOf(message)) if (link.kind !== 'page' && !found.has(itemKey(link.reference))) found.set(itemKey(link.reference), { reference: link.reference, since: message.sentAt });
-  }
-  return found;
-}
 
 /** That a pull request's checks failed since this Mac saw it, and that they pass again. */
 function checkLines(key: string): Pick<ReviewLine, 'did' | 'at' | 'checks'>[] {

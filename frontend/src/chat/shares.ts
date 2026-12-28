@@ -16,9 +16,8 @@ import type { ChatConversation, ChatState, ChatWork } from '@shifting/remote/con
 import { keptMap } from '../home/keptMap';
 import { createListeners } from '../listeners';
 import { useChat } from './chatStore';
-import { itemKey } from './links';
+import { itemKey, mentions } from './links';
 import { other, topicShort } from './model';
-import { mentions } from './reviewLines';
 import type { SharedWork, WorkSource } from './sharedWork';
 
 // The window's copy of what this Mac shows of its work, and where: main keeps it and says it.

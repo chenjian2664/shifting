@@ -83,6 +83,17 @@ export function topicAbout(name: string): { reference: GitHubReference; short: s
 
 export const itemKey = ({ owner, repo, number }: GitHubReference): string => `${owner}/${repo}#${number}`.toLowerCase();
 
+/** What these messages mention on GitHub, and since when; what a topic is about counts from its first message. */
+export function mentions(messages: readonly ChatMessage[], topic?: string): Map<string, { reference: GitHubReference; since: number }> {
+  const found = new Map<string, { reference: GitHubReference; since: number }>();
+  const about = topic === undefined ? null : topicAbout(topic);
+  if (about !== null && messages.length > 0) found.set(itemKey(about.reference), { reference: about.reference, since: messages[0].sentAt });
+  for (const message of messages) {
+    for (const link of linksOf(message)) if (link.kind !== 'page' && !found.has(itemKey(link.reference))) found.set(itemKey(link.reference), { reference: link.reference, since: message.sentAt });
+  }
+  return found;
+}
+
 function pageLink(href: string): ChatLink | null {
   let url: URL;
   let path: string[];

@@ -15,7 +15,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import type { ChatMessage } from '@shifting/remote/contracts';
 import { prDetail, timelineActivity } from '../pulls/fixtures/pullRequest';
-import { mentions, reviewLines } from './reviewLines';
+import { mentions } from './links';
+import { reviewLines } from './reviewLines';
 import { excerpt, Marked } from './search';
 
 const SAM = { id: 1003, login: 'sam-example' };

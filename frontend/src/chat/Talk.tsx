@@ -35,6 +35,7 @@ import { copyPicture, FileIcon, FileName, MessageFiles, sharedFile, SmallPicture
 import { GitHubReplyLine } from './githubReplies';
 import { arrived, jumpToMessage, useJump } from './jump';
 import LinkCards from './LinkCards';
+import { mentions } from './links';
 import { MergeNext } from './MergeNext';
 import { canReport, cleaned, eventText, firstLinks, keptFor, keptWords, listTime, logRows, openPins, quoteOf, type LogRow } from './model';
 import { LockedNotes, NoteRow, type NoteActs } from './Notes';
@@ -42,7 +43,7 @@ import NotSent, { Discarded, useDiscarded } from './NotSent';
 import PictureViewer from './PictureViewer';
 import { usePreviews, useReads } from './previews';
 import { Kept, ReportDialog } from './Report';
-import { cardsIn, mentions, nextSteps, ReviewRow, reviewLines, saidBy, type ReviewLine } from './reviewLines';
+import { cardsIn, nextSteps, ReviewRow, reviewLines, saidBy, type ReviewLine } from './reviewLines';
 import { markIn } from './search';
 import { copied } from '../said';
 import SentFiles from './SentFiles';

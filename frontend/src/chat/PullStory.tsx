@@ -16,9 +16,9 @@ import { plural } from '@shifting/ui/displayText';
 import { Timeline, TimelineItem } from '@shifting/ui/slate';
 import type { GitHubReference } from '../githubReference';
 import type { PullRequestDetailDto } from '../types';
-import { itemKey } from './links';
+import { itemKey, mentions } from './links';
 import { listTime } from './model';
-import { cardsIn, mentions, reviewLines, saidBy, type ReviewLine } from './reviewLines';
+import { cardsIn, reviewLines, saidBy, type ReviewLine } from './reviewLines';
 import { lasted, stepOf, workPull } from './work';
 import { AgentFace, PersonFace } from './WorkCard';
 
