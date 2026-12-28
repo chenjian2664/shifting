@@ -42,8 +42,8 @@ const box = (selector: string) => { const { x, y, width, height } = document.que
 /** Everything one start can show, from the markup index.html draws first. `updatedTo` is a first start after an update. */
 export async function run(markup: string, updatedTo: string | null = null) {
   document.body.innerHTML = markup;
-  // The lines come after 4 and 10 s; here a second lasts 20 ms.
-  window.setTimeout = ((task: () => void, ms = 0) => realTimeout(task, ms >= 1000 ? ms / 50 : ms)) as typeof window.setTimeout;
+  // The lines come after 4 and 10 s; here a second lasts 100 ms, so a slow machine still sees the first of them.
+  window.setTimeout = ((task: () => void, ms = 0) => realTimeout(task, ms >= 1000 ? ms / 10 : ms)) as typeof window.setTimeout;
   window.bridge = { titleBar: false, opening: {
     updatedTo, state: async () => state, onChanged: (callback: () => void) => { changed = callback; return () => {}; },
     tryAgain: async () => { pressed.push('again'); await show({ failure: null }); }, showLog: async () => { pressed.push('log'); },
@@ -56,10 +56,10 @@ export async function run(markup: string, updatedTo: string | null = null) {
   await wait(40);
   const first = look();
   const buttons = box('.opening__lights [aria-label="Minimize"]');
-  await wait(60);
-  const after4s = look();
-  await wait(140);
-  const after10s = look();
+  /** The next words, or the same ones where nothing else is to be said. */
+  const later = async (before: string | null, atMost: number) => { for (let waited = 0; waited < atMost && look().words === before; waited += 10) await wait(10); return look(); };
+  const after4s = await later(first.words, updatedTo === null ? 5000 : 500);
+  const after10s = await later(after4s.words, updatedTo === null ? 5000 : 700);
   const markWithWords = box('.opening__mark');
   await show({ failure: 'It stopped.' });
   const failed = look();

@@ -22,6 +22,8 @@ import '../index.css';
 const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
 const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
 const pictures = () => all('[data-leaving]');
+/** What a press leaves for only 80 ms is there before the next frame, which a slow machine may draw later than that. */
+const atOnce = async (condition: () => boolean, message: string) => { for (let step = 0; step < 50 && !condition(); step++) await Promise.resolve(); await until(condition, message); };
 const press = (label: string) => element<HTMLButtonElement>(`button[aria-label="${label}"]`).click();
 
 function Sheet({ onClose }: { onClose: () => void }) {
@@ -58,7 +60,7 @@ export async function run(): Promise<ScenarioResult[]> {
   await until(() => document.querySelector('[aria-label="Menu"]') !== null, 'The parts are drawn');
 
   press('Menu'); await until(() => all('.test-menu').length === 1, 'The menu opens');
-  press('Menu'); await until(() => pictures().length === 1, 'A closed menu leaves its picture');
+  press('Menu'); await atOnce(() => pictures().length === 1, 'A closed menu leaves its picture');
   const [picture] = pictures();
   assert(picture.inert && picture.ariaHidden === 'true', 'which nobody can reach');
   assert(picture.nextElementSibling?.className === 'after', 'where the menu stood');
@@ -66,7 +68,7 @@ export async function run(): Promise<ScenarioResult[]> {
   passed.push({ name: 'a menu leaves' });
 
   press('Menu'); await until(() => all('.test-menu').length === 1, 'It opens again'); press('Menu');
-  await until(() => pictures().length === 1, 'It is on its way out'); press('Menu');
+  await atOnce(() => pictures().length === 1, 'It is on its way out'); press('Menu');
   await until(() => all('.test-menu').length === 1 && pictures().length === 0, 'Opened again half way, there is one menu');
   assert(element('.test-menu').dataset.turned === '', 'and it turned round instead of starting over');
   press('Menu'); await until(() => all('.test-menu').length === 0, 'It leaves after that as well');

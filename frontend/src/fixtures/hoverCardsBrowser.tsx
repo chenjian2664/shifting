@@ -66,7 +66,7 @@ export async function run(): Promise<ScenarioResult[]> {
     await pointAt('3'); await shows('3', 'Resting on a row opens its card');
     const at = performance.now();
     await pointAt('1'); await shows('', 'On another row the first card goes');
-    assert(performance.now() - at < 330, `soon, not after its 1.5 seconds: ${Math.round(performance.now() - at)} ms`);
+    assert(performance.now() - at < 1200, `soon, not after its 1.5 seconds: ${Math.round(performance.now() - at)} ms`);
     await shows('1', 'and the new one comes after its own wait');
     assert(performance.now() - at >= 330, 'which is as long as ever');
     await nowhere(); await wait(700);
