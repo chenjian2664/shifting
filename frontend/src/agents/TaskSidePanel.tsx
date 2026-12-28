@@ -351,7 +351,7 @@ export default function TaskSidePanel({
   const submitReview = reviewable && <SubmitReviewButton pr={pullRequest} detail={detail} quiet={ownReview === 'approved' && !reviewReady}
     review={review} onReviewChange={updateReview} pendingComments={pullRequestPendingComments} onReviewSubmitted={pullRequestDetail.replace} />;
   const taskActions = usePullRequestTaskActions({
-    repo: prRepo, number: prNumber, title: pullRequest?.title, authored, open: reviewable, workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: task?.interactive === true,
+    repo: prRepo, number: prNumber, title: pullRequest?.title, pr: pullRequest, authored, open: reviewable, workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: task?.interactive === true,
     onRetryContext: () => { void readReviewAgain(); }, onOpen: onOpenReviewTask,
   });
   const openPage = (target: OpenPage): void => {
