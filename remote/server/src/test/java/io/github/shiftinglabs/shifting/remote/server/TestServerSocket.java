@@ -1807,6 +1807,38 @@ class TestServerSocket
     }
 
     @Test
+    void aMessageArrivesAsItsReaderBecomesAnAdminOrStopsBeingOne()
+            throws Exception
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        befriend(jane, sam);
+        TestDevice sams = chatMac(sam);
+
+        // Her Mac's connection knows her as she was before, until the next look at every device.
+        TestDevice before = chatMac(jane);
+        assertThat(devices.setAdmin(JANE, true)).isTrue();
+        sams.send(new Chat(send(JANE_GITHUB, "Hi Jane")));
+        assertThat(before.talk(ChatFrame.Messages.class, _ -> true).messages()).extracting(ChatFrame.Message::text).containsExactly("Hi Jane");
+
+        TestDevice asAdmin = chatMac(jane);
+        assertThat(devices.setAdmin(SAM, true)).isTrue();
+        assertThat(devices.setAdmin(JANE, false)).isTrue();
+        sams.send(new Chat(send(JANE_GITHUB, "Are you there?")));
+        assertThat(asAdmin.talk(ChatFrame.Messages.class, _ -> true).messages()).extracting(ChatFrame.Message::text).containsExactly("Are you there?");
+    }
+
+    /** A Mac of this account's, let in before it connects, so no joining is left for the server's next tick to look at. */
+    private TestDevice chatMac(String accountId)
+            throws Exception
+    {
+        TestDevice mac = new TestDevice().speaksChat();
+        macs.save(new MacEntity(mac.id, mac.keys.getPublic().getEncoded(), "Studio Mac", Account.Device.Kind.MAC, accountId, clock.millis()));
+        mac.connect(port).greet(HOST);
+        return mac;
+    }
+
+    @Test
     void aMessageReachesBothPeoplesDevicesInOrderAndADeviceBackFromADropCatchesUp()
             throws Exception
     {

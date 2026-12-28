@@ -224,6 +224,13 @@ public class Devices
             requireNonNull(accountId, "accountId is null");
             requireNonNull(enrollment, "enrollment is null");
         }
+
+        /** Still the same device of the same account, let in the same time, whether its person is an admin by now or not. */
+        public boolean isSame(Admitted other)
+        {
+            return id.equals(other.id) && role == other.role && key.equals(other.key) && accountId.equals(other.accountId) && isHost == other.isHost &&
+                    enrollment.equals(other.enrollment);
+        }
     }
 
     /** A phone says that its person paired it with this Mac just now, which was in this account then: they want the phone in there too. */

@@ -972,12 +972,15 @@ public class ServerSocket
         send(connection, answer);
     }
 
-    /** Another connection or a command can revoke the sender's access while a frame waits for the database. */
+    /**
+     * Another connection or a command can revoke the sender's access while a frame waits for the database, or only change its rights: it comes again,
+     * and its hello says which.
+     */
     private void asCurrentDevice(Admitted sender, Runnable change)
     {
         transactions.executeWithoutResult(ignored -> {
             if (devices.admitted(sender.id()).filter(sender::equals).isEmpty()) {
-                throw new Refused(CloseCode.NOT_ADMITTED);
+                throw new Refused(CloseReason.CloseCodes.TRY_AGAIN_LATER);
             }
             change.run();
         });
@@ -995,7 +998,7 @@ public class ServerSocket
     private void requireCurrentMember(Admitted sender)
     {
         if (!devices.isCurrentMember(sender)) {
-            throw new Refused(CloseCode.NOT_ADMITTED);
+            throw new Refused(CloseReason.CloseCodes.TRY_AGAIN_LATER);
         }
     }
 
@@ -1004,7 +1007,7 @@ public class ServerSocket
     {
         switch (manage.action()) {
             case INVITE -> asCurrentMember(admin, () -> devices.invite(devices.email(admin.accountId()), manage.email(), manage.github()))
-                    .ifPresent(invited -> sendPrivate(connection, text(invited), admin));
+                    .ifPresent(invited -> sendPrivate(connection, text(invited), admin, admin::equals));
             case UNINVITE -> asCurrentMember(admin, () -> devices.uninvite(manage.email()));
             case GITHUB -> asCurrentMember(admin, () -> devices.setGitHub(manage.email(), manage.github().orElseThrow()));
             case ADMIN -> asCurrentMember(admin, () -> devices.setAdmin(manage.email(), true));
@@ -1430,8 +1433,7 @@ public class ServerSocket
             cutOff(connection);
             return now;
         }
-        if (!now.get().accountId().equals(before.accountId()) || !now.get().key().equals(before.key()) ||
-                now.get().role() != before.role() || now.get().isHost() != before.isHost() || !now.get().enrollment().equals(before.enrollment())) {
+        if (!now.get().isSame(before)) {
             close(connection, CloseReason.CloseCodes.TRY_AGAIN_LATER);
             return Optional.empty();
         }
@@ -1491,7 +1493,8 @@ public class ServerSocket
         String text = text(frame);
         synchronized (connection.heard) {
             if (!text.equals(connection.heard.put(frame.getClass(), text))) {
-                sendPrivate(connection, text, recipient);
+                // An admin's says more: once that changed, the next refresh brings what's right then.
+                sendPrivate(connection, text, recipient, recipient::equals);
             }
         }
     }
@@ -1551,12 +1554,18 @@ public class ServerSocket
         send(connection, text(frame));
     }
 
-    /** A recipient can lose access while a message waits behind earlier writes or before the next account refresh. */
+    /** Whether its person is an admin doesn't matter for what's theirs, such as a message to them. */
     private void sendPrivate(Connection connection, String text, Admitted recipient)
+    {
+        sendPrivate(connection, text, recipient, recipient::isSame);
+    }
+
+    /** A recipient can lose access while a message waits behind earlier writes or before the next account refresh, which cuts it off. */
+    private void sendPrivate(Connection connection, String text, Admitted recipient, Predicate<Admitted> allowed)
     {
         if (!connection.closing && mayWait(connection, text.length())) {
             connection.outgoing.execute(() -> orClose(connection, () ->
-                    write(connection, text, () -> devices.admitted(recipient.id()).filter(recipient::equals).isPresent())));
+                    write(connection, text, () -> devices.admitted(recipient.id()).filter(allowed).isPresent())));
         }
     }
 
