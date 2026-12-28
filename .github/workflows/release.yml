@@ -127,23 +127,9 @@ jobs:
 
       - name: Check the packaged Rust extension dependencies
         run: python3 scripts/audit_npm.py --editor
-      - name: Start packaged backend without system Java
-        run: node scripts/test-packaged-backend.mjs
-      - name: Start packaged Java language server without system Java
-        run: node scripts/test-packaged-ide.mjs
-      - name: Check packaged dictation helper
-        run: node scripts/test-packaged-dictation.mjs
 
       - name: Verify signed app and notarize disk image
         run: bash scripts/verify-macos-release.sh
-
-      - name: Generate verified macOS update manifest
-        run: node scripts/macos-update-manifest.mjs
-
-      # A second name without the version, so one link always leads to the newest: releases/latest/download/Shifting-arm64.dmg.
-      - name: Name the disk image for the download link
-        if: github.event_name == 'push'
-        run: cp frontend/out/make/Shifting-*-arm64.dmg frontend/out/make/Shifting-arm64.dmg
 
       - name: Remove signing credentials
         if: always()
@@ -153,6 +139,22 @@ jobs:
           if [ -f "$RUNNER_TEMP/shifting-signing.keychain-db" ]; then
             security delete-keychain "$RUNNER_TEMP/shifting-signing.keychain-db"
           fi
+
+      # Start the packaged programs only after verification and removal of the signing keychain.
+      - name: Start packaged backend without system Java
+        run: node scripts/test-packaged-backend.mjs
+      - name: Start packaged Java language server without system Java
+        run: node scripts/test-packaged-ide.mjs
+      - name: Check packaged dictation helper
+        run: node scripts/test-packaged-dictation.mjs
+
+      - name: Generate verified macOS update manifest
+        run: node scripts/macos-update-manifest.mjs
+
+      # A second name without the version, so one link always leads to the newest: releases/latest/download/Shifting-arm64.dmg.
+      - name: Name the disk image for the download link
+        if: github.event_name == 'push'
+        run: cp frontend/out/make/Shifting-*-arm64.dmg frontend/out/make/Shifting-arm64.dmg
 
       - name: Retain verified installers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -13,6 +13,14 @@ them, then the bundle as a whole, so a changed file breaks its seal. The
 workflow checks that each is signed by the app's team and notarizes them in
 one submission. The app checks the same team before it first runs a part.
 
+Each bundle's signature covers its source digest in the `ShiftingSource`
+field. Before reusing a published ZIP, packaging checks the Developer ID
+team, bundle identifier and digest against the local build. Parts made
+before this field was added get rebuilt once. The signed app and its ZIP
+must carry the same `parts.json` used to generate the update manifest.
+The workflow removes the signing keychain before starting the packaged
+programs for testing.
+
 Normal development and pull-request builds remain unsigned. Release builds set
 `SHIFTING_SIGN_RELEASE=1` and fail if signing or notarization credentials are missing.
 Existing unsigned downloads must be replaced by a newly built release; enabling

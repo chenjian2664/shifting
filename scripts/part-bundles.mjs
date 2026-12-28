@@ -25,7 +25,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -99,7 +99,7 @@ function sign(name, bundle) {
   execFileSync("codesign", ["--verify", "--deep", "--strict", bundle], { stdio: "inherit" });
 }
 
-function infoPlist(name) {
+function infoPlist(name, source = "") {
   // No version: a part that didn't change keeps a released zip, whatever release it came with.
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -113,6 +113,8 @@ function infoPlist(name) {
   <string>BNDL</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
+  <key>ShiftingSource</key>
+  <string>${source}</string>
 </dict>
 </plist>
 `;
@@ -132,6 +134,27 @@ async function download(url, file, expected) {
   if (!response.ok) throw new Error(`${url} returned ${response.status}`);
   writeFileSync(file, Buffer.from(await response.arrayBuffer()));
   if (lstatSync(file).size !== expected.size || sha256(file) !== expected.sha256) throw new Error(`${url} doesn't match its manifest`);
+}
+
+/** A release's manifest is a hint. The signed bundle itself must match the sources we just built. */
+function reuseBundle(name, zip, bundle, source) {
+  const staging = mkdtempSync(join(dirname(bundle), ".reuse-"));
+  try {
+    execFileSync("ditto", ["-x", "-k", zip, staging]);
+    const candidate = join(staging, PARTS[name].bundle);
+    if (readdirSync(staging).length !== 1 || !lstatSync(candidate).isDirectory()) throw new Error(`Expected only ${PARTS[name].bundle}`);
+    if (process.env.SHIFTING_SIGN_RELEASE === "1") {
+      const team = process.env.APPLE_TEAM_ID;
+      if (!/^[A-Z0-9]{10}$/.test(team ?? "")) throw new Error("Reusing signed parts requires APPLE_TEAM_ID");
+      const requirement = `=anchor apple generic and certificate leaf[subject.OU] = "${team}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`
+        + ` and identifier "io.github.shifting-labs.shifting.${name}" and info[ShiftingSource] = "${source}"`;
+      execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", requirement, candidate], { stdio: "inherit" });
+    }
+    rmSync(bundle, { recursive: true });
+    renameSync(candidate, bundle);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
 }
 
 async function main() {
@@ -157,17 +180,18 @@ async function main() {
       if (!existsSync(join(root, source))) throw new Error(`${source} isn't built yet`);
       execFileSync("ditto", [join(root, source), join(resources, target)]);
     }
-    writeFileSync(join(bundle, "Contents", "Info.plist"), infoPlist(name));
+    const plist = join(bundle, "Contents", "Info.plist");
+    // Hash with the source field empty, then seal the digest as part of the signature.
+    writeFileSync(plist, infoPlist(name));
     const source = contentKey(bundle);
     const zip = join(zips, `Shifting-${name}-darwin-${arch}-${version}.zip`);
     const released = latest?.parts?.[name];
     if (latestVersion !== null && released?.source === source) {
       await download(`${RELEASES_URL}/download/v${latestVersion}/Shifting-${name}-darwin-${arch}-${latestVersion}.zip`, zip, released);
-      // The bundle a full build carries is the one in the kept zip.
-      rmSync(bundle, { recursive: true });
-      execFileSync("ditto", ["-x", "-k", zip, parts]);
+      reuseBundle(name, zip, bundle, source);
       console.log(`[parts] ${name} is unchanged since ${latestVersion}: keeping its zip`);
     } else {
+      writeFileSync(plist, infoPlist(name, source));
       if (process.env.SHIFTING_SIGN_RELEASE === "1") sign(name, bundle);
       execFileSync("ditto", ["-c", "-k", "--keepParent", bundle, zip]);
     }

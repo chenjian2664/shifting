@@ -97,6 +97,7 @@ verify_app() {
   printf '%s\n' "$details" | grep -E '^Timestamp='
   xcrun stapler validate "$1"
   spctl --assess --type execute --verbose=2 "$1"
+  cmp frontend/vendor/parts/parts.json "$1/Contents/Resources/parts.json"
   # The last full release carries its parts as well as publishing them.
   for part in "$1"/Contents/Resources/*.bundle; do
     verify_part "$part"
@@ -128,7 +129,9 @@ count=0
 while IFS= read -r -d '' zip; do
   extracted=$(mktemp -d "$RUNNER_TEMP/shifting-part.XXXXXX")
   ditto -x -k "$zip" "$extracted"
-  verify_part "$extracted"/*.bundle
+  parts=("$extracted"/*.bundle)
+  [ "${#parts[@]}" -eq 1 ] || { echo "Expected one part in $zip" >&2; exit 1; }
+  verify_part "${parts[0]}"
   rm -rf "$extracted"
   count=$((count + 1))
 done < <(find frontend/out/parts -type f -name '*.zip' -print0)
