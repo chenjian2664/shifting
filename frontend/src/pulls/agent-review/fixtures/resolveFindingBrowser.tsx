@@ -150,8 +150,8 @@ export async function resolveFinding(projection: 'review' | 'changes'): Promise<
       const items = [...card().querySelectorAll<HTMLButtonElement>('.sm-menu [role="menuitem"]')];
       assert(items.some(item => item.textContent === 'Post now') && !items.some(item => item.textContent === 'View in Changes'),
         `The More menu in Changes must offer Post now and no second way into Changes: ${items.map(item => item.textContent).join(', ')}`);
-      textButton('Open in Summary', card(), 'A finding in Changes must lead back to its Summary card').click(); await settle();
-      assert(openedInSummary.join() === finding.id && card().querySelector('.sm-menu') === null, 'Open in Summary must ask for this finding and close the menu');
+      textButton('Open in Agent review', card(), 'A finding in Changes must lead back to its Summary card').click(); await settle();
+      assert(openedInSummary.join() === finding.id && card().querySelector('.sm-menu') === null, 'Open in Agent review must ask for this finding and close the menu');
     }
     textButton('Resolve', card(), 'An open finding must offer Resolve, also when its comment is already posted').click(); await settle();
     assert(document.activeElement === input(), 'Opening resolution must focus its reason input');

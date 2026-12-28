@@ -391,7 +391,7 @@ export function RecallPage({ reading, scope, busy, save }: { reading: Reading; s
   const takeaways = lesson.exchanges.map(exchange => exchange.takeaway).filter(text => !draft.includes(text));
   return <Page number={guidePages(lesson.chapters.length).recall} reading={reading} title="What to keep">
     <h2>What to keep</h2>
-    <p className="pg-quiet">You’ll see this on the Summary next time, and the guide starts from it.</p>
+    <p className="pg-quiet">You’ll see this in Agent review next time, and the guide starts from it.</p>
     <Words key={`${used}:${lesson.recall}`} cacheKey={key} initial={lesson.recall} big label="What to keep" placeholder="What changed? What should I check again?" limit={RECALL_LIMIT} disabled={busy || closed}
       action="Save" end={(value, saved) => saved || (value === lesson.recall && value !== '') ? 'Saved' : value === '' ? '' : `${value.length} of 2,000`} save={recall => save({ recall })} />
     {!closed && <>

@@ -528,9 +528,9 @@ describe('agent task side panel', () => {
       panelOpen: true, panelTab: 'review',
       pullRequests: pulls,
     });
-    expect(render({})).toMatch(/aria-selected="false" aria-label="Code" aria-disabled="false"/);
+    expect(render({})).toMatch(/aria-selected="false" aria-label="Editor" aria-disabled="false"/);
     expect(render({}, [pullRequest(482, 'Fix preview output limit')])).toContain('title="Explore code in Tears of time"');
-    expect(render({ checkoutRemovedAt: '2026-08-21T10:00:00Z' })).toMatch(/aria-label="Code" aria-disabled="true" title="The task’s worktree is unavailable"/);
+    expect(render({ checkoutRemovedAt: '2026-08-21T10:00:00Z' })).toMatch(/aria-label="Editor" aria-disabled="true" title="The task’s worktree is unavailable"/);
     expect(render({ interactive: false })).toContain('title="Explore code in Tears of time"');
   });
 
@@ -602,12 +602,11 @@ describe('agent task side panel', () => {
     expect(markup.indexOf('class="agt-task-column"')).toBeLessThan(markup.indexOf('class="page-tabs"'));
     expect(markup.indexOf('class="page-tabs"')).toBeLessThan(markup.indexOf('class="work-head is-beside"'));
     expect(markup).toContain('aria-selected="true" aria-label="Overview"');
-    for (const view of ['Changes', 'Summary', 'Code']) expect(markup).toContain(`aria-selected="false" aria-label="${view}"`);
+    for (const view of ['Changes', 'Agent review', 'Editor']) expect(markup).toContain(`aria-selected="false" aria-label="${view}"`);
     expect(markup).not.toContain('WorkBench');
     expect(markup).not.toContain('Developer');
     expect(markup).not.toContain('Files changed');
     expect(markup).not.toContain('Subagents');
-    expect(markup).not.toContain('Agent review');
     expect(markup).toContain('title="Drag to resize the panel"');
     expect(markup).toContain('style="width:960px"');
     expect(markup).toContain('class="pull-detail__body"');

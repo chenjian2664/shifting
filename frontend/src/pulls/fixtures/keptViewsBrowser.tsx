@@ -94,7 +94,7 @@ const shown = <T extends HTMLElement>(selector: string): T => {
   assert(found !== undefined, `Nothing shown matches ${selector}`);
   return found;
 };
-const show = async (label: 'Overview' | 'Changes' | 'Summary') => { shown<HTMLButtonElement>(`[role="tab"][aria-label^="${label}"]`).click(); await settle(); await settle(); };
+const show = async (label: 'Overview' | 'Changes' | 'Agent review') => { shown<HTMLButtonElement>(`[role="tab"][aria-label^="${label}"]`).click(); await settle(); await settle(); };
 const scroller = (view: 'Overview' | 'Changes') => shown(view === 'Overview' ? '.review-comment-scroll' : '.pull-changes__scroll');
 const scrollTo = async (view: 'Overview' | 'Changes', top: number) => { scroller(view).scrollTop = top; for (let frame = 0; frame < 4; frame++) await settle(); };
 const box = () => shown<HTMLTextAreaElement>('textarea[aria-label="Add a comment"]');
@@ -368,7 +368,7 @@ export const run = () => runScenarios([
     await openPage();
     changeInput(box(), 'To be continued');
     const before = box();
-    await show('Summary');
+    await show('Agent review');
     await show('Overview');
     assert(box() === before && before.value === 'To be continued', 'The conversation must be the one that was left');
   }],

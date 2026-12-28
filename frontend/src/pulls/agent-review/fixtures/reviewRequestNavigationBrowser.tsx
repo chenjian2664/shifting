@@ -185,7 +185,7 @@ export async function run(): Promise<string[]> {
     const open = async (turnId: string, selector: string) => {
       const card = request(turnId);
       const control = card.querySelector<HTMLButtonElement>('.agt-instruction__open');
-      assert(control !== null && /^Open .+ in Summary$/.test(control.getAttribute('aria-label') ?? ''),
+      assert(control !== null && /^Open .+ in Agent review$/.test(control.getAttribute('aria-label') ?? ''),
         'Request navigation must have an explicit accessible destination');
       control.click();
       await verifyTarget(selector);
@@ -195,7 +195,7 @@ export async function run(): Promise<string[]> {
     button(pane, 'Changes').click(); await settle();
     assert(pane.querySelector('[aria-label="Changes source"]') === null, 'Changes must stay on the published PR without a source selector');
     await open('turn-review', `[data-review-card="${current.id}:details"]`);
-    assert(target(`[data-review-card="${current.id}:details"]`).matches(activityPanel) && button(pane, 'Summary').getAttribute('aria-selected') === 'true',
+    assert(target(`[data-review-card="${current.id}:details"]`).matches(activityPanel) && button(pane, 'Agent review').getAttribute('aria-selected') === 'true',
       'The review request must open its run’s Activity in Summary');
     button(pane, 'Overview').click(); await settle();
     await open('turn-commit', `[data-review-card="${current.id}:ask"]`);
@@ -214,7 +214,7 @@ export async function run(): Promise<string[]> {
     button(pane, 'Changes').click(); await settle();
     const localCard = request('turn-local');
     const inPlace = localCard.querySelector<HTMLButtonElement>('.agt-instruction__open');
-    assert(inPlace !== null && !/in Summary$/.test(inPlace.getAttribute('aria-label') ?? ''), 'A code discussion card must not lead to Summary');
+    assert(inPlace !== null && !/in Agent review$/.test(inPlace.getAttribute('aria-label') ?? ''), 'A code discussion card must not lead to Summary');
     inPlace.click(); await settle();
     assert(button(pane, 'Changes').getAttribute('aria-selected') === 'true' && localCard.classList.contains('is-open')
       && localCard.querySelector('[data-local-review-thread="local-navigation"]') !== null,

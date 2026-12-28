@@ -61,7 +61,7 @@ async function open(cover: Cover, at = '#/recent') {
   const pull = (number: number): ZoomedReference => ({ kind: 'pull', repo, number, workspaceId: workspace.id });
   /** Shows the code of a card or a page, and says there that a file is not saved. */
   const edit = async (card: HTMLElement, file = 'src/main.go') => {
-    const code = () => card.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Code"]:not([aria-disabled="true"])'), { opens } = editor;
+    const code = () => card.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Editor"]:not([aria-disabled="true"])'), { opens } = editor;
     await until(() => code() !== null || card.querySelector('.agt-changes-chip button') !== null, 'It has code');
     if (code() === null) element<HTMLButtonElement>('.agt-changes-chip button', card).click();
     await until(() => code() !== null, 'It shows what it changed');
@@ -360,7 +360,7 @@ export async function runCases(): Promise<{ name: string; error?: string }[]> {
       Object.assign(lies.stubs, { findAgentReview: async () => review, getAgentReview: async () => review });
       zoomReference(lies.pull(8)); await lies.shows('recent · page 7 · card Task · card 8', 'It has a review');
       const pull = cards()[2], before = lies.look();
-      element<HTMLButtonElement>('[role="tab"][aria-label="Summary"]', pull).click();
+      element<HTMLButtonElement>('[role="tab"][aria-label="Agent review"]', pull).click();
       const more = () => pull.querySelector<HTMLButtonElement>('[aria-label="More review actions"]');
       const way = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(each => each.textContent === 'Reviewer’s conversation');
       await until(() => more() !== null, 'and more to do with it');

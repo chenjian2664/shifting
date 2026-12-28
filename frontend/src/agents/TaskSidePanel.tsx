@@ -112,7 +112,7 @@ function PanelFrame({ ref, label, head, details, aside, width, onScrollCapture, 
 
 const EMPTY_VIEWS = [
   { view: 'overview', tab: 'pr', label: 'Overview', title: 'Look for its pull request, or link another', icon: <GitPullRequest aria-hidden="true" /> },
-  { view: 'review', tab: 'review', label: 'Summary', title: 'Have its changes reviewed, or a brief written', icon: <FileText aria-hidden="true" /> },
+  { view: 'review', tab: 'review', label: 'Agent review', title: 'Have its changes reviewed, or a brief written', icon: <FileText aria-hidden="true" /> },
 ] as const;
 
 /**
@@ -587,7 +587,7 @@ export default function TaskSidePanel({
     </PanelFrame>;
   }
   if (keptPanels.keptShown) return <PanelFrame key="panel"
-    label={tab === 'code' ? 'Code' : tab === 'review' ? 'Summary' : tab === 'pr' ? `Pull request #${prNumber}` : 'Changes'}
+    label={tab === 'code' ? 'Editor' : tab === 'review' ? 'Agent review' : tab === 'pr' ? `Pull request #${prNumber}` : 'Changes'}
     head={ownHead(tab === 'changes' || tab === 'files' || (tab === 'code' && reviewable) ? changesRow : null)}
     aside={aside} {...frame} flush {...keptPanels} />;
   if (tab === 'pr') {

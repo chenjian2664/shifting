@@ -51,13 +51,13 @@ describe('CodeTestsTab', () => {
     expect(html).not.toContain('Create worktree to explore');
   });
 
-  it('offers exploration with a memory notice before starting any review', () => {
+  it('offers exploration before starting any review', () => {
     const html = renderToStaticMarkup(<CodeTestsTab detail={detail} workspaceId="workspace-1" review={null}
       onReviewChange={() => {}} active ownReviewStream bridge={bridge()} />);
     expect(html).not.toContain('No working copy yet');
     expect(html).toContain('Create worktree to explore');
     expect(html).toContain('Create a local worktree');
-    expect(html).toContain('additional memory');
+    expect(html).toContain('No AI agent starts');
     expect(html).not.toContain('Ask an agent');
   });
 

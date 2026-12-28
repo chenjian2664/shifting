@@ -61,8 +61,8 @@ export function InstructionCard({ action, topic, icon: Icon = MessageSquare, car
   return <article className={`agt-instruction${open ? ' is-open' : ''}`}>
     <div className={`agt-instruction__row${links === undefined ? '' : ' has-links'}`}>
       <button type="button" className="agt-instruction__open" onClick={onOpen ?? toggle}
-        aria-label={onOpen ? `Open ${topic} in Summary` : action === undefined ? topic : `${action}: ${topic}`}
-        title={onOpen ? 'Open in Summary' : 'Show prompt'}>
+        aria-label={onOpen ? `Open ${topic} in Agent review` : action === undefined ? topic : `${action}: ${topic}`}
+        title={onOpen ? 'Open in Agent review' : 'Show prompt'}>
         <Icon className="agt-instruction__icon" aria-hidden="true" />
         {action !== undefined && <span className="agt-instruction__action">{action}</span>}
         <span className={action === undefined ? 'agt-instruction__text' : 'agt-instruction__topic'} title={topic}>{topic}</span>

@@ -170,13 +170,13 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
       return 'Missing diffs recover after detail refresh without losing successful snapshots';
     }
     if (explore) {
-      assert(view('Code').getAttribute('aria-disabled') === 'false', 'Watched repositories must offer exploration before any task or review exists');
-      view('Code').click(); await settle();
-      assert(button('Create worktree to explore') !== undefined && host.textContent?.includes('additional memory'),
-        'The Tears of time tab must offer explicit worktree creation and disclose memory use');
+      assert(view('Editor').getAttribute('aria-disabled') === 'false', 'Watched repositories must offer exploration before any task or review exists');
+      view('Editor').click(); await settle();
+      assert(button('Create worktree to explore') !== undefined && host.textContent?.includes('No AI agent starts'),
+        'The Editor tab must offer explicit worktree creation and say that no agent starts');
       return 'Watched PRs offer exploration before a review exists';
     }
-    assert(view('Code').getAttribute('aria-disabled') === 'true', 'Unwatched repositories must not offer local code exploration');
+    assert(view('Editor').getAttribute('aria-disabled') === 'true', 'Unwatched repositories must not offer local code exploration');
     assert(view('Changes').getAttribute('aria-selected') === 'true', 'Changes is a direct view switch');
     const choice = fixtureElement<HTMLInputElement>('[aria-label="Select one: one"]', host, 'Main PR page must load its commit picker');
     assert(host.querySelector('[aria-label="Changes source"]') === null,
@@ -291,7 +291,7 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
     assert(document.querySelector('.atn-menu') === null && pressBeside(), 'which it closes, and the next press is the card\'s');
     const submitSelector = '.work-head__tools button[aria-label="Submit review, 1 pending review comment"]';
     const submit = fixtureElement<HTMLButtonElement>(submitSelector, zoomed, 'The header must offer the staged review');
-    view('Summary', zoomed).click(); await settle();
+    view('Agent review', zoomed).click(); await settle();
     assert(zoomed.querySelector(submitSelector) === submit, 'Summary must keep Submit review in the header');
     assert(submit.textContent === 'Submit review1' && submit.dataset.variant === 'default', `Submit is the main action once a comment waits: ${submit.textContent} ${submit.dataset.variant}`);
     // Open larger lives in the PR view's row; Changes inside the larger view opens its file sidebar.
@@ -435,7 +435,7 @@ export async function runReviewWorkspace(local = false, taskPr = false): Promise
     assert(firstView?.getAttribute('aria-selected') === 'true'
       && pane?.querySelector('.pull-diff-file') !== null && pane?.querySelector('.pull-file-tree') === null,
     'Local reviews and an explicitly opened WorkBench must start on Changes with the file tree closed');
-    [...pane.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Summary')?.click(); await settle();
+    [...pane.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Agent review')?.click(); await settle();
     assert(pane?.querySelector('.sm-review .rh__state') !== null && pane.querySelector('.sm-review [data-finding-id="finding-1"]') !== null,
       'The right PR pane must show the review’s own state and finding cards');
     assert(conversation.parentElement === pane.parentElement
@@ -481,7 +481,7 @@ export async function runReviewWorkspace(local = false, taskPr = false): Promise
     assert(pane.style.getPropertyValue('width') === '1600px' && conversation.getBoundingClientRect().width > 0
       && pane.getBoundingClientRect().right <= host.getBoundingClientRect().right + 1,
     'The shared maximum and CSS bounds must retain the conversation without overflowing the workspace');
-    const codeTab = [...pane.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Code');
+    const codeTab = [...pane.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Editor');
     assert(codeTab !== undefined, 'A retained reviewer must offer Tears of time');
     codeTab.click(); await settle();
     assert(codeSources.length > 0 && codeSources.every(source => source.kind === 'review' && source.reviewId === review.id),
@@ -568,13 +568,13 @@ export async function runOpenReviewWorkspaceStream(): Promise<string> {
     await settle();
     const pane = host.querySelector<HTMLElement>('.pull-detail');
     [...pane?.querySelectorAll<HTMLButtonElement>('button') ?? []].find(button => button.getAttribute('aria-label') === 'Changes')?.click(); await settle();
-    [...pane?.querySelectorAll<HTMLButtonElement>('button') ?? []].find(button => button.getAttribute('aria-label') === 'Summary')?.click(); await settle();
+    [...pane?.querySelectorAll<HTMLButtonElement>('button') ?? []].find(button => button.getAttribute('aria-label') === 'Agent review')?.click(); await settle();
     const cards = () => pane?.querySelector('.sm-review .rh__state') != null && pane.querySelector('.sm-review [data-finding-id]') !== null;
     assert(pane !== null && cards(), 'The open review must show its cards beside the conversation');
     // Leaving and returning to Summary remounts its cards while the conversation stays mounted.
     pane.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Overview"]')?.click();
     await settle();
-    [...pane.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Summary')?.click();
+    [...pane.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Agent review')?.click();
     await settle();
     assert(cards(), 'Returning to Summary must show the cards again');
     delivered = true;
@@ -647,7 +647,7 @@ export async function runOverlayChangesStream(): Promise<string> {
     for (const stream of live()) stream.listener({ subscriptionId: 'review-stream', taskId: review.task.id, kind: 'changed', sequence: 1, turnId: 'turn-ask' });
     for (let attempt = 0; attempt < 40 && busy(); attempt++) await new Promise(resolve => setTimeout(resolve, 25));
     assert(!busy(), 'An answer that arrives while Changes is shown must reach it without a tab switch');
-    [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Summary')?.click();
+    [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Agent review')?.click();
     for (let attempt = 0; attempt < 30 && streams.length < 2; attempt++) await settle();
     assert(streams.length === 2 && live().length === 1, `Summary must take the one review stream over from Changes, opened ${streams.length}, live ${live().length}`);
     return 'Review overlay follows its review on Changes';

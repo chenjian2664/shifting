@@ -1259,6 +1259,8 @@
   .pull-detail__tablist > .pull-detail__view { padding-inline: var(--space-1-5); }
   .pull-detail__view:not(.work-head.is-page *) > .work-count { display: none; }
 }
+/* In the narrowest panel the four words fit on one line only as small text. */
+@container (max-width: 340px) { .pull-detail__tablist > .pull-detail__view { font-size: var(--font-size-sm); line-height: 16px; } }
 /* The pull request's own page says nowhere else how much its views hold and how many lines changed. */
 .work-head.is-page > .pull-detail__views > .work-delta { display: inline-flex; }
 /* A tab the conversation opened is its view and × together, so the mark lies under both. */

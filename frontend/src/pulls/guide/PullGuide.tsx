@@ -118,7 +118,7 @@ export default function PullGuide({ subject, scope, title, author, beside, onTog
   const open = lesson !== null && (!older || reading?.head === lesson.head);
   return <section className={`pg${beside ? ' pg--split' : ''}`} aria-label="PR Guide">
     <header className="pg-head">
-      <button type="button" className="pg-icon" title="Back to Summary" aria-label="Back to Summary" onClick={onClose}><ArrowLeft /></button>
+      <button type="button" className="pg-icon" title="Back to Agent review" aria-label="Back to Agent review" onClick={onClose}><ArrowLeft /></button>
       <strong className="pg-brand"><GraduationCap />Guide me</strong>
       <span className="pg-quiet pg-clip pg-head__title">{title}</span>
       <span className="pg-quiet pg-head__revision">{open && older ? 'Older revision' : 'Revision'} <code>{shortSha(open ? lesson.head : subject.head)}</code></span>

@@ -219,7 +219,7 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
     attach.click(); await settle();
     fixtureElement<HTMLButtonElement>('.agt-add-card [role="menuitem"]', host, 'Files come first in its menu').click(); await settle();
     if (mode === 'idle') {
-      button(host, 'Summary').click(); await settle();
+      button(host, 'Agent review').click(); await settle();
     }
     const readsBeforeChanges = localReads;
     button(host, 'Changes').click();
@@ -332,11 +332,11 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
       const replyCard = replyRequest.closest<HTMLElement>('.agt-instruction');
       replyRequest.click(); await settle();
       const inlineThread = replyCard?.querySelector<HTMLElement>(`[data-local-review-thread="${request.id}"]`);
-      assert(host.querySelector('.agt-panel[aria-label="Summary"]') === null && host.querySelector('.pr-timeline [data-local-review-thread]') !== null
+      assert(host.querySelector('.agt-panel[aria-label="Agent review"]') === null && host.querySelector('.pr-timeline [data-local-review-thread]') !== null
         && replyCard?.classList.contains('is-open') === true && inlineThread?.textContent?.includes('The implementation is simpler now.') === true,
       'Clicking a reply on code must open its discussion in place and leave the panel on the PR');
       assertViewerAvatar(inlineThread);
-      button(host, 'Summary').click(); await settle();
+      button(host, 'Agent review').click(); await settle();
       const learningCard = host.querySelector<HTMLDetailsElement>(`.agt-panel [data-local-review-thread="${request.id}"]`);
       assert(learningCard?.textContent?.includes('The implementation is simpler now.') === true && learningCard.textContent?.includes('Resolved') === true,
         'Summary must show the same private discussion before the first agent review');

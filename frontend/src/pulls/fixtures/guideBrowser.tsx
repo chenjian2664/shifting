@@ -200,7 +200,7 @@ export async function run() {
           const region = inView(selector);
           assert(region.clientWidth > 0 && region.scrollWidth <= region.clientWidth + 1, 'Overflow in ' + selector);
         }
-        click('Back to Summary');
+        click('Back to Agent review');
         await settle();
         assert(!host.querySelector('.pg') && button('Resume guide').isConnected, 'Summary lost the guide');
       }],
@@ -360,7 +360,7 @@ export async function run() {
         click('Close');
         await goTo(12);
         type('What to keep', 'Unconfirmed summary');
-        click('Back to Summary');
+        click('Back to Agent review');
         await settle();
         assert(saved[0]?.moment?.selected === 'value' && saved[0].recall === lesson.recall, 'Lost the frame or shared unsaved text');
         assert(element('.pg-summary', host).textContent?.includes(lesson.recall), 'Recall missing from Summary');

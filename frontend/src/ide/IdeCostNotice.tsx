@@ -13,8 +13,5 @@
  */
 
 export default function IdeCostNotice() {
-  return <>
-    <p>The IDE runs a code server and language tools on this Mac. They use memory, CPU, and disk space, and indexing takes a while.</p>
-    <p>It does not start an AI agent or use model tokens.</p>
-  </>;
+  return <p>It does not start an AI agent or use model tokens.</p>;
 }

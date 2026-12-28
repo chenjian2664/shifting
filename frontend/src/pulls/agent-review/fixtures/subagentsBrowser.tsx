@@ -204,7 +204,7 @@ export async function run(local = false): Promise<string> {
     const focusedWidth = inactive.getBoundingClientRect().width;
     assert(getComputedStyle(close).visibility === 'visible' && focusedWidth === width && width === pill.width,
       `Close must be visible without shifting the tab. Active ${pill.width}, inactive ${width}, focused ${focusedWidth}, close ${getComputedStyle(close).visibility}`);
-    click('Code'); await settle();
+    click('Editor'); await settle();
     const code = host.querySelector('.pull-detail__code');
     chip('Abort contract', conversation).click(); await settle();
     assert(code !== null && code === host.querySelector('.pull-detail__code') && code.hasAttribute('hidden'),
@@ -215,7 +215,7 @@ export async function run(local = false): Promise<string> {
     assert(tab() !== null && panel()?.textContent?.includes('The failure releases the writer.'), 'A finished chip must reopen a closed tab');
     assert(input.value === 'Keep this unsent question' && window.location.hash === route && subscriptions === 1 && stops === 0,
       'Inspecting agents must preserve the draft and route and reuse exactly one review subscription');
-    click('Code'); await settle();
+    click('Editor'); await settle();
     const answer = conversation.querySelector('.agt-answer .agt-md p');
     assert(answer?.firstChild !== null && answer?.firstChild !== undefined, 'Missing the root agent answer');
     const quote = 'releases the writer';

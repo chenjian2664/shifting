@@ -319,7 +319,7 @@ export const opening = () => runScenarios([
     element<HTMLButtonElement>('.work-head [aria-label="Show details"]', page.host).click();
     await until(() => failure('.pull-details') !== null, 'The details say what is missing');
     assert(says('.pull-details') === `Couldn’t load its tasks: ${NO_ANSWER}` && page.host.querySelectorAll('.pull-detail .slate-state').length === 1, says('.pull-details'));
-    shown('[role="tab"][aria-label="Summary"]').click();
+    shown('[role="tab"][aria-label="Agent review"]').click();
     await until(() => failure('.pull-detail__review') !== null, 'So does the view that needs it');
     assert(says('.pull-detail__review') === `Couldn’t load the agent review: ${NO_ANSWER}`, says('.pull-detail__review'));
     const answer = hold('workspaces'), again = textButton('Try again', failure('.pull-detail__review') ?? document), before = asked('workspaces');

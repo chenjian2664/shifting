@@ -111,7 +111,7 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     const views = element<HTMLElement>('[aria-label="Side panel"]', host);
     const tabs = [...views.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     const names = () => [...views.querySelectorAll('[role="tab"]')].map(tab => tab.textContent).join(',');
-    assert(names() === 'Overview,Changes,Code'
+    assert(names() === 'Overview,Changes,Editor'
       && views.querySelector('button:not([role="tab"])') === null && !host.textContent?.includes('Developer'),
     'A task uses the same labels as the PR page and keeps actions outside its tabs');
     assert(tabs.filter(tab => tab.tabIndex === 0).length === 1 && tabs[0].tabIndex === 0, 'Only the current view is a Tab stop');
@@ -122,8 +122,8 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     assert(host.querySelector('[role="tab"][aria-label="Changes"]')?.getAttribute('aria-selected') === 'true', 'Changes is a direct view switch');
     // A view that holds nothing yet leaves the row to the others. It opens from + and stays then.
     button('Open a page', host).click(); await settle();
-    [...host.querySelectorAll<HTMLButtonElement>('.page-add .slate-menu__item')].find(choice => choice.textContent === 'Summary')?.click(); await settle();
-    assert(names() === 'Overview,Changes,Summary,Code', `Summary should join the row: ${names()}`);
+    [...host.querySelectorAll<HTMLButtonElement>('.page-add .slate-menu__item')].find(choice => choice.textContent === 'Agent review')?.click(); await settle();
+    assert(names() === 'Overview,Changes,Agent review,Editor', `Summary should join the row: ${names()}`);
     assert(host.textContent?.includes('Review changes') === true, 'Local tasks must offer a separate reviewer before creating a PR');
     await until(() => briefs.length > 0, 'The Summary reads the brief of the task\'s work');
     assert(briefs.every(subject => subject.taskId === task.id && subject.pull === undefined) && button('Write brief', host) !== null && host.querySelector('.sm-brief') === null,
@@ -144,7 +144,7 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     assert(requests.at(-1)?.request.scope === 'UNCOMMITTED', 'Uncommitted selection must read the task working copy');
     picker.value = 'commit:commit123'; picker.dispatchEvent(new Event('change', { bubbles: true })); await settle();
     assert(requests.at(-1)?.request.commit === 'commit123', 'Clicking a local commit must read its changed files');
-    click('Code'); await settle();
+    click('Editor'); await settle();
     assert(host.querySelector('.pull-changes__toolbar') === null, 'Hidden Changes must not leave a toolbar in the header');
     const editor = host.querySelector<HTMLElement>('.ct-ide-surface');
     assert(editor !== null && desktop.opens === 1, 'Code must open one native editor without PR or review prerequisites');
@@ -162,10 +162,10 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     element<HTMLButtonElement>('[aria-label^="Close #"]', pages).click(); await settle();
     assert(pages.querySelectorAll('[role="tab"]').length === 1, 'Closing a page takes its tab away');
     assert(getComputedStyle(editor).display !== 'none' && editor.closest('[hidden]') !== null, 'The code editor must be hidden through its kept ancestor');
-    click('Code'); await settle();
+    click('Editor'); await settle();
     assert(host.querySelector('.ct-ide-surface') === editor && desktop.opens === 1, 'Switching destinations must retain the editor and unsaved draft');
     assert(desktop.opens === 1, 'Switching destinations must not reopen the native editor');
-    click('Summary'); await settle();
+    click('Agent review'); await settle();
     assert(host.querySelector('.agt-panel .pull-detail__review') === summary && summary !== null && getComputedStyle(summary).display !== 'none',
       'Summary must remain mounted and become visible again');
     assert(host.querySelector('.ct-ide-surface')?.closest('[hidden]') !== null, 'Returning to Summary must hide the retained editor');
@@ -192,14 +192,14 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
         && host.querySelector('[aria-label="Change scope or commit"]') === null && requests.length === localReads,
       'A PR arriving while local Changes is open must immediately show only the published diff');
       assert(host.querySelector('[aria-label="Changes source"]') === null, 'Published Changes must not offer a source selector');
-      click('Summary'); await settle();
+      click('Agent review'); await settle();
       await until(() => briefs.at(-1)?.pull?.number === 7, 'A task with a pull request asks for that pull request\'s brief');
       assert(briefs.at(-1)?.taskId === task.id && briefs.at(-1)?.pull?.repo === 'owner/repo', 'The brief is still named by the task, so one written before the pull request is found');
-      click('Code'); await settle();
+      click('Editor'); await settle();
       assert(host.querySelector('.ct-ide-surface') === editor && desktop.opens === 1,
         'Linking a PR and navigating its changes must preserve the task working-copy draft');
     }
-    if (keepMounted && !showChanges) { click('Code'); await settle(); }
+    if (keepMounted && !showChanges) { click('Editor'); await settle(); }
     if (keepMounted && zoomChanges) {
       const ZoomPreview = () => {
         const [toolbar, setToolbar] = useState<HTMLElement | null>(null);

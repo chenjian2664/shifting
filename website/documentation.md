@@ -1255,7 +1255,7 @@ download that translation. Hover the finished words to see what you said.
 ## Review a pull request
 
 A pull request has four views, in the header that stays at the top:
-**Overview**, **Changes**, **Summary** and **Code**. Once you scroll past its
+**Overview**, **Changes**, **Agent review** and **Editor**. Once you scroll past its
 title, the header shows its name.
 
 1. Open **Pull requests** and pick a view: **Open**, **Review**, **Mine** or
@@ -1270,7 +1270,7 @@ title, the header shows its name.
    arrive while you read, its toolbar says how many, and **Show** brings them in
    without moving you from your line. Both views keep your place, and what you
    wrote and have not sent, until you quit Shifting.
-   In **Overview** and **Summary**, the short marks on the left edge are the
+   In **Overview** and **Agent review**, the short marks on the left edge are the
    open comments, one mark each. Point at them for the list, and click a comment
    to go to it. **N** and **Shift N** go to the next and the previous one.
 3. Select diff lines, choose **Add to review**, then **Submit review** in the
@@ -1450,7 +1450,7 @@ count as asking you.
 
 ## Explore code and tests
 
-For a watched PR, open **Code** and choose **Create worktree to explore**.
+For a watched PR, open **Editor** and choose **Create worktree to explore**.
 Choose **Start editor** if prompted to launch Tears of time. Exploring
 code does not start an agent.
 
@@ -1510,9 +1510,9 @@ PR on GitHub, the title, private threads, **Open larger** and **Refresh**. Its
 dots turn while it refreshes and end in a check. The task's own **…** has
 **Rename**, **Mark complete** and **Archive**.
 
-A development task's **Summary** shows the [brief](#pull-request-brief) of its
+A development task's **Agent review** shows the [brief](#pull-request-brief) of its
 work beside the task's reviewer. Before the task has a pull request, a brief or
-a review, open it with **+** over the panel on the right, then **Summary**.
+a review, open it with **+** over the panel on the right, then **Agent review**.
 
 <a id="pull-request-brief"></a>
 
@@ -1520,7 +1520,7 @@ a review, open it with **+** over the panel on the right, then **Summary**.
 
 Watch the repository and pick a ready Development model first.
 
-1. Open the **Summary** of a pull request, or of a development task, and
+1. Open the **Agent review** of a pull request, or of a development task, and
    choose **Write brief**. Nothing is written until you ask, and writing takes
    a minute or two.
 2. The page opens beside the review, or below it in a narrow window or panel:
@@ -1564,7 +1564,7 @@ book about one pull request, written from its description and a sample of its
 patch. It runs no code: a test it shows tells you what the test checks, not
 whether it passed.
 
-1. Choose **Summary**, then **Open** beside **Guide me**. The cover draws the
+1. Choose **Agent review**, then **Open** beside **Guide me**. The cover draws the
    changed files by size,
    and the stronger bars are the files the guide quotes. Writing the first
    chapter can take a few minutes, and you can leave the page.
@@ -1583,7 +1583,7 @@ whether it passed.
    into a review comment, choose **Draft comment** there. Review and submit your
    comments separately.
 6. Write private thoughts in **Your notes**; the guide never reads them. What you
-   save in **What to keep** shows on the Summary and goes with your next questions.
+   save in **What to keep** shows in Agent review and goes with your next questions.
 
 When new commits arrive, the guide you are reading stays open and shows **New
 commits**. You can finish reading it, but not ask in it. **Write a new guide**
@@ -1603,9 +1603,9 @@ terms. For more voices, open **System Settings → Accessibility → Read & Spea
 
 Watch the repository and pick a ready Review model first.
 
-1. Choose **Summary → Ask an agent**, or **Review changes** in a task. If the
+1. Choose **Agent review → Ask an agent**, or **Review changes** in a task. If the
    task's agent is working, the review starts when it finishes.
-   Before starting a pull request's first review in Summary, choose its provider,
+   Before starting a pull request's first review in Agent review, choose its provider,
    model, effort, and fast mode where supported. These choices apply only to that
    review; leave them unchanged or click the reset icon (**Use global review
    settings**) beside the selectors to use your global Review configuration.
@@ -1644,7 +1644,7 @@ Watch the repository and pick a ready Review model first.
    **Make it a comment** adds one to the review's findings; **Drop** hides it,
    and the reviewer learns you don't want that kind of comment there. Comments you
    write join those findings in the same saved draft, and **My draft review**
-   in Summary lists them. Home, Changes, Summary, and Tears of time show the
+   in Agent review lists them. Home, Changes, Agent review, and Tears of time show the
    draft's contents. You can edit or remove a comment from the draft, then use
    **Submit review** to preview and publish its comments and summary. A
    finding's **More** menu has **Edit text before posting**, **Post now** for

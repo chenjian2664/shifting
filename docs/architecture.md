@@ -1729,7 +1729,7 @@ read again only after a conversation or workspace changes.
 A brief tells one piece of work to someone who has not followed it: what it
 wants, where it stands, and whether it is good by the user's own rules. The
 work is a pull request, or a development task's changes before they have one.
-Only a click in the Summary of the pull request or of the task writes one, or
+Only a click in the Agent review of the pull request or of the task writes one, or
 a rule that is on and checks a task's work. A
 pull request's facts are the pull request as stored: the description, the
 timeline with its comments, review threads and reviews, the checks, the stored
@@ -1766,7 +1766,7 @@ assertions, never a recorded run. The desktop draws the lesson as a book:
 each chapter's ideas are printed as text beside one figure, which the player
 moves. The player owns time, selection, predictions and return from a detour.
 It executes no generated code. Narration uses a local speech voice when
-available. Leaving Summary or losing window focus pauses playback.
+available. Leaving Agent review or losing window focus pauses playback.
 
 Accepted scenes, anchored questions, private notes, the saved moment and user-edited Recall
 stay in SQLite under the workspace, hosting scope, request, base and head.

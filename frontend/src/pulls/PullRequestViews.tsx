@@ -42,8 +42,8 @@ export default function PullRequestViews({ tab, changes, counts = {}, onTab, cod
   const views: { key: HeaderTab; label: string; count?: Count; title?: string; disabled?: string }[] = [
     { key: 'overview', label: 'Overview', count: counts.overview },
     { key: changes, label: 'Changes', count: counts.changes },
-    { key: 'review', label: 'Summary' },
-    { key: 'code', label: 'Code', title: 'Explore code in Tears of time', disabled: codeDisabled },
+    { key: 'review', label: 'Agent review' },
+    { key: 'code', label: 'Editor', title: 'Explore code in Tears of time', disabled: codeDisabled },
   ];
   const active = tab === 'files' || tab === 'changes' ? changes : tab;
   return <div className="pull-detail__views">

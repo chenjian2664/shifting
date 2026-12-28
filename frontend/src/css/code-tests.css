@@ -67,6 +67,7 @@
 
 .ct-breadcrumb { display: flex; min-width: 0; flex: none; align-items: center; gap: var(--space-1-5); border-bottom: 1px solid var(--border); color: var(--muted-foreground); padding: var(--space-1) var(--space-2-5); font-size: var(--font-size-sm); line-height: 16px; }
 .ct-empty { margin: var(--space-10) auto; }
+.ct-tombstone { color: var(--muted-foreground); }
 .ct-tools-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); color: var(--muted-foreground); padding: var(--space-6); font-size: var(--ui-font-size); line-height: 20px; text-align: center; }
 .ct-ended { display: flex; max-width: 520px; flex-direction: column; margin: var(--space-4) auto 0; border: 1px solid var(--border); border-radius: var(--radius-lg); text-align: left; }
 .ct-ended__title { border-bottom: 1px solid var(--border); color: var(--muted-foreground); padding: var(--space-2) var(--space-3); font-size: var(--font-size-sm); line-height: 16px; }

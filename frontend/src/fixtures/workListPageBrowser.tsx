@@ -189,7 +189,7 @@ export async function run(): Promise<{ name: string }[]> {
       assert(card.querySelectorAll('h1').length === 1 && element('.work-heading .work-head__title > span', card).textContent === titles[7], 'The card names the pull request once, above its description');
       assert(head.scrollWidth <= head.clientWidth + 1 && reachable(button('More', head)), 'The header fits, with its menu in reach');
       const views = element('.pull-detail__views', head);
-      for (const label of ['Overview', 'Changes', 'Summary', 'Code']) {
+      for (const label of ['Overview', 'Changes', 'Agent review', 'Editor']) {
         const control = element(`[role="tab"][aria-label^="${label}"]`, views);
         assert(reachable(control) && control.textContent?.startsWith(label) === true && control.clientHeight >= 28, label + ' is visible and in reach');
       }
@@ -227,8 +227,8 @@ export async function run(): Promise<{ name: string }[]> {
     const input = element<HTMLInputElement>('[aria-label="Filter work"]');
     changeInput(input, 'mirror'); await settle();
     assert(document.activeElement === input && reachable(input) && card.isConnected, 'Filtering keeps the floating card open');
-    button('Summary', card).click(); await settle();
-    const summary = button('Summary', card);
+    button('Agent review', card).click(); await settle();
+    const summary = button('Agent review', card);
     assert(summary.ariaSelected === 'true' && summary.tabIndex === 0, 'The selected view changes');
     summary.focus();
     summary.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));

@@ -187,7 +187,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const codeLines = saved.items[0]?.codeLines;
     assert(codeLines?.length === 1 && codeLines[0].lineNumber === 1 && codeLines[0].prefix === '+' && codeLines[0].text === 'new',
       'Adding from Changes must stage the exact diff lines with the comment');
-    button('Summary').click(); await settle();
+    button('Agent review').click(); await settle();
     const draftRow = fixtureElement('.pull-detail__review .sm-row.is-quiet', host, 'Summary must fold the draft comments into one row');
     assert(draftRow.textContent?.includes('My draft review') && draftRow.textContent.includes('1 comment')
       && host.querySelector('.pull-detail__review [aria-label="Pending review comments"]') === null,
@@ -237,7 +237,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
 
     button('Overview').click();
     await settle();
-    button('Code').click();
+    button('Editor').click();
     for (let attempt = 0; attempt < 30 && host.querySelector('.pull-detail__code') === null; attempt++) await settle();
     button('Changes').click(); await settle();
     assert(await staged(), 'A trip through the other panel tabs must keep the staged review');
@@ -280,7 +280,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     remove.click(); await settle();
     assert(host.textContent?.includes('Include this reply in my review') && !host.textContent?.includes('Remove only this reply')
       && submissions.length === 0, 'Removing a pending reply must preserve the other reply without publishing');
-    button('Summary').click(); await settle();
+    button('Agent review').click(); await settle();
     button('Changes').click(); await settle();
     host.querySelector<HTMLButtonElement>('[aria-label^="Submit review"]')?.click(); await settle();
     const submit = host.querySelector<HTMLButtonElement>('.pr-review-sheet__footer .is-primary');

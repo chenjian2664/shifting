@@ -90,9 +90,8 @@ export async function runStartup(taskHost: boolean): Promise<string> {
     assert(checks === 0 && starts === 0, 'A hidden tab must not connect or start tools');
     flushSync(() => show(true)); await settle();
     assert(Number(checks) === 1 && starts === 0 && host.textContent?.includes('Start editor'), 'Opening a tab with no server must await confirmation');
-    for (const cost of ['memory, CPU, and disk space', 'indexing takes a while', 'does not start an AI agent or use model tokens']) {
-      assert(host.textContent?.includes(cost), `Disclose ${cost} before starting`);
-    }
+    assert(host.textContent?.includes('The tears of time') && host.querySelector('[aria-label="R.I.P. IDE"]') !== null, 'Name the editor under its tombstone before starting it');
+    assert(host.textContent?.includes('does not start an AI agent or use model tokens'), 'Say that starting it uses no model');
     flushSync(() => show(false)); await settle(); flushSync(() => show(true)); await settle();
     assert(starts === 0, 'Switching tabs must not authorize startup');
     click('Start editor'); await settle();
@@ -202,7 +201,7 @@ export async function runExploration(): Promise<string> {
   try {
     flushSync(() => root.render(<Harness />)); await settle();
     const button = host.querySelector<HTMLButtonElement>('.agr-empty__actions .agr-action');
-    assert(button?.textContent === 'Create worktree to explore' && host.textContent?.includes('additional memory'), 'Explain creation and memory use before launching');
+    assert(button?.textContent === 'Create worktree to explore' && host.textContent?.includes('No AI agent starts'), 'Explain creation before launching');
     assert(opened === 0 && attempts === 0, 'Opening the tab must not create a worktree or code server');
     button.click(); await settle();
     assert(host.querySelector('[role="alert"]')?.textContent === 'Cannot fetch PR branch' && !button.disabled, 'Failed creation must show a retryable error');

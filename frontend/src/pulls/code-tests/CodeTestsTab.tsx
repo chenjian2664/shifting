@@ -176,7 +176,7 @@ function NoReview({ detail, workspaceId, bridge, onReviewChange, onOpenEnded }: 
     <div className="ct-empty agr-empty">
       <p>
         Create a local worktree to browse files, edit code, and run tests.
-        Uses additional memory, CPU, and disk space; indexing takes time. No AI agent starts or tokens are used.
+        No AI agent starts or tokens are used.
       </p>
       <div className="agr-empty__actions">
         <Button variant="outline" size="sm" type="button" className="agr-action" pending={starting} onClick={start}>Create worktree to explore</Button>

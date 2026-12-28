@@ -154,9 +154,9 @@ describe('the views under the header', () => {
     expect(html).toContain('Overview<span class="work-count">24</span>');
     expect(html.match(/work-count/g)).toHaveLength(1);
     expect(views({ counts: { overview: { about: 24 }, changes: { about: 0 } } }).match(/work-count.*?<\/span>/g)).toEqual(['work-count is-held" aria-hidden="true">24</span>']);
-    for (const view of ['Changes', 'Summary', 'Code']) expect(html).toContain(`aria-selected="false" aria-label="${view}"`);
+    for (const view of ['Changes', 'Agent review', 'Editor']) expect(html).toContain(`aria-selected="false" aria-label="${view}"`);
     expect(html).toContain('<span>+473</span><span>−58</span>');
-    expect(views({ tab: 'code', codeDisabled: 'Watch this repository to explore its code' })).toContain('aria-label="Code" aria-disabled="true" title="Watch this repository to explore its code"');
+    expect(views({ tab: 'code', codeDisabled: 'Watch this repository to explore its code' })).toContain('aria-label="Editor" aria-disabled="true" title="Watch this repository to explore its code"');
   });
 
   it('keeps a conversation\'s own tabs among the views where they share a row', () => {

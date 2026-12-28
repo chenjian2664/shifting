@@ -23,7 +23,7 @@ Trace PullDetailHeader and SubmitReviewButton in pulls/PullsScreen.tsx,
 pulls/PullChanges.tsx and pulls/MergeBox.tsx.
 
 Keep one stable header with the pull request identity and Submit review.
-Build on the existing labelled Pull request, Changes, Summary and Code
+Build on the existing labelled Pull request, Changes, Agent review and Editor
 views. Put a compact checks result and failed-job count within reach of
 the diff. Open the underlying checks and job links in context. Keep merge
 eligibility and its explanation tied to the merge action. Move secondary

@@ -262,7 +262,9 @@ export default function IdeSurface(props: IdeSurfaceProps) {
         idRef.current = null; setId(null); setError(null); setStartRequested(true); setNeedsStart(false); setAttempt(value => value + 1);
       }).catch(failure => setError(errorMessage(failure)));
     }}>Reconnect editor</Button></div> : needsStart ? <div className="ct-empty agr-empty">
-      <div className="agr-empty__title">Start the editor for this working copy?</div>
+      <Tombstone />
+      <div className="agr-empty__title">The tears of time</div>
+      <p>Read and edit files, run tests, and use a terminal in The tears of time.</p>
       <IdeCostNotice />
       <div className="agr-empty__actions"><Button size="sm" type="button" title="Start Tears of time" className="agr-action is-primary" onClick={() => {
         setStartRequested(true); setNeedsStart(false);
@@ -274,4 +276,11 @@ export default function IdeSurface(props: IdeSurfaceProps) {
         : startRequested ? 'Starting code tools…' : 'Checking code tools…'}</span>
     </div>}
   </div>;
+}
+
+function Tombstone() {
+  return <svg className="ct-tombstone" role="img" aria-label="R.I.P. IDE" width="72" height="72" viewBox="0 0 72 72" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M15 63V30a21 21 0 0 1 42 0v33M5 63h62M9 63l-2-5M11 63v-7M61 63v-7M63 63l2-5" />
+    <g fill="currentColor" stroke="none" textAnchor="middle" fontWeight="600" letterSpacing="0.5"><text x="36" y="36" fontSize="11">R.I.P.</text><text x="36" y="51" fontSize="13">IDE</text></g>
+  </svg>;
 }

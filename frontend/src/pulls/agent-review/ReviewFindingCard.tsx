@@ -416,7 +416,7 @@ export default function ReviewFindingCard({
               const pick = (action: () => void) => () => { closeMenu(); action(); };
               return <>
                 {actions.onNavigate !== undefined && (lines !== null || fromChanges) && <button type="button" role="menuitem" className="slate-menu__item"
-                  onClick={pick(() => actions.onNavigate?.(finding))}><Code aria-hidden="true" />{fromChanges ? 'Open in Summary' : 'View in Changes'}</button>}
+                  onClick={pick(() => actions.onNavigate?.(finding))}><Code aria-hidden="true" />{fromChanges ? 'Open in Agent review' : 'View in Changes'}</button>}
                 <button type="button" role="menuitem" className="slate-menu__item" disabled={!canEdit} title={editReason} onClick={pick(edit)}>
                   <Pencil aria-hidden="true" />Edit text before posting</button>
                 <button type="button" role="menuitem" className="slate-menu__item" disabled={!canPost}

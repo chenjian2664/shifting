@@ -130,7 +130,7 @@ export async function run() {
     }
     assert(getComputedStyle(fixtureElement('.rh .sm-local__more', host)).display === 'none', 'A narrow head must keep the lock and Local, and drop the rest');
     fixtureElement<HTMLButtonElement>('[role="tab"][aria-label="Changes"]', host).click(); await settle();
-    fixtureElement<HTMLButtonElement>('[role="tab"][aria-label="Summary"]', host).click(); await settle();
+    fixtureElement<HTMLButtonElement>('[role="tab"][aria-label="Agent review"]', host).click(); await settle();
     button('.rh button', 'Stop').click(); await settle();
     assert(fixture.calls.at(-1) === 'stop', 'Stop must remain wired after returning to Summary');
     return [{ name: 'Summary keeps its head, rounds, discussions and narrow layouts' }];
