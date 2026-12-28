@@ -55,6 +55,7 @@ Chat with the people you code with:
 
 • Write to a friend or a group, with a topic for each pull request
 • See a pull request, its checks, and a review comment right in the chat
+• Let the others see how far your agent or your review is
 • Send pictures and files, reply in threads, react, pin, and search
 • Keep notes, pictures, and files in a memo that only your own devices can open
 • Block or report anyone; pictures and offensive words from people who aren't
@@ -83,6 +84,8 @@ Chats: write to the people you code with, alone or in a group.
 
 • A pull request, its checks, and a review comment show right in the chat, and a
   group has a topic for each pull request
+• Have a review comment fixed from the chat, and let the others see how far your
+  agent or your review is
 • Send pictures and files, reply in threads, react, pin, and search
 • Memo: notes, pictures, and files that only your own devices can open
 • Block or report anyone; pictures and offensive words from people who aren't
@@ -142,14 +145,16 @@ when submitting, never here.
 
 With a real Mac, the phone pairs using a six-digit code shown on the Mac, then
 both use the user's own private iCloud database (CloudKit). Pull requests load
-from GitHub or GitLab with a personal access token the user adds in Settings;
-it stays in the Keychain. Notifications carry only the Mac and the kind, such as
+from GitHub or GitLab with a personal access token the user adds in Settings; it
+stays in the Keychain. Notifications carry only the Mac and the kind, such as
 "Travel Mac · Approval"; on an unlocked phone a notification service extension
 adds what happened, read from the Mac's signed status in the user's iCloud. One
 for a chat says who wrote and in which group, and shows the message only if the
-person turned on Show message text. The microphone and speech recognition are
-used only for on-device dictation while the user holds the message to talk;
-dictated text sends after a 3-second countdown the user can cancel or edit.
+person turned on Show message text. One about work someone shows there says what
+came of it, such as "Fixed your comment and pushed 1 commit to #42". The
+microphone and speech recognition are used only for on-device dictation while
+the user holds the message to talk; dictated text sends after a 3-second
+countdown the user can cancel or edit.
 
 Local Network: right after pairing, the app explains the same-Wi-Fi link
 ("Faster on the same Wi-Fi"), and iOS asks for Local Network access only if the
@@ -172,7 +177,7 @@ for App Functionality**, **linked to the user**, and **not used for tracking**:
 | Emails or Text Messages | Chat messages |
 | Photos or Videos | The ones sent in chats |
 | Customer Support | A reported message, with up to 5 before it |
-| Other User Content | Other files sent in chats, reactions, and names of groups |
+| Other User Content | Other files sent in chats, reactions, names of groups, and how far work on a pull request is where someone shows it |
 | User ID | The account's number and GitHub username |
 | Device ID | The iPhone's number at the server and its address for notifications |
 | Other Usage Data | When the app connects, how much it sends, and which messages were read |
