@@ -77,6 +77,7 @@ import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.recent.RecentTouchRecorder;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelCatalogs;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
@@ -181,6 +182,7 @@ public class AgentController
     private final DecisionTimelines timelines;
     private final HeldSources held;
     private final Mails mails;
+    private final AgentRuleService rules;
 
     public AgentController(
             AgentTaskService taskService,
@@ -217,7 +219,8 @@ public class AgentController
             AssistantStore assistant,
             DecisionTimelines timelines,
             HeldSources held,
-            Mails mails)
+            Mails mails,
+            AgentRuleService rules)
     {
         this.taskService = requireNonNull(taskService, "taskService is null");
         this.contextBuilds = requireNonNull(contextBuilds, "contextBuilds is null");
@@ -254,6 +257,12 @@ public class AgentController
         this.timelines = requireNonNull(timelines, "timelines is null");
         this.held = requireNonNull(held, "held is null");
         this.mails = requireNonNull(mails, "mails is null");
+        this.rules = requireNonNull(rules, "rules is null");
+    }
+
+    private InteractiveAgentHttpContract.TurnResponse turnResponse(AgentTurn turn)
+    {
+        return InteractiveAgentHttpContract.turn(turn, rules.source(turn.idempotencyKey()));
     }
 
     /**
@@ -746,7 +755,7 @@ public class AgentController
             naming.retry(id, request.words());
         }
         sendTiming.debug("send-timing phase=turn.request.end epochMs={} taskId={} turnId={}", System.currentTimeMillis(), id, turn.id());
-        return ResponseEntity.accepted().body(InteractiveAgentHttpContract.turn(turn));
+        return ResponseEntity.accepted().body(turnResponse(turn));
     }
 
     private Optional<DevelopmentAutomation> submissionAutomation(AgentTask task, Optional<DevelopmentAutomationDto> requested)
@@ -897,7 +906,7 @@ public class AgentController
     {
         TaskId id = TaskId.valueOf(taskId);
         taskService.getInteractive(workspaceId, id);
-        return ResponseEntity.accepted().body(InteractiveAgentHttpContract.turn(turnService.resumeQueued(id)));
+        return ResponseEntity.accepted().body(turnResponse(turnService.resumeQueued(id)));
     }
 
     /** Files the user's prompt in Recent. Never on the path that decides the response. */
@@ -915,13 +924,13 @@ public class AgentController
     @GetMapping("/turns/{turnId}")
     public InteractiveAgentHttpContract.TurnResponse getTurn(@PathVariable String turnId)
     {
-        return InteractiveAgentHttpContract.turn(turnService.get(TurnId.valueOf(turnId)));
+        return turnResponse(turnService.get(TurnId.valueOf(turnId)));
     }
 
     @PostMapping("/turns/{turnId}/cancel")
     public InteractiveAgentHttpContract.TurnResponse cancelTurn(@PathVariable String turnId)
     {
-        return InteractiveAgentHttpContract.turn(turnService.cancel(TurnId.valueOf(turnId)));
+        return turnResponse(turnService.cancel(TurnId.valueOf(turnId)));
     }
 
     @GetMapping("/tasks/{taskId}/events")

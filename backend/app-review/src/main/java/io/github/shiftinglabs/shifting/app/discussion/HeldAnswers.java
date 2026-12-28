@@ -217,8 +217,9 @@ public class HeldAnswers
      *
      * @param sender the rule that sends the answers as soon as they are ready, where the user handed it that
      * @param look whether the agent looks for private text first, since the user may let its work go out without reading it, and everyone may
+     * @return the idempotency key of what it sent the agent
      */
-    public synchronized void prepare(AgentTask task, PullRequest pr, List<ReviewThreadItem> threads, String rule, Optional<Sender> sender, boolean look)
+    public synchronized String prepare(AgentTask task, PullRequest pr, List<ReviewThreadItem> threads, String rule, Optional<Sender> sender, boolean look)
     {
         makeWay(task.id());
         String key = key(PREPARE, sender, look, task.id());
@@ -228,6 +229,7 @@ public class HeldAnswers
         Instant now = clock.instant();
         threads.stream().map(thread -> ReviewFixReply.requested(task.id().toString(), pr.repo(), pr.number(), thread.rootCommentId(), thread.latestCommentId(), key, now))
                 .forEach(asked -> ask(sending(asked, sender)));
+        return key;
     }
 
     /**
@@ -237,8 +239,9 @@ public class HeldAnswers
      * @param seen when the chore was seen
      * @param sender the rule that sends the fix as soon as it is ready, where the user handed it that
      * @param look whether the agent looks for private text first, since nobody reads the fix before everyone may
+     * @return the idempotency key of what it sent the agent
      */
-    public synchronized void mend(AgentTask task, PullRequest pr, Chore chore, Instant seen, String what, String rule, Optional<Sender> sender, boolean look)
+    public synchronized String mend(AgentTask task, PullRequest pr, Chore chore, Instant seen, String what, String rule, Optional<Sender> sender, boolean look)
     {
         makeWay(task.id());
         String key = key(MEND, sender, look, task.id());
@@ -247,6 +250,7 @@ public class HeldAnswers
         send(task, key, untyped("# Fix pull request #" + pr.number() + "\n\n" + what + " Hold your work here for the user: they push it.\n\n" + rule
                 + (look ? "\n\n" + LOOK : "") + "\n\nThen " + report(ImmutableList.of(asked)) + "."));
         ask(sending(asked, sender));
+        return key;
     }
 
     /** What a rule may send goes out by itself from the start. */

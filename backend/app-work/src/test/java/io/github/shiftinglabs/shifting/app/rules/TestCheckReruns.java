@@ -88,7 +88,7 @@ class TestCheckReruns
             Never run the release check again.
             """;
     private static final AgentRuleView VIEW = new AgentRuleView("rule-1", TEXT, AgentRule.Mode.AUTO, false, false, PUSHED, PUSHED,
-            RuleText.parse(TEXT), false, false, false, true, false, 0, 5, 0, 3);
+            RuleText.parse(TEXT), false, false, false, true, false, 0, 5, 3);
     private static final String TIMED_OUT = "{\"checks\": [{\"check\": 1, \"mayPass\": true, \"why\": \"The importer test timed out after 10 minutes.\"}]}";
 
     private final PullRequestStore pullRequests = mock(PullRequestStore.class);

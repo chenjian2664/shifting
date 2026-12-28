@@ -74,6 +74,7 @@ import io.github.shiftinglabs.shifting.app.process.ProcessSupervisor;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.recent.RecentTouchRecorder;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelCatalogs;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
@@ -223,7 +224,8 @@ class TestAgentHttpErrors
                 mock(AssistantStore.class),
                 timelines,
                 held,
-                mock(Mails.class));
+                mock(Mails.class),
+                mock(AgentRuleService.class));
         mvc = standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();

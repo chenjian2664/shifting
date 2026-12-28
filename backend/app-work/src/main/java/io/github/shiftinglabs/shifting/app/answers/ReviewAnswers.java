@@ -219,13 +219,15 @@ public class ReviewAnswers
      *
      * @param commentId the newest comment, or what stands for the chore, by which it is known what the user made of the work
      * @param what it in words, such as "3 comments by kenji-mori" or "its failing checks"
+     * @param turnKey the idempotency key of the message that asked for it
      */
-    public record Given(TaskId task, long commentId, String what)
+    public record Given(TaskId task, long commentId, String what, String turnKey)
     {
         public Given
         {
             requireNonNull(task, "task is null");
             checkText(what, "what");
+            checkText(turnKey, "turnKey");
         }
     }
 
@@ -258,8 +260,8 @@ public class ReviewAnswers
         }
         return begin(workspaceId, pr, task -> {
             List<ReviewThreadItem> asked = withUnfinished(task, pr, threads);
-            answers.prepare(task, pr, asked, rule, sends.map(ReviewAnswers::sender), !hosting.publishesPrivately(workspaceId));
-            return new Given(task.id(), threads.getFirst().latestCommentId(), comments(asked));
+            String sent = answers.prepare(task, pr, asked, rule, sends.map(ReviewAnswers::sender), !hosting.publishesPrivately(workspaceId));
+            return new Given(task.id(), threads.getFirst().latestCommentId(), comments(asked), sent);
         });
     }
 
@@ -283,8 +285,8 @@ public class ReviewAnswers
                         + (Boolean.FALSE.equals(pr.mergeable()) ? " It also conflicts with its base branch, so first rebase " + conflict + "." : "");
                 case CONFLICT -> "It conflicts with its base branch. Rebase " + conflict + ". Then run the tests that cover the files in conflict.";
             };
-            answers.mend(task, pr, chore, seen, what, rule, sends.map(ReviewAnswers::sender), !hosting.publishesPrivately(workspaceId));
-            return new Given(task.id(), seen.getEpochSecond(), chore == Chore.CONFLICT ? "its conflict with " + route.baseBranch() : "its failing checks");
+            String sent = answers.mend(task, pr, chore, seen, what, rule, sends.map(ReviewAnswers::sender), !hosting.publishesPrivately(workspaceId));
+            return new Given(task.id(), seen.getEpochSecond(), chore == Chore.CONFLICT ? "its conflict with " + route.baseBranch() : "its failing checks", sent);
         });
     }
 

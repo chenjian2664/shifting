@@ -22,7 +22,7 @@ export const ruleOf = (name: string, event: AgentRuleEvent, action: AgentRuleAct
 /** A rule Shifting ships as the backend lists it: it only watches, and nothing was counted yet. */
 const shipped = (id: string, rule: AgentRuleDefinitionDto): AgentRuleDto => ({
   id, version: 1, text: `---\nname: ${rule.name}\n---\n${rule.body}`, mode: 'OBSERVE', removed: false, saidNo: false, recordSince: '2026-11-03T08:00:00Z', since: '2026-11-03T08:00:00Z', rule,
-  builtIn: true, starter: ['ANSWER', 'FIX', 'RERUN'].includes(rule.action), found: false, able: true, stopped: false, inRow: 0, needed: rule.action === 'REVIEW' ? 10 : 5, lately: 0,
+  builtIn: true, starter: ['ANSWER', 'FIX', 'RERUN'].includes(rule.action), found: false, able: true, stopped: false, inRow: 0, needed: rule.action === 'REVIEW' ? 10 : 5,
 });
 
 /** The rules Shifting ships, by their job. */

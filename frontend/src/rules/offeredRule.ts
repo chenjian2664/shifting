@@ -12,8 +12,7 @@
  * limitations under the License.
  */
 import type { AgentRuleDefinitionDto } from '../types';
-import { RULE_EVENTS } from './AddRuleDialog';
-import { jobDoes } from './ruleWords';
+import { jobDoes, RULE_EVENTS } from './ruleWords';
 
 const oneOf = (parts: string[]): string => parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} or ${parts[parts.length - 1]}`;
 const inside = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1);

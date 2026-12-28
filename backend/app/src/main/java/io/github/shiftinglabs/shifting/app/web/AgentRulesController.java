@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleTally;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,8 +27,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -39,10 +43,12 @@ import static java.util.Objects.requireNonNull;
 public class AgentRulesController
 {
     private final AgentRuleService rules;
+    private final Clock clock;
 
-    public AgentRulesController(AgentRuleService rules)
+    public AgentRulesController(AgentRuleService rules, Clock clock)
     {
         this.rules = requireNonNull(rules, "rules is null");
+        this.clock = requireNonNull(clock, "clock is null");
     }
 
     @GetMapping
@@ -54,7 +60,15 @@ public class AgentRulesController
     @GetMapping("/{id}/runs")
     public List<RuleRun> record(@PathVariable String id)
     {
-        return rules.record(id);
+        return rules.history(id);
+    }
+
+    /** How much each rule did in the last days, the busiest first. */
+    @GetMapping("/tallies")
+    public List<RuleTally> tallies(@RequestParam int days)
+    {
+        checkArgument(days > 0 && days <= 365, "What rules did is kept for a year");
+        return rules.tallies(clock.instant().minus(Duration.ofDays(days)));
     }
 
     @PostMapping

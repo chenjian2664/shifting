@@ -44,42 +44,65 @@ public class SqliteRuleRunStore
     @Transactional
     public void save(RuleRun run)
     {
-        runs.save(RuleRunEntity.of(run, runs.findById(run.ruleId() + ":" + run.key()).flatMap(RuleRunEntity::places)));
+        save(run, Optional.empty());
     }
 
     @Override
     @Transactional
     public void save(RuleRun run, List<String> places)
     {
-        runs.save(RuleRunEntity.of(run, Optional.of(places)));
+        save(run, Optional.of(places));
+    }
+
+    private void save(RuleRun run, Optional<List<String>> places)
+    {
+        RuleRunEntity entity = runs.findById(RuleRunEntity.id(run)).orElseGet(RuleRunEntity::new);
+        entity.keep(run);
+        places.ifPresent(entity::places);
+        runs.save(entity);
+    }
+
+    @Override
+    @Transactional
+    public void sent(RuleRun run, String turnKey)
+    {
+        runs.findById(RuleRunEntity.id(run)).ifPresent(entity -> entity.sent(turnKey));
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<RuleRun> find(String ruleId, String key)
     {
-        return runs.findById(ruleId + ":" + key).map(RuleRunEntity::toDomain);
+        return runs.findById(RuleRunEntity.id(ruleId, key)).filter(entity -> !entity.past()).map(RuleRunEntity::toDomain);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<RuleRun> findByTurn(String turnKey)
+    {
+        // A message whose key is made from its run alone names it: "rule:", the rule and the run's own key.
+        return (turnKey.startsWith("rule:") ? runs.findById(turnKey.substring("rule:".length())) : runs.findFirstByTurnKey(turnKey)).map(RuleRunEntity::toDomain);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<RuleRun> findByRule(String ruleId)
     {
-        return runs.findByRuleIdOrderByOccurredAtDesc(ruleId).stream().map(RuleRunEntity::toDomain).collect(toImmutableList());
+        return runs.findRecord(ruleId).stream().map(RuleRunEntity::toDomain).collect(toImmutableList());
     }
 
     @Override
     @Transactional(readOnly = true)
     public Map<String, List<String>> places(String ruleId)
     {
-        return runs.findByRuleIdOrderByOccurredAtDesc(ruleId).stream().filter(entity -> entity.places().isPresent())
+        return runs.findRecord(ruleId).stream().filter(entity -> entity.places().isPresent())
                 .collect(toImmutableMap(entity -> entity.toDomain().key(), entity -> entity.places().orElseThrow()));
     }
 
     @Override
     public List<RuleRun> recent()
     {
-        return runs.findTop1000ByOrderByOccurredAtDesc().stream().map(RuleRunEntity::toDomain).collect(toImmutableList());
+        return runs.findRecent().stream().map(RuleRunEntity::toDomain).collect(toImmutableList());
     }
 
     @Override
@@ -89,9 +112,24 @@ public class SqliteRuleRunStore
     }
 
     @Override
-    @Transactional
-    public void deleteBefore(Instant cutoff)
+    @Transactional(readOnly = true)
+    public List<RuleRun> acted(Instant since)
     {
-        runs.deleteBefore(cutoff);
+        return runs.findByOccurredAtGreaterThanEqualOrderByOccurredAtDesc(since).stream().filter(RuleRunEntity::acted).map(RuleRunEntity::toDomain).collect(toImmutableList());
+    }
+
+    @Override
+    @Transactional
+    public void forgetBefore(Instant record, Instant acted)
+    {
+        for (RuleRunEntity entity : runs.findRecordBefore(record)) {
+            if (entity.acted()) {
+                entity.leaveRecord();
+            }
+            else {
+                runs.delete(entity);
+            }
+        }
+        runs.deleteBefore(acted);
     }
 }

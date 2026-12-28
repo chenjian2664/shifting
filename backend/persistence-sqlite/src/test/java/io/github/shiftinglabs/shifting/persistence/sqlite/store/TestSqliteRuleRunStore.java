@@ -17,6 +17,8 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.persistence.sqlite.converter.JsonColumns;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -35,6 +37,9 @@ class TestSqliteRuleRunStore
     @Autowired
     private SqliteRuleRunStore store;
 
+    @PersistenceContext
+    private EntityManager entities;
+
     @Test
     void keepsOneRunPerRuleAndEventNewestFirstUntilItAgesOut()
     {
@@ -48,9 +53,62 @@ class TestSqliteRuleRunStore
 
         assertThat(store.findByRule("rule-1")).containsExactly(second, first.decide(AGREED));
         assertThat(store.findByRule("rule-3")).isEmpty();
-        store.deleteBefore(time.plusSeconds(1));
+        store.forgetBefore(time.plusSeconds(1), time);
         assertThat(store.findByRule("rule-1")).containsExactly(second);
         assertThat(store.findByRule("rule-2")).isEmpty();
+    }
+
+    @Test
+    void tellsWhatARuleDidLongAfterItLeftTheRecord()
+    {
+        Instant time = Instant.parse("2026-11-03T08:00:00Z");
+        RuleRun answers = RuleRun.suggested("rule-1", "pr:7:comments:21", "acme/warehouse#7", "Fix the flaky test", time);
+        store.save(answers);
+        store.sent(answers, "review-fix:held:prepare:1");
+        store.save(answers.started("answers:task-7:21").because("2 comments by riley"));
+        // The user pushed their own change, so the run no longer names the work. The rule did it all the same.
+        RuleRun left = store.find("rule-1", answers.key()).orElseThrow().skip("You pushed your own change");
+        store.save(left);
+        store.save(RuleRun.suggested("rule-1", "pr:8:comments:31", "acme/warehouse#8", "Add a cache", time.plusSeconds(60)).skip("Daily limit"));
+        store.save(RuleRun.observed("rule-1", "pr:9:comments:41", "acme/warehouse#9", "Drop the cache", time.plusSeconds(120)).decide(AGREED));
+
+        assertThat(store.acted(time)).containsExactly(left);
+        assertThat(store.acted(time.plusSeconds(1))).isEmpty();
+        assertThat(store.findByTurn("review-fix:held:prepare:1")).contains(left);
+        assertThat(store.findByTurn("rule:rule-1:" + left.key())).contains(left);
+        assertThat(store.findByTurn("review-fix:held:prepare:2")).isEmpty();
+
+        store.forgetBefore(time.plusSeconds(3600), time);
+        assertThat(store.findByRule("rule-1")).isEmpty();
+        assertThat(store.recent()).isEmpty();
+        assertThat(store.find("rule-1", left.key())).isEmpty();
+        assertThat(store.acted(time)).containsExactly(left);
+        assertThat(store.findByTurn("review-fix:held:prepare:1")).contains(left);
+
+        store.forgetBefore(time.plusSeconds(3600), time.plusSeconds(1));
+        assertThat(store.acted(time)).isEmpty();
+    }
+
+    @Test
+    void aRunSavedBeforeTheRowsKeptWhatRulesDidStillTellsIt()
+    {
+        RuleRun started = RuleRun.suggested("rule-1", "pr:7:comments:21", "acme/warehouse#7", "Fix the flaky test", Instant.parse("2026-11-03T08:00:00Z"))
+                .started("answers:task-7:21");
+        store.save(started);
+        forgetWhatRowsKeep();
+        assertThat(store.acted(started.occurredAt())).containsExactly(started);
+
+        RuleRun left = started.skip("You pushed your own change");
+        store.save(left);
+        assertThat(store.acted(started.occurredAt())).containsExactly(left);
+    }
+
+    /** Leaves the rows as a version without these columns saved them. */
+    private void forgetWhatRowsKeep()
+    {
+        entities.flush();
+        entities.createQuery("UPDATE RuleRunEntity e SET e.acted = NULL, e.past = NULL").executeUpdate();
+        entities.clear();
     }
 
     @Test
@@ -99,13 +157,13 @@ class TestSqliteRuleRunStore
         }
 
         assertThat(store.recent()).hasSize(1000).doesNotContainAnyElementsOf(unfinished);
-        store.deleteBefore(now.minus(Duration.ofDays(30)));
+        store.forgetBefore(now.minus(Duration.ofDays(30)), now.minus(Duration.ofDays(30)));
         assertThat(store.pendingAutomatic()).containsExactlyInAnyOrderElementsOf(unfinished);
         assertThat(store.findByRule("old-observation")).isEmpty();
 
         unfinished.forEach(run -> store.save(run.finished(RuleRun.Outcome.CANCELLED)));
         assertThat(store.pendingAutomatic()).isEmpty();
-        store.deleteBefore(now.minus(Duration.ofDays(30)));
+        store.forgetBefore(now.minus(Duration.ofDays(30)), now.minus(Duration.ofDays(30)));
         assertThat(store.findByRule("removed-rule")).isEmpty();
     }
 

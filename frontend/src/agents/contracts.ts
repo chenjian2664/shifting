@@ -58,6 +58,8 @@ import type {
   ReviewFixSummaryDto,
   ReviewRoundSummaryDto,
   RuleAuthorization,
+  RuleSourceDto,
+  RuleTallyDto,
   SentAnswersDto,
   TokenUsageDto,
   TurnStartDto,
@@ -494,6 +496,7 @@ export function parseAgentTurn(value: unknown, path = 'turn'): AgentTurnDto {
         return { id: text(memory.id, `${path}.memories[${index}].id`), line: text(memory.line, `${path}.memories[${index}].line`) };
       }),
     start: turnStart(source.start),
+    rule: source.rule == null ? null : parseRuleSource(source.rule, `${path}.rule`),
   };
 }
 
@@ -715,7 +718,6 @@ function parseAgentRule(value: unknown, path: string): AgentRuleDto {
     stopped: flag(source.stopped, `${path}.stopped`),
     inRow: count(source.inRow, `${path}.inRow`),
     needed: count(source.needed, `${path}.needed`),
-    lately: count(source.lately, `${path}.lately`),
   };
 }
 
@@ -744,20 +746,35 @@ export function parseRuleAuthorization(value: unknown, path = 'ruleAuthorization
     ...reason === null ? {} : { reason } };
 }
 
+function parseAgentRuleRun(value: unknown, path: string): AgentRuleRunDto {
+  const source = object(value, path);
+  return {
+    subject: text(source.subject, `${path}.subject`),
+    title: text(source.title, `${path}.title`),
+    occurredAt: text(source.occurredAt, `${path}.occurredAt`),
+    verdict: enumText(source.verdict, RULE_VERDICTS, `${path}.verdict`),
+    suggestion: flag(source.suggestion, `${path}.suggestion`),
+    skipped: optionalText(source.skipped, `${path}.skipped`),
+    outcome: optionalText(source.outcome, `${path}.outcome`),
+    authorization: source.authorization == null ? null : parseRuleAuthorization(source.authorization, `${path}.authorization`),
+    because: optionalText(source.because, `${path}.because`),
+  };
+}
+
 export function parseAgentRuleRuns(value: unknown): AgentRuleRunDto[] {
-  return list(value, 'agentRuleRuns').map((entry, index) => {
-    const path = `agentRuleRuns[${index}]`;
+  return list(value, 'agentRuleRuns').map((entry, index) => parseAgentRuleRun(entry, `agentRuleRuns[${index}]`));
+}
+
+function parseRuleSource(value: unknown, path: string): RuleSourceDto {
+  const source = object(value, path), run = object(source.run, `${path}.run`);
+  return { id: text(run.ruleId, `${path}.run.ruleId`), name: text(source.name, `${path}.name`), event: enumText(source.event, RULE_EVENTS, `${path}.event`), run: parseAgentRuleRun(run, `${path}.run`) };
+}
+
+export function parseRuleTallies(value: unknown): RuleTallyDto[] {
+  return list(value, 'ruleTallies').map((entry, index) => {
+    const path = `ruleTallies[${index}]`;
     const source = object(entry, path);
-    return {
-      subject: text(source.subject, `${path}.subject`),
-      title: text(source.title, `${path}.title`),
-      occurredAt: text(source.occurredAt, `${path}.occurredAt`),
-      verdict: enumText(source.verdict, RULE_VERDICTS, `${path}.verdict`),
-      suggestion: flag(source.suggestion, `${path}.suggestion`),
-      skipped: optionalText(source.skipped, `${path}.skipped`),
-      outcome: optionalText(source.outcome, `${path}.outcome`),
-      authorization: source.authorization == null ? null : parseRuleAuthorization(source.authorization, `${path}.authorization`),
-    };
+    return { ruleId: text(source.ruleId, `${path}.ruleId`), times: count(source.times, `${path}.times`), items: count(source.items, `${path}.items`), last: text(source.last, `${path}.last`) };
   });
 }
 

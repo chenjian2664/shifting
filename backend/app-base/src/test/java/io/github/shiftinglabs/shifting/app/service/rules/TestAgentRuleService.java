@@ -519,7 +519,31 @@ class TestAgentRuleService
     }
 
     @Test
-    void turningARuleOffCountsFromZeroAndItsWorkIsCountedByTheWeek()
+    void talliesWhatEachRuleDidAndNamesTheOneBehindAMessage()
+    {
+        AgentRuleService rules = service(LATER);
+        rules.list();
+        RuleRun answers = RuleRun.suggested(ANSWER_REVIEWERS, "pr:30:comments:1", "acme/warehouse#30", "Change 30", LATER).because("2 comments by riley");
+        runs.save(answers.started("answers:task-30:1"));
+        runs.sent(answers, "review-fix:held:prepare:1");
+        runs.save(answers.skip("You pushed your own change"));
+        runs.save(RuleRun.suggested(ANSWER_REVIEWERS, "pr:30:comments:2", "acme/warehouse#30", "Change 30", LATER.plusSeconds(60)).started("answers:task-30:2"));
+        runs.save(RuleRun.suggested(ANSWER_REVIEWERS, "pr:31:comments:3", "acme/warehouse#31", "Change 31", LATER.plusSeconds(120)).skip("Daily limit"));
+        runs.save(RuleRun.suggested(HAND_OFF_CHORES, "pr:32:chore:failing:0", "acme/warehouse#32", "Change 32", LATER.plusSeconds(180)).started("fix:task-32:4"));
+
+        assertThat(rules.tallies(LATER)).containsExactly(new RuleTally(ANSWER_REVIEWERS, 2, 1, LATER.plusSeconds(60)),
+                new RuleTally(HAND_OFF_CHORES, 1, 1, LATER.plusSeconds(180)));
+        assertThat(rules.tallies(LATER.plusSeconds(120))).extracting(RuleTally::ruleId).containsExactly(HAND_OFF_CHORES);
+
+        // Also once the rule is gone from the list.
+        rules.remove(ANSWER_REVIEWERS);
+        assertThat(rules.source("review-fix:held:prepare:1"))
+                .contains(new RuleSource("Answer your reviewers", RuleDefinition.Event.REVIEWER_COMMENTED, answers.skip("You pushed your own change")));
+        assertThat(rules.source("development:1")).isEmpty();
+    }
+
+    @Test
+    void turningARuleOffCountsFromZero()
     {
         // The rules began two days before what follows.
         service(SAVED).list();
@@ -527,9 +551,6 @@ class TestAgentRuleService
         byHand(PREPARE_REVIEWS, 0, 10, AGREED);
         rules.turnOn(PREPARE_REVIEWS, RuleAsk.Step.TURN_ON, 0);
         runs.save(RuleRun.suggested(PREPARE_REVIEWS, "pr:30:requested:0", "acme/warehouse#30", "Change 30", LATER.plusSeconds(60)).started("review:review-1"));
-        runs.save(RuleRun.suggested(PREPARE_REVIEWS, "pr:31:requested:0", "acme/warehouse#31", "Change 31", LATER.plusSeconds(120)).skip("Daily limit"));
-        assertThat(view(service(LATER.plus(Duration.ofDays(1))).list(), PREPARE_REVIEWS).lately()).isEqualTo(1);
-        assertThat(view(service(LATER.plus(Duration.ofDays(9))).list(), PREPARE_REVIEWS).lately()).isZero();
 
         AgentRuleView off = view(service(LATER.plus(Duration.ofDays(1))).watch(PREPARE_REVIEWS), PREPARE_REVIEWS);
         assertThat(off.on()).isFalse();

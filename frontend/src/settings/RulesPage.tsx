@@ -11,20 +11,21 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Failure, WaitButton } from '@shifting/ui/slate';
+import { Button, Failure, Loading, SegmentedControl, WaitButton } from '@shifting/ui/slate';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BellOff, Check, ChevronRight, CircleCheck, CircleSlash, Clock, Eye, MessageCircleQuestion, Minus, Pencil, PencilLine, Plus, ShieldCheck, Sunrise, Trash2, Undo2, X, type LucideIcon,
 } from 'lucide-react';
-import { plural, refText, shortDate } from '@shifting/ui/displayText';
+import { exactTime, plural, refText, shortDate } from '@shifting/ui/displayText';
 import type { BriefRulesDto, BuiltInRuleDto } from '../artifacts/contracts';
 import { errorMessage } from '../errorMessage';
-import AddRuleDialog, { changeStandards, FOLLOWERS, instructionName, RULE_EVENTS, RULE_KINDS, ruleLines, type RuleKind, type RuleWorkspace } from '../rules/AddRuleDialog';
-import { jobDoes, lookFirst, ruleJob, ruleLabel, rulePlace, runAnswer, sendsItself, stoppedWords } from '../rules/ruleWords';
+import { zoomReference } from '../githubReference';
+import AddRuleDialog, { changeStandards, FOLLOWERS, instructionName, RULE_KINDS, ruleLines, type RuleKind, type RuleWorkspace } from '../rules/AddRuleDialog';
+import { jobDoes, lookFirst, RULE_EVENTS, ruleJob, ruleLabel, rulePlace, runAnswer, runOutcome, sendsItself, stoppedWords } from '../rules/ruleWords';
 import { useAsyncAction } from '../useAsyncAction';
 import type {
   AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentRuleVerdict, AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel,
-  AssistantDecisionRecordDto,
+  AssistantDecisionRecordDto, RuleTallyDto,
 } from '../types';
 import { AddAction, Badge, Dialog, MoreMenu, SaveButton, SaveState, Segmented, SettingsCard, SettingsRow, Toggle, type SegmentedOption } from './primitives';
 import { settingsRoute } from './routes';
@@ -75,8 +76,7 @@ const VERDICTS: Record<AgentRuleVerdict, LucideIcon> = { AGREED: Check, EDITED: 
 
 /** How a run shows in the record: what the user did, or why a suggestion had nothing to judge; a run that only watched says why beside it. */
 const shown = (run: AgentRuleRunDto): { label: string; icon: LucideIcon; tone: string } => run.authorization !== null
-  ? { label: `${run.outcome?.toLowerCase().replaceAll('_', ' ') ?? (run.skipped === null ? 'Recorded' : 'Skipped')}${run.skipped === null ? '' : `: ${run.skipped}`} under ${run.authorization.ruleName}`,
-    icon: ShieldCheck, tone: 'automatic' }
+  ? { label: run.skipped ?? (run.outcome === null ? 'Not started yet' : runOutcome(run.outcome)), icon: ShieldCheck, tone: 'automatic' }
   : run.skipped !== null && run.suggestion
   ? { label: run.skipped, icon: CircleSlash, tone: 'skipped' }
   : { label: `${runAnswer(run)}${run.skipped === null ? '' : ` · ${run.skipped}`}`, icon: VERDICTS[run.verdict], tone: run.verdict.toLowerCase() };
@@ -116,9 +116,17 @@ function elsewhere({ mode, rule }: AgentRuleDto, on: readonly AgentRuleDto[]): s
   return `Everywhere but ${done.length > 2 ? `${done.length} repositories` : done.join(' and ')}, where it is on.`;
 }
 
-/** What a rule did lately, or since when it is on. */
-const lately = ({ lately: times, since }: AgentRuleDto): string => times > 0 ? `${times} this week`
-  : `Since ${new Date(since).toDateString() === new Date().toDateString() ? 'today' : shortDate(since)}`;
+/** The spans what rules did is counted over; it is kept for a year. */
+const SPANS = [{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: '365', label: 'Year' }] as const;
+type Span = typeof SPANS[number]['value'];
+/** What a rule's work is about, where that is not a pull request. */
+const ITEMS: Partial<Record<AgentRuleDto['rule']['action'], string>> = { CHECK: 'task', TASK: 'issue' };
+
+/** How much a rule did in the chosen span, or since when it is on. */
+function Did({ rule: { since, rule }, tally }: { rule: AgentRuleDto; tally: RuleTallyDto | undefined }) {
+  if (tally === undefined) return <span className="setw-rule-far">Since {new Date(since).toDateString() === new Date().toDateString() ? 'today' : shortDate(since)}</span>;
+  return <span className="setw-rule-far" title={`Last on ${exactTime(tally.last)}`}>{plural(tally.times, 'time')} · {plural(tally.items, ITEMS[rule.action] ?? 'pull request')}</span>;
+}
 
 /** How often in a row the user did a rule's job by hand, as a dot each out of what it takes for a question. */
 function InRow({ rule: { able, inRow, needed } }: { rule: AgentRuleDto }) {
@@ -129,9 +137,10 @@ function InRow({ rule: { able, inRow, needed } }: { rule: AgentRuleDto }) {
   </span>;
 }
 
-/** The rule a card asked to look at before it is turned on: `#/settings/agents/rules?on=<id>`. */
-function askedToTurnOn(): string | null {
-  return new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('on');
+/** The rule another page asked for: `?on=<id>` to look at it before it is turned on, `?rule=<id>` to see what it does and did. */
+function askedFor(): { on: string | null; rule: string | null } {
+  const query = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
+  return { on: query.get('on'), rule: query.get('rule') };
 }
 
 /**
@@ -153,29 +162,34 @@ export default function RulesPage({ leading, rules, skills, workspaces, onSkillS
   const standards = useLoaded(async () => Object.fromEntries(await Promise.all((workspaces.value ?? []).map(async each => [each.id, await window.bridge.getBriefRules(each.id)] as const))), workspaces.value);
   const [instruction, setInstruction] = useState<AgentSkillDto | null>(null);
   const [turning, setTurning] = useState<AgentRuleDto | null>(null);
-  const [asked, setAsked] = useState(askedToTurnOn);
+  const [asked, setAsked] = useState(askedFor);
   useEffect(() => {
-    const read = () => setAsked(askedToTurnOn());
+    const read = () => setAsked(askedFor());
     window.addEventListener('hashchange', read);
     return () => window.removeEventListener('hashchange', read);
   }, []);
   // A rule a card asked about opens once the rules are read, unless it is on or gone already.
-  const looking = turning ?? rules.value?.find(rule => rule.id === asked && !rule.removed && rule.mode === 'OBSERVE') ?? null;
-  const closeLook = () => {
-    setTurning(null);
-    if (asked === null) return;
-    setAsked(null);
+  const looking = turning ?? rules.value?.find(rule => rule.id === asked.on && !rule.removed && rule.mode === 'OBSERVE') ?? null;
+  const answered = () => {
+    if (asked.on === null && asked.rule === null) return;
+    setAsked({ on: null, rule: null });
     // Without the request in the address, the card's next click opens the dialog again.
     window.history.replaceState(null, '', settingsRoute('rules'));
   };
-  const [editing, setEditing] = useState<AgentRuleDto | 'new' | null>(null);
+  const closeLook = () => { setTurning(null); answered(); };
+  const [chosen, setEditing] = useState<AgentRuleDto | 'new' | null>(null);
+  const editing = chosen ?? rules.value?.find(rule => rule.id === asked.rule) ?? null;
   // A rule removed in this visit stays where it was, with its Undo.
   const [justRemoved, setJustRemoved] = useState<readonly string[]>([]);
   const [allWatched, setAllWatched] = useState(false);
   const known = rules.value ?? [];
   const listed = [...known.filter(rule => rule.builtIn), ...known.filter(rule => !rule.builtIn)];
   const shows = listed.filter(rule => !rule.removed || justRemoved.includes(rule.id));
-  const on = shows.filter(rule => rule.mode !== 'OBSERVE');
+  const [span, setSpan] = useState<Span>('30');
+  const tallies = useLoaded<RuleTallyDto[]>(() => window.bridge.getAgentRuleTallies(Number(span)), span);
+  const did = new Map((tallies.value ?? []).map(tally => [tally.ruleId, tally]));
+  // The busiest first, so the list answers which rule does the most.
+  const on = shows.filter(rule => rule.mode !== 'OBSERVE').toSorted((left, right) => (did.get(right.id)?.times ?? 0) - (did.get(left.id)?.times ?? 0));
   const watched = shows.filter(rule => rule.mode === 'OBSERVE').toSorted((left, right) => near(right) - near(left));
   const gone = listed.filter(rule => !shows.includes(rule));
   const why = (rule: AgentRuleDto) => rule.stopped ? stoppedWords(rule) : null;
@@ -208,7 +222,7 @@ export default function RulesPage({ leading, rules, skills, workspaces, onSkillS
     return <SettingsRow key={id} icon={<Icon size={16} aria-hidden="true" />} subtitle={says(rule)}
       title={<button type="button" className="setw-rule-open" aria-haspopup="dialog" onClick={() => setEditing(rule)}>{name}</button>}>
       {stopped !== null ? <SaveButton variant="outline" onClick={() => rules.keep(() => window.bridge.turnOnAgentRule(id, 'KEEP', version))}>{stopped.keep}</SaveButton>
-        : isOn ? <span className="setw-rule-far">{lately(rule)}</span> : <InRow rule={rule} />}
+        : isOn ? <Did rule={rule} tally={did.get(id)} /> : <InRow rule={rule} />}
       {rule.able && <Toggle on={isOn} label={label} onChange={next => turn(rule, next)} />}
       <MoreMenu label={`More for ${label}`} items={[
         { ...rule.builtIn || rule.found ? { label: 'What it does', icon: <Eye aria-hidden="true" /> } : { label: 'Edit…', icon: <Pencil aria-hidden="true" /> }, run: () => setEditing(rule) },
@@ -224,10 +238,13 @@ export default function RulesPage({ leading, rules, skills, workspaces, onSkillS
       {leading}
 
       <section aria-label="On">
-        <div className="setw-section"><span className="setw-section-title">On</span><span className="setw-section-note">Shifting does these for you</span></div>
+        <div className="setw-section"><span className="setw-section-title">On</span><span className="setw-section-note">Shifting does these for you</span>
+          {on.length > 0 && <SegmentedControl<Span> className="setw-rule-span" size="sm" aria-label="Count what they did over" options={SPANS} value={span} onValueChange={setSpan} />}</div>
         <SettingsCard>
           {rules.value === null ? <Unread {...rules} what="your rules" line />
+            : on.length > 0 && tallies.value === null && tallies.error === null ? <Loading>Loading your rules…</Loading>
             : on.length === 0 ? <div className="setw-row-empty">Nothing yet. Turn on one below, or say yes when it asks.</div> : on.map(row)}
+          {rules.value !== null && on.length > 0 && tallies.value === null && tallies.error !== null && <Unread {...tallies} what="how much they did" line />}
         </SettingsCard>
       </section>
 
@@ -303,8 +320,8 @@ export default function RulesPage({ leading, rules, skills, workspaces, onSkillS
         <RuleDialog
           rule={opened}
           onTurn={opened === null ? undefined : next => turn(opened, next)}
-          onCancel={() => setEditing(null)}
-          onSave={async text => { await rules.keep(() => editing === 'new' ? window.bridge.addAgentRule(text) : window.bridge.updateAgentRule(editing.id, text)); setEditing(null); }}
+          onCancel={() => { setEditing(null); answered(); }}
+          onSave={async text => { await rules.keep(() => editing === 'new' ? window.bridge.addAgentRule(text) : window.bridge.updateAgentRule(editing.id, text)); setEditing(null); answered(); }}
         />
       )}
     </div>
@@ -351,6 +368,12 @@ function RuleSays({ rule, mode = 'OBSERVE' }: Pick<AgentRuleDto, 'rule'> & Parti
     {rule.action === 'ANSWER' && <><dt>Starts</dt><dd>5 minutes after the last comment on the code by someone who can push, at most 3 times a day</dd></>}
     <dt>Counts</dt><dd>When {RULE_AGREEMENTS[rule.agreement]} within {rule.withinDays} days</dd>
   </dl>;
+}
+
+/** The pull request a run was about; null for an issue, a ticket or a task. */
+function pullOf({ subject }: AgentRuleRunDto, event: AgentRuleDefinitionDto['event']): { repo: string; number: number } | null {
+  const [, repo, number] = /^([^/\s]+\/[^#\s]+)\s?#(\d+)$/.exec(subject) ?? [];
+  return repo === undefined || event === 'ISSUE_ASSIGNED' || event === 'TASK_READY' || event === 'PERMISSION_REQUESTED' ? null : { repo, number: Number(number) };
 }
 
 /** One rule: what it says and its record. Only one the user wrote opens as text to change; the words of the others are Shifting's. */
@@ -423,14 +446,16 @@ function RuleDialog({ rule, onTurn, onSave, onCancel }: {
           <div className="setw-rule-record-title">Since {shortDate(rule.recordSince)}</div>
           {runs.map(run => {
             const verdict = shown(run);
+            const pull = pullOf(run, rule.rule.event);
             return (
               <div key={`${run.subject} ${run.occurredAt}`} className="setw-rule-run">
                 <span className={`setw-rule-run-verdict is-${verdict.tone}`} role="img" aria-label={verdict.label} title={verdict.label}>
                   <verdict.icon size={12} />
                 </span>
-                <span className="setw-rule-run-subject">{refText(run.subject)}</span>
-                <span className="setw-rule-run-title">{run.title}{run.authorization !== null && <span className="setw-rule-run-outcome">{verdict.label}</span>}</span>
-                <span className="setw-rule-run-date">{shortDate(run.occurredAt)}</span>
+                {pull === null ? <span className="setw-rule-run-subject">{refText(run.subject)}</span>
+                  : <button type="button" className="setw-rule-run-subject" onClick={() => { onCancel(); zoomReference({ kind: 'pull', ...pull }); }}>{refText(run.subject)}</button>}
+                <span className="setw-rule-run-title">{run.title}{run.suggestion && <span className="setw-rule-run-outcome">{[run.because, verdict.label].filter(Boolean).join(' · ')}</span>}</span>
+                <span className="setw-rule-run-date" title={exactTime(run.occurredAt)}>{shortDate(run.occurredAt)}</span>
               </div>
             );
           })}

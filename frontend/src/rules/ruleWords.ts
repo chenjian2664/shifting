@@ -13,7 +13,24 @@
  */
 import { CircleDot, Eye, GitBranch, GitCompareArrows, GitMerge, ListTodo, MessageSquareReply, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
 import type { AppNotice } from '../notices/contracts';
-import type { AgentRuleAction, AgentRuleAskDto, AgentRuleDto, AgentRuleRunDto } from '../types';
+import type { AgentRuleAction, AgentRuleAskDto, AgentRuleDto, AgentRuleEvent, AgentRuleRunDto } from '../types';
+
+/** Each event in the words a rule's row and its check show. */
+export const RULE_EVENTS: Record<AgentRuleEvent, string> = {
+  REVIEW_REQUESTED: 'A review is requested from you',
+  PULL_REQUEST_UPDATED: 'A pull request gets new commits',
+  ISSUE_ASSIGNED: 'An issue is assigned to you',
+  PULL_REQUEST_BEHIND: 'Your pull request falls behind its base',
+  PULL_REQUEST_MERGED: 'Your pull request is merged',
+  PERMISSION_REQUESTED: 'A task requests permission',
+  PULL_REQUEST_READY: 'Your pull request is approved and checks pass',
+  CHORE_WAITING: 'Your pull request has failing checks or a conflict',
+  CHECKS_FAILED: 'Checks fail on your pull request',
+  TASK_READY: 'A task says its work is ready',
+  REVIEWER_COMMENTED: 'A reviewer comments on your pull request',
+};
+/** A sentence's words, to go on another one with. */
+export const sentence = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
 type Job = {
   icon: LucideIcon;
@@ -108,6 +125,13 @@ const CLICKS: Partial<Record<AgentRuleAction, string>> = { ANSWER: 'You send the
 export const starterSays = ({ rule }: AgentRuleDto): string => CLICKS[rule.action] ?? jobDoes(rule.action);
 export const starterQuestion = (rules: readonly AgentRuleDto[]): string =>
   `${rules.every(({ rule }) => CLICKS[rule.action] !== undefined) ? 'Prepare' : 'Do'} these for you from now on?`;
+
+const OUTCOMES: Record<string, string> = {
+  STARTING: 'Starting the work', STARTED: 'Started the work', WAITING: 'Waits for its checks or an approval', QUEUED: 'In the merge queue', MERGED: 'Merged it',
+  RESULT_READY: 'Finished; the result is ready', FAILED: 'Failed', CANCELLED: 'Stopped before it acted', UNKNOWN: 'May have acted before Shifting stopped; check the pull request',
+};
+/** What an automatic run's work came to, in words. */
+export const runOutcome = (outcome: string): string => OUTCOMES[outcome] ?? outcome.toLowerCase();
 
 /** What the user did when a rule's event happened: its job by hand, or something with the work the rule prepared. */
 export function runAnswer({ verdict, suggestion }: AgentRuleRunDto): string {

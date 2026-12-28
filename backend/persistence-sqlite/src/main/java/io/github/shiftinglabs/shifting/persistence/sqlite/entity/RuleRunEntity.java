@@ -29,7 +29,8 @@ import java.util.Optional;
 @Entity
 @Table(name = "rule_run", indexes = {
         @Index(name = "idx_rule_run_rule_time", columnList = "rule_id,occurred_at"),
-        @Index(name = "idx_rule_run_pending_time", columnList = "needs_reconciliation,occurred_at")})
+        @Index(name = "idx_rule_run_pending_time", columnList = "needs_reconciliation,occurred_at"),
+        @Index(name = "idx_rule_run_turn", columnList = "turn_key")})
 public class RuleRunEntity
 {
     // The rule and the event key, so a rule's second run for one event replaces the first.
@@ -54,18 +55,39 @@ public class RuleRunEntity
     @JdbcTypeCode(SqlTypes.JSON)
     private List<String> places;
 
+    // Whether the rule did its job at some time, which the run no longer tells once the user left its work aside.
+    @Column(name = "acted")
+    private Boolean acted;
+
+    // Whether it left the rule's record and is only kept to tell what the rule did.
+    @Column(name = "past")
+    private Boolean past;
+
+    @Column(name = "turn_key")
+    private String turnKey;
+
     public RuleRunEntity() {}
 
-    public static RuleRunEntity of(RuleRun run, Optional<List<String>> places)
+    public static String id(RuleRun run)
     {
-        RuleRunEntity entity = new RuleRunEntity();
-        entity.id = run.ruleId() + ":" + run.key();
-        entity.ruleId = run.ruleId();
-        entity.occurredAt = run.occurredAt();
-        entity.needsReconciliation = run.needsReconciliation();
-        entity.run = run;
-        entity.places = places.orElse(null);
-        return entity;
+        return id(run.ruleId(), run.key());
+    }
+
+    public static String id(String ruleId, String key)
+    {
+        return ruleId + ":" + key;
+    }
+
+    /** Takes the run as it is now; what the row knows beside it stays. */
+    public void keep(RuleRun saved)
+    {
+        acted = acted() || saved.acted();
+        past = false;
+        id = id(saved);
+        ruleId = saved.ruleId();
+        occurredAt = saved.occurredAt();
+        needsReconciliation = saved.needsReconciliation();
+        run = saved;
     }
 
     public RuleRun toDomain()
@@ -77,5 +99,32 @@ public class RuleRunEntity
     public Optional<List<String>> places()
     {
         return Optional.ofNullable(places);
+    }
+
+    public void places(List<String> at)
+    {
+        places = at;
+    }
+
+    /** Whether the rule did its job, also in a row saved before the rows kept that. */
+    public boolean acted()
+    {
+        return Boolean.TRUE.equals(acted) || run != null && run.acted();
+    }
+
+    public boolean past()
+    {
+        return Boolean.TRUE.equals(past);
+    }
+
+    public void leaveRecord()
+    {
+        acted = true;
+        past = true;
+    }
+
+    public void sent(String key)
+    {
+        turnKey = key;
     }
 }

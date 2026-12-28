@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.brief.BriefService;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
+import io.github.shiftinglabs.shifting.app.review.AgentReviewProjection;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -68,6 +69,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -516,17 +518,21 @@ public class RuleWork
             RuleRun linked = run.started(REVIEW + review.id());
             runs.save(linked.finished(STARTING));
             return reviewer.updateIfUnpaused(review.id(), () -> authorized(run))
-                    .map(updated -> followReview(rule, linked, updated.review()))
+                    .map(updated -> followReview(rule, linked, updated))
                     .orElseGet(() -> run.skip("The review was paused, or the rule changed or was turned off").finished(CANCELLED));
         }
         runs.save(run.finished(STARTING));
         return reviewer.startIfAbsent(selected.workspaceId(), pr.repo(), pr.number(), rule.rule().body(), () -> authorized(run))
-                .map(started -> followReview(rule, run, started.review()))
+                .map(started -> followReview(rule, run, started))
                 .orElseGet(() -> run.skip("A review already exists or the rule changed").finished(CANCELLED));
     }
 
-    private RuleRun followReview(AgentRuleView rule, RuleRun run, AgentReview review)
+    private RuleRun followReview(AgentRuleView rule, RuleRun run, AgentReviewProjection asked)
     {
+        AgentReview review = asked.review();
+        // The first step's message is the one the rule asked for; the steps after it are the review's own.
+        asked.runs().stream().max(Comparator.comparingInt(ReviewRun::ordinal))
+                .ifPresent(latest -> latest.steps().stream().findFirst().ifPresent(step -> runs.sent(run, step.key(latest.id()))));
         RuleRun started = run.started(REVIEW + review.id()).finished(STARTED);
         if (started.authorization().isPresent()) {
             // Enroll before the final receipt: a restart can recover the accepted start without invoking the reviewer again.
@@ -667,8 +673,9 @@ public class RuleWork
     }
 
     /** The run with the work an agent holds for the user or for the rule itself, or why there is none. */
-    private static RuleRun holding(RuleRun run, String kind, ReviewAnswers.Start start)
+    private RuleRun holding(RuleRun run, String kind, ReviewAnswers.Start start)
     {
+        start.given().ifPresent(given -> runs.sent(run, given.turnKey()));
         return start.given().map(given -> run.started(kind + given.task() + ":" + given.commentId()).because(given.what()))
                 .map(held -> held.authorization().isPresent() ? held.finished(STARTED) : held)
                 .orElseGet(() -> run.skip(start.skipped().orElseThrow()));

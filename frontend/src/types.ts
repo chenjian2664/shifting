@@ -1419,6 +1419,8 @@ export type AgentTurnDto = {
   memories?: { id: string; line: string }[];
   /** What Shifting put before the turn's message; null or absent when it put nothing there. */
   start?: TurnStartDto | null;
+  /** The rule that sent the turn's message; null or absent when none did. */
+  rule?: RuleSourceDto | null;
 };
 
 /** One thing that work touches, as a person sees it. Other people may have written its title, so it is only ever plain text. */
@@ -2072,8 +2074,6 @@ export type AgentRuleDto = {
   inRow: number;
   /** How often in a row it takes before Shifting asks. */
   needed: number;
-  /** How often it did its job in the last seven days. */
-  lately: number;
 };
 
 export type AgentRuleVerdict = 'PENDING' | 'AGREED' | 'EDITED' | 'DISAGREED';
@@ -2095,7 +2095,15 @@ export type AgentRuleRunDto = {
   skipped: string | null;
   authorization: RuleAuthorization | null;
   outcome: string | null;
+  /** What it was about, such as "3 comments by riley", or why a check failed. */
+  because?: string | null;
 };
+
+/** The rule that sent a task a message: what it waits for, and the time it sent the message for. */
+export type RuleSourceDto = { id: string; name: string; event: AgentRuleEvent; run: AgentRuleRunDto };
+
+/** How often a rule did its job, on how many pull requests, issues or tasks, and when what it did last happened. */
+export type RuleTallyDto = { ruleId: string; times: number; items: number; last: string };
 
 /** What a yes to a question about a rule does: Shifting does its job from now on, or also pushes the fixes it prepares. */
 export type AgentRuleStep = 'TURN_ON' | 'PUSH' | 'KEEP';
@@ -3696,7 +3704,9 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   removeAgentRule: (id: string) => Promise<AgentRuleDto[]>;
   /** Takes a removal back, so the rule stands as it did. */
   restoreAgentRule: (id: string) => Promise<AgentRuleDto[]>;
-  /** The rule's runs since its record began, newest first. */
+  /** How much each rule did in the last days, a year at most, the busiest first; one that did nothing is left out. */
+  getAgentRuleTallies: (days: number) => Promise<RuleTallyDto[]>;
+  /** The rule's runs since its record began, and what it did in the last year, newest first. */
   getAgentRuleRuns: (id: string) => Promise<AgentRuleRunDto[]>;
   /** Marks the work a suggestion did as not wanted, so its run disagrees. */
   dismissAgentRuleRun: (id: string, key: string) => Promise<AgentRuleDto[]>;

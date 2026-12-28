@@ -81,6 +81,7 @@ import {
   parseAgentQueuedInputDraft,
   parseAgentRuleDefinition,
   parseAgentRuleRuns,
+  parseRuleTallies,
   parseAgentRules,
   parseAgentRuntimeStopImpact,
   parseAgentSkillInput,
@@ -2169,6 +2170,8 @@ function registerIpc(): void {
     backendJson(`${backendBase()}/api/settings/agent-rules/${encodeURIComponent(id)}/on`, jsonInit('POST', { step, version })).then(parseAgentRules));
   ipcMain.handle('settings:agent-rules:remove', (_event, id: string) =>
     backendJson(`${backendBase()}/api/settings/agent-rules/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(parseAgentRules));
+  ipcMain.handle('settings:agent-rules:tallies', (_event, days: unknown) =>
+    backendJson(`${backendBase()}/api/settings/agent-rules/tallies?days=${Number(days)}`).then(parseRuleTallies));
   ipcMain.handle('settings:agent-rules:runs', (_event, id: string) =>
     backendJson(`${backendBase()}/api/settings/agent-rules/${encodeURIComponent(id)}/runs`).then(parseAgentRuleRuns));
   for (const step of ['watch', 'not-now', 'restore'] as const) {

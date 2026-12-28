@@ -132,7 +132,7 @@ class TestHomeNotices
                 ---
                 Merge it.""");
         return notice("rule:" + rule + ":1", AppNotice.Kind.QUESTION, "rule:" + rule, NOW.minusSeconds(60), AssistantReport.Delivery.PASSIVE)
-                .asking(new RuleAsk(new AgentRuleView(rule, "text", AgentRule.Mode.OBSERVE, false, false, NOW, NOW, definition, true, false, false, true, false, 5, 5, 0, 0),
+                .asking(new RuleAsk(new AgentRuleView(rule, "text", AgentRule.Mode.OBSERVE, false, false, NOW, NOW, definition, true, false, false, true, false, 5, 5, 0),
                         RuleAsk.Step.TURN_ON, ImmutableList.of()));
     }
 

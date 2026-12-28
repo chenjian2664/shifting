@@ -229,7 +229,7 @@ class TestReviewAnswers
 
         ReviewAnswers.Start started = answers.start(WORKSPACE, pr, RULE, Optional.empty());
 
-        assertThat(started.given()).contains(new ReviewAnswers.Given(task.id(), 21, "2 comments by bob and carol"));
+        assertThat(started.given()).contains(given(21, "2 comments by bob and carol"));
         assertThat(Iterables.getOnlyElement(asked).message().text()).contains("Rename it.", "Why?").doesNotContain("gist");
         assertThat(answers.working()).singleElement().satisfies(work -> {
             assertThat(work.comments()).contains("2 comments by bob and carol");
@@ -516,7 +516,7 @@ class TestReviewAnswers
         finish(passed(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false)));
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), thread(30, comment(31L, "bob", false, "And the docs?")));
 
-        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), 31, "1 comment by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(given(31, "1 comment by bob"));
 
         AnswersView view = answers.view(task).orElseThrow();
         assertThat(view.state()).isEqualTo(State.READY);
@@ -535,7 +535,7 @@ class TestReviewAnswers
         history.set(history.size() - 1, working.finish(TurnState.FAILED, AgentMetrics.empty(), Optional.of("The usage limit was reached"), now));
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), newer);
 
-        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), 31, "3 comments by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(given(31, "3 comments by bob"));
         assertThat(asked.getLast().message().text()).containsSubsequence("Rename it.", "Why?", "And the docs?");
         assertThat(answers.working()).singleElement().extracting(ReviewAnswers.Working::comments).isEqualTo(Optional.of("3 comments by bob"));
 
@@ -544,7 +544,7 @@ class TestReviewAnswers
         started();
         history.set(history.size() - 1, history.getLast().finish(TurnState.CANCELLED, AgentMetrics.empty(), Optional.of("Stopped"), now));
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), newer);
-        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), 31, "1 comment by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(given(31, "1 comment by bob"));
     }
 
     @Test
@@ -554,14 +554,14 @@ class TestReviewAnswers
         when(pullRequests.reviewCommentsByPushers(REPO, 12)).thenReturn(ImmutableSet.copyOf(ids));
         show(ids.stream().map(id -> thread(id + 1000, comment(id, "bob", false, "Rename it."))).toArray(PrTimelineEvent[]::new));
         long first = answers.unanswered(WORKSPACE, pr).orElseThrow().commentId();
-        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), first, "10 comments by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(given(first, "10 comments by bob"));
         local = HEAD;
         finish(passed(ids.subList(2, 12).stream().map(id -> new ReviewThreadReply(id, "done", true)).toArray(ReviewThreadReply[]::new)));
 
         // The rule starts once for each newest comment, and this one is another.
         long next = answers.unanswered(WORKSPACE, pr).orElseThrow().commentId();
         assertThat(next).isNotEqualTo(first);
-        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(new ReviewAnswers.Given(task.id(), next, "2 comments by bob"));
+        assertThat(answers.start(WORKSPACE, pr, RULE, Optional.empty()).given()).contains(given(next, "2 comments by bob"));
         assertThat(answers.view(task).orElseThrow().answers()).filteredOn(AnswersView.Answer::ready).hasSize(10);
     }
 
@@ -572,7 +572,7 @@ class TestReviewAnswers
         assertThat(answers.cannotMend(WORKSPACE, pr, seen)).isEmpty();
         ReviewAnswers.Start started = answers.mend(WORKSPACE, pr, Chore.FAILING_CHECKS, seen, "Change only what the fix needs.", Optional.empty());
 
-        assertThat(started.given()).contains(new ReviewAnswers.Given(task.id(), seen.getEpochSecond(), "its failing checks"));
+        assertThat(started.given()).contains(given(seen.getEpochSecond(), "its failing checks"));
         assertThat(Iterables.getOnlyElement(asked).message().text()).contains("read_pull_request_ci", "Change only what the fix needs.").doesNotContain("rebase");
         assertThat(answers.working()).singleElement().satisfies(work -> {
             assertThat(work.comments()).isEmpty();
@@ -698,7 +698,7 @@ class TestReviewAnswers
                 new GitBrowseService.DiffFile("src/B.java", "modified", 2, 0, Optional.of("@@ -5,0 +6,2 @@\n+more\n+and both"))));
         Instant seen = now;
         assertThat(answers.mend(WORKSPACE, pr, Chore.CONFLICT, seen, "Change only what the fix needs.", Optional.empty()).given())
-                .contains(new ReviewAnswers.Given(task.id(), seen.getEpochSecond(), "its conflict with main"));
+                .contains(given(seen.getEpochSecond(), "its conflict with main"));
         assertThat(asked.getLast().message().text()).contains("Rebase it onto origin/main");
         local = HEAD;
         finish(mended(TestRun.Result.PASSED));
@@ -1196,5 +1196,11 @@ class TestReviewAnswers
                 "a".repeat(40));
         AgentTask created = created(id, true, "Task", TitleSource.USER, AgentLaneId.CLAUDE_CLI, worktree, AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), CREATED);
         return created.withDefaults(created.defaults().withDevelopmentAutomation(new DevelopmentAutomation(true, level, Optional.empty())), CREATED);
+    }
+
+    /** What the last round the agent was asked for should tell. */
+    private ReviewAnswers.Given given(long commentId, String what)
+    {
+        return new ReviewAnswers.Given(task.id(), commentId, what, asked.getLast().idempotencyKey());
     }
 }

@@ -15,7 +15,7 @@ import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { BriefRulesDto } from '../../artifacts/contracts';
 import { BUILT_IN, foundIn, ruleOf } from '../../rules/fixtures/builtInRules';
-import type { AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentSkillDto, AssistantDecisionRecordDto, AssistantPermissionsDto, Bridge } from '../../types';
+import type { AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentSkillDto, AssistantDecisionRecordDto, AssistantPermissionsDto, Bridge, RuleTallyDto } from '../../types';
 import RulesPage from '../RulesPage';
 import { useLoaded } from '../saves';
 import { kept } from './kept';
@@ -77,7 +77,7 @@ const SHIPPED_RULES = [{ id: 'builtin-checks-pass', text: 'All CI checks pass' }
  * the Add a rule form writes, and the brief's list for every repository beside each repository's own.
  */
 const backend = { permissions: PERMISSIONS, saved: [] as AssistantPermissionsDto[], added: [] as string[], everywhere: '', repository: {} as Record<string, string>,
-  off: [] as string[], rules: [] as AgentRuleDto[], refuses: null as string | null, answer: Promise.resolve() };
+  off: [] as string[], rules: [] as AgentRuleDto[], tallies: (_days: number): RuleTallyDto[] => [], refuses: null as string | null, answer: Promise.resolve() };
 
 /** What the backend does with one rule, answering with all of them. */
 const changeRule = async (id: string, next: (rule: AgentRuleDto) => AgentRuleDto): Promise<AgentRuleDto[]> => {
@@ -89,7 +89,7 @@ const changeRule = async (id: string, next: (rule: AgentRuleDto) => AgentRuleDto
 
 function installBridge(initial: AgentRuleDto[], refuses: string | null) {
   Object.assign(backend, { permissions: PERMISSIONS, saved: [], added: [], everywhere: 'At least one approval', repository: { 'ws-2': 'Under 500 changed lines' }, off: [], rules: initial, refuses,
-    answer: Promise.resolve() });
+    tallies: () => [], answer: Promise.resolve() });
   const rules = (id: string): BriefRulesDto => ({ everywhere: backend.everywhere, repository: backend.repository[id] ?? '',
     builtIn: SHIPPED_RULES.map(rule => ({ ...rule, on: !backend.off.includes(rule.id) })) });
   const bridge: Partial<Bridge> = {
@@ -113,8 +113,9 @@ function installBridge(initial: AgentRuleDto[], refuses: string | null) {
     watchAgentRule: async id => changeRule(id, rule => ({ ...rule, mode: 'OBSERVE', removed: false, saidNo: false, stopped: false, inRow: 0, version: rule.version + 1 })),
     removeAgentRule: async id => changeRule(id, rule => ({ ...rule, removed: true, version: rule.version + 1 })),
     restoreAgentRule: async id => changeRule(id, rule => ({ ...rule, removed: false, version: rule.version + 1 })),
+    getAgentRuleTallies: async days => backend.tallies(days),
     getAgentRuleRuns: async id => id === 'rule-1' ? RUNS : id === 'rule-3' ? SUGGESTIONS : id === 'rule-4' ? [{ ...SUGGESTIONS[0],
-      authorization: { ruleId: 'rule-4', ruleName: 'Review PRs that need me', ruleVersion: 2 }, outcome: null }] : [],
+      authorization: { ruleId: 'rule-4', ruleName: 'Review PRs that need me', ruleVersion: 2 }, outcome: null, because: '2 comments by riley' }] : [],
     getBriefRules: async id => rules(id),
     saveBriefRules: async (id, next) => {
       backend.everywhere = next.everywhere;
@@ -214,13 +215,15 @@ export async function showPreview(opened = false): Promise<void> {
   const today = new Date().toISOString();
   document.body.replaceChildren();
   const view = fixture([
-    at(BUILT_IN.answer, { mode: 'SUGGEST', lately: 7 }), at(BUILT_IN.fix, { mode: 'SUGGEST', lately: 4, stopped: opened }), at(BUILT_IN.rerun, { mode: 'AUTO', lately: 2 }), at(BUILT_IN.merge, { mode: 'AUTO', since: today }),
-    at(foundIn(BUILT_IN.check, 'harbor/lakehouse'), { mode: 'AUTO', lately: 3 }), at(foundIn(BUILT_IN.review, 'harbor/mirror'), { inRow: 7 }),
+    at(BUILT_IN.answer, { mode: 'SUGGEST' }), at(BUILT_IN.fix, { mode: 'SUGGEST', stopped: opened }), at(BUILT_IN.rerun, { mode: 'AUTO' }), at(BUILT_IN.merge, { mode: 'AUTO', since: today }),
+    at(foundIn(BUILT_IN.check, 'harbor/lakehouse'), { mode: 'AUTO' }), at(foundIn(BUILT_IN.review, 'harbor/mirror'), { inRow: 7 }),
     at(foundIn(BUILT_IN.issues, 'harbor/lakehouse', { name: 'Start on issues labelled bug', labels: ['bug'] }), { inRow: 3 }),
     at(BUILT_IN.review, { inRow: 1 }), at(BUILT_IN.check, { inRow: 2 }), at(BUILT_IN.issues, { removed: true, saidNo: true }),
     at(own('rule-1', RULE), { inRow: 3 }), at(own('rule-2', RULE.replace('need me', 'touch storage')), { rule: { ...read(RULE), name: 'Rebase when it falls behind', event: 'PULL_REQUEST_BEHIND', action: 'REBASE' }, able: false, inRow: 2 }),
     at(merging('rule-3', 'Merge my docs changes', { paths: ['docs/**'] }), { inRow: 1 }),
   ], [{ id: 'skill-1', name: 'Run the focused tests before you finish', instructions: 'Run the focused tests before you finish.', enabled: true, scope: 'DEVELOPMENT', builtIn: true }]);
+  const last = new Date(Date.now() - 7_200_000).toISOString();
+  backend.tallies = () => [{ ruleId: BUILT_IN.fix.id, times: 18, items: 12, last }, { ruleId: BUILT_IN.answer.id, times: 7, items: 5, last }, { ruleId: BUILT_IN.rerun.id, times: 2, items: 2, last }];
   await settle();
   if (opened) {
     await view.pick('Rerun checks that failed by chance', 'Remove rule');
@@ -314,12 +317,29 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(view.isOn('Answer your reviewers') === false && view.on().length === 0 && backend.rules.every(rule => rule.mode === 'OBSERVE'), `and stays off, for the last press counts: ${view.on().join()}`);
   });
 
-  await check('says how often a rule that is on did its job this week', async view => {
-    assert(view.rows('On')[0].includes('7 this week') && view.rows('On')[1].includes('Since Nov 3'), `Its row counts the week, or says since when it is on: ${view.rows('On').join(' | ')}`);
-    assert(view.rows('On')[1].includes('tests it and pushes it.'), `A rule that pushes its fixes says so: ${view.rows('On')[1]}`);
-    await view.open('Fix failing checks and conflicts');
-    assert(view.said()?.includes('DoesAn agent makes the fix on your Mac, tests it and pushes it.') === true, `and so does its box: ${view.said()}`);
-  }, [{ ...BUILT_IN.answer, mode: 'SUGGEST', lately: 7 }, { ...BUILT_IN.fix, mode: 'AUTO' }]);
+  await check('counts what each rule did in a week, a month or a year, the busiest first', async () => {
+    const answers = { ...BUILT_IN.answer, mode: 'SUGGEST' as const }, fixes = { ...BUILT_IN.fix, mode: 'AUTO' as const }, checks = { ...BUILT_IN.check, mode: 'AUTO' as const };
+    const view = fixture([answers, fixes, checks]);
+    const last = '2026-12-28T08:45:20Z';
+    const asked: number[] = [];
+    backend.tallies = days => {
+      asked.push(days);
+      return days === 7 ? [{ ruleId: answers.id, times: 1, items: 1, last }]
+        : [{ ruleId: fixes.id, times: 18, items: 12, last }, { ruleId: checks.id, times: 3, items: 2, last }, { ruleId: answers.id, times: 1, items: 1, last }];
+    };
+    try {
+      await settle();
+      const rows = () => view.rows('On');
+      assert(view.on().join() === [fixes, checks, answers].map(rule => rule.rule.name).join() && rows()[0].includes('18 times · 12 pull requests') && rows()[1].includes('3 times · 2 tasks')
+        && rows()[2].includes('1 time · 1 pull request') && asked.join() === '30', `A month to begin with, the busiest first: ${rows().join(' | ')}`);
+      await view.click('7 days');
+      assert(view.on()[0] === answers.rule.name && rows()[1].includes('Since Nov 3') && asked.join() === '30,7', `A week counts anew, and what did nothing says since when it is on: ${rows().join(' | ')}`);
+      assert(rows()[1].includes('tests it and pushes it.'), `A rule that pushes its fixes says so: ${rows()[1]}`);
+      await view.open(fixes.rule.name);
+      assert(view.said()?.includes('DoesAn agent makes the fix on your Mac, tests it and pushes it.') === true, `and so does its box: ${view.said()}`);
+    }
+    finally { view.dispose(); }
+  });
 
   await check('says that a rule stopped and why, and has it go on or turns it off', async view => {
     assert(view.rows('On')[0].includes('It stopped. You didn’t push its last fixes.') && view.isOn('Fix failing checks and conflicts') === true, `It stays where it was turned on: ${view.rows('On').join(' | ')}`);
@@ -449,9 +469,29 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     finally { window.location.hash = ''; }
   }, [merging('rule-5', 'Merge my docs changes')]);
 
-  await check('shows the skipped work of a rule that is on with its reason and the rule it acted under', async view => {
+  await check('opens the rule a card in a task asked for, and forgets it once it is closed', async view => {
+    try {
+      window.location.hash = '#/settings/agents/rules?rule=rule-4';
+      await settle();
+      assert(view.title()?.includes('Edit rule') === true && view.record().length === 1, `The rule opens with its record: ${view.title()}`);
+      await view.click('Cancel');
+      assert(view.dialog() === null && window.location.hash === '#/settings/agents/rules', `Closed, it stays closed: ${window.location.hash}`);
+    }
+    finally { window.location.hash = ''; }
+  }, [{ ...own('rule-4', RULE), mode: 'AUTO', version: 2 }]);
+
+  await check('shows what each run of a rule was about and what came of it, and opens its pull request', async view => {
     await view.open('Review PRs that need me');
-    assert(view.record()[0]?.startsWith('Skipped: Daily limit under Review PRs that need me'), 'A budget skip names the reason instead of suggesting agreement or success');
+    assert(view.record()[0]?.startsWith('Daily limit ') && view.record()[0].includes('Cache block reads2 comments by riley · Daily limit'),
+      `A run says what it was about, and a budget skip its reason instead of suggesting agreement or success: ${view.record().join(' | ')}`);
+    const opened: unknown[] = [];
+    const listen = (event: Event) => opened.push((event as CustomEvent).detail);
+    window.addEventListener('shifting:zoom-reference', listen);
+    try {
+      await view.click('acme/warehouse #4533');
+      assert(view.dialog() === null && JSON.stringify(opened) === '[{"kind":"pull","repo":"acme/warehouse","number":4533}]', `Its pull request opens in place of the box: ${JSON.stringify(opened)}`);
+    }
+    finally { window.removeEventListener('shifting:zoom-reference', listen); }
   }, [{ ...own('rule-4', RULE), mode: 'AUTO', version: 2 }]);
 
   await check('switches what the Assistant does beside the rules, one by one', async view => {

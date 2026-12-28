@@ -37,7 +37,7 @@ testBrowserScenarios([
   },
   {
     name: 'turns rules on and off, removes and brings them back, counts what it watches, adds, pastes, checks and edits rules, keeps pull request rules, and shows records, through the Settings controls in Chromium',
-    expected: 21, timeout: 30_000,
+    expected: 22, timeout: 30_000,
     fixture: { prefix: 'shifting-rules-', entry: 'src/settings/fixtures/rulesBrowser.tsx', global: 'RulesTests', styles: true, width: 1040, height: 1500,
       // With a folder, the page is also written there as the user finds it, in light and dark.
       body: `

@@ -54,9 +54,9 @@ class TestAgentRulesController
 
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     private final InMemoryRuleRunStore runs = new InMemoryRuleRunStore();
-    private final AgentRuleService service = new AgentRuleService(new InMemoryAppSettingsStore(), runs, mapper,
-            Clock.fixed(Instant.parse("2026-11-03T08:00:00Z"), ZoneOffset.UTC));
-    private final MockMvc mvc = standaloneSetup(new AgentRulesController(service))
+    private final Clock clock = Clock.fixed(Instant.parse("2026-11-03T08:00:00Z"), ZoneOffset.UTC);
+    private final AgentRuleService service = new AgentRuleService(new InMemoryAppSettingsStore(), runs, mapper, clock);
+    private final MockMvc mvc = standaloneSetup(new AgentRulesController(service, clock))
             .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
@@ -138,6 +138,19 @@ class TestAgentRulesController
         assertThat(service.record(id)).singleElement().extracting(RuleRun::verdict).isEqualTo(RuleRun.Verdict.DISAGREED);
         mvc.perform(post(RULES + id + "/dismiss").contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"pr:11:requested:0\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void talliesWhatRulesDidInTheLastDays()
+            throws Exception
+    {
+        runs.save(RuleRun.suggested("rule-1", "pr:11:requested:0", "acme/warehouse#11", "Change 11", Instant.parse("2026-10-20T10:00:00Z")).started("review:review-1"));
+        runs.save(RuleRun.suggested("rule-1", "pr:11:requested:1", "acme/warehouse#11", "Change 11", Instant.parse("2026-11-02T10:00:00Z")).started("review:review-1"));
+        mvc.perform(get(RULES + "tallies?days=7")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].times").value(1));
+        mvc.perform(get(RULES + "tallies?days=30")).andExpect(jsonPath("$[0].ruleId").value("rule-1")).andExpect(jsonPath("$[0].times").value(2))
+                .andExpect(jsonPath("$[0].items").value(1));
+        mvc.perform(get(RULES + "tallies?days=0")).andExpect(status().isBadRequest());
+        mvc.perform(get(RULES + "tallies?days=400")).andExpect(status().isBadRequest());
     }
 
     @Test

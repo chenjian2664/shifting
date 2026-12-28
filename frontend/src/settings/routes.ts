@@ -117,6 +117,9 @@ export function entryFor(section: SettingsSection): SettingsEntry {
   return entry;
 }
 
+/** The Rules page with one rule open: what it does, and each time it did. */
+export const ruleRoute = (id: string): string => `${settingsRoute('rules')}?rule=${encodeURIComponent(id)}`;
+
 /**
  * Builds the hash for one page. A workspace page carries the workspace it
  * edits, so a link can send someone to another workspace's settings without

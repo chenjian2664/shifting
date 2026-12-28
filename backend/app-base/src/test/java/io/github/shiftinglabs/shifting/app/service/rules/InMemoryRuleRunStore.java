@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -32,11 +33,17 @@ public class InMemoryRuleRunStore
 {
     private final Map<String, RuleRun> runs = new ConcurrentHashMap<>();
     private final Map<String, List<String>> places = new ConcurrentHashMap<>();
+    private final Map<String, String> turns = new ConcurrentHashMap<>();
+    // The runs in which the rule did its job, whatever came of it.
+    private final Set<String> acted = ConcurrentHashMap.newKeySet();
 
     @Override
     public void save(RuleRun run)
     {
         runs.put(run.ruleId() + ":" + run.key(), run);
+        if (run.acted()) {
+            acted.add(run.ruleId() + ":" + run.key());
+        }
     }
 
     @Override
@@ -44,6 +51,18 @@ public class InMemoryRuleRunStore
     {
         save(run);
         places.put(run.ruleId() + ":" + run.key(), ImmutableList.copyOf(at));
+    }
+
+    @Override
+    public void sent(RuleRun run, String turnKey)
+    {
+        turns.put(turnKey, run.ruleId() + ":" + run.key());
+    }
+
+    @Override
+    public Optional<RuleRun> findByTurn(String turnKey)
+    {
+        return Optional.ofNullable(turns.get(turnKey)).map(runs::get);
     }
 
     @Override
@@ -79,8 +98,16 @@ public class InMemoryRuleRunStore
     }
 
     @Override
-    public void deleteBefore(Instant cutoff)
+    public List<RuleRun> acted(Instant since)
     {
-        runs.values().removeIf(run -> !run.needsReconciliation() && run.occurredAt().isBefore(cutoff));
+        return runs.entrySet().stream().filter(entry -> acted.contains(entry.getKey())).map(Map.Entry::getValue).filter(run -> !run.occurredAt().isBefore(since))
+                .sorted(Comparator.comparing(RuleRun::occurredAt).reversed()).collect(toImmutableList());
+    }
+
+    /** Forgets all of it at once: only the real store keeps what a rule did for longer. */
+    @Override
+    public void forgetBefore(Instant record, Instant actedBefore)
+    {
+        runs.values().removeIf(run -> !run.needsReconciliation() && run.occurredAt().isBefore(record));
     }
 }

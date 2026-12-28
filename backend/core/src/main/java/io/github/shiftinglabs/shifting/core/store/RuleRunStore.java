@@ -28,7 +28,13 @@ public interface RuleRunStore
     /** Adds or replaces the run, with where it happened: the header line of a rule for each person, label and folder it was about. */
     void save(RuleRun run, List<String> places);
 
+    /** Keeps which message the run sent to a task, by the message's idempotency key. */
+    void sent(RuleRun run, String turnKey);
+
     Optional<RuleRun> find(String ruleId, String key);
+
+    /** The run that sent a task the message with this idempotency key. */
+    Optional<RuleRun> findByTurn(String turnKey);
 
     /** Newest first. */
     List<RuleRun> findByRule(String ruleId);
@@ -42,5 +48,14 @@ public interface RuleRunStore
     /** All unfinished automatic operations, independent of the retained display-history window. */
     List<RuleRun> pendingAutomatic();
 
-    void deleteBefore(Instant cutoff);
+    /** Every run in which a rule did its job since then, newest first, also those that left its record or whose work the user left aside. */
+    List<RuleRun> acted(Instant since);
+
+    /**
+     * Forgets old runs, but none that is unfinished.
+     *
+     * @param record what happened before this leaves its rule's record. Only {@link #acted} and {@link #findByTurn} still know it, if the rule did its job
+     * @param acted what a rule did before this is deleted too
+     */
+    void forgetBefore(Instant record, Instant acted);
 }

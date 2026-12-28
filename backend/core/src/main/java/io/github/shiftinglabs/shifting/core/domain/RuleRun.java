@@ -15,8 +15,10 @@ package io.github.shiftinglabs.shifting.core.domain;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.Sets.immutableEnumSet;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
@@ -35,6 +37,9 @@ import static java.util.Objects.requireNonNull;
 public record RuleRun(String ruleId, String key, String subject, String title, Instant occurredAt, Verdict verdict, boolean suggestion, Optional<String> work,
         Optional<String> skipped, Optional<RuleAuthorization> authorization, Optional<Outcome> outcome, Optional<String> because)
 {
+    /** Where an action stands that did nothing, or nothing yet. */
+    private static final Set<Outcome> NOT_DONE = immutableEnumSet(Outcome.STARTING, Outcome.WAITING, Outcome.FAILED, Outcome.CANCELLED, Outcome.UNKNOWN);
+
     public RuleRun
     {
         checkText(ruleId, "ruleId", 100);
@@ -106,6 +111,12 @@ public record RuleRun(String ruleId, String key, String subject, String title, I
     public boolean starting()
     {
         return suggestion && work.isEmpty() && skipped.isEmpty();
+    }
+
+    /** Whether the rule did its job, as far as the run tells now: work the user then left aside is no longer named in it. */
+    public boolean acted()
+    {
+        return work.isPresent() && outcome.filter(NOT_DONE::contains).isEmpty();
     }
 
     /** Pending action state is queried directly; bounded display history never determines whether execution is unfinished. */

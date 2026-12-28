@@ -32,7 +32,7 @@ import {
   parseAgentRuleDefinition,
   parseAgentRuleAsk,
   parseAgentRules,
-  parseAgentRuleRuns,
+  parseAgentRuleRuns, parseRuleTallies,
   parseRuleAuthorization,
   parseAgentSkillInput,
   parseAgentSkills,
@@ -114,7 +114,7 @@ describe('rule authorization bridge contract', () => {
 
   it('retains the displayed revision and exact permission scope', () => {
     const rule = { id: 'build', version: 2, text: 'rule', mode: 'AUTO', removed: false, saidNo: false, recordSince: '2026-11-01T10:00:00Z', since: '2026-11-02T10:00:00Z', rule: definition,
-      builtIn: false, starter: false, found: true, able: true, stopped: false, inRow: 3, needed: 5, lately: 0 };
+      builtIn: false, starter: false, found: true, able: true, stopped: false, inRow: 3, needed: 5 };
     expect(parseAgentRules([rule])).toEqual([rule]);
     expect(parseAgentRules([{ ...rule, builtIn: true }])[0].builtIn).toBe(true);
     expect(() => parseAgentRules([{ ...rule, version: '2' }])).toThrow(/version/);
@@ -127,9 +127,21 @@ describe('rule authorization bridge contract', () => {
 
   it('keeps actual rule outcomes distinct from observational agreement', () => {
     const run = { subject: 'approval:one', title: 'Read package metadata', occurredAt: '2026-11-01T10:00:00Z', verdict: 'PENDING', suggestion: false,
-      skipped: null, outcome: 'ALLOWED', authorization };
+      skipped: null, outcome: 'ALLOWED', authorization, because: null };
     expect(parseAgentRuleRuns([run])).toEqual([run]);
     expect(() => parseAgentRuleRuns([{ ...run, authorization: { ...authorization, ruleVersion: -1 } }])).toThrow(/ruleVersion/);
+  });
+
+  it('reads the rule behind a turn’s message, and how much each rule did', () => {
+    const run = { subject: 'owner/repo#7', title: 'Cache block reads', occurredAt: '2026-11-01T10:00:00Z', verdict: 'PENDING', suggestion: true, skipped: null, outcome: null, authorization: null, because: '2 comments by riley' };
+    const rule = { id: 'rule-1', name: 'Answer your reviewers', event: 'REVIEWER_COMMENTED', run };
+    const sent = { ...rule, id: undefined, run: { ...run, ruleId: 'rule-1' } };
+    expect(parseAgentTurn({ ...fixture.turn, rule: sent }).rule).toEqual(rule);
+    expect(parseAgentTurn(fixture.turn).rule).toBeNull();
+    expect(() => parseAgentTurn({ ...fixture.turn, rule: { ...sent, event: 'SOMETHING_ELSE' } })).toThrow('rule.event');
+    const tally = { ruleId: 'rule-1', times: 3, items: 2, last: '2026-11-01T10:00:00Z' };
+    expect(parseRuleTallies([tally])).toEqual([tally]);
+    expect(() => parseRuleTallies([{ ...tally, times: '3' }])).toThrow('times');
   });
 });
 

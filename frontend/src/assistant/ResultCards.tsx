@@ -31,7 +31,7 @@ import { findingInResults, findingPublication, findingReviewText, latestRun, pen
 import ReviewComposer from '../pulls/agent-review/ReviewComposer';
 import { recordReviewAttentionAction, useFindingActions } from '../pulls/agent-review/useFindingActions';
 import { findingFixPrompt } from '../pulls/local-review/conversation';
-import { runAnswer } from '../rules/ruleWords';
+import { runAnswer, runOutcome } from '../rules/ruleWords';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { lineCount, plural, refText, shortDate, shortSha } from '@shifting/ui/displayText';
 import type { RuleHistory } from '../cards/RuleSource';
@@ -818,17 +818,12 @@ function FailureCard({ notice, lane, host, children }: CardProps) {
   );
 }
 
-const OUTCOMES: Record<string, string> = {
-  STARTING: 'Starting the work', STARTED: 'Started the work', WAITING: 'Waits for its checks or an approval', QUEUED: 'In the merge queue', MERGED: 'Merged it',
-  RESULT_READY: 'Finished; the result is ready', FAILED: 'Failed', CANCELLED: 'Stopped before it acted', UNKNOWN: 'May have acted before Shifting stopped; check the pull request',
-};
-
 /** What a rule did with one run, from its record: what happened, why it acted, its work, and what the user did with it. */
 export function ruleRunHistory(run: AgentRuleRunDto, name: string): RuleHistory {
   const alone = run.authorization !== null;
   // A watched run's reason says why a rule that starts work only watched, so it is the run's why rather than something it did.
   const did = run.skipped !== null && (alone || run.suggestion) ? run.outcome === 'FAILED' ? run.skipped : `Skipped: ${run.skipped}`
-    : run.outcome === null ? null : OUTCOMES[run.outcome] ?? run.outcome.toLowerCase();
+    : run.outcome === null ? null : runOutcome(run.outcome);
   // An action the user authorized has nothing of theirs to judge; a suggestion and a watched run do.
   const answer = alone ? null : runAnswer(run);
   return { rule: name, steps: [

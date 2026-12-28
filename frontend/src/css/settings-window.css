@@ -647,6 +647,8 @@
 .setw-rule-run-verdict { flex: none; display: inline-flex; }
 .setw-rule-run-verdict.is-agreed { color: var(--success-text); }
 .setw-rule-run-subject { flex: none; color: var(--foreground); }
+button.setw-rule-run-subject { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--brand-text); font: inherit; cursor: pointer; }
+button.setw-rule-run-subject:hover { text-decoration: underline; }
 .setw-rule-run-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setw-rule-run-date { flex: none; }
 
@@ -707,6 +709,7 @@
 .setw-row:has(.setw-rule-open) > .setw-row-controls { position: relative; z-index: 1; gap: var(--space-4); }
 .setw-rules .setw-row-controls > .setw-more { margin-left: calc(-1 * var(--space-1-5)); }
 .setw-rule-far { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
+.setw-rule-span { margin-left: auto; }
 .setw-rule-place { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .setw-rule-dots { display: inline-flex; gap: 3px; }
 .setw-rule-dots > i { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--border); }

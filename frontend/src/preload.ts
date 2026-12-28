@@ -614,6 +614,7 @@ const bridge: Bridge = {
   notNowAgentRule: invoke('settings:agent-rules:not-now'),
   removeAgentRule: invoke('settings:agent-rules:remove'),
   restoreAgentRule: invoke('settings:agent-rules:restore'),
+  getAgentRuleTallies: invoke('settings:agent-rules:tallies'),
   getAgentRuleRuns: invoke('settings:agent-rules:runs'),
   dismissAgentRuleRun: invoke('settings:agent-rules:dismiss'),
   getQuietHours: invoke('settings:quiet-hours'),

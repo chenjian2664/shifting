@@ -63,6 +63,8 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.merge.AutoMerge;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
+import io.github.shiftinglabs.shifting.core.review.ReviewRun;
+import io.github.shiftinglabs.shifting.core.review.ReviewStep;
 import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -117,6 +119,7 @@ import static org.mockito.Mockito.withSettings;
 
 class TestRuleWork
 {
+    private static final String SENT = "review-fix:held:prepare:1";
     private static final Instant AT = Instant.parse("2026-11-03T08:00:00Z");
     private static final String REVIEW_RULE = """
             ---
@@ -219,6 +222,7 @@ class TestRuleWork
         work.start(view("rule-1", REVIEW_RULE), requested);
 
         assertThat(runs.findByRule("rule-1")).containsExactly(started);
+        assertThat(runs.findByTurn("review-step:run-1:1")).contains(started);
         if (automatic) {
             verify(follows).save(AssistantFollow.ruleReview(projection.review().taskId(), AT, "Review it for correctness first.", started));
         }
@@ -705,7 +709,7 @@ class TestRuleWork
 
         TaskId taskId = TaskId.random();
         when(answers.mend("ws1", failing, Chore.FAILING_CHECKS, AT, "Change only what the fix needs.", Optional.empty()))
-                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, AT.getEpochSecond(), "its failing checks")), Optional.empty()));
+                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, AT.getEpochSecond(), "its failing checks", SENT)), Optional.empty()));
         work.start(rule, chore);
         RuleRun started = chore.started("fix:" + taskId + ":" + AT.getEpochSecond()).because("its failing checks");
         assertThat(runs.findByRule("rule-1")).containsExactly(started);
@@ -742,7 +746,7 @@ class TestRuleWork
         RuleRun chore = automatic("pr:21:rule:1:chore:conflict:0");
         TaskId taskId = TaskId.random();
         when(answers.mend("ws1", conflicting, Chore.CONFLICT, AT, "Change only what the fix needs.", chore.authorization()))
-                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, AT.getEpochSecond(), "its conflict with main")), Optional.empty()));
+                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, AT.getEpochSecond(), "its conflict with main", SENT)), Optional.empty()));
 
         work.start(view("rule-1", FIX_RULE), chore);
 
@@ -760,7 +764,7 @@ class TestRuleWork
         RuleRun commented = automatic("pr:21:rule:1:comments:501");
         TaskId taskId = TaskId.random();
         when(answers.start("ws1", pr, "Keep the replies short.", commented.authorization()))
-                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, 501, "1 comment by riley")), Optional.empty()));
+                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, 501, "1 comment by riley", SENT)), Optional.empty()));
 
         work.start(view("rule-1", ANSWER_RULE), commented);
 
@@ -784,10 +788,12 @@ class TestRuleWork
 
         TaskId taskId = TaskId.random();
         when(answers.start("ws1", pr, "Keep the replies short.", Optional.empty()))
-                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, 501, "3 comments by kenji-mori")), Optional.empty()));
+                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, 501, "3 comments by kenji-mori", SENT)), Optional.empty()));
         work.start(rule, commented);
         RuleRun started = commented.started("answers:" + taskId + ":501").because("3 comments by kenji-mori");
         assertThat(runs.findByRule("rule-1")).containsExactly(started);
+        // The task can tell which rule its message came from, and for what.
+        assertThat(runs.findByTurn(SENT)).contains(started);
 
         when(answers.outcome(taskId, 501)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, false, Optional.empty())),
                 Optional.of(new ReviewAnswers.Outcome(true, true, false, Optional.empty())),
@@ -948,6 +954,10 @@ class TestRuleWork
     {
         AgentReviewProjection projection = mock(AgentReviewProjection.class, withSettings().mockMaker(MockMakers.INLINE));
         when(projection.review()).thenReturn(review);
+        ReviewRun latest = mock(ReviewRun.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(latest.id()).thenReturn("run-1");
+        when(latest.steps()).thenReturn(ImmutableList.of(new ReviewStep(1, ReviewStep.Kind.INVESTIGATE, false, Optional.empty(), Optional.empty())));
+        when(projection.runs()).thenReturn(ImmutableList.of(latest));
         return projection;
     }
 
@@ -960,7 +970,7 @@ class TestRuleWork
 
     private static AgentRuleView view(String id, String text)
     {
-        return new AgentRuleView(id, text, AgentRule.Mode.SUGGEST, false, false, AT, AT, RuleText.parse(text), false, false, false, true, false, 0, 5, 0, 0);
+        return new AgentRuleView(id, text, AgentRule.Mode.SUGGEST, false, false, AT, AT, RuleText.parse(text), false, false, false, true, false, 0, 5, 0);
     }
 
     private static PullRequest pullRequest()

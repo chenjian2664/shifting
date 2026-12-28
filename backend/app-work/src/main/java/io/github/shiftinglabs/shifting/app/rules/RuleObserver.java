@@ -115,6 +115,8 @@ public class RuleObserver
 {
     private static final Logger log = LoggerFactory.getLogger(RuleObserver.class);
     static final Duration KEPT = Duration.ofDays(30);
+    /** How long it can be told what a rule did, after the run left the record that decides what the rule does next. */
+    static final Duration ACTED_KEPT = Duration.ofDays(365);
     // Suggestions start real work, each with its own model turns, so a day allows this many for one rule and for all of them.
     static final int DAILY_PER_RULE = 3;
     static final int DAILY = 10;
@@ -211,7 +213,7 @@ public class RuleObserver
     void observe()
     {
         Instant now = clock.instant();
-        runs.deleteBefore(now.minus(KEPT));
+        runs.forgetBefore(now.minus(KEPT), now.minus(ACTED_KEPT));
         // What the user made of earlier work comes first: a second one they did not use stops its rule before it starts another.
         rules.kept().stream().filter(rule -> !rule.removed()).forEach(rule -> rules.record(rule.id()).forEach(run -> judge(rule, run, now)));
         // Running failed checks again comes before every other rule about them, which waits for what that comes to. Then a rule that does a job

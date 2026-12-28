@@ -21,13 +21,23 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 public interface RuleRunJpaRepository
         extends JpaRepository<RuleRunEntity, String>
 {
-    List<RuleRunEntity> findByRuleIdOrderByOccurredAtDesc(String ruleId);
+    @Query("SELECT e FROM RuleRunEntity e WHERE e.ruleId = :ruleId AND (e.past = false OR e.past IS NULL) ORDER BY e.occurredAt DESC")
+    List<RuleRunEntity> findRecord(@Param("ruleId") String ruleId);
 
-    List<RuleRunEntity> findTop1000ByOrderByOccurredAtDesc();
+    @Query("SELECT e FROM RuleRunEntity e WHERE e.past = false OR e.past IS NULL ORDER BY e.occurredAt DESC LIMIT 1000")
+    List<RuleRunEntity> findRecent();
+
+    Optional<RuleRunEntity> findFirstByTurnKey(String turnKey);
+
+    List<RuleRunEntity> findByOccurredAtGreaterThanEqualOrderByOccurredAtDesc(Instant since);
+
+    @Query("SELECT e FROM RuleRunEntity e WHERE e.occurredAt < :cutoff AND (e.past = false OR e.past IS NULL) AND (e.needsReconciliation = false OR e.needsReconciliation IS NULL)")
+    List<RuleRunEntity> findRecordBefore(@Param("cutoff") Instant cutoff);
 
     List<RuleRunEntity> findByNeedsReconciliationTrueOrderByOccurredAtAsc();
 

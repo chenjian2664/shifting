@@ -43,6 +43,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.groupingBy;
 
 /** The user's rules and the ones that came with Shifting, kept like skills as one app setting, and their records. */
 @Service
@@ -76,8 +77,7 @@ public class AgentRuleService
     /** The rules with a record of their own, which are all but the ones only found so far. */
     public synchronized List<AgentRuleView> kept()
     {
-        Instant now = clock.instant();
-        return count(saved()).kept().stream().map(rule -> AgentRuleView.of(rule, now)).collect(toImmutableList());
+        return count(saved()).kept().stream().map(AgentRuleView::of).collect(toImmutableList());
     }
 
     /** Every run of the rule, newest first. History survives edits and removal; a count starts where the user last decided about the rule. */
@@ -85,6 +85,39 @@ public class AgentRuleService
     {
         checkText(id, "id");
         return (FoundRules.is(id) ? found(id, saved()) : Optional.<CountedRule>empty()).map(CountedRule::record).orElseGet(() -> runs.findByRule(id));
+    }
+
+    /** What the rule did and what it watched, newest first, with what left its record. */
+    public List<RuleRun> history(String id)
+    {
+        List<RuleRun> record = record(id);
+        Set<String> known = record.stream().map(RuleRun::key).collect(toImmutableSet());
+        Stream<RuleRun> left = runs.acted(Instant.EPOCH).stream().filter(run -> run.ruleId().equals(id) && !known.contains(run.key()));
+        return Stream.concat(record.stream(), left).collect(toImmutableList());
+    }
+
+    /** How much each rule did since then, the busiest first; one that did nothing is left out. */
+    public List<RuleTally> tallies(Instant since)
+    {
+        return runs.acted(since).stream().collect(groupingBy(RuleRun::ruleId)).entrySet().stream()
+                // A run's key begins with what it is about, such as "pr:12:".
+                .map(rule -> new RuleTally(rule.getKey(), rule.getValue().size(),
+                        (int) rule.getValue().stream().map(run -> run.key().split(":", 3)).map(key -> key[0] + ":" + key[1]).distinct().count(),
+                        rule.getValue().getFirst().occurredAt()))
+                .sorted(Comparator.comparingInt(RuleTally::times).reversed().thenComparing(RuleTally::ruleId))
+                .collect(toImmutableList());
+    }
+
+    /** The rule that sent a task the message with this idempotency key. */
+    public Optional<RuleSource> source(String turnKey)
+    {
+        return runs.findByTurn(turnKey).flatMap(run -> kept(run.ruleId()).map(rule -> new RuleSource(rule.name(), rule.event(), run)));
+    }
+
+    /** What a saved rule says, also after it was removed. */
+    private synchronized Optional<RuleDefinition> kept(String id)
+    {
+        return saved().stream().filter(rule -> rule.id().equals(id)).findFirst().map(rule -> RuleText.parse(rule.text()));
     }
 
     public List<RuleRun> recentRuns()
@@ -149,8 +182,8 @@ public class AgentRuleService
         List<AgentRule> rules = saved();
         List<CountedRule> counted = count(rules).all().collect(toImmutableList());
         Stream<RuleAsk> stopped = counted.stream().filter(rule -> !rule.unused().isEmpty())
-                .map(rule -> new RuleAsk(AgentRuleView.of(rule, now), RuleAsk.Step.KEEP, rule.unused()));
-        Stream<RuleAsk> further = counted.stream().flatMap(rule -> next(rule.rule()).map(step -> new RuleAsk(AgentRuleView.of(rule, now), step, rule.inRow())).stream())
+                .map(rule -> new RuleAsk(AgentRuleView.of(rule), RuleAsk.Step.KEEP, rule.unused()));
+        Stream<RuleAsk> further = counted.stream().flatMap(rule -> next(rule.rule()).map(step -> new RuleAsk(AgentRuleView.of(rule), step, rule.inRow())).stream())
                 .filter(ask -> ask.rule().inRow() >= ask.rule().needed())
                 .sorted(Comparator.comparing(ask -> RuleCount.reached(ask.cases(), ask.rule().needed())));
         return (askedLately(rules, now) ? stopped : Stream.concat(stopped, further)).collect(toImmutableList());
@@ -335,8 +368,7 @@ public class AgentRuleService
 
     private List<AgentRuleView> views(List<AgentRule> rules)
     {
-        Instant now = clock.instant();
-        return count(rules).all().map(rule -> AgentRuleView.of(rule, now)).collect(toImmutableList());
+        return count(rules).all().map(AgentRuleView::of).collect(toImmutableList());
     }
 
     /** The rules that are kept, and the ones found in the records of these. */

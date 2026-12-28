@@ -13,19 +13,9 @@
  */
 package io.github.shiftinglabs.shifting.app.service.rules;
 
-import io.github.shiftinglabs.shifting.core.domain.RuleRun;
-
-import java.time.Duration;
 import java.time.Instant;
-import java.util.Set;
 
-import static com.google.common.collect.Sets.immutableEnumSet;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
-import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.CANCELLED;
-import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.FAILED;
-import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.STARTING;
-import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.UNKNOWN;
-import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.WAITING;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -41,15 +31,10 @@ import static java.util.Objects.requireNonNull;
  * @param stopped whether it is on but does nothing, since the user did not use the last things it prepared
  * @param inRow how often in a row the user did its job by hand since, or used what it prepared as it was once it is on
  * @param needed how often in a row it takes before Shifting asks
- * @param lately how often it did its job in the last seven days
  */
 public record AgentRuleView(String id, String text, AgentRule.Mode mode, boolean removed, boolean saidNo, Instant recordSince, Instant since, RuleDefinition rule,
-        boolean builtIn, boolean starter, boolean found, boolean able, boolean stopped, int inRow, int needed, int lately, long version)
+        boolean builtIn, boolean starter, boolean found, boolean able, boolean stopped, int inRow, int needed, long version)
 {
-    private static final Duration LATELY = Duration.ofDays(7);
-    /** Where an action stands that did nothing, or nothing yet. */
-    private static final Set<RuleRun.Outcome> NOT_DONE = immutableEnumSet(STARTING, WAITING, FAILED, CANCELLED, UNKNOWN);
-
     public AgentRuleView
     {
         checkText(id, "id");
@@ -60,15 +45,13 @@ public record AgentRuleView(String id, String text, AgentRule.Mode mode, boolean
         requireNonNull(rule, "rule is null");
     }
 
-    static AgentRuleView of(CountedRule counted, Instant now)
+    static AgentRuleView of(CountedRule counted)
     {
         AgentRule saved = counted.rule();
         RuleDefinition rule = RuleText.parse(saved.text());
-        int lately = (int) counted.record().stream().filter(run -> run.occurredAt().isAfter(now.minus(LATELY)) && run.work().isPresent()
-                && run.outcome().filter(NOT_DONE::contains).isEmpty()).count();
         return new AgentRuleView(saved.id(), saved.text(), saved.mode(), saved.removed(), saved.saidNo(), saved.recordSince(), saved.since(), rule,
                 BuiltInRules.is(saved.id()), BuiltInRules.starter(saved.id()), FoundRules.is(saved.id()), rule.whenOn().isPresent(), !counted.unused().isEmpty(),
-                counted.inRow().size(), RuleCount.needed(rule, saved.mode()), lately, saved.version());
+                counted.inRow().size(), RuleCount.needed(rule, saved.mode()), saved.version());
     }
 
     /** Whether it does its job now, by preparing it for the user or by itself. */

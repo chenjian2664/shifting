@@ -130,7 +130,7 @@ class TestAutoMergeService
             Merge it.
             """;
     private static final AgentRuleView MERGE_RULE = new AgentRuleView("merge", MERGE_TEXT, AgentRule.Mode.AUTO, false, false, CREATED, CREATED, RuleText.parse(MERGE_TEXT),
-            false, false, false, true, false, 0, 5, 0, 0);
+            false, false, false, true, false, 0, 5, 0);
     private static final List<PrMergeQueueRemoval.FailedCheck> FAILED_IN_QUEUE = ImmutableList.of(
             new PrMergeQueueRemoval.FailedCheck("test", Optional.of("https://github.com/owner/repo/actions/runs/5/job/77")));
 

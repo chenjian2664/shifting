@@ -39,6 +39,7 @@ import io.github.shiftinglabs.shifting.app.agent.JiraSourceInput;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleSource;
 import io.github.shiftinglabs.shifting.app.web.DevelopmentAutomationDto;
 import io.github.shiftinglabs.shifting.app.web.ci.CiAutofixHttpModels;
 import io.github.shiftinglabs.shifting.core.domain.AssistantConversation;
@@ -121,7 +122,7 @@ final class InteractiveAgentHttpContract
         return new MutationClaim(claim.kind().name(), claim.ownerId(), claim.acquiredAt());
     }
 
-    static TurnResponse turn(AgentTurn turn)
+    static TurnResponse turn(AgentTurn turn, Optional<RuleSource> rule)
     {
         requireNonNull(turn, "turn is null");
         return new TurnResponse(
@@ -148,7 +149,8 @@ final class InteractiveAgentHttpContract
                 turn.plan(),
                 turn.guidelines(),
                 turn.memories(),
-                turn.start());
+                turn.start(),
+                rule);
     }
 
     /** Display hints from saved workflow keys and policies; never authorization for an operation. */
@@ -458,7 +460,8 @@ final class InteractiveAgentHttpContract
             Optional<List<PlanItem>> plan,
             List<String> guidelines,
             List<TurnMemory> memories,
-            Optional<TurnStart> start) {}
+            Optional<TurnStart> start,
+            Optional<RuleSource> rule) {}
 
     /**
      * The agent's report as the renderer reads it; review replies stay with the service that posts them.

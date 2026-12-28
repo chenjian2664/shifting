@@ -276,7 +276,7 @@ class TestAssistantFinished
         assertThat(why()).isEqualTo("Worked on its failing checks. You pushed your own change. Nothing was sent.");
 
         // One the rule may push by itself has no answer of the user to show.
-        runs.deleteBefore(NOW);
+        runs.forgetBefore(NOW, NOW);
         RuleAuthorization pushes = new RuleAuthorization("builtin-hand-off-chores", "Fix failing checks and conflicts", 4);
         runs.save(RuleRun.automatic(pushes, "pr:7:rule:4:chore:conflict:0", "owner/repo#4021", "Cache block reads", hoursAgo(2)).started("fix:" + taskId + ":502")
                 .because("its conflict with main").finished(RuleRun.Outcome.STARTED));

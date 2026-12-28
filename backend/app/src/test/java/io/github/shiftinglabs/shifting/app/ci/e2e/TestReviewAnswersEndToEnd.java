@@ -47,6 +47,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleTally;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
@@ -368,6 +369,8 @@ class TestReviewAnswersEndToEnd
     void aRuleTheUserLetSendAnswersTheReviewerToTheEnd()
             throws Exception
     {
+        // The other tests here share its records.
+        int earlier = timesTheRuleActed();
         step(RULE, RuleAsk.Step.PUSH);
         agent.enqueueReported(pr, worktree -> commit(worktree, "their target\n", "Say whose target it is"), report(
                 new ReviewThreadReply(RENAME, "done", true), new ReviewThreadReply(WHY, "done", true)));
@@ -383,6 +386,14 @@ class TestReviewAnswersEndToEnd
         assertThat(repository.remoteHead()).isNotEqualTo(repository.initialHeadSha());
         await(() -> resolved.keySet().equals(ImmutableSet.of(RENAME, WHY)));
         assertThat(notices()).noneMatch(notice -> notice.get("id").asText().startsWith("answers:"));
+        // The task tells which rule its message came from, and the rules tell how much each of them did.
+        JsonNode source = json.readTree(mvc.perform(get("/agent/turns/{turn}", turnStore.list(task().orElseThrow().id()).getFirst().id())
+                .header(AgentController.SESSION_HEADER, SESSION)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("rule");
+        assertThat(source.path("name").asText()).isEqualTo("Answer your reviewers");
+        assertThat(source.path("event").asText()).isEqualTo("REVIEWER_COMMENTED");
+        assertThat(source.path("run").path("because").asText()).startsWith("2 comments by ");
+        assertThat(source.path("run").path("occurredAt").isTextual()).isTrue();
+        assertThat(timesTheRuleActed()).isEqualTo(earlier + 1);
 
         // The next one says more than that it is done, so it comes to the user.
         newest++;
@@ -394,6 +405,11 @@ class TestReviewAnswersEndToEnd
         assertThat(repository.remoteHead()).isEqualTo(before);
         assertThat(replies).doesNotContainKey(newest);
         assertThat(notices()).singleElement().satisfies(notice -> assertThat(notice.get("id").asText()).startsWith("answers:"));
+    }
+
+    private int timesTheRuleActed()
+    {
+        return rules.tallies(Instant.EPOCH).stream().filter(tally -> tally.ruleId().equals(RULE)).mapToInt(RuleTally::times).sum();
     }
 
     @Test

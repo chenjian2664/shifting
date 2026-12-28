@@ -85,25 +85,25 @@ class TestInteractiveAgentHttpContract
         AgentTurn ordinary = AgentTurn.accepted(TurnId.random(), task, "user-key",
                 new AgentTurnSettings(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO, Duration.ofMinutes(5),
                         ImmutableList.of(), Optional.empty(), Optional.empty()), Instant.EPOCH);
-        assertThat(InteractiveAgentHttpContract.turn(ordinary).workflowRequest()).isEmpty();
+        assertThat(InteractiveAgentHttpContract.turn(ordinary, Optional.empty()).workflowRequest()).isEmpty();
         for (AgentPermissionPolicy policy : AgentPermissionPolicy.values()) {
             AgentTurnSettings settings = new AgentTurnSettings(Optional.empty(), Optional.empty(), policy, Duration.ofMinutes(5),
                     ImmutableList.of(), Optional.empty(), Optional.empty());
             AgentTurn rebase = AgentTurn.accepted(TurnId.random(), task, rebaseKey, settings, Instant.EPOCH);
-            assertThat(InteractiveAgentHttpContract.turn(rebase).workflowRequest()).isEqualTo(switch (policy) {
+            assertThat(InteractiveAgentHttpContract.turn(rebase, Optional.empty()).workflowRequest()).isEqualTo(switch (policy) {
                 case AUTO -> Optional.empty();
                 case CI_AUTOFIX -> Optional.of("REBASE");
                 case CHERRY_PICK -> Optional.of("CHERRY_PICK");
             });
         }
         AgentTurn context = AgentTurn.accepted(TurnId.random(), task, "context-build:" + task + ":1", ordinary.settings().orElseThrow(), Instant.EPOCH);
-        assertThat(InteractiveAgentHttpContract.turn(context).workflowRequest()).contains("CONTEXT_BUILD");
+        assertThat(InteractiveAgentHttpContract.turn(context, Optional.empty()).workflowRequest()).contains("CONTEXT_BUILD");
         AgentTurn answer = AgentTurn.accepted(TurnId.random(), task, AgentTurn.ASSISTANT_CONTINUATION_PREFIX + TurnId.random(), ordinary.settings().orElseThrow(),
                 Instant.EPOCH);
-        assertThat(InteractiveAgentHttpContract.turn(answer).workflowRequest()).contains("ASSISTANT_CONTINUATION");
+        assertThat(InteractiveAgentHttpContract.turn(answer, Optional.empty()).workflowRequest()).contains("ASSISTANT_CONTINUATION");
         for (String key : ImmutableList.of("context-build:" + TaskId.random() + ":1", "context-build:" + task + ":not-a-sequence", rebaseKey)) {
             AgentTurn unrelated = AgentTurn.accepted(TurnId.random(), task, key, ordinary.settings().orElseThrow(), Instant.EPOCH);
-            assertThat(InteractiveAgentHttpContract.turn(unrelated).workflowRequest()).isEmpty();
+            assertThat(InteractiveAgentHttpContract.turn(unrelated, Optional.empty()).workflowRequest()).isEmpty();
         }
     }
 
@@ -113,12 +113,12 @@ class TestInteractiveAgentHttpContract
         AgentTurn turn = AgentTurn.accepted(TurnId.random(), TaskId.random(), "plan",
                 new AgentTurnSettings(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO, Duration.ofMinutes(5),
                         ImmutableList.of(), Optional.empty(), Optional.empty()), Instant.EPOCH);
-        assertThat(objectMapper.valueToTree(InteractiveAgentHttpContract.turn(turn)).get("plan").isNull()).isTrue();
+        assertThat(objectMapper.valueToTree(InteractiveAgentHttpContract.turn(turn, Optional.empty())).get("plan").isNull()).isTrue();
         AgentTurn planned = turn.withPlan(ImmutableList.of(new AgentEventPayload.PlanItem("Verify", AgentEventPayload.PlanItemState.IN_PROGRESS)));
-        JsonNode plan = objectMapper.valueToTree(InteractiveAgentHttpContract.turn(planned)).path("plan");
+        JsonNode plan = objectMapper.valueToTree(InteractiveAgentHttpContract.turn(planned, Optional.empty())).path("plan");
         assertThat(plan.get(0).path("text").asText()).isEqualTo("Verify");
         assertThat(plan.get(0).path("state").asText()).isEqualTo("IN_PROGRESS");
-        assertThat(objectMapper.valueToTree(InteractiveAgentHttpContract.turn(planned.withPlan(ImmutableList.of()))).path("plan").isEmpty()).isTrue();
+        assertThat(objectMapper.valueToTree(InteractiveAgentHttpContract.turn(planned.withPlan(ImmutableList.of()), Optional.empty())).path("plan").isEmpty()).isTrue();
     }
 
     @Test
@@ -352,7 +352,7 @@ class TestInteractiveAgentHttpContract
 
         JsonNode taskJson = objectMapper.valueToTree(InteractiveAgentHttpContract.task(task, task.metrics(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()));
-        JsonNode turnJson = objectMapper.valueToTree(InteractiveAgentHttpContract.turn(turn));
+        JsonNode turnJson = objectMapper.valueToTree(InteractiveAgentHttpContract.turn(turn, Optional.empty()));
 
         assertThat(taskJson.path("defaults").get("model").isNull()).isTrue();
         assertThat(taskJson.get("generatedBranch").isNull()).isTrue();
@@ -387,7 +387,7 @@ class TestInteractiveAgentHttpContract
                         Optional.of(AgentTurnFailureKind.AUTHENTICATION_REQUIRED),
                         now.plusSeconds(2));
 
-        JsonNode json = objectMapper.valueToTree(InteractiveAgentHttpContract.turn(turn));
+        JsonNode json = objectMapper.valueToTree(InteractiveAgentHttpContract.turn(turn, Optional.empty()));
 
         assertThat(json.required("failureKind").asText()).isEqualTo("AUTHENTICATION_REQUIRED");
         assertThat(json.toString()).doesNotContain("private-key", "private-provider-turn");
@@ -444,7 +444,7 @@ class TestInteractiveAgentHttpContract
                         Instant.parse("2026-09-01T00:00:00Z"))
                 .withDevelopmentOrigin(new DevelopmentTurnOrigin(DevelopmentTurnOrigin.Kind.AUTO_COMMIT, TurnId.random()))
                 .withDevelopmentResult(new DevelopmentResultReport(false, Optional.of("Choose the expected behavior.")));
-        JsonNode json = objectMapper.valueToTree(InteractiveAgentHttpContract.turn(turn));
+        JsonNode json = objectMapper.valueToTree(InteractiveAgentHttpContract.turn(turn, Optional.empty()));
 
         assertThat(json.path("settings").path("developmentAutomation").has("autoCommit")).isFalse();
         assertThat(json.path("settings").path("developmentAutomation").path("level").asText()).isEqualTo("COMMIT");
@@ -454,7 +454,8 @@ class TestInteractiveAgentHttpContract
         assertThat(json.path("developmentResult").path("asks").asBoolean()).isFalse();
         assertThat(json.path("developmentResult").size()).isEqualTo(3);
         assertThat(objectMapper.valueToTree(InteractiveAgentHttpContract.turn(turn.withDevelopmentResult(new DevelopmentResultReport(false, Optional.empty(),
-                ImmutableList.of(), Optional.of(new DevelopmentQuestion("Which behavior?", ImmutableList.of())))))).path("developmentResult").path("asks").asBoolean()).isTrue();
+                ImmutableList.of(), Optional.of(new DevelopmentQuestion("Which behavior?", ImmutableList.of())))), Optional.empty()))
+                .path("developmentResult").path("asks").asBoolean()).isTrue();
         assertThat(json.path("developmentOrigin").path("kind").asText()).isEqualTo("AUTO_COMMIT");
         assertThat(json.path("developmentOrigin").path("parentUserTurnId").asText()).isEqualTo(turn.developmentOrigin().orElseThrow().parentUserTurnId().toString());
     }

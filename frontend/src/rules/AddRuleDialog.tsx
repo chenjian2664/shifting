@@ -18,7 +18,7 @@ import type { BriefRulesDto } from '../artifacts/contracts';
 import { Dialog, Segmented } from '../settings/primitives';
 import type { AgentRuleAction, AgentRuleAgreement, AgentRuleEvent, AgentSkillScope } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
-import { jobDoes } from './ruleWords';
+import { jobDoes, RULE_EVENTS, sentence } from './ruleWords';
 import '../css/settings-window.css';
 
 /** The three kinds of rule, as the Rules page groups them. */
@@ -32,21 +32,6 @@ export const RULE_KINDS: Record<RuleKind, { title: string; tab: string; what: st
   good: { title: 'What makes a pull request good', tab: 'A pull request is good if…',
     what: 'When you write a brief, it checks each rule and says Good or Not good. One broken rule makes it Not good; a rule it can’t tell doesn’t count against it.' },
   work: { title: 'How you work', tab: 'How you work', what: 'An instruction in your own words. Agents and the Assistant follow it from their next turn.' },
-};
-
-/** Each event in the words a rule's row and its check show. */
-export const RULE_EVENTS: Record<AgentRuleEvent, string> = {
-  REVIEW_REQUESTED: 'A review is requested from you',
-  PULL_REQUEST_UPDATED: 'A pull request gets new commits',
-  ISSUE_ASSIGNED: 'An issue is assigned to you',
-  PULL_REQUEST_BEHIND: 'Your pull request falls behind its base',
-  PULL_REQUEST_MERGED: 'Your pull request is merged',
-  PERMISSION_REQUESTED: 'A task requests permission',
-  PULL_REQUEST_READY: 'Your pull request is approved and checks pass',
-  CHORE_WAITING: 'Your pull request has failing checks or a conflict',
-  CHECKS_FAILED: 'Checks fail on your pull request',
-  TASK_READY: 'A task says its work is ready',
-  REVIEWER_COMMENTED: 'A reviewer comments on your pull request',
 };
 
 type Job = Exclude<AgentRuleAction, 'ALLOW' | 'REBASE' | 'BACKPORT'>;
@@ -97,7 +82,6 @@ export const FOLLOWERS: Record<AgentSkillScope, { label: string; row: string; hi
 const EMPTY_ACT: ActForm = { name: '', event: 'REVIEW_REQUESTED', repositories: '', paths: '', labels: '', how: '' };
 const key = (value: string) => value.toLowerCase().replaceAll('_', '-');
 const list = (value: string) => [...new Set(value.split(',').map(item => item.trim()).filter(item => item !== ''))];
-const sentence = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
 /** The name a rule gets when the form's is left blank: its job and its event. */
 export function defaultName({ event }: Pick<ActForm, 'event'>): string {
