@@ -466,6 +466,8 @@
 .pull-detail__body { display: flex; width: 100%; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; }
 .pull-detail__body > * { flex-shrink: 0; }
 .pull-detail > .slate-state.is-line { flex: none; padding-inline: var(--space-4); }
+/* As in .review-comment-scroll, for the pages that scroll here rather than in it. */
+.pull-detail__body:has(> .pr-overview:not(.review-comment-layout)) { scrollbar-gutter: stable; }
 .pull-detail__error { margin: var(--space-3-5) var(--space-9) 0; padding: var(--space-2) var(--space-3); border: 1px solid color-mix(in oklab, var(--destructive) 40%, transparent); border-radius: var(--radius-md); background: var(--destructive-subtle); color: var(--destructive); font-size: var(--ui-font-size); }
 .pull-detail__changes { max-width: none; margin: 0; gap: 0; overflow: hidden; padding: 0; }
 
@@ -826,8 +828,6 @@
 .pull-wait__long [data-slot="button"] { margin-block: -6px; color: var(--foreground); }
 .pull-wait__details { display: grid; gap: var(--space-5); padding-block: 10px; }
 @media (prefers-reduced-motion: reduce) { .pull-wait__bar, .pull-wait__dot { animation: none; } }
-/* The page keeps its width when the words make it longer than its window. */
-.pull-request-overview > .review-comment-scroll { scrollbar-gutter: stable; }
 
 /* What is sent rises from behind it. */
 .pr-composer { position: relative; display: grid; gap: var(--space-2); margin-top: var(--space-3); background: var(--background); }
@@ -837,7 +837,9 @@
 .pr-composer__close.is-issue .slate-wait__label > svg { color: var(--merged-text); }
 .pr-composer__input { position: relative; }
 .pr-composer__error { color: var(--destructive); font-size: var(--ui-font-size); }
-.pr-mention-list { position: absolute; z-index: 3; top: 42px; left: var(--space-3-5); width: min(300px, calc(100% - 28px)); max-height: 250px; overflow-y: auto; }
+/* Over the page, so the people coming and going never change its height, and in the top layer, where a diff file or an IDE comment zone cannot clip them. */
+.agt-compose__input:has(~ .pr-mention-list) { anchor-name: --mention-box; }
+.pr-mention-list { position: fixed; inset: auto; position-anchor: --mention-box; top: calc(anchor(bottom) + var(--space-1)); left: anchor(left); position-try-fallbacks: flip-block; width: min(300px, anchor-size(width)); max-height: 250px; margin: 0; overflow-y: auto; }
 .pr-command-suggestion { margin: 0 var(--space-3) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-1); background: var(--background); }
 .pr-command-suggestion button { display: flex; width: 100%; flex-wrap: wrap; gap: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-sm); padding: var(--space-2); background: var(--accent); color: var(--foreground); text-align: left; font: inherit; font-size: var(--ui-font-size); line-height: 20px; cursor: pointer; }
 .pr-command-suggestion button span { color: var(--muted-foreground); }
@@ -924,7 +926,7 @@
 .pull-file-tree__file-icon.is-renamed { color: var(--foreground); }
 .pull-file-tree__label { min-width: 0; overflow: hidden; flex: 1; color: var(--foreground); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 
-.pull-changes__scroll { container: diff / inline-size; min-width: 0; min-height: 0; flex: 1; overflow-x: hidden; overflow-y: auto; padding: 0 var(--space-3-5) var(--space-10); background: var(--background); }
+.pull-changes__scroll { container: diff / inline-size; min-width: 0; min-height: 0; flex: 1; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; padding: 0 var(--space-3-5) var(--space-10); background: var(--background); }
 .pull-changes__scroll > :first-child { margin-top: var(--space-3); }
 .pull-commit-message { min-width: 0; overflow: hidden; margin-bottom: var(--space-3-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: color-mix(in oklab, var(--muted) 40%, var(--background)); color: var(--foreground); }
 .pull-commit-message__body { padding: var(--card-pad-y) var(--space-4); }

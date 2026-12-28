@@ -21,8 +21,6 @@
 .pull-diff-review__preview { padding: var(--field-pad-y) var(--field-pad-x); cursor: default; }
 .pull-diff-review__preview > .markdown-body { padding: 0; }
 .pull-diff-review__nothing { margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); }
-/* In flow: a diff file and an IDE comment zone clip anything that floats past their edge. */
-.pull-diff-review .pr-mention-list { position: static; width: min(300px, 100%); margin: 0 var(--space-2) var(--space-2); }
 .pull-diff-review .agt-compose__input { max-height: 40vh; }
 .pull-diff-review__error { color: var(--destructive); font-size: var(--ui-font-size); }
 .pull-diff-review__status { margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); }
@@ -44,7 +42,6 @@
 .comment-box__words { --field-pad-y: var(--space-2); --field-pad-x: var(--space-3); }
 .comment-box .agt-compose__input { min-height: 76px; max-height: 60vh; resize: vertical; }
 .comment-box .pull-diff-review__preview { min-height: 76px; box-sizing: border-box; }
-.comment-box .pr-mention-list { margin: 0 var(--space-1-5) var(--space-1); }
 /* The words of its chips stand on the edge of the words above them. */
 .comment-box__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: 0 var(--space-1-5) var(--space-1-5) var(--space-1); }
 .comment-box__foot .agt-compose__chip { height: 20px; border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: 16px; }

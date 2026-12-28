@@ -62,7 +62,7 @@ testBrowserScenarios([
   },
   {
     name: 'keeps private threads local until the user posts a drafted reply, in Chromium',
-    expected: 16, timeout: 30_000,
+    expected: 17, timeout: 30_000,
     fixture: {
       prefix: 'shifting-private-thread-',
       entry: 'src/pulls/fixtures/privateThreadBrowser.tsx',

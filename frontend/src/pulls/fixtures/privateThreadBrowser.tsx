@@ -102,8 +102,9 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     draftTaskDiscussionReply: () => { draftCalls++; return new Promise<string>(resolve => { finishDraft = resolve; }); },
   };
   const originalBridge = window.bridge;
-  const pageBridge: Pick<Bridge, 'getUserProfile' | 'getWorkspaceHostingViewer' | 'fetchWorkspaceHostingAttention' | 'replyToReviewComment' | 'listAgentReviews'> = {
+  const pageBridge: Pick<Bridge, 'getUserProfile' | 'getWorkspaceHostingViewer' | 'fetchWorkspaceHostingAttention' | 'replyToReviewComment' | 'listAgentReviews' | 'fetchRepoUsers'> = {
     listAgentReviews: async () => [],
+    fetchRepoUsers: async () => ['carol', 'dave', 'erin', 'frank'].map(login => ({ login, avatarUrl: null, bot: false })),
     getWorkspaceHostingViewer: async () => (await window.bridge.getUserProfile?.().catch(() => null))?.login ?? null,
     fetchWorkspaceHostingAttention: async () => ({ login: (await window.bridge.getUserProfile?.().catch(() => null))?.login ?? null, pullRequests: (await window.bridge.fetchAttentionPrs?.().catch(() => null))?.prs ?? [] }),
     getUserProfile: async () => ({ login: 'alice', name: null, avatarUrl: '', htmlUrl: '', publicRepos: 0, followers: 0, following: 0,
@@ -210,6 +211,38 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(branch.scrollWidth > branch.clientWidth, `The long head branch must be cut to its available width (${branch.scrollWidth} vs ${branch.clientWidth})`);
       }
       finally { host.style.width = ''; }
+    });
+
+    await step('The page stays where it is whatever the user types in the comment box', async () => {
+      const body = fixtureElement<HTMLElement>('.pull-detail__body', host);
+      const page = fixtureElement<HTMLElement>('.review-comment-scroll', body);
+      const comment = fixtureElement<HTMLTextAreaElement>('.pr-composer textarea', host, 'The comment box is missing');
+      const { height } = body.style;
+      const type = async (words: string) => {
+        changeInput(comment, words);
+        await settle();
+        const { left, top, width } = comment.getBoundingClientRect();
+        return { place: `${left},${top} ${width}`, tall: page.scrollHeight };
+      };
+      try {
+        // Just tall enough for the page, so anything more makes it scroll.
+        body.style.height = `${fixtureElement<HTMLElement>('.review-comment-content', page).offsetHeight + 8}px`;
+        const empty = await type('');
+        const people = await type('@');
+        const open = fixtureElement<HTMLElement>('.pr-mention-list', host, 'The people must show');
+        for (const slide of open.getAnimations()) slide.finish();
+        const list = open.getBoundingClientRect();
+        const box = comment.getBoundingClientRect();
+        assert(people.place === empty.place && people.tall === empty.tall, `The people moved the page: ${JSON.stringify([empty, people])}`);
+        assert(list.height > 100 && list.left === box.left && (Math.abs(list.top - box.bottom - 4) < 1 || Math.abs(box.top - list.bottom - 4) < 1),
+          `The people must show whole beside the box: ${JSON.stringify([list, box])}`);
+        const long = await type('More words\n'.repeat(20));
+        assert(long.tall > page.clientHeight && long.place === empty.place, `The scrollbar moved the page: ${JSON.stringify([empty, long])}`);
+      }
+      finally {
+        await type('');
+        body.style.height = height;
+      }
     });
 
     await step('The header\'s menu hides and shows private threads, closing the forward card', async () => {

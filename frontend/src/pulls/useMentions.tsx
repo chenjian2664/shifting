@@ -40,6 +40,8 @@ export function replaceMention(value: string, mention: ActiveMention, login: str
   };
 }
 
+const show = (list: HTMLDivElement | null) => { list?.showPopover(); };
+
 /** The first few people whose login starts with `query`, in the order given and without repeats. */
 export function matchingMentions(people: MentionCandidate[], query: string): MentionCandidate[] {
   const prefix = query.toLowerCase();
@@ -131,7 +133,7 @@ export function useMentions({ repository, workspaceId, participants = NO_PEOPLE,
       'aria-activedescendant': mention === null || candidates.length === 0 ? undefined : `${listId}-${selected}`,
     },
     list: mention !== null && (
-      <div className="pr-mention-list slate-menu" data-soft="menu" id={listId} role="listbox" aria-label="Mention someone">
+      <div ref={show} popover="manual" className="pr-mention-list slate-menu" data-soft="menu" id={listId} role="listbox" aria-label="Mention someone">
         {candidates.length === 0
           ? <div className="slate-menu__about">{loading ? <Loading className="p-0">Loading people…</Loading> : 'No matching people'}</div>
           : candidates.map((candidate, index) => (
