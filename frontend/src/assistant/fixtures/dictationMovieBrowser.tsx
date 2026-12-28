@@ -22,6 +22,7 @@ import { TASK_BODY_NOOPS, agentTurn, previewTask } from '../../agents/fixtures/p
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { DictationEvent } from '../../dictation/contracts';
 import type { AppNotice } from '../../notices/contracts';
+import { NO_RECENT_WORK } from '../../recent/fixtures/noRecentWork';
 import type { DigestRequest, ResultDigest } from '../results';
 import type { AgendaTargetDto, AssistantItemDto, AssistantViewDto, ModelOptionDto, WorkspaceDto } from '../../types';
 
@@ -128,6 +129,7 @@ let dictation = 0;
 let saying = '';
 const sent: string[] = [];
 window.bridge = new Proxy({
+  ...NO_RECENT_WORK,
   getVoiceSettings: async () => ({ enabled: true, spoken: null, written: null }),
   onVoiceChanged: () => () => {},
   startDictation: async () => ({ id: `d${++dictation}` }),
@@ -320,6 +322,7 @@ let movie: AsyncGenerator<number> | null = null;
 /** Draws the next frame of the story and returns how long it holds, or null after the last one. */
 export async function next(story: 'start' | 'agent' = 'start'): Promise<number | null> {
   movie ??= story === 'agent' ? agent() : start();
+  assert(!host.textContent?.includes('Couldn’t load'), `Everything the picture shows was read: ${host.textContent}`);
   const frame = await movie.next();
   return frame.done === true ? null : frame.value;
 }

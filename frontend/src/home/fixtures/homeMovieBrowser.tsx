@@ -17,6 +17,7 @@ import { assert, controlTimers, takeBack } from '../../fixtures/harness';
 import { HOLD_MS } from '../hold';
 import { AGENDA_CHANGED } from '../useTodayAgenda';
 import { confirmStart, startItemFixture } from './startItem';
+import { NO_RECENT_WORK } from '../../recent/fixtures/noRecentWork';
 import '../../index.css';
 import AppSidebar from '../../AppSidebar';
 import HomePage from '../HomePage';
@@ -109,6 +110,7 @@ const sent: string[] = [];
 const briefs: (string | undefined)[] = [];
 
 window.bridge = new Proxy({
+  ...NO_RECENT_WORK,
   getUserProfile: async () => null,
   getVoiceSettings: async () => ({ enabled: true, spoken: null, written: null }),
   ...startItemFixture(WS),
@@ -338,9 +340,11 @@ async function* scenes(act: (label: string, after: () => boolean, what: string) 
 
   yield* act('Merge', () => barNote() === 'Merge requested', 'The bar confirms the merge request');
   assert(sent[2] === 'merge', `The change merged: ${sent.join(', ')}`);
+  await until(() => shown() === 'All decided. Today is next.', 'Once it went, Decide says it is done');
   yield 1800;
   host.querySelector<HTMLButtonElement>('.upfront__tab.is-today')?.click();
   await until(() => shown().includes(START.why), 'With nothing left to decide, Today offers the next pick');
+  await until(() => host.querySelector('.upfront__stack[data-stage]') === null, 'The pick takes presses');
   yield 2400;
 
   click('Start');
@@ -365,6 +369,7 @@ let movie: AsyncGenerator<number> | null = null;
 /** Draws the next frame of the story and returns how long it holds, or null after the last one. */
 export async function next(): Promise<number | null> {
   movie ??= home();
+  assert(!host.textContent?.includes('Couldn’t load'), `Everything the picture shows was read: ${host.textContent}`);
   const frame = await movie.next();
   return frame.done === true ? null : frame.value;
 }
