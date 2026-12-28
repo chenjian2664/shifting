@@ -22,7 +22,7 @@ import org.hibernate.mapping.UniqueKey;
 
 import static java.util.stream.Collectors.joining;
 
-/** Hibernate 6.6's SQLite delegate omits table-level unique constraints; SQLite enforces them through unique indexes. */
+/** Hibernate's SQLite delegate omits table-level unique constraints; SQLite enforces them through unique indexes. */
 public class SqliteDialect
         extends SQLiteDialect
 {

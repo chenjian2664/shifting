@@ -23,13 +23,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.SpringApplication;
-import org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.web.embedded.tomcat.TomcatWebServer;
+import org.springframework.boot.tomcat.TomcatWebServer;
+import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
-import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.annotation.Bean;
 
 import java.io.IOException;
@@ -106,7 +106,7 @@ class TestBackendServerConfiguration
 
     private ServletWebServerApplicationContext start(int port)
     {
-        SpringApplication application = new SpringApplication(BackendServerConfiguration.class, ServletWebServerFactoryAutoConfiguration.class, TestServletConfiguration.class);
+        SpringApplication application = new SpringApplication(BackendServerConfiguration.class, TomcatServletWebServerAutoConfiguration.class, TestServletConfiguration.class);
         application.setRegisterShutdownHook(false);
         return (ServletWebServerApplicationContext) application.run(
                 "--spring.config.location=optional:file:" + temporaryDirectory.resolve("unused.properties"),

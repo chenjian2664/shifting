@@ -38,8 +38,8 @@ import io.github.shiftinglabs.shifting.core.store.CommitHistoryStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
-import org.springframework.boot.web.context.WebServerApplicationContext;
 import org.springframework.boot.web.server.WebServer;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 
 import java.net.URI;
 import java.nio.file.Path;

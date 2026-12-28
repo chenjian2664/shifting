@@ -71,7 +71,7 @@ public final class GitHubHostingTransport
                     .uri(request.uri())
                     .headers(headers -> request.headers().map().forEach(headers::addAll))
                     .exchange((ignored, response) -> new Response(request, response.getStatusCode().value(),
-                            HttpHeaders.of(response.getHeaders(), (name, value) -> true), response.getBody().readAllBytes()));
+                            HttpHeaders.of(response.getHeaders().asMultiValueMap(), (name, value) -> true), response.getBody().readAllBytes()));
         }
         catch (ResourceAccessException failure) {
             throw Optional.ofNullable(failure.getCause()).filter(IOException.class::isInstance).map(IOException.class::cast).orElseGet(() -> new IOException(failure));

@@ -14,7 +14,7 @@
 package io.github.shiftinglabs.shifting.app.web.agent;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.web.context.WebServerGracefulShutdownLifecycle;
+import org.springframework.boot.web.server.context.WebServerGracefulShutdownLifecycle;
 
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicBoolean;

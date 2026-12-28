@@ -14,7 +14,7 @@
 package io.github.shiftinglabs.shifting.app.web.agent;
 
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
-import org.springframework.boot.web.context.WebServerGracefulShutdownLifecycle;
+import org.springframework.boot.web.server.context.WebServerGracefulShutdownLifecycle;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;

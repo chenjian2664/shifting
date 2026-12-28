@@ -17,10 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.context.LifecycleAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
-import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -44,7 +44,7 @@ class TestRefreshRequests
     void closingEndsAnOpenRefreshAndLetsAChangeFinish()
             throws Exception
     {
-        SpringApplication application = new SpringApplication(ServletWebServerFactoryAutoConfiguration.class, DispatcherServletAutoConfiguration.class,
+        SpringApplication application = new SpringApplication(TomcatServletWebServerAutoConfiguration.class, DispatcherServletAutoConfiguration.class,
                 WebMvcAutoConfiguration.class, LifecycleAutoConfiguration.class, RefreshRequests.class, Requests.class);
         application.setRegisterShutdownHook(false);
         try (HttpClient client = HttpClient.newHttpClient()) {

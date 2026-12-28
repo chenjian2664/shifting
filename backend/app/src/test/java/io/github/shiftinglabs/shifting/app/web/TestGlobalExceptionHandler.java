@@ -157,7 +157,7 @@ class TestGlobalExceptionHandler
         void missing()
                 throws NoResourceFoundException
         {
-            throw new NoResourceFoundException(HttpMethod.GET, "ci-autofix/runs/missing");
+            throw new NoResourceFoundException(HttpMethod.GET, "/ci-autofix/runs/missing", "ci-autofix/runs/missing");
         }
 
         @PostMapping("/checked")

@@ -22,7 +22,7 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
-import org.springframework.boot.jackson.JsonMixin;
+import org.springframework.boot.jackson2.JsonMixin;
 
 /** The screen names each kind of step in the step itself. */
 @JsonMixin(StepAction.class)

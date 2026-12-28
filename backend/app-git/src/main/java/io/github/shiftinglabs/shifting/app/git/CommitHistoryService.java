@@ -38,7 +38,7 @@ import io.github.shiftinglabs.shifting.core.hosting.PullRequestAssociation;
 import io.github.shiftinglabs.shifting.core.store.CommitHistoryStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Service;
 

@@ -671,7 +671,7 @@ lands.
 
 ## Testing
 
-- Backend: JUnit 5, Mockito, and focused Spring tests.
+- Backend: JUnit 6, Mockito, and focused Spring tests.
 - Frontend: Vitest for current pure behavior; component tests may be added when
   they protect meaningful interaction logic.
 - Add tests for new behavior in the same surface. Do not preserve tests for

@@ -547,8 +547,8 @@ class TestGitHubActionsClient
                 """.formatted(PAT, "x".repeat(400));
         fixture.logServer.expect(request -> {
             assertThat(request.getURI()).hasToString("https://logs.github.test/job-902");
-            assertThat(request.getHeaders()).doesNotContainKey(HttpHeaders.AUTHORIZATION);
-            assertThat(request.getHeaders()).doesNotContainKey(HttpHeaders.RANGE);
+            assertThat(request.getHeaders().asMultiValueMap()).doesNotContainKey(HttpHeaders.AUTHORIZATION);
+            assertThat(request.getHeaders().asMultiValueMap()).doesNotContainKey(HttpHeaders.RANGE);
             assertThat(request.getHeaders().getFirst(HttpHeaders.ACCEPT_ENCODING)).isEqualTo("identity");
         }).andRespond(withSuccess(rawLog, MediaType.TEXT_PLAIN));
 

@@ -22,10 +22,10 @@ import org.hibernate.jpa.boot.spi.JpaSettings;
 import org.hibernate.type.SqlTypes;
 import org.hibernate.type.format.jackson.JacksonJsonFormatMapper;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.domain.EntityScan;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
-import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -93,6 +93,9 @@ public class SqlitePersistenceConfiguration
         return properties -> {
             properties.put(JpaSettings.INTEGRATOR_PROVIDER, (IntegratorProvider) () -> ImmutableList.of(new SqliteSchemaCleanup()));
             properties.put(AvailableSettings.JSON_FORMAT_MAPPER, new JacksonJsonFormatMapper(JsonColumns.mapper()));
+            // Put the generated key first. Hibernate 7 can omit its INTEGER type if any earlier column is an integer,
+            // leaving SQLite without the rowid alias that fills the key.
+            properties.put(AvailableSettings.COLUMN_ORDERING_STRATEGY, "legacy");
             // Hibernate's default UTC Instant type reads every timestamp through one static Calendar, which sqlite-jdbc sets and then reads back,
             // so parallel readers swapped values between rows. Plain TIMESTAMP reads the same stored epoch milliseconds without a shared Calendar.
             properties.put(AvailableSettings.PREFERRED_INSTANT_JDBC_TYPE, SqlTypes.TIMESTAMP);
