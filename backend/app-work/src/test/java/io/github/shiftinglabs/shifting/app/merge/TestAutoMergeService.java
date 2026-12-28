@@ -92,6 +92,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -511,41 +512,44 @@ class TestAutoMergeService
     }
 
     @Test
-    void aPullRequestDroppedForAFailureByChanceGoesIntoTheQueueOnceMore()
+    void aPullRequestDroppedByChanceGoesIntoTheQueueUpToThreeMoreTimes()
     {
         when(reruns.readQueue(any(), eq(FAILED_IN_QUEUE))).thenReturn(Optional.of(new CheckReruns.Reading(true, "The machine was lost")));
-        Instant sent = joinQueue();
-        PrTimelineEvent added = queueEvent("added_to_merge_queue", sent.plusSeconds(5), PrTimelinePayload.empty());
-        PrTimelineEvent dropped = droppedForChecks(sent.plus(Duration.ofMinutes(20)));
-        cache(HEAD, false, "clean", added, dropped);
+        joinQueue();
+        List<PrTimelineEvent> timeline = new ArrayList<>();
+        for (int tries = 1; tries <= 3; tries++) {
+            timeline.add(queueEvent("added_to_merge_queue", clock.instant().plusSeconds(5), PrTimelinePayload.empty()));
+            timeline.add(droppedForChecks(clock.instant().plus(Duration.ofMinutes(20))));
+            cache(HEAD, false, "clean", timeline.toArray(PrTimelineEvent[]::new));
 
-        // Too fresh to tell it from what the next entry comes to.
-        clock.advance(Duration.ofMinutes(21));
-        service.advance(task);
-        assertThat(summary().state()).isEqualTo("QUEUED");
-        verifyNoInteractions(reruns);
+            // Too fresh to tell it from what the next entry comes to.
+            clock.advance(Duration.ofMinutes(21));
+            service.advance(task);
+            assertThat(summary().state()).isEqualTo("QUEUED");
+            verify(reruns, times(tries - 1)).readQueue(any(), any());
 
-        clock.advance(Duration.ofSeconds(1));
-        service.advance(task);
-        assertThat(summary().state()).isEqualTo("READY");
-        assertThat(rows.get("pr:12").startedAt()).isEmpty();
-        service.advance(task);
-        verify(pullRequests, times(2)).mergePullRequest(taskRoute, 12L, "queue", HEAD);
-        // The old removal says nothing about the new entry.
-        service.advance(task);
-        assertThat(summary().state()).isEqualTo("QUEUED");
+            clock.advance(Duration.ofSeconds(1));
+            service.advance(task);
+            assertThat(summary().state()).isEqualTo("READY");
+            assertThat(rows.get("pr:12").startedAt()).isEmpty();
+            service.advance(task);
+            verify(pullRequests, times(tries + 1)).mergePullRequest(taskRoute, 12L, "queue", HEAD);
+            // The old removal says nothing about the new entry.
+            service.advance(task);
+            assertThat(summary().state()).isEqualTo("QUEUED");
+        }
 
-        // Dropped again, it waits for a new push or the user, who hears that it was chance once more.
-        Instant again = clock.instant();
-        cache(HEAD, false, "clean", added, dropped, queueEvent("added_to_merge_queue", again.plusSeconds(5), PrTimelinePayload.empty()),
-                droppedForChecks(again.plus(Duration.ofMinutes(20))));
+        // After that it waits for a new push or the user, who hears that it was chance this time too.
+        timeline.add(queueEvent("added_to_merge_queue", clock.instant().plusSeconds(5), PrTimelinePayload.empty()));
+        timeline.add(droppedForChecks(clock.instant().plus(Duration.ofMinutes(20))));
+        cache(HEAD, false, "clean", timeline.toArray(PrTimelineEvent[]::new));
         clock.advance(Duration.ofMinutes(30));
         service.advance(task);
         service.advance(task);
         assertThat(summary().state()).isEqualTo("FAILED");
-        assertThat(summary().message()).contains("The merge queue dropped it twice, the last time by chance: The machine was lost");
-        verify(pullRequests, times(2)).mergePullRequest(eq(taskRoute), anyLong(), anyString(), anyString());
-        verify(reruns, times(2)).readQueue(any(), any());
+        assertThat(summary().message()).contains("The merge queue dropped it 4 times, the last time by chance: The machine was lost");
+        verify(pullRequests, times(4)).mergePullRequest(eq(taskRoute), anyLong(), anyString(), anyString());
+        verify(reruns, times(4)).readQueue(any(), any());
     }
 
     @Test
@@ -647,10 +651,10 @@ class TestAutoMergeService
         clock.advance(Duration.ofMinutes(20));
         happens(route, droppedForChecks(clock.instant()));
         clock.advance(Duration.ofMinutes(2));
-        when(reruns.readQueue(any(), eq(FAILED_IN_QUEUE))).thenReturn(Optional.of(new CheckReruns.Reading(true, "The machine was lost")));
+        when(reruns.readQueue(any(), eq(FAILED_IN_QUEUE))).thenReturn(Optional.of(new CheckReruns.Reading(false, "docs failed: a link is dead")));
         assertThat(work.tellsTheQueue(failed, pullRequests.findStoredDetail(route).orElseThrow())).isFalse();
         work.reconcileMerge(failed);
-        RuleRun told = failed.skip("Could not merge it: The merge queue dropped it twice, the last time by chance: The machine was lost");
+        RuleRun told = failed.skip("Could not merge it: The merge queue dropped it because docs failed: a link is dead");
         assertThat(runs.findByRule("merge")).containsExactly(told);
         assertThat(work.tellsTheQueue(told, pullRequests.findStoredDetail(route).orElseThrow())).isTrue();
         // What the queue does with a newer commit is not this run's to tell.

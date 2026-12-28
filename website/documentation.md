@@ -2437,7 +2437,8 @@ done and red when one needs you. Click it to see how each step stands:
   merge, the task says so and doesn't try. With a change that went out without
   your look at it, such as one a rule pushed, it waits until someone approved
   that change, or you told the task to merge. When the merge queue drops the
-  pull request for a check that failed by chance, it goes in once more.
+  pull request for a check that failed by chance, it goes in again, up to three
+  times.
 
 To have every task reviewed before it publishes, turn on **Reviewer** under
 **Workflow** in a repository's **Model overrides**. Once a task's work is
@@ -2700,9 +2701,9 @@ counted in the last 30 days.
   check failed and why.
 - **Merge approved pull requests**: Shifting merges your own pull request once
   it is approved and its checks pass. It checks both again right before. When
-  the merge queue drops it for a check that failed by chance, it goes in once
-  more. If that fails too, or your change made the check fail, a card on Home
-  says why and has **Merge**, to try again yourself.
+  the merge queue drops it for a check that failed by chance, it goes in again,
+  up to three times. If that doesn't help, or your change made the check fail, a
+  card on Home says why and has **Merge**, to try again yourself.
 - **Prepare reviews**: an agent reads a change before you do. What it finds
   waits for you as drafts that only you see. It counts a request that names
   you, not one that asks only your team.

@@ -91,6 +91,8 @@ public class AutoMergeService
     private static final Set<String> QUEUE_EVENTS = ImmutableSet.of("added_to_merge_queue", "removed_from_merge_queue", "auto_merge_disabled");
     /** GitHub's reason for a removal after the queue's own checks. */
     private static final String CHECKS_FAILED = "failed_checks";
+    // How often one commit goes back into the queue after a drop by chance. One that is dropped more often may well cause it, which the user should see.
+    private static final int TRIES_AGAIN = 3;
     // GitHub stamps queue events with its own clock; the slack keeps a local clock running ahead from hiding them.
     private static final Duration CLOCK_SLACK = Duration.ofMinutes(1);
     private static final Duration DETAIL_FRESHNESS = Duration.ofMinutes(1);
@@ -294,8 +296,9 @@ public class AutoMergeService
     }
 
     /**
-     * What comes of a merge that its queue dropped. The pull request goes in once more when checks failed there now, for the first time with this
-     * commit, and their logs say that they may pass; else the merge ends, with what those logs say, which tells the user whether to try it themselves.
+     * What comes of a merge that its queue dropped. The pull request goes in again, up to {@link #TRIES_AGAIN} times with this commit, when checks
+     * failed there now and their logs say that they may pass; else the merge ends, with what those logs say, which tells the user whether to try it
+     * themselves.
      */
     private AutoMerge dropped(PullRequest pr, AutoMerge queued, List<PrTimelineEvent> timeline, String reason)
     {
@@ -308,11 +311,11 @@ public class AutoMergeService
         Optional<CheckReruns.Reading> read = removals.stream().reduce((_, later) -> later).flatMap(AutoMergeService::failedChecks)
                 .flatMap(failed -> reruns.readQueue(pr, failed));
         long drops = removals.stream().filter(removal -> failedChecks(removal).isPresent()).count();
-        if (drops == 1 && read.filter(CheckReruns.Reading::mayPass).isPresent()) {
+        if (drops <= TRIES_AGAIN && read.filter(CheckReruns.Reading::mayPass).isPresent()) {
             return queueAgain(pr, queued);
         }
-        return queued.ended(AutoMerge.Outcome.FAILED, read.map(found -> found.mayPass() ? "The merge queue dropped it " + (drops == 2 ? "twice" : drops + " times")
-                + ", the last time by chance: " + found.why() : "The merge queue dropped it because " + found.why()).orElse(reason));
+        return queued.ended(AutoMerge.Outcome.FAILED, read.map(found -> (found.mayPass() ? "The merge queue dropped it " + drops + " times, the last time by chance: "
+                : "The merge queue dropped it because ") + found.why()).orElse(reason));
     }
 
     /** The checks that failed in the queue; empty when the removal was for something else. */
@@ -325,7 +328,7 @@ public class AutoMergeService
     /** The merge starts over with the wait it has behind it. All that it takes is checked anew before it is sent. */
     private AutoMerge queueAgain(PullRequest pr, AutoMerge dropped)
     {
-        String why = "The merge queue dropped it for a check that may pass the next time, so it goes in once more";
+        String why = "The merge queue dropped it for a check that may pass the next time, so it goes in again";
         store.save(AutoMerge.waiting("pr:" + pr.id(), dropped.headSha(), why));
         return new AutoMerge(dropped.taskId(), dropped.headSha(), dropped.readySince(), Optional.empty(), Optional.empty(), Optional.of(why), dropped.actionKey());
     }

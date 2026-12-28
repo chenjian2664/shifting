@@ -2772,12 +2772,12 @@ request is gone ends unless its merge was already sent. A read that fails for a
 short time before the merge is sent, as when the host is out of reach or at its
 rate limit, leaves the run waiting for the next look; an ended sign-in or
 missing access ends it. A run that ends without a merge keeps the reason. When
-the merge queue drops a pull request over failed checks, for the first time at
-that commit, their logs are read as the rerun rule reads those of a push. Where
-none says that the same code would fail again, the merge starts over once, with
-every check made anew; otherwise it waits for a new push, and its card says what
-the logs do, whether chance or the change was the cause, and lets the user merge
-that commit themselves. The run follows what somebody sends after it failed too:
+the merge queue drops a pull request over failed checks, their logs are read as
+the rerun rule reads those of a push. Where none says that the same code would
+fail again, the merge starts over, up to three times at one commit, with every
+check made anew; otherwise it waits for a new push, and its card says what the
+logs do, whether chance or the change was the cause, and lets the user merge that
+commit themselves. The run follows what somebody sends after it failed too:
 it says nothing while the queue has it, and each drop is a card of its own that
 says why. Only a rule that is still on, as it was, sends a merge again, and only
 after a drop: a pull request that somebody took out of the queue stays out. A
@@ -2923,8 +2923,8 @@ local work, an investigation or a task on someone else's pull request, stays at 
 local commit. Review fix posts the task agent's replies to reviewers only once the fix
 they describe is the pull request's pushed head, and resolves only threads the
 agent reported fixed. Auto-merge merges only the head it checked, after the
-user's delay, and takes a pull request that its queue dropped once more as a
-rule does. Both record a post or merge as started before sending it, so an
+user's delay, and puts a pull request that its queue dropped back in as a rule
+does. Both record a post or merge as started before sending it, so an
 uncertain outcome is shown to the user rather than sent again.
 
 A repository's Reviewer adds one review round before a task first delivers new
