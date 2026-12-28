@@ -43,5 +43,3 @@
 .guide-evidence__code.comment-excerpt .pull-diff-code__line-column { width: 7ch; }
 .guide-evidence__code .is-line button { cursor: pointer; min-height: 24px; }
 .guide-evidence__code .is-line button:focus-visible { outline-offset: -2px; }
-.guide-evidence textarea { min-height: 84px; resize: vertical; }
-.guide-evidence [role="alert"] { color: var(--destructive); }

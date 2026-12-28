@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Textarea } from '@shifting/ui/slate';
+import { Button } from '@shifting/ui/slate';
 import { FileCode2, LockKeyhole, MessageSquarePlus } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { forgetCached, getCached, setCached } from '../../dataCache';
@@ -19,6 +19,7 @@ import { errorMessage } from '../../errorMessage';
 import type { ReviewDraftCodeLine } from '../agent-review/contracts';
 import CodeExcerpt from '../CodeExcerpt';
 import { inlineReviewComment, nextLineSelection, type LineSelection } from '../lineRangeSelection';
+import MarkdownEditor from '../MarkdownEditor';
 import { useHostingPresentation } from '../PullRequestWorkspace';
 import type { PendingReviewCommentChange } from '../ReviewDrafts';
 import type { GuideLesson } from './contracts';
@@ -147,14 +148,11 @@ function EvidenceRange({ source, head, selectedLine, draftKey, onAsk, onGuideDra
     {reviewing ? <>
       <div className="guide-evidence__private"><LockKeyhole size={13} aria-hidden="true" />Private draft{range && ` · ${range}`}</div>
       <span>Select a line number{multiLine ? ', then Shift-click to extend the range' : ''}.</span>
-      <Textarea aria-label="Private review comment" placeholder="What should the author check?" disabled={saving}
-        value={draft.body} onChange={event => change({ ...draft, body: event.target.value })} />
-      <span>Review and edit in your pending review before posting.</span>
-      {failure && <span role="alert">{failure}</span>}
-      <div className="guide-evidence__actions">
-        <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setEditing(false)}>Back</Button>
-        <Button type="button" size="sm" pending={saving} disabled={!comment} onClick={() => { void save(); }}>Save private draft</Button>
-      </div>
+      <MarkdownEditor ariaLabel="Private review comment" placeholder="What should the author check?" value={draft.body} onChange={body => change({ ...draft, body })}
+        busy={saving} error={failure} statusMessage="Review and edit in your pending review before posting." onSubmit={() => { void save(); }}>
+        <Button type="button" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>Back</Button>
+        <Button type="button" pending={saving} disabled={!comment} onClick={() => { void save(); }}>Save private draft</Button>
+      </MarkdownEditor>
     </> : <>
       <div className="guide-evidence__actions">
         <span>{onAsk && 'Pick a line number to ask about it.'}</span>

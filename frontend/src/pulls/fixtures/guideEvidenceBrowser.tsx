@@ -54,11 +54,12 @@ export async function run() {
         render({ selectedLine: 9 });
         click('Draft comment');
         assert(input().value === '' && button('Save private draft').disabled, 'Private notes must not prefill review text');
+        assert(input().closest('.comment-box') !== null, 'It is written in the same comment box as every review comment');
         click('Select line 8', true);
         type('  Should an equal value also pass?  ');
         assert(host.querySelectorAll('[aria-pressed=true]').length === 2 && asked.length === 1 && drafts.length === 0, 'Range selection had side effects');
         click('Save private draft');
-        await until(() => !!host.querySelector('[role=status]'), 'No save confirmation');
+        await until(() => !!host.textContent?.includes('Saved to your pending review.'), 'No save confirmation');
         const [item] = drafts;
         assert(item.path === source.path && item.side === 'RIGHT' && item.startSide === 'RIGHT' && item.line === 9 && item.startLine === 8, 'Wrong range');
         assert(item.commitId === head && item.body === 'Should an equal value also pass?', 'Wrong head or text');
@@ -72,7 +73,7 @@ export async function run() {
         click('Select line 7');
         click('Select line 9', true);
         click('Save private draft');
-        await until(() => !!host.querySelector('[role=status]'), 'Draft not saved');
+        await until(() => !!host.textContent?.includes('Saved to your pending review.'), 'Draft not saved');
         const item = drafts.at(-1);
         assert(item?.side === 'LEFT' && item.startSide === null && item.line === 9 && item.startLine === null, 'Wrong removal range');
         assert(item.commitId === head && item.codeLines?.[0].prefix === '-', 'Wrong removal context');
