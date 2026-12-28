@@ -12,13 +12,19 @@
  * limitations under the License.
  */
 import { afterEach, expect, it, vi } from 'vitest';
+import { createHash, X509Certificate } from 'node:crypto';
+import { rootCertificates } from 'node:tls';
 import type { BrowserWindow } from 'electron';
 import type { RepositorySearchResultDto, WorkspaceDto } from '../types';
-import { publicRepositories, startChat } from './chatMain';
+import { fileRequests, publicRepositories, startChat } from './chatMain';
 
 const NO_WORK = { kept: '/nowhere/chat-work.json', progress: async () => null, activity: async () => [] };
 const { shown } = vi.hoisted(() => ({ shown: [] as { title: string; body: string }[] }));
-vi.mock('electron', () => ({ Notification: class {
+const fromPartition = vi.hoisted(() => vi.fn((_id: string, _options: unknown) => ({
+  fetch: vi.fn(async (_url: string, _options: RequestInit) => new Response()),
+  setCertificateVerifyProc: vi.fn<(verify: NonNullable<Parameters<Electron.Session['setCertificateVerifyProc']>[0]>) => void>(),
+})));
+vi.mock('electron', () => ({ session: { fromPartition }, Notification: class {
   static isSupported = () => true;
   constructor(private readonly options: { title: string; body: string }) {}
   on = () => undefined;
@@ -26,6 +32,30 @@ vi.mock('electron', () => ({ Notification: class {
   show() { shown.push(this.options); }
 } }));
 afterEach(() => { vi.useRealTimers(); });
+
+it('isolates cached file connections when a server key changes or public trust replaces it', async () => {
+  const data = rootCertificates[0];
+  const key = createHash('sha256').update(new X509Certificate(data).publicKey.export({ type: 'spki', format: 'der' })).digest('hex');
+  const host = 'chat.example.com';
+  const send = fileRequests();
+  for (const pin of [key, key.toUpperCase(), 'a'.repeat(64), undefined]) await send({ host, key: pin }, 'one', {});
+  const [first, second, normal] = fromPartition.mock.results.map(call => call.value as ReturnType<typeof fromPartition>);
+  expect(fromPartition).toHaveBeenCalledTimes(3);
+  expect(new Set(fromPartition.mock.calls.map(([partition]) => partition)).size).toBe(3);
+  expect(first.fetch).toHaveBeenCalledTimes(2);
+  expect(first.fetch).toHaveBeenCalledWith('https://chat.example.com/v1/files/one', { credentials: 'omit', redirect: 'error', cache: 'no-store' });
+  expect(normal.setCertificateVerifyProc).not.toHaveBeenCalled();
+  const decide = vi.fn();
+  const check = (files: typeof first, hostname: string, pem: string) => {
+    const [verify] = files.setCertificateVerifyProc.mock.calls[0];
+    verify({ hostname, certificate: { data: pem } } as Electron.Request, decide);
+  };
+  check(first, host, data);
+  check(second, host, data);
+  check(first, 'different.example.com', data);
+  check(first, host, 'invalid certificate');
+  expect(decide.mock.calls.flat()).toEqual([0, -2, -2, -2]);
+});
 
 it('names only repositories anyone on GitHub can see, asking about each once an hour', async () => {
   vi.useFakeTimers();

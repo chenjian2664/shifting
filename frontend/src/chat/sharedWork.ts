@@ -44,14 +44,16 @@ export type KeptShare = SharedWork & {
   stoppedAt?: number;
 };
 
+export type KeptWork = { membership?: string; shares: KeptShare[] };
+
 export type SharedWorkHost = {
   /** The chat, as main holds it. */
-  chat: { readonly now: ChatState; readonly takesWork: boolean; share: (id: string, conversation: string, work: ChatWork) => Promise<void> };
+  chat: { readonly now: ChatState; readonly membershipId: string | null; readonly takesWork: boolean; share: (id: string, conversation: string, work: ChatWork) => Promise<void> };
   /** How far a task or a review is; null when there's none any more. */
   progress: (source: Exclude<WorkSource, { kind: 'person' }>, since: number | undefined) => Promise<WorkProgress | null>;
   /** What this Mac has stored of what happened on a pull request, without asking GitHub. */
   activity: (repository: string, number: number) => Promise<Activity>;
-  kept: { read: () => { shares: KeptShare[] }; write: (next: { shares: KeptShare[] }) => void };
+  kept: { read: () => KeptWork; write: (next: KeptWork) => void };
   /** Tells the window. */
   changed: (shares: SharedWork[]) => void;
 };
@@ -143,7 +145,8 @@ function isOver({ end, steps }: ChatWork, now: number): boolean {
  * seconds while there is any, goes on after a restart, and says it all again once the server is back: only then it knows this Mac is.
  */
 export class SharedWorkFeed {
-  private readonly shares: KeptShare[];
+  private shares: KeptShare[] = [];
+  private membership: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private looking: Promise<void> = Promise.resolve();
   /** What the server hears again, as it is by then. */
@@ -154,8 +157,19 @@ export class SharedWorkFeed {
   private closed = false;
 
   constructor(private readonly host: SharedWorkHost) {
-    this.shares = host.kept.read().shares;
+    this.restore();
     this.follow();
+  }
+
+  /** Wait for the helper to identify the device before revealing or resuming saved work. */
+  private restore(): boolean {
+    const { membershipId } = this.host.chat;
+    if (membershipId === this.membership) return false;
+    this.membership = membershipId;
+    const kept = this.host.kept.read();
+    this.shares = membershipId !== null && kept.membership === membershipId ? kept.shares : [];
+    this.again.clear();
+    return kept.shares.length > 0;
   }
 
   close(): void {
@@ -169,6 +183,8 @@ export class SharedWorkFeed {
 
   /** Shows it from now on; the same work in the same chat goes on in its message. */
   async share(asked: ShareRequest): Promise<string> {
+    const membership = this.membership;
+    if (membership === null || membership !== this.host.chat.membershipId) throw new Error('This chat isn’t here any more.');
     const known = this.shares.find(each => !each.over && each.stoppedAt === undefined && each.conversation === asked.conversation && JSON.stringify([each.source, each.about]) === JSON.stringify([asked.source, asked.about]));
     if (known !== undefined) return known.id;
     const [repository, number] = asked.about.pull.split('#');
@@ -178,6 +194,7 @@ export class SharedWorkFeed {
     // What a task did before it was shown counts from where its person last asked for something.
     const since = asked.since ?? (asked.source.kind === 'person' ? Date.now() : (await this.host.progress(asked.source, undefined))?.steps[0].at);
     if (since === undefined) throw new Error('There’s nothing to show of it yet.');
+    if (membership !== this.host.chat.membershipId || this.login(asked.conversation) !== login) throw new Error('This chat isn’t here any more.');
     const earlier = asked.since === undefined ? activity.filter(({ timestamp }) => time(timestamp) < since) : activity;
     const id = crypto.randomUUID();
     this.shares.unshift({ ...asked, since, id, over: false, before: { commits: pushed(earlier), reviews: reviewed(earlier, login).map(({ remoteId }) => remoteId ?? 0) } });
@@ -199,9 +216,8 @@ export class SharedWorkFeed {
   /** What happened to the chat, which may leave nowhere to show something. */
   heard(events: readonly ChatEvent[]): void {
     const { conversations } = this.host.chat.now;
-    let changed = false;
+    let changed = this.restore();
     for (const event of events) {
-      if (event.kind === 'link' && event.link === 'off' && this.host.chat.now.people === null) changed = this.forget(() => true) || changed;
       if (event.kind === 'caughtUp') {
         changed = this.forget(({ conversation }) => conversations[conversation] === undefined) || changed;
         this.again = new Set(this.shares.filter(each => !each.over).map(each => each.id));
@@ -224,7 +240,7 @@ export class SharedWorkFeed {
   }
 
   private keep(): void {
-    try { this.host.kept.write({ shares: this.shares }); }
+    try { this.host.kept.write({ membership: this.membership ?? undefined, shares: this.shares }); }
     catch (error) { console.warn('Unable to keep what’s shown of your work', error); }
     this.host.changed(this.list());
   }
@@ -261,6 +277,7 @@ export class SharedWorkFeed {
     const [repository, number] = share.about.pull.split('#');
     const progress = share.source.kind === 'person' ? null : await this.host.progress(share.source, share.since);
     const activity = await this.host.activity(repository, Number(number));
+    if (!this.shares.includes(share) || share.stoppedAt !== undefined || this.membership !== this.host.chat.membershipId) return;
     const next = workNow(share, progress, activity, login, now);
     const { said } = share;
     const urgent = said === undefined || matters(said, next);

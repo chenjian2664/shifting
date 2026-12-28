@@ -14,7 +14,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { checkedChatWork, NO_CHAT, type ChatConversation, type ChatEvent, type ChatState, type ChatWork } from '@shifting/remote/contracts';
 import type { PullRequestDetailDto } from '../types';
-import { SharedWorkFeed, workNow, type KeptShare, type ShareRequest, type SharedWork, type WorkProgress } from './sharedWork';
+import { SharedWorkFeed, workNow, type KeptShare, type KeptWork, type ShareRequest, type SharedWork, type WorkProgress } from './sharedWork';
 
 const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';
 const [JANE, SAM] = [{ id: 1002, login: 'jane-example' }, { id: 1003, login: 'sam-example' }];
@@ -33,12 +33,12 @@ const review = (id: number, state: string, minutes: number, by = SAM.login) => e
 const thread = (reviewId: number, by = SAM.login) => event('review_thread', by, 0, { comments: [{ actor: by, reviewId }] });
 
 /** A Mac with one chat, whose agent and pull request do what the test says. */
-function connect(kept: KeptShare[] = [], people = 2) {
+function connect(kept: KeptWork = { shares: [] }, people = 2, membershipId: string | null = 'first') {
   const said: { id: string; work: ChatWork }[] = [];
   let disk = structuredClone(kept);
   const seen: SharedWork[][] = [];
   const conversation = { id: TALK, members: [{ github: SAM }, { github: JANE }], messages: [], ...people > 2 ? { topic: { group: 'group', name: 'General', last: 0 } } : {} } as unknown as ChatConversation;
-  const chat = { now: { ...NO_CHAT, link: 'connected', people: {}, conversations: { [TALK]: conversation }, groups: { group: { people: Array.from({ length: people }, () => ({ github: JANE, admin: false })) } } } as unknown as ChatState, takesWork: true,
+  const chat = { membershipId, now: { ...NO_CHAT, link: 'connected', people: {}, conversations: { [TALK]: conversation }, groups: { group: { people: Array.from({ length: people }, () => ({ github: JANE, admin: false })) } } } as unknown as ChatState, takesWork: true,
     share: vi.fn(async (id: string, _conversation: string, work: ChatWork) => {
       if (!chat.takesWork) throw new Error('Not connected');
       const sent = JSON.parse(JSON.stringify(work)) as ChatWork;
@@ -48,7 +48,7 @@ function connect(kept: KeptShare[] = [], people = 2) {
     }) };
   const world = { progress: null as WorkProgress | null, activity: [commit('a', -60)] as Activity, broken: false };
   const progress = vi.fn(async () => { if (world.broken) throw new Error('No backend'); return structuredClone(world.progress); });
-  const feed = new SharedWorkFeed({ chat, progress, activity: async () => world.activity, kept: { read: () => ({ shares: structuredClone(disk) }), write: next => { disk = structuredClone(next.shares); } }, changed: shares => { seen.push(shares); } });
+  const feed = new SharedWorkFeed({ chat, progress, activity: async () => world.activity, kept: { read: () => structuredClone(disk), write: next => { disk = structuredClone(next); } }, changed: shares => { seen.push(shares); } });
   const pass = (seconds: number) => vi.advanceTimersByTimeAsync(seconds * 1000);
   return { feed, chat, world, said, seen, pass, progress, disk: () => disk, last: () => said.at(-1)?.work };
 }
@@ -108,7 +108,7 @@ it('shows a fix from its start to what it pushed, at once where it matters and e
 });
 
 it('says less in a crowd, and never more than the server takes in a day', async () => {
-  const { feed, world, said, pass } = connect([], 60);
+  const { feed, world, said, pass } = connect(undefined, 60);
   world.progress = doing('read', 0, { what: 'read', at: T0, count: 1 });
   await feed.share(FIX);
   await pass(0);
@@ -158,6 +158,41 @@ it('goes on after a restart, says it all again once the server is back, and rest
   warned.mockRestore();
 });
 
+it('waits for the original membership before reopening a share after restart', async () => {
+  const first = connect();
+  const id = await first.feed.share(FIX);
+  first.feed.close();
+  for (const membership of ['first', 'another']) {
+    const { feed, chat, pass, progress, said } = connect(first.disk(), 2, null);
+    expect(feed.list()).toEqual([]);
+    await pass(10);
+    expect(progress).not.toHaveBeenCalled();
+    chat.membershipId = membership;
+    feed.heard([{ kind: 'caughtUp' }]);
+    await pass(0);
+    expect(said.map(item => item.id)).toEqual(membership === 'first' ? [id] : []);
+    feed.close();
+  }
+  expect(connect({ shares: first.disk().shares }).feed.list()).toEqual([]);
+});
+
+it('discards requests and progress still pending when the same chat appears under another membership', async () => {
+  const { feed, chat, pass, progress, said } = connect();
+  await feed.share(FIX);
+  const pending = Promise.withResolvers<WorkProgress>();
+  progress.mockReturnValueOnce(pending.promise);
+  await pass(0);
+  expect(progress).toHaveBeenCalledOnce();
+  const asked = feed.share(REVIEW);
+  chat.membershipId = 'another';
+  feed.heard([{ kind: 'caughtUp' }]);
+  pending.resolve(doing('read', 1));
+  await expect(asked).rejects.toThrow('This chat isn’t here any more.');
+  await pass(10);
+  expect(feed.list()).toEqual([]);
+  expect(said).toEqual([]);
+});
+
 it('stops when its person says so, and where its message or its chat is gone', async () => {
   const { feed, chat, world, pass, last, disk } = connect();
   world.progress = doing('test', 1);
@@ -179,11 +214,11 @@ it('stops when its person says so, and where its message or its chat is gone', a
   expect(again).not.toBe(id);
   await pass(0);
   feed.heard([{ kind: 'messages', conversation: TALK, gap: false, messages: [{ id: again, deleted: true }] } as unknown as ChatEvent]);
-  expect(disk().map(share => share.id)).toEqual([id]);
+  expect(disk().shares.map(share => share.id)).toEqual([id]);
   await feed.share(FIX);
   chat.now = { ...chat.now, conversations: {} };
   feed.heard([{ kind: 'caughtUp' }]);
-  expect(disk()).toEqual([]);
+  expect(disk().shares).toEqual([]);
   await expect(feed.share(FIX)).rejects.toThrow('This chat isn’t here any more.');
 });
 

@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { createHash } from 'node:crypto';
 import { applied, CHAT_REPOSITORY, checkedChatAction, hiddenBy, MOST_FILE, NO_CHAT, receivedChat, SEAL_BYTES, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatFrame, type ChatLink,
   type ChatMemoDevice, type ChatMessage, type ChatOutgoing, type ChatSnapshot, type ChatState, type ChatUpdate, type ChatWork, workNews } from './chat';
 import { ChatFiles, refusal, type ChatFilesHost } from './chatFiles';
@@ -111,6 +112,11 @@ export class ChatFeed {
   /** Where chat stands, as main itself looks at it. */
   get now(): ChatState {
     return this.state;
+  }
+
+  /** Work updates belong to the same enrollment as the outbox, even if another server lists the same conversation. */
+  get membershipId(): string | null {
+    return this.whose === null ? null : createHash('sha256').update(JSON.stringify(this.whose)).digest('hex');
   }
 
   snapshot(): ChatSnapshot {

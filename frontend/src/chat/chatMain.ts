@@ -18,7 +18,7 @@ import { ChatFeed, type ChatFeedHost, type ChatUnsent } from '@shifting/remote/m
 import { PrivateJsonFile } from '../privateFile';
 import type { RepositorySearchResultDto, WorkspaceDto } from '../types';
 import { CAME } from './model';
-import { SharedWorkFeed, type KeptShare, type SharedWorkHost } from './sharedWork';
+import { SharedWorkFeed, type KeptWork, type SharedWorkHost } from './sharedWork';
 
 const HOUR_MS = 3_600_000;
 
@@ -53,25 +53,26 @@ export function publicRepositories(find: (name: string) => Promise<RepositorySea
  * Files go to the server in a session of their own, which holds a private one to its key, as the connection to it is held, and any other
  * to a certificate this Mac trusts.
  */
-function fileRequests(): ChatFeedHost['fetchFile'] {
-  const keys = new Map<string, string>();
-  let files: Session | null = null;
-  const open = () => {
-    const own = session.fromPartition('chat-files');
-    own.setCertificateVerifyProc(({ hostname, certificate }, decide) => {
-      const key = keys.get(hostname);
-      // -3 is the Mac's own verdict, and -2 a no.
-      decide(key === undefined ? -3 : createHash('sha256').update(new X509Certificate(certificate.data).publicKey.export({ type: 'spki', format: 'der' }))
-        .digest('hex').toUpperCase().startsWith(key) ? 0 : -2);
-    });
-    return own;
-  };
+export function fileRequests(): ChatFeedHost['fetchFile'] {
+  let files: { origin: string; pin?: string; session: Session } | undefined;
   return ({ host, key }, path, init) => {
-    files ??= open();
-    const name = host.replace(/:\d+$/, '');
-    if (key === undefined) keys.delete(name);
-    else keys.set(name, key.toUpperCase());
-    return files.fetch(`${key === undefined ? webAddress(host) : `https://${host}`}/v1/files/${path}`, { ...init, credentials: 'omit', redirect: 'error' });
+    const { origin, hostname } = new URL(key === undefined ? webAddress(host) : `https://${host}`);
+    const pin = key?.toUpperCase();
+    if (files?.origin !== origin || files.pin !== pin) {
+      // Chromium caches certificate decisions and reuses open connections within a session.
+      const partition = createHash('sha256').update(JSON.stringify([origin, pin])).digest('hex');
+      const own = session.fromPartition(`chat-files-${partition}`, { cache: false });
+      if (pin !== undefined) own.setCertificateVerifyProc((request, decide) => {
+        if (request.hostname !== hostname) return decide(-2);
+        try {
+          const publicKey = new X509Certificate(request.certificate.data).publicKey.export({ type: 'spki', format: 'der' });
+          decide(createHash('sha256').update(publicKey).digest('hex').toUpperCase() === pin ? 0 : -2);
+        }
+        catch { decide(-2); }
+      });
+      files = { origin, pin, session: own };
+    }
+    return files.session.fetch(`${origin}/v1/files/${path}`, { ...init, credentials: 'omit', redirect: 'error', cache: 'no-store' });
   };
 }
 
@@ -135,7 +136,9 @@ export function startChat({ helper, workspaces, find, window, reveal, unsent, wo
   const work = new SharedWorkFeed({
     ...facts,
     chat: feed,
-    kept: new PrivateJsonFile<{ shares: KeptShare[] }>(() => kept, 'what’s shown of your work', value => ({ shares: Array.isArray(value.shares) ? value.shares as KeptShare[] : [] })),
+    kept: new PrivateJsonFile<KeptWork>(() => kept, 'what’s shown of your work', value => ({
+      membership: typeof value.membership === 'string' ? value.membership : undefined, shares: Array.isArray(value.shares) ? value.shares as KeptWork['shares'] : [],
+    })),
     changed: shares => send('chat-work:changed', shares),
   });
   return { feed, work, open };

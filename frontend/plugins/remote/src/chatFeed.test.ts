@@ -186,12 +186,15 @@ it('keeps unsent messages and files with the same server key and device membersh
   first.feed.files.give(LOG.id, new Uint8Array(5));
   const saved = structuredClone(disk.kept);
   const same = connect(37, disk, JANE, { ...membership, key: membership.key.toUpperCase() });
+  expect(same.feed.membershipId).toBeNull();
   await same.connected('restart');
+  expect(same.feed.membershipId).toEqual(first.feed.membershipId);
   expect(same.feed.now.outbox).toMatchObject([{ id: WORDS }]);
   same.feed.close();
   for (const changed of [{ ...membership, key: 'b'.repeat(64) }, { ...membership, joinedAt: 11 }]) {
     const next = connect(37, { kept: saved }, JANE, changed);
     await next.connected('restart');
+    expect(next.feed.membershipId).not.toEqual(first.feed.membershipId);
     expect(next.feed.now.outbox).toEqual([]);
     next.feed.close();
   }
