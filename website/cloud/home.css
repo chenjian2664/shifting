@@ -2397,7 +2397,7 @@ h2 {
 }
 .race .stage {
   display: grid;
-  grid-template-columns: 11.1% minmax(0, 1fr);
+  grid-template-columns: 10% minmax(0, 1fr);
   column-gap: 24px;
   contain: none;
 }
@@ -2412,7 +2412,7 @@ h2 {
   position: relative;
   grid-column: 1 / -1;
   overflow: hidden;
-  height: 268px;
+  height: 288px;
   border-radius: 24px;
   background: oklch(0.968 0.007 250);
 }
@@ -2421,51 +2421,57 @@ h2 {
   height: 168px;
   margin-bottom: 40px;
 }
-/* 54 hours from Monday noon, each in its own light, with every day's sun and every night's moon. */
+/* 60 hours from Monday noon, each in its own light, with every day's sun and every night's moon. */
 .daylight {
   --sun: #ffe873 0 11px, #facc15 17px, transparent 18px;
   --moon: oklch(0.94 0.02 250) 0 10px, transparent 11px;
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 7.6% 34%, var(--sun)), radial-gradient(circle at 44.4% 22%, var(--sun)),
-    radial-gradient(circle at 88.9% 22%, var(--sun)), radial-gradient(circle at 22.2% 26%, var(--moon)),
-    radial-gradient(circle at 66.7% 26%, var(--moon)), linear-gradient(transparent, oklch(1 0 0 / 24%) 58%),
+    radial-gradient(circle at 6.8% 34%, var(--sun)), radial-gradient(circle at 40% 22%, var(--sun)),
+    radial-gradient(circle at 80% 22%, var(--sun)), radial-gradient(circle at 20% 26%, var(--moon)),
+    radial-gradient(circle at 60% 26%, var(--moon)), linear-gradient(transparent, oklch(1 0 0 / 24%) 58%),
     linear-gradient(
       to right,
       oklch(0.82 0.085 243),
-      oklch(0.89 0.05 238) 4%,
-      oklch(0.93 0.04 80) 7.4%,
-      oklch(0.89 0.095 80) 9.8%,
-      oklch(0.83 0.1 52) 11.2%,
-      oklch(0.62 0.09 325) 12.8%,
-      oklch(0.36 0.09 285) 15%,
-      oklch(0.2 0.05 268) 18.5%,
-      oklch(0.2 0.05 268) 28%,
-      oklch(0.36 0.09 285) 31.5%,
-      oklch(0.68 0.1 350) 33.6%,
-      oklch(0.88 0.075 60) 35.6%,
-      oklch(0.91 0.04 235) 38.5%,
-      oklch(0.82 0.085 243) 44.4%,
-      oklch(0.89 0.05 238) 50%,
-      oklch(0.93 0.04 80) 51.9%,
-      oklch(0.89 0.095 80) 54.3%,
-      oklch(0.83 0.1 52) 55.7%,
-      oklch(0.62 0.09 325) 57.3%,
-      oklch(0.36 0.09 285) 59.5%,
-      oklch(0.2 0.05 268) 63%,
-      oklch(0.2 0.05 268) 72.4%,
-      oklch(0.36 0.09 285) 76%,
-      oklch(0.68 0.1 350) 78.1%,
-      oklch(0.88 0.075 60) 80.1%,
-      oklch(0.91 0.04 235) 83%,
-      oklch(0.82 0.085 243) 88.9%,
-      oklch(0.87 0.06 240)
+      oklch(0.89 0.05 238) 3.6%,
+      oklch(0.93 0.04 80) 6.7%,
+      oklch(0.89 0.095 80) 8.8%,
+      oklch(0.83 0.1 52) 10.1%,
+      oklch(0.62 0.09 325) 11.5%,
+      oklch(0.36 0.09 285) 13.5%,
+      oklch(0.2 0.05 268) 16.7%,
+      oklch(0.2 0.05 268) 25.2%,
+      oklch(0.36 0.09 285) 28.4%,
+      oklch(0.68 0.1 350) 30.2%,
+      oklch(0.88 0.075 60) 32%,
+      oklch(0.91 0.04 235) 34.6%,
+      oklch(0.82 0.085 243) 40%,
+      oklch(0.89 0.05 238) 45%,
+      oklch(0.93 0.04 80) 46.7%,
+      oklch(0.89 0.095 80) 48.9%,
+      oklch(0.83 0.1 52) 50.1%,
+      oklch(0.62 0.09 325) 51.6%,
+      oklch(0.36 0.09 285) 53.6%,
+      oklch(0.2 0.05 268) 56.7%,
+      oklch(0.2 0.05 268) 65.2%,
+      oklch(0.36 0.09 285) 68.4%,
+      oklch(0.68 0.1 350) 70.3%,
+      oklch(0.88 0.075 60) 72.1%,
+      oklch(0.91 0.04 235) 74.7%,
+      oklch(0.82 0.085 243) 80%,
+      oklch(0.89 0.05 238) 85%,
+      oklch(0.93 0.04 80) 86.8%,
+      oklch(0.89 0.095 80) 88.9%,
+      oklch(0.83 0.1 52) 90.2%,
+      oklch(0.62 0.09 325) 91.6%,
+      oklch(0.36 0.09 285) 93.6%,
+      oklch(0.2 0.05 268) 96.7%
     );
 }
 .ours .daylight {
   right: auto;
-  width: 900.9%;
+  width: 1000%;
 }
 .track .hills {
   bottom: 0;
@@ -2490,7 +2496,7 @@ h2 {
   animation: run 11s linear;
 }
 .track.ours > .on {
-  animation-duration: 1.22s;
+  animation-duration: 1.1s;
 }
 .race:not(.going) .on {
   animation-play-state: paused;
@@ -2514,7 +2520,7 @@ h2 {
 .track li {
   position: absolute;
   top: 34%;
-  bottom: 20px;
+  bottom: 14px;
   left: var(--at);
   display: flex;
   flex-direction: column;
@@ -2556,20 +2562,23 @@ h2 {
   vertical-align: -3px;
 }
 .track li:nth-child(1) {
-  --at: 8.9%;
+  --at: 8%;
 }
 .track li:nth-child(2) {
-  --at: 39.8%;
+  --at: 35.8%;
 }
 .track li:nth-child(3) {
-  --at: 50%;
-  bottom: 64px;
+  --at: 45%;
 }
 .track li:nth-child(4) {
-  --at: 84.3%;
+  --at: 75.8%;
 }
 .track li:nth-child(5) {
-  --at: 92.6%;
+  --at: 83.3%;
+}
+/* The second of a day stands above the words of the first. */
+.track li:is(:nth-child(3), :nth-child(5)) {
+  bottom: 56px;
 }
 .race .there {
   align-self: center;
@@ -2854,15 +2863,20 @@ h2 {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   padding: 9px 11px;
   border: 1px solid var(--edge);
   border-radius: 10px;
   white-space: nowrap;
 }
 .file b {
+  overflow: hidden;
+  min-width: 0;
   font-weight: 500;
+  text-overflow: ellipsis;
 }
 .file small {
+  flex: none;
   margin-left: auto;
   color: var(--quiet);
   font-size: 0.75rem;
