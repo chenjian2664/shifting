@@ -462,6 +462,9 @@ class TestHostileDevices
         fake.connect(port).send(new Hello(fake.hello(TestServerSocket.HOST)));
         assertThat(fake.closeCode()).isEqualTo(4401);
         jane.send(jane.member(phone, clock.millis()));
+        // Refused before the phone says anything: that comes over another connection, and could be read first.
+        jane.send(new ChangesAsked(UUID.randomUUID(), 0));
+        assertThat(jane.next()).isInstanceOf(Changes.class);
         long before = accountsHeard(jane);
         phone.send(new Paired(jane.id));
         // That Mac hears its account anew, and notes whom it doesn't find there.
