@@ -96,6 +96,8 @@ import { reviewCommentDiffLines, useReviewCommentDiff } from './reviewCommentDif
 import { mergePullRequestWriteDetail, type PullDetailUpdater } from './pullDetail';
 import { errorMessage } from '../errorMessage';
 import { CopyDetails, inShort } from '../ErrorDetails';
+import { pullOn, ShareProgress } from '../chat/ShareProgress';
+import { sinceReview } from '../reviews/model';
 import PullRequestHeader, { LineDelta, type PrivateThreadsChoice } from './PullRequestHeader';
 import { usePullRequestTaskActions } from './PullRequestTaskActions';
 import PullRowItem from './PullRowItem';
@@ -404,7 +406,8 @@ function PullsContent({
   onClose,
   reviewWorkspace,
 }: {
-  initialPr?: { repo: string; number: number };
+  /** With `commits` it opens on what these changed. */
+  initialPr?: { repo: string; number: number; commits?: { first: string; last: string } };
   /** Opens an exact retained review from the workspace Tasks list. */
   initialReviewId?: string;
   /** That review when the caller has just read it; only the first load uses it, so a retry reads it again. */
@@ -907,6 +910,13 @@ function PullsContent({
     active: paneOpen && detailTab === 'files' && detail !== null,
     revision: diffRevision,
   });
+  const { selectCommit } = changes;
+  const asked = initialPr?.commits;
+  useEffect(() => {
+    if (asked === undefined) return;
+    selectCommit(asked.first, asked.last);
+    setDetailTab('files');
+  }, [asked, selectCommit]);
 
   const updateSelectedDetail = useCallback<PullDetailUpdater>((repo, number, update) => {
     updateDetail(repo, number, current => {
@@ -1039,7 +1049,7 @@ function PullsContent({
   });
 
   const taskActions = usePullRequestTaskActions({
-    repo: selectedPr?.repo, number: selectedPr?.number, title: detail?.title ?? selectedPr?.title, authored, open: (detail ?? selectedPr)?.state?.toLowerCase() === 'open',
+    repo: selectedPr?.repo, number: selectedPr?.number, title: detail?.title ?? selectedPr?.title, pr: selectedPr, authored, open: (detail ?? selectedPr)?.state?.toLowerCase() === 'open',
     workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: currentReviewContext?.developerTask != null,
     onRetryContext: retryReviewContext, onOpen: target => leave(() => openInPlace(target, asPage)),
   });
@@ -1157,6 +1167,8 @@ function PullsContent({
     act={<>
       {run?.tools}
       <TaskButtons tasks={work.tasks} start={headerStarts} />
+      {reviewable && <ShareProgress pull={pullOn(selectedPr)} {...authored ? { kind: 'task', source: developerTask && { kind: 'task', taskId: developerTask.taskId, workspaceId: developerTask.workspaceId } }
+        : { kind: 'review', source: review !== null && review.replay === undefined ? { kind: 'review', reviewId: review.id, workspaceId: review.workspaceId } : { kind: 'person' }, whom: [selectedPr.author], again: ownReview !== null && sinceReview(detail?.recentActivity ?? [], viewerLogin) !== null }} />}
       {(reviewReady || !authored) && (detail ?? selectedPr).state?.toLowerCase() === 'open' && <SubmitReviewButton {...reviewProps} pr={selectedPr} quiet={ownReview === 'approved' && !reviewReady} />}
       {detail === null ? <MergePlace pr={selectedPr} quiet={ownReview === 'awaited'} /> : <MergeButton key={detail.id} pr={selectedPr} detail={detail} quiet={ownReview === 'awaited'} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} mergeVerdict={review?.mergeVerdict}
         conflictFix={reviewWorkspace === undefined && workspaceId !== undefined ? { workspaceId, developerTask: currentReviewContext?.developerTask ?? null, authored } : undefined} />}

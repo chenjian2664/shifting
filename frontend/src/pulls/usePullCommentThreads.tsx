@@ -18,7 +18,7 @@ import { createPortal } from 'react-dom';
 import AddRepoModal from '../AddRepoModal';
 import { useAgentAvailability } from '../agents/availability';
 import { useTaskDiscussions } from '../agents/discussions/useTaskDiscussions';
-import { commentFixInstructions, commentFixPrompt, requestTaskFix } from '../agents/taskFix';
+import { fixComments } from './fixComments';
 import { given } from '../assistant/questionFiles';
 import { settingsRoute } from '../settings/routes';
 import type { AddedFile, AgentTaskDto, PullRequestDto } from '../types';
@@ -95,17 +95,7 @@ export function usePullCommentThreads({ pr, fixable, workspaceId, review, task, 
     fixDisabledReason: contextReason ?? (workspaceId === undefined ? `Watch ${pr.repo} to start a development task on it.` : null),
     fix: !fixable || !availability.any ? undefined : async (comment, launch) => {
       if (workspaceId === undefined) throw new Error(`Watch ${pr.repo} to start a development task on it.`);
-      // Read again on each click: an earlier comment may have started the task, and a completed one takes no more turns.
-      const found = await window.bridge.findPullRequestTask(workspaceId, pr.repo, pr.number);
-      let target = found !== null && (await window.bridge.getAgentTask(found.taskId, found.workspaceId)).state !== 'COMPLETED' ? found : null;
-      if (target === null) {
-        if (launch === undefined) return 'choose-agent';
-        target = await window.bridge.assignPullRequestAgent(workspaceId, pr.repo, pr.number, false, launch);
-        if (current.current === scope) onReload();
-      }
-      const message = commentFixPrompt(comment);
-      await requestTaskFix(window.bridge, fixKeys.current, message, target.taskId, target.workspaceId, message, commentFixInstructions.trim());
-      return target;
+      return fixComments({ workspaceId, repo: pr.repo, number: pr.number }, [comment], fixKeys.current, launch, () => { if (current.current === scope) onReload(); });
     },
     ask: async (key, question, to, shared = [], files) => {
       if (sendDisabledReason !== null) throw new Error(sendDisabledReason);

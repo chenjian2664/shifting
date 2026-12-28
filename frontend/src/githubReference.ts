@@ -121,7 +121,8 @@ export type ZoomedReference =
   /** An agent review's own conversation, opened over the task that shows its status. */
   | { kind: 'review'; workspaceId: string; reviewId: string }
   | { kind: 'cherry-pick'; workspaceId: string; executionId: string }
-  | { kind: 'pull'; repo: string; number: number; workspaceId?: string; accountId?: number; reviewId?: string }
+  /** With `commits` it opens on what these changed. */
+  | { kind: 'pull'; repo: string; number: number; workspaceId?: string; accountId?: number; reviewId?: string; commits?: { first: string; last: string } }
   /** `work` opens an Epic on its Work tab, as the Epic drawer does. */
   | { kind: 'issue'; repo: string; number: number; workspaceId: string; work?: boolean }
   /**

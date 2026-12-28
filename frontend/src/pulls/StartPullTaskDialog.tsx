@@ -15,6 +15,8 @@ import { useEffect, useState } from 'react';
 import { AUTOMATION_STEPS } from '../agents/developmentAutomation';
 import { itemStartProviders, LaunchFields, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
 import { lastTaskStart, rememberTaskStart, type PreferredAgent } from '../agents/taskStartPreferences';
+import type { WorkSource } from '../chat/sharedWork';
+import { pullOn, useShareStart } from '../chat/ShareProgress';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { errorMessage } from '../errorMessage';
 import type { DevelopmentAutomationDto } from '../types';
@@ -24,7 +26,7 @@ import '../css/start-item.css';
 export type PullTaskLaunch = { laneId: string; model: string; effort: string | null; level?: DevelopmentAutomationDto['level'] };
 
 /** Asks which agent takes a pull request's new task, with the last choices filled in, before anything starts. */
-export default function StartPullTaskDialog({ kind, workspaceId, repo, title, number, authored, onStart, onCancel }: {
+export default function StartPullTaskDialog({ kind, workspaceId, repo, title, number, authored, pr, onStart, onCancel }: {
   kind: 'development' | 'review';
   workspaceId: string;
   repo: string;
@@ -32,7 +34,10 @@ export default function StartPullTaskDialog({ kind, workspaceId, repo, title, nu
   number: number;
   /** Whether the pull request is the user's own. */
   authored: boolean;
-  onStart: (launch: PullTaskLaunch) => Promise<void>;
+  /** As a chat can have mentioned it, whose people may see how far it is. */
+  pr?: Parameters<typeof pullOn>[0] & { author: string | null };
+  /** Answers with what it started. */
+  onStart: (launch: PullTaskLaunch) => Promise<WorkSource>;
   onCancel: () => void;
 }): React.JSX.Element {
   const [defaults, setDefaults] = useState<{ agent?: PreferredAgent; automation: DevelopmentAutomationDto | null } | null>(null);
@@ -59,11 +64,13 @@ export default function StartPullTaskDialog({ kind, workspaceId, repo, title, nu
   const providers = choice.providers && itemStartProviders(choice.providers, workspaceId);
   const ready = launchReady(providers, choice.laneId, choice.model);
   const automates = !review && authored;
+  const { control, share } = useShareStart({ kind: review ? 'review' : 'task', pull: pullOn(pr), whom: review ? [pr?.author] : [] });
   const start = async () => {
+    const since = Date.now();
     setBusy(true);
     setError(null);
     try {
-      await onStart({ ...choice.launch, ...automates ? { level } : {} });
+      await share(await onStart({ ...choice.launch, ...automates ? { level } : {} }), since);
       if (automates && defaults?.automation) rememberTaskStart({ workspaceId, ...choice.launch, automation: { ...defaults.automation, level } });
     }
     catch (failure) { setError(errorMessage(failure)); setBusy(false); }
@@ -87,5 +94,6 @@ export default function StartPullTaskDialog({ kind, workspaceId, repo, title, nu
         {!review && !authored && <small className="start-item__says">This is someone else’s pull request. The agent works on its own local branch, and nothing is pushed unless you ask.</small>}
       </div>
     </div>
+    {control}
   </ConfirmDialog>;
 }

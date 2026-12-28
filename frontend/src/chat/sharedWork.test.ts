@@ -21,7 +21,7 @@ const [JANE, SAM] = [{ id: 1002, login: 'jane-example' }, { id: 1003, login: 'sa
 const T0 = Date.UTC(2026, 11, 28, 8, 50);
 const at = (minutes: number) => T0 + minutes * 60_000;
 const FIX: ShareRequest = { conversation: TALK, source: { kind: 'task', taskId: 'task', workspaceId: 'ws' }, about: { kind: 'fix', pull: 'owner/repo#41', comments: [2100000001], whom: [JANE.id], again: false }, since: T0 };
-const REVIEW: ShareRequest = { conversation: TALK, source: { kind: 'review', reviewId: 'review' }, about: { kind: 'review', pull: 'owner/repo#41', comments: [], whom: [JANE.id], again: true }, since: T0 };
+const REVIEW: ShareRequest = { conversation: TALK, source: { kind: 'review', reviewId: 'review', workspaceId: 'workspace' }, about: { kind: 'review', pull: 'owner/repo#41', comments: [], whom: [JANE.id], again: true }, since: T0 };
 
 type Activity = PullRequestDetailDto['recentActivity'];
 const event = (eventType: string, actor: string, minutes: number, more: { remoteId?: number } & Record<string, unknown> = {}) => {

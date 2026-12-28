@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useAgentAvailability } from '../agents/availability';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Failure, Spinner, useWaiting } from '@shifting/ui/slate';
 import { CodeXml, Eye } from 'lucide-react';
 import type { PageTarget } from '../workListOpening';
@@ -20,15 +20,18 @@ import { errorMessage } from '../errorMessage';
 import { say } from '../said';
 import { findConversationReview } from '../agents/agentConversations';
 import type { PullRequestTaskLink } from '../types';
+import type { WorkSource } from '../chat/sharedWork';
 import type { AgentReviewDto } from './agent-review/contracts';
 import type { MoreChoice } from '../home/MoreMenu';
 import StartPullTaskDialog, { type PullTaskLaunch } from './StartPullTaskDialog';
 
 /** Starting a task on a pull request: one that develops it and one that reviews it, each while it has none and each from its own dialog. A closed pull request starts none. */
-export function usePullRequestTaskActions({ repo, number, title, authored, open: accepting, workspaceId, loading, contextError, existingTask, review, onOpen, onRetryContext }: {
+export function usePullRequestTaskActions({ repo, number, title, pr, authored, open: accepting, workspaceId, loading, contextError, existingTask, review, onOpen, onRetryContext }: {
   repo: string | undefined;
   number: number | undefined;
   title: string | undefined;
+  /** As a chat can have mentioned it. */
+  pr?: ComponentProps<typeof StartPullTaskDialog>['pr'] | null;
   authored: boolean;
   open: boolean;
   workspaceId?: string;
@@ -90,16 +93,22 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
       }
     }
   };
-  const start = async (kind: 'development' | 'review', { level, ...launch }: PullTaskLaunch) => {
-    if (workspaceId === undefined || repo === undefined || number === undefined) return;
+  const start = async (kind: 'development' | 'review', workspace: string, at: { repo: string; number: number }, { level, ...launch }: PullTaskLaunch): Promise<WorkSource> => {
     const current = generation.current;
-    const target = kind === 'development'
-      ? taskTarget(await window.bridge.assignPullRequestAgent(workspaceId, repo, number, !authored, { ...launch, level }))
-      : reviewTarget(await window.bridge.startAgentReview(workspaceId, repo, number, undefined, { ...launch, serviceTier: null }));
-    // Leaving the PR suppresses navigation, not the task the click started.
-    if (current !== generation.current) return;
-    setStarting(null);
-    onOpen(target);
+    const shown = (target: PageTarget) => {
+      // Leaving the PR suppresses navigation, not the task the click started.
+      if (current !== generation.current) return;
+      setStarting(null);
+      onOpen(target);
+    };
+    if (kind === 'review') {
+      const found = await window.bridge.startAgentReview(workspace, at.repo, at.number, undefined, { ...launch, serviceTier: null });
+      shown(reviewTarget(found));
+      return { kind, reviewId: found.id, workspaceId: found.workspaceId };
+    }
+    const { taskId, workspaceId: owner } = await window.bridge.assignPullRequestAgent(workspace, at.repo, at.number, !authored, { ...launch, level });
+    shown({ kind: 'task', workspaceId: owner, taskId });
+    return { kind: 'task', taskId, workspaceId: owner, lane: launch.laneId };
   };
   const blocked = loading || own.loading ? 'Loading workspace…' : contextError !== null ? `Workspace unavailable: ${contextError}`
     : workspaceId === undefined ? 'Add a workspace for this repository to use agent tasks' : null;
@@ -112,8 +121,8 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
       hint: '', title: blocked ?? undefined, disabled: blocked !== null || busy !== null && busy !== kind, pending: busy === kind, run: () => { void open(kind); } })),
     notes: contextError !== null && <Failure line title="Couldn’t load its tasks" why={contextError} onRetry={onRetryContext} />,
     dialog: <>
-      {starting !== null && workspaceId !== undefined && repo !== undefined && number !== undefined && <StartPullTaskDialog key={starting} kind={starting} workspaceId={workspaceId} repo={repo} title={title ?? ''} number={number} authored={authored}
-        onStart={launch => start(starting, launch)} onCancel={() => setStarting(null)} />}
+      {starting !== null && workspaceId !== undefined && repo !== undefined && number !== undefined && <StartPullTaskDialog key={starting} kind={starting} workspaceId={workspaceId} repo={repo} title={title ?? ''} number={number} authored={authored} pr={pr ?? undefined}
+        onStart={launch => start(starting, workspaceId, { repo, number }, launch)} onCancel={() => setStarting(null)} />}
     </>,
   };
 }

@@ -16,7 +16,9 @@ import type { GitHubReference, GitHubReferencePreview } from '../githubReference
 import { pollVisible } from '../ide/pollVisible';
 import { loadPreview } from '../pulls/MarkdownBody';
 import { mergePullRequestDetailStatus } from '../pulls/usePullRequestDetail';
+import type { PullRequestDetailDto } from '../types';
 import { itemKey } from './links';
+import { keptMap } from '../home/keptMap';
 import { createListeners } from '../listeners';
 
 /** What a chat links is read again this often, and only while it's on screen. */
@@ -32,6 +34,23 @@ const asked = new Map<string, number>();
 const { subscribe, notify } = createListeners();
 let changes = 0;
 
+/** Which checks failed as this Mac last saw a pull request's fail, since when, and when all passed after it: GitHub itself only says how they stand now. */
+export const checksSeen = keptMap('shifting.chat-checks', 60, (value): value is { at: number; checks: string[]; passedAt?: number } =>
+  typeof (value as { at?: unknown } | null)?.at === 'number' && Array.isArray((value as { checks?: unknown }).checks));
+
+export function seeChecks(key: string, { checkRuns }: Pick<PullRequestDetailDto, 'checkRuns'>): void {
+  const known = checksSeen.get(key);
+  const failed = checkRuns.filter(({ category }) => category === 'failing');
+  const at = Math.max(0, ...(failed.length > 0 ? failed : checkRuns).map(({ completedAt }) => Date.parse(completedAt ?? '') || 0));
+  if (at === 0) return;
+  if (failed.length > 0) {
+    const checks = [...new Set(failed.flatMap(({ name }) => name ?? []))];
+    const goesOn = known !== undefined && known.passedAt === undefined;
+    if (!goesOn || known.checks.join('\n') !== checks.join('\n')) checksSeen.set(key, { at: goesOn ? known.at : at, checks });
+  }
+  else if (known !== undefined && known.passedAt === undefined && at > known.at && checkRuns.every(({ category }) => category !== 'pending' && category !== 'cancelled')) checksSeen.set(key, { ...known, passedAt: at });
+}
+
 function hold(key: string, preview: GitHubReferencePreview | null): void {
   // A read that fails later, such as offline, keeps what's shown.
   const next = preview ?? held.get(key) ?? null;
@@ -39,6 +58,7 @@ function hold(key: string, preview: GitHubReferencePreview | null): void {
   held.set(key, next);
   const [oldest] = held.keys();
   if (held.size > MOST_HELD) held.delete(oldest);
+  if (next?.kind === 'pull') seeChecks(key, next.detail);
   changes++;
   notify();
 }

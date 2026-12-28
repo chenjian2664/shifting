@@ -32,8 +32,7 @@ import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import { ProviderAvatar } from '../agents/ProviderIcon';
 import type { FixableComment } from '../agents/taskFix';
 import type { TaskLaunch } from '../agents/AgentTasksView';
-import { LaunchFields, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
-import { ConfirmDialog } from '../ConfirmDialog';
+import StartFixDialog from './StartFixDialog';
 import { zoomReference } from '../githubReference';
 
 /**
@@ -238,17 +237,19 @@ export function FixWithAgent({ fix, comment, workspaceId, disabledReason }: {
   const [state, setState] = useState<'idle' | 'choosing' | 'sending' | 'sent'>('idle');
   const [task, setTask] = useState<PullRequestTaskLink | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const send = async (launch?: TaskLaunch): Promise<void> => {
+  const send = async (launch?: TaskLaunch): Promise<PullRequestTaskLink | null> => {
     setState('sending');
     setError(null);
     try {
       const result = await fix(comment, launch);
       if (typeof result !== 'string') setTask(result);
       setState(result === 'choose-agent' ? 'choosing' : 'sent');
+      return typeof result === 'string' ? null : result;
     }
     catch (cause) {
       setError(errorMessage(cause));
       setState('idle');
+      return null;
     }
   };
   if (task !== null) {
@@ -263,24 +264,9 @@ export function FixWithAgent({ fix, comment, workspaceId, disabledReason }: {
       onClick={() => { void send(); }}>
       <CodeXml aria-hidden="true" />{state === 'sent' ? 'Sent to agent' : 'Fix'}
     </Button>
-    {state === 'choosing' && workspaceId !== undefined && <StartFixDialog workspaceId={workspaceId} author={comment.author}
-      onConfirm={launch => { void send(launch); }} onCancel={() => setState('idle')} />}
+    {state === 'choosing' && workspaceId !== undefined && <StartFixDialog workspaceId={workspaceId} comments={[comment]}
+      onStart={send} onCancel={() => setState('idle')} />}
   </>;
-}
-
-function StartFixDialog({ workspaceId, author, onConfirm, onCancel }: {
-  workspaceId: string;
-  author: string;
-  onConfirm: (launch: TaskLaunch) => void;
-  onCancel: () => void;
-}) {
-  const choice = useLaunchChoice(workspaceId);
-  return <ConfirmDialog title="Start a task to fix this comment?" confirmLabel="Start task"
-    confirmDisabled={!launchReady(choice.providers, choice.laneId, choice.model)}
-    onConfirm={() => onConfirm(choice.launch)} onCancel={onCancel}>
-    <p>Choose the agent for this pull request&rsquo;s development task. It starts with {author}&rsquo;s comment.</p>
-    <LaunchFields {...choice} fieldClassName="sh-confirm-dialog__choice" />
-  </ConfirmDialog>;
 }
 
 /**

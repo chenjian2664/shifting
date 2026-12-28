@@ -26,6 +26,7 @@ import type { CommitRange, DiffAgentComment } from '../pulls/PullChanges';
 import { usePointTarget } from '../assistant/pointTargets';
 import { say } from '../said';
 import StarButton from '../starred/StarButton';
+import { pullOn, ShareProgress } from '../chat/ShareProgress';
 import { PendingReviewComments, type PendingReviewCommentChange } from '../pulls/ReviewDrafts';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
 import { isDeepSeekKeyLane, providerAvailable } from '../settings/model';
@@ -594,7 +595,7 @@ export function AgentTaskBody({
   const named = useRef<HTMLHeadingElement>(null);
   usePointTarget(named, task === null ? null : { kind: 'task', ref: `task:${task.id}`, label: task.title });
   const bar = <TaskBar status={taskStatus} menu={taskChoices} sign={<RefreshMark className="work-head__sign" reading={looking} failed={looking ? null : pullRequestError} />} onClose={taskPr === null || status === 'loading' ? undefined : closeTalk} actions={panelOpen ? undefined : headerAction}
-    star={task !== null && taskPr === null && <StarButton card={{ target: { kind: 'task', workspaceId: task.workspaceId, taskId: task.id }, title: task.title, meta: repository === null ? 'Task' : `Task · ${repository}` }} />}
+    star={<>{task !== null && <ShareProgress pull={pullOn(taskPr)} source={{ kind: 'task', taskId: task.id, workspaceId: task.workspaceId, lane: task.laneId }} kind="task" />}{task !== null && taskPr === null && <StarButton card={{ target: { kind: 'task', workspaceId: task.workspaceId, taskId: task.id }, title: task.title, meta: repository === null ? 'Task' : `Task · ${repository}` }} />}</>}
     title={rename.editing ? <input className="work-head__rename" {...rename.inputProps} />
       : <h1 ref={named} className={`task-bar__title${task?.titleSource === 'PROVISIONAL' ? ' is-provisional' : ''}`} title={task?.title}>{task?.title ?? 'Agent task'}</h1>}
     marks={<>

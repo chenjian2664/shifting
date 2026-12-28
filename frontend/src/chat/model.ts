@@ -15,6 +15,7 @@ import { hiddenBy, inShort, type ChatConversation, type ChatGroup, type ChatMess
 import { clock, plural, shortDate, weekdayName } from '@shifting/ui/displayText';
 import { itemKey, linksOf, MOST_CARDS, topicAbout, withNumbers } from './links';
 import type { ReviewLine } from './reviewLines';
+import { readersOf, showsWork, workLine, workQuote, type Readers, type WorkMessage } from './work';
 
 export const CHAT_ROUTE = /^#\/chats(?:\/(memo|requests|reports|[1-9]\d*|topic\/[0-9a-f-]{36}|join\/[A-Za-z0-9_-]{22}))?$/;
 export const MEMO_ROUTE = '#/chats/memo';
@@ -68,8 +69,24 @@ export function waitingCount(state: ChatState): number {
 
 /** What was said there is gone, where chat isn't kept for good. Two people's chat starts with its first message, and a topic counts its own. */
 const allGone = ({ topic, messages }: ChatConversation): boolean => messages.length === 0 && topic?.last !== 0;
-// A new topic waits for its first message at the top.
-const lastAt = (conversation: ChatConversation): number => conversation.messages.at(-1)?.sentAt ?? (allGone(conversation) ? 0 : Infinity);
+/** Since when someone's work stands as it does: as the server saw it, or by the clock of its computer, which may be ahead of the server's. */
+const workAt = ({ sentAt, editedAt = sentAt, work: { end, awaySince, now } }: WorkMessage): number =>
+  end?.how === 'unshared' ? end.at : awaySince ?? Math.min(editedAt, end?.at ?? now?.since ?? sentAt);
+/**
+ * What stands for a chat in the list, and since when: between two people how far someone's work is while it goes on, or how it ended where nothing
+ * was said since; else its last words. In a group so much goes on that only words count.
+ */
+function lastIn({ messages, topic }: Pick<ChatConversation, 'messages' | 'topic'>): { message: ChatMessage; at: number } | undefined {
+  const words = messages.findLast(({ work }) => work === undefined);
+  const last = words && { message: words, at: words.sentAt };
+  if (words !== undefined && topic !== undefined) return last;
+  const works = messages.flatMap(message => showsWork(message) ? [{ message, at: workAt(message) }] : []);
+  return works.findLast(({ message: { work } }) => work.now !== undefined && work.awaySince === undefined)
+    ?? works.reduce((latest, next) => latest === undefined || next.at > latest.at ? next : latest, last);
+}
+// A new topic waits for its first message at the top. Work that goes on leaves its chat where it is: it would move up with each step.
+const lastAt = (conversation: ChatConversation): number => Math.max(...conversation.messages.slice(-1).map(({ sentAt }) => sentAt),
+  ...conversation.topic === undefined ? conversation.messages.flatMap(message => showsWork(message) && message.work.end !== undefined ? [workAt(message)] : []) : [], conversation.messages.length > 0 ? 0 : allGone(conversation) ? 0 : Infinity);
 // Two without a message are equal, which Infinity - Infinity doesn't say.
 const newestFirst = (one: ChatConversation, next: ChatConversation): number => lastAt(one) === lastAt(next) ? 0 : lastAt(next) - lastAt(one);
 
@@ -161,15 +178,29 @@ export const nothingIn = (people: ChatPeople | null, conversation: ChatConversat
 const shortly = (message: Pick<ChatMessage, 'text' | 'files'>): string => message.files === undefined ? wordsOf(message) : inShort(message.files);
 
 /** A chat's last words on one line, in a group with who said them: those `going` there now, as files can take a while. */
-export function preview(people: ChatPeople | null, conversation: ChatConversation, going?: ChatOutgoing): string {
-  if (going !== undefined) return `You: ${shortly(going)}`;
-  const last = conversation.messages.at(-1);
-  if (last === undefined) return nothingIn(people, conversation, conversation.topic === undefined ? '' : 'No messages yet');
+export const preview = (people: ChatPeople | null, conversation: ChatConversation, going?: ChatOutgoing): string => rowOf(people, conversation, going).words;
+
+/** The same with since when it stands so, and for someone's work how it does. */
+export function rowOf(people: ChatPeople | null, conversation: ChatConversation, going?: ChatOutgoing): { words: string; at?: number; tone?: ReturnType<typeof workLine>['tone'] } {
+  if (going !== undefined) return { words: `You: ${shortly(going)}`, at: going.sentAt };
+  const shown = lastIn(conversation);
+  if (shown === undefined) return { words: nothingIn(people, conversation, conversation.topic === undefined ? '' : 'No messages yet') };
+  if (showsWork(shown.message) && hiddenBy(people, conversation, shown.message) === null) {
+    const { words, tone } = workLine(shown.message, readersOf(conversation));
+    return { words: ledBy(conversation, shown.message, words), tone, at: shown.at };
+  }
+  return { words: saidLast(people, conversation, shown.message), at: shown.at };
+}
+
+/** With who said it, where that could be anyone. */
+const ledBy = (conversation: ChatConversation, { from }: ChatMessage, words: string): string => conversation.topic === undefined || from.id === conversation.members[0]?.github.id ? words : `${from.login}: ${words}`;
+
+function saidLast(people: ChatPeople | null, conversation: ChatConversation, last: ChatMessage): string {
   const you = conversation.members[0]?.github;
   if (last.event === 'joined' && conversation.topic === undefined && last.from.id !== you?.id) return CAME;
   if (last.event !== undefined) return eventText(last, you, conversation.topic === undefined);
   const words = keptWords(people, conversation, last) ?? shortly(last);
-  return last.from.id === you?.id ? `You: ${words}` : conversation.topic === undefined ? words : `${last.from.login}: ${words}`;
+  return last.from.id === you?.id ? `You: ${words}` : ledBy(conversation, last, words);
 }
 
 /** What's pinned, but for a note that's still locked here: it has nothing to say yet. */
@@ -192,6 +223,9 @@ export const wordsOf = ({ text, files, deleted }: Pick<ChatMessage, 'text'> & Pa
   .replace(/(\*\*|__|~~|(?<!`)`+(?!`))(?=\S)((?:(?!\1)[^])*\S)\1/g, '$2')
   .replace(/(?<![\p{L}\p{N}*_])([*_])(?=\S)([^*_\n]*\S)\1(?![\p{L}\p{N}*_])/gu, '$2'))
   .replace(/\s+/g, ' ').trim();
+
+/** What a message says where it's quoted, pinned or found: its words, or how far the work is that it shows. */
+export const quoteOf = (message: Pick<ChatMessage, 'text'> & Partial<ChatMessage>, readers: Readers): string => showsWork(message) ? workQuote(message, readers) : wordsOf(message);
 
 /** What someone did in a chat instead of saying something, as a line in it. Between two people, whoever joined came to the server with the other's code. */
 export function eventText({ event, from, text }: Pick<ChatMessage, 'event' | 'from' | 'text'>, you: RemoteGitHubUser | undefined, between: boolean): string {
@@ -261,7 +295,7 @@ export function logRows(messages: ChatMessage[], outbox: ChatOutgoing[], me: Rem
     const before = all[index - 1]?.message;
     const { message } = row;
     const day = before === undefined || dayOf(before.sentAt) !== dayOf(message.sentAt) ? dayLabel(message.sentAt, now) : undefined;
-    const isNew = !marked && message.number !== undefined && message.number > readTo && message.from.id !== me.id && message.event === undefined;
+    const isNew = !marked && message.number !== undefined && message.number > readTo && message.from.id !== me.id && message.event === undefined && message.work === undefined;
     marked ||= isNew;
     return { ...row, day, isNew, continued: day === undefined && !isNew && before?.from.id === message.from.id && message.replyTo === undefined
       && said(row) && said(all[index - 1]) && message.sentAt - before.sentAt < SAME_BREATH_MS };

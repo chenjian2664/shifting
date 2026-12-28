@@ -17,6 +17,7 @@ import { Eye, RotateCcw } from 'lucide-react';
 import { AgentSetupNotice, usableAgentProviders, useAgentAvailability } from '../../agents/availability';
 import { ModelPicker } from '../../agents/ModelPicker';
 import { ProviderPicker } from '../../agents/ProviderPicker';
+import { pullOn, useShareStart } from '../../chat/ShareProgress';
 import { errorMessage } from '../../errorMessage';
 import { laneDefaults } from '../../settings/model';
 import type { ModelProviderDto, PullRequestDetailDto } from '../../types';
@@ -67,8 +68,10 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
   const providers = catalog?.providers ?? [];
   const provider = providers.find(item => item.id === selected?.laneId);
   const ready = provider?.models.some(model => model.id === selected?.model) === true;
+  const { control, share } = useShareStart({ kind: 'review', pull: pullOn(detail), whom: [detail.author] });
   const start = async () => {
     if (!ready || selected === null || submitting.current) return;
+    const since = Date.now();
     submitting.current = true;
     setStarting(true);
     setError(null);
@@ -76,6 +79,7 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
       const review = await window.bridge.startAgentReview(workspaceId, detail.repo, detail.number, commits, selected);
       recordReviewAttentionAction(review, 'prompt');
       if (mounted.current) onReviewChange(review);
+      await share({ kind: 'review', reviewId: review.id, workspaceId }, since);
     }
     catch (failure) { if (mounted.current) setError(errorMessage(failure)); }
     finally {
@@ -115,5 +119,6 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
         : <span className="sm-muted sm-small">Choose an available provider and model to start this review.</span>)}
       {error !== null && <div className="sm-error" role="alert">{error}</div>}
     </div>}
+    {ready && control !== null && <div className="sm-rows__more">{control}</div>}
   </>;
 }

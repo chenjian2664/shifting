@@ -14,16 +14,17 @@
 import { useEffect, useState } from 'react';
 import { approvalTimeLeft } from './notices/contracts';
 
-export function useNow(ticking: boolean): number {
+/** The time, read again each second while it's `ticking`, or after `every` so many milliseconds. */
+export function useNow(ticking: boolean, every = 1_000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!ticking) return;
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    const timer = window.setInterval(() => setNow(Date.now()), every);
     // Stopping reads the clock once more. A caller that stops it by the time, such as Up front once its last row has lingered, would
     // otherwise go on drawing the last tick's time: that row would stay, faded out, as empty space.
     return () => { window.clearInterval(timer); setNow(Date.now()); };
-  }, [ticking]);
+  }, [ticking, every]);
   return now;
 }
 

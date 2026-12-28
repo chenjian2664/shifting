@@ -18,7 +18,8 @@ import { Button, Failure, Loading } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { useChat } from './chatStore';
 import { jumpToHit, jumpToMessage } from './jump';
-import { dayAndTime, keptWords, openPins, routeOf, topicShort, wordsOf } from './model';
+import { dayAndTime, keptWords, openPins, quoteOf, routeOf, topicShort } from './model';
+import { readersOf } from './work';
 import { excerpt, fileFound, FindField, findNotes, Marked, rowKeys, useSearch } from './search';
 import { useNear } from './useNear';
 
@@ -74,6 +75,8 @@ export function PinsPanel({ conversation, onClose }: { conversation: ChatConvers
   const pins = conversation === undefined ? [] : openPins(conversation);
   const you = conversation?.members[0]?.github.id;
   const own = conversation?.memo === true;
+  const group = useChat(state => state.groups[conversation?.topic?.group ?? '']);
+  const readers = readersOf({ members: conversation?.members ?? [] }, group);
   const title = own ? 'Kept at the top' : 'Pinned messages';
   return <aside className="chat-side chat-beside" aria-label={title}>
     <header className="chat-beside__head"><div className="chat-two"><h2>{title}</h2></div><CloseButton label={own ? 'Close' : 'Close pinned messages'} onClose={onClose} /></header>
@@ -82,7 +85,7 @@ export function PinsPanel({ conversation, onClose }: { conversation: ChatConvers
         setPicked(message.id);
         jumpToMessage(conversation?.id ?? '', message);
         if (coversChat()) onClose();
-      }}>{(conversation && keptWords(people, conversation, message)) ?? wordsOf(message)}</Hit>)}
+      }}>{(conversation && keptWords(people, conversation, message)) ?? quoteOf(message, readers)}</Hit>)}
       {pins.length === 0 && <p className="chat-hits__none">{own ? 'Nothing is kept here yet. To keep a note at the top of your memo, point at it and click its pin.' : 'Nothing is pinned here. To pin a message for everyone in this chat, point at it and open its menu.'}</p>}
     </div>
   </aside>;

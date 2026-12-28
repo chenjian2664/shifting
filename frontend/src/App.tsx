@@ -657,7 +657,7 @@ function AppContent() {
     const open = (event: Event) => {
       const target = (event as CustomEvent<ZoomedReference>).detail;
       // A start, such as an Epic's Run, still opens its composer when its page is already there.
-      const asks = target.kind === 'jira' && target.start === true || target.kind === 'pull' && target.reviewId !== undefined;
+      const asks = target.kind === 'jira' && target.start === true || target.kind === 'pull' && (target.reviewId !== undefined || target.commits !== undefined);
       // A link back to the page under the layers returns to it, as it was, instead of stacking a second copy on top.
       if (pageLayer !== null && layerKey(pageLayer) === layerKey(target)) {
         showPage(asks ? target : pageLayer);

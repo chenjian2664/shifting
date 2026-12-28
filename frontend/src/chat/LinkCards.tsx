@@ -28,27 +28,29 @@ import UserAvatar from '../UserAvatar';
 import { chatLinks, MOST_CARDS, type ChatLink } from './links';
 import { joinCode, joinRoute } from './model';
 import { usePreview } from './previews';
+import { FixInChat, ReviewInChat, useReviewable } from './StartInChat';
 
 type ItemLink = Exclude<ChatLink, { kind: 'page' }>;
 
 /** A card for each pull request, issue and review comment a message links, or of those only what `keys` names, as GitHub has it now. What you can't see stays a link. */
-export default function LinkCards({ text, keys }: { text: string; /** A key a line. */ keys?: string }) {
+export default function LinkCards({ text, keys, conversation }: { text: string; /** A key a line. */ keys?: string; /** Where it's said, for what can be started from there. */ conversation?: string }) {
   const links = useMemo(() => chatLinks(text).filter((link): link is ItemLink => link.kind !== 'page' && (keys === undefined || keys.split('\n').includes(link.key))).slice(0, MOST_CARDS), [text, keys]);
   const code = joinCode(text);
-  return <>{links.map(link => <LinkCard key={link.key} link={link} />)}
+  return <>{links.map(link => <LinkCard key={link.key} link={link} conversation={conversation} />)}
     {code !== null && <div className="chat-embed"><a className="chat-pick" href={joinRoute(code)}><UsersRound size={16} aria-hidden="true" /><span className="chat-two"><span>Invite to a group</span>
       <span className="chat-muted chat-small">See who is in it before you join</span></span></a></div>}</>;
 }
 
-function LinkCard({ link }: { link: ItemLink }) {
+function LinkCard({ link, conversation }: { link: ItemLink; conversation: string | undefined }) {
   const place = useRef<HTMLDivElement>(null);
   const preview = usePreview(link.reference, place, link.kind === 'comment');
   // Always there, so it's known when the message comes on screen; it takes no room until it holds a card.
-  return <div ref={place} className="chat-embed">{preview != null && <Card link={link} preview={preview} />}</div>;
+  return <div ref={place} className="chat-embed">{preview != null && <Card link={link} preview={preview} conversation={conversation} />}</div>;
 }
 
-function Card({ link, preview }: { link: ItemLink; preview: GitHubReferencePreview }) {
+function Card({ link, preview, conversation }: { link: ItemLink; preview: GitHubReferencePreview; conversation: string | undefined }) {
   const { reference } = link;
+  const review = useReviewable(reference, preview.kind === 'pull' ? preview.detail : null, link.kind === 'comment' ? undefined : conversation);
   const repo = `${reference.owner}/${reference.repo}`;
   const open = () => void openGitHubReference(reference, preview);
   if (preview.kind === 'issue') {
@@ -60,25 +62,30 @@ function Card({ link, preview }: { link: ItemLink; preview: GitHubReferencePrevi
   }
   const { detail } = preview;
   const found = link.kind === 'comment' ? linkedComment(detail, link.comment) : null;
-  if (found !== null) return <CommentCard link={link} detail={detail} {...found} onOpen={open} />;
+  if (found !== null) return <CommentCard link={link} detail={detail} {...found} conversation={conversation} onOpen={open} />;
   const checks = checkTotals(detail.checkRuns);
   const total = checks.passed + checks.failed + checks.pending;
   const state = pullState(detail);
-  return <PullRequestSummary className="chat-embed__box" state={state} title={detail.title ?? repo} number={reference.number} repo={repo}
+  const summary = <PullRequestSummary className={review === null ? 'chat-embed__box' : undefined} state={state} title={detail.title ?? repo} number={reference.number} repo={repo}
     author={detail.author ?? undefined} base={detail.baseRef ?? ''} head={detail.headRef ?? ''} additions={detail.additions} deletions={detail.deletions} files={detail.changedFiles}
     checks={total === 0 ? undefined : { passed: checks.passed, total, running: checks.pending }}
     reviews={detail.reviewers.some(reviewer => reviewer.state.toUpperCase() === 'CHANGES_REQUESTED') ? 'Changes requested'
       : detail.approvalCount > 0 ? plural(detail.approvalCount, 'approval') : undefined} onOpen={open} />;
+  return review === null || conversation === undefined ? summary : <div className="chat-embed__box chat-embed__pull">{summary}<footer>
+    <ReviewInChat {...review} reference={reference} detail={detail} conversation={conversation} className="lrc__action" />
+    <button type="button" className="lrc__action" onClick={() => void window.bridge.openInAppBrowser(`https://github.com/${repo}/pull/${reference.number}`, undefined, true)}>Open on GitHub</button>
+  </footer></div>;
 }
 
 /** A review comment with the lines it's about, drawn as the pull request page draws its thread. */
-function CommentCard({ link, detail, payload, comment, onOpen }: { link: ItemLink; detail: PullRequestDetailDto; payload: PullTimelinePayloadDto; comment: PullTimelineCommentDto; onOpen: () => void }) {
+function CommentCard({ link, detail, payload, comment, conversation, onOpen }: { link: ItemLink; detail: PullRequestDetailDto; payload: PullTimelinePayloadDto; comment: PullTimelineCommentDto; conversation: string | undefined; onOpen: () => void }) {
   const lines = threadCodeLines(payload);
   return <ReviewThreadCard defaultOpen resolved={payload.resolved} outdated={payload.outdated}
     title={<ReviewThreadCodeTitle path={payload.path} line={payload.line ?? payload.originalLine} startLine={payload.line === null ? payload.originalStartLine : payload.startLine} />}
     badges={<span className="lrc__note" title={detail.title ?? undefined}>#{link.reference.number}</span>}
     code={lines.length > 0 && <div className="chat-embed__code"><CodeExcerpt path={payload.path} lines={lines} /></div>}
     controls={<footer className="lrc__foot">
+      {conversation !== undefined && comment.actor?.toLowerCase() !== detail.author?.toLowerCase() && <FixInChat reference={link.reference} detail={detail} comments={[{ payload, comment }]} conversation={conversation} className="lrc__action" />}
       <button type="button" className="lrc__action" onClick={onOpen}>Open pull request</button>
       <button type="button" className="lrc__action" onClick={() => void window.bridge.openInAppBrowser(link.href, undefined, true)}>Open on GitHub</button>
     </footer>}>

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useMemo, useRef, useState } from 'react';
-import { Download, Folder, ImageOff, Link, MessageSquare } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Folder, ImageOff, Link, MessageSquare } from 'lucide-react';
 import { hiddenBy, type ChatConversation, type ChatFileList, type ChatSharedFile } from '@shifting/remote/contracts';
 import { Button, WaitButton } from '@shifting/ui/slate';
 import { openGitHubReference, openWebLink } from '../githubReference';
@@ -26,6 +26,7 @@ import { IssueIcon, linkedComment, pullState, stateWord } from './LinkCards';
 import { linksOf, type ChatLink } from './links';
 import { dayLabel } from './model';
 import PictureViewer from './PictureViewer';
+import PullStory from './PullStory';
 import { usePreview, usePreviews } from './previews';
 
 /** A group longer than this folds; pictures stand three in a row. */
@@ -48,7 +49,7 @@ export default function InThisChat({ conversation }: { conversation: ChatConvers
   if (links.length === 0 && (pictures?.count ?? 0) + (others?.count ?? 0) === 0) return null;
   const items = (kind: 'pull' | 'issue') => links.filter(link => link.kind === 'item' && (previewOf(link.reference)?.kind ?? link.reference.kind) === kind);
   return <aside className="chat-side chat-links" aria-label={conversation.memo ? 'In your memo' : 'In this chat'}>
-    <Group title="Pull requests" links={items('pull')} />
+    <Group title="Pull requests" links={items('pull')} conversation={conversation.memo ? undefined : conversation} />
     <Group title="Issues" links={items('issue')} />
     <Group title="Review comments" links={links.filter(link => link.kind === 'comment')} />
     <Group title="Links" links={links.filter(link => link.kind === 'page')} />
@@ -103,27 +104,28 @@ function More({ list: { which, in: place, page, files, count }, shown, all, onAl
   </>;
 }
 
-function Group({ title, links }: { title: string; links: ChatLink[] }) {
+function Group({ title, links, conversation }: { title: string; links: ChatLink[]; /** With it, each pull request unfolds what happened with it here. */ conversation?: ChatConversation }) {
   const [all, setAll] = useState(false);
   return links.length > 0 && <section className="chat-links__group">
     <h2>{title}</h2>
     {(all ? links : links.slice(0, SHOWN)).map(link => link.kind === 'page'
       ? <button key={link.key} type="button" className="chat-pick" title={link.href} onClick={() => void openWebLink(link.href)}>
         <Link size={16} aria-hidden="true" /><Words title={link.title} under={link.where} /></button>
-      : <ItemRow key={link.key} link={link} />)}
+      : <ItemRow key={link.key} link={link} conversation={conversation} />)}
     {links.length > SHOWN && <Button type="button" variant="ghost" size="sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${links.length}`}</Button>}
   </section>;
 }
 
-function ItemRow({ link }: { link: Exclude<ChatLink, { kind: 'page' }> }) {
+function ItemRow({ link, conversation }: { link: Exclude<ChatLink, { kind: 'page' }>; conversation: ChatConversation | undefined }) {
   const row = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   const { reference } = link;
   const preview = usePreview(reference, row, link.kind === 'comment');
   const name = `${reference.owner}/${reference.repo} #${reference.number}`;
   const detail = preview?.kind === 'pull' ? preview.detail : null;
   const found = link.kind === 'comment' && detail !== null ? linkedComment(detail, link.comment) : null;
   const line = found === null ? null : found.payload.line ?? found.payload.originalLine;
-  return <button ref={row} type="button" className="chat-pick" onClick={() => void (preview == null ? openWebLink(link.href) : openGitHubReference(reference, preview))}>
+  const item = <button ref={row} type="button" className="chat-pick" onClick={() => void (preview == null ? openWebLink(link.href) : openGitHubReference(reference, preview))}>
     {link.kind === 'comment' ? <MessageSquare size={16} aria-hidden="true" />
       : (preview?.kind ?? reference.kind) === 'pull' ? <PullRequestStateIcon size={16} pullRequest={detail === null ? null : { state: detail.mergedAt !== null ? 'merged' : pullState(detail), draft: detail.draft }} />
         : <IssueIcon state={preview?.kind === 'issue' ? preview.issue.state : ''} />}
@@ -134,6 +136,11 @@ function ItemRow({ link }: { link: Exclude<ChatLink, { kind: 'page' }> }) {
           : <Words title={(preview.kind === 'pull' ? preview.detail.title : preview.issue.title) ?? name} under={`${name} · ${stateWord(preview)}`} />}
     {link.kind === 'item' && detail !== null && <CheckCounts checks={checkTotals(detail.checkRuns)} failedFirst />}
   </button>;
+  if (conversation === undefined || detail === null) return item;
+  const label = open ? 'Hide what happened' : 'Show what happened';
+  return <><div className="chat-links__pull">{item}<Button type="button" variant="ghost" size="icon-sm" aria-expanded={open} aria-label={`${label} with #${reference.number}`} title={label} onClick={() => setOpen(!open)}>
+    {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}</Button></div>
+    {open && <PullStory messages={conversation.messages} reference={reference} detail={detail} />}</>;
 }
 
 function Words({ title, under }: { title: string; under?: string }) {

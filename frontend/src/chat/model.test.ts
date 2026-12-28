@@ -92,6 +92,10 @@ it('keeps from you what you reported, who you blocked in a group, and a stranger
   // With them alone what they wrote stays: they can't write more, and it's your chat.
   expect(kept(SAM, {}, 1, talk(SAM, []) as never)).toBeNull();
   expect(preview(known, { ...talk(JANE, [message(1, NOON)]), ...topic, members: [{ github: JANE }] })).toBe('sam-example: You blocked them.');
+  // Someone's work leads with who they are where that could be anyone.
+  const work: ChatMessage['work'] = { kind: 'task', pull: 'owner/repo#41', comments: [], whom: [], agent: true, again: false, steps: [{ what: 'start', at: NOON }], now: { what: 'test', since: NOON } };
+  expect([LEE, JANE].map(from => preview(known, { ...talk(LEE, [message(1, NOON, from, { text: '', work })]), ...topic }))).toEqual(['lee-example: Agent is running the tests', 'Your agent is running the tests']);
+  expect(preview(known, talk(LEE, [message(1, NOON, LEE, { text: '', work })]))).toBe('Agent is running the tests');
 
   // Reports need an admin who isn't the one reported, and one message is reported once.
   expect([canReport(known, SAM), canReport({ ...known, admins: [SAM.id] }, SAM), canReport({ ...known, admins: [SAM.id, LEE.id] }, SAM), canReport({ ...known, admins: [LEE.id] }, SAM, 'message-4')]).toEqual([false, false, true, false]);

@@ -15,8 +15,8 @@ import type { IpcMain } from 'electron';
 import { checkedChatWork, type ChatEvent, type ChatState, type ChatWork, type ChatWorkStep } from '@shifting/remote/contracts';
 import type { PullRequestDetailDto } from '../types';
 
-/** What does the work: a task's agent, an agent's review, or the person alone. */
-export type WorkSource = { kind: 'task'; taskId: string; workspaceId: string } | { kind: 'review'; reviewId: string } | { kind: 'person' };
+/** What does the work: a task's agent, an agent's review, or the person alone. `lane` is the agent's own, whose logo only its person sees. */
+export type WorkSource = { kind: 'task'; taskId: string; workspaceId: string; lane?: string } | { kind: 'review'; reviewId: string; workspaceId: string } | { kind: 'person' };
 /** What someone shows of their work where. Without `since` it's what they last asked its agent for. */
 export type ShareRequest = { conversation: string; source: WorkSource; about: Pick<ChatWork, 'kind' | 'pull' | 'comments' | 'whom' | 'again'>; since?: number };
 /** As the window knows it: `id` is the message that shows it, and it's `over` once nothing more is said of it. */
@@ -302,12 +302,12 @@ const word = (value: unknown): string => {
 
 /** What the window asks to show, with nothing else in it. */
 export function checkedShare(value: unknown): ShareRequest {
-  const { conversation, source, about, since } = (value ?? {}) as { conversation?: unknown; source?: { kind?: unknown; taskId?: unknown; workspaceId?: unknown; reviewId?: unknown }; about?: object; since?: unknown };
+  const { conversation, source, about, since } = (value ?? {}) as { conversation?: unknown; source?: { kind?: unknown; taskId?: unknown; workspaceId?: unknown; lane?: unknown; reviewId?: unknown }; about?: object; since?: unknown };
   const work = checkedChatWork({ ...about, agent: true, steps: [{ what: 'start', at: 1 }], now: { what: 'start', since: 1 } });
   if (typeof conversation !== 'string' || !ID.test(conversation) || work === null || since !== undefined && (!Number.isSafeInteger(since) || (since as number) <= 0)) throw new Error('Invalid work to share.');
   const { kind, pull, comments, whom, again } = work;
   return { conversation, about: { kind, pull, comments, whom, again }, ...since === undefined ? {} : { since: since as number },
-    source: source?.kind === 'task' ? { kind: 'task', taskId: word(source.taskId), workspaceId: word(source.workspaceId) } : source?.kind === 'review' ? { kind: 'review', reviewId: word(source.reviewId) } : { kind: 'person' } };
+    source: source?.kind === 'task' ? { kind: 'task', taskId: word(source.taskId), workspaceId: word(source.workspaceId), ...source.lane === undefined ? {} : { lane: word(source.lane) } } : source?.kind === 'review' ? { kind: 'review', reviewId: word(source.reviewId), workspaceId: word(source.workspaceId) } : { kind: 'person' } };
 }
 
 export function registerSharedWork(ipc: Pick<IpcMain, 'handle'>, work: SharedWorkFeed): void {
