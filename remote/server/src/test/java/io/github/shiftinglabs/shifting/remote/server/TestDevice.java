@@ -40,6 +40,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerMember;
 import io.github.shiftinglabs.shifting.remote.protocol.SignedPayload;
 import io.github.shiftinglabs.shifting.support.JsonContracts;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
@@ -355,6 +356,18 @@ final class TestDevice
             throws Exception
     {
         socket.sendText(MAPPER.writerFor(ServerFrame.class).writeValueAsString(frame), true).get(5, TimeUnit.SECONDS);
+    }
+
+    /** Sends it unless the server has cut this device off by itself already: {@link #closeCode} says why either way. */
+    void sendUnlessCutOff(ServerFrame frame)
+            throws Exception
+    {
+        try {
+            send(frame);
+        }
+        catch (ExecutionException failed) {
+            assertThat(failed).hasCauseInstanceOf(IOException.class);
+        }
     }
 
     void sendText(String text)

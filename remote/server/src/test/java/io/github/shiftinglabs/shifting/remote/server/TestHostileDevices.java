@@ -180,7 +180,7 @@ class TestHostileDevices
         Devices.Admitted first = devices.admitted(mac.id).orElseThrow();
         macs.save(new MacEntity(mac.id, mac.keys.getPublic().getEncoded(), "Studio Mac", Account.Device.Kind.MAC, first.accountId(), clock.millis()));
 
-        mac.send(new Leave());
+        mac.sendUnlessCutOff(new Leave());
         assertThat(mac.closeCode()).isEqualTo(1013);
         assertThat(devices.isCurrentMember(first)).isFalse();
         assertThat(mac.twin().connect(port).greet(TestServerSocket.HOST)).isNotNull();
@@ -681,7 +681,7 @@ class TestHostileDevices
         TestDevice phone = phoneOf(stolen).at(UUID.fromString(janes), UUID.randomUUID(), 0).connect(port);
         phone.greet(TestServerSocket.HOST);
         assertThat(leavesAndNotes(stolen, sam, phone)).isTrue();
-        phone.send(new ChangesAsked(UUID.randomUUID(), 0));
+        phone.sendUnlessCutOff(new ChangesAsked(UUID.randomUUID(), 0));
         assertThat(phone.closeCode()).isEqualTo(1013);
 
         TestDevice travel = nextMac(janes);
@@ -690,7 +690,7 @@ class TestHostileDevices
         assertThat(notesNow(travel, fake)).isTrue();
         fake.connect(port).greet(TestServerSocket.HOST);
         assertThat(leavesAndNotes(travel, jane, next)).isTrue();
-        fake.send(new ChangesAsked(UUID.randomUUID(), 0));
+        fake.sendUnlessCutOff(new ChangesAsked(UUID.randomUUID(), 0));
         assertThat(fake.closeCode()).isEqualTo(1013);
     }
 
