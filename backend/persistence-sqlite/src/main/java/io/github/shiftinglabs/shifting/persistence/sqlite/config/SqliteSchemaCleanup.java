@@ -50,7 +50,8 @@ final class SqliteSchemaCleanup
         implements Integrator
 {
     private static final Logger log = LoggerFactory.getLogger(SqliteSchemaCleanup.class);
-    private static final Pattern VALUE_CHECK = Pattern.compile("check \\((\\w+) in \\([^()]*\\)\\)", Pattern.CASE_INSENSITIVE);
+    // Hibernate 7 puts the condition in brackets of its own. Each form ends with its own closing bracket, never with the table's.
+    private static final Pattern VALUE_CHECK = Pattern.compile("check \\((?:\\((\\w+) in \\([^()]*\\)\\)|(\\w+) in \\([^()]*\\))\\)", Pattern.CASE_INSENSITIVE);
 
     @Override
     public void integrate(Metadata metadata, BootstrapContext bootstrapContext, SessionFactoryImplementor sessionFactory)
@@ -120,9 +121,9 @@ final class SqliteSchemaCleanup
                 stored = rows.getString(1);
             }
         }
-        Map<String, String> wanted = VALUE_CHECK.matcher(createSql).results().collect(toImmutableMap(check -> check.group(1).toLowerCase(ENGLISH), MatchResult::group));
+        Map<String, String> wanted = VALUE_CHECK.matcher(createSql).results().collect(toImmutableMap(SqliteSchemaCleanup::column, MatchResult::group));
         String matched = VALUE_CHECK.matcher(stored).replaceAll(check -> {
-            String current = wanted.getOrDefault(check.group(1).toLowerCase(ENGLISH), "");
+            String current = wanted.getOrDefault(column(check), "");
             return Matcher.quoteReplacement(check.group().equalsIgnoreCase(current) ? check.group() : current);
         });
         if (matched.equals(stored)) {
@@ -135,6 +136,11 @@ final class SqliteSchemaCleanup
         catch (SQLException e) {
             log.warn("Could not match the value CHECK constraints of {} to the current model", table, e);
         }
+    }
+
+    private static String column(MatchResult check)
+    {
+        return (check.group(1) == null ? check.group(2) : check.group(1)).toLowerCase(ENGLISH);
     }
 
     // SQLite cannot alter a CHECK. Its documented way to change one without rebuilding the table rewrites the

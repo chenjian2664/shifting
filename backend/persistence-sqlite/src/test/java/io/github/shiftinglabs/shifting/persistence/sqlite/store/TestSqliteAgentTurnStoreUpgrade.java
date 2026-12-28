@@ -106,6 +106,7 @@ class TestSqliteAgentTurnStoreUpgrade
         assertThat(turns.list(task.id())).hasSize(DevelopmentTurnOrigin.Kind.values().length + 1).contains(userTurn);
     }
 
+    /** The checks as either Hibernate wrote them: version 7 puts the condition in brackets of its own. */
     private static void createTableWithRestrictedOrigins()
     {
         try (var connection = DriverManager.getConnection(DATABASE_URL);
@@ -115,7 +116,7 @@ class TestSqliteAgentTurnStoreUpgrade
                         id varchar(255) NOT NULL PRIMARY KEY,
                         task_id varchar(255) NOT NULL,
                         idempotency_key varchar(255) NOT NULL,
-                        state varchar(255) NOT NULL,
+                        state varchar(255) NOT NULL CHECK ((state in ('COMPLETED'))),
                         version bigint NOT NULL,
                         created_at varchar(255) NOT NULL,
                         ended_at varchar(255),
