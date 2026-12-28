@@ -386,6 +386,8 @@ class TestReviewAnswersEndToEnd
         assertThat(repository.remoteHead()).isNotEqualTo(repository.initialHeadSha());
         await(() -> resolved.keySet().equals(ImmutableSet.of(RENAME, WHY)));
         assertThat(notices()).noneMatch(notice -> notice.get("id").asText().startsWith("answers:"));
+        // The run is saved once its agent was given the work, so a quick agent may be done before it.
+        await(() -> timesTheRuleActed() == earlier + 1);
         // The task tells which rule its message came from, and the rules tell how much each of them did.
         JsonNode source = json.readTree(mvc.perform(get("/agent/turns/{turn}", turnStore.list(task().orElseThrow().id()).getFirst().id())
                 .header(AgentController.SESSION_HEADER, SESSION)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("rule");
@@ -393,7 +395,6 @@ class TestReviewAnswersEndToEnd
         assertThat(source.path("event").asText()).isEqualTo("REVIEWER_COMMENTED");
         assertThat(source.path("run").path("because").asText()).startsWith("2 comments by ");
         assertThat(source.path("run").path("occurredAt").isTextual()).isTrue();
-        assertThat(timesTheRuleActed()).isEqualTo(earlier + 1);
 
         // The next one says more than that it is done, so it comes to the user.
         newest++;
