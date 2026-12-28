@@ -843,7 +843,7 @@ struct ChatsTests {
 
   /// Chat over a server the test scripts, turned on as the settings kept it.
   private func connect(echo: Duration = .seconds(30), files: FileServer? = nil, folder: URL = .temporaryDirectory.appending(path: UUID().uuidString), background: BackgroundTime = BackgroundTime(begin: { _ in .invalid }, end: { _ in }),
-                       memo: Data? = nil)
+                       memo: Data? = nil, pin: String? = nil)
     async throws -> (chats: Chats, companion: CompanionServer, servers: Servers)
   {
     let defaults = try #require(UserDefaults(suiteName: "chats-\(UUID())"))
@@ -855,7 +855,7 @@ struct ChatsTests {
     let grant = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: macID.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac",
                                  macPublicKey: macID.publicIdentity.publicKey, phoneID: phone.id, phoneName: "Test iPhone",
                                  phonePublicKey: phone.publicIdentity.publicKey, issuedAt: now - 1000, expiresAt: now + 86_400_000, revision: 1, status: .active)
-    companion.start([macID.id: ServerAddress(macID: macID.id, host: "shifting.example.com", pin: nil, issuedAt: now, expiresAt: now + 86_400_000)], grants: [grant], phone: phone,
+    companion.start([macID.id: ServerAddress(macID: macID.id, host: "shifting.example.com", pin: pin, issuedAt: now, expiresAt: now + 86_400_000)], grants: [grant], phone: phone,
                     sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo.map { MemoKeeper(MemoRing(key: $0)) })
     return (chats, companion, servers)
   }
@@ -1065,9 +1065,10 @@ struct ChatsTests {
   }
 
   /// Caught up with a server that takes files.
-  private func ready(_ chats: Chats, _ servers: Servers) async throws -> ScriptedServer {
+  private func ready(_ chats: Chats, _ servers: Servers, accountID: UUID? = nil) async throws -> ScriptedServer {
     try await eventually { servers.all.count == 1 }
     try welcome(servers.all[0])
+    try servers.all[0].deliver(.account(account(of: phone, from: macID, github: jane, id: accountID ?? macID.id)))
     [Self.withRoom, Self.opened, Self.caughtUp].forEach(servers.all[0].deliver)
     try await eventually { chats.state.caughtUp }
     return servers.all[0]
@@ -1136,6 +1137,7 @@ struct ChatsTests {
     try await eventually { servers.all.count == 1 }
     let socket = servers.all[0]
     try welcome(socket)
+    try socket.deliver(.account(account(of: phone, from: macID, github: jane, id: macID.id)))
     try [named, String(decoding: ChatMemoTests.example("messages"), as: UTF8.self), Self.caughtUp].forEach(socket.deliver)
     try await eventually { chats.state.caughtUp }
     let kept = try #require(chats.state.memo)
@@ -1165,6 +1167,7 @@ struct ChatsTests {
     try await eventually { others.all.count == 1 }
     let next = others.all[0]
     try welcome(next)
+    try next.deliver(.account(account(of: phone, from: macID, github: jane, id: macID.id)))
     [named, Self.caughtUp].forEach(next.deliver)
     try await eventually { asked(next).last == ChatAction.pass.line }
     next.deliver(Self.passed)
@@ -1258,6 +1261,40 @@ struct ChatsTests {
     let (later, _, others) = try await connect(folder: folder)
     let next = try await ready(later, others)
     try await eventually { asked(next).count { $0 == ChatAction.send(mine).line } == 1 }
+  }
+
+  @Test func nothingWaitsForAnotherAccountOrAnotherServerAtTheSameAddress() async throws {
+    for pin in [nil, String(repeating: "A", count: 64)] {
+      let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+      let (chats, companion, servers) = try await connect(folder: folder)
+      _ = try await ready(chats, servers)
+      companion.stop()
+      let mine = ChatOutgoing(id: id(2), conversation: talk, text: "Hi")
+      chats.send(mine)
+      let kept = folder.appending(path: "unsent.json")
+      #expect(FileManager.default.fileExists(atPath: kept.path))
+      let (later, _, others) = try await connect(folder: folder, pin: pin)
+      let next = try await ready(later, others, accountID: pin == nil ? UUID() : macID.id)
+      #expect(later.state.outbox.isEmpty && !asked(next).contains(ChatAction.send(mine).line))
+      #expect(!FileManager.default.fileExists(atPath: kept.path))
+    }
+  }
+
+  @Test func changingAccountClearsTheChatEvenWithTheSameGitHubName() async throws {
+    let (chats, companion, servers) = try await connect()
+    let socket = try await ready(chats, servers)
+    chats.drafts["talk"] = "A draft"
+    socket.end(1001)
+    try await eventually { servers.all.count == 2 }
+    let next = servers.all[1]
+    try welcome(next)
+    try await eventually { companion.connected.values.contains(true) }
+    chats.send(ChatOutgoing(id: id(2), conversation: talk, text: "Hi"))
+    #expect(asked(next).isEmpty && !chats.state.outbox.isEmpty)
+    try next.deliver(.account(account(of: phone, from: macID, github: jane, id: UUID())))
+    try await eventually { chats.drafts.isEmpty }
+    #expect(chats.state.outbox.isEmpty && chats.state.conversations.isEmpty)
+    #expect(asked(next) == [ChatAction.catchUp([]).line])
   }
 
   /// The chat as its screen shows it, kept up with the messages that come.

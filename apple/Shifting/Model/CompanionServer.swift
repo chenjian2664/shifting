@@ -101,17 +101,42 @@ final class CompanionServer {
       onChat?(HelperChat(state: .off))
       return
     }
-    onChat?(chatServer.flatMap { links[$0] }?.drainChat(bytes: .max).chat ?? HelperChat(state: .connecting))
+    let link = chatServer.flatMap { links[$0] }
+    if let account = link?.currentAccount {
+      updateChatAccount(account)
+    } else if chatAccount != nil, case .connected = link?.currentState {
+      // A welcome precedes the account. Even catching up would tell it the previous person's conversation IDs.
+      onChat?(HelperChat(state: .connecting))
+      return
+    }
+    onChat?(link?.drainChat(bytes: .max).chat ?? HelperChat(state: .connecting))
+  }
+
+  /// A server can move this phone to another account without changing its address.
+  private func updateChatAccount(_ account: ServerAccount) {
+    guard account != chatAccount else { return }
+    let previous = chatAccount
+    chatAccount = account
+    guard let previous, previous.id != account.id || previous.id == nil && previous.rootID != account.rootID ||
+      previous.github != nil && previous.github?.id != account.github?.id else { return }
+    onChat?(HelperChat(state: .off))
+  }
+
+  private var chatLink: ServerLink? {
+    guard let link = chatServer.flatMap({ links[$0] }) else { return nil }
+    let current = link.currentAccount
+    guard current?.id == chatAccount?.id, current?.github?.id == chatAccount?.github?.id else { return nil }
+    return link
   }
 
   /// Sends one chat frame; false while chat isn't connected.
   func send(chat line: String) -> Bool {
-    chatServer.flatMap { links[$0] }?.send(chat: line) ?? false
+    chatLink?.send(chat: line) ?? false
   }
 
   /// Where chat's files go to and come from, beside its connection.
   var chatFiles: ChatFiles.Way? {
-    chatServer.flatMap { links[$0] }?.files
+    chatLink?.files
   }
 
   /// None of the servers has chat.
@@ -502,8 +527,12 @@ final class CompanionServer {
         started.map { start($0.addresses, grants: $0.grants, phone: $0.phone, sealing: $0.sealing, memo: $0.memo) }
         guard links[key] === link else { return }
       }
-      if key == chatServer, account != chatAccount {
-        chatAccount = account
+      if key == chatServer {
+        if chat {
+          hearChat()
+        } else {
+          updateChatAccount(account)
+        }
       }
     }
     lookForAsking()

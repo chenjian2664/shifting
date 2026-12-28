@@ -172,6 +172,40 @@ struct ChatFilesTests {
     }
   }
 
+  @Test func anotherAccountGetsNeitherTheFileNorItsSmallPictureFromHere() async throws {
+    let files = files()
+    let picture = file(1)
+    server[picture.id] = .init(size: 1, bytes: Data([1]), small: Data([2]))
+    let opened = try await files.open(picture)
+    #expect(try Data(contentsOf: opened) == Data([1]))
+    #expect(try await files.smallPicture(picture.id) == Data([2]))
+    let draft = file(1)
+    try await files.give(draft, Data([5]), small: Data([6]))
+    #expect(try await files.smallPicture(draft.id) == Data([6]))
+    await files.forget(keepingUnsent: true)
+    #expect(!FileManager.default.fileExists(atPath: opened.path))
+    server[picture.id] = .init(size: 1, bytes: Data([3]), small: Data([4]))
+    #expect(try await Data(contentsOf: files.open(picture)) == Data([3]))
+    #expect(try await files.smallPicture(picture.id) == Data([4]))
+    #expect(await status { try await files.smallPicture(draft.id) } == 404)
+    await #expect(throws: CancellationError.self) { try await files.send(draft, sealed: false, from: 0) { _ in } }
+    #expect(server[draft.id] == nil)
+  }
+
+  @Test func aTransferWaitingForAPassStopsWhenTheAccountChanges() async throws {
+    var asked = 0
+    let files = ChatFiles(opened: folder.appending(path: "opened"), going: folder.appending(path: "going"), pause: .milliseconds(1), way: { [server] in server.way }, askPass: {
+      asked += 1
+      return asked == 1
+    }, sealing: { _ in nil })
+    let picture = file(1)
+    let transfer = Task { try await files.smallPicture(picture.id) }
+    try await eventually { asked == 1 }
+    await files.forget(keepingUnsent: true)
+    await #expect(throws: CancellationError.self) { try await transfer.value }
+    #expect(asked == 1 && server.asked.isEmpty)
+  }
+
   @Test func sendsAFileInPiecesWithItsSmallPictureLastAndGoesOnFromAnEarlierTry() async throws {
     let files = files()
     let sent = file(600_000)

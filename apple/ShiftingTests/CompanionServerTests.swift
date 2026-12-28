@@ -115,10 +115,10 @@ func eventually(_ condition: () -> Bool) async throws {
 }
 
 /// An account as an iPhone hears of it: with the note by which its Mac lets it in, without which it wouldn't stay.
-func account(of phone: DeviceIdentity, from mac: DeviceIdentity, github: GitHubUser? = nil) throws -> ServerAccount {
+func account(of phone: DeviceIdentity, from mac: DeviceIdentity, github: GitHubUser? = nil, id: UUID? = nil) throws -> ServerAccount {
   let now = Int64(Date.now.timeIntervalSince1970 * 1000)
   let note = try ServerMember(macID: mac.id, phoneID: phone.id, phoneName: "Test iPhone", phonePublicKey: phone.publicIdentity.publicKey, issuedAt: now, expiresAt: now + 86_400_000).signed(by: mac)
-  return ServerAccount(email: "jane@example.com", github: github, admin: false, rootID: mac.id, waiting: [], devices: [], entries: [note], removed: [])
+  return ServerAccount(email: "jane@example.com", github: github, admin: false, rootID: mac.id, waiting: [], devices: [], entries: [note], removed: [], id: id)
 }
 
 @MainActor

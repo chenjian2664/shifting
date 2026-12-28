@@ -182,8 +182,11 @@ final class Chats {
         starting = nil
       }
       drafts = [:]
+      afterSent = [:]
+      replies = [:]
       let left = state.outbox.flatMap(\.files) + waiting.values.joined().compactMap(\.ready)
       state = ChatState()
+      keepUnsent()
       memo = ChatMemo()
       run = nil
       takesFiles = false
@@ -193,7 +196,7 @@ final class Chats {
       sending.values.forEach { $0.task.cancel() }
       loading.values.forEach { $0.cancel() }
       Task {
-        await files.startOver()
+        await files.forget(keepingUnsent: true)
         await files.release(left, gone: true)
       }
       return
@@ -288,8 +291,9 @@ final class Chats {
 
   /// What hadn't gone when the app was left, and whose it was: it mustn't go to another server, or as someone else.
   private struct Unsent: Codable {
-    let server: String?
-    let from: Int64?
+    let server: String
+    let account: UUID
+    let from: Int64
     /// Where what's among them goes sealed.
     let memo: Set<UUID>
     let messages: [ChatOutgoing]
@@ -343,9 +347,9 @@ final class Chats {
     let place = folder.appending(path: "unsent.json")
     if state.outbox.isEmpty {
       try? FileManager.default.removeItem(at: place)
-    } else {
+    } else if let origin = server.chatServer, let account = server.chatAccount?.id, let from = me?.id {
       try? ChatFiles.make(folder)
-      try? JSONEncoder().encode(Unsent(server: host, from: me?.id, memo: memo.conversations, messages: state.outbox)).write(to: place, options: .atomic)
+      try? JSONEncoder().encode(Unsent(server: origin, account: account, from: from, memo: memo.conversations, messages: state.outbox)).write(to: place, options: .atomic)
     }
   }
 
@@ -354,10 +358,12 @@ final class Chats {
     guard !isRestored else { return }
     isRestored = true
     let kept = (try? Data(contentsOf: folder.appending(path: "unsent.json"))).flatMap { try? JSONDecoder().decode(Unsent.self, from: $0) }
-    if let kept, kept.server == host, kept.from == me?.id {
+    if let kept, kept.server == server.chatServer, kept.account == server.chatAccount?.id, kept.from == me?.id {
       memo.remember(kept.memo)
       let known = Set(state.outbox.map(\.id) + state.conversations.values.flatMap(\.messages).map(\.id))
       state.outbox.insert(contentsOf: kept.messages.filter { !known.contains($0.id) }, at: 0)
+    } else {
+      keepUnsent()
     }
     let wanted = Set(state.outbox.flatMap(\.files).map(\.id) + waiting.values.joined().map(\.id))
     Task { await files.drop(but: wanted) }

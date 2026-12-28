@@ -1206,6 +1206,26 @@ private final class Household {
 }
 
 #if canImport(Security)
+@Test func fileRequestsRefuseRedirects() async throws {
+  for pin in [nil, String(repeating: "A", count: 20)] {
+    let link = ServerLink(host: "files.example.com", identity: DeviceIdentity(), isMac: false, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], pin: pin, socket: { _, _ in FakeSocket() })
+    let (url, session) = try #require(link.files)
+    defer { session.invalidateAndCancel() }
+    let delegate = try #require(session.delegate as? any URLSessionTaskDelegate)
+    let next = try #require(URL(string: "https://other.example.com/"))
+    let response = try #require(HTTPURLResponse(url: url, statusCode: 307, httpVersion: nil, headerFields: ["Location": next.absoluteString]))
+    let followed: URLRequest? = await withCheckedContinuation { continuation in
+      let request = URLRequest(url: next)
+      guard let redirect = delegate.urlSession(_:task:willPerformHTTPRedirection:newRequest:completionHandler:) else {
+        continuation.resume(returning: request)
+        return
+      }
+      redirect(session, session.dataTask(with: url), response, request) { continuation.resume(returning: $0) }
+    }
+    #expect(followed == nil)
+  }
+}
+
 @Test func theKeyHashIsTheOneTheSetupLineCounts() throws {
   // A P-256 certificate; its key's hash as `openssl pkey -pubin -outform DER | shasum -a 256` gives it.
   let der = try #require(Data(base64Encoded: "MIIBWzCCAQKgAwIBAgIUFU3Umh50Wo1XjDy6tH4T8IP3nsQwCgYIKoZIzj0EAwIwFDESMBAGA1UEAwwJMTAuMC40LjIwMB4XDTI2MTIwNzAwMjE0NloXDTM2MTIwNDAwMjE0NlowFDESMBAGA1UEAwwJMTAuMC40LjIwMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEw2yJDU7jwl6nmFfcxJ9FGwlpsx27ji13Nirodd7DikWUoVgfGWremj/ex5fDRUctoD4HEOH5DJIbqOZY2oJ+o6MyMDAwHQYDVR0OBBYEFGNLGFWsDGNWJioykEgPIlxt6XLUMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIgMeGRHlyTKM4lA2iIbqlGkwXlqGySUVEDrSQn94NBMlQCIB01Z24tOHm90NCzDJ585ihcmPmOQSgNzZpEMErdFh6N"))

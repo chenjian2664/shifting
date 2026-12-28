@@ -46,7 +46,7 @@ public final class WebSocketTaskSocket: ServerSocket, @unchecked Sendable {
   #endif
 
   public init(url: URL, pin: String? = nil) {
-    check = pin.map(KeyCheck.init(pin:))
+    check = pin.map { KeyCheck(pin: $0) }
     #if canImport(Security)
     session = check.map { URLSession(configuration: .ephemeral, delegate: $0, delegateQueue: nil) } ?? .shared
     task = session.webSocketTask(with: url)
@@ -124,7 +124,7 @@ public final class WebSocketTaskSocket: ServerSocket, @unchecked Sendable {
   static func requests(pin: String?) -> URLSession {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpMaximumConnectionsPerHost = requestsAtOnce
-    return URLSession(configuration: configuration, delegate: pin.map(KeyCheck.init(pin:)), delegateQueue: nil)
+    return URLSession(configuration: configuration, delegate: KeyCheck(pin: pin), delegateQueue: nil)
   }
 
   /// The SHA-256 of a certificate's key as X.509 SubjectPublicKeyInfo, in hex, as the server's setup line counts it.
@@ -181,12 +181,12 @@ struct FramePieces {
   }
 }
 
-private final class KeyCheck: NSObject, URLSessionDelegate, @unchecked Sendable {
-  private let pin: String
+private final class KeyCheck: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  private let pin: String?
   private let lock = NSLock()
   private var key: String?
 
-  init(pin: String) {
+  init(pin: String?) {
     self.pin = pin
   }
 
@@ -195,9 +195,18 @@ private final class KeyCheck: NSObject, URLSessionDelegate, @unchecked Sendable 
   }
 
   #if canImport(Security)
+  /// File uploads and their passes are for the server that opened the connection alone.
+  func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse, newRequest _: URLRequest) async -> URLRequest? {
+    nil
+  }
+
   func urlSession(_: URLSession, didReceive challenge: URLAuthenticationChallenge,
                   completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void)
   {
+    guard let pin else {
+      completionHandler(.performDefaultHandling, nil)
+      return
+    }
     guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = challenge.protectionSpace.serverTrust,
           let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first, let hash = WebSocketTaskSocket.keyHash(of: leaf)
     else {
