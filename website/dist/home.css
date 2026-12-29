@@ -6,18 +6,18 @@
 :root {
   color-scheme: light;
   /* The app's own colors, for its drawings. */
-  --on: oklch(0.141 0.005 285.8);
-  --quiet: oklch(0.51 0.016 285.9);
-  --page: oklch(0.998 0.0035 95);
-  --side: oklch(0.988 0.004 95);
-  --fill: oklch(0.962 0.007 90);
-  --edge: oklch(0.905 0.009 88);
-  --picked: oklch(0.141 0.005 285.8 / 9%);
+  --on: #09090b;
+  --quiet: #65656f;
+  --page: #fffefc;
+  --side: #fcfbf8;
+  --fill: #f4f2ed;
+  --edge: #e2dfd9;
+  --picked: #09090b17;
   --yes: #1a7f37;
   --no: #cf222e;
-  --ai: oklch(0.52 0.14 160);
-  --waits: oklch(0.5 0.12 60);
-  --amber: oklch(0.8 0.16 75);
+  --ai: #007e50;
+  --waits: #935000;
+  --amber: #f9ad26;
 }
 .wrap {
   width: min(1264px, 100% - 88px);
@@ -124,6 +124,7 @@ h2 {
   bottom: calc(100% - 2px);
   width: 580px;
   height: 336px;
+  -webkit-mask-image: linear-gradient(transparent, #000 45%);
   mask-image: linear-gradient(transparent, #000 45%);
 }
 .tally {
@@ -179,7 +180,12 @@ h2 {
   border-radius: 13px;
 }
 .both {
-  --high: clamp(440px, 100svh - 462px, 540px);
+  --high: clamp(440px, 100vh - 462px, 540px);
+}
+@supports (height: 1svh) {
+  .both {
+    --high: clamp(440px, 100svh - 462px, 540px);
+  }
 }
 .both .stage {
   height: calc(var(--high) + 20px);
@@ -198,8 +204,8 @@ h2 {
 .app {
   background: var(--page);
   box-shadow:
-    0 0 0 1px oklch(0.2 0.08 295 / 14%),
-    0 40px 80px -32px oklch(0.2 0.12 295 / 65%);
+    0 0 0 1px #1a0a3524,
+    0 40px 80px -32px #1d0042a6;
   color: var(--on);
   font-size: 0.8125rem;
   line-height: 1.125rem;
@@ -305,7 +311,7 @@ h2 {
   display: inline-block;
   width: 11px;
   height: 11px;
-  border: 1.6px solid oklch(0.141 0.005 285.8 / 14%);
+  border: 1.6px solid #09090b24;
   border-top-color: var(--quiet);
   border-radius: 50%;
 }
@@ -314,11 +320,11 @@ h2 {
 }
 .ring {
   border-color: var(--on);
-  border-left-color: oklch(0.141 0.005 285.8 / 16%);
+  border-left-color: #09090b29;
 }
 .left .ring {
   border-color: var(--waits);
-  border-left-color: oklch(0.8 0.16 75 / 40%);
+  border-left-color: #f9ad2666;
 }
 @keyframes spin {
   to {
@@ -388,7 +394,7 @@ h2 {
   height: 24px;
 }
 .side .plus {
-  border: 1px dashed oklch(0.7 0.01 286);
+  border: 1px dashed #9e9ea5;
   border-radius: 7px;
 }
 .side .plus svg {
@@ -453,7 +459,8 @@ h2 {
 }
 /* A title whose agent is at work has a light going through it, as in the app. */
 .busy {
-  background: linear-gradient(100deg, var(--on) 40%, oklch(0.72 0.01 286) 50%, var(--on) 60%) 100% 0 / 280% 100%;
+  background: linear-gradient(100deg, var(--on) 40%, #a4a4ab 50%, var(--on) 60%) 100% 0 / 280% 100%;
+  -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
@@ -542,7 +549,7 @@ h2 {
   border-radius: 12px;
   box-shadow:
     0 0 0 1px var(--edge),
-    0 1px 3px oklch(0 0 0 / 10%);
+    0 1px 3px #0000001a;
 }
 .card > header {
   display: grid;
@@ -632,7 +639,7 @@ h2 {
   box-shadow: 0 0 0 1px var(--edge);
 }
 .ask.wants {
-  box-shadow: 0 0 0 1.3px oklch(0.8 0.16 75);
+  box-shadow: 0 0 0 1.3px #f9ad26;
 }
 .ask:not(.wants)::before {
   content: "";
@@ -642,7 +649,7 @@ h2 {
   width: 24%;
   height: 1.6px;
   border-radius: 1px;
-  background: oklch(0.8 0.16 75);
+  background: #f9ad26;
 }
 .ask h4 {
   display: flex;
@@ -675,7 +682,7 @@ h2 {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  box-shadow: 0 0 0 1px oklch(0.6 0.01 286);
+  box-shadow: 0 0 0 1px #7f7f86;
 }
 .pick.on {
   background: var(--picked);
@@ -732,14 +739,14 @@ h2 {
   align-items: center;
   gap: 6px;
   padding: 0 9px;
-  color: oklch(0.42 0.012 286);
+  color: #4c4c54;
 }
 .do a {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-left: auto;
-  color: oklch(0.42 0.012 286);
+  color: #4c4c54;
 }
 .do svg {
   width: 13px;
@@ -753,7 +760,7 @@ h2 {
   height: 27px;
   padding: 0 10px;
   border-radius: 6px;
-  background: oklch(0.21 0.006 285.9);
+  background: #18181b;
   color: #fff;
   transition:
     scale 0.15s,
@@ -813,15 +820,15 @@ h2 {
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  background: oklch(0.55 0.005 286);
+  background: #717174;
   color: #fff;
 }
 
 /* The iPhone: its frame, and Shifting's Home on it. */
 .iphone {
   --page: #fff;
-  --fill: oklch(0.967 0.001 286.4);
-  --edge: oklch(0.92 0.004 286.3);
+  --fill: #f4f4f5;
+  --edge: #e4e4e7;
   position: absolute;
   right: 0;
   bottom: 0;
@@ -832,7 +839,7 @@ h2 {
   background: #0c0a12;
   box-shadow:
     0 0 0 1.5px #4b4556,
-    0 40px 70px -24px oklch(0.15 0.1 300 / 80%);
+    0 40px 70px -24px #120029cc;
 }
 .screen {
   position: relative;
@@ -980,11 +987,11 @@ h2 {
   box-shadow: 0 0 0 1px var(--edge);
 }
 .screen .card .act {
-  background: oklch(0.21 0.006 285.9);
+  background: #18181b;
   box-shadow: none;
 }
 .screen .card .act small {
-  color: oklch(0.8 0.005 286);
+  color: #bdbdc1;
 }
 .screen .card .done {
   justify-content: flex-start;
@@ -1000,7 +1007,7 @@ h2 {
   border-radius: 13px;
   box-shadow:
     0 0 0 1px var(--edge),
-    0 6px 16px -6px oklch(0 0 0 / 20%);
+    0 6px 16px -6px #0003;
 }
 .dock i {
   display: grid;
@@ -1073,7 +1080,7 @@ h2 {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: oklch(0.5 0.02 290 / 45%);
+  background: #63626e73;
   opacity: 0;
   scale: 1.35;
   transition:
@@ -1287,7 +1294,7 @@ figcaption .play {
 }
 .beside .chapters b {
   display: block;
-  color: color-mix(in oklab, var(--ink) 72%, transparent);
+  color: #19132db8;
   font-size: 1rem;
   line-height: 1.5rem;
   font-weight: 500;
@@ -1397,7 +1404,7 @@ figcaption .play {
 }
 .tools .act small {
   margin-left: 4px;
-  color: oklch(0.8 0.005 286);
+  color: #bdbdc1;
 }
 .pr .views {
   gap: 16px;
@@ -1640,7 +1647,7 @@ figcaption .play {
   padding: 14px;
   box-shadow:
     0 0 0 1px var(--edge),
-    0 24px 48px -16px oklch(0.2 0.05 295 / 45%);
+    0 24px 48px -16px #18102a73;
 }
 .submit blockquote {
   padding: 8px 12px;
@@ -1708,8 +1715,8 @@ figcaption .play {
   padding: 14px 16px 15px;
   border-radius: 13px;
   box-shadow:
-    0 0 0 1px oklch(0.2 0.08 295 / 10%),
-    0 18px 36px -20px oklch(0.2 0.12 295 / 45%);
+    0 0 0 1px #1a0a351a,
+    0 18px 36px -20px #1d004273;
 }
 .tile > .leaf {
   margin-top: 24px;
@@ -1771,7 +1778,7 @@ figcaption .play {
   gap: 6px;
   padding: 2px 9px 2px 7px;
   border-radius: 11px;
-  background: oklch(0.97 0.04 85);
+  background: #fff4db;
   color: var(--waits);
 }
 .rule {
@@ -1792,7 +1799,7 @@ figcaption .play {
 .leaf.code pre > i {
   display: inline-block;
   width: 26px;
-  color: oklch(0.68 0.01 286);
+  color: #97979e;
 }
 .leaf.code pre b {
   display: inline-grid;
@@ -1853,7 +1860,7 @@ figcaption .play {
   background: var(--panel);
 }
 .begin .chapters [aria-current] {
-  background: oklch(0.915 0.05 300);
+  background: #e7dcff;
 }
 .begin .chapters svg {
   width: 16px;
@@ -1931,7 +1938,7 @@ figcaption .play {
 .field > span u {
   padding: 1px 5px;
   border-radius: 5px;
-  background: oklch(0.95 0.03 160);
+  background: #def5e8;
   color: var(--ai);
 }
 mark {
@@ -2048,10 +2055,10 @@ mark {
   stroke-width: 5;
   stroke-linecap: round;
   pointer-events: none;
-  filter: drop-shadow(0 0 7px rgb(234 179 8 / 60%));
 }
-.thread path {
+.thread path[d] {
   stroke-dasharray: 1;
+  filter: drop-shadow(0 0 7px rgb(234 179 8 / 60%));
 }
 .thread path:not([d]) {
   display: none;
@@ -2251,7 +2258,7 @@ figcaption a,
 .answers b {
   padding: 8px;
   border-radius: 10px;
-  background: oklch(0.141 0.005 285.8 / 8%);
+  background: #09090b14;
   text-align: center;
 }
 .ask-rule h4 {
@@ -2316,7 +2323,7 @@ figcaption a,
   overflow: hidden;
   padding: 56px 56px 60px;
   border-radius: 28px;
-  background: linear-gradient(oklch(0.79 0.1 246), oklch(0.875 0.064 240) 42%, oklch(0.945 0.03 235));
+  background: linear-gradient(#84c1f7, #b0dcfc 42%, #daf1fe);
 }
 .people h2 {
   max-width: 9.5em;
@@ -2324,20 +2331,20 @@ figcaption a,
 }
 .people .lead {
   margin: 18px 0 26px;
-  color: oklch(0.29 0.035 262);
+  color: #222b3d;
 }
 .people .row {
   gap: 16px;
-  color: oklch(0.32 0.035 262);
+  color: #293345;
   font-size: 0.875rem;
 }
 .btn.dark {
   border-color: transparent;
-  background: oklch(0.19 0.032 262);
+  background: #0c1422;
   color: #fff;
 }
 .btn.dark:hover {
-  background: oklch(0.27 0.035 262);
+  background: #1d2638;
 }
 /* It comes up behind the corner of the chat. */
 .people .sun {
@@ -2361,13 +2368,13 @@ figcaption a,
   height: 100%;
 }
 .hills .far {
-  fill: oklch(0.86 0.055 240 / 80%);
+  fill: #b1d7f2cc;
 }
 .hills .mid {
-  fill: oklch(0.8 0.07 238 / 80%);
+  fill: #93c5e6cc;
 }
 .hills .near {
-  fill: oklch(0.73 0.08 236 / 80%);
+  fill: #75b0d4cc;
 }
 .chat .stage {
   container-type: inline-size;
@@ -2405,7 +2412,7 @@ figcaption a,
 .bubble.mine {
   justify-self: end;
   border-radius: 13px 13px 4px;
-  background: oklch(0.955 0.045 158);
+  background: #d8fae5;
 }
 .event {
   display: flex;
@@ -2967,6 +2974,11 @@ main > section.end {
   }
 }
 
+@media (max-width: 360px) {
+  .opening h1 {
+    font-size: 12vw;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .landing *,
   .landing *::before,

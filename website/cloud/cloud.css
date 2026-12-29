@@ -17,25 +17,72 @@
 }
 :root {
   /* By day and by night, as someone's Mac or iPhone has it. */
-  color-scheme: light dark;
-  --sky: light-dark(oklch(0.8 0.095 245), oklch(0.31 0.085 281));
-  --paper: light-dark(#fff, oklch(0.175 0.04 268));
-  --raised: light-dark(#fff, oklch(0.225 0.045 268));
-  --line: light-dark(oklch(0.2 0.03 262 / 13%), oklch(1 0 0 / 14%));
-  --edge: light-dark(oklch(0.2 0.03 262 / 28%), oklch(1 0 0 / 24%));
-  --ink: light-dark(oklch(0.19 0.032 262), oklch(0.98 0.003 250));
-  --muted: light-dark(oklch(0.42 0.03 260), oklch(0.79 0.022 262));
-  --good: light-dark(oklch(0.46 0.13 152), oklch(0.8 0.15 155));
-  --bad: light-dark(oklch(0.5 0.19 25), oklch(0.76 0.15 22));
-  --warn: light-dark(oklch(0.47 0.1 75), oklch(0.84 0.13 85));
+  color-scheme: light;
+  --sky: #89c5f7;
+  --paper: #fff;
+  --raised: #fff;
+  --line: rgb(14 22 36 / 13%);
+  --edge: rgb(14 22 36 / 28%);
+  --ink: #0c1422;
+  --muted: #444e5e;
+  --good: #006a33;
+  --bad: #b71824;
+  --warn: #7b5100;
+  --button-fill: rgb(255 255 255 / 60%);
+  --mini-fill: #d0e8fd;
+  --good-fill: rgb(0 106 51 / 16%);
+  --bad-fill: rgb(183 24 36 / 14%);
+  --warn-fill: rgb(123 81 0 / 16%);
+  --muted-fill: rgb(68 78 94 / 16%);
   --press: var(--ink);
   --on-press: var(--paper);
   /* The service's own color is the bright line in Shifting's logo. It's light, so words on it are dark. */
   --accent: #facc15;
-  --on-accent: oklch(0.19 0.032 262);
-  --accent-text: light-dark(var(--ink), var(--accent));
+  --on-accent: #0c1422;
+  --accent-text: var(--ink);
   --glow: rgb(250 204 21 / 32%);
+  --mini-glow: rgb(250 204 21 / 55%);
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --sky: #2a295a;
+    --paper: #090f22;
+    --raised: #131b31;
+    --line: rgb(255 255 255 / 14%);
+    --edge: rgb(255 255 255 / 24%);
+    --ink: #f7f9fa;
+    --muted: #b3bbc9;
+    --good: #61da92;
+    --bad: #ff8987;
+    --warn: #f1c45e;
+    --accent-text: var(--accent);
+    --button-fill: rgb(19 27 49 / 60%);
+    --mini-fill: #1c2141;
+    --good-fill: rgb(97 218 146 / 16%);
+    --bad-fill: rgb(255 137 135 / 14%);
+    --warn-fill: rgb(241 196 94 / 16%);
+    --muted-fill: rgb(179 187 201 / 16%);
+  }
+}
+/* A server without the website forces a dark scheme and supplies its own accent and surfaces. */
+@supports (color: light-dark(black, white)) and (color: color-mix(in oklab, black, white)) {
+  :root {
+    --line: light-dark(rgb(14 22 36 / 13%), rgb(255 255 255 / 14%));
+    --edge: light-dark(rgb(14 22 36 / 28%), rgb(255 255 255 / 24%));
+    --ink: light-dark(#0c1422, #f7f9fa);
+    --good: light-dark(#006a33, #61da92);
+    --bad: light-dark(#b71824, #ff8987);
+    --warn: light-dark(#7b5100, #f1c45e);
+    --button-fill: color-mix(in oklab, var(--raised) 60%, transparent);
+    --mini-fill: color-mix(in oklab, var(--raised) 60%, var(--sky));
+    --mini-glow: color-mix(in oklab, var(--accent) 55%, transparent);
+    --good-fill: color-mix(in oklab, var(--good) 16%, transparent);
+    --bad-fill: color-mix(in oklab, var(--bad) 14%, transparent);
+    --warn-fill: color-mix(in oklab, var(--warn) 16%, transparent);
+    --muted-fill: color-mix(in oklab, var(--muted) 16%, transparent);
+  }
 }
 * {
   box-sizing: border-box;
@@ -118,7 +165,7 @@ p {
   padding: 0 20px;
   border: 1px solid var(--line);
   border-radius: 99px;
-  background: color-mix(in oklab, var(--raised) 60%, transparent);
+  background: var(--button-fill);
   color: var(--ink);
   font: inherit;
   font-size: 0.875rem;
@@ -324,7 +371,7 @@ button.btn {
 .way-in .done i,
 .big {
   border-color: transparent;
-  background: color-mix(in oklab, var(--good) 16%, transparent);
+  background: var(--good-fill);
   color: var(--good);
 }
 .way-in h2 {
@@ -376,7 +423,7 @@ button.btn {
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: color-mix(in oklab, var(--raised) 60%, var(--sky));
+  background: var(--mini-fill);
   text-align: center;
 }
 .mini::before {
@@ -407,7 +454,7 @@ button.btn {
   border-radius: 10px;
 }
 .mini .app > span {
-  background: oklch(0.62 0.13 245);
+  background: #348dcf;
   color: #fff;
 }
 .mini span svg {
@@ -438,7 +485,7 @@ button.btn {
   color: #fafafa;
   font-style: normal;
   font-weight: 500;
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 4px var(--mini-glow);
 }
 /* One thing in the middle: signing in, and what came of it. */
 .mid {
@@ -475,15 +522,15 @@ button.btn {
   border-radius: 50%;
 }
 .big.plain {
-  background: color-mix(in oklab, var(--muted) 16%, transparent);
+  background: var(--muted-fill);
   color: var(--muted);
 }
 .big.warn {
-  background: color-mix(in oklab, var(--warn) 16%, transparent);
+  background: var(--warn-fill);
   color: var(--warn);
 }
 .big.bad {
-  background: color-mix(in oklab, var(--bad) 14%, transparent);
+  background: var(--bad-fill);
   color: var(--bad);
 }
 .big svg {

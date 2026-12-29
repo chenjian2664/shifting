@@ -18,21 +18,35 @@
   /* The logo's own colors: its tile, and the line that's lit. That yellow stands for one thing alone: what needs you. */
   --tile: linear-gradient(146deg, #7c3aed, #9a2ebe 52%, #b92c90);
   --lit: #facc15;
-  --on-lit: oklch(0.22 0.05 293);
-  --paper: light-dark(#fff, oklch(0.165 0.03 295));
-  --soft: light-dark(oklch(0.968 0.014 302), oklch(0.205 0.038 295));
-  --raised: light-dark(#fff, oklch(0.225 0.042 295));
-  --panel: light-dark(oklch(0.945 0.024 302), oklch(0.255 0.05 295));
-  --line: light-dark(oklch(0.25 0.06 295 / 12%), oklch(1 0 0 / 12%));
-  --line-strong: light-dark(oklch(0.25 0.06 295 / 22%), oklch(1 0 0 / 20%));
-  --ink: light-dark(oklch(0.21 0.05 293), oklch(0.975 0.004 300));
-  --muted: light-dark(oklch(0.45 0.035 293), oklch(0.77 0.025 298));
+  --on-lit: #1c152f;
+  --paper: #fff;
+  --soft: #f6f2fd;
+  --raised: #fff;
+  --panel: #f0e9fb;
+  --line: rgb(36 27 59 / 12%);
+  --line-strong: rgb(36 27 59 / 22%);
+  --ink: #19132d;
+  --muted: #565267;
   --accent: #7c3aed;
   --accent-hover: #6d28d9;
-  --accent-text: light-dark(#6d28d9, oklch(0.8 0.115 298));
-  --shadow: 0 24px 64px -24px light-dark(oklch(0.25 0.1 295 / 40%), oklch(0 0 0 / 70%));
+  --accent-text: var(--accent-hover);
+  --shadow: 0 24px 64px -24px rgb(39 18 75 / 40%);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media screen and (prefers-color-scheme: dark) {
+  body:not(.landing) {
+    --paper: #0f0b1a;
+    --soft: #181327;
+    --raised: #1d172d;
+    --panel: #251d38;
+    --line: rgb(255 255 255 / 12%);
+    --line-strong: rgb(255 255 255 / 20%);
+    --ink: #f7f6f9;
+    --muted: #b6b1c3;
+    --accent-text: #c7aefe;
+    --shadow: 0 24px 64px -24px rgb(0 0 0 / 70%);
+  }
 }
 * {
   box-sizing: border-box;

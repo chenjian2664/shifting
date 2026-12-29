@@ -55,8 +55,13 @@
   border-radius: 6px;
 }
 .contents a:hover {
-  background: color-mix(in oklab, var(--ink) 7%, transparent);
+  background: rgb(12 20 34 / 7%);
   color: var(--ink);
+}
+@media screen and (prefers-color-scheme: dark) {
+  .contents a:hover {
+    background: rgb(247 249 250 / 7%);
+  }
 }
 .article h1 {
   font-size: clamp(36px, 5vw, 48px);
