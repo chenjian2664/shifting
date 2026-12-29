@@ -1319,6 +1319,14 @@ describe('agent task detail', () => {
     expect(failed).toContain('Retry checkout cleanup');
   });
 
+  it('offers the next task on a pull request whose own task is over', () => {
+    const shown = (state: AgentTaskDto['state']) => renderBody({ connection: 'open', task: { ...task('t-1', state, 'Fix preview output limit'), interactive: true,
+      terminalAt: state === 'OPEN' ? null : '2026-08-20T10:05:00Z' } }, { panelOpen: true, pullRequests: [pullRequest(482, 'Fix preview output limit')] });
+    expect(shown('COMPLETED')).toContain('aria-label="Start development"');
+    // A start returns a failed task as it is, so it offers none.
+    for (const state of ['OPEN', 'FAILED'] as const) expect(shown(state)).not.toContain('Start development');
+  });
+
   it('shows every message steered into the same turn', () => {
     const first = events.find((event) => event.type === 'user_message');
     if (first === undefined) throw new Error('fixture has no user message');

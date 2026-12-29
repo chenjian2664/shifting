@@ -2321,6 +2321,10 @@ open. A task you archive yourself keeps its worktree for the same wait. If you
 choose **Mark complete**, the worktree goes at once and the task archives after
 7 days.
 
+A completed task takes no more messages. To go on with its open pull request,
+choose **Start development** there again: the new task starts from the pull
+request's newest commit, and the old conversation stays in the PR's details.
+
 To give part of the work its own pull request, start a message in the task
 with **@split-work** and name the work, or just ask, as in "split the logging
 change into its own PR" or "create a task to do it". The task starts a new task

@@ -175,11 +175,12 @@ export default function PullDetails({ pr, detail, work, contributorsWorkspaceId,
 const TASK_ICONS: Record<PullTask['kind'], LucideIcon> = { development: CodeXml, review: Eye };
 const TASK_NAMES: Record<PullTask['kind'], string> = { development: 'development task', review: 'review' };
 
-/** The two tasks in the pull request's header, whether or not its details show: each opens its task, or starts the one it lacks. */
+/** The two tasks in the pull request's header, whether or not its details show: each opens its task, or starts one where none works on it. */
 export function TaskButtons({ tasks, start }: Pick<PullWork, 'tasks' | 'start'>) {
   return <span className="task-buttons" role="group" aria-label="Tasks">{(['development', 'review'] as const).map(kind => {
-    const task = tasks.find(candidate => candidate.kind === kind);
     const first = start.find(choice => choice.id === kind);
+    // One that is over gives its button to the next; the details still list it.
+    const task = tasks.find(candidate => candidate.kind === kind && (first === undefined || candidate.end === undefined));
     const Icon = TASK_ICONS[kind];
     if (task === undefined && first === undefined) return null;
     const label = task === undefined ? first?.label : `Open the ${TASK_NAMES[kind]}`;

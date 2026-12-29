@@ -123,6 +123,13 @@ export async function run(): Promise<string> {
     assert(turns[1].taskId === 'new-task' && turns[1].message.includes('- src/A.java\n- src/B.java\n'), 'The new task gets the request');
     assert(host.querySelector('.merge-box__launch') === null && host.textContent?.includes('Sent to the developer') === true, 'The choice folds once sent');
 
+    // A developer task that is over takes no request, so the row asks for the next one.
+    render(12, { workspaceId: 'ws', developerTask: { workspaceId: 'ws', taskId: 'dev', ended: true }, authored: true });
+    await settle();
+    click('Fix conflicts');
+    await until(() => host.querySelector('.merge-box__launch select') !== null, 'A completed developer task asks which agent starts the next');
+    assert(Number(turns.length) === 2 && Number(assigned.length) === 1, 'Nothing goes to the completed task');
+
     // Someone else's PR without a developer task: Shifting never pushes to their branch, so the row says so.
     render(11, { workspaceId: 'ws', developerTask: null, authored: false });
     await settle();

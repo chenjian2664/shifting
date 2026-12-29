@@ -16,7 +16,7 @@ import { PullRequestWorkspaceProvider, useHostingPresentation, usePullRequestBri
 import { shortSha } from '@shifting/ui/displayText';
 import { useListMotion, useStillRows } from '@shifting/ui/lists';
 import type { LucideIcon } from 'lucide-react';
-import { Bell, Check, CircleSlash, Ellipsis, Eye, GitPullRequest, Maximize2, MessageCircle, MessageSquareCheck, PanelRight, Search, UserRound, X } from 'lucide-react';
+import { Bell, Check, CircleSlash, Ellipsis, Eye, GitPullRequest, ListChecks, Maximize2, MessageCircle, MessageSquareCheck, PanelRight, Search, UserRound, X } from 'lucide-react';
 import { startTransition, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { findConversationReview, followAgentReview } from '../agents/agentConversations';
 import type { ReviewCardFocus } from '../agents/instruction';
@@ -120,6 +120,10 @@ type AgentReviewContext = {
   developerTask: PullRequestTaskLink | null;
 };
 
+/** The development task that asked for a review, for a pull request that has no task of its own. */
+const sourceTask = (review: AgentReviewDto | null): PullRequestTaskLink | null =>
+  review?.sourceTaskId == null ? null : { workspaceId: review.workspaceId, taskId: review.sourceTaskId };
+
 export async function loadAgentReviewContext(
   bridge: Pick<Bridge, 'listWorkspaces' | 'findAgentReview' | 'getAgentReview' | 'findPullRequestTask' | 'findTaskAgentReview'>,
   repo: string,
@@ -141,9 +145,7 @@ export async function loadAgentReviewContext(
       || (workspaceId !== undefined && review.workspaceId !== workspaceId)) {
       throw new Error('This review does not belong to the selected pull request and workspace.');
     }
-    return { workspaceId: review.workspaceId, review, developerTask: review.sourceTaskId == null
-      ? await bridge.findPullRequestTask(review.workspaceId, repo, number)
-      : { workspaceId: review.workspaceId, taskId: review.sourceTaskId } };
+    return { workspaceId: review.workspaceId, review, developerTask: await bridge.findPullRequestTask(review.workspaceId, repo, number) ?? sourceTask(review) };
   }
   if (workspaceId !== undefined) {
     return context(workspaceId);
@@ -1057,7 +1059,7 @@ function PullsContent({
 
   const taskActions = usePullRequestTaskActions({
     repo: selectedPr?.repo, number: selectedPr?.number, title: detail?.title ?? selectedPr?.title, pr: selectedPr, authored, open: (detail ?? selectedPr)?.state?.toLowerCase() === 'open',
-    workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: currentReviewContext?.developerTask != null,
+    workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: currentReviewContext?.developerTask != null && currentReviewContext.developerTask.ended !== true,
     onRetryContext: retryReviewContext, onOpen: target => leave(() => openInPlace(target, asPage)),
   });
 
@@ -1151,7 +1153,7 @@ function PullsContent({
 
   const paneShown = paneOpen && (selectedPr !== null || awaitingInitialPr);
   const talkShown = talkOpen || !paneShown;
-  const developerTask = review?.sourceTaskId == null ? currentReviewContext?.developerTask ?? null : { workspaceId: review.workspaceId, taskId: review.sourceTaskId };
+  const developerTask = currentReviewContext?.developerTask ?? sourceTask(review);
   const reviewable = selectedPr !== null && detail?.state?.toLowerCase() === 'open';
   const reviewProps = { pr: selectedPr, detail, review, onReviewChange: updateReview, pendingComments: pendingReviewComments, onReviewSubmitted: applySubmittedReview };
   const reviewReady = reviewWaits(pendingReviewComments, review);
@@ -1165,6 +1167,8 @@ function PullsContent({
     ...reviewWorkspace === undefined ? {} : { reviewOpen: talkShown, onShowReview: () => setTalkOpen(true) } });
   // In a run the header is for the review. Developing it is the rare case, which its menu has.
   const [headerStarts, menuStarts] = run === null ? [work.start, []] : [work.start.filter(choice => choice.id !== 'development'), work.start.filter(choice => choice.id === 'development')];
+  // Start took its button, and the details that list it are put away.
+  const lastTask = details.shown || !headerStarts.some(choice => choice.id === 'development') ? undefined : work.tasks.find(task => task.kind === 'development' && task.end !== undefined);
   const openLarger = () => resizeCard(overlayRef.current?.querySelector<HTMLElement>('.pull-detail') ?? null, () => setDetailZoomed(true));
   const actions = reviewWorkspace !== undefined ? reviewWorkspace.actions : zoomLayer ? !asPage && <ZoomActions {...zoom} label="pull request details" className="work-head__action" />
     : <span className="work-head__larger"><Button variant="ghost" size="icon-sm" type="button" title="Open larger · Esc returns" aria-label="Zoom pull request details" onClick={openLarger}><Maximize2 aria-hidden="true" /></Button></span>;
@@ -1193,6 +1197,7 @@ function PullsContent({
       </>} />}
     choices={[
       ...menuStarts,
+      ...lastTask === undefined ? [] : [{ id: 'task', label: 'Open the last task', icon: <ListChecks aria-hidden="true" />, hint: '', run: lastTask.onOpen }],
       // A narrow header has no room for its button.
       ...zoomLayer || reviewWorkspace !== undefined ? [] : [{ id: 'larger', label: 'Open larger', icon: <Maximize2 aria-hidden="true" />, hint: '', run: openLarger }],
       ...reviewable && authored && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(selectedPr.id) }] : nextTask.choices,

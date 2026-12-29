@@ -754,7 +754,8 @@ export type UserProfileDto = {
   email: string | null;
 };
 
-export type PullRequestTaskLink = { workspaceId: string; taskId: string };
+/** `ended` says that the task's work is over, so that a start makes the next one. */
+export type PullRequestTaskLink = { workspaceId: string; taskId: string; ended?: boolean };
 
 export type ContributionDayDto = { date: string; contributionCount: number; color: string };
 export type ContributionCalendarDto = {

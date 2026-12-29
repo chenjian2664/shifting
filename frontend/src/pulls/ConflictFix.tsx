@@ -50,7 +50,8 @@ export function useTaskFix({ target, repo, number, label, message, asks, keyPref
   const [error, setError] = useState<string | null>(null);
   const keys = useRef(new Map<string, string>());
   if (target === null) return { button: null, said: null, choice: null, error: null };
-  const task = started ?? target.developerTask;
+  // A task that is over takes no request, so the next one is started.
+  const task = started ?? (target.developerTask?.ended === true ? null : target.developerTask);
   const disabled = task === null && !target.authored ? 'Only for your own pull requests' : null;
 
   const fix = async (launch?: { laneId: string; model: string; effort: string | null }) => {

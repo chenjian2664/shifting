@@ -25,7 +25,7 @@ import type { AgentReviewDto } from './agent-review/contracts';
 import type { MoreChoice } from '../home/MoreMenu';
 import StartPullTaskDialog, { type PullTaskLaunch } from './StartPullTaskDialog';
 
-/** Starting a task on a pull request: one that develops it and one that reviews it, each while it has none and each from its own dialog. A closed pull request starts none. */
+/** Starting a task on a pull request: one that develops it and one that reviews it, each while it has none, or only one that is over, and each from its own dialog. A closed pull request starts none. */
 export function usePullRequestTaskActions({ repo, number, title, pr, authored, open: accepting, workspaceId, loading, contextError, existingTask, review, onOpen, onRetryContext }: {
   repo: string | undefined;
   number: number | undefined;
@@ -70,7 +70,7 @@ export function usePullRequestTaskActions({ repo, number, title, pr, authored, o
   const reviewTarget = (found: AgentReviewDto): PageTarget => ({ kind: 'review', workspaceId: found.workspaceId, reviewId: found.id });
   const taskTarget = (found: PullRequestTaskLink): PageTarget => ({ kind: 'task', workspaceId: found.workspaceId, taskId: found.taskId });
 
-  /** Opens the task this pull request already has, which another window may have started, or asks how to start it. */
+  /** Opens the task that works on this pull request already, which another window may have started, or asks how to start it. */
   const open = async (kind: 'development' | 'review') => {
     if (workspaceId === undefined || repo === undefined || number === undefined || operation.current) return;
     operation.current = true;
@@ -78,7 +78,7 @@ export function usePullRequestTaskActions({ repo, number, title, pr, authored, o
     const current = generation.current;
     try {
       const link = await window.bridge.findPullRequestTask(workspaceId, repo, number);
-      const found = kind === 'development' ? link && taskTarget(link) : await reviewOf(link, workspaceId, { repo, number }).then(value => value && reviewTarget(value));
+      const found = kind === 'development' ? link === null || link.ended === true ? null : taskTarget(link) : await reviewOf(link, workspaceId, { repo, number }).then(value => value && reviewTarget(value));
       if (current !== generation.current) return;
       if (found !== null) onOpen(found);
       else if (kind === 'development' ? availability.development : availability.review) setStarting(kind);

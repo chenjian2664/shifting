@@ -220,7 +220,7 @@ function summary(value: unknown, path: string): AgentTaskSummaryDto {
 
 export function parsePullRequestTaskLink(value: unknown): PullRequestTaskLink {
   const source = object(value, 'pullRequestTask');
-  return { workspaceId: text(source.workspaceId, 'pullRequestTask.workspaceId'), taskId: text(source.taskId, 'pullRequestTask.taskId') };
+  return { workspaceId: text(source.workspaceId, 'pullRequestTask.workspaceId'), taskId: text(source.taskId, 'pullRequestTask.taskId'), ended: source.ended === true };
 }
 
 function issueSource(value: unknown, path: string): AgentIssueSourceDto {

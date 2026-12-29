@@ -1916,6 +1916,12 @@ export async function runAssignedPrActions(): Promise<string> {
     button('Start development').click();
     await settle();
     assert(dialog() === null && String(route) === 'task/other-linked-task' && count(assigned) === 3, 'A linked task opens without asking');
+    // One that is over takes no more turns, so it does not open in place of the next.
+    window.bridge.findPullRequestTask = async () => ({ workspaceId: 'workspace', taskId: 'ended-task', ended: true });
+    render(true, 'workspace', null, 'ended');
+    await settle();
+    await ask('Start development');
+    assert(String(route) === 'task/other-linked-task' && count(assigned) === 3, 'A task that is over does not open, and the next one asks first');
     window.bridge.findPullRequestTask = async () => null;
     render(true, 'workspace', null, 'stale');
     await settle();
@@ -2656,7 +2662,7 @@ export async function runFixComments(): Promise<string> {
     recentActivity: [comment(1, 'carol', 'Add a test for strings.'), comment(2, 'alice', 'Looking into it.'), comment(3, 'dave', 'Rename this helper.')], ...over });
   const details = new Map([own(1), own(2, { state: 'merged' }), own(3, { author: 'bob' })].map(detail => [detail.number, detail]));
   const catalog = await createPreviewBridge('workspace-1').getModelSettings();
-  let link: PullRequestTaskLink | null = { workspaceId: 'workspace-1', taskId: 'finished-task' };
+  let link: PullRequestTaskLink | null = { workspaceId: 'workspace-1', taskId: 'finished-task', ended: true };
   let assignFails = true;
   const assigned: unknown[][] = [];
   const turns: StartAgentTurnRequest[] = [];
@@ -2719,6 +2725,19 @@ export async function runFixComments(): Promise<string> {
     // The page is about the pull request, so its task's row says only when the task ended.
     await until(() => host.querySelector('.pull-details .task-end') !== null, 'The details say how the task ended');
     assert(fixtureElement('.pull-details .task-end', host).textContent === 'Codex · ended Oct 3', `The task ended: ${host.querySelector('.pull-details .task-end')?.textContent}`);
+
+    // It gives its button to the next task, and stays in the details, or in the menu while those are put away.
+    const develop = '.task-buttons [aria-label="Start development"]';
+    fixtureElement<HTMLButtonElement>(develop, host).click();
+    await until(() => dialog()?.querySelector('select') != null, 'The next task asks which agent takes it');
+    buttons('Cancel').at(-1)?.click();
+    await until(() => dialog() === null, 'Cancel closes the question');
+    host.querySelector<HTMLButtonElement>('[aria-label="Hide details"]')?.click(); await settle();
+    fixtureElement<HTMLButtonElement>('.work-head__tools button[aria-label="More"]', host).click(); await settle();
+    const last = [...document.querySelectorAll<HTMLButtonElement>('.slate-menu__item')].find(item => item.textContent?.includes('Open the last task'));
+    assert(last !== undefined, 'The menu opens the last task while the details are put away');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle();
+    host.querySelector<HTMLButtonElement>('[aria-label="Show details"]')?.click(); await settle();
 
     // The last task is completed, so a fix starts another, on an agent chosen first.
     buttons('Fix')[0].click();

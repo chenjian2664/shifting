@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.web.agent;
 
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AutomationLevel;
+import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -57,12 +58,13 @@ public class PullRequestTaskController
 
     private static TaskLink link(AgentTask task)
     {
-        return new TaskLink(task.workspaceId().orElseThrow(), task.id().toString());
+        return new TaskLink(task.workspaceId().orElseThrow(), task.id().toString(), task.state() == TaskState.COMPLETED);
     }
 
     /** A provider, model and effort start a new task on that choice; without them it starts on the development defaults. */
     record AssignmentRequest(String workspaceId, String repo, int number, boolean confirmedOtherAuthor, Optional<String> laneId, Optional<String> model, Optional<String> effort,
             Optional<AutomationLevel> automation) {}
 
-    record TaskLink(String workspaceId, String taskId) {}
+    /** {@code ended} says that the task's work is over, so that a start makes the next one. */
+    record TaskLink(String workspaceId, String taskId, boolean ended) {}
 }

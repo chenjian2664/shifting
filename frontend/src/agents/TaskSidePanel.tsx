@@ -36,6 +36,7 @@ import PullRequestViews, { ChangesTools, viewCounts, type HeaderTab } from '../p
 import { AddPage, PageTabs, type PageTab } from './TaskTopBar';
 import { parsePullRequestRef, RelatedPrList, sameRelated, type useRelatedPullRequests } from './RelatedPullRequests';
 import RelatedPrView from './RelatedPrView';
+import { TaskEndLine } from './TaskEnd';
 import { issuePage, pullPage, type OpenPage, type useOpenPages } from './useOpenPages';
 import AgentReviewTab, { LocalComments, ReviewStartFrame, type ReviewNavigationTarget } from '../pulls/agent-review/AgentReviewTab';
 import { TaskSummary, type TaskReviewOptions } from '../pulls/agent-review/TaskReviewSummary';
@@ -355,7 +356,7 @@ export default function TaskSidePanel({
   const submitReview = reviewable && <SubmitReviewButton pr={pullRequest} detail={detail} quiet={ownReview === 'approved' && !reviewReady}
     review={review} onReviewChange={updateReview} pendingComments={pullRequestPendingComments} onReviewSubmitted={pullRequestDetail.replace} />;
   const taskActions = usePullRequestTaskActions({
-    repo: prRepo, number: prNumber, title: pullRequest?.title, pr: pullRequest, authored, open: reviewable, workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: task?.interactive === true,
+    repo: prRepo, number: prNumber, title: pullRequest?.title, pr: pullRequest, authored, open: reviewable, workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: task?.interactive === true && task.state !== 'COMPLETED',
     onRetryContext: () => { void readReviewAgain(); }, onOpen: onOpenReviewTask,
   });
   const openPage = (target: OpenPage): void => {
@@ -374,6 +375,7 @@ export default function TaskSidePanel({
     tasks: [
       ...task?.interactive === true ? [{ kind: 'development' as const, title: task.title, agent: laneLabel(task.laneId), status: (beside ? null : taskStatus) ?? ci?.status ?? null,
         says: taskStatus === 'running' ? 'Working' : taskStatus === 'needs-you' ? 'Needs you' : ci?.says ?? relativeTime(task.updatedAt), open: beside, onOpen: onShowTask,
+        end: task.terminalAt === null ? undefined : <TaskEndLine task={task} pull={null} />,
         stopCi: ci?.stoppable && onStopCi !== undefined ? { busy: ciStopping, error: null, run: onStopCi } : undefined }] : [],
       ...review !== null && findings !== null ? [{ kind: 'review' as const, title: findings.title, status: findings.status, says: findings.says, open: false,
         onOpen: () => onOpenReviewTask({ kind: 'review', workspaceId: review.workspaceId, reviewId: review.id }) }] : [],
@@ -446,7 +448,7 @@ export default function TaskSidePanel({
   const views = <PullRequestViews without={empty.map(each => each.view)} label="Side panel" changes={pullRequest === null ? 'changes' : 'files'} tab={view} counts={pullRequest === null ? undefined : viewCounts(pullRequest, detail)}
     onTab={key => { if (key !== 'backport') onSelectTab(key === 'overview' ? 'pr' : key); }} codeDisabled={codeAvailable ? undefined : 'The task’s worktree is unavailable'}
     end={pullRequest !== null && <LineDelta additions={(detail ?? pullRequest).additions} deletions={(detail ?? pullRequest).deletions} />} />;
-  const conflictFix = task?.interactive === true && workspaceId !== undefined ? { workspaceId, developerTask: { workspaceId, taskId: task.id }, authored } : undefined;
+  const conflictFix = task?.interactive === true && workspaceId !== undefined ? { workspaceId, developerTask: { workspaceId, taskId: task.id, ended: task.state === 'COMPLETED' }, authored } : undefined;
   const header = renderHeader?.({ beside, compact: tab !== 'pr' || scrolled, heading: tab === 'pr' ? heading : null, views,
     details: { shown: details.shown, over: details.over, onToggle: details.onToggle, status: taskStatus },
     act: <>
