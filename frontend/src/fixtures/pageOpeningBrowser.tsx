@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { zoomReference } from '../githubReference';
+import { pullRequestRoute, zoomReference } from '../githubReference';
 import { savePageOpening } from '../pageOpening';
-import { workspaceAgentTaskRoute } from '../workspaces/model';
+import { workspaceAgentTaskRoute, workspacePullRequestRoute } from '../workspaces/model';
 import { openWorkListApp } from './workListApp';
 import { assert, button, element, settle, until } from './harness';
 import '../index.css';
@@ -23,8 +23,13 @@ const numberOf = (card: HTMLElement) => /#(\d+)$/.exec(card.closest('[aria-label
 
 /** With Zoom, what opens from a page lies over it and what opens from a place fills the app; with Full screen everything fills the app. */
 export async function run(): Promise<{ name: string }[]> {
-  const app = openWorkListApp();
-  const { repo, workspace, webPages, taskId } = app;
+  const app = openWorkListApp({ onPullRequestsSynced: () => () => {} });
+  const { repo, workspace, webPages, taskId, titles } = app;
+  window.bridge.findPullRequestTask = async () => ({ workspaceId: workspace.id, taskId });
+  window.bridge.findTaskAgentReview = async () => null;
+  window.bridge.getRelatedPullRequests = async () => [7, 8].map(number => ({
+    relation: 'LINKED', direction: null, repo, task: null, pullRequest: { number, title: titles[number], state: 'open', draft: false, checks: null, body: null },
+  }));
   const passed: { name: string }[] = [];
   /** What is on screen, from the bottom up: the route, then every page and card, and the web page in front. */
   const look = () => [window.location.hash.slice(2), ...cards().map(card => `${card.classList.contains('is-page') ? 'page' : 'card'} ${numberOf(card)}`),
@@ -42,6 +47,14 @@ export async function run(): Promise<{ name: string }[]> {
       `${selector} fills the app beside the list: ${JSON.stringify(box)}, list ends at ${list.right}`);
   };
   const pull = (number: number) => zoomReference({ kind: 'pull', repo, number, workspaceId: workspace.id });
+  const follow = async (number: number) => {
+    const top = cards().at(-1) ?? element('.app-content .pull-detail');
+    await until(() => top.querySelector('.work-head__details') !== null, 'The pull request has loaded its header');
+    top.querySelector<HTMLButtonElement>('[aria-label="Show details"]')?.click();
+    const link = `.pull-details__linked button[title="${titles[number]}"]`;
+    await until(() => top.querySelector(link) !== null, `The details link to #${number}`);
+    element(link, top).click();
+  };
   const issue = () => zoomReference({ kind: 'issue', repo, number: 9, workspaceId: workspace.id });
   const back = () => button('Back', element('.window-bar')).click();
   const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -52,6 +65,16 @@ export async function run(): Promise<{ name: string }[]> {
     pull(7); await shows('recent · page 7', 'From a place, a link fills the app');
     fills('.zoom-card.is-page');
     pull(7); await shows('recent · page 7', 'A link to the page on screen opens no copy over it');
+    const original = cards()[0];
+    await follow(8); await shows('recent · page 7 · card 8', 'A linked pull request opens over the workspace pull request');
+    await follow(7); await shows('recent · page 7', 'A link back without the workspace returns to the original page');
+    assert(cards()[0] === original, 'The original pull request stays mounted');
+    button('Forward', element('.window-bar')).click(); await shows('recent · page 7 · card 8', 'Forward reopens the linked pull request');
+    back(); await shows('recent · page 7', 'Back leaves only the original page');
+    zoomReference({ kind: 'pull', repo, number: 7, workspaceId: 'other-workspace' });
+    await shows('recent · page 7 · card 7', 'A link that names another workspace still opens there');
+    zoomReference({ kind: 'pull', repo: repo.toUpperCase(), number: 7 });
+    await shows('recent · page 7', 'The repository name matches regardless of case');
     issue(); await shows('recent · page 7 · card 9', 'From a page, a link opens a card');
     pull(8); await shows('recent · page 7 · card 9 · card 8', 'and so does a link on the card');
     issue(); await shows('recent · page 7 · card 8 · card 9', 'A card already open comes back to the top');
@@ -69,6 +92,14 @@ export async function run(): Promise<{ name: string }[]> {
     escape(); await shows(taskPage.slice(2), 'It closes');
     webPages.open(); await shows(`${taskPage.slice(2)} · web card`, 'and a web page lies over it');
     escape(); await shows(taskPage.slice(2), 'It closes too');
+
+    for (const route of [pullRequestRoute({ owner: workspace.monitoredOwner, repo: workspace.monitoredRepo, number: 7 }), workspacePullRequestRoute(workspace.id, 7)]) {
+      window.location.hash = route;
+      await shows(route.slice(2), 'The pull request list opens');
+      await until(() => document.querySelector('.app-content .pull-detail')?.textContent?.includes(titles[7]) === true, `The list shows its pull request at ${route}`);
+      await follow(8); await shows(`${route.slice(2)} · card 8`, 'A linked pull request opens over the list');
+      await follow(7); await shows(route.slice(2), 'A link back uncovers the pull request in the list');
+    }
     passed.push({ name: 'zoom' });
 
     // Over a pull request the Assistant's bar rests as its mark; My work has room for all of it.

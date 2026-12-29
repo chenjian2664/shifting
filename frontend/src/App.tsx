@@ -139,6 +139,17 @@ type Status = 'checking' | 'needs-pat' | 'needs-setup' | 'ready';
 /** What the way back from a web page calls the page under it. */
 const PAGE_NAMES: Record<ZoomedReference['kind'], string> = { pull: 'Pull request', issue: 'Issue', jira: 'Ticket', work: 'Work item', task: 'Task', review: 'Review', 'cherry-pick': 'Cherry-pick' };
 
+/** Linked pull requests often name only the repository and number. Keep the page's workspace or account unless the link specifies another. */
+function linksToPullPage(target: Extract<PageTarget, { kind: 'pull' }>, page: PageTarget | null, workspace: WorkspaceDto | null): boolean {
+  if (page !== null && page.kind !== 'pull') return false;
+  const scope = target.workspaceId ?? target.accountId;
+  const pageScope = page === null ? workspace?.id : page.workspaceId ?? page.accountId;
+  if (scope !== undefined && scope !== pageScope) return false;
+  const hash = shownHash();
+  const repo = workspace === null ? null : `${workspace.monitoredOwner}/${workspace.monitoredRepo}`;
+  return screenRef(page ?? undefined, hash, repo) === screenRef(target, hash, repo);
+}
+
 function pageFromRoute(hash: string): AppPage {
   // Jira is a tab of My work, and a ticket's link opens it there.
   if (/^#\/(work|jira)(\?|$)/.test(hash)) return 'work';
@@ -649,18 +660,19 @@ function AppContent() {
       setPaletteOpen(false);
       askFor(null);
     };
-    const showPage = (target: PageTarget) => closeCards(() => {
+    const showPage = (target: PageTarget | null) => closeCards(() => {
       uncover();
       setLayers([]);
       // The address's own page has it already, under whatever closes here.
-      setPageLayer(taskPageRoute(target) === window.location.hash ? null : target);
+      setPageLayer(target === null || taskPageRoute(target) === window.location.hash ? null : target);
     });
     const open = (event: Event) => {
       const target = (event as CustomEvent<ZoomedReference>).detail;
       // A start, such as an Epic's Run, still opens its composer when its page is already there.
       const asks = target.kind === 'jira' && target.start === true || target.kind === 'pull' && (target.reviewId !== undefined || target.commits !== undefined);
       // A link back to the page under the layers returns to it, as it was, instead of stacking a second copy on top.
-      if (pageLayer !== null && layerKey(pageLayer) === layerKey(target)) {
+      if (pageLayer !== null && layerKey(pageLayer) === layerKey(target)
+        || target.kind === 'pull' && !asks && linksToPullPage(target, pageLayer, workspaceRef.current)) {
         showPage(asks ? target : pageLayer);
         return;
       }
