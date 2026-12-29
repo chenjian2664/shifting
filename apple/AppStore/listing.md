@@ -133,15 +133,17 @@ here is in the sample data:
   it and suspend whoever wrote it.
 • Block: tap ⋯ in a chat and Block. Settings › Chat › Blocked lists everyone
   blocked, each with Unblock.
-• Rules and contact: Settings › Chat › Rules, with Email the admins.
+• Rules and contact: Settings › Chat › Rules. Sexual content of any kind is
+  against them. Email the admins writes to us, on our server to
+  support@shiftingcode.com.
 • Pictures and files: the + in the message box. The app gets only the photos
   that the person picks, and asks for the camera only after a tap on Camera.
 • Memo, the first row in Chats: the person's own devices seal what's in it, so
   our server can't open it.
 
 To try Chats with an account of your own, on a Mac with Shifting, register at
-[our website's address] with this invite code: [a new one]. Both are filled in
-when submitting, never here.
+https://cloud.shiftingcode.com/register with this invite code: [a new one. It's
+filled in when submitting, never here.]
 
 With a real Mac, the phone pairs using a six-digit code shown on the Mac, then
 both use the user's own private iCloud database (CloudKit). Pull requests load
