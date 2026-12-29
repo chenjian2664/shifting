@@ -1055,7 +1055,7 @@ public class AppNoticeService
             case CHOICE -> "Choices";
             case COMMAND -> "Commands";
             case FILE_CHANGE -> "File changes";
-            case OTHER -> "Other cards";
+            case OTHER -> "Tool requests";
         };
     }
 }
