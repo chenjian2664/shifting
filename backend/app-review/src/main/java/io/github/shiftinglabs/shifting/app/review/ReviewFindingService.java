@@ -133,6 +133,7 @@ public class ReviewFindingService
             AgentReview review = requireOpen(store, reviewId);
             ReviewRun run = latestFindingsRun(store.listRuns(reviewId)).orElseThrow(() -> new ReviewConflictException("The review has no findings run yet"));
             String label = "summary";
+            boolean aboutCode = false;
             String reassessmentNote = "";
             if (findingId.isPresent()) {
                 ReviewFinding finding = requireFinding(review, findingId.orElseThrow());
@@ -140,6 +141,7 @@ public class ReviewFindingService
                     throw new ReviewConflictException("The finding was revised to revision " + finding.revision() + "; reload before asking");
                 }
                 label = finding.id();
+                aboutCode = ReviewSuggestedCode.in(finding.body(), finding.anchor());
                 if (finding.outdated()) {
                     reassessmentNote = "\n\nThis finding is pending reassessment in the current review scope. "
                             + "Check its claim against the current base and head before standing behind it.";
@@ -151,7 +153,7 @@ public class ReviewFindingService
                     .sorted(Comparator.comparing(ReviewMessage::createdAt))
                     .collect(toImmutableList());
             SentWords prompt = developer.isPresent() ? typed(text).precededBy(developerPrompt(label))
-                    : ReviewPrompts.question(label, targetRevision, run, talk, text).followedBy(reassessmentNote);
+                    : ReviewPrompts.question(label, targetRevision, run, talk, text, aboutCode).followedBy(reassessmentNote);
             AgentTask task = developer.orElseGet(() -> tasks.get(TaskId.valueOf(review.taskId())));
             TaskId taskId = task.id();
             QuestionFiles.Message sent = files.into(task, prompt, added);

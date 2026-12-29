@@ -218,6 +218,10 @@ final class ReviewPrompts
                     + "inspect existing active tests and dynamic callers. "
                     + "Judge a defect by its violated contract and a suggestion by its concrete reduction in code, confusion or maintenance cost; "
                     + "no runtime defect and successful compilation do not disprove the latter. Disabled code alone does not warrant a finding or a benchmark migration. "
+                    + "Correct comes before clean: code that could be less correct than the current code in any case that can happen, "
+                    + "however unlikely and whether or not a test covers it, is never suggested. "
+                    + "Look for that case before you save or keep a finding with code, also with code a checker wrote; "
+                    + "a cleanup that has one is MAY_BREAK, whoever said yes to it. "
                     + "Do not reject a candidate only because no written contract is violated. When you have shown a consequence, such as a failure, "
                     + "behavior that got worse as a side effect of the change, repeated work, or a sibling that handles the same case differently, "
                     + "say what should change: a defect with severity, or a suggestion. A Question: finding is the last resort, for an observation that holds, "
@@ -263,13 +267,18 @@ final class ReviewPrompts
     /**
      * A question with the talk it continues, oldest first. The talk is repeated because the reviewer's session may not hold it, as after a
      * provider switch or a compaction.
+     *
+     * @param aboutCode whether the finding it is about suggests code, which its author tends to defend until asked again
      */
-    static SentWords question(String targetLabel, int targetRevision, ReviewRun run, List<ReviewMessage> talk, String message)
+    static SentWords question(String targetLabel, int targetRevision, ReviewRun run, List<ReviewMessage> talk, String message, boolean aboutCode)
     {
         return new SentWords("Question about " + targetLabel + " (revision " + targetRevision + ", reviewed head " + abbreviate(run.headSha()) + "):\n\n"
                 + talkSoFar(targetLabel, talk),
                 message,
-                "\n\nReply privately with review_reply targeting " + targetLabel
+                (aboutCode ? "\n\nThe comment suggests code. Whatever was asked, first look again for a case where that code is worse than the current code, "
+                        + "as if it had already given a wrong result, and say in your first sentence what you found. When there is one, withdraw the finding, "
+                        + "or take the code out of a defect. Do not defend the code." : "")
+                + "\n\nReply privately with review_reply targeting " + targetLabel
                 + ". You may revise or withdraw its finding. " + CommentWordsService.SUGGEST
                 + " After an accepted review, save newly validated bugs or concrete improvements separately "
                 + "with review_save_finding and the relevant diff anchors, not as recommendations in this reply. "

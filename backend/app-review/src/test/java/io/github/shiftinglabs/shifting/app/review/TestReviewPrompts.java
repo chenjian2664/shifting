@@ -46,13 +46,24 @@ class TestReviewPrompts
     void aQuestionMayReviseItsFindingAndTheWholeReviewIsOneTarget()
     {
         ReviewRun accepted = run(VALIDATE).ended(ReviewRun.State.ACCEPTED, Optional.empty(), Instant.EPOCH);
-        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Is it a bug?").text())
+        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Is it a bug?", false).text())
                 .contains("Question about finding-1 (revision 2, reviewed head head)", "Is it a bug?", "review_reply targeting finding-1",
                         "You may revise or withdraw its finding", "fenced block marked comment (```comment)", "posted nowhere",
                         "review_save_finding", "review_finish is not needed");
-        assertThat(ReviewPrompts.question("summary", 1, accepted, ImmutableList.of(), "Why this approach?").text())
+        assertThat(ReviewPrompts.question("summary", 1, accepted, ImmutableList.of(), "Why this approach?", false).text())
                 .contains("Question about summary", "review_reply targeting summary")
                 .doesNotContain("change explanation", "Selected card");
+    }
+
+    @Test
+    void aQuestionAboutSuggestedCodeStartsWithWhereItCouldBeWorse()
+    {
+        ReviewRun accepted = run(VALIDATE).ended(ReviewRun.State.ACCEPTED, Optional.empty(), Instant.EPOCH);
+        String look = "first look again for a case where that code is worse than the current code";
+        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Which line?", true).text())
+                .contains(look, "say in your first sentence what you found", "withdraw the finding, or take the code out of a defect", "Do not defend the code");
+        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Which line?", false).text()).doesNotContain(look);
+        assertThat(ReviewPrompts.INSTRUCTION).contains("look again for a case that breaks it before you answer", "Never defend code\n  because you suggested it");
     }
 
     @Test
@@ -65,14 +76,14 @@ class TestReviewPrompts
         }
         talk.add(said("x".repeat(ReviewPrompts.TALK_CHARACTERS + 50), ReviewMessage.Author.AGENT, Optional.of("dev-task")));
 
-        String prompt = ReviewPrompts.question("finding-1", 2, accepted, talk.build(), "Are you sure?").text();
+        String prompt = ReviewPrompts.question("finding-1", 2, accepted, talk.build(), "Are you sure?", false).text();
 
         assertThat(prompt)
                 .contains("Your private talk with the user about finding-1 so far, oldest first:\n")
                 .contains("User: message 5\nYou: message 6\n")
                 .contains("Dev agent: " + "x".repeat(ReviewPrompts.TALK_CHARACTERS) + "…\n\nNew question:\nAre you sure?")
                 .doesNotContain("message 1\n", "message 2\n", "message 3\n");
-        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Are you sure?").text()).doesNotContain("so far", "New question");
+        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Are you sure?", false).text()).doesNotContain("so far", "New question");
     }
 
     private static ReviewMessage said(String body, ReviewMessage.Author author, Optional<String> developerTaskId)
@@ -264,6 +275,18 @@ class TestReviewPrompts
         assertThat(ReviewPrompts.CHECK).contains("basis is one of this repository's rules, such as m12, is `LEFT` too");
         assertThat(ReviewPrompts.stepGuidance(run(INVESTIGATE))).contains("unless a repository memory marked asked often backs it");
         assertThat(ReviewPrompts.stepGuidance(run(VALIDATE))).contains("breaking a repository memory marked asked often is a concrete cost by itself");
+    }
+
+    @Test
+    void everyReaderPutsCorrectBeforeClean()
+    {
+        assertThat(ReviewPrompts.INSTRUCTION).contains("**Correct comes before clean.** Code you suggest takes the place of code that\n   works today",
+                "Only a case that cannot happen", "Passing tests\n   do not replace the search", "Reject a cleanup as `MAY_BREAK`, whoever said yes to it",
+                "Never leave one to the walkthrough alone", "A doubt about code you suggest goes nowhere", "an easy input\n   proves nothing");
+        assertThat(ReviewPrompts.stepGuidance(run(VALIDATE))).contains("Correct comes before clean", "also with code a checker wrote", "a cleanup that has one is MAY_BREAK");
+        assertThat(ReviewPrompts.CHECK).contains("code that is right wherever the\n   current code is, tested or not", "Pass the hardest cases in `codeCases`");
+        assertThat(ReviewPrompts.CHECK_ALONE).contains("`MAY_BREAK` is for a cleanup", "reading cannot settle is `MAY_BREAK` instead");
+        assertThat(ReviewPrompts.SWEEP).contains("That code must be right\nwherever the current code is");
     }
 
     @Test

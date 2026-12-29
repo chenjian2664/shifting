@@ -134,7 +134,7 @@ final class ReviewFindingWriter
         String title = text(arguments, "title", MAX_TITLE);
         String body = text(arguments, "body", MAX_TEXT);
         ReviewCommentForm.check(title, body);
-        Optional<String> walkthrough = optionalText(arguments, "walkthrough", MAX_WALKTHROUGH);
+        Optional<String> walkthrough = optionalText(arguments, "walkthrough", MAX_WALKTHROUGH).flatMap(ReviewSuggestedCode::withoutCases);
         Optional<String> severity = plain(arguments, "severity")
                 .map(value -> SEVERITIES.stream().filter(candidate -> candidate.equalsIgnoreCase(value)).findFirst()
                         .orElseThrow(() -> new ReviewInvalidRequestException("severity: use critical, high, medium or low")));
@@ -188,7 +188,8 @@ final class ReviewFindingWriter
         if (draft.wholePullRequest().filter(whole -> whole != existing.anchor().isEmpty()).isPresent()) {
             throw new ReviewInvalidRequestException("scope: a revision keeps the finding's scope; withdraw it and save a new finding to change it");
         }
-        return existing.revised(draft.title(), draft.body(), draft.walkthrough(), draft.severity(), movedAnchor(call, existing), draft.evidence(),
+        Optional<ReviewAnchor> anchor = movedAnchor(call, existing);
+        return existing.revised(draft.title(), draft.body(), walkthrough(call, draft, anchor), draft.severity(), anchor, draft.evidence(),
                 call.run().sourceRevision(), clock.instant());
     }
 
@@ -247,7 +248,7 @@ final class ReviewFindingWriter
                 findings.size() + 1,
                 draft.title(),
                 draft.body(),
-                draft.walkthrough(),
+                walkthrough(call, draft, anchor),
                 draft.severity(),
                 anchor,
                 draft.evidence(),
@@ -261,6 +262,14 @@ final class ReviewFindingWriter
                 now,
                 ImmutableList.of(),
                 call.run().active() ? ReviewFinding.Origin.AUTOMATIC : ReviewFinding.Origin.DISCUSSION, Optional.empty());
+    }
+
+    /** What the user reads before posting: where suggested code could be worse than the current code stands first, so nobody has to ask for it. */
+    private static Optional<String> walkthrough(ReviewToolCall call, Draft draft, Optional<ReviewAnchor> anchor)
+    {
+        return ReviewSuggestedCode.cases(call.arguments(), draft.body(), anchor, draft.evidence())
+                .map(cases -> draft.walkthrough().map(steps -> cases + ReviewSuggestedCode.STEPS + steps).orElse(cases))
+                .or(draft::walkthrough);
     }
 
     private static Optional<ReviewAnchor> anchor(ReviewToolCall call, boolean wholePullRequest)

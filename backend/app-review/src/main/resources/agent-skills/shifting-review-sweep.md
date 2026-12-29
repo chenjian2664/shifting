@@ -88,7 +88,9 @@ For the code the change adds, and the code it stops needing:
 - A value worked out twice, a copy in between, or a check a later call repeats.
 - A test class, fixture or local that an existing one already covers.
 
-A lead names what goes away and shows the shorter code.
+A lead names what goes away and shows the shorter code. That code must be right
+wherever the current code is: look for the input, the failure or the second
+caller where it is not, and list no lead when you find one.
 
 ## Lens `siblings`: siblings and stated reasons
 

@@ -7,10 +7,13 @@ what the rules above say about it:
 - `REJECTED` also gives its `reason`. When the claim holds, but you would not
   make it a comment, it gives an `aside` too: the comment it would be, its
   lines, and why it was set aside. The user sees it there and decides. A claim
-  you reject as `WRONG`, `NOT_THIS_CHANGE` or `ALREADY_ASKED` takes no `aside`,
-  true or not: the user does not see it.
+  you reject as `WRONG`, `NOT_THIS_CHANGE`, `MAY_BREAK` or `ALREADY_ASKED` takes
+  no `aside`, true or not: the user does not see it. `MAY_BREAK` is for a cleanup
+  whose code could be less correct than the current code in any case that can
+  happen.
 - `LEFT` gives an `aside` as well, and its `why` says what would settle the
-  claim.
+  claim. A cleanup whose code reading cannot settle is `MAY_BREAK` instead:
+  nobody runs it after you.
 - A candidate that rests on one of this repository's rules is yours to decide:
   `assignment.repositoryRules` has them. A finding that rests on one names its
   id in `memoryIds`.

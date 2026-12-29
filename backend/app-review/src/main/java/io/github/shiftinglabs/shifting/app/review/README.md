@@ -315,6 +315,32 @@ the private repository still resolves from the shared one. The tail needs Maven
 3.9. Ending the review deletes every head's directory; the operating system's
 temporary-file cleanup covers a review that never ends.
 
+## Code a comment suggests
+
+Code a comment suggests takes the place of code that works. A cleaner version
+that is wrong in one case is worse than what it replaces, so correct comes before
+clean in every reader's rules: the reviewer looks for the case that breaks its
+code before it suggests it, tested or not, and drops a cleanup that has one, or
+one it cannot settle, as `MAY_BREAK`. Two votes do not save such a cleanup, and the
+user does not see it. A defect stays, with the change in words. Only a case that
+cannot happen does not count, so dead code may still go.
+
+The rules alone are not enough, because a reviewer that knows the weak spot of its
+code may mention it only at the end of the walkthrough. So `review_save_finding`
+refuses code that would change what a file does, other than a test or a document,
+without `codeCases` ([ReviewSuggestedCode](ReviewSuggestedCode.java)): the cases
+most likely to make it worse, what the current code and the new code do there, and
+`SAME`, `BETTER`, `WORSE` or `UNKNOWN`. One that is worse or unknown is refused
+too. The cases become the first part of the walkthrough, which also says when the
+code was only read and not run. A suggestion that changes only comments needs none.
+A point set aside shows no such code, because nobody tried it.
+
+A question about a finding with code asks the reviewer to look for such a case
+again before it answers, whatever was asked, and to start with what it found.
+
+Whether the cases are the right ones is the reviewer's judgment. Shifting checks
+that they were named and how they came out.
+
 ## What was already said
 
 A comment that repeats another person's costs the author an answer and makes the
@@ -724,11 +750,12 @@ an actionable benefit or a rule asked often. Defects take Critical, High, Medium
 consequence that is only small, rare or bounded is supported as a Low defect or
 a nit rather than rejected.
 
-Every rejection gives one reason (`ReviewCandidateValidation.Reason`). In four of
+Every rejection gives one reason (`ReviewCandidateValidation.Reason`). In five of
 them nothing is left to say here: the claim is `WRONG`, it is about code this
 change neither causes nor touches (`NOT_THIS_CHANGE`), another candidate carries
-it (`REPEAT`, with that candidate's number as `sameAs`), or somebody asked for it
-on the pull request or the user does not want such comments (`ALREADY_ASKED`). In
+it (`REPEAT`, with that candidate's number as `sameAs`), somebody asked for it
+on the pull request or the user does not want such comments (`ALREADY_ASKED`), or
+the code it asks for could be less correct than the current code (`MAY_BREAK`). In
 the other five the claim holds and only the comment is in doubt: `SMALL_COST`,
 `STYLE`, `TESTED`, `NOT_REACHABLE` and `INTENDED`.
 
@@ -965,6 +992,7 @@ The implementation is concentrated in the current review service:
 | Reasons for a rejection, the readers' votes and points set aside | `core.review.ReviewCandidateValidation`, `core.review.ReviewAside`, [ReviewValidationPolicy](ReviewValidationPolicy.java), `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `takeAside` in [ReviewFindingService](ReviewFindingService.java) |
 | Private Maven repository per reviewed head | [ReviewMavenRepository](ReviewMavenRepository.java), `assignment` context, `end` in [AgentReviewService](AgentReviewService.java) |
 | What anyone already said on the pull request, for the validation and for a read of the new lines | [ReviewEarlierComments](ReviewEarlierComments.java), `earlierComments` in [ReviewContextReader](ReviewContextReader.java), `said` in [ReviewSweep](ReviewSweep.java) |
+| The cases that could break suggested code | [ReviewSuggestedCode](ReviewSuggestedCode.java), `codeCases` in `review_save_finding` in [ReviewFindingWriter](ReviewFindingWriter.java), `aside` in [ReviewToolWrites](ReviewToolWrites.java) |
 | Verdicts on the user's own threads, kept on the findings that opened them | [ReviewOwnThreads](ReviewOwnThreads.java), `own_threads` in [ReviewContextReader](ReviewContextReader.java), `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `core.review.ReviewThreadVerdict`, `ReviewFinding.threadVerdict` |
 | Merge verdict and the reviewer's readiness judgment | [ReviewMergeVerdict](ReviewMergeVerdict.java), `readiness` in `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `core.review.ReviewReadiness` |
 | Comment form and the user's voice | [ReviewCommentForm](ReviewCommentForm.java), [ReviewVoice](ReviewVoice.java), `assignment.voice`, `PrDetailStore.findReviewThreadsStartedBy` |

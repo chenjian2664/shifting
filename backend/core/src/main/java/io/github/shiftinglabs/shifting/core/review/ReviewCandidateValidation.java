@@ -86,6 +86,8 @@ public record ReviewCandidateValidation(
         NOT_THIS_CHANGE(false),
         REPEAT(false),
         ALREADY_ASKED(false),
+        /** The code it asks for could be less correct than the code that is there. */
+        MAY_BREAK(false),
         SMALL_COST(true),
         STYLE(true),
         TESTED(true),

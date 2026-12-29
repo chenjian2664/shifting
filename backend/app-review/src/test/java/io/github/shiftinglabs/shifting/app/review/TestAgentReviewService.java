@@ -1317,6 +1317,28 @@ class TestAgentReviewService
     }
 
     @Test
+    void askAboutSuggestedCodeLooksAgainForWhereItIsWorse()
+    {
+        String reviewId = fixture.service.start(WORKSPACE, REPO, NUMBER, ImmutableList.of(), Optional.empty()).review().id();
+        String runId = fixture.store.listRuns(reviewId).getLast().id();
+        ReviewFinding words = finding("finding-1", reviewId, runId, 1, ReviewFinding.State.OPEN);
+        fixture.store.insertFinding(words);
+        fixture.store.insertFinding(finding("finding-2", reviewId, runId, 2, ReviewFinding.State.OPEN).revised(words.title(), "one call does it\n```suggestion\nreset();\n```",
+                Optional.empty(), Optional.empty(), words.anchor(), words.evidence(), HEAD, Instant.EPOCH));
+
+        fixture.findings.ask(reviewId, Optional.of("finding-1"), 1, "Which line do you mean?", "ask-words");
+        fixture.findings.ask(reviewId, Optional.of("finding-2"), 2, "Which line do you mean?", "ask-code");
+
+        ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
+        verify(fixture.turns, atLeastOnce()).start(started.capture());
+        List<String> asked = started.getAllValues().stream().map(command -> command.message().text()).filter(text -> text.contains("Which line do you mean?")).toList();
+        String look = "look again for a case where that code is worse";
+        assertThat(asked).hasSize(2);
+        assertThat(asked.getFirst()).contains("Question about finding-1").doesNotContain(look);
+        assertThat(asked.getLast()).contains("Question about finding-2", look);
+    }
+
+    @Test
     void askSendsAPictureWithItsTurnAndKeepsItsNameWithTheQuestion()
     {
         String reviewId = fixture.service.start(WORKSPACE, REPO, NUMBER, ImmutableList.of(), Optional.empty()).review().id();

@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
 import com.google.common.collect.ImmutableList;
 import com.google.common.hash.Hashing;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
+import io.github.shiftinglabs.shifting.core.review.ReviewAnchor;
 import io.github.shiftinglabs.shifting.core.review.ReviewAside;
 import io.github.shiftinglabs.shifting.core.review.ReviewCandidate;
 import io.github.shiftinglabs.shifting.core.review.ReviewConflictException;
@@ -169,7 +170,12 @@ final class ReviewToolWrites
         if (startAnchor.isEmpty() && endAnchor.isPresent()) {
             throw new ReviewInvalidRequestException("startAnchor: required with endAnchor");
         }
-        return new ReviewAside(startAnchor.map(start -> ReviewDiffAnchors.of(run.diff()).range(start, endAnchor)), text(value, "comment", 1000), text(value, "why", 300));
+        Optional<ReviewAnchor> anchor = startAnchor.map(start -> ReviewDiffAnchors.of(run.diff()).range(start, endAnchor));
+        String comment = text(value, "comment", 1000);
+        if (ReviewSuggestedCode.in(comment, anchor)) {
+            throw new ReviewInvalidRequestException("comment: say the change in words; nobody looked for a case where this code is worse than the current code");
+        }
+        return new ReviewAside(anchor, comment, text(value, "why", 300));
     }
 
     int candidateLimit(ReviewRun run)

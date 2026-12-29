@@ -32,7 +32,13 @@ final class ReviewTestPaths
     /** Whether paths include tests and other code, so that those tests can be asked to notice the change being undone. */
     static boolean touchesTestsAndCode(List<String> paths)
     {
-        return paths.stream().anyMatch(ReviewTestPaths::test) && paths.stream().anyMatch(path -> !test(path) && !PROSE.matcher(path).find());
+        return paths.stream().anyMatch(ReviewTestPaths::test) && paths.stream().anyMatch(ReviewTestPaths::product);
+    }
+
+    /** Whether a path is neither a test nor a document. */
+    static boolean product(String path)
+    {
+        return !test(path) && !PROSE.matcher(path).find();
     }
 
     static boolean test(String path)

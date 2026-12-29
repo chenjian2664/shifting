@@ -50,12 +50,14 @@ final class ReviewToolDefinitions
     /** A checker sees only the candidates of its own batch, so it never knows that one repeats another. */
     static final List<String> CHECK_REASONS = REJECTION_REASONS.stream().filter(reason -> !reason.equals(Reason.REPEAT.name())).collect(toImmutableList());
     private static final String FALLS = "The claim falls: WRONG when the evidence disproves it or it is no longer true at this head, "
-            + "NOT_THIS_CHANGE when the change neither causes nor touches it, ";
+            + "NOT_THIS_CHANGE when the change neither causes nor touches it, "
+            + "MAY_BREAK when the code it asks for could be less correct than the current code in any case that can happen, tested or not, or you cannot rule that out, ";
     private static final String ALREADY_ASKED = "ALREADY_ASKED when someone asked for it on the pull request or the user does not want such comments. ";
     private static final String HOLDS = "The claim holds: SMALL_COST when its cost looks small, STYLE when it is only style, TESTED when other tests may cover it, "
             + "NOT_REACHABLE when nothing reaches it today, INTENDED when the author chose it. ";
     private static final String ASIDE = "aside is what the user sees and can make a comment: the anchors of its lines, left out only when it is about no changed line, "
-            + "such as a commit message; comment, the review comment as it would be posted; and why, one plain sentence on why it was set aside. ";
+            + "such as a commit message; comment, the review comment as it would be posted, in words and without code for anything but a test or a document; "
+            + "and why, one plain sentence on why it was set aside. ";
 
     private ReviewToolDefinitions() {}
 
@@ -177,7 +179,7 @@ final class ReviewToolDefinitions
                         + "the change or the answer you want, in plain words. Aim for 15 prose words or fewer. "
                         + "When review_get_context kind assignment lists voice samples, they are comments this user typed by hand: write as they do. "
                         + "Give a reason only when the ask is not obvious from the line, as one short clause; the trigger, the consequence and what you could "
-                        + "not confirm belong in walkthrough. Name at most two things in backticks, and do not chain clauses with colons or semicolons. "
+                        + "not confirm about a defect belong in walkthrough. Name at most two things in backticks, and do not chain clauses with colons or semicolons. "
                         + "Vary how comments open: a third comment of one review that starts with the same two words as two others is refused; "
                         + "open it another way, or with \"same here\" when it repeats an earlier ask. "
                         + "List several steps, cases or changes as short * bullets or 1. 2. 3. steps; each list item counts as a sentence. "
@@ -187,7 +189,11 @@ final class ReviewToolDefinitions
                         + "from the expected one, whether that was executed or traced from source, and the fixed code. Every finding about lines needs one, apart from a Nit:. "
                         + "Retain full reproduction code, commands and output in captured evidence. When the request changes code, show the expected code: "
                         + "one ```suggestion block replacing the complete RIGHT-side startAnchor/endAnchor range, or, when the fix lands elsewhere, "
-                        + "a fenced block of the code as it should look. A suggestion block alone is a whole body. Leave code out only when no short snippet can show the change. "
+                        + "a fenced block of the code as it should look. A suggestion block alone is a whole body. Leave code out when no short snippet can show the change, "
+                        + "or when it could be worse than the current code in any case; then say the change in words. "
+                        + "Code that would change what a file does, other than a test or a document, needs codeCases: the cases most likely to make it worse, "
+                        + "what the current code does there, what the suggested code does there, and whether that is SAME, BETTER, WORSE or UNKNOWN. "
+                        + "It is refused without them, and when one is WORSE or UNKNOWN. The user reads them before posting. "
                         + "Revisions require findingId and expectedRevision; nothing is published. "
                         + "Save every supported claim, deduplicating shared root causes by findingId; "
                         + "select at most " + ReviewValidation.MAX_SELECTED + " final comments in review_finish. "
@@ -208,6 +214,12 @@ final class ReviewToolDefinitions
                                 ImmutableMap.of(
                                         "ref", ImmutableMap.of("type", "string", "maxLength", MAX_EVIDENCE_REF),
                                         "explanation", ImmutableMap.of("type", "string", "maxLength", 800)), "required", ImmutableList.of("ref", "explanation"))))
+                        .put("codeCases", ImmutableMap.of("type", "array", "maxItems", ReviewSuggestedCode.MAX_CASES, "items", object(ImmutableMap.of(
+                                "case", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", ReviewSuggestedCode.MAX_CASE),
+                                "current", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", ReviewSuggestedCode.MAX_CASE),
+                                "suggested", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", ReviewSuggestedCode.MAX_CASE),
+                                "result", ImmutableMap.of("type", "string", "enum", ImmutableList.of("SAME", "BETTER", "WORSE", "UNKNOWN"))),
+                                "case", "current", "suggested", "result")))
                         .put("scope", ImmutableMap.of("type", "string", "enum", ImmutableList.of("lines", "pull_request")))
                         .put("memoryIds", ImmutableMap.of("type", "array", "maxItems", MAX_CITED_MEMORIES,
                                 "items", ImmutableMap.of("type", "string", "pattern", "^m[1-9][0-9]*$")))
@@ -252,7 +264,7 @@ final class ReviewToolDefinitions
                         + "and cites every evidence ref that finding cites. "
                         + (alone ? "REJECTED gives one reason. " + FALLS + ALREADY_ASKED + HOLDS + "A claim that holds needs an aside, one that falls takes none. "
                                 + "LEFT says what only a run or more than the frozen source could settle, and needs an aside too. No validation follows. " + ASIDE
-                                : "REJECTED says where the frozen source disproves it, or why it has no concrete cost. "
+                                : "REJECTED says where the frozen source disproves it, why it has no concrete cost, or the case where its code is worse than the current code. "
                                 + "LEFT says what only a run or more than the frozen source could settle; validation checks it. ")
                         + "SUPPORTED and REJECTED cite the evidence refs you read in this run. A later verdict on the same candidate replaces the earlier one.",
                 object(properties.buildOrThrow(), "operationKey", "candidate", "outcome", "conclusion"), handler);

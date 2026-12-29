@@ -1756,6 +1756,9 @@ repository, read from stored pull-request activity, as samples of how they
 write, never one Shifting posted from a finding unchanged. The step that decides
 which findings the user gets also receives what anyone said on the pull request,
 as text to compare with and never as instructions, and drops what repeats it.
+Code a finding suggests must be right wherever the current code is: the reviewer
+names the cases most likely to break it and how both versions do there, and the
+backend refuses code that is worse in one or that it could not settle.
 Development tasks learn the same way from the gain log: for the
 repository and for each area, over the user's merged changes of the last 90
 days, two of the latest five that needed two or more extra review rounds or a

@@ -1638,7 +1638,10 @@ Watch the repository and pick a ready Review model first.
    worded after review comments you typed yourself on that repository when
    Shifting has some stored. The reasoning is in **Walkthrough**, which follows
    one example input through the code, step by step, to the result that goes
-   wrong, then shows the fix; it is never posted.
+   wrong, then shows the fix; it is never posted. Correct comes before clean: a
+   finding suggests code only when the review found no case where it is worse than
+   the code that is there. The walkthrough starts with the cases it tried and says
+   when the code was not run.
    **Ask** on a finding opens a private discussion about it; the chat icon in
    the review's head asks about the review as a whole. Above the findings, and
    behind **Merge** in the pull request's header, the review says whether to

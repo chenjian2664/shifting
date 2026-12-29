@@ -1589,6 +1589,7 @@ class TestReviewTools
         assertThat(call("review_save_finding", draft).at("/error/message").asText()).contains("close the code fence");
         String polished = "Use this name.\n```suggestion\n" + "replacement ".repeat(130) + "\n```";
         draft.put("body", polished);
+        draft.put("codeCases", ImmutableList.of(codeCase("A caller uses the old name", "SAME")));
         assertThat(call("review_save_finding", draft).path("status").asText()).isEqualTo("accepted");
         assertThat(store.listFindings(REVIEW_ID).getFirst().body()).isEqualTo(polished);
     }
@@ -1621,7 +1622,7 @@ class TestReviewTools
         readSource();
         String body = "Optional improvement: combine these two steps.\n\n```suggestion\n    combined();\n```";
         Map<String, Object> suggestion = ImmutableMap.of("operationKey", "suggest", "title", "Suggestion: combine the steps", "body", body,
-                "startAnchor", "A2", "endAnchor", "A3", "evidence", ImmutableList.of(evidence("E1")));
+                "startAnchor", "A2", "endAnchor", "A3", "evidence", ImmutableList.of(evidence("E1")), "codeCases", ImmutableList.of(codeCase("The first step fails", "SAME")));
         assertThat(call("review_save_finding", validated(suggestion)).path("status").asText()).isEqualTo("accepted");
         ReviewFinding finding = store.listFindings(REVIEW_ID).getFirst();
         assertThat(finding.body()).isEqualTo(body);
@@ -1629,9 +1630,53 @@ class TestReviewTools
         assertThat(finding.anchor()).contains(new ReviewAnchor(DIFF_PATH, "RIGHT", 2, 3, ImmutableList.of("beta", "gamma"), ImmutableList.of(2)));
 
         Map<String, Object> offset = ImmutableMap.of("operationKey", "offset", "title", "Suggestion: another replacement",
-                "body", body.replace("```suggestion", "```suggestion:-1+2"), "startAnchor", "A2", "evidence", ImmutableList.of(evidence("E1")));
+                "body", body.replace("```suggestion", "```suggestion:-1+2"), "startAnchor", "A2", "evidence", ImmutableList.of(evidence("E1")),
+                "codeCases", ImmutableList.of(codeCase("The first step fails", "SAME")));
         assertThat(call("review_save_finding", validated(offset)).path("error").path("field").asText()).isEqualTo("body");
         assertThat(store.listFindings(REVIEW_ID)).hasSize(1);
+    }
+
+    @Test
+    void suggestedCodeIsSavedOnlyWithTheCasesThatCouldBreakIt()
+    {
+        readSource();
+        Map<String, Object> cleanup = new LinkedHashMap<>(finding("cleanup", "Suggestion: combine the steps", "A2", ImmutableList.of(evidence("E1"))));
+        cleanup.put("body", "one call does both\n```suggestion\ncombined();\n```");
+
+        assertThat(call("review_save_finding", cleanup).at("/error/field").asText()).isEqualTo("codeCases");
+        cleanup.put("codeCases", ImmutableList.of(codeCase("Both steps work", "SAME"), codeCase("The first step fails", "WORSE")));
+        assertThat(call("review_save_finding", cleanup).at("/error/message").asText()).contains("worse here: The first step fails", "Correct comes before clean");
+        assertThat(store.listFindings(REVIEW_ID)).isEmpty();
+
+        cleanup.put("codeCases", ImmutableList.of(codeCase("The first step fails", "SAME")));
+        String findingId = call("review_save_finding", cleanup).path("findingId").asText();
+        // The user reads them before the steps, so nobody has to ask whether the code is safe.
+        assertThat(store.findFinding(findingId).orElseThrow().walkthrough().orElseThrow())
+                .startsWith("**Hardest cases for the suggested code**\n\n* **The first step fails.** Now: it stops. Suggested: it stops.\n\n"
+                        + "The reviewer found it worse in none of these. It was only read, not run.\n\n**Step by step**\n\n")
+                .endsWith(WALKTHROUGH.strip());
+
+        // A revision is new code: it needs its own cases, and one that only says it in words needs none, also when it passes back what the user read.
+        Map<String, Object> revision = new LinkedHashMap<>(with(with(cleanup, "revision", "findingId", findingId), "revision", "expectedRevision", 1));
+        revision.put("walkthrough", store.findFinding(findingId).orElseThrow().walkthrough().orElseThrow());
+        revision.remove("codeCases");
+        assertThat(call("review_save_finding", revision).at("/error/field").asText()).isEqualTo("codeCases");
+        revision.put("body", "one call could do both");
+        assertThat(call("review_save_finding", revision).path("revision").asInt()).isEqualTo(2);
+        assertThat(store.findFinding(findingId).orElseThrow().walkthrough()).contains(WALKTHROUGH.strip());
+    }
+
+    @Test
+    void aPointSetAsideShowsNoCodeThatNobodyTried()
+    {
+        sealed(ImmutableList.of(lead(1)), "1");
+        readSource();
+        Map<String, Object> coded = ImmutableMap.of("aside", ImmutableMap.of("startAnchor", "A2",
+                "comment", "one call does both\n```suggestion\ncombined();\n```", "why", "It is only style."));
+        assertThat(call("review_finish", finish("coded", ImmutableList.of(rejected(1, "STYLE", coded)))).at("/error/message").asText()).contains("say the change in words");
+
+        // A cleanup that could be less correct falls, also when two readers like it: the user sees nothing of it.
+        assertThat(call("review_finish", finish("breaks", ImmutableList.of(rejected(1, "MAY_BREAK", ImmutableMap.of())))).path("status").asText()).isEqualTo("accepted");
     }
 
     @Test
@@ -1640,7 +1685,8 @@ class TestReviewTools
         store.updateRun(run(RUN_ID, 1, "@@ -1,3 +1,2 @@\n alpha\n-beta\n gamma\n"));
         readSource();
         Map<String, Object> suggestion = ImmutableMap.of("operationKey", "deleted", "title", "Suggestion: replace the old line",
-                "body", "Use this replacement.\n\n```suggestion\nreplacement\n```", "startAnchor", "A2", "evidence", ImmutableList.of(evidence("E1")));
+                "body", "Use this replacement.\n\n```suggestion\nreplacement\n```", "startAnchor", "A2", "evidence", ImmutableList.of(evidence("E1")),
+                "codeCases", ImmutableList.of(codeCase("The old line runs twice", "SAME")));
         assertThat(call("review_save_finding", validated(suggestion)).path("error").path("field").asText()).isEqualTo("startAnchor");
         assertThat(store.listFindings(REVIEW_ID)).isEmpty();
     }
@@ -3530,6 +3576,11 @@ class TestReviewTools
                 "walkthrough", WALKTHROUGH,
                 "startAnchor", startAnchor,
                 "evidence", evidence);
+    }
+
+    private static Map<String, String> codeCase(String situation, String result)
+    {
+        return ImmutableMap.of("case", situation, "current", "it stops", "suggested", "it stops", "result", result);
     }
 
     private static Map<String, String> evidence(String ref)

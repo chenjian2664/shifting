@@ -361,7 +361,8 @@ final class ReviewReportWriter
         if (!outvoted.isEmpty() || !unseen.isEmpty()) {
             throw new ReviewInvalidRequestException("validations: these claims hold, so they are not dropped."
                     + (outvoted.isEmpty() ? "" : " Two readers said yes to candidates " + String.join(", ", outvoted)
-                            + ": save each as a Low defect or a nit and report it SUPPORTED, or reject it as WRONG with what disproves it.")
+                            + ": save each as a Low defect or a nit and report it SUPPORTED, or reject it as WRONG with what disproves it, "
+                            + "or as MAY_BREAK with the case where its code is worse.")
                     + (unseen.isEmpty() ? "" : " The user has not seen candidates " + String.join(", ", unseen) + ": give each an aside with the comment it would be."));
         }
     }
