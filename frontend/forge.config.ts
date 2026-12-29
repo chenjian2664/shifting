@@ -23,8 +23,7 @@ import { APP_BUNDLE_ID, macSigningConfig } from './forge.signing';
 import { DiskImage } from './forge.dmg';
 import { version } from './package.json';
 
-// The Spring Boot uber-jar `mvn package` produces, which goes into the engine part and is spawned at runtime by
-// frontend/src/backendProcess.ts. Repo root is one level up from this config (frontend/forge.config.ts).
+// Sign the native libraries inside the Spring Boot JAR before sealing it in Backend.bundle.
 const BACKEND_JAR = join(__dirname, '..', 'backend', 'app', 'target', 'shifting-backend.jar');
 const DICTATION = join(__dirname, 'vendor', 'dictation');
 const COMPANION = join(__dirname, 'vendor', 'companion');
@@ -37,12 +36,10 @@ const OPEN_LINK = join(__dirname, 'open-link');
 const LICENSES = join(__dirname, 'licenses');
 // The link helper a client of your account runs (scripts/client-link.mjs).
 const CLIENT_LINK = join(__dirname, 'vendor', 'client-link');
-// What work on a Mac needs beyond the app: the engine (the JAR and its Java runtime), the editor and Codex, as signed bundles that
-// releases publish beside the app (scripts/part-bundles.mjs). The last full release carries them too, so an update from it copies
-// the ones the next release didn't change; the releases after it leave them out. Every one carries the list of its own parts, so that no
-// other ones are taken for them.
+// A full build also carries the bundles that scripts/part-bundles.mjs publishes beside the app.
+// Every Mac build carries the list so it can verify exactly which parts belong to it.
 const PARTS = join(__dirname, 'vendor', 'parts');
-const CARRIED_PARTS = [...process.env.SHIFTING_CARRY_PARTS === '1' ? ['Engine.bundle', 'Editor.bundle', 'Codex.bundle'] : [], 'parts.json'].map(name => join(PARTS, name));
+const CARRIED_PARTS = [...process.env.SHIFTING_CARRY_PARTS === '1' ? ['Engine.bundle', 'Backend.bundle', 'Editor.bundle', 'Codex.bundle'] : [], 'parts.json'].map(name => join(PARTS, name));
 // A client of your account and nothing more, as Linux's app is: the link helper, no Mac helpers, parts or terminal.
 const CLIENT_ONLY = process.env.SHIFTING_CLIENT_ONLY === '1';
 

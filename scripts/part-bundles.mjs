@@ -13,10 +13,9 @@
  * limitations under the License.
  */
 
-// Puts what work on a Mac needs beyond the app into frontend/vendor/parts, one bundle each, with the layout the app reads: the
-// engine (the Java runtime and the backend's JAR), the editor, and Codex. A release signs each bundle as the app's signing would
-// sign those files, leaving Codex as OpenAI signed it. Each bundle is zipped into frontend/out/parts, and vendor/parts/parts.json
-// names each zip's size and SHA-256 and a key for the bundle's contents.
+// Puts the Java runtime, backend JAR, editor and Codex in separate bundles in frontend/vendor/parts.
+// A release signs each bundle, leaving Codex as OpenAI signed it. Each ZIP goes into frontend/out/parts.
+// vendor/parts/parts.json names its size, SHA-256 and a key for the bundle's contents.
 //
 //   node scripts/part-bundles.mjs darwin-arm64 [--reuse]
 //
@@ -26,7 +25,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -34,11 +33,12 @@ import { parseArgs } from "node:util";
 const RELEASES_URL = process.env.SHIFTING_RELEASES_URL ?? "https://github.com/shifting-labs/shifting/releases";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Each part's bundle and what it holds: a file or folder from the build, and where it goes in the bundle's Resources. */
+/** Earlier updaters look for jre/bin/java in Engine.bundle, so Java keeps that name as the JAR moves out. */
 export const PARTS = {
-  engine: { bundle: "Engine.bundle", title: "Shifting engine", from: [["frontend/vendor/jre", "jre"], ["backend/app/target/shifting-backend.jar", "shifting-backend.jar"]] },
-  editor: { bundle: "Editor.bundle", title: "Shifting editor", from: [["frontend/vendor/ide", "ide"]] },
-  codex: { bundle: "Codex.bundle", title: "Codex", from: [["frontend/vendor/codex", "codex"]] },
+  engine: { bundle: "Engine.bundle", title: "Shifting engine", from: "frontend/vendor/jre" },
+  backend: { bundle: "Backend.bundle", title: "Shifting backend", from: "backend/app/target/shifting-backend.jar" },
+  editor: { bundle: "Editor.bundle", title: "Shifting editor", from: "frontend/vendor/ide" },
+  codex: { bundle: "Codex.bundle", title: "Codex", from: "frontend/vendor/codex" },
 };
 
 /** A key for what the bundle holds: every file's path, permissions and bytes, so equal keys mean the same contents. */
@@ -176,10 +176,8 @@ async function main() {
     const bundle = join(parts, part.bundle);
     const resources = join(bundle, "Contents", "Resources");
     mkdirSync(resources, { recursive: true });
-    for (const [source, target] of part.from) {
-      if (!existsSync(join(root, source))) throw new Error(`${source} isn't built yet`);
-      execFileSync("ditto", [join(root, source), join(resources, target)]);
-    }
+    if (!existsSync(join(root, part.from))) throw new Error(`${part.from} isn't built yet`);
+    execFileSync("ditto", [join(root, part.from), join(resources, basename(part.from))]);
     const plist = join(bundle, "Contents", "Info.plist");
     // Hash with the source field empty, then seal the digest as part of the signature.
     writeFileSync(plist, infoPlist(name));

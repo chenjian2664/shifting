@@ -14,7 +14,7 @@ certificates, notarization credentials, and signing checks.
 | Stage         | How                                                                 |
 |---------------|---------------------------------------------------------------------|
 | Build the DMG | GitHub Actions on tag push (`release.yml`), signed with Developer ID and notarized |
-| Hosting       | GitHub Releases assets: DMG, ZIP, `update-darwin-<arch>.json`, the parts' zips, and Linux's AppImage and .deb |
+| Hosting       | GitHub Releases assets include DMG, ZIP, ZIP delta, `update-darwin-<arch>.json`, the component ZIPs, and Linux's AppImage and .deb |
 | User installs | Download → standard "downloaded from the Internet" prompt → Open    |
 | User upgrades | Sidebar **Update to v…** button, from the first signed release on   |
 
@@ -90,7 +90,7 @@ git push origin v0.1.0
 Pushing a `v*` tag runs the [release workflow](.github/workflows/release.yml).
 After the checks above, the build jobs run in parallel with read access.
 
-1. On macOS, Forge packages the app, its engine, editor and Codex. It signs
+1. On macOS, Forge packages the app, Java, the backend, the editor and Codex. It signs
    them with Developer ID and submits them for notarization. Release checks
    verify the app inside the ZIP as well as the installer, and create a
    versioned update manifest with the size and SHA-256 of each download.
@@ -105,7 +105,7 @@ After the checks above, the build jobs run in parallel with read access.
    repository variable `SHIFTING_PUBLISH_TASK_HOST` to exactly `true` only when
    ready to distribute the optional task host too.
 4. Once all builds pass, a fresh runner attaches the installers, update
-   manifest and parts to the release. The current Apple silicon DMG also
+   manifest, ZIP delta and parts to the release. The current Apple silicon DMG also
    goes up as `Shifting-arm64.dmg` for the website. A tag containing a
    hyphen, such as `v0.2.0-rc1`, creates a prerelease.
 5. Only after that, a separate runner publishes the images to GitHub's
@@ -205,21 +205,26 @@ Users of an unsigned release download a signed one once.
 
 An installed signed build checks the latest stable release's
 `update-darwin-<arch>.json` every hour. When a newer version is
-published, the sidebar shows **Update to v…**. One click checks for
-running work, downloads and verifies the ZIP and each part this Mac has
-whose SHA-256 the release changed, then restarts into the new version.
+published, the sidebar shows **Update to v…**. Clicking it downloads
+the app and any installed bundles that changed. Shifting then checks for
+running work before restarting. A matching Electron version can use
+`.zip.delta`. Keep the full ZIP available for earlier clients, Electron
+upgrades and recovery.
+
+An updater from before the Java split downloads Java under the existing
+`engine` name. On first local startup after that upgrade, Shifting needs
+a connection once to fetch the separate backend JAR. Subsequent in-app
+updates stage both bundles before restarting and reuse each unchanged one.
 
 The first signed build with the updater is 0.5.6, so 0.5.5 and older
 cannot update themselves. Pre-releases are never offered, because
 GitHub does not count them as the latest release. Keep the bundle
 identifier and signing team the same across releases. Don't delete a
-published ZIP, part zip, or manifest while that release is the latest.
+published ZIP, delta, component ZIP or manifest while that release is the latest.
 
-While `SHIFTING_CARRY_PARTS` is set in `release.yml`, a release also
-carries its parts in the app, so an update from it copies the parts
-the next release didn't change rather than downloading them. Set it for
-the release before the first one that leaves the parts out, then remove
-it.
+For a full build, `SHIFTING_CARRY_PARTS=1` includes all four bundles
+in the app. An update from that build copies unchanged bundles from the
+installed app. Standard releases leave the bundles out of the app.
 
 The release after 0.5.6 changes the bundle identifier from
 `com.electron.shifting` to `io.github.shifting-labs.shifting`, so 0.5.6

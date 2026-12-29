@@ -124,7 +124,7 @@ while IFS= read -r -d '' zip; do
 done < <(find frontend/out/make -type f -name '*.zip' -print0)
 [ "$count" -gt 0 ] || { echo 'No release ZIP found' >&2; exit 1; }
 
-# The parts the release publishes beside the app: the engine, the editor and Codex.
+# Each archive must contain one signed bundle.
 count=0
 while IFS= read -r -d '' zip; do
   extracted=$(mktemp -d "$RUNNER_TEMP/shifting-part.XXXXXX")
@@ -135,8 +135,8 @@ while IFS= read -r -d '' zip; do
   rm -rf "$extracted"
   count=$((count + 1))
 done < <(find frontend/out/parts -type f -name '*.zip' -print0)
-[ "$count" -eq 3 ] || { echo 'Expected the engine, editor and Codex zips' >&2; exit 1; }
-# One submission notarizes the code of all three.
+[ "$count" -eq 4 ] || { echo 'Expected the engine, backend, editor and Codex zips' >&2; exit 1; }
+# One submission notarizes all four bundles.
 ditto -c -k --keepParent frontend/vendor/parts "$RUNNER_TEMP/shifting-parts.zip"
 notarize "$RUNNER_TEMP/shifting-parts.zip"
 

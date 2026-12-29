@@ -3,6 +3,8 @@ import { createReadStream } from 'node:fs';
 import { glob, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { releaseDelta } from './macos-delta.mjs';
+import { PARTS } from './part-bundles.mjs';
 
 /** Run after notarization and ZIP verification; the ZIP must contain the stapled, signed app. */
 export async function makeUpdateManifest(zip, version, tag) {
@@ -30,7 +32,7 @@ async function digest(file) {
  */
 export async function releasedParts(listed, folder, version, arch) {
   const parts = {};
-  for (const name of ['engine', 'editor', 'codex']) {
+  for (const name of Object.keys(PARTS)) {
     const entry = listed?.[name];
     if (!/^[a-f0-9]{64}$/.test(entry?.sha256 ?? '') || !/^[a-f0-9]{64}$/.test(entry?.source ?? '') || !Number.isSafeInteger(entry?.size)) {
       throw new Error(`parts.json doesn't name the ${name}`);
@@ -52,6 +54,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const manifest = await makeUpdateManifest(zip, version, tag);
     const arch = basename(zip).split('-')[2];
     manifest.parts = await releasedParts(listed, 'frontend/out/parts', version, arch);
+    manifest.delta = await releaseDelta(zip, manifest, arch, true);
     await writeFile(join(dirname(zip), `update-darwin-${arch}.json`), JSON.stringify(manifest, null, 2) + '\n');
     count++;
   }

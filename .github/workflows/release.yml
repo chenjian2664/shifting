@@ -163,6 +163,7 @@ jobs:
           path: |
             frontend/out/make/**/*.dmg
             frontend/out/make/**/*.zip
+            frontend/out/make/**/*.zip.delta
             frontend/out/make/**/update-darwin-*.json
             frontend/out/parts/*.zip
           if-no-files-found: error
@@ -330,6 +331,7 @@ jobs:
           files: |
             macos/**/*.dmg
             macos/**/*.zip
+            macos/**/*.zip.delta
             macos/**/update-darwin-*.json
             linux/*.AppImage
             linux/*.deb

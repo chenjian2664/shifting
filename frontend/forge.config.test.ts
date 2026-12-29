@@ -54,7 +54,7 @@ it('builds the dictation helper when it can, requires it in a package, and ships
     CFBundleURLTypes: [{ CFBundleURLName: 'Web site URL', CFBundleURLSchemes: ['http', 'https'] }, { CFBundleURLName: 'Remote server invite', CFBundleURLSchemes: ['shifting'] }], NSLocationUsageDescription: expect.stringContaining('location') });
 });
 
-it('puts the recorded Codex, from a local install when one is named, in a part of its own with the engine and the editor', async () => {
+it('packages the recorded Codex, from a local install when one is named, as a separate part', async () => {
   const prePackage = config.hooks?.prePackage;
   if (typeof prePackage !== 'function') throw new Error('Missing packaging hook');
   vi.mocked(execFileSync).mockClear();
@@ -76,13 +76,13 @@ it('puts the recorded Codex, from a local install when one is named, in a part o
   expect((config.packagerConfig?.extraResource as string[]).filter(path => /vendor\/(parts|codex|jre|ide)/.test(path))).toEqual([join(__dirname, 'vendor', 'parts', 'parts.json')]);
 });
 
-it('carries the parts in the last full release, and keeps the latest release’s zip of each part that didn’t change', async () => {
+it('carries all four parts in a full build and keeps the latest release’s zip of each unchanged part', async () => {
   vi.stubEnv('SHIFTING_CARRY_PARTS', '1');
   vi.stubEnv('SHIFTING_REUSE_PARTS', '1');
   try {
     vi.resetModules();
     const full = (await import('./forge.config')).default;
-    expect(full.packagerConfig?.extraResource).toEqual(expect.arrayContaining(['Engine.bundle', 'Editor.bundle', 'Codex.bundle', 'parts.json']
+    expect(full.packagerConfig?.extraResource).toEqual(expect.arrayContaining(['Engine.bundle', 'Backend.bundle', 'Editor.bundle', 'Codex.bundle', 'parts.json']
       .map(name => join(__dirname, 'vendor', 'parts', name))));
     const prePackage = full.hooks?.prePackage;
     if (typeof prePackage !== 'function') throw new Error('Missing packaging hook');

@@ -18,6 +18,7 @@ import { pathToFileURL } from 'node:url';
 import { app, autoUpdater, dialog, net, type BrowserWindow } from 'electron';
 import { changedParts, DamagedDownload, downloadChecked, stageParts } from '../parts';
 import { isLater, isTestVersion, newerRelease, RELEASES_LIST, RELEASES_URL, versionNumbers, type AppUpdateState } from './contracts';
+import { appDelta, deltaSources, restoreZip } from './delta';
 
 declare const __SHIFTING_SIGNED_RELEASE__: boolean;
 const CHECK_INTERVAL = 60 * 60_000;
@@ -83,9 +84,10 @@ export class AppUpdater {
       if (!response.ok) throw new Error(`Update check returned ${response.status}`);
       const entry: unknown = await response.json();
       const version = newerRelease(entry, app.getVersion(), process.arch);
+      const total = version === null ? undefined : (await updatePlan(entry)).total;
       // A click while the request was in flight owns the state until it finishes.
       if (!this.stopped && ['idle', 'available'].includes(this.state.status)) {
-        this.publish(version === null ? { status: 'idle' } : { status: 'available', version, total: updateSize(entry) });
+        this.publish(version === null ? { status: 'idle' } : { status: 'available', version, total });
       }
     }
     catch (error) { console.warn('Unable to check for a Shifting update', error); }
@@ -180,7 +182,10 @@ export class AppUpdater {
     const entry: unknown = await manifest.json();
     if (newerRelease(entry, app.getVersion(), process.arch) !== version) throw new Error('The update manifest names another version');
     const { url, sha256, size } = entry as { url: string; sha256: string; size: number };
-    const total = updateSize(entry);
+    const plan = await updatePlan(entry);
+    signal.throwIfAborted();
+    let downloaded = plan.delta?.size ?? size;
+    let total = plan.total;
     let stall: ReturnType<typeof setTimeout> | undefined;
     const waiting = () => {
       clearTimeout(stall);
@@ -190,7 +195,7 @@ export class AppUpdater {
       waiting();
       // Whole percents only, so a large download sends at most a hundred updates.
       const progress = Math.min(Math.floor(received / total * 100), 99) / 100;
-      if (this.state.status === 'downloading' && (this.state.progress !== progress || this.state.stalled)) {
+      if (this.state.status === 'downloading' && (this.state.progress !== progress || this.state.total !== total || this.state.stalled)) {
         this.publish({ ...this.state, progress, received, total, stalled: false });
       }
     };
@@ -198,8 +203,27 @@ export class AppUpdater {
     const zip = join(folder, 'update.zip');
     waiting();
     try {
-      await downloadChecked(url, zip, { sha256, size }, arrived, signal);
-      await stageParts(version, entry, signal, received => arrived(size + received));
+      if (plan.delta) {
+        const { delta, sources } = plan;
+        let received = 0;
+        try {
+          const patch = join(folder, 'update.delta');
+          await downloadChecked(url + '.delta', patch, delta, bytes => { received = bytes; arrived(bytes); }, signal);
+          await restoreZip(delta, patch, zip, sources, signal);
+        }
+        catch (error) {
+          signal.throwIfAborted();
+          console.warn('Falling back to the full update ZIP', error);
+          // Count bytes already transferred, even if this installation couldn't use them.
+          downloaded = received + size;
+          total += downloaded - delta.size;
+          arrived(received);
+          await downloadChecked(url, zip, { sha256, size }, bytes => arrived(received + bytes), signal);
+        }
+      } else await downloadChecked(url, zip, { sha256, size }, arrived, signal);
+      signal.throwIfAborted();
+      await stageParts(version, entry, signal, received => arrived(downloaded + received));
+      signal.throwIfAborted();
     }
     finally { clearTimeout(stall); }
     if (this.state.status === 'downloading') this.publish({ ...this.state, progress: 1, received: total });
@@ -244,7 +268,13 @@ export class AppUpdater {
   };
 }
 
-/** The app's download, and each part this Mac has that the release changed. */
-function updateSize(entry: unknown): number {
-  return (entry as { size: number }).size + changedParts(entry).reduce((sum, part) => sum + part.size, 0);
+/** Check availability before advertising the smaller download, and again for the pinned release on click. */
+async function updatePlan(entry: unknown) {
+  const parts = changedParts(entry).reduce((sum, part) => sum + part.size, 0);
+  const delta = appDelta(entry);
+  if (delta) {
+    const sources = await deltaSources(join(process.resourcesPath, '..'), join(process.resourcesPath, 'app.asar')).catch(() => undefined);
+    if (sources && delta.copies.every(copy => sources.has(copy.file))) return { delta, sources, total: delta.size + parts };
+  }
+  return { total: (entry as { size: number }).size + parts };
 }

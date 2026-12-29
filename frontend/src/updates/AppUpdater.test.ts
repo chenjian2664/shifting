@@ -13,10 +13,12 @@
  */
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { gzipSync } from 'node:zlib';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { AppUpdater } from './AppUpdater';
 import { newerRelease, RELEASES_LIST, RELEASES_URL } from './contracts';
 
@@ -74,6 +76,85 @@ function feed() {
   const path = fileURLToPath(mocks.native.setFeedURL.mock.calls[0][0].url);
   return { path, zip: readFileSync(fileURLToPath(JSON.parse(readFileSync(path, 'utf8')).url)) };
 }
+
+function differentialRelease() {
+  const root = mkdtempSync(join(tmpdir(), 'shifting-delta-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const resourcesPath = join(root, 'Resources');
+  const framework = join(root, 'Frameworks/Electron Framework.framework/Versions/A');
+  mkdirSync(framework, { recursive: true });
+  mkdirSync(join(resourcesPath, 'app.asar/.vite/renderer/main_window/assets'), { recursive: true });
+  writeFileSync(join(framework, 'Electron Framework'), 'old-and-new');
+  const electron = '44.1.0';
+  vi.stubGlobal('process', { ...process, resourcesPath, versions: { ...process.versions, electron } });
+  const patch = new Uint8Array(gzipSync('headerfooter'));
+  const result = Buffer.from('headerandfooter');
+  const delta = {
+    electron, size: patch.length, sha256: createHash('sha256').update(patch).digest('hex'),
+    zip: { size: result.length, sha256: createHash('sha256').update(result).digest('hex') },
+    copies: [{ file: 'Electron Framework', start: 6, offset: 4, length: 3 }],
+  };
+  const entry = { ...manifest(), delta };
+  fetcher.mockImplementation(async url => new Response(url.endsWith('.delta') ? patch : url.endsWith('.zip') ? download() : JSON.stringify(entry)));
+  return { entry, patch, result };
+}
+
+it('downloads just the delta and changed parts, handing Squirrel the reconstructed ZIP', async () => {
+  const { entry, patch, result } = differentialRelease();
+  mocks.changedParts.mockReturnValue([{ name: 'backend', size: 500 }]);
+  mocks.stageParts.mockImplementationOnce(async (_version, _manifest, _signal, received) => received(500));
+  await start();
+  const total = patch.length + 500;
+  await vi.waitFor(() => expect(updater.read()).toMatchObject({ status: 'available', total }));
+  expect(fetcher).toHaveBeenCalledOnce();
+  await updater.install();
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([`${RELEASES_URL}/latest/download/update-darwin-arm64.json`,
+    `${RELEASES_URL}/download/v0.6.0/update-darwin-arm64.json`, entry.url + '.delta']);
+  expect(feed().zip).toEqual(result);
+  expect(updater.read()).toMatchObject({ status: 'downloading', total, received: total, progress: 1 });
+});
+
+it.each(['different Electron', 'overlap', 'unknown file', 'wrong patch', 'wrong ZIP', 'short source'])('uses the checked full ZIP on %s', async reason => {
+  const { entry, patch } = differentialRelease();
+  const { delta } = entry;
+  if (reason === 'different Electron') delta.electron = '43.0.0';
+  if (reason === 'overlap') delta.copies.push(delta.copies[0]);
+  if (reason === 'unknown file') delta.copies[0].file = '../other';
+  if (reason === 'wrong patch') patch.fill(4);
+  if (reason === 'wrong ZIP') delta.zip.sha256 = 'a'.repeat(64);
+  if (reason === 'short source') delta.copies[0].offset = 10;
+  const attempted = ['wrong patch', 'wrong ZIP', 'short source'].includes(reason);
+  await start();
+  await vi.waitFor(() => expect(updater.read()).toMatchObject({ status: 'available', total: attempted ? patch.length : zip.length }));
+  await updater.install();
+  const total = zip.length + (attempted ? patch.length : 0);
+  expect(updater.read()).toMatchObject({ status: 'downloading', total, received: total });
+  expect(fetcher.mock.calls.slice(2).map(([url]) => url)).toEqual(attempted ? [entry.url + '.delta', entry.url] : [entry.url]);
+  expect(feed().zip.equals(zip)).toBe(true);
+});
+
+it('never installs when both the delta and the fallback are damaged', async () => {
+  differentialRelease().patch.fill(4);
+  download.mockReturnValue(new Uint8Array(zip.length));
+  await start();
+  await vi.waitFor(() => expect(updater.read().status).toBe('available'));
+  await updater.install();
+  expect(updater.read().status).toBe('error');
+  expect(mocks.native.setFeedURL).not.toHaveBeenCalled();
+});
+
+it('never starts a fallback download after cancellation', async () => {
+  const { entry } = differentialRelease();
+  fetcher.mockImplementation(async url => {
+    if (url.endsWith('.delta')) { updater.stop(); throw new Error('cancelled'); }
+    return new Response(JSON.stringify(entry));
+  });
+  await start();
+  await vi.waitFor(() => expect(updater.read().status).toBe('available'));
+  await updater.install();
+  expect(fetcher.mock.calls.slice(2).map(([url]) => url)).toEqual([entry.url + '.delta']);
+  expect(mocks.native.setFeedURL).not.toHaveBeenCalled();
+});
 
 it('checks metadata on startup and hourly without downloading, and hides equal or older versions', async () => {
   await start();

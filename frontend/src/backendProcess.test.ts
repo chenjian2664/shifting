@@ -25,7 +25,7 @@ vi.mock('node:fs', () => ({ existsSync: mocks.existsSync, default: { existsSync:
 // A full build's Resources carry the engine, the editor and Codex.
 vi.mock('./startCache', () => ({ makeStartCache: mocks.makeStartCache, dropStartCache: mocks.dropStartCache, stopStartCache: mocks.stopStartCache,
   launchArguments: ({ jar, options }: { jar: string; options: string[] }) => ({ cached: mocks.cached, args: [...options, ...mocks.cached ? ['-XX:AOTCache=/cache'] : [], '-jar', jar] }) }));
-vi.mock('./parts', () => ({ needsPart: mocks.needsPart, partHome: () => '/test/resources' }));
+vi.mock('./parts', () => ({ needsPart: mocks.needsPart, partHome: (bundle: string) => `/test/resources/${bundle}` }));
 
 const resourcesPath = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
 Object.defineProperty(process, 'resourcesPath', { configurable: true, value: '/test/resources' });
@@ -79,8 +79,8 @@ describe('backend port discovery', () => {
     const backend = await import('./backendProcess');
     await backend.spawnBackend();
     expect(mocks.needsPart).toHaveBeenCalledWith('engine');
-    expect(mocks.spawn).toHaveBeenCalledWith('/test/resources/jre/bin/java',
-      expect.arrayContaining([`-Dshifting.launcher-pid=${process.pid}`, '-jar', '/test/resources/shifting-backend.jar']), expect.any(Object));
+    expect(mocks.spawn).toHaveBeenCalledWith('/test/resources/engine/jre/bin/java',
+      expect.arrayContaining([`-Dshifting.launcher-pid=${process.pid}`, '-jar', '/test/resources/backend/shifting-backend.jar']), expect.any(Object));
   });
 
   it('hands the session token over where no other program can read it', async () => {
@@ -112,7 +112,7 @@ describe('backend port discovery', () => {
     vi.stubEnv('PATH', '/opt/homebrew/bin:/usr/bin');
     const backend = await import('./backendProcess');
     await backend.spawnBackend();
-    expect(mocks.spawn.mock.calls[0]?.[2].env.SHIFTING_CODEX_EXECUTABLE).toBe('/test/resources/codex/bin/codex');
+    expect(mocks.spawn.mock.calls[0]?.[2].env.SHIFTING_CODEX_EXECUTABLE).toBe('/test/resources/codex/codex/bin/codex');
   });
 
   it('gives the backend the login shell PATH that a Finder launch lacks', async () => {
@@ -288,7 +288,7 @@ describe('backend port discovery', () => {
     expect(mocks.makeStartCache).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(mocks.makeStartCache).toHaveBeenCalledOnce();
-    expect(mocks.makeStartCache).toHaveBeenCalledWith({ java: '/test/resources/jre/bin/java', jar: '/test/resources/shifting-backend.jar', options: expect.arrayContaining(['-Xmx2000m']) });
+    expect(mocks.makeStartCache).toHaveBeenCalledWith({ java: '/test/resources/engine/jre/bin/java', jar: '/test/resources/backend/shifting-backend.jar', options: expect.arrayContaining(['-Xmx2000m']) });
     backend.killBackend();
     expect(mocks.stopStartCache).toHaveBeenCalled();
   });

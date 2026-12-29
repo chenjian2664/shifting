@@ -99,10 +99,10 @@ fresh model session with the corresponding tools. Each answer identifies
 its question, so the regular Jira start dialog can offer that exchange as
 optional reference notes even when questions were queued.
 
-Packaged apps own their Java runtime alongside the backend JAR. The release
-build creates it from JDK 25 for the target Mac architecture, and Electron
-starts that bundled executable directly. Installed system Java does not
-determine app startup; runtime updates ship with Shifting releases.
+The local engine consists of two independently signed bundles. One holds
+the Java runtime built from JDK 25 for the target Mac architecture, the
+other the backend JAR. Electron starts the bundled Java directly once both
+match the app's list. This lets a backend update reuse the installed runtime.
 
 Signed macOS builds check public GitHub release metadata in Electron main at
 startup and hourly. Only the main window's top-level renderer can request an
@@ -118,6 +118,15 @@ to exit. Failed downloads leave the current app running. Development, unsigned,
 and Mac App Store builds do not use this updater. The release job emits
 architecture-specific metadata only after signature, notarization, and ZIP
 checks pass.
+
+On the same Electron version the updater can reconstruct a ZIP from the
+installed framework, unchanged media and a compressed delta. The release
+build compares the signed framework to the original Electron distribution,
+so new signatures and changed code travel with the delta. The updater checks
+the size and SHA-256 of both the download and the reconstructed ZIP, then
+uses the same Squirrel signature check as a full download. A missing or
+unusable delta falls back to the full ZIP. Reconstruction uses temporary
+storage and leaves the running app untouched.
 
 The IDE's Java language server uses a suitable installed JDK when available
 and otherwise shares the backend's Java runtime, avoiding a second bundled JRE.

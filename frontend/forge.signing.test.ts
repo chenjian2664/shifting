@@ -113,12 +113,13 @@ describe('native code selection', () => {
     const directory = mkdtempSync(join(tmpdir(), 'shifting-signing-test-'));
     directories.push(directory);
     const resources = join(directory, 'Shifting.app', 'Contents', 'Resources');
-    for (const file of ['Engine.bundle/Contents/Resources/jre/bin/java', 'Codex.bundle/Contents/Resources/codex/bin/codex', 'client-link/shifting-client-link']) {
+    const sealed = ['Engine.bundle/Contents/Resources/jre/bin/java', 'Backend.bundle/Contents/Resources/shifting-backend.jar',
+      'Editor.bundle/Contents/Resources/ide/server/node', 'Codex.bundle/Contents/Resources/codex/bin/codex'];
+    for (const file of [...sealed, 'client-link/shifting-client-link']) {
       mkdirSync(join(resources, file, '..'), { recursive: true });
       writeFileSync(join(resources, file), Buffer.from('cffaedfe00000001', 'hex'));
     }
-    expect(ignoreSigningResource(join(resources, 'Engine.bundle', 'Contents', 'Resources', 'jre', 'bin', 'java'))).toBe(true);
-    expect(ignoreSigningResource(join(resources, 'Codex.bundle', 'Contents', 'Resources', 'codex', 'bin', 'codex'))).toBe(true);
+    for (const file of sealed) expect(ignoreSigningResource(join(resources, file)), file).toBe(true);
     expect(ignoreSigningResource(join(resources, 'Engine.bundle'))).toBe(true);
     expect(ignoreSigningResource(join(resources, 'client-link', 'shifting-client-link'))).toBe(false);
   });

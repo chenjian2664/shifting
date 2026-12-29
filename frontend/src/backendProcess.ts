@@ -138,12 +138,9 @@ const JVM_OPTIONS = [
   '-XX:Tier4BackEdgeThreshold=120000',
 ];
 
-const backendEngine = (): Engine => ({ java: path.join(partHome('engine'), 'jre', 'bin', 'java'), jar: path.join(partHome('engine'), 'shifting-backend.jar'), options: JVM_OPTIONS });
+const backendEngine = (): Engine => ({ java: path.join(partHome('engine'), 'jre', 'bin', 'java'), jar: path.join(partHome('backend'), 'shifting-backend.jar'), options: JVM_OPTIONS });
 
-/**
- * Spawn the packaged Spring Boot JAR as a child process, with the Java runtime beside it in the engine: a part of its own, or in a
- * full build's Resources. In dev mode, we skip this — run Spring Boot manually from IntelliJ or via dev.sh.
- */
+/** Start the packaged backend once both engine bundles are ready. Development runs Spring Boot separately. */
 export async function spawnBackend(): Promise<void> {
   // A first start has none until its person chooses work on this Mac, which then waits for its engine to download.
   if (!app.isPackaged || isClient || firstStart || needsPart('engine')) return;

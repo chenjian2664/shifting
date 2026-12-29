@@ -451,7 +451,8 @@ seven days, including failed runs, so failures and per-test timings can be
 inspected from the run's artifacts.
 
 Packaging uses JDK 25's `jlink` to create `frontend/vendor/jre` and puts it in
-the engine part beside the backend's JAR, with its license notices. Build on a Mac of the target
+`Engine.bundle` with its license notices. The JAR ships in `Backend.bundle`
+so a backend update can reuse the installed Java runtime. Build on a Mac of the target
 architecture (arm64 or x64), with `JAVA_HOME` pointing to a matching JDK 25;
 when unset, the build uses `/usr/libexec/java_home -v 25`. The runtime retains
 JDK modules for reflective loading and provider helpers. It leaves out developer
@@ -465,13 +466,12 @@ through new Shifting releases.
 
 The app itself is small: it holds the screens, the iPhone and dictation helpers
 and the link helper a client of your account runs. What work on a Mac needs
-beyond it comes as three parts, each a signed bundle a release publishes beside
-the app: the engine (the backend's JAR and its Java runtime), the editor and
-Codex. Packaging builds them into `frontend/vendor/parts` with
-`scripts/part-bundles.mjs` and zips them into `frontend/out/parts`; its
-`parts.json` names each zip's size and SHA-256. Every package carries that list,
-and takes no part it doesn't name; it leaves the parts themselves out unless
-`SHIFTING_CARRY_PARTS=1`, as the last full release sets. An unsigned package
+beyond it comes in four independently signed bundles. Settings shows Java
+and the backend together as the engine, alongside the editor and Codex.
+Packaging builds them into `frontend/vendor/parts` with
+`scripts/part-bundles.mjs` and zips them into `frontend/out/parts`.
+Every package carries `parts.json` with each ZIP's size and SHA-256. Only
+`SHIFTING_CARRY_PARTS=1` includes the bundles themselves. An unsigned package
 fetches its parts from a folder laid out like a release when
 `SHIFTING_RELEASES_URL` names it, such as `http://127.0.0.1:8791` serving
 `download/v<version>/` with `update-darwin-<arch>.json` and the part zips. Run

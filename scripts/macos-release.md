@@ -6,10 +6,9 @@ notarization ticket before making the ZIP and DMG. The workflow also signs,
 notarizes, and staples the DMG. Signature, ticket, Gatekeeper, and bundled-runtime
 checks must all pass before an installer is uploaded.
 
-The parts work on a Mac downloads beside the app, the engine, the editor and
-Codex, are bundles `scripts/part-bundles.mjs` signs with the same certificate:
-each file of code as the app's signing would sign it, Codex's as OpenAI signed
-them, then the bundle as a whole, so a changed file breaks its seal. The
+The release publishes Java, the backend JAR, the editor and Codex beside
+the app. `scripts/part-bundles.mjs` signs each bundle with the same
+certificate, preserving OpenAI's signatures on the Codex files. The
 workflow checks that each is signed by the app's team and notarizes them in
 one submission. The app checks the same team before it first runs a part.
 
@@ -98,6 +97,15 @@ team consistent between releases. A signed build containing the updater must be
 installed once before future releases can be installed from the sidebar.
 
 Check manifest generation with `node --test scripts/macos-update-manifest.test.mjs`.
+Alongside the full ZIP, `scripts/macos-delta.mjs` produces a `.zip.delta`
+for the matching Electron version. It stores the verified app in an
+uncompressed ZIP so unchanged file ranges are directly reusable. Only the
+compressed remaining bytes are published as the delta. The manifest names
+the ranges and pins both the delta and its reconstructed ZIP by size and
+SHA-256. Before publication, the release job reconstructs that ZIP, extracts
+it, compares files, permissions and links with the packaged app and checks
+the signature and notarization ticket. Keep the delta and full ZIP together.
+
 Use two signed builds with distinct versions in an isolated macOS user profile
 to verify native replacement and relaunch before the first public updater release.
 Unit tests exercise the lifecycle without installing or quitting the working app.

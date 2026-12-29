@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,25 +59,32 @@ test('builds each part as a bundle with the layout the app reads, zipped and lis
   const root = await fixture(t);
   build(root);
   const parts = join(root, 'frontend', 'vendor', 'parts');
-  for (const file of ['Engine.bundle/Contents/Resources/jre/bin/java', 'Engine.bundle/Contents/Resources/shifting-backend.jar',
+  assert.deepEqual(await readdir(join(parts, 'Engine.bundle', 'Contents', 'Resources')), ['jre']);
+  assert.deepEqual(await readdir(join(parts, 'Backend.bundle', 'Contents', 'Resources')), ['shifting-backend.jar']);
+  for (const file of ['Engine.bundle/Contents/Resources/jre/bin/java', 'Engine.bundle/Contents/Resources/jre/legal/java.base/LICENSE',
     'Editor.bundle/Contents/Resources/ide/runtimeManifest.json', 'Codex.bundle/Contents/Resources/codex/bin/codex']) {
     await stat(join(parts, file));
   }
   assert.match(await readFile(join(parts, 'Engine.bundle', 'Contents', 'Info.plist'), 'utf8'), /io\.github\.shifting-labs\.shifting\.engine/);
   const first = await listed(root);
-  for (const name of ['engine', 'editor', 'codex']) {
+  for (const name of ['engine', 'backend', 'editor', 'codex']) {
     const zip = join(root, 'frontend', 'out', 'parts', `Shifting-${name}-darwin-arm64-0.6.0.zip`);
     assert.deepEqual(first[name], { sha256: await sha256(zip), size: (await stat(zip)).size, source: first[name].source });
     const bundle = join(parts, name[0].toUpperCase() + name.slice(1) + '.bundle');
     const plist = await readFile(join(bundle, 'Contents', 'Info.plist'), 'utf8');
     assert.ok(plist.includes(`<key>ShiftingSource</key>\n  <string>${first[name].source}</string>`));
   }
-  // Only the engine's contents changed: only its key does.
+  // The Java runtime and backend can change independently.
   await writeFile(join(root, 'backend', 'app', 'target', 'shifting-backend.jar'), 'jar 2');
   build(root);
   const second = await listed(root);
-  assert.notEqual(second.engine.source, first.engine.source);
-  assert.deepEqual([second.editor.source, second.codex.source], [first.editor.source, first.codex.source]);
+  assert.notEqual(second.backend.source, first.backend.source);
+  for (const name of ['engine', 'editor', 'codex']) assert.equal(second[name].source, first[name].source);
+  await writeFile(join(root, 'frontend', 'vendor', 'jre', 'bin', 'java'), 'new java');
+  build(root);
+  const third = await listed(root);
+  assert.notEqual(third.engine.source, second.engine.source);
+  assert.equal(third.backend.source, second.backend.source);
 });
 
 test('keeps the latest release’s zip of a part whose contents are unchanged, checked against its manifest', async t => {
@@ -85,9 +92,10 @@ test('keeps the latest release’s zip of a part whose contents are unchanged, c
   build(root);
   const before = await listed(root);
   const kept = await readFile(join(root, 'frontend', 'out', 'parts', 'Shifting-codex-darwin-arm64-0.6.0.zip'));
-  // The latest release, 0.5.9, published that same Codex; its engine had other contents.
-  const latest = { version: '0.5.9', parts: { codex: before.codex, engine: { ...before.engine, source: 'f'.repeat(64) } } };
+  const java = await readFile(join(root, 'frontend', 'out', 'parts', 'Shifting-engine-darwin-arm64-0.6.0.zip'));
+  const latest = { version: '0.5.9', parts: { codex: before.codex, engine: before.engine, backend: before.backend } };
   const served = new Map([['/latest/download/update-darwin-arm64.json', Buffer.from(JSON.stringify(latest))],
+    ['/download/v0.5.9/Shifting-engine-darwin-arm64-0.5.9.zip', java],
     ['/download/v0.5.9/Shifting-codex-darwin-arm64-0.5.9.zip', kept]]);
   const requests = [];
   const server = createServer((request, response) => {
@@ -97,14 +105,15 @@ test('keeps the latest release’s zip of a part whose contents are unchanged, c
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  // A rebuild zips anew; reuse keeps the published bytes.
-  await writeFile(join(root, 'frontend', 'vendor', 'codex', 'README'), 'notes');
-  await rm(join(root, 'frontend', 'vendor', 'codex', 'README'));
+  await writeFile(join(root, 'backend', 'app', 'target', 'shifting-backend.jar'), 'jar 2');
   const { stdout } = await buildServed(root, server.address().port);
   assert.match(stdout, /codex is unchanged since 0\.5\.9/);
   const after = await listed(root);
+  assert.deepEqual(after.engine, before.engine);
+  assert.notEqual(after.backend.sha256, before.backend.sha256);
   assert.deepEqual(after.codex, before.codex);
-  assert.deepEqual(requests, ['/latest/download/update-darwin-arm64.json', '/download/v0.5.9/Shifting-codex-darwin-arm64-0.5.9.zip']);
+  assert.deepEqual(requests, ['/latest/download/update-darwin-arm64.json', '/download/v0.5.9/Shifting-engine-darwin-arm64-0.5.9.zip',
+    '/download/v0.5.9/Shifting-codex-darwin-arm64-0.5.9.zip']);
   // A published zip that doesn't match its manifest stops the build.
   served.set('/download/v0.5.9/Shifting-codex-darwin-arm64-0.5.9.zip', Buffer.from('not the zip'));
   await assert.rejects(buildServed(root, server.address().port), /doesn't match its manifest/);

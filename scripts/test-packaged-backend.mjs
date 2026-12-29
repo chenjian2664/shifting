@@ -22,10 +22,10 @@ import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-// The parts a package built (scripts/part-bundles.mjs): the engine, and the Codex its launcher names.
 const parts = resolve(process.argv[2] ?? join(root, 'frontend', 'vendor', 'parts'));
-const resources = join(parts, 'Engine.bundle', 'Contents', 'Resources');
-await access(join(resources, 'jre', 'legal', 'java.base', 'LICENSE'));
+const javaHome = join(parts, 'Engine.bundle', 'Contents', 'Resources', 'jre');
+const backend = join(parts, 'Backend.bundle', 'Contents', 'Resources', 'shifting-backend.jar');
+await access(join(javaHome, 'legal', 'java.base', 'LICENSE'));
 const codexResources = join(parts, 'Codex.bundle', 'Contents', 'Resources');
 const codex = join(codexResources, 'codex', 'bin', 'codex');
 const codexRelease = JSON.parse(await readFile(join(codexResources, 'codex', 'codex-package.json'), 'utf8')).version;
@@ -39,9 +39,9 @@ const env = { ...process.env, PATH: emptyPath, SHIFTING_CODEX_EXECUTABLE: codex 
 for (const key of ['JAVA_HOME', 'JDK_JAVA_OPTIONS', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'SHIFTING_DESKTOP_SESSION_TOKEN']) delete env[key];
 
 const started = Date.now();
-const child = spawn(join(resources, 'jre', 'bin', 'java'), [
+const child = spawn(join(javaHome, 'bin', 'java'), [
   '--enable-native-access=ALL-UNNAMED', `-Duser.home=${temporary}`, '-Dshifting.session-token-from-input=true',
-  '-jar', join(resources, 'shifting-backend.jar'), '--server.port=0',
+  '-jar', backend, '--server.port=0',
   `--shifting.backend.port-file=${portFile}`,
   '--shifting.agent.codex-enabled=true', '--shifting.agent.claude-enabled=false',
   '--shifting.scheduling.enabled=false',

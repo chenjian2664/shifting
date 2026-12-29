@@ -42,7 +42,7 @@ export function ignoreSigningResource(path: string): boolean {
   if (path.includes('/Contents/Resources/companion/')) return true;
   // The parts a full release carries are the bundles it publishes, signed and sealed already (scripts/part-bundles.mjs), with
   // Codex as OpenAI signed it.
-  if (/\/Contents\/Resources\/(Engine|Editor|Codex)\.bundle(\/|$)/.test(path)) return true;
+  if (/\/Contents\/Resources\/(Engine|Backend|Editor|Codex)\.bundle(\/|$)/.test(path)) return true;
   const stat = lstatSync(path);
   if (stat.isSymbolicLink()) return true;
   if (stat.isDirectory()) return !/\.(app|framework)$/.test(path);
