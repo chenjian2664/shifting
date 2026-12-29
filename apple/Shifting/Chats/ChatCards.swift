@@ -309,25 +309,7 @@ private struct ChatCard: View {
     VStack(alignment: .leading, spacing: 8) {
       Button { openURL(link.url) } label: {
         VStack(alignment: .leading, spacing: 8) {
-          FlowRow(spacing: 6, lineSpacing: 4) {
-            HStack(spacing: 6) {
-              DesignIcon("message-square", size: 14)
-              Text(comment.actor == from ? String(localized: "Review comment on") : String(localized: "Review comment by \(comment.actor) on"))
-            }
-            HStack(spacing: 4) {
-              let mark = chats.github.item(item, store: store)?.mark
-              DesignIcon(mark?.icon ?? "git-pull-request", size: 14).foregroundStyle(mark?.color ?? Slate.mutedForeground)
-              Text(verbatim: "#\(item.number)").foregroundStyle(Slate.foreground)
-            }
-            if thread.resolved {
-              HStack(spacing: 4) {
-                DesignIcon("circle-check", size: 14).foregroundStyle(Slate.mergedText)
-                Text("Resolved")
-              }
-            } else {
-              Text("· Unresolved")
-            }
-          }
+          about(thread, by: comment.actor, on: item)
           HStack(spacing: 4) {
             DesignIcon("file-code", size: 14)
             Text(verbatim: thread.path).foregroundStyle(Slate.foreground).lineLimit(1).truncationMode(.head)
@@ -345,24 +327,21 @@ private struct ChatCard: View {
       let fix = conversation.map { ChatFixButton(item: item, id: id, author: comment.actor, resolved: thread.resolved, conversation: $0) }
       let pull = Button("Open pull request") { openURL(link.url) }
       ViewThatFits(in: .horizontal) {
-        HStack(spacing: 0) {
-          HStack(spacing: 16) {
-            fix
-            pull
-            Button("Open on GitHub") { UIApplication.shared.open(link.url) }
-          }
-          Spacer(minLength: 16)
-          resolve(thread, on: item)
+        row(thread, on: item) {
+          fix
+          pull
+          Button("Open on GitHub") { UIApplication.shared.open(link.url) }
         }
         // Its page leads there, too.
-        HStack(spacing: 0) {
-          HStack(spacing: 16) {
-            fix
-            pull
-          }
-          Spacer(minLength: 16)
-          resolve(thread, on: item)
+        row(thread, on: item) {
+          fix
+          pull
         }
+        // And a tap on the card leads to its page.
+        if chats.github.item(item, store: store)?.author.caseInsensitiveCompare(chats.me?.login ?? "") == .orderedSame {
+          row(thread, on: item) { fix }
+        }
+        // For the largest text.
         VStack(alignment: .leading, spacing: 0) {
           fix
           pull
@@ -386,6 +365,56 @@ private struct ChatCard: View {
 }
 
 private extension ChatCard {
+  /// What a comment is on and how it stands, on one line, with fewer words where that takes it. Where it takes two, no line starts with a dot.
+  func about(_ thread: HostingThread, by actor: String, on item: ChatItem) -> some View {
+    let (words, fewer) = actor == from ? (String(localized: "Review comment on"), String(localized: "Comment on"))
+      : (String(localized: "Review comment by \(actor) on"), String(localized: "Comment by \(actor) on"))
+    return ViewThatFits(in: .horizontal) {
+      ForEach([words, fewer], id: \.self) { words in
+        HStack(spacing: 6) {
+          place(words, item)
+          stands(thread, dot: true)
+        }
+      }
+      FlowRow(spacing: 6, lineSpacing: 4) {
+        place(words, item)
+        stands(thread, dot: false)
+      }
+    }
+  }
+
+  @ViewBuilder func place(_ words: String, _ item: ChatItem) -> some View {
+    HStack(spacing: 6) {
+      DesignIcon("message-square", size: 14)
+      Text(words)
+    }
+    HStack(spacing: 4) {
+      let mark = chats.github.item(item, store: store)?.mark
+      DesignIcon(mark?.icon ?? "git-pull-request", size: 14).foregroundStyle(mark?.color ?? Slate.mutedForeground)
+      Text(verbatim: "#\(item.number)").foregroundStyle(Slate.foreground)
+    }
+  }
+
+  @ViewBuilder func stands(_ thread: HostingThread, dot: Bool) -> some View {
+    if thread.resolved {
+      HStack(spacing: 4) {
+        DesignIcon("circle-check", size: 14).foregroundStyle(Slate.mergedText)
+        Text("Resolved")
+      }
+    } else {
+      Text(dot ? "· Unresolved" : "Unresolved")
+    }
+  }
+
+  /// What can be done with it, side by side, and Resolve at the end.
+  func row(_ thread: HostingThread, on item: ChatItem, @ViewBuilder _ others: () -> some View) -> some View {
+    HStack(spacing: 0) {
+      HStack(spacing: 16, content: others)
+      Spacer(minLength: 16)
+      resolve(thread, on: item)
+    }
+  }
+
   /// Resolves the comment for everyone, for whoever GitHub lets. Taking it back is rare, so beside the others that's only a sign.
   @ViewBuilder func resolve(_ thread: HostingThread, on item: ChatItem, inWords: Bool = false) -> some View {
     if let id = thread.id, thread.canResolve, conversation != nil, chats.github.item(item, store: store)?.state == .open {
