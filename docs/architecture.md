@@ -107,9 +107,11 @@ determine app startup; runtime updates ship with Shifting releases.
 Signed macOS builds check public GitHub release metadata in Electron main at
 startup and hourly. Only the main window's top-level renderer can request an
 update. A click downloads the selected release and its changed parts before
-Squirrel verifies the signed application. Electron checks for running work
-after verification and waits until tasks and terminal sessions finish before
-restarting. Only an explicit restart request can prompt to interrupt work.
+Squirrel verifies the signed application. After verification and on each
+restart request, Electron checks for local tasks, terminal sessions and
+outgoing chat messages that a restart could interrupt. It restarts immediately
+when idle and asks before interrupting work. If the user chooses to wait,
+Electron checks again silently until the app is idle.
 If the app quits first, Squirrel applies the update on the next launch.
 Before restarting, the updater flushes editor storage and waits for the backend
 to exit. Failed downloads leave the current app running. Development, unsigned,

@@ -41,13 +41,16 @@ release notes.
 ### Update Shifting
 
 When a newer release is available, **Update to v…** appears at the bottom of the
-left column. Click it to download and verify the update. Shifting restarts
-automatically once tasks finish and terminal sessions close. If you quit first,
-the update takes effect the next time you open Shifting.
+left column. Click it to download and verify the update. If Shifting has no
+local work in progress, it restarts immediately.
 
-To restart sooner, click **Restart to install**. If work is still running,
-choose **Cancel** to keep waiting or **Update anyway** to interrupt it and
-restart now. Shifting won’t automatically resume interrupted work.
+If a local task is active, a terminal is open, or a chat message is still
+sending, Shifting asks first. Choose **Wait** to restart automatically once
+Shifting is idle, or **Restart now** to interrupt that work. You may need to
+resume interrupted tasks yourself.
+
+While waiting, click **Restart to install** to restart sooner. If you quit
+first, the update takes effect the next time you open Shifting.
 
 If downloading or verification fails, the current app keeps running and the
 button offers **Retry v…**. When you are up to date, the update button is hidden.

@@ -118,6 +118,11 @@ export function isLive(task: RunningTask): boolean {
   return task.status === 'RUNNING' || task.status === 'WAITING' || task.status === 'BLOCKED';
 }
 
+/** A turn awaiting approval can still be interrupted. A task only watching CI has no agent running. */
+export function restartWouldInterrupt(task: RunningTask): boolean {
+  return task.status === 'WAITING' || (task.status === 'RUNNING' && !task.ciWait);
+}
+
 export type TaskNode = { task: RunningTask; children: TaskNode[] };
 
 /** Rows nested under the task they were split from, in the list's order; a row whose source is not listed is a root. */

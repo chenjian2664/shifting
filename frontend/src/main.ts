@@ -131,7 +131,7 @@ import {
 } from './pulls/agent-review/contracts';
 import { parseWorktreeChanges, codeHostKey, parseCodeHost, parseLocalRun, parseLocalRunOutput, parseLocalRuns, parseReviewCodeFile, parseReviewCodeFiles } from './pulls/code-tests/contracts';
 import { AgentSubscriptions } from './agents/subscriptions';
-import { parseRunningTasks, runningTaskQueries } from './agents/runningTaskModel';
+import { parseRunningTasks, restartWouldInterrupt, runningTaskQueries } from './agents/runningTaskModel';
 import { CodeTerminals, parseTerminalLaunch, terminalEnvironment } from './terminals';
 import { Dictation } from './dictation/dictation';
 import { HelperClient, type HelperReply } from './companion/HelperClient';
@@ -470,8 +470,9 @@ const appNotices = new NoticeHost(() => mainWindow,
   }, revealWindow, (id, action) => backendJson(reminderUrl(id, action), jsonInit('POST', {})).then(() => undefined));
 const ideViews = new IdeViews(() => mainWindow, sender => codeTerminals.hasLive(sender), () => appNotices.raise());
 const appUpdater = new AppUpdater(() => mainWindow, async () => {
-  const tasks = parseRunningTasks(await backendJson(`${backendBase()}/agent/tasks/running`));
-  return tasks.some(task => task.status === 'RUNNING' || task.status === 'WAITING') || codeTerminals.hasLive() || chatFeed.sendingStill;
+  // A Cloud host keeps working when this Mac restarts. Only the local backend stops with the app.
+  const tasks = workRuns === 'mac' ? parseRunningTasks(await backendJson(`${backendBase()}/agent/tasks/running`)) : [];
+  return tasks.some(restartWouldInterrupt) || codeTerminals.hasLive() || chatFeed.sendingStill;
 }, async () => {
   stopDesktopServices();
   // Drafts are written on every edit; flush their storage before closing any editor or renderer.

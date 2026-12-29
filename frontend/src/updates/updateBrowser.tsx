@@ -40,6 +40,8 @@ export async function run() {
         assert(clicks === 1 && button.getAttribute('aria-disabled') === 'true', 'Progress ignores repeat clicks');
         flushSync(() => publish({ status: 'downloading', version: '0.6.0', progress: 0.37 }));
         const arc = button.querySelectorAll<SVGCircleElement>('.update-glyph circle')[1];
+        assert(getComputedStyle(button).cursor === 'default' && getComputedStyle(arc).cursor === 'default',
+          'The download keeps the normal cursor over both the row and its icon');
         assert(button.getAttribute('aria-label') === 'Downloading 37%' && arc.style.strokeDashoffset !== '',
           'The ring and label show how much has downloaded');
         flushSync(() => publish({ status: 'error', version: '0.6.0', message: 'The download stopped. Shifting is still running.' }));

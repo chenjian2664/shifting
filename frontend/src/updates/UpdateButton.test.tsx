@@ -21,10 +21,10 @@ const markup = (state: AppUpdateState) => renderToStaticMarkup(<UpdateAction sta
 it('omits the update row entirely when current', () => {
   expect(markup({ status: 'idle' })).toBe('');
 });
-it('names the new version and its size, and explains that only the restart waits for work', () => {
+it('names the new version and its size, and explains when Shifting will ask before restarting', () => {
   const row = markup({ status: 'available', version: '0.6.0', total: 580_000_000 });
   expect(row).toContain('aria-label="Update to v0.6.0"'); expect(row).toContain('580 MB');
-  expect(row).toContain('title="Update to v0.6.0\n580 MB. Download now. Shifting waits for tasks and terminals before restarting."');
+  expect(row).toContain('title="Update to v0.6.0\n580 MB. Shifting will restart after the download and ask first if work is running."');
   expect(row).not.toContain('aria-disabled');
 });
 it.each(['confirming', 'downloading', 'restarting'] as const)('ignores repeat clicks while %s but stays reachable', status => {
@@ -52,7 +52,7 @@ it('announces each phase once, never each percent', () => {
 it('offers a restart when a checked update is waiting', () => {
   const row = markup({ status: 'downloaded', version: '0.6.0' });
   expect(row).toContain('aria-label="Restart to install v0.6.0"'); expect(row).toContain('is-ready'); expect(row).not.toContain('aria-disabled');
-  expect(row).toContain('role="status">Update ready. Shifting will restart when tasks finish and terminal sessions close.');
+  expect(row).toContain('role="status">Update ready. Shifting will restart when tasks finish, terminals close, and chat messages finish sending.');
 });
 it('makes update failures readable and retryable, with the reason in the tip', () => {
   const row = markup({ status: 'error', version: '0.6.0', message: 'The download stopped. Shifting is still running.' });

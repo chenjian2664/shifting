@@ -104,7 +104,7 @@ export class AppUpdater {
 
   async install(): Promise<void> {
     if (!this.enabled || this.stopped || !['available', 'downloaded', 'error'].includes(this.state.status) || !('version' in this.state)) return;
-    if (this.downloaded) return this.tryRestart('click');
+    if (this.downloaded) return this.tryRestart('install');
     const { version, total } = this.state;
     this.publish({ status: 'downloading', version, progress: 0, total });
     try {
@@ -118,22 +118,28 @@ export class AppUpdater {
     catch (error) { this.failed(error); }
   }
 
-  private async tryRestart(trigger: 'automatic' | 'click'): Promise<void> {
+  private async tryRestart(trigger: 'install' | 'retry' | 'poll'): Promise<void> {
     if (this.stopped || this.state.status === 'idle') return;
     clearTimeout(this.restartTimer);
     const { version, total } = this.state;
-    if (trigger === 'click' || this.state.status !== 'downloaded') this.publish({ status: 'confirming', version, total });
-    // A click takes over from any background check still in flight, even if the user then cancels.
+    const confirming = { status: 'confirming', version, total } as const;
+    if (trigger === 'install') this.publish(confirming);
+    // A click takes over from any background check still in flight, even if the user then chooses Wait.
     const checking = this.state;
     try {
       // Once shutdown starts the backend may no longer be available to answer a retry.
       const running = this.shutdownStarted ? false : await this.hasRunningWork().catch(() => undefined);
       if (this.stopped || this.state !== checking) return;
-      if (running === undefined) return this.waitForIdle(version, total, 'Couldn’t check running work. Shifting will try again.');
+      if (running === undefined) {
+        // A failed check leaves the decision open unless the user already chose Wait.
+        return this.waitForIdle(version, total, trigger === 'poll' ? 'poll' : 'retry', 'Couldn’t check running work. Shifting will try again.');
+      }
       if (running) {
-        const interrupt = trigger === 'click' && await this.confirmRestart(version);
-        if (this.stopped || this.state !== checking) return;
-        if (!interrupt) return this.waitForIdle(version, total);
+        if (trigger === 'poll') return this.waitForIdle(version, total, 'poll');
+        if (trigger === 'retry') this.publish(confirming);
+        const interrupt = await this.confirmRestart(version);
+        if (this.stopped || this.state !== confirming) return;
+        if (!interrupt) return this.waitForIdle(version, total, 'poll');
       }
       this.shutdownStarted = true;
       this.publish({ status: 'restarting', version });
@@ -143,9 +149,9 @@ export class AppUpdater {
     catch (error) { this.failed(error); }
   }
 
-  private waitForIdle(version: string, total?: number, message?: string): void {
+  private waitForIdle(version: string, total: number | undefined, next: 'retry' | 'poll', message?: string): void {
     if (this.state.status !== 'downloaded' || this.state.message !== message) this.publish({ status: 'downloaded', version, total, message });
-    this.restartTimer = setTimeout(() => { void this.tryRestart('automatic'); }, WORK_CHECK_INTERVAL);
+    this.restartTimer = setTimeout(() => { void this.tryRestart(next); }, WORK_CHECK_INTERVAL);
     this.restartTimer.unref();
   }
 
@@ -153,9 +159,9 @@ export class AppUpdater {
     const window = this.window();
     if (!window || window.isDestroyed()) return false;
     const result = await dialog.showMessageBox(window, {
-      type: 'warning', title: 'Update Shifting', message: 'Interrupt running work to update now?',
-      detail: `Restarting to install Shifting ${version} will interrupt running tasks, terminal commands and chat messages still being sent. Cancel to wait until they finish.`,
-      buttons: ['Cancel', 'Update anyway'], defaultId: 0, cancelId: 0, noLink: true,
+      type: 'warning', title: 'Update Shifting', message: `Restart now to install Shifting ${version}?`,
+      detail: 'Restarting now can interrupt tasks, close terminals, or stop chat messages from sending. Choose Wait to restart automatically when Shifting is idle.',
+      buttons: ['Wait', 'Restart now'], defaultId: 0, cancelId: 0, noLink: true,
     });
     return result.response === 1;
   }
@@ -234,7 +240,7 @@ export class AppUpdater {
     // Squirrel emits this only after verifying the downloaded application's code signature.
     this.downloaded = true;
     this.discard();
-    void this.tryRestart('automatic');
+    void this.tryRestart('install');
   };
 }
 

@@ -44,12 +44,12 @@ function view(state: Exclude<AppUpdateState, { status: 'idle' }>): View {
   const percent = state.progress !== undefined && state.progress < 1 ? Math.floor(state.progress * 100) : null;
   switch (state.status) {
     case 'available': return { mark: 'available', percent: 0, label: `Update to ${v}`, meta: state.total ? mb(state.total) : undefined,
-      tip: `Update to ${v}\n${state.total ? `${mb(state.total)}. ` : ''}Download now. Shifting waits for tasks and terminals before restarting.`, name: `Update to ${v}`,
+      tip: `Update to ${v}\n${state.total ? `${mb(state.total)}. ` : ''}Shifting will restart after the download and ask first if work is running.`, name: `Update to ${v}`,
       said: `Shifting ${state.version} is available.`, busy: false };
     case 'confirming': return { mark: 'available', percent: 0, label: 'Checking running work…',
       tip: 'Checking running work…', name: 'Checking running work…', said: '', busy: true };
     case 'downloaded': {
-      const wait = state.message ?? 'Shifting will restart when tasks finish and terminal sessions close.';
+      const wait = state.message ?? 'Shifting will restart when tasks finish, terminals close, and chat messages finish sending.';
       return { mark: 'ready', percent: 0, label: 'Restart to install', meta: v, tip: `Restart to install ${v}\n${wait}`,
         name: `Restart to install ${v}`, said: `Update ready. ${wait}`, busy: false, tone: 'ready' };
     }

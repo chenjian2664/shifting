@@ -15,7 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkList } from '../WorkList';
 import { runningTaskRoute } from './RunningTasks';
-import { parseRunningTasks, runningTaskQueries, settledBranch, taskTree, unreadResult, visibleRunningTasks, type RunningTask } from './runningTaskModel';
+import { parseRunningTasks, restartWouldInterrupt, runningTaskQueries, settledBranch, taskTree, unreadResult, visibleRunningTasks, type RunningTask } from './runningTaskModel';
 
 // The list reads its tasks from the shared poll, which a server render never starts.
 const live = vi.hoisted(() => ({ tasks: [] as RunningTask[] }));
@@ -42,6 +42,13 @@ function row(markup: string, id: string): string {
 }
 
 const ids = (markup: string) => [...markup.matchAll(/data-id="([^"]+)"/g)].map(match => match[1]);
+
+it('protects active turns and pending approvals on restart, but skips CI watches and inactive tasks', () => {
+  expect(restartWouldInterrupt(task)).toBe(true);
+  expect(restartWouldInterrupt({ ...task, status: 'WAITING' })).toBe(true);
+  expect(restartWouldInterrupt({ ...task, ciWait: { passed: 0, total: 0 } })).toBe(false);
+  for (const status of ['COMPLETED', 'FAILED', 'STOPPED', 'BLOCKED'] as const) expect(restartWouldInterrupt({ ...task, status })).toBe(false);
+});
 
 describe('Working sidebar', () => {
   // Unread results are read against the clock.
