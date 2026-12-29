@@ -46,6 +46,7 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.Decision;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
 import io.github.shiftinglabs.shifting.core.ci.CiHeadSnapshot;
@@ -83,7 +84,7 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * Offers the CI evidence of a task's pull request, read through the task's existing worktree, upstream PR association and workspace hosting
- * route. An unattended CI repair can also propose a description, ask for a rerun and read what earlier repairs did; Shifting acts on its
+ * route. A CI repair can also propose a description, request a rerun, ask a question and read what earlier repairs did; Shifting acts on its
  * proposals after the turn.
  */
 @Component
@@ -93,6 +94,7 @@ public class PullRequestCheckTools
     private static final String TOOL_NAME = "read_pull_request_ci";
     private static final String RAW_TOOL_NAME = "read_ci_raw_log";
     private static final String RERUN_TOOL_NAME = "request_ci_rerun";
+    private static final String QUESTION_TOOL_NAME = "ask_ci_question";
     private static final String HISTORY_TOOL_NAME = "read_ci_memory";
     private static final int MAXIMUM_OUTPUT_LENGTH = 100_000;
     private static final String INSTRUCTION = """
@@ -150,6 +152,15 @@ public class PullRequestCheckTools
     private static final String RERUN_SCHEMA = ToolSchemas.json(ToolSchemas.object(ImmutableMap.of(
             "jobId", ImmutableMap.of("type", "integer", "minimum", 1, "maximum", Long.MAX_VALUE),
             "reason", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 4000)), "jobId", "reason"));
+    private static final String QUESTION_DESCRIPTION = """
+            Ask the user one short question about a current failed job only when the repair requires a choice
+            between incompatible behaviors. Name the alternatives and why the answer changes the fix.
+            Leave the checkout unchanged. Never use this to report status, request diagnosis, confirm an
+            unrelated failure, or ask about missing evidence, pending jobs, or retry limits.
+            """;
+    private static final String QUESTION_SCHEMA = ToolSchemas.json(ToolSchemas.object(ImmutableMap.of(
+            "jobId", ImmutableMap.of("type", "integer", "minimum", 1, "maximum", Long.MAX_VALUE),
+            "question", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 500)), "jobId", "question"));
     private static final String HISTORY_SCHEMA = ToolSchemas.json(ToolSchemas.object(ImmutableMap.of("query", ImmutableMap.of("type", "string", "maxLength", 200))));
     private static final String TOO_LONG = "CI evidence exceeded the tool-response limit; no partial log was returned.";
     private static final Logger log = LoggerFactory.getLogger(PullRequestCheckTools.class);
@@ -212,7 +223,7 @@ public class PullRequestCheckTools
         task.ifPresent(_ -> tools.add(evidence(id), rawLog(id)));
         if (repair) {
             task.filter(repaired -> repaired.permissionPolicy() == AgentPermissionPolicy.CI_AUTOFIX).flatMap(_ -> turns.findActive(id))
-                    .ifPresent(turn -> tools.add(description(id, turn.id()), rerun(id, turn.id())));
+                    .ifPresent(turn -> tools.add(description(id, turn.id()), rerun(id, turn.id()), question(id, turn.id())));
             tools.add(history(id));
         }
         return task.isPresent() || repair ? Optional.of(new SessionTools(tools.build(), task.isPresent() ? INSTRUCTION : "")) : Optional.empty();
@@ -300,6 +311,23 @@ public class PullRequestCheckTools
             }
             catch (RuntimeException failure) {
                 throw new IllegalStateException("Rerun request was not accepted. Read current CI before trying again.", failure);
+            }
+        }).forSubagents();
+    }
+
+    private Tool question(TaskId taskId, TurnId turnId)
+    {
+        return Tool.withSchema(QUESTION_TOOL_NAME, QUESTION_DESCRIPTION, QUESTION_SCHEMA, arguments -> {
+            JsonNode input = require(arguments);
+            checkArgument(input.size() == 2 && input.path("question").isTextual(), "Supply only jobId and a text question");
+            checkArgument(input.path("jobId").isIntegralNumber() && input.path("jobId").canConvertToLong(), "jobId must be a positive integer");
+            Decision decision = new Decision(input.path("jobId").longValue(), input.path("question").textValue().strip());
+            try {
+                ciAutofix.getObject().askQuestion(taskId, turnId, decision);
+                return "Question saved. End this turn without changes. Shifting will ask if the job still fails.";
+            }
+            catch (RuntimeException failure) {
+                throw new IllegalStateException("CI question was not accepted. Check the current failed jobs and existing proposals.", failure);
             }
         }).forSubagents();
     }

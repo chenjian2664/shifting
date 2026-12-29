@@ -1292,7 +1292,7 @@ class TestAppNoticeService
     }
 
     @Test
-    void ciNoticesFailuresTheBaseAlsoHasPausesAndExhaustedRepairs()
+    void onlyActionableCiPausesReplaceTheTaskResult()
     {
         show(task, turn().finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW.plusSeconds(10)));
         String head = "b".repeat(40);
@@ -1300,39 +1300,32 @@ class TestAppNoticeService
                 new CiAutofixRun.Scope(PullRequestRef.of("owner", "repo", 7), RepoRef.of("owner", "repo"), "workspace", RepoRef.of("owner", "repo"), "owner",
                         "feature", "main", "claude", Optional.of(task.id().toString())),
                 head, head, "a".repeat(40), new CiAutofixRun.Authorization(NOW), NOW);
-        when(ciRuns.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run));
-        assertThat(service.current()).singleElement().extracting(AppNotice::kind).isEqualTo(AppNotice.Kind.TURN_FINISHED);
-
         CiAutofixRun.Warning inherited = new CiAutofixRun.Warning(CiAutofixRun.BASE_ONLY_WARNING + head,
                 "Already failing on main, so CI Autofix waits for the next push: build / test.", NOW.plusSeconds(20));
-        when(ciRuns.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.addWarning(inherited, NOW.plusSeconds(20))));
-        assertThat(service.current()).singleElement().satisfies(notice -> {
-            assertThat(notice.kind()).isEqualTo(AppNotice.Kind.CI_ATTENTION);
-            assertThat(notice.id()).isEqualTo("ci:" + run.id() + ":" + CiAutofixRun.BASE_ONLY_WARNING + head);
-            assertThat(notice.message()).isEqualTo("Already failing on main, so CI Autofix waits for the next push: build / test.");
-            assertThat(notice.occurredAt()).isEqualTo(NOW.plusSeconds(20));
-        });
+        for (CiAutofixRun quiet : ImmutableList.of(
+                run,
+                run.addWarning(inherited, NOW.plusSeconds(20)),
+                run.pause(CiAutofixRun.PauseReason.ERROR, "I found no safe change", NOW.plusSeconds(30)),
+                run.pause(CiAutofixRun.PauseReason.RERUN_UNAVAILABLE, "Cannot rerun checks", NOW.plusSeconds(30)),
+                run.finish(CiAutofixRun.FinishReason.MAX_ATTEMPTS, "Checks still fail", NOW.plusSeconds(40)),
+                run.finish(CiAutofixRun.FinishReason.GREEN, "Checks passed", NOW.plusSeconds(40)))) {
+            when(ciRuns.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(quiet));
+            assertThat(service.current()).singleElement().extracting(AppNotice::kind).isEqualTo(AppNotice.Kind.TURN_FINISHED);
+        }
 
         // The card names the pull request the task works on, so the user knows what CI it is.
-        CiAutofixRun paused = run.pause(CiAutofixRun.PauseReason.ERROR, "Agent produced no repair", NOW.plusSeconds(30));
+        CiAutofixRun paused = run.pause(CiAutofixRun.PauseReason.AUTHENTICATION_REQUIRED, "Sign in to continue", NOW.plusSeconds(30));
         when(ciRuns.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(paused));
         when(ownership.linkedPullRequest(any())).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.FAILING, "open")));
         assertThat(service.current()).singleElement().satisfies(notice -> {
             assertThat(notice.kind()).isEqualTo(AppNotice.Kind.CI_ATTENTION);
-            assertThat(notice.message()).isEqualTo("CI Autofix paused: Agent produced no repair");
+            assertThat(notice.id()).isEqualTo("ci:" + run.id() + ":paused:" + paused.version());
+            assertThat(notice.message()).isEqualTo("CI Autofix paused: Sign in to continue");
             assertThat(notice.pullRequest()).contains("owner/repo#58");
         });
 
-        when(ciRuns.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.finish(CiAutofixRun.FinishReason.MAX_ATTEMPTS,
-                "GitHub Actions still fails after 3 fix attempts", NOW.plusSeconds(40))));
-        assertThat(service.current()).singleElement().satisfies(notice -> {
-            assertThat(notice.kind()).isEqualTo(AppNotice.Kind.CI_ATTENTION);
-            assertThat(notice.id()).isEqualTo("ci:" + run.id() + ":attempts");
-            assertThat(notice.message()).isEqualTo("GitHub Actions still fails after 3 fix attempts");
-        });
-
-        when(ciRuns.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.finish(CiAutofixRun.FinishReason.GREEN, "Checks passed", NOW.plusSeconds(40))));
-        assertThat(service.current()).singleElement().extracting(AppNotice::kind).isEqualTo(AppNotice.Kind.TURN_FINISHED);
+        when(ciRuns.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.pause(CiAutofixRun.PauseReason.INVALID_GIT_RESULT, "Check the worktree", NOW)));
+        assertThat(service.current()).singleElement().extracting(AppNotice::kind).isEqualTo(AppNotice.Kind.CI_ATTENTION);
     }
 
     @Test

@@ -17,6 +17,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.CiResult;
+import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.Decision;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.FailureEvidence;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.GitResult;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttemptId;
@@ -89,6 +90,9 @@ public class CiAutofixAttemptEntity
     @Column(columnDefinition = "TEXT")
     private String rerunAssessmentJson;
 
+    @Column(columnDefinition = "TEXT")
+    private String decisionJson;
+
     private String inspectedLocalHead;
 
     private String localFingerprint;
@@ -143,6 +147,7 @@ public class CiAutofixAttemptEntity
         untrustedAgentNote = attempt.untrustedAgentNote().orElse(null);
         descriptionChangeJson = attempt.descriptionChange().map(change -> CI_AUTOFIX.write(change, "CI description change")).orElse(null);
         rerunAssessmentJson = attempt.rerunAssessment().map(assessment -> CI_AUTOFIX.write(assessment, "CI rerun assessment")).orElse(null);
+        decisionJson = attempt.decision().map(decision -> CI_AUTOFIX.write(decision, "CI decision")).orElse(null);
         inspectedLocalHead = attempt.gitResult().map(GitResult::localHead).orElse(null);
         localFingerprint = attempt.gitResult().map(GitResult::fingerprint).orElse(null);
         changedPaths = attempt.gitResult().map(GitResult::changedPaths).orElse(ImmutableList.of());
@@ -171,6 +176,7 @@ public class CiAutofixAttemptEntity
                 gitResult,
                 Optional.ofNullable(descriptionChangeJson).map(json -> CI_AUTOFIX.read(json, CiDescriptionChange.class, "CI description change")),
                 Optional.ofNullable(rerunAssessmentJson).map(json -> CI_AUTOFIX.read(json, CiRerunAssessment.class, "CI rerun assessment")),
+                Optional.ofNullable(decisionJson).map(json -> CI_AUTOFIX.read(json, Decision.class, "CI decision")),
                 Optional.ofNullable(expectedRemoteSha),
                 Optional.ofNullable(pushedSha),
                 Optional.ofNullable(pushedAt),

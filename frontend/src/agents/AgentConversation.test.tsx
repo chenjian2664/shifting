@@ -718,11 +718,11 @@ describe('CI automation presentation', () => {
     // A question the user can answer is shown, not only on hover.
     expect(html).toContain('>Choose the compatibility fix.<');
     expect(html).toContain('Reply with @ci in the message box.');
-    // Nothing to answer: automation shows CI as waiting, and the reason is a quiet line, not a reply prompt.
+    // An informational report starts collapsed even while automation is active.
     const unanswerable = render({ ...paused, task: { ...paused.task, developmentCi: { ...CI_PROJECTION, canMessage: false } } });
     expect(unanswerable).toContain('<span class="agt-auto-pill is-blue">');
     expect(unanswerable).toContain('Waiting for CI to pass</span>');
-    expect(unanswerable).toContain('<p class="agt-barrier__hint">Choose the compatibility fix.</p>');
+    expect(unanswerable).toContain('<details class="agt-barrier is-calm"><summary>CI report</summary>');
     expect(unanswerable).not.toContain('Reply with @ci');
     expect(html).toContain('aria-label="Send to CI agent"');
     expect(html).toContain('aria-label="Stop automation"');
@@ -772,13 +772,14 @@ describe('CI automation presentation', () => {
     expect(ciActivity({ ...CI_PROJECTION, status: 'ACTIVE', activity: 'WAITING_TO_RERUN', canMessage: false })).toBe('Waiting for all CI to finish');
   });
 
-  it('drops the CI pill for a pause with nothing to answer and says why in one quiet line', () => {
-    const summary = 'Ask someone with write access to rerun the failed job. CI Autofix ends when CI passes.';
+  it('keeps the report collapsed when CI is waiting without a decision', () => {
+    const summary = 'The same test fails on the base branch.';
     const html = renderTaskBody({ ...paused, composer: '', task: { ...paused.task, developmentContinuationUnfinished: false,
       developmentCi: { ...CI_PROJECTION, canMessage: false, summary } } });
     expect(html).not.toContain('agt-auto-pill');
     expect(html).not.toContain('Stop CI Autofix');
-    expect(html).toContain(`<div class="agt-barrier" role="status"><p class="agt-barrier__hint">${summary}</p></div>`);
+    expect(html).toContain('<details class="agt-barrier is-calm"><summary>Watching CI</summary>');
+    expect(html).toContain(summary);
     expect(html).not.toContain('Reply with @ci');
   });
 

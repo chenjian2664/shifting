@@ -56,6 +56,7 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.CiResult;
+import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.Decision;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.FailureEvidence;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.GitResult;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttemptId;
@@ -232,6 +233,17 @@ public class CiAutofixService
             checkState(attempt.descriptionChange().isEmpty(), "This attempt already proposed a description repair");
             checkState(attempt.rerunAssessment().isEmpty() || attempt.rerunAssessment().orElseThrow().equals(assessment), "This attempt already requested another rerun");
             store.update(run.updateAttempt(attempt.withRerunAssessment(assessment, clock.instant()), clock.instant()));
+        });
+    }
+
+    public void askQuestion(TaskId taskId, TurnId turnId, Decision decision)
+    {
+        updateRepairProposal(taskId, turnId, (run, snapshot) -> {
+            CiAutofixAttempt attempt = run.attempts().getLast();
+            proposalWorkflow(attempt, snapshot, decision.jobId());
+            checkState(attempt.decision().isEmpty() || attempt.decision().orElseThrow().equals(decision), "This repair already asked a question");
+            Instant now = clock.instant();
+            store.update(run.updateAttempt(attempt.withDecision(Optional.of(decision), now), now));
         });
     }
 
@@ -496,20 +508,18 @@ public class CiAutofixService
         return switch (run.pauseReason().orElseThrow()) {
             case AUTHENTICATION_REQUIRED, INVALID_GIT_RESULT, INVALID_FIXUP_POSITION -> true;
             case REBASE_PAUSED -> baseRebase.acceptsMessage(run);
-            case ERROR -> endedWithoutRepair(run);
+            case ERROR -> awaitingDecision(run);
             case TURN_FAILED, TURN_INTERRUPTED, TURN_CANCELLED, RERUN_UNAVAILABLE, RERUN_EXHAUSTED -> false;
         };
     }
 
-    /** A repair turn that changed nothing and requested nothing paused to ask the user, so a reply may continue it. */
-    private static boolean endedWithoutRepair(CiAutofixRun run)
+    private static boolean awaitingDecision(CiAutofixRun run)
     {
         if (run.attempts().isEmpty() || run.finalFixupCheck().isPresent()) {
             return false;
         }
         CiAutofixAttempt attempt = run.attempts().getLast();
-        return attempt.agentTurnId().isPresent() && attempt.gitResult().isEmpty() && attempt.pushedSha().isEmpty()
-                && attempt.descriptionChange().isEmpty() && attempt.rerunAssessment().isEmpty();
+        return attempt.decision().isPresent() && attempt.agentTurnId().isPresent() && attempt.gitResult().isEmpty() && attempt.pushedSha().isEmpty();
     }
 
     /** Stops every CI run of a development task, including writers of runs already finished; journals are never replayed. */
@@ -1074,6 +1084,9 @@ public class CiAutofixService
     private CiAutofixRun inspectCompletedAttempt(CiAutofixRun run, CiAutofixAttempt attempt, CiHeadSnapshot snapshot, Instant now)
     {
         CiGitInspection inspection = gitService.inspectAgentResult(repairWorkspace.worktreeRange(run, snapshot.baseSha()));
+        if (attempt.decision().isPresent() && inspection.outcome() == CiGitInspection.Outcome.READY) {
+            return pause(run, PauseReason.INVALID_GIT_RESULT, "Autofix left a commit while asking for a decision. Review the change before continuing.", now);
+        }
         return switch (inspection.outcome()) {
             case READY -> journalPush(run, attempt, inspection, now);
             case NO_CHANGE -> handleNoChange(run, attempt, snapshot, now);
@@ -1175,10 +1188,15 @@ public class CiAutofixService
         }
 
         if (attempt.rerunAssessment().isEmpty()) {
-            // The agent's answer says what it needs, and a reply continues the same repair.
-            String question = attempt.untrustedAgentNote().map(String::strip).filter(note -> !note.isEmpty())
-                    .orElse("Agent produced no repair and did not request a rerun with evidence of a flaky or transient failure");
-            return pause(run, PauseReason.ERROR, truncate(question, MAXIMUM_SUMMARY_CHARACTERS, "…"), now);
+            if (attempt.decision().isPresent()) {
+                Decision decision = attempt.decision().orElseThrow();
+                if (workflowWithFailedJob(snapshot, decision.jobId()).isPresent()) {
+                    return pause(run, PauseReason.ERROR, decision.question(), now);
+                }
+                run = run.updateAttempt(attempt.withDecision(Optional.empty(), now), now);
+            }
+            String report = attempt.untrustedAgentNote().map(String::strip).filter(note -> !note.isEmpty()).orElse("No changes made.");
+            return pause(run, PauseReason.ERROR, truncate(report, MAXIMUM_SUMMARY_CHARACTERS, "…"), now);
         }
         Optional<CiRun> requested = workflowWithFailedJob(snapshot, attempt.rerunAssessment().orElseThrow().jobId());
         if (requested.isEmpty()) {

@@ -143,7 +143,7 @@ class TestSessionTools
     {
         assertThat(offered(OWN_TASK.withPolicy(AgentPermissionPolicy.CI_AUTOFIX))).containsExactlyElementsOf(all(
                 ImmutableList.of("work_items +helpers", "read_pull_request_ci +helpers", "read_ci_raw_log +helpers", "propose_ci_description +helpers",
-                        "request_ci_rerun +helpers", "read_ci_memory +helpers"),
+                        "request_ci_rerun +helpers", "ask_ci_question +helpers", "read_ci_memory +helpers"),
                 LOCAL_COMMENTS, ImmutableList.of("repository_memory +helpers", "repository_memory_save"), OWN_WORK));
         assertThat(offered(OWN_TASK.withPolicy(AgentPermissionPolicy.CHERRY_PICK))).containsExactlyElementsOf(all(ImmutableList.of("work_items +helpers"),
                 LOCAL_COMMENTS, ImmutableList.of("repository_memory +helpers", "repository_memory_save"), OWN_WORK));

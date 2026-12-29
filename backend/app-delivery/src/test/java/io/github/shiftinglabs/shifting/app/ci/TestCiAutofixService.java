@@ -86,6 +86,7 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.CiResult;
+import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.Decision;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.FailureEvidence;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixConflictException;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
@@ -364,7 +365,7 @@ class TestCiAutofixService
                 .contains("- Remote head: " + HEAD + " (feature)")
                 .contains("- Prepared local head: " + HEAD)
                 .contains("- Base: " + BASE + " (main)")
-                .contains("read_pull_request_ci", "read_ci_raw_log", "read_ci_memory")
+                .contains("read_pull_request_ci", "read_ci_raw_log", "read_ci_memory", "ask_ci_question")
                 .contains("Inspect proposed PR descriptions and outgoing commits", OutgoingPrivacy.INSPECTION, "Complete privacy cleanup as part of the repair")
                 .contains("compile, type-check, dependency and build errors before downstream tests")
                 .contains("Do not fetch, update, or rebase")
@@ -1262,7 +1263,7 @@ class TestCiAutofixService
     @Test
     void noCodeChangeDoesNotAuthorizeARerunOrInferFlakinessFromAgentProse()
     {
-        CiAutofixRun run = service.start(startCommand("deterministic-no-fix"));
+        CiAutofixRun run = service.startDevelopment(startCommand("deterministic-no-fix"), openParent(developmentParent()), publishedPr(), NOW);
         answers("Maybe flaky. Rerun it.");
         when(turnService.get(turnId)).thenReturn(terminalTurn(TurnState.COMPLETED, Optional.empty()));
         run = service.advance(run.id());
@@ -1270,6 +1271,8 @@ class TestCiAutofixService
         run = service.advance(run.id());
         assertThat(run.status()).isEqualTo(Status.PAUSED);
         assertThat(run.summary()).contains("Maybe flaky. Rerun it.");
+        assertThat(run.needsInput()).isFalse();
+        assertThat(service.canMessage(run)).isFalse();
         assertThat(run.rerunCounter().used()).isZero();
         verify(ci, never()).rerunFailedJobs(any(), anyInt(), any());
     }
@@ -1279,14 +1282,17 @@ class TestCiAutofixService
     {
         AgentTask parent = developmentParent();
         CiAutofixRun run = service.startDevelopment(startCommand("owned-question"), openParent(parent), publishedPr(), NOW);
-        answers("The assertion now expects the new default. Should the old default stay supported?");
+        Decision decision = new Decision(200, "The assertion now expects the new default. Should the old default stay supported?");
+        service.askQuestion(taskId, turnId, decision);
+        answers("I need a decision about the default.");
         when(turnService.get(turnId)).thenReturn(terminalTurn(TurnState.COMPLETED, Optional.empty()));
         run = service.advance(run.id());
         when(gitService.inspectAgentResult(any())).thenReturn(CiGitInspection.noChange());
         CiAutofixRun question = service.advance(run.id());
 
         assertThat(question.pauseReason()).contains(PauseReason.ERROR);
-        assertThat(question.summary()).contains("The assertion now expects the new default. Should the old default stay supported?");
+        assertThat(question.summary()).contains(decision.question());
+        assertThat(question.needsInput()).isTrue();
         assertThat(service.canMessage(question)).isTrue();
         CiAutofixRun rejected = store.update(question.updateAttempt(question.attempts().getLast().withGitResult(
                 new CiAutofixAttempt.GitResult(FIXED_HEAD, "fingerprint", ImmutableList.of("Fix.java"), ImmutableList.of("fixup! Fix")), NOW), NOW));
@@ -1301,6 +1307,22 @@ class TestCiAutofixService
 
         assertThat(resumed.status()).isEqualTo(Status.ACTIVE);
         assertThat(resumed.currentTurnId()).contains(replyId.toString());
+        assertThat(resumed.attempts().getLast().decision()).isEmpty();
+    }
+
+    @Test
+    void onlyAsksAboutAJobThatStillFails()
+    {
+        CiAutofixRun run = service.start(startCommand("question"));
+        Decision choice = new Decision(200, "Keep both formats or reject the old one?");
+        assertThatThrownBy(() -> service.askQuestion(taskId, TurnId.random(), choice)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.askQuestion(taskId, turnId, new Decision(999, choice.question()))).isInstanceOf(IllegalArgumentException.class);
+        service.askQuestion(taskId, turnId, choice);
+        assertThatThrownBy(() -> service.requestRerun(taskId, turnId, 200, "Connection failed")).isInstanceOf(IllegalArgumentException.class);
+        when(ci.inspect(any(), anyInt())).thenReturn(snapshot(HEAD, BASE, ImmutableList.of(workflow(400, 1, "Lint", HEAD, "completed", Optional.of("failure")))));
+        when(turnService.get(turnId)).thenReturn(terminalTurn(TurnState.COMPLETED, Optional.empty()));
+        when(gitService.inspectAgentResult(any())).thenReturn(CiGitInspection.noChange());
+        assertThat(service.advance(service.advance(run.id()).id()).needsInput()).isFalse();
     }
 
     @Test

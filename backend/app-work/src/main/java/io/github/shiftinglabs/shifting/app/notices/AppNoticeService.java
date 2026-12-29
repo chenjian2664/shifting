@@ -982,22 +982,14 @@ public class AppNoticeService
         return (pullRequest.draft() ? "Draft " + name : name) + checks;
     }
 
-    /** The latest CI run watching a development task, when it needs the user: a pause, failures the base also has, or no repair left. */
+    /** Only a decision or a blocker the user can resolve belongs in Decide. Routine CI results stay with the pull request. */
     private Optional<AppNotice> ciNotice(AgentTask task, Optional<AgentReview> review, Optional<ReviewRunOverview> overview, Optional<AgentTurn> latest)
     {
-        return ciRuns.listByParentTaskId(task.id().toString()).stream().max(comparing(CiAutofixRun::createdAt)).flatMap(run -> {
-            String key = "ci:" + run.id() + ":";
-            if (run.status() == CiAutofixRun.Status.PAUSED) {
-                return Optional.of(notice(task, review, overview, latest, key + "paused:" + run.version(), AppNotice.Kind.CI_ATTENTION,
+        return ciRuns.listByParentTaskId(task.id().toString()).stream()
+                .max(comparing(CiAutofixRun::createdAt))
+                .filter(CiAutofixRun::needsInput)
+                .map(run -> notice(task, review, overview, latest, "ci:" + run.id() + ":paused:" + run.version(), AppNotice.Kind.CI_ATTENTION,
                         "CI Autofix paused: " + run.summary().orElseThrow(), run.updatedAt()));
-            }
-            if (run.finishReason().filter(CiAutofixRun.FinishReason.MAX_ATTEMPTS::equals).isPresent()) {
-                return Optional.of(notice(task, review, overview, latest, key + "attempts", AppNotice.Kind.CI_ATTENTION,
-                        run.summary().orElseThrow(), run.terminalAt().orElseThrow()));
-            }
-            return run.baseFailureWarning().filter(warning -> run.status() == CiAutofixRun.Status.ACTIVE)
-                    .map(warning -> notice(task, review, overview, latest, key + warning.code(), AppNotice.Kind.CI_ATTENTION, warning.message(), warning.occurredAt()));
-        });
     }
 
     /** The card's first question; provider input can be incomplete, and answering still takes place in the full task view. */

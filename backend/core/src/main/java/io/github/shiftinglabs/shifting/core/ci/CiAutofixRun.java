@@ -196,7 +196,12 @@ public record CiAutofixRun(
         checkText(turnId, "turnId", 128);
         checkState(currentRebaseId.isEmpty(), "run already owns a branch rebase");
         checkState(currentTurnId.isEmpty() || currentTurnId.orElseThrow().equals(turnId), "run already owns another current turn");
-        return edit(now, run -> run.currentTurnId = Optional.of(turnId));
+        return edit(now, run -> {
+            run.currentTurnId = Optional.of(turnId);
+            if (!attempts.isEmpty() && attempts.getLast().decision().isPresent()) {
+                run.attempts = replaceAttempt(attempts, attempts.getLast().withDecision(Optional.empty(), now));
+            }
+        });
     }
 
     public CiAutofixRun updateAttempt(CiAutofixAttempt attempt, Instant now)
@@ -370,6 +375,22 @@ public record CiAutofixRun(
     {
         return status == Status.ACTIVE && currentTurnId.isEmpty() && currentRebaseId.isEmpty()
                 && baseFailureWarning().filter(warning -> warning.code().startsWith(BASE_ONLY_WARNING)).isPresent();
+    }
+
+    /** A completed repair's report alone never asks the user to intervene. */
+    public boolean needsInput()
+    {
+        return pauseReason.map(reason -> switch (reason) {
+            case AUTHENTICATION_REQUIRED, INVALID_GIT_RESULT, REBASE_PAUSED, INVALID_FIXUP_POSITION -> true;
+            case TURN_FAILED, TURN_INTERRUPTED, TURN_CANCELLED, RERUN_UNAVAILABLE, RERUN_EXHAUSTED -> false;
+            case ERROR -> pushJournal.isPresent() || (!attempts.isEmpty() && needsInput(attempts.getLast()));
+        }).orElse(false);
+    }
+
+    private static boolean needsInput(CiAutofixAttempt attempt)
+    {
+        return attempt.decision().isPresent() || (attempt.gitResult().isPresent() && attempt.pushedSha().isEmpty())
+                || attempt.descriptionChange().filter(change -> change.writeStartedAt().isPresent() && change.appliedAt().isEmpty()).isPresent();
     }
 
     public CiAutofixRun addWarning(Warning warning, Instant now)

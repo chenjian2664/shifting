@@ -44,6 +44,7 @@ public record CiAutofixAttempt(
         Optional<GitResult> gitResult,
         Optional<CiDescriptionChange> descriptionChange,
         Optional<CiRerunAssessment> rerunAssessment,
+        Optional<Decision> decision,
         Optional<String> expectedRemoteSha,
         Optional<String> pushedSha,
         Optional<Instant> pushedAt,
@@ -70,6 +71,11 @@ public record CiAutofixAttempt(
         requireNonNull(gitResult, "gitResult is null");
         requireNonNull(descriptionChange, "descriptionChange is null");
         requireNonNull(rerunAssessment, "rerunAssessment is null");
+        requireNonNull(decision, "decision is null");
+        checkArgument(decision.isEmpty() || descriptionChange.isEmpty() && rerunAssessment.isEmpty(), "A decision cannot accompany a repair proposal");
+        if (decision.isPresent()) {
+            checkArgument(failures.stream().anyMatch(failure -> failure.jobId() == decision.orElseThrow().jobId()), "Decision must concern a failed job in this attempt");
+        }
         requireNonNull(expectedRemoteSha, "expectedRemoteSha is null");
         expectedRemoteSha.ifPresent(sha -> checkSha(sha, "expectedRemoteSha"));
         requireNonNull(pushedSha, "pushedSha is null");
@@ -95,6 +101,7 @@ public record CiAutofixAttempt(
                 number,
                 inputSha,
                 failures,
+                Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
@@ -138,6 +145,12 @@ public record CiAutofixAttempt(
     {
         requireUpdateTime(now);
         return toBuilder().rerunAssessment(Optional.of(assessment)).updatedAt(now).build();
+    }
+
+    public CiAutofixAttempt withDecision(Optional<Decision> decision, Instant now)
+    {
+        requireUpdateTime(now);
+        return toBuilder().decision(decision).updatedAt(now).build();
     }
 
     public CiAutofixAttempt withAgentNote(String note, Instant now)
@@ -189,6 +202,15 @@ public record CiAutofixAttempt(
         PENDING,
         PASSED,
         FAILED
+    }
+
+    public record Decision(long jobId, String question)
+    {
+        public Decision
+        {
+            checkArgument(jobId > 0, "jobId must be positive");
+            checkText(question, "question", 500);
+        }
     }
 
     public record LogReference(String path, String mediaType, int size, boolean truncated)

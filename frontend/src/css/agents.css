@@ -1986,6 +1986,8 @@ summary.agt-starting__line { cursor: pointer; }
 
 /* Nothing waits for the user. */
 .agt-barrier.is-calm { color: var(--muted-foreground); }
+.agt-barrier > summary { width: fit-content; cursor: pointer; }
+.agt-barrier > div.agt-barrier__hint { max-height: min(240px, 30vh); overflow-y: auto; }
 
 .agt-barrier__hint {
   margin: var(--space-1) 0 0;

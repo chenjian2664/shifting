@@ -45,6 +45,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.Decision;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
 import io.github.shiftinglabs.shifting.core.ci.CiHeadSnapshot;
@@ -633,7 +634,7 @@ class TestPullRequestCheckTools
         AgentTurn turn = repair();
         Map<String, Tool> tools = tools(feature, repairing());
         assertThat(tools.values()).extracting(Tool::name)
-                .containsExactly("read_pull_request_ci", "read_ci_raw_log", "propose_ci_description", "request_ci_rerun", "read_ci_memory");
+                .containsExactly("read_pull_request_ci", "read_ci_raw_log", "propose_ci_description", "request_ci_rerun", "ask_ci_question", "read_ci_memory");
         assertThat(tools.values()).allMatch(Tool::subagents);
 
         Tool propose = tools.get("propose_ci_description");
@@ -660,6 +661,14 @@ class TestPullRequestCheckTools
         assertThatThrownBy(() -> rerun.call("{\"jobId\":7,\"reason\":\"Flaky\"}")).hasMessage("Rerun request was not accepted. Read current CI before trying again.");
 
         when(ciMemory.read(eq(taskId), any())).thenAnswer(call -> "history of " + call.<Optional<String>>getArgument(1).orElse("-"));
+        Tool question = tools.get("ask_ci_question");
+        assertThat(question.call("{\"jobId\":7,\"question\":\"Should the old format be supported?\"}")).startsWith("Question saved.");
+        verify(ciAutofix).askQuestion(taskId, turn.id(), new Decision(7, "Should the old format be supported?"));
+        for (String invalid : ImmutableList.of("{\"jobId\":7,\"question\":\" \"}", "{\"jobId\":0,\"question\":\"Which format?\"}",
+                "{\"jobId\":7,\"question\":\"Which format?\",\"extra\":true}", "{\"jobId\":7,\"question\":\"" + "x".repeat(501) + "\"}")) {
+            assertThatThrownBy(() -> question.call(invalid)).as(invalid).isInstanceOf(IllegalArgumentException.class);
+        }
+
         Tool history = tools.get("read_ci_memory");
         assertThat(history.call("{}")).isEqualTo("history of -");
         assertThat(history.call("{\"query\":\"  flaky  \"}")).isEqualTo("history of flaky");

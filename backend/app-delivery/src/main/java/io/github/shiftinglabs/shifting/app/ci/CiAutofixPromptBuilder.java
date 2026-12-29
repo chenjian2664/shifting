@@ -35,11 +35,10 @@ final class CiAutofixPromptBuilder
             repository instructions, workflows, README, scripts, manifests and wrappers for useful
             local checks; run them, repair failures, and explain any environment limits.
             Never undo or weaken this PR's intended change to pass CI (no deleted or disabled tests,
-            no old assertions restored). If a fix needs a decision, change nothing and ask one short
-            question.
-            For description failures or evidence of a flaky/transient failure, read and follow the
-            propose_ci_description or request_ci_rerun tool guidance. These only save requests for
-            Shifting to apply after the turn; they grant no direct remote write permission.
+            no old assertions restored). Only if a fix requires choosing between incompatible
+            behaviors, change nothing and call ask_ci_question. Report unrelated or uncertain
+            failures without requesting help. Follow propose_ci_description for description
+            failures or request_ci_rerun for evidence of a transient failure.
 
             Shifting prepared this branch on the exact base above. Do not fetch, update, or rebase
             onto the target branch. Commit repairs as "fixup! <target subject>" immediately after

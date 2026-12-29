@@ -446,14 +446,13 @@ export function AgentTaskBody({
     : state.turn?.developmentOrigin?.kind === 'REFINE_SUMMARY' ? 'Refining summary…' : null;
   const ciWaiting = pendingApprovals?.some(approval => approval.taskId !== state.task?.id) ?? false;
   const ciQuiet = currentCi != null && ciWaitsWithoutYou(currentCi);
-  const pillTone = ciWaiting || (currentCi?.status === 'PAUSED' && !ciQuiet) || currentCi?.activity === 'FIXING' ? 'amber' : 'blue';
-  // A paused run says why on hover, such as a pipeline the provider stopped before any job.
-  const ciPausedWhy = currentCi?.status === 'PAUSED' ? currentCi.summary ?? undefined : undefined;
+  const pillTone = ciWaiting || (currentCi?.status === 'PAUSED' && !ciQuiet) ? 'amber' : 'blue';
+  const ciPausedWhy = currentCi?.status === 'PAUSED' && !ciQuiet ? currentCi.summary ?? undefined : undefined;
   const autoMerge = state.task?.autoMerge;
   const automationPill = status === 'idle' && automationActive
     ? <AutomationPill tone={pillTone} label={currentCi != null ? ciWaiting ? 'Needs approval' : ciActivity(currentCi) : 'Automation active'} title={ciPausedWhy}
       stopLabel="Stop automation" stopTitle="Stop automation · your draft is kept" stopDisabled={state.sending || ciSubmissionBlocked} onStop={onStopServer} />
-    // A run that waits without the user has only Stop to offer, which helps no one, so its line below says why instead.
+    // A quiet pause has a collapsible report below.
     : !terminal && !automationActive && currentCi != null && !ciQuiet && status !== 'recovery'
       ? <AutomationPill tone={pillTone} label={ciWaiting ? 'Needs approval' : ciActivity(currentCi)} title={ciPausedWhy}
         stopLabel="Stop CI Autofix" stopTitle={ciStopping ? 'Stopping…' : 'Stop CI Autofix'} stopDisabled={ciStopping} onStop={onStopCi} />
@@ -641,13 +640,16 @@ export function AgentTaskBody({
       {terminal && state.task !== null && <TerminalSummary task={state.task} repository={repository} onCleanup={onCleanup} />}
 
       {currentCi?.status === 'PAUSED' && currentCi.canMessage && currentCi.summary !== null
-        && <div className="agt-barrier" role="status">
+        && <div className="agt-barrier is-calm" role="status">
           {renderMarkdown(currentCi.summary, repository)}
           <p className="agt-barrier__hint">Reply with @ci in the message box.</p>
         </div>}
 
       {ciQuiet && currentCi.summary !== null
-        && <div className="agt-barrier" role="status"><p className="agt-barrier__hint">{currentCi.summary}</p></div>}
+        && <details key={currentCi.runId} className="agt-barrier is-calm">
+          <summary>{automationActive ? 'CI report' : 'Watching CI'}</summary>
+          <div className="agt-barrier__hint">{renderMarkdown(currentCi.summary, repository)}</div>
+        </details>}
 
       {!terminal && automationActive && currentCi == null && status !== 'recovery' && state.developmentProgress?.message
         && <div className="agt-barrier" role="status">{state.developmentProgress.message}</div>}

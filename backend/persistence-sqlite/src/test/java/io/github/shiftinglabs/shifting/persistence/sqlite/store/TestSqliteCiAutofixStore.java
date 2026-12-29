@@ -135,6 +135,24 @@ class TestSqliteCiAutofixStore
     }
 
     @Test
+    void keepsTheDecisionUntilTheUserReplies()
+    {
+        CiAutofixRun run = newRun("decision", "feature", NOW).assignAgentTask("task-decision", NOW);
+        CiAutofixAttempt attempt = newAttempt(run, 1, NOW);
+        CiAutofixAttempt.Decision decision = new CiAutofixAttempt.Decision(attempt.failures().getFirst().jobId(), "Keep the existing behavior?");
+        run = run.addAttempt(attempt.withDecision(Optional.of(decision), NOW), NOW)
+                .linkAttemptTurn(attempt.id(), "turn-decision", NOW)
+                .pause(CiAutofixRun.PauseReason.ERROR, decision.question(), NOW);
+        store.insert(run);
+        entityManager.clear();
+        CiAutofixRun paused = store.find(run.id()).orElseThrow();
+        assertThat(paused.attempts().getFirst().decision()).contains(decision);
+        store.update(paused.resume(NOW).linkUserTurn("reply", NOW));
+        entityManager.clear();
+        assertThat(store.find(run.id()).orElseThrow().attempts().getFirst().decision()).isEmpty();
+    }
+
+    @Test
     void preservesTheExplicitRerunAssessmentAcrossPersistenceAndAttemptUpdates()
     {
         CiAutofixRun run = newRun("rerun-assessment", "feature", NOW).assignAgentTask("task-rerun", NOW);
