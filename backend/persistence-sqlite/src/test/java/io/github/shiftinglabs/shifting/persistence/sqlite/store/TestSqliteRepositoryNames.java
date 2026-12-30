@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRunId;
 import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewCommentAnchor;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixApproval;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.discussion.TalkAgent;
 import io.github.shiftinglabs.shifting.core.discussion.TalkExchange;
@@ -250,14 +251,20 @@ class TestSqliteRepositoryNames
         Workspace answered = fork("answered", 205, repo("contributor/answered"), 301, now);
         String answers = task(answered, answered.selectedRepository()).taskId().toString();
         this.answers.insertIfAbsent(ReviewFixReply.requested(answers, before.fullName(), 7, 1, 2, "answers", NOW));
+        Workspace waiting = fork("waiting", 206, repo("contributor/waiting"), 301, now);
+        String waitingTask = task(waiting, waiting.selectedRepository()).taskId().toString();
+        this.answers.replacePendingApprovals(waitingTask, ImmutableList.of(ReviewFixApproval.pending(waitingTask, before.fullName(), 7, 3, "reviewer", "text", NOW)));
 
-        ImmutableList.of(commented, talked, started, asked, answered).forEach(workspace -> workspaces.save(workspace.withMetadataSyncAt(Optional.of(NOW), NOW)));
+        ImmutableList.of(commented, talked, started, asked, answered, waiting).forEach(workspace -> workspaces.save(workspace.withMetadataSyncAt(Optional.of(NOW), NOW)));
 
         assertThat(comments.find(comment).orElseThrow().repo()).isEqualTo(now.fullName());
         assertThat(discussions.find(discussion).orElseThrow().comment().orElseThrow().repo()).isEqualTo(now.fullName());
         assertThat(issues.findByTaskId(issue.toString()).orElseThrow().source().repo()).isEqualTo(now.fullName());
         assertThat(settings.get(LINKS)).contains(links(asked.id(), now.fullName(), before.fullName()));
         assertThat(this.answers.listByTask(answers)).extracting(ReviewFixReply::repo).containsExactly(now.fullName());
+        ReviewFixApproval decision = ReviewFixApproval.pending(waitingTask, now.fullName(), 7, 3, "reviewer", "text", NOW).decide(true, NOW);
+        this.answers.saveApprovals(ImmutableList.of(decision));
+        assertThat(this.answers.approvals(waitingTask)).containsExactly(decision);
     }
 
     @Test

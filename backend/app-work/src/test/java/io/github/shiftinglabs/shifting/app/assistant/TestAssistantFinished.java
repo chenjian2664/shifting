@@ -148,6 +148,19 @@ class TestAssistantFinished
     }
 
     @Test
+    void distinguishesApprovalToFixCommentsFromAnActualFix()
+    {
+        RuleAuthorization permission = new RuleAuthorization("permission", "Approve Auto-Review fix for @riley", 1);
+        runs.save(RuleRun.observed("review-fix-decisions", "pr:7:review-fix:riley:one", "owner/repo#4021", "Cache block reads", hoursAgo(4)).decide(RuleRun.Verdict.AGREED));
+        runs.save(RuleRun.automatic(permission, "pr:7:rule:1:review-fix:riley:two", "owner/repo#4021", "Cache block reads", hoursAgo(1))
+                .started("pr:7").finished(RuleRun.Outcome.STARTED).because("Allowed Auto-Review fix to handle @riley’s comments"));
+        assertThat(finished.lastWeek().did()).singleElement().satisfies(approval -> {
+            assertThat(approval.why()).isEqualTo("Allowed Auto-Review fix to handle @riley’s comments.");
+            assertThat(approval.rule()).isEqualTo(permission.ruleName());
+        });
+    }
+
+    @Test
     void offersToStopOnlyARuleThatIsStillOn()
     {
         RuleAuthorization merge = new RuleAuthorization("builtin-merge-when-ready", "Merge approved pull requests", 2);

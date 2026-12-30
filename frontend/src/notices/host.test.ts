@@ -169,11 +169,12 @@ it('fits the native hit area to the alert and ignores invalid heights', async ()
 
 it.each([
   { kind: 'APPROVAL', id: 'approval:one' },
+  { kind: 'APPROVAL', id: 'review-fix:task:one' },
   { kind: 'QUESTION', id: 'approval:ask' },
 ] as const)('answers a $kind alert at its card in Decide, while Decide still opens the task', async ({ kind, id }) => {
   const { host, read, open, window } = setup();
   await host.refresh();
-  const current: AppNotice = { ...notice, id, kind };
+  const current: AppNotice = { ...notice, id, kind, occurredAt: '2026-09-27T10:00:01Z' };
   const reply: AppNotice = { ...notice, id: 'question:turn', kind: 'QUESTION', taskId: 'other-task' };
   read.mockResolvedValue([current, reply]); await host.refresh();
   const view = desktop.views[0] as { webContents: { mainFrame: object } };

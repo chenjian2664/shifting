@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
@@ -745,6 +746,31 @@ class TestGitHubPullRequestOverviewClient
         assertThat(threads.getFirst().payload().comments())
                 .extracting(comment -> comment.body())
                 .containsExactly("Please verify #8", "Done #8");
+    }
+
+    @Test
+    void readsKnownPushPermissionsOnlyForLatestCommentsOnCurrentOpenThreads()
+    {
+        graphServer.expect(requestTo("https://api.github.test/graphql"))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer pat"))
+                .andExpect(request -> assertThat(((MockClientHttpRequest) request).getBodyAsString())
+                        .contains("isResolved", "isOutdated", "comments(last:1)", "authorCanPushToRepository"))
+                .andRespond(withSuccess("""
+                        {"data":{"repository":{"pullRequest":{"reviewThreads":{
+                          "nodes":[
+                            {"isResolved":false,"isOutdated":false,"comments":{"nodes":[{"databaseId":11,"pullRequestReview":{"authorCanPushToRepository":true}}]}},
+                            {"isResolved":false,"isOutdated":false,"comments":{"nodes":[{"databaseId":12,"pullRequestReview":{"authorCanPushToRepository":false}}]}},
+                            {"isResolved":true,"isOutdated":false,"comments":{"nodes":[{"databaseId":13,"pullRequestReview":{"authorCanPushToRepository":true}}]}},
+                            {"isResolved":false,"isOutdated":true,"comments":{"nodes":[{"databaseId":14,"pullRequestReview":{"authorCanPushToRepository":false}}]}},
+                            {"isResolved":false,"isOutdated":false,"comments":{"nodes":[{"databaseId":null,"pullRequestReview":{"authorCanPushToRepository":false}}]}},
+                            {"isResolved":false,"isOutdated":false,"comments":{"nodes":[{"databaseId":15,"pullRequestReview":null}]}},
+                            {"isResolved":false,"isOutdated":false,"comments":{"nodes":[{"databaseId":16,"pullRequestReview":{"authorCanPushToRepository":null}}]}}
+                          ],
+                          "pageInfo":{"hasNextPage":false,"endCursor":"cursor"}
+                        }}}}}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThat(client.latestReviewCommentPermissions("pat", PULL_REQUEST)).isEqualTo(ImmutableMap.of(11L, true, 12L, false));
     }
 
     @Test

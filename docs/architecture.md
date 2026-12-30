@@ -2957,6 +2957,18 @@ user's delay, and puts a pull request that its queue dropped back in as a rule
 does. Both record a post or merge as started before sending it, so an
 uncertain outcome is shown to the user rather than sent again.
 
+Auto-Review fix takes a human reviewer's comments automatically when GitHub
+confirms the reviewer can push. When GitHub reports that the reviewer cannot
+push, the desktop asks about that reviewer's comments together. Missing
+permissions leave the comment for a later check. The decision names the task,
+pull request and exact comments, including their text. Before accepting an
+approval, Shifting refreshes the discussion and checks that the comments
+still match. The agent receives reviewers' words as reference data. Pending
+requests and skips do not count as fix rounds. Each manual decision counts
+once toward a rule for that GitHub login and repository. Only an enabled
+rule may approve on the user's behalf. Each automatic approval has its own
+receipt and never counts as a manual decision.
+
 A repository's Reviewer adds one review round before a task first delivers new
 work. Delivery stops once the work is committed and leaves it pending, because a
 reviewer sharing the checkout starts only after its developer settles. When the

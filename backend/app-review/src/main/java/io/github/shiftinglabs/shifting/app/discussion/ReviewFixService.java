@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.discussion;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
@@ -33,12 +34,17 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixApproval;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixStore;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
+import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.store.PullRequestReplacementStore;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -49,6 +55,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -90,6 +97,7 @@ public class ReviewFixService
     private final TaskPullRequestOwnership ownership;
     private final ReviewCommentReader comments;
     private final ReviewFixStore store;
+    private final ReviewFixApprovals approvals;
     private final PullRequestReplacementStore replacements;
     private final PullRequestService pullRequests;
     private final CommentWordsService words;
@@ -100,7 +108,7 @@ public class ReviewFixService
 
     public ReviewFixService(AgentTaskStore tasks, AgentServingGate gate, AgentTurnService turns, AgentTurnStore turnStore, TaskPullRequestOwnership ownership,
             ReviewCommentReader comments, ReviewFixStore store, PullRequestReplacementStore replacements, PullRequestService pullRequests,
-            CommentWordsService words, Clock clock)
+            CommentWordsService words, Clock clock, AgentRuleService rules)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.gate = requireNonNull(gate, "gate is null");
@@ -109,6 +117,7 @@ public class ReviewFixService
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.comments = requireNonNull(comments, "comments is null");
         this.store = requireNonNull(store, "store is null");
+        this.approvals = new ReviewFixApprovals(store, rules);
         this.replacements = requireNonNull(replacements, "replacements is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.words = requireNonNull(words, "words is null");
@@ -131,7 +140,7 @@ public class ReviewFixService
                 .forEach(task -> {
                     try {
                         ownership.linkedPullRequest(task).filter(TaskPullRequestOwnership::isOpen)
-                                .ifPresent(pr -> pullRequests.warmDetail(pr.repo(), pr.number(), DETAIL_FRESHNESS));
+                                .ifPresent(pr -> pullRequests.warmDetail(route(task, pr), DETAIL_FRESHNESS));
                         request(task);
                     }
                     catch (RuntimeException deferred) {
@@ -162,13 +171,9 @@ public class ReviewFixService
             settle(task, pr, unanswered);
             return;
         }
-        List<ReviewThreadItem> candidates = unasked(comments.openThreads(pr.repo(), pr.number()), pr, handled).stream()
-                .filter(thread -> thread.latest().createdAt().filter(at -> !at.isBefore(task.createdAt())).isPresent())
-                .collect(toImmutableList());
-        if (candidates.isEmpty()) {
-            return;
-        }
-        List<ReviewThreadItem> threads = fromPushers(pullRequests, pr, candidates);
+        List<ReviewThreadItem> candidates = candidates(task, pr, handled);
+        Map<Long, Boolean> access = candidates.isEmpty() ? ImmutableMap.of() : pullRequests.reviewCommentPermissions(route(task, pr));
+        List<ReviewThreadItem> threads = approvals.select(taskId, pr, candidates, access, clock.instant(), !candidates.isEmpty() && busy(task));
         if (threads.isEmpty()) {
             return;
         }
@@ -177,6 +182,78 @@ public class ReviewFixService
         // Saved before sending: a send that fails or is lost is sent again under the same key by the next pass.
         threads.forEach(thread -> store.insertIfAbsent(ReviewFixReply.requested(taskId, pr.repo(), pr.number(), thread.rootCommentId(), thread.latestCommentId(), key, now)));
         send(task, pr, key, threads);
+    }
+
+    private PullRequestRead route(AgentTask task, PullRequest pr)
+    {
+        return pullRequests.prepareRead(task.workspaceId().orElseThrow(), pr.repo(), pr.number());
+    }
+
+    private List<ReviewThreadItem> candidates(AgentTask task, PullRequest pr, List<ReviewFixReply> handled)
+    {
+        return unasked(comments.openThreads(pr), pr, handled).stream()
+                .filter(thread -> thread.latest().createdAt().filter(at -> !at.isBefore(task.createdAt())).isPresent())
+                .collect(toImmutableList());
+    }
+
+    /** Only pending tasks need a read of the cached discussion when listing tasks or notices. */
+    public Map<String, ReviewFixRequest> pendingApprovals(Collection<AgentTask> candidates)
+    {
+        Set<String> pending = store.pendingApprovalTasks();
+        ImmutableMap.Builder<String, ReviewFixRequest> result = ImmutableMap.builder();
+        for (AgentTask task : candidates) {
+            String id = task.id().toString();
+            if (pending.contains(id)) {
+                approval(task).ifPresent(request -> result.put(id, request));
+            }
+        }
+        return result.buildOrThrow();
+    }
+
+    public Optional<ReviewFixRequest> approval(AgentTask task)
+    {
+        if (!fixesReviews(task)) {
+            return Optional.empty();
+        }
+        String id = task.id().toString();
+        List<ReviewFixApproval> saved = store.approvals(id);
+        if (saved.stream().noneMatch(row -> row.approved().isEmpty())) {
+            return Optional.empty();
+        }
+        return current(task).flatMap(pr -> ReviewFixApprovals.pending(id, pr, candidates(task, pr, store.listByTask(id)), saved));
+    }
+
+    /** Refresh outside the lock shared by all review fixes, then recheck ownership and the complete card under it. */
+    public void decide(AgentTask task, String requestId, boolean approve)
+    {
+        ReviewFixRequest card = approval(task).filter(request -> request.requestId().equals(requestId)).orElseThrow(ReviewFixService::staleRequest);
+        Optional<PullRequestDetail> refreshed = approve
+                ? Optional.of(pullRequests.refreshForAction(pullRequests.prepareRead(task.workspaceId().orElseThrow(), card.repo(), card.number())))
+                : Optional.empty();
+        if (refreshed.filter(fresh -> !"open".equalsIgnoreCase(fresh.state()) || !StoredPrDetail.timelineComplete(fresh.unavailableSections())).isPresent()) {
+            throw new AgentConflictException("Could not verify the open review threads. Refresh the pull request and try again.");
+        }
+        synchronized (this) {
+            AgentTask live = tasks.find(task.id()).filter(ReviewFixService::fixesReviews)
+                    .filter(value -> value.workspaceId().equals(task.workspaceId())).orElseThrow(ReviewFixService::staleRequest);
+            PullRequest pr = current(live).filter(linked -> refreshed.isEmpty() || refreshed.orElseThrow().id() == linked.id()).orElseThrow(ReviewFixService::staleRequest);
+            String id = live.id().toString();
+            approvals.decide(id, pr, candidates(live, pr, store.listByTask(id)), requestId, approve, clock.instant());
+            if (approve) {
+                // The decision is durable. A busy task or a transient provider failure can defer the send until the next pass.
+                try {
+                    request(live);
+                }
+                catch (RuntimeException deferred) {
+                    log.info("Approved review fix on task {} was deferred: {}", id, deferred.toString());
+                }
+            }
+        }
+    }
+
+    private static AgentConflictException staleRequest()
+    {
+        return new AgentConflictException("These review comments changed. Check the latest request.");
     }
 
     /** The open comments no request of the task covered yet, each asked about once, in a thread that had fewer than {@link #MAXIMUM_ROUNDS} rounds. */
@@ -188,16 +265,6 @@ public class ReviewFixService
         return open.stream()
                 .filter(thread -> thread.awaitsAnswer(pr) && !seen.contains(thread.latestCommentId()) && rounds.getOrDefault(thread.rootCommentId(), 0L) < MAXIMUM_ROUNDS)
                 .collect(toImmutableList());
-    }
-
-    /**
-     * Anyone may comment on a public repository. Work is asked for by people who can push and by apps the repository installed; the other
-     * threads wait for the user.
-     */
-    static List<ReviewThreadItem> fromPushers(PullRequestService pullRequests, PullRequest pr, List<ReviewThreadItem> threads)
-    {
-        Set<Long> pushers = pullRequests.reviewCommentsByPushers(pr.repo(), pr.number());
-        return threads.stream().filter(thread -> thread.latest().bot() || pushers.contains(thread.latestCommentId())).limit(MAXIMUM_THREADS).collect(toImmutableList());
     }
 
     /**
@@ -268,7 +335,7 @@ public class ReviewFixService
     public List<HeldReply> held(AgentTask task)
     {
         return current(task).map(pr -> {
-            Map<Long, ReviewThreadItem> threads = comments.openThreads(pr.repo(), pr.number()).stream()
+            Map<Long, ReviewThreadItem> threads = comments.openThreads(pr).stream()
                     .collect(toImmutableMap(ReviewThreadItem::latestCommentId, Function.identity(), (first, second) -> first));
             return heldOn(task, pr).stream().map(reply -> {
                 Optional<ReviewThreadItem> thread = Optional.ofNullable(threads.get(reply.commentId()));
@@ -311,7 +378,7 @@ public class ReviewFixService
         List<ReviewFixReply> held = heldOn(task, pr);
         List<ReviewFixReply> posting = held.stream().filter(due).collect(toImmutableList());
         if (!posting.isEmpty()) {
-            Map<Long, Long> latest = comments.openThreads(pr.repo(), pr.number()).stream()
+            Map<Long, Long> latest = comments.openThreads(pr).stream()
                     .collect(toImmutableMap(ReviewThreadItem::rootCommentId, ReviewThreadItem::latestCommentId, (first, second) -> first));
             for (ReviewFixReply reply : posting) {
                 if (latest.containsKey(reply.rootCommentId())) {
@@ -337,7 +404,8 @@ public class ReviewFixService
 
     private static boolean fixesReviews(AgentTask task)
     {
-        return task.interactive() && task.state() == TaskState.OPEN && task.defaults().developmentAutomation().filter(DevelopmentAutomation::reviewFix).isPresent();
+        return task.interactive() && task.state() == TaskState.OPEN && task.archivedAt().isEmpty()
+                && task.defaults().developmentAutomation().filter(DevelopmentAutomation::reviewFix).isPresent();
     }
 
     /** Rebinds and retires old replies under the same lock as review requests and posts, preserving their history. */
@@ -389,7 +457,7 @@ public class ReviewFixService
     {
         return !replacementPending(task.id().toString())
                 && store.listByTask(task.id().toString()).stream().filter(reply -> belongsTo(reply, pr)).noneMatch(ReviewFixReply::waiting)
-                && comments.openThreads(pr.repo(), pr.number()).isEmpty();
+                && comments.openThreads(pr).isEmpty();
     }
 
     private boolean replacementPending(String taskId)
@@ -409,22 +477,23 @@ public class ReviewFixService
     }
 
     /** How the task's handed-over comments stand, for its automation status; empty before the first request. */
-    public Optional<ReviewFixSummary> summary(String taskId)
+    public Optional<ReviewFixSummary> summary(AgentTask task)
     {
-        return summary(store.listByTask(taskId));
+        return summary(store.listByTask(task.id().toString()), approval(task));
     }
 
-    public static Optional<ReviewFixSummary> summary(List<ReviewFixReply> saved)
+    public static Optional<ReviewFixSummary> summary(List<ReviewFixReply> saved, Optional<ReviewFixRequest> request)
     {
         List<ReviewFixReply> replies = saved.stream().filter(not(HeldAnswers::isHeld)).collect(toImmutableList());
-        if (replies.isEmpty()) {
+        if (replies.isEmpty() && request.isEmpty()) {
             return Optional.empty();
         }
         return Optional.of(new ReviewFixSummary(
                 (int) replies.stream().filter(ReviewFixReply::waiting).count(),
                 (int) replies.stream().filter(reply -> reply.postedAt().isPresent() && reply.failure().isEmpty() && reply.fixed()).count(),
                 (int) replies.stream().filter(reply -> reply.postedAt().isPresent() && reply.failure().isEmpty() && !reply.fixed()).count(),
-                (int) replies.stream().filter(reply -> reply.failure().isPresent()).count()));
+                (int) replies.stream().filter(reply -> reply.failure().isPresent()).count(),
+                request.map(value -> value.comments().size()).orElse(0)));
     }
 
     /**
@@ -439,14 +508,15 @@ public class ReviewFixService
             Optional<TaskInput.Accepted> accepted = TaskInput.accepted(turns, task.id(), key);
             if (accepted.isEmpty()) {
                 Set<Long> ids = requested.stream().map(ReviewFixReply::commentId).collect(toImmutableSet());
-                List<ReviewThreadItem> threads = comments.openThreads(pr.repo(), pr.number()).stream()
+                List<ReviewThreadItem> open = comments.openThreads(pr).stream()
                         .filter(thread -> ids.contains(thread.latestCommentId()))
                         .collect(toImmutableList());
-                Set<Long> open = threads.stream().map(ReviewThreadItem::latestCommentId).collect(toImmutableSet());
-                requested.stream().filter(reply -> !open.contains(reply.commentId()))
-                        .forEach(reply -> store.update(reply.failed("The thread was resolved or answered before the agent was asked")));
-                if (!threads.isEmpty()) {
-                    send(task, pr, key, threads);
+                if (open.size() != requested.size() || !approvals.canRetry(task.id().toString(), pr, open, pullRequests.reviewCommentPermissions(route(task, pr)))) {
+                    // Reconsider the whole unsent input on the next pass. Its first comment also names the idempotency key.
+                    store.discardUnsent(requested);
+                }
+                else {
+                    send(task, pr, key, open);
                 }
                 continue;
             }
@@ -492,15 +562,20 @@ public class ReviewFixService
         if (replacementPending(task.id().toString())) {
             return;
         }
-        if (ownership.linkedPullRequest(task).filter(current -> current.repo().equalsIgnoreCase(pr.repo()) && current.number() == pr.number()).isEmpty()) {
+        if (ownership.linkedPullRequest(task).filter(current -> current.id() == pr.id() && TaskPullRequestOwnership.isOpen(current)).isEmpty()) {
             retireReplies(task.id(), pr.repo(), pr.number());
             return;
         }
         // A queued input's turn runs under the queue's key and would pass for the user's own words, so a busy task gets the request on a later pass.
-        if (turnStore.findActive(task.id()).isPresent() || task.developmentContinuationUnfinished()) {
+        if (busy(task)) {
             return;
         }
         TaskInput.send(turns, task.id(), task.version(), untyped(prompt(pr, threads, words.samples(task.workspaceId(), pr.repo(), pr.number()))), key, false, Optional.empty());
+    }
+
+    private boolean busy(AgentTask task)
+    {
+        return turnStore.findActive(task.id()).isPresent() || task.developmentContinuationUnfinished();
     }
 
     static String prompt(PullRequest pr, List<ReviewThreadItem> threads, List<String> samples)
@@ -527,7 +602,7 @@ public class ReviewFixService
         worker.close();
     }
 
-    public record ReviewFixSummary(int waiting, int fixed, int declined, int needsYou) {}
+    public record ReviewFixSummary(int waiting, int fixed, int declined, int needsYou, int approvals) {}
 
     /** The first post time of a task's held replies; {@code lastCall} once its countdown alert is due. */
     public record Hold(int replies, Instant postAt, boolean lastCall) {}

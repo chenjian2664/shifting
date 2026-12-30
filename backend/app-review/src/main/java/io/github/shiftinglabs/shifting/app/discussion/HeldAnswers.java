@@ -195,7 +195,7 @@ public class HeldAnswers
     /** The open comments people left on the user's own pull request that no agent of its task was asked about. A bot's are left to the user. */
     public List<ReviewThreadItem> unasked(PullRequest pr, Optional<TaskId> taskId)
     {
-        return ReviewFixService.unasked(comments.openThreads(pr.repo(), pr.number()), pr, taskId.map(id -> store.listByTask(id.toString())).orElse(ImmutableList.of()))
+        return ReviewFixService.unasked(comments.openThreads(pr), pr, taskId.map(id -> store.listByTask(id.toString())).orElse(ImmutableList.of()))
                 .stream().filter(thread -> !thread.latest().bot()).collect(toImmutableList());
     }
 
@@ -208,8 +208,10 @@ public class HeldAnswers
     /** Those by people who can push to the repository, read from the host now, newest first, so what is over one round's limit has a newest one left to start by. */
     public List<ReviewThreadItem> fromPushers(PullRequest pr, List<ReviewThreadItem> threads)
     {
-        return ReviewFixService.fromPushers(pullRequests, pr, threads.stream()
-                .sorted(Comparator.comparing((ReviewThreadItem thread) -> thread.latest().createdAt().orElse(Instant.EPOCH)).reversed()).collect(toImmutableList()));
+        Set<Long> pushers = pullRequests.reviewCommentsByPushers(pr.repo(), pr.number());
+        return threads.stream().filter(thread -> pushers.contains(thread.latestCommentId()))
+                .sorted(Comparator.comparing((ReviewThreadItem thread) -> thread.latest().createdAt().orElse(Instant.EPOCH)).reversed())
+                .limit(ReviewFixService.MAXIMUM_THREADS).collect(toImmutableList());
     }
 
     /**
@@ -439,7 +441,7 @@ public class HeldAnswers
     /** The newest comment of every open thread. */
     private Set<Long> latest(PullRequest pr)
     {
-        return comments.openThreads(pr.repo(), pr.number()).stream().map(ReviewThreadItem::latestCommentId).collect(toImmutableSet());
+        return comments.openThreads(pr).stream().map(ReviewThreadItem::latestCommentId).collect(toImmutableSet());
     }
 
     /**

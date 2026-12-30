@@ -39,9 +39,12 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.DISAGREED;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
 
@@ -255,6 +258,49 @@ public class AgentRuleService
                 .map(rule -> new RuleAuthorization(rule.id(), RuleText.parse(rule.text()).name(), rule.version())).findFirst();
     }
 
+    /** Only the user's explicit yes to the exact reviewer and repository can stand in for their click on this batch. */
+    public synchronized Optional<RuleAuthorization> authorizeReviewFix(String repository, String reviewer)
+    {
+        if (!RuleText.reviewFixScope(repository, reviewer)) {
+            return Optional.empty();
+        }
+        ReviewFixPermission permission = new ReviewFixPermission(repository, reviewer);
+        return saved().stream().filter(rule -> rule.mode() == AgentRule.Mode.AUTO && !rule.removed()).filter(permission::matches)
+                .map(rule -> new RuleAuthorization(rule.id(), RuleText.parse(rule.text()).name(), rule.version())).findFirst();
+    }
+
+    /** One click counts once however many comments it covers. A refusal ends the row for just this reviewer and repository. */
+    public synchronized void reviewFixDecision(PullRequest pr, String reviewer, String batchId, boolean approved)
+    {
+        if (!RuleText.reviewFixScope(pr.repo(), reviewer)) {
+            return;
+        }
+        ReviewFixPermission permission = new ReviewFixPermission(pr.repo(), reviewer);
+        List<AgentRule> matching = saved().stream().filter(permission::matches).collect(toImmutableList());
+        List<String> watching = matching.isEmpty() ? ImmutableList.of(ReviewFixPermission.DECISIONS)
+                : matching.stream().filter(rule -> !rule.removed() && rule.mode() == AgentRule.Mode.OBSERVE).map(AgentRule::id).collect(toImmutableList());
+        String key = permission.key(pr, batchId);
+        for (String id : watching) {
+            if (runs.find(id, key).isEmpty()) {
+                runs.save(RuleRun.observed(id, key, pr.repo() + "#" + pr.number(), pr.title(), clock.instant()).decide(approved ? AGREED : DISAGREED));
+                revision.incrementAndGet();
+            }
+        }
+    }
+
+    /** A rule's approval is a receipt for granting permission, not evidence of a successful fix or another vote by the user. */
+    public synchronized void reviewFixApproved(PullRequest pr, String reviewer, String batchId, RuleAuthorization authorization)
+    {
+        checkState(authorizeReviewFix(pr.repo(), reviewer).filter(authorization::equals).isPresent(), "The Auto-Review fix rule changed");
+        ReviewFixPermission permission = new ReviewFixPermission(pr.repo(), reviewer);
+        String key = automaticKey(permission.key(pr, batchId), authorization.ruleVersion());
+        if (runs.find(authorization.ruleId(), key).isEmpty()) {
+            runs.save(RuleRun.automatic(authorization, key, pr.repo() + "#" + pr.number(), pr.title(), clock.instant())
+                    .started("pr:" + pr.id()).finished(RuleRun.Outcome.STARTED).because("Allowed Auto-Review fix to handle @" + reviewer + "’s comments"));
+            revision.incrementAndGet();
+        }
+    }
+
     /** The user dismissed the work a suggestion did, so its run disagrees. */
     public synchronized void dismiss(String id, String key)
     {
@@ -396,6 +442,7 @@ public class AgentRuleService
             }
             kept.add(new CountedRule(rule, record, RuleCount.inRow(cases)));
         });
+        found.addAll(ReviewFixPermission.found(runs.findByRule(ReviewFixPermission.DECISIONS), rules));
         return new Counts(kept.build(), found.build());
     }
 

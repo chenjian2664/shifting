@@ -161,7 +161,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
           Some sections are temporarily unavailable: {detail.unavailableSections.join(', ')}.
         </div>
       )}
-      <NoticesOnPage repo={detail.repo} number={detail.number} updatedAt={detail.updatedAt} />
+      <NoticesOnPage repo={detail.repo} number={detail.number} updatedAt={detail.updatedAt} workspaceId={workspaceId} />
       {lead}
 
       <section className="pr-timeline" aria-label="Pull request activity">

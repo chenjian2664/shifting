@@ -13,19 +13,24 @@
  */
 package io.github.shiftinglabs.shifting.app.discussion;
 
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixApproval;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixStore;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static java.util.Comparator.comparing;
 
 public final class InMemoryReviewFixStore
         implements ReviewFixStore
 {
     private final Map<String, ReviewFixReply> rows = new LinkedHashMap<>();
+    private final Map<String, ReviewFixApproval> approvals = new LinkedHashMap<>();
 
     /** The rows by id, for a test to read and change. */
     public Map<String, ReviewFixReply> rows()
@@ -46,6 +51,12 @@ public final class InMemoryReviewFixStore
     }
 
     @Override
+    public void discardUnsent(List<ReviewFixReply> requested)
+    {
+        requested.forEach(reply -> rows.remove(reply.id(), reply));
+    }
+
+    @Override
     public List<ReviewFixReply> listByTask(String taskId)
     {
         return rows.values().stream().filter(reply -> reply.taskId().equals(taskId)).collect(toImmutableList());
@@ -55,5 +66,31 @@ public final class InMemoryReviewFixStore
     public List<ReviewFixReply> listWaiting(String keyPrefix)
     {
         return rows.values().stream().filter(reply -> reply.requestKey().startsWith(keyPrefix) && reply.waiting()).collect(toImmutableList());
+    }
+
+    @Override
+    public List<ReviewFixApproval> approvals(String taskId)
+    {
+        return approvals.values().stream().filter(row -> row.taskId().equals(taskId))
+                .sorted(comparing(ReviewFixApproval::requestedAt).thenComparingLong(ReviewFixApproval::commentId)).collect(toImmutableList());
+    }
+
+    @Override
+    public Set<String> pendingApprovalTasks()
+    {
+        return approvals.values().stream().filter(row -> row.approved().isEmpty()).map(ReviewFixApproval::taskId).collect(toImmutableSet());
+    }
+
+    @Override
+    public void replacePendingApprovals(String taskId, List<ReviewFixApproval> pending)
+    {
+        approvals.values().removeIf(row -> row.taskId().equals(taskId) && row.approved().isEmpty());
+        saveApprovals(pending);
+    }
+
+    @Override
+    public void saveApprovals(List<ReviewFixApproval> decisions)
+    {
+        decisions.forEach(row -> approvals.put(row.id(), row));
     }
 }

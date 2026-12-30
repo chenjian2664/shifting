@@ -68,6 +68,7 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.context.ContextBuildService;
 import io.github.shiftinglabs.shifting.app.discussion.HeldReply;
+import io.github.shiftinglabs.shifting.app.discussion.ReviewFixRequest;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.home.DecisionTimelines;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
@@ -113,6 +114,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -276,7 +278,7 @@ public class AgentController
         Optional<CiAutofixRun> latestCi = ciRuns.listByParentTaskId(taskId).stream().max(comparing(CiAutofixRun::createdAt));
         Optional<PullRequest> linked = ownership.linkedPullRequest(task);
         return taskResponse(task, metrics, latestCi.map(run -> developmentCi(run, ciAutofix.pullRequestUrl(run))), linked,
-                reviewFixes.summary(taskId), autoMerges.summary(taskId, linked),
+                reviewFixes.summary(task), autoMerges.summary(taskId, linked),
                 reviewRound.summary(task),
                 issueDevelopment.source(taskId).map(source ->
                         new InteractiveAgentHttpContract.IssueSourceResponse(source.issue(), source.initialTurnId(), source.instructions())),
@@ -586,6 +588,28 @@ public class AgentController
         return taskResponse(task);
     }
 
+    @GetMapping("/tasks/{taskId}/review-fix-approval")
+    public ResponseEntity<ReviewFixRequest> reviewFixApproval(@PathVariable String taskId, @RequestParam String workspaceId)
+    {
+        return reviewFixes.approval(taskService.getInteractive(workspaceId, TaskId.valueOf(taskId))).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    public record ReviewFixDecision(String requestId, Boolean approve)
+    {
+        public ReviewFixDecision
+        {
+            checkText(requestId, "requestId");
+            requireNonNull(approve, "approve is null");
+        }
+    }
+
+    @PostMapping("/tasks/{taskId}/review-fix-approval")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void decideReviewFix(@PathVariable String taskId, @RequestParam String workspaceId, @RequestBody ReviewFixDecision decision)
+    {
+        reviewFixes.decide(taskService.getInteractive(workspaceId, TaskId.valueOf(taskId)), decision.requestId(), decision.approve());
+    }
+
     /** The replies Auto-Review fix holds for the user to check, with the comments they answer. */
     @GetMapping("/tasks/{taskId}/review-replies")
     public List<HeldReply> heldReviewReplies(@PathVariable String taskId, @RequestParam String workspaceId)
@@ -707,6 +731,7 @@ public class AgentController
         Set<String> ids = tasks.stream().map(task -> task.id().toString()).collect(toImmutableSet());
         TaskListDetailsStore.Details details = taskListDetails.read(ids);
         Map<String, PullRequest> pulls = ownership.linkedPullRequests(workspaceId, tasks);
+        Map<String, ReviewFixRequest> approvals = reviewFixes.pendingApprovals(tasks);
         Map<String, AutoMergeService.AutoMergeSummary> merges = autoMerges.summaries(details.autoMerges(), pulls);
         Set<TaskId> claimed = tasks.stream().filter(task -> task.worktreeMutationClaim().isPresent()).map(AgentTask::id).collect(toImmutableSet());
         Map<TaskId, AgentMetrics> running = metricsService.taskTotalsFor(claimed);
@@ -717,7 +742,7 @@ public class AgentController
             Optional<String> initial = Optional.ofNullable(details.initialTurns().get(id));
             Optional<CiAutofixHttpModels.DevelopmentResponse> development = Optional.ofNullable(details.latestCi().get(id)).map(run -> developmentCi(run, urls.get(run.id())));
             return taskResponse(task, running.getOrDefault(task.id(), task.metrics()), development, linked,
-                    ReviewFixService.summary(details.reviewFixes().getOrDefault(id, ImmutableList.of())),
+                    ReviewFixService.summary(details.reviewFixes().getOrDefault(id, ImmutableList.of()), Optional.ofNullable(approvals.get(id))),
                     Optional.ofNullable(merges.get(id)),
                     // The round reads each task's reviews, so the list leaves it to the task's own page.
                     Optional.empty(),

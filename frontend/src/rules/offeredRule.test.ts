@@ -20,6 +20,8 @@ it('tells a checked rule in one sentence, with the words the app has for rules',
     .toBe('When a review is requested from you in acme/warehouse and it touches core/storage or docs: an agent reads the change before you do. Its comments stay drafts.');
   expect(ruleSays(ruleOf('Mine', 'ISSUE_ASSIGNED', 'TASK', 'STARTED_TASK', { withinDays: 3, labels: ['bug', 'flaky', 'slow'], authors: ['riley'] })))
     .toBe('When an issue is assigned to you, labeled bug, flaky or slow, by riley: an agent makes a first version on your Mac.');
+  expect(ruleSays(ruleOf('Mine', 'REVIEW_FIX_REQUESTED', 'ALLOW', 'ALLOWED', { repositories: ['acme/warehouse'], authors: ['riley'] })))
+    .toBe('Auto-Review fix can push fixes and reply to @riley’s comments in acme/warehouse without asking first.');
 });
 
 it('leaves a rule that says more than that to its file', () => {

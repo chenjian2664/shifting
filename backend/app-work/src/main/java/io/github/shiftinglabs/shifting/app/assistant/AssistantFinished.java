@@ -370,6 +370,9 @@ public class AssistantFinished
     /** What a run did, when it did anything the user would look for here. */
     private static Optional<String> did(RuleRun run)
     {
+        if (run.key().contains(":review-fix:")) {
+            return run.because();
+        }
         boolean review = run.work().filter(work -> work.startsWith(REVIEW)).isPresent();
         if (run.key().contains(":comments:")) {
             // The comments are kept on a run whose agent began, also once the user settled them without its answers.

@@ -49,6 +49,35 @@ class TestRuleText
             Allow this destination for the selected repository.
             """;
 
+    static final String REVIEW_FIX_PERMISSION = """
+            ---
+            name: Approve Auto-Review fix for @riley
+            when: review-fix-requested
+            repositories: acme/warehouse
+            authors: riley
+            does: allow
+            agrees-when: allowed
+            ---
+            Let the task handle this reviewer's comments.
+            """;
+
+    @Test
+    void reviewFixPermissionsRequireOneRepositoryAndOneReviewer()
+    {
+        RuleDefinition rule = RuleText.parse(REVIEW_FIX_PERMISSION);
+        assertThat(rule.event()).isEqualTo(Event.REVIEW_FIX_REQUESTED);
+        assertThat(rule.whenOn()).contains(AgentRule.Mode.AUTO);
+        assertRefused(REVIEW_FIX_PERMISSION.replace("repositories: acme/warehouse\n", ""), "one repository");
+        assertRefused(REVIEW_FIX_PERMISSION.replace("acme/warehouse", "[acme/warehouse, acme/other]"), "one repository");
+        assertRefused(REVIEW_FIX_PERMISSION.replace("authors: riley\n", ""), "one GitHub reviewer");
+        assertRefused(REVIEW_FIX_PERMISSION.replace("authors: riley", "authors: [riley, sam]"), "one GitHub reviewer");
+        assertRefused(REVIEW_FIX_PERMISSION.replace("authors: riley", "authors: *"), "one GitHub reviewer");
+        assertRefused(REVIEW_FIX_PERMISSION.replace("authors: riley", "authors: ghost"), "one GitHub reviewer");
+        assertRefused(REVIEW_FIX_PERMISSION.replace("does: allow", "labels: docs\ndoes: allow"), "cannot filter by label");
+        assertRefused(REVIEW_FIX_PERMISSION.replace("does: allow", "paths: src/**\ndoes: allow"), "only fits pull request");
+        assertRefused(REVIEW_FIX_PERMISSION.replace("does: allow", "hosts: api.github.com\ndoes: allow"), "only fit permission-requested");
+    }
+
     @Test
     void readsExplicitPermissionScopeAndOwnedLineFilters()
     {

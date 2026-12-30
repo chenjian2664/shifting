@@ -2469,6 +2469,18 @@ done and red when one needs you. Click it to see how each step stands:
   pull request for a check that failed by chance, it goes in again, up to three
   times.
 
+**Auto-Review fix** handles new, unresolved comments on current lines from
+reviewers who can push and from repository bots. When a reviewer can’t push,
+**Decide** and the pull request page show an approval card for that reviewer.
+Choose **Approve and fix** to let the agent check those comments, push fixes
+and prepare replies, or **Skip** to leave them for yourself. Approval covers
+only the comments shown.
+
+After you approve five requests in a row from the same reviewer in the same
+repository, the Assistant offers to approve future requests from that reviewer
+there. A skip resets the count. The rule starts only when you accept it. You
+can turn it off in **Settings → Agents → Rules**.
+
 To have every task reviewed before it publishes, turn on **Reviewer** under
 **Workflow** in a repository's **Model overrides**. Once a task's work is
 committed, a reviewer reads the change with the repository's Review model and
@@ -2995,6 +3007,9 @@ it on again. A change of its header starts its count anew.
   explicit `operations` (`network-access` or `github-read`). Requests outside
   that scope still ask you. A summary such as **Allowed 3 requests under Build
   access** records permission, not whether the work succeeded.
+- A `review-fix-requested` rule with `does: allow` and `agrees-when: allowed`
+  needs one GitHub login in `authors` and one repository in `repositories`.
+  It applies only to tasks with **Auto-Review fix** enabled.
 - With `owned-lines: true`, a rule works only in repositories you watch, and
   checks the last author at the fetched merge base, using your configured Git
   email or GitHub noreply identity. Only deleted or replaced existing lines

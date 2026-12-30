@@ -120,6 +120,8 @@ public record RuleDefinition(
         REVIEWER_COMMENTED(true, ImmutableSet.of(Action.ANSWER), ImmutableSet.of(Agreement.SENT_ANSWERS)),
         // A development task whose agent called its work ready, which the user may read and send back for more.
         TASK_READY(false, ImmutableSet.of(Action.CHECK), ImmutableSet.of(Agreement.ASKED_FOR_CHANGES)),
+        // Auto-Review fix asks about the reviewer who wrote the comments, not the pull request's author.
+        REVIEW_FIX_REQUESTED(false, ImmutableSet.of(Action.ALLOW), ImmutableSet.of(Agreement.ALLOWED)),
         PERMISSION_REQUESTED(false, ImmutableSet.of(Action.ALLOW), ImmutableSet.of(Agreement.ALLOWED));
 
         private final boolean pullRequest;

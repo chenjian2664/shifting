@@ -24,6 +24,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrReviewState;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
@@ -85,9 +86,9 @@ public final class ReviewCommentReader
      * resolving it. A thread whose latest comment has no id or is over its budget is left out, and so is one that only
      * members of the project see.
      */
-    public List<ReviewThreadItem> openThreads(String repo, int number)
+    public List<ReviewThreadItem> openThreads(PullRequest pr)
     {
-        Optional<StoredPrDetail> detail = pullRequests.findIdByRepoAndNumber(repo, number).flatMap(details::find);
+        Optional<StoredPrDetail> detail = details.find(pr.id());
         if (detail.isEmpty()) {
             return ImmutableList.of();
         }
@@ -98,7 +99,7 @@ public final class ReviewCommentReader
             if (!"review_thread".equals(event.event()) || payload.resolved() || payload.internal() || payload.comments().isEmpty()) {
                 continue;
             }
-            thread(repo, number, payload, payload.comments().size() - 1, commits).ifPresent(threads::add);
+            thread(pr.repo(), pr.number(), payload, payload.comments().size() - 1, commits).ifPresent(threads::add);
         }
         return threads.build();
     }

@@ -36,6 +36,7 @@ import static io.github.shiftinglabs.shifting.app.service.rules.BuiltInRules.MER
 import static io.github.shiftinglabs.shifting.app.service.rules.BuiltInRules.PREPARE_REVIEWS;
 import static io.github.shiftinglabs.shifting.app.service.rules.BuiltInRules.RERUN_CHECKS;
 import static io.github.shiftinglabs.shifting.app.service.rules.TestRuleText.NETWORK_PERMISSION;
+import static io.github.shiftinglabs.shifting.app.service.rules.TestRuleText.REVIEW_FIX_PERMISSION;
 import static io.github.shiftinglabs.shifting.app.service.rules.TestRuleText.STORAGE_REVIEW;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.DISAGREED;
@@ -106,6 +107,110 @@ class TestAgentRuleService
                 ImmutableList.of("api.github.com"), Optional.of("acme/warehouse")), "acme/warehouse")).isEmpty();
         rules.watch(draft.id());
         assertThat(rules.authorizePermission(network, "acme/warehouse")).isEmpty();
+    }
+
+    @Test
+    void offersToApproveReviewFixesAfterFiveManualApprovalsForOneReviewerInOneRepository()
+    {
+        PullRequest pr = pullRequest("acme/warehouse");
+        for (int i = 1; i <= 4; i++) {
+            service(SAVED.plusSeconds(i)).reviewFixDecision(pr, "riley", "batch-" + i, true);
+        }
+        AgentRuleService rules = service(SAVED.plusSeconds(5));
+        rules.reviewFixDecision(pr, "Riley", "batch-4", true);
+        rules.reviewFixDecision(pr, "sam", "batch-5", true);
+        rules.reviewFixDecision(pullRequest("acme/other"), "riley", "batch-6", true);
+        assertThat(rules.asks()).isEmpty();
+        assertThat(rules.list()).filteredOn(AgentRuleView::found).singleElement().extracting(AgentRuleView::inRow).isEqualTo(4);
+
+        rules.reviewFixDecision(pr, "riley", "batch-7", false);
+        for (int i = 8; i <= 11; i++) {
+            service(SAVED.plusSeconds(i)).reviewFixDecision(pr, "riley", "batch-" + i, true);
+        }
+        assertThat(rules.asks()).isEmpty();
+        rules = service(SAVED.plusSeconds(12));
+        rules.reviewFixDecision(pr, "Riley", "batch-12", true);
+        assertThat(rules.asks()).singleElement().satisfies(ask -> {
+            assertThat(ask.rule().found()).isTrue();
+            assertThat(ask.step()).isEqualTo(RuleAsk.Step.TURN_ON);
+            assertThat(ask.rule().rule().authors()).containsExactly("riley");
+            assertThat(ask.rule().rule().repositories()).containsExactly("acme/warehouse");
+            assertThat(ask.cases()).hasSize(5);
+        });
+        AgentRuleView ask = rules.asks().getFirst().rule();
+        assertThat(rules.kept()).noneMatch(AgentRuleView::found);
+        assertThat(rules.authorizeReviewFix(pr.repo(), "riley")).isEmpty();
+        rules.turnOn(ask.id(), RuleAsk.Step.TURN_ON, ask.version());
+
+        AgentRuleService later = service(LATER);
+        RuleAuthorization approval = later.authorizeReviewFix("ACME/warehouse", "Riley").orElseThrow();
+        assertThat(later.authorizeReviewFix(pr.repo(), "sam")).isEmpty();
+        assertThat(later.authorizeReviewFix("acme/other", "riley")).isEmpty();
+        assertThat(later.authorizeReviewFix(pr.repo(), "riley\nauthors: sam")).isEmpty();
+        assertThat(later.asks()).isEmpty();
+        later.reviewFixApproved(pr, "riley", "batch-13", approval);
+        later.reviewFixApproved(pr, "riley", "batch-13", approval);
+        assertThat(later.record(ask.id())).hasSize(11).first().satisfies(run -> {
+            assertThat(run.authorization()).contains(approval);
+            assertThat(run.acted()).isTrue();
+            assertThat(run.needsReconciliation()).isFalse();
+        });
+        later.watch(ask.id());
+        assertThat(later.authorizeReviewFix(pr.repo(), "riley")).isEmpty();
+        assertThatThrownBy(() -> later.reviewFixApproved(pr, "riley", "batch-14", approval)).isInstanceOf(IllegalStateException.class);
+        assertThat(view(later.list(), ask.id()).inRow()).isZero();
+    }
+
+    @Test
+    void manualDecisionsAfterNotNowCountAgainButNeverReviveARemovedRule()
+    {
+        PullRequest pr = pullRequest("acme/warehouse");
+        for (int i = 1; i <= 5; i++) {
+            service(SAVED.plusSeconds(i)).reviewFixDecision(pr, "riley", "batch-" + i, true);
+        }
+        AgentRuleService rules = service(SAVED.plusSeconds(10));
+        String id = rules.asks().getFirst().rule().id();
+        rules.notNow(id);
+        for (int i = 11; i <= 15; i++) {
+            service(SAVED.plusSeconds(i)).reviewFixDecision(pr, "riley", "batch-" + i, true);
+        }
+        assertThat(rules.asks()).isEmpty();
+        AgentRuleService later = service(LATER);
+        assertThat(later.asks()).singleElement().satisfies(ask -> assertThat(ask.rule().id()).isEqualTo(id));
+        assertThat(view(later.notNow(id), id).saidNo()).isTrue();
+        AgentRuleService again = service(LATER.plus(Duration.ofDays(2)));
+        for (int i = 20; i <= 25; i++) {
+            again.reviewFixDecision(pr, "riley", "batch-" + i, true);
+        }
+        assertThat(again.asks()).isEmpty();
+        assertThat(again.authorizeReviewFix(pr.repo(), "riley")).isEmpty();
+        assertThat(again.record(id)).hasSize(10);
+    }
+
+    @Test
+    void aSavedReviewFixRuleOnlyCoversItsExactReviewerAndCannotGrantProviderPermissions()
+    {
+        AgentRuleService rules = service(SAVED);
+        AgentRuleView rule = rules.add(REVIEW_FIX_PERMISSION).getFirst();
+        assertThat(rules.authorizeReviewFix("acme/warehouse", "riley")).isEmpty();
+        rules.turnOn(rule.id(), RuleAsk.Step.TURN_ON, rule.version());
+        assertThat(rules.authorizeReviewFix("acme/warehouse", "riley")).isPresent();
+        assertThat(rules.authorizeReviewFix("acme/warehouse", "riley-other")).isEmpty();
+        ProviderApprovalScope network = new ProviderApprovalScope(ProviderApprovalScope.Operation.NETWORK_ACCESS, ImmutableList.of("api.github.com"), Optional.empty());
+        assertThat(rules.authorizePermission(network, "acme/warehouse")).isEmpty();
+        rules.update(rule.id(), REVIEW_FIX_PERMISSION.replace("authors: riley", "authors: sam"));
+        assertThat(rules.authorizeReviewFix("acme/warehouse", "riley")).isEmpty();
+        assertThat(rules.authorizeReviewFix("acme/warehouse", "sam")).isEmpty();
+    }
+
+    private static PullRequest pullRequest(String repository)
+    {
+        PullRequest pr = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pr.id()).thenReturn(repository.equals("acme/warehouse") ? 1L : 2L);
+        when(pr.repo()).thenReturn(repository);
+        when(pr.number()).thenReturn(12);
+        when(pr.title()).thenReturn("Update the importer");
+        return pr;
     }
 
     @Test

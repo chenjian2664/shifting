@@ -28,6 +28,7 @@ export const RULE_EVENTS: Record<AgentRuleEvent, string> = {
   CHECKS_FAILED: 'Checks fail on your pull request',
   TASK_READY: 'A task says its work is ready',
   REVIEWER_COMMENTED: 'A reviewer comments on your pull request',
+  REVIEW_FIX_REQUESTED: 'A reviewer without push access leaves a comment on your code',
 };
 /** A sentence's words, to go on another one with. */
 export const sentence = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
@@ -116,7 +117,13 @@ const offerOf = (action: AgentRuleAction): Offer | undefined => (OFFERS as Parti
 export const sendsItself = ({ rule, mode }: Pick<AgentRuleDto, 'rule' | 'mode'>): Offer['sends'] => mode === 'AUTO' ? offerOf(rule.action)?.sends : undefined;
 
 /** A rule's job, as far as it does it now. */
-export const ruleJob = (asked: Pick<AgentRuleDto, 'rule' | 'mode'>): Job => ({ ...JOBS[asked.rule.action], does: sendsItself(asked)?.does ?? JOBS[asked.rule.action].does });
+export const ruleJob = (asked: Pick<AgentRuleDto, 'rule' | 'mode'>): Job => {
+  const { rule } = asked;
+  if (rule.event === 'REVIEW_FIX_REQUESTED') {
+    return { icon: ShieldCheck, does: `Auto-Review fix can push fixes and reply to @${rule.authors[0]}’s comments in ${rule.repositories[0]} without asking first.` };
+  }
+  return { ...JOBS[rule.action], does: sendsItself(asked)?.does ?? JOBS[rule.action].does };
+};
 export const jobDoes = (action: AgentRuleAction): string => JOBS[action].does;
 
 /** The click that sends what a rule prepared, which is all its row needs to say beside a question that offers to prepare it. */
@@ -175,6 +182,11 @@ export type RuleWords = {
 /** The words of a question about a rule; null for a job Shifting cannot take over. */
 export function ruleWords({ rule: asked, step, cases: { length: times } }: Pick<AgentRuleAskDto, 'rule' | 'step' | 'cases'>): RuleWords | null {
   const { builtIn, rule: { name, action, authors, labels, paths } } = asked;
+  if (asked.rule.event === 'REVIEW_FIX_REQUESTED') {
+    const where = `@${authors[0]}’s comments in ${asked.rule.repositories[0]}`;
+    return { question: `Let Auto-Review fix handle ${where} from now on?`, just: 'Approved fixes for', did: `You approved the last ${times} requests`,
+      change: { now: 'You approve each request.', then: ruleJob(asked).does }, yes: `Auto-Review fix will handle ${where} without asking first` };
+  }
   const offer = offerOf(action);
   if (offer === undefined) return null;
   const { now, then, just, unused } = offer;

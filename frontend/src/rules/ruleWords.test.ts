@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { describe, expect, it } from 'vitest';
+import { parseAgentRuleAsk } from '../agents/contracts';
 import type { AgentRuleDto, AgentRuleRunDto, AgentRuleStep } from '../types';
 import { BUILT_IN, foundIn, ruleNotice, ruleOf } from './fixtures/builtInRules';
 import { lookFirst, ruleJob, ruleWords, runAnswer, sendsItself, stoppedWords } from './ruleWords';
@@ -38,6 +39,19 @@ describe('What Shifting says about a rule', () => {
     expect(asked(foundIn(BUILT_IN.merge, 'harbor/mirror'), 5)?.yes).toBe('From now on Shifting merges yours in harbor/mirror once they are approved and checks pass');
     expect(asked(foundIn(BUILT_IN.review, 'harbor/mirror', { name: 'Prepare reviews from riley', authors: ['riley'] }), 10)).toMatchObject({
       question: 'Prepare reviews from riley in harbor/mirror from now on?', did: 'You reviewed the last 10 of these yourself', yes: 'From now on Shifting does “Prepare reviews from riley” in harbor/mirror' });
+  });
+
+  it('names both the reviewer and repository before allowing future review fixes', () => {
+    const rule = foundIn(BUILT_IN.answer, 'harbor/mirror', { name: 'Approve Auto-Review fix for @riley',
+      event: 'REVIEW_FIX_REQUESTED', action: 'ALLOW', agreement: 'ALLOWED', authors: ['riley'] });
+    const ask = parseAgentRuleAsk(ruleNotice(rule, 5).ruleAsk);
+    expect(ruleWords(ask)).toMatchObject({ question: 'Let Auto-Review fix handle @riley’s comments in harbor/mirror from now on?',
+      did: 'You approved the last 5 requests', change: { then: 'Auto-Review fix can push fixes and reply to @riley’s comments in harbor/mirror without asking first.' } });
+    expect(lookFirst(rule)).toBe(false);
+    for (const fields of [{ authors: [] }, { repositories: ['harbor/mirror', 'acme/warehouse'] }, { action: 'ANSWER' as const }]) {
+      const broader = { ...rule, rule: { ...rule.rule, ...fields } };
+      expect(() => parseAgentRuleAsk(ruleNotice(broader, 5).ruleAsk)).toThrow(/scope/);
+    }
   });
 
   it('asks to push the fixes too, wherever the rule is from, and then says that it pushes them', () => {

@@ -70,6 +70,11 @@ public record StoredPrDetail(
 
     public boolean timelineComplete()
     {
+        return timelineComplete(unavailableSections);
+    }
+
+    public static boolean timelineComplete(List<String> unavailableSections)
+    {
         return TIMELINE_SOURCES.stream().noneMatch(unavailableSections::contains);
     }
 

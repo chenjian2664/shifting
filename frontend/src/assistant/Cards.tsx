@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Failure, Loading, Spinner, TimelineItem, WaitButton, WorkLineage } from '@shifting/ui/slate';
+import { Button, CodeRef, Failure, Loading, Spinner, TimelineItem, WaitButton, WorkLineage } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import {
   Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, CodeXml, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListTodo, MessageCircle,
@@ -47,7 +47,7 @@ import { ThinComposer } from '../Composer';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { plainLine, renderMarkdown } from '../agents/markdown';
 import { pollVisible } from '../ide/pollVisible';
-import { ANSWERS_NOTICE, APPROVAL_NOTICE, ARTIFACT_NOTICE, DECIDE_NOTICE, NOTICE_ACTIONS, REPLIES_NOTICE, RULE_NOTICE, noticeLabel, noticeWorkspace, type AppNotice } from '../notices/contracts';
+import { ANSWERS_NOTICE, APPROVAL_NOTICE, ARTIFACT_NOTICE, DECIDE_NOTICE, NOTICE_ACTIONS, REPLIES_NOTICE, REVIEW_FIX_NOTICE, RULE_NOTICE, noticeLabel, noticeWorkspace, type AppNotice } from '../notices/contracts';
 import { errorMessage } from '../errorMessage';
 import { StoredPullRequestIcon } from '../pulls/PullRequestStateIcon';
 import { effortLabel, laneLabel } from '../settings/model';
@@ -477,6 +477,8 @@ export function EvidenceLine({ icon: Icon, children }: { icon: LucideIcon; child
 
 /** One click a card offers; a confirm string makes the click ask in place first. */
 export type CardAction = { id: string; label: string; icon?: LucideIcon; run: HeldRun; confirm?: string;
+  /** Require the button itself, since the card shortcut can fire before the user reads a reviewer's words. */
+  clickOnly?: boolean;
   /** Why the action cannot run yet; the button shows it and stays off. */
   blocked?: string };
 
@@ -563,7 +565,7 @@ export function ActionBar({ primary: given, secondary = [], onAsk, asking = fals
   const button = (action: CardAction, main: boolean) => {
     const Icon = action.icon;
     const away = !main && opens(action);
-    const looks = { size: 'sm', className: `assistant-button${main ? ' is-primary' : ''}`, 'data-action': action.id, title: action.blocked } as const;
+    const looks = { size: 'sm', className: `assistant-button${main ? ' is-primary' : ''}`, 'data-action': action.id, 'data-click-only': action.clickOnly || undefined, title: action.blocked } as const;
     // On Home the card itself says what waits or runs.
     if (scope === null) {
       return <WaitButton key={action.id} variant={main ? 'default' : 'outline'} {...looks} busy={busy} disabled={action.blocked !== undefined} onClick={() => click(action)}>
@@ -1135,6 +1137,7 @@ export function NoticeCard(props: NoticeCardProps) {
   if (props.notice.id.startsWith(RULE_NOTICE)) return <RuleCard {...props} />;
   if (props.notice.id.startsWith(DECIDE_NOTICE)) return <DecideCard {...props} />;
   if (props.notice.id.startsWith(REPLIES_NOTICE)) return <RepliesCard {...props} />;
+  if (props.notice.id.startsWith(REVIEW_FIX_NOTICE)) return <ReviewFixCard key={props.notice.id} {...props} />;
   if (props.notice.id.startsWith(ANSWERS_NOTICE)) return <AnswersCard {...props} />;
   if (props.notice.kind === 'REMINDER') return <ReminderCard {...props} />;
   return <Settled notice={props.notice}><TaskNoticeCard {...props} /></Settled>;
@@ -1152,6 +1155,53 @@ function AnswersCard({ notice, onOpen, onClear }: NoticeCardProps) {
         open: pull === null ? { label: 'Open task', run: onOpen }
           : { label: `Open #${pull.number}`, run: () => zoomReference({ kind: 'pull', ...pull, workspaceId: noticeWorkspace(notice) ?? undefined }) },
         ask: { icon: FileDiff, tone: 'needs', text: said }, event: { icon, action: question, asks: true, at: since, body } }}>
+      {scope === null && body}
+    </CardRow>
+  );
+}
+
+/** One reviewer and one set of comments, whether the user answers in Decide or on the pull request. */
+export function useReviewFixApproval({ notice, onOpen, onClear }: NoticeCardProps) {
+  const { taskId, workspaceId } = notice;
+  const { value, error, read, keep } = useLoaded(async () => ({ approval: await window.bridge.readReviewFixApproval(taskId, workspaceId) }), notice.id);
+  const approval = value?.approval;
+  if (approval === null || approval !== undefined && notice.id !== `${REVIEW_FIX_NOTICE}${taskId}:${approval.requestId}`) {
+    return { stale: <ReceiptLine icon={ShieldCheck} noticeId={notice.id} words={<>Approval no longer needed{' '}<ReceiptPlace title="Open work" onOpen={onOpen}>{heading(notice)}</ReceiptPlace></>} /> };
+  }
+  if (approval === undefined) return { body: error === null ? <Loading className="p-0 text-xs">Loading comments…</Loading>
+    : <Failure line title="Couldn’t read the comments" why={error} onRetry={read} /> };
+  const decide = (approve: boolean) => async () => {
+    await keep(async () => {
+      await window.bridge.decideReviewFix(taskId, workspaceId, approval.requestId, approve);
+      return { approval: null };
+    });
+    onClear();
+    return approve ? 'Approved this review fix' : 'Skipped this review fix';
+  };
+  return {
+    body: <div className="assistant-replies">
+      <span>@{approval.author} doesn’t have push access to {approval.repo}. If you approve, the agent can push fixes, reply, and resolve fixed threads for {approval.comments.length === 1 ? 'this comment' : 'these comments'} on #{approval.number}.</span>
+      {approval.comments.map(item => <div key={item.commentId}>
+        {item.path !== null && <CodeRef path={item.path} lines={item.line?.toString()} href={item.url ?? undefined} />}
+        <div className="assistant-replies__reply"><span>{item.comment}</span></div>
+      </div>)}
+    </div>,
+    actions: <ActionBar primary={{ id: 'approve', icon: ShieldCheck, label: 'Approve and fix', clickOnly: true, run: decide(true) }}
+      secondary={[{ id: 'keep', label: 'Skip', run: decide(false) }, { id: 'open', label: 'Open task', run: async () => onOpen() }]} />,
+  };
+}
+
+function ReviewFixCard(props: NoticeCardProps) {
+  const scope = useHoldScope();
+  const { notice, onOpen } = props;
+  const { stale, body, actions } = useReviewFixApproval(props);
+  if (stale !== undefined) return stale;
+  return (
+    <CardRow strip="decide" id={notice.id} verdict={notice.message} state={<StatePill text={noticeLabel(notice)} />}
+      source={decisionSource(notice)} agent={notice.laneId} subject={<NoticeSubject notice={notice} />} actions={actions}
+      request={{ mark: GitPullRequest, kind: 'Pull request', yours: true, title: heading(notice), facts: scope?.pullFacts, open: { label: 'Open task', run: onOpen },
+        ask: { icon: ShieldCheck, tone: 'needs', text: notice.message },
+        event: { icon: MessageCircle, action: 'Review comments', at: notice.occurredAt, body } }}>
       {scope === null && body}
     </CardRow>
   );
@@ -1213,7 +1263,8 @@ export function RuleAsk({ notice, onClear, children }: Pick<NoticeCardProps, 'no
   const { answers } = words;
   const yes: CardAction = answers === undefined && lookFirst(ask.rule)
     ? { id: 'activate', label: 'Look at it in Settings', icon: ArrowUpRight, run: async () => { window.location.hash = `${settingsRoute('rules')}?on=${encodeURIComponent(id)}`; } }
-    : { id: 'turn-on', label: answers?.keep ?? 'Yes, from now on', icon: answers === undefined ? Check : undefined, run: async () => { await window.bridge.turnOnAgentRule(id, step, version); onClear(); return words.yes; } };
+    : { id: 'turn-on', label: answers?.keep ?? 'Yes, from now on', icon: answers === undefined ? Check : undefined, clickOnly: ask.rule.rule.event === 'REVIEW_FIX_REQUESTED',
+      run: async () => { await window.bridge.turnOnAgentRule(id, step, version); onClear(); return words.yes; } };
   const no: CardAction = answers !== undefined ? { id: 'turn-off', label: answers.stop, run: async () => {
     const watching = (await window.bridge.watchAgentRule(id)).find(rule => rule.id === id);
     onClear();

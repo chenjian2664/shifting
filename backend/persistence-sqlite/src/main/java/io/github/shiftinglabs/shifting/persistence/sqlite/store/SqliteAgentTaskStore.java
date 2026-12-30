@@ -295,6 +295,7 @@ public class SqliteAgentTaskStore
                     .setMaxResults(1).getResultList().stream().filter(JiraIssueTaskEntity::followed).forEach(JiraIssueTaskEntity::restore);
         }
         entities.createQuery("DELETE FROM ReviewFixReplyEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
+        entities.createQuery("DELETE FROM ReviewFixApprovalEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM AutoMergeEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM TaskScreenTimeEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         // A launch names its owner, the task or one of its turns; nothing else ties it to the task.

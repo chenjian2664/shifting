@@ -42,6 +42,7 @@ import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
+import io.github.shiftinglabs.shifting.app.discussion.ReviewFixRequest;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.review.ReviewSelection;
 import io.github.shiftinglabs.shifting.app.rules.RuleWork;
@@ -119,6 +120,7 @@ public class AppNoticeService
     private static final String DECIDE_NOTICE = "decide:";
     // Replies Auto-Review fix holds for the user to check; the app reads the same prefix and answers the card in place.
     private static final String REPLIES_NOTICE = "replies:";
+    public static final String REVIEW_FIX_NOTICE = "review-fix:";
     // A task's finished turn, as against a rule-created review's result.
     private static final String FINISHED_NOTICE = "finished:";
     // Answers to reviewers and fixes that wait for the user's click, which only the Mac's card sends.
@@ -609,20 +611,22 @@ public class AppNoticeService
                 .filter(request -> Optional.ofNullable(latestTurns.get(request.taskId())).filter(turn -> turn.state().active() && turn.id().equals(request.turnId())).isPresent())
                 .iterator(), request -> repairs.getOrDefault(request.taskId(), request.taskId()));
         Map<String, ReviewAnswers.Asking> asking = answers.asking();
+        Map<String, ReviewFixRequest> requestsToFix = reviewFixes.pendingApprovals(candidates.values());
         ImmutableList.Builder<AppNotice> notices = ImmutableList.builder();
         for (AgentTask task : candidates.values()) {
             Optional<AgentReview> review = Optional.ofNullable(scopedReviews.get(task.id()));
             Optional<AgentTurn> latest = Optional.ofNullable(latestTurns.get(task.id()));
             Optional<ReviewRunOverview> overview = review.map(value -> runs.get(value.id()));
             Optional<ApprovalRequest> approval = pending.get(task.id()).stream().min(comparing(ApprovalRequest::requestedAt));
-            select(task, latest, Optional.ofNullable(reports.get(task.id())), approval, review, overview, Optional.ofNullable(asking.get(task.id().toString())))
+            select(task, latest, Optional.ofNullable(reports.get(task.id())), approval, review, overview, Optional.ofNullable(asking.get(task.id().toString())),
+                    Optional.ofNullable(requestsToFix.get(task.id().toString())))
                     .ifPresent(notices::add);
         }
         return notices.build();
     }
 
     private Optional<AppNotice> select(AgentTask task, Optional<AgentTurn> latest, Optional<AgentTurn> report, Optional<ApprovalRequest> approval,
-            Optional<AgentReview> review, Optional<ReviewRunOverview> overview, Optional<ReviewAnswers.Asking> answersAsk)
+            Optional<AgentReview> review, Optional<ReviewRunOverview> overview, Optional<ReviewAnswers.Asking> answersAsk, Optional<ReviewFixRequest> reviewFix)
     {
         if (task.state() == TaskState.FAILED) {
             return Optional.of(notice(task, review, overview, latest, "failed:" + task.id(), AppNotice.Kind.FAILURE,
@@ -663,6 +667,13 @@ public class AppNoticeService
             ReviewAnswers.Asking ask = answersAsk.orElseThrow();
             return Optional.of(notice(task, review, overview, latest, ANSWERS_NOTICE + task.id() + ":" + ask.state() + ":" + ask.since().toEpochMilli(),
                     AppNotice.Kind.APPROVAL, answers(ask), ask.since()));
+        }
+        if (reviewFix.isPresent()) {
+            ReviewFixRequest request = reviewFix.orElseThrow();
+            int count = request.comments().size();
+            String message = "Let Auto-Review fix handle @" + request.author() + "’s " + (count == 1 ? "comment?" : count + " comments?");
+            String id = REVIEW_FIX_NOTICE + task.id() + ":" + request.requestId();
+            return Optional.of(notice(task, review, overview, latest, id, AppNotice.Kind.APPROVAL, message, request.requestedAt()));
         }
         // A question about a finished review is a turn of its task, maybe queued behind another, but the verdict stands while it is answered:
         // the review's card stays, and shows the answer.

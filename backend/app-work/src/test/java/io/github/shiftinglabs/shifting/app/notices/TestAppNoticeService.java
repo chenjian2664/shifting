@@ -59,6 +59,7 @@ import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantPermissions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
+import io.github.shiftinglabs.shifting.app.discussion.ReviewFixRequest;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.rules.RuleWork;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
@@ -1326,6 +1327,21 @@ class TestAppNoticeService
 
         when(ciRuns.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.pause(CiAutofixRun.PauseReason.INVALID_GIT_RESULT, "Check the worktree", NOW)));
         assertThat(service.current()).singleElement().extracting(AppNotice::kind).isEqualTo(AppNotice.Kind.CI_ATTENTION);
+    }
+
+    @Test
+    void askingWhetherToFixCommentsIsSeparateFromPostingReplies()
+    {
+        show(task, turn().finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW));
+        ReviewFixRequest request = new ReviewFixRequest("batch", "owner/repo", 12, "riley", NOW,
+                ImmutableList.of(new ReviewFixRequest.Comment(71, "Add a test.", Optional.empty(), Optional.empty(), Optional.empty())));
+        when(reviewFixes.pendingApprovals(any())).thenReturn(ImmutableMap.of(task.id().toString(), request));
+        assertThat(service.current()).singleElement().satisfies(notice -> {
+            assertThat(notice.id()).isEqualTo("review-fix:" + task.id() + ":batch");
+            assertThat(notice.kind()).isEqualTo(AppNotice.Kind.APPROVAL);
+            assertThat(notice.message()).isEqualTo("Let Auto-Review fix handle @riley’s comment?");
+            assertThat(notice.expiresAt()).isEmpty();
+        });
     }
 
     @Test

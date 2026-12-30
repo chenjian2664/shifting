@@ -542,8 +542,8 @@ final class GitHubDiscussionReader
         });
     }
 
-    /** The latest comment of each review thread whose author can push to the repository. */
-    Set<Long> latestReviewCommentsByPushers(String pat, PullRequestRef pr)
+    /** Missing ids may have been superseded. Only an explicit false identifies a reviewer without push access. */
+    Map<Long, Boolean> latestReviewCommentPermissions(String pat, PullRequestRef pr)
     {
         String query = """
                 query($owner:String!,$repo:String!,$number:Int!,$after:String) {
@@ -551,7 +551,9 @@ final class GitHubDiscussionReader
                   repository(owner:$owner,name:$repo) {
                     pullRequest(number:$number) {
                       reviewThreads(first:100,after:$after) {
-                        nodes { comments(last:1) { nodes { databaseId pullRequestReview { authorCanPushToRepository } } } }
+                        nodes { isResolved isOutdated
+                          comments(last:1) { nodes { databaseId pullRequestReview { authorCanPushToRepository } } }
+                        }
                         pageInfo { hasNextPage endCursor }
                       }
                     }
@@ -559,15 +561,17 @@ final class GitHubDiscussionReader
                 }
                 """;
         return translating(() -> {
-            ImmutableSet.Builder<Long> latest = ImmutableSet.builder();
+            ImmutableMap.Builder<Long, Boolean> latest = ImmutableMap.builder();
             forEachGraphQlPage(pat, pr, query, GitHubReviewThreadsResponse.class, data -> data.reviewThreads().flatMap(threads -> {
                 threads.nodes().stream()
+                        .filter(thread -> !thread.isResolved() && !thread.isOutdated())
                         .flatMap(thread -> thread.comments().stream().flatMap(comments -> comments.nodes().stream()))
-                        .filter(comment -> comment.pullRequestReview().filter(GitHubReviewThreadsResponse.Review::authorCanPushToRepository).isPresent())
-                        .forEach(comment -> comment.databaseId().ifPresent(latest::add));
+                        .forEach(comment -> comment.databaseId().ifPresent(id -> comment.pullRequestReview()
+                                .flatMap(GitHubReviewThreadsResponse.Review::authorCanPushToRepository)
+                                .ifPresent(canPush -> latest.put(id, canPush))));
                 return threads.pageInfo();
             }));
-            return latest.build();
+            return latest.buildOrThrow();
         });
     }
 

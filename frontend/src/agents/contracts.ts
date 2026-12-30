@@ -55,6 +55,7 @@ import type {
   PullRequestTaskLink,
   ReviewAnswerDto,
   ReviewAnswersDto,
+  ReviewFixApprovalDto,
   ReviewFixSummaryDto,
   ReviewRoundSummaryDto,
   RuleAuthorization,
@@ -302,6 +303,7 @@ function taskPullRequest(value: unknown, path: string): AgentTaskPullRequestDto 
 function reviewFixSummary(value: unknown, path: string): ReviewFixSummaryDto {
   const source = object(value, path);
   return {
+    approvals: count(source.approvals, `${path}.approvals`),
     waiting: count(source.waiting, `${path}.waiting`),
     fixed: count(source.fixed, `${path}.fixed`),
     declined: count(source.declined, `${path}.declined`),
@@ -670,7 +672,7 @@ export function parseAgentSkills(value: unknown): AgentSkillDto[] {
 }
 
 const RULE_EVENTS = ['REVIEW_REQUESTED', 'PULL_REQUEST_UPDATED', 'ISSUE_ASSIGNED', 'PULL_REQUEST_BEHIND', 'PULL_REQUEST_MERGED', 'PERMISSION_REQUESTED', 'PULL_REQUEST_READY',
-  'CHORE_WAITING', 'CHECKS_FAILED', 'TASK_READY', 'REVIEWER_COMMENTED'] as const;
+  'CHORE_WAITING', 'CHECKS_FAILED', 'TASK_READY', 'REVIEWER_COMMENTED', 'REVIEW_FIX_REQUESTED'] as const;
 const RULE_ACTIONS = ['REVIEW', 'TASK', 'REBASE', 'BACKPORT', 'ALLOW', 'MERGE', 'FIX', 'CHECK', 'RERUN', 'ANSWER'] as const;
 const RULE_AGREEMENTS = ['REVIEWED', 'STARTED_TASK', 'UPDATED_BRANCH', 'OPENED_BACKPORT', 'ALLOWED', 'MERGED', 'ASKED_FOR_CHANGES', 'RERAN_CHECKS', 'SENT_ANSWERS'] as const;
 const RULE_MODES = ['OBSERVE', 'SUGGEST', 'AUTO'] as const;
@@ -680,7 +682,7 @@ const RULE_STEPS = ['TURN_ON', 'PUSH', 'KEEP'] as const;
 export function parseAgentRuleDefinition(value: unknown, path = 'agentRule'): AgentRuleDefinitionDto {
   const source = object(value, path);
   const strings = (key: string) => textList(source[key], `${path}.${key}`);
-  return {
+  const rule = {
     name: text(source.name, `${path}.name`),
     event: enumText(source.event, RULE_EVENTS, `${path}.event`),
     repositories: strings('repositories'),
@@ -695,6 +697,11 @@ export function parseAgentRuleDefinition(value: unknown, path = 'agentRule'): Ag
     withinDays: count(source.withinDays, `${path}.withinDays`),
     body: text(source.body, `${path}.body`),
   };
+  // The question names exactly one reviewer and repository. Never offer a broader permission under those words.
+  if (rule.event === 'REVIEW_FIX_REQUESTED' && (rule.action !== 'ALLOW' || rule.agreement !== 'ALLOWED' || rule.authors.length !== 1 || rule.repositories.length !== 1)) {
+    throw new Error(`Invalid Auto-Review fix scope at ${path}`);
+  }
+  return rule;
 }
 
 function parseAgentRule(value: unknown, path: string): AgentRuleDto {
@@ -844,6 +851,27 @@ export function parseAgentRuntimeStopImpact(value: unknown, path = 'stopImpact')
     generation: text(source.generation, `${path}.generation`),
     activeTurnId: optionalText(source.activeTurnId, `${path}.activeTurnId`),
     liveProcess: source.liveProcess === true,
+  };
+}
+
+export function parseReviewFixApproval(value: unknown): ReviewFixApprovalDto | null {
+  if (value === null) return null;
+  const source = object(value, 'reviewFixApproval');
+  const comments = list(source.comments, 'reviewFixApproval.comments');
+  if (comments.length === 0) throw new Error('Missing review comments');
+  return {
+    requestId: text(source.requestId, 'reviewFixApproval.requestId'),
+    repo: text(source.repo, 'reviewFixApproval.repo'),
+    number: count(source.number, 'reviewFixApproval.number'),
+    author: text(source.author, 'reviewFixApproval.author'),
+    comments: comments.map((item, index) => {
+      const path = `reviewFixApproval.comments[${index}]`;
+      const comment = object(item, path);
+      return {
+        commentId: count(comment.commentId, `${path}.commentId`), path: optionalText(comment.path, `${path}.path`), line: optionalCount(comment.line, `${path}.line`),
+        url: optionalText(comment.url, `${path}.url`), comment: text(comment.comment, `${path}.comment`),
+      };
+    }),
   };
 }
 

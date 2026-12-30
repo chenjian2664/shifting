@@ -50,6 +50,7 @@ public final class RuleText
     private static final Set<String> KEYS = ImmutableSet.of(
             "name", "when", "repositories", "paths", "labels", "authors", "does", "agrees-when", "within", "hosts", "operations", "owned-lines");
     private static final Pattern REPOSITORY = Pattern.compile("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+");
+    private static final Pattern REVIEWER = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,38}");
     private static final Pattern WITHIN = Pattern.compile("(\\d{1,2})d");
     private static final int MAXIMUM_DAYS = 30;
 
@@ -93,6 +94,8 @@ public final class RuleText
 
         List<String> repositories = values(header, "repositories");
         repositories.forEach(repository -> checkArgument(REPOSITORY.matcher(repository).matches(), "Write repositories as owner/repo, not \"%s\"", repository));
+        List<String> labels = values(header, "labels");
+        List<String> authors = values(header, "authors");
         List<String> paths = values(header, "paths");
         checkArgument(paths.isEmpty() || event.pullRequest(), "\"paths\" only fits pull request events, not \"%s\"", event.key());
         paths.forEach(path -> checkArgument(glob(path), "\"%s\" is not a path pattern such as src/storage/**", path));
@@ -109,14 +112,23 @@ public final class RuleText
         checkArgument(!ownedLines || event.pullRequest(), "\"owned-lines\" only fits pull request events");
         if (event == Event.PERMISSION_REQUESTED) {
             checkArgument(!hosts.isEmpty() && !operations.isEmpty(), "Permission rules need exact \"hosts\" and explicit \"operations\"");
-            checkArgument(values(header, "labels").isEmpty() && values(header, "authors").isEmpty(),
-                    "Permission rules use repositories, hosts and operations, not labels or authors");
+            checkArgument(labels.isEmpty() && authors.isEmpty(), "Permission rules use repositories, hosts and operations, not labels or authors");
         }
         else {
             checkArgument(hosts.isEmpty() && operations.isEmpty(), "\"hosts\" and \"operations\" only fit permission-requested rules");
         }
-        return new RuleDefinition(name, event, repositories, paths, values(header, "labels"), values(header, "authors"), hosts, operations, ownedLines,
-                action, agreement, withinDays, body);
+        if (event == Event.REVIEW_FIX_REQUESTED) {
+            checkArgument(repositories.size() == 1 && authors.size() == 1 && reviewFixScope(repositories.getFirst(), authors.getFirst()),
+                    "Auto-Review fix needs one repository in \"repositories\" and one GitHub reviewer login in \"authors\"");
+            checkArgument(labels.isEmpty(), "Auto-Review fix permissions cannot filter by label");
+        }
+        return new RuleDefinition(name, event, repositories, paths, labels, authors, hosts, operations, ownedLines, action, agreement, withinDays, body);
+    }
+
+    static boolean reviewFixScope(String repository, String reviewer)
+    {
+        // GitHub uses "ghost" for deleted accounts. It cannot identify an individual reviewer across requests.
+        return REPOSITORY.matcher(repository).matches() && REVIEWER.matcher(reviewer).matches() && !reviewer.equalsIgnoreCase("ghost");
     }
 
     private static boolean glob(String path)

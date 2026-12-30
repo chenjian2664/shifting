@@ -832,6 +832,8 @@ const bridge: Bridge = {
   removeAgentAttachment: invoke('agent:attachments:remove'),
   markAgentTaskFailed: invoke('agent:task:mark-failed'),
   cancelAgentAutoMerge: invoke('agent:task:auto-merge:cancel'),
+  readReviewFixApproval: invoke('agent:task:review-fix-approval'),
+  decideReviewFix: invoke('agent:task:review-fix-approval:decide'),
   readHeldReviewReplies: invoke('agent:task:review-replies'),
   postHeldReviewReplies: invoke('agent:task:review-replies:post'),
   keepHeldReviewReplies: invoke('agent:task:review-replies:keep'),

@@ -786,7 +786,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       if (at.closest('textarea, input, [contenteditable="true"]') !== null) return;
       // Home pressed in the bar at the left keeps the keyboard there, and so does Back in the window's own row. ⌘↵ means nothing else in either.
       if (isUnderLayer() || at !== document.body && at.closest('.browser-rail, .window-bar') === null && head.current?.closest('main')?.contains(at) !== true) return;
-      const primary = head.current?.querySelector<HTMLButtonElement>('.assistant-button.is-primary:not(:disabled)')
+      const primary = head.current?.querySelector<HTMLButtonElement>('.assistant-button.is-primary:not(:disabled, [data-click-only])')
         ?? head.current?.querySelector<HTMLButtonElement>('.assistant-choice.is-picked:not(:disabled)');
       if (primary === null || primary === undefined) return;
       event.preventDefault();

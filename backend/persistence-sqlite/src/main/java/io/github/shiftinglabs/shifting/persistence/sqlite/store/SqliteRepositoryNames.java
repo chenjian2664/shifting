@@ -70,6 +70,11 @@ final class SqliteRepositoryNames
             UPDATE review_fix_reply SET repo = :owner || '/' || :name
             WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId) AND lower(repo) = lower(:previous)
             """,
+            """
+            UPDATE OR IGNORE review_fix_approval
+            SET repo = :owner || '/' || :name, id = task_id || ':' || lower(:owner || '/' || :name) || '#' || number || ':' || comment_id
+            WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId) AND lower(repo) = lower(:previous)
+            """,
             // One that was linked by hand is looked up by it, and has it in its key. When the user linked it again by the new name, that one stays.
             """
             UPDATE OR IGNORE task_pull_request_link
@@ -170,6 +175,7 @@ final class SqliteRepositoryNames
                     UNION SELECT repo FROM issue_task WHERE workspace_id = :workspaceId
                     UNION SELECT repo FROM local_review_thread WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId)
                     UNION SELECT lower(repo) FROM review_fix_reply WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId)
+                    UNION SELECT lower(repo) FROM review_fix_approval WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId)
                     UNION SELECT lower(payload ->> '$.comment.repo') FROM task_discussion
                         WHERE turn_id = 'review-comment' AND task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId)
                     UNION SELECT lower(link.value ->> '$.repository') FROM app_settings, json_each(setting_value) link

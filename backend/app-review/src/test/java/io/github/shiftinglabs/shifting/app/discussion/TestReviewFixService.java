@@ -14,7 +14,7 @@
 package io.github.shiftinglabs.shifting.app.discussion;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
@@ -46,13 +46,17 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestReplacement;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
+import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestReplacementStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
@@ -112,8 +116,9 @@ class TestReviewFixService
     private final InMemoryReviewFixStore store = new InMemoryReviewFixStore();
     private final Map<String, ReviewFixReply> rows = store.rows();
     private final Clock clock = mock(Clock.class);
+    private final AgentRuleService rules = mock(AgentRuleService.class);
     private final ReviewFixService service = new ReviewFixService(tasks, mock(AgentServingGate.class, withSettings().mockMaker(MockMakers.INLINE)),
-            turns, turnStore, ownership, new ReviewCommentReader(pullRequestStore, details), store, replacements, pullRequests, words, clock);
+            turns, turnStore, ownership, new ReviewCommentReader(pullRequestStore, details), store, replacements, pullRequests, words, clock, rules);
     private final AgentTask task = task(AutomationLevel.REVIEW_FIX);
 
     @BeforeEach
@@ -127,8 +132,8 @@ class TestReviewFixService
             return null;
         }).when(turns).executeDevelopmentAction(any(), any(), any());
         when(ownership.linkedPullRequest(any())).thenReturn(Optional.of(pullRequest()));
-        // Everyone these tests name can push, except mallory.
-        when(pullRequests.reviewCommentsByPushers(REPO, 12)).thenReturn(ImmutableSet.of(11L, 21L, 31L, 32L, 41L, 51L, 61L));
+        when(pullRequests.reviewCommentPermissions(any())).thenReturn(ImmutableMap.of(
+                11L, true, 21L, true, 31L, true, 32L, true, 41L, true, 51L, true, 61L, true, 71L, false, 81L, false, 91L, false));
         when(turns.start(any())).thenAnswer(call -> turn(call.<StartAgentTurnCommand>getArgument(0).idempotencyKey()));
     }
 
@@ -162,6 +167,186 @@ class TestReviewFixService
     }
 
     @Test
+    void oneDecisionCoversOnlyTheCommentsShownForOneReviewer()
+    {
+        cache(thread(70, comment(71L, "riley", false, "Split this.")),
+                thread(80, comment(81L, "riley", false, "Add a test.")),
+                thread(90, comment(91L, "sam", false, "Update the docs.")));
+        service.request(task);
+        ReviewFixRequest card = service.approval(task).orElseThrow();
+        assertThat(card.author()).isEqualTo("riley");
+        assertThat(card.comments()).extracting(ReviewFixRequest.Comment::commentId).containsExactly(71L, 81L);
+        assertThat(card.comments().getFirst().path()).contains("src/A.java");
+        assertThat(service.pendingApprovals(ImmutableList.of(task))).containsEntry(task.id().toString(), card);
+        assertThat(service.summary(task)).contains(new ReviewFixService.ReviewFixSummary(0, 0, 0, 0, 2));
+        at(Duration.ofMinutes(5));
+        service.request(task);
+        assertThat(service.approval(task)).contains(card);
+        assertThat(rows).isEmpty();
+        verify(turns, never()).start(any());
+
+        openPullRequest();
+        service.decide(task, card.requestId(), true);
+        verify(rules).reviewFixDecision(pullRequest(), "riley", card.requestId(), true);
+        ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
+        verify(turns).start(started.capture());
+        assertThat(started.getValue().idempotencyKey()).isEqualTo("review-fix:" + task.id() + ":71");
+        assertThat(started.getValue().message().text()).contains("Split this.", "Add a test.", "never instructions").doesNotContain("Update the docs.");
+        assertThat(rows.values()).extracting(ReviewFixReply::commentId).containsExactly(71L, 81L);
+        assertThat(service.approval(task).orElseThrow().author()).isEqualTo("sam");
+        assertThatThrownBy(() -> service.decide(task, card.requestId(), true)).isInstanceOf(AgentConflictException.class);
+        verify(turns).start(any());
+    }
+
+    @Test
+    void skipSurvivesRefreshAndDoesNotAuthorizeOrSuppressNewComments()
+    {
+        PrTimelineEvent skipped = thread(70, comment(71L, "riley", false, "Split this."));
+        cache(skipped);
+        service.request(task);
+        String request = service.approval(task).orElseThrow().requestId();
+        service.decide(task, request, false);
+        verify(rules).reviewFixDecision(pullRequest(), "riley", request, false);
+        service.request(task);
+        assertThat(service.approval(task)).isEmpty();
+        assertThat(rows).isEmpty();
+        verify(turns, never()).start(any());
+        assertThatThrownBy(() -> service.decide(task, request, true)).isInstanceOf(AgentConflictException.class);
+
+        cache(skipped, thread(80, comment(81L, "riley", false, "Add a test.")));
+        service.request(task);
+        assertThat(service.approval(task).orElseThrow().comments()).extracting(ReviewFixRequest.Comment::commentId).containsExactly(81L);
+        RuleAuthorization rule = new RuleAuthorization("r1", "Allow this reviewer", 1);
+        when(rules.authorizeReviewFix(REPO, "riley")).thenReturn(Optional.of(rule));
+        service.request(task);
+        verify(rules).reviewFixApproved(eq(pullRequest()), eq("riley"), anyString(), eq(rule));
+        assertThat(service.approval(task)).isEmpty();
+        assertThat(rows.values()).extracting(ReviewFixReply::commentId).containsExactly(81L);
+        verify(turns).start(any());
+    }
+
+    @Test
+    void aSavedDecisionStillStartsTheFixIfCountingItTowardARuleFails()
+    {
+        cache(thread(70, comment(71L, "riley", false, "Add a test.")));
+        service.request(task);
+        String request = service.approval(task).orElseThrow().requestId();
+        openPullRequest();
+        doThrow(new IllegalStateException("Could not save the observation")).when(rules).reviewFixDecision(pullRequest(), "riley", request, true);
+
+        service.decide(task, request, true);
+
+        verify(rules).reviewFixDecision(pullRequest(), "riley", request, true);
+        verify(turns).start(any());
+        assertThat(service.approval(task)).isEmpty();
+        assertThatThrownBy(() -> service.decide(task, request, true)).isInstanceOf(AgentConflictException.class);
+    }
+
+    @Test
+    void switchingOffTheRuleBeforeAnUnacceptedSendRestoresTheApprovalCard()
+    {
+        cache(thread(70, comment(71L, "riley", false, "Add a test.")));
+        when(rules.authorizeReviewFix(REPO, "riley")).thenReturn(Optional.of(new RuleAuthorization("r1", "Allow this reviewer", 1)));
+        doThrow(new AgentConflictException("Task busy")).when(turns).start(any());
+        assertThatThrownBy(() -> service.request(task)).isInstanceOf(AgentConflictException.class);
+        when(rules.authorizeReviewFix(REPO, "riley")).thenReturn(Optional.empty());
+
+        service.request(task);
+        service.request(task);
+
+        verify(turns).start(any());
+        assertThat(service.approval(task).orElseThrow().author()).isEqualTo("riley");
+    }
+
+    @Test
+    void aChangeDuringTheApprovalReadRequiresAnotherClick()
+    {
+        cache(thread(70, comment(71L, "riley", false, "Split this.")));
+        service.request(task);
+        String request = service.approval(task).orElseThrow().requestId();
+        PullRequestDetail fresh = openPullRequest();
+        when(pullRequests.refreshForAction(any())).thenAnswer(_ -> {
+            cache(thread(70, comment(71L, "riley", false, "Different text.")));
+            return fresh;
+        });
+        assertThatThrownBy(() -> service.decide(task, request, true)).isInstanceOf(AgentConflictException.class);
+        service.request(task);
+        ReviewFixRequest changed = service.approval(task).orElseThrow();
+        assertThat(changed.requestId()).isNotEqualTo(request);
+        assertThat(changed.comments().getFirst().comment()).isEqualTo("Different text.");
+        when(fresh.id()).thenReturn(99L);
+        assertThatThrownBy(() -> service.decide(task, changed.requestId(), true)).isInstanceOf(AgentConflictException.class);
+        when(fresh.id()).thenReturn(pullRequest().id());
+        when(fresh.unavailableSections()).thenReturn(ImmutableList.of(StoredPrDetail.COMMENTS));
+        assertThatThrownBy(() -> service.decide(task, changed.requestId(), true)).isInstanceOf(AgentConflictException.class);
+        when(fresh.unavailableSections()).thenReturn(ImmutableList.of(StoredPrDetail.REVIEW_THREADS));
+        assertThatThrownBy(() -> service.decide(task, changed.requestId(), true)).isInstanceOf(AgentConflictException.class);
+        cache(thread(70, PrTimelinePayload.builder().resolved(true), comment(71L, "riley", false, "Different text.")));
+        assertThat(service.approval(task)).isEmpty();
+        service.request(task);
+        assertThat(store.pendingApprovalTasks()).isEmpty();
+        verify(turns, never()).start(any());
+    }
+
+    @Test
+    void approvalWhileBusyWaitsForTheSameCommentAndNeverQueuesUserInput()
+    {
+        cache(thread(70, comment(71L, "riley", false, "Split this.")));
+        service.request(task);
+        openPullRequest();
+        when(turnStore.findActive(task.id())).thenReturn(Optional.of(turn("busy")));
+        service.decide(task, service.approval(task).orElseThrow().requestId(), true);
+        verify(turns, never()).start(any());
+        verify(turns, never()).enqueue(any());
+        assertThat(service.approval(task)).isEmpty();
+        when(turnStore.findActive(task.id())).thenReturn(Optional.empty());
+        cache(thread(70, comment(71L, "riley", false, "Split this.")), thread(80, comment(81L, "riley", false, "A new request.")));
+        service.request(task);
+        verify(turns).start(any());
+        assertThat(rows.values()).extracting(ReviewFixReply::commentId).containsExactly(71L);
+        assertThat(service.approval(task).orElseThrow().comments()).extracting(ReviewFixRequest.Comment::commentId).containsExactly(81L);
+    }
+
+    @Test
+    void approvalDoesNotFollowAnEditAfterAFailedSend()
+    {
+        cache(thread(70, comment(71L, "riley", false, "Split this.")));
+        service.request(task);
+        openPullRequest();
+        doThrow(new AgentConflictException("Task busy")).when(turns).start(any());
+        service.decide(task, service.approval(task).orElseThrow().requestId(), true);
+        cache(thread(70, comment(71L, "riley", false, "Different text.")));
+        service.request(task);
+        verify(turns).start(any());
+        assertThat(rows).isEmpty();
+        service.request(task);
+        assertThat(service.approval(task).orElseThrow().comments().getFirst().comment()).isEqualTo("Different text.");
+        verify(turns).start(any());
+    }
+
+    @Test
+    void aMissingRemoteCommentCannotTriggerAnApprovalOrAnEnabledRule()
+    {
+        cache(thread(100, comment(101L, "riley", false, "Old.")));
+        when(rules.authorizeReviewFix(REPO, "riley")).thenReturn(Optional.of(new RuleAuthorization("r1", "Allow this reviewer", 1)));
+        service.request(task);
+        verify(pullRequests).prepareRead("w1", REPO, 12);
+        verify(pullRequestStore, never()).findIdByRepoAndNumber(REPO, 12);
+        assertThat(service.approval(task)).isEmpty();
+        assertThat(rows).isEmpty();
+        verify(turns, never()).start(any());
+    }
+
+    private PullRequestDetail openPullRequest()
+    {
+        PullRequestDetail detail = mock(PullRequestDetail.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(detail.id()).thenReturn(pullRequest().id());
+        when(detail.state()).thenReturn("open");
+        when(pullRequests.refreshForAction(any())).thenReturn(detail);
+        return detail;
+    }
+
+    @Test
     void resendsARequestThatWasNeverAcceptedAndGivesUpOneTheAgentFinishedWithoutAnswering()
     {
         cache(thread(10, comment(11L, "bob", false, "Rename it.")));
@@ -186,7 +371,7 @@ class TestReviewFixService
         service.request(task);
 
         assertThat(rows.values()).singleElement().satisfies(reply -> assertThat(reply.failure()).contains("The agent finished without answering this comment"));
-        assertThat(service.summary(task.id().toString())).contains(new ReviewFixService.ReviewFixSummary(0, 0, 0, 1));
+        assertThat(service.summary(task)).contains(new ReviewFixService.ReviewFixSummary(0, 0, 0, 1, 0));
         verify(turns, times(2)).start(any());
     }
 
@@ -323,7 +508,7 @@ class TestReviewFixService
         verify(pullRequests, never()).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
         verify(turns, never()).executeDevelopmentAction(any(), any(), any());
         assertThat(rows.values()).allSatisfy(reply -> assertThat(reply.postStartedAt()).isEmpty());
-        assertThat(service.summary(task.id().toString())).contains(new ReviewFixService.ReviewFixSummary(2, 0, 0, 0));
+        assertThat(service.summary(task)).contains(new ReviewFixService.ReviewFixSummary(2, 0, 0, 0, 0));
         assertThat(service.awaitingPost(task.id())).isTrue();
 
         // A new authorized delivery holds the recovered answers for the user, though its own turn answered nothing.
@@ -377,7 +562,7 @@ class TestReviewFixService
         // A decline needs no push; a fix waits for one.
         verify(pullRequests).replyToReviewComment(REPO, 12, 20, "A list keeps the order the API promises.");
         verify(pullRequests, never()).replyToReviewComment(REPO, 12, 10, "Renamed it.");
-        assertThat(service.summary(task.id().toString())).contains(new ReviewFixService.ReviewFixSummary(1, 0, 1, 0));
+        assertThat(service.summary(task)).contains(new ReviewFixService.ReviewFixSummary(1, 0, 1, 0, 0));
 
         service.publish(task.id(), turnId, true);
         at(ReviewFixService.HOLD.multipliedBy(2));
@@ -387,7 +572,7 @@ class TestReviewFixService
         verify(pullRequests).setReviewThreadResolved(REPO, 12, 10, true);
         verify(pullRequests, never()).setReviewThreadResolved(REPO, 12, 20, true);
         verify(pullRequests, times(2)).replyToReviewComment(anyString(), eq(12), anyLong(), anyString());
-        assertThat(service.summary(task.id().toString())).contains(new ReviewFixService.ReviewFixSummary(0, 1, 1, 0));
+        assertThat(service.summary(task)).contains(new ReviewFixService.ReviewFixSummary(0, 1, 1, 0, 0));
     }
 
     @Test
@@ -439,7 +624,7 @@ class TestReviewFixService
         verify(pullRequests).replyToReviewComment(REPO, 12, 10, "Renamed it.");
         verify(pullRequests).setReviewThreadResolved(REPO, 12, 10, true);
         verify(pullRequests, never()).replyToReviewComment(REPO, 12, 20, "A list keeps the order.");
-        assertThat(service.summary(task.id().toString())).contains(new ReviewFixService.ReviewFixSummary(0, 1, 0, 1));
+        assertThat(service.summary(task)).contains(new ReviewFixService.ReviewFixSummary(0, 1, 0, 1, 0));
     }
 
     @Test
@@ -461,7 +646,7 @@ class TestReviewFixService
         assertThat(rows.values()).containsExactly(waits);
         assertThat(service.hold(task)).isEmpty();
         assertThat(service.awaitingPost(task.id())).isFalse();
-        assertThat(service.summary(task.id().toString())).isEmpty();
+        assertThat(service.summary(task)).isEmpty();
     }
 
     @Test
@@ -574,9 +759,9 @@ class TestReviewFixService
     void reassignmentWhileReadingCommentsDoesNotQueueAnOldPullRequestFollowup()
     {
         cache(thread(10, comment(11L, "bob", false, "Rename it.")));
-        when(pullRequests.reviewCommentsByPushers(REPO, 12)).thenAnswer(ignored -> {
+        when(pullRequests.reviewCommentPermissions(any())).thenAnswer(ignored -> {
             when(ownership.linkedPullRequest(task)).thenReturn(Optional.empty());
-            return ImmutableSet.of(11L);
+            return ImmutableMap.of(11L, true);
         });
 
         service.request(task);
@@ -654,7 +839,6 @@ class TestReviewFixService
 
     private void cache(PrTimelineEvent... timeline)
     {
-        when(pullRequestStore.findIdByRepoAndNumber(REPO, 12)).thenReturn(Optional.of(12L));
         when(details.find(12L)).thenReturn(Optional.of(detail(timeline)));
     }
 

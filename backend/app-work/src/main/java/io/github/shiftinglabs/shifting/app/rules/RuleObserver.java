@@ -230,7 +230,7 @@ public class RuleObserver
         LocalDate today = LocalDate.ofInstant(now, ZoneId.systemDefault());
         Map<String, Integer> started = new HashMap<>();
         records.forEach((id, record) -> started.put(id, (int) record.stream()
-                .filter(run -> run.suggestion() && run.skipped().isEmpty() && !run.key().contains(":ready:")
+                .filter(run -> run.suggestion() && run.skipped().isEmpty() && !run.key().contains(":ready:") && !run.key().contains(":review-fix:")
                         && LocalDate.ofInstant(run.occurredAt(), ZoneId.systemDefault()).equals(today)).count()));
         // What a rule takes care of, so that no other rule does it again or counts it as the user's own work.
         Set<String> taken = new HashSet<>();
@@ -434,8 +434,8 @@ public class RuleObserver
                         .collect(toImmutableList());
             }
             case TASK_READY -> readyTasks();
-            // Provider approvals enter through the same rule registry at their request boundary, rather than polling here.
-            case PERMISSION_REQUESTED -> ImmutableList.of();
+            // Permission decisions are made and recorded where a request arises.
+            case PERMISSION_REQUESTED, REVIEW_FIX_REQUESTED -> ImmutableList.of();
         };
     }
 

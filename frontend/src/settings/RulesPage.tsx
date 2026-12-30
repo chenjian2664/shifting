@@ -21,7 +21,7 @@ import type { BriefRulesDto, BuiltInRuleDto } from '../artifacts/contracts';
 import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
 import AddRuleDialog, { changeStandards, FOLLOWERS, instructionName, RULE_KINDS, ruleLines, type RuleKind, type RuleWorkspace } from '../rules/AddRuleDialog';
-import { jobDoes, lookFirst, RULE_EVENTS, ruleJob, ruleLabel, rulePlace, runAnswer, runOutcome, sendsItself, stoppedWords } from '../rules/ruleWords';
+import { lookFirst, RULE_EVENTS, ruleJob, ruleLabel, rulePlace, runAnswer, runOutcome, sendsItself, stoppedWords } from '../rules/ruleWords';
 import { useAsyncAction } from '../useAsyncAction';
 import type {
   AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentRuleVerdict, AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel,
@@ -366,7 +366,8 @@ function RuleSays({ rule, mode = 'OBSERVE' }: Pick<AgentRuleDto, 'rule'> & Parti
     <dt>When</dt><dd>{RULE_EVENTS[rule.event]}{where === '' ? '' : ` · ${where}`}</dd>
     <dt>Does</dt><dd>{ruleJob({ rule, mode }).does}</dd>
     {rule.action === 'ANSWER' && <><dt>Starts</dt><dd>5 minutes after the last comment on the code by someone who can push, at most 3 times a day</dd></>}
-    <dt>Counts</dt><dd>When {RULE_AGREEMENTS[rule.agreement]} within {rule.withinDays} days</dd>
+    <dt>Counts</dt><dd>{rule.event === 'REVIEW_FIX_REQUESTED' ? 'Each approval counts once. Skipping a request restarts the count.'
+      : `When ${RULE_AGREEMENTS[rule.agreement]} within ${rule.withinDays} days`}</dd>
   </dl>;
 }
 
@@ -479,14 +480,14 @@ function TurnOnRule({ rule: { rule }, onTurnOn, onCancel }: { rule: AgentRuleDto
       <div className="setw-rule-name">{rule.name}</div>
       <div>When: {RULE_EVENTS[rule.event]}</div>
       <div>Where: {filters(rule) || 'every repository'}</div>
-      <div>Does: {jobDoes(rule.action)}</div>
+      <div>Does: {ruleJob({ rule, mode: 'OBSERVE' }).does}</div>
       {rule.body.trim() !== '' && <div className="setw-rule-instructions">
         <div className="setw-rule-name">{rule.action === 'REVIEW' ? 'Review instructions' : rule.action === 'CHECK' ? 'Fix instructions' : 'Notes (not enforced)'}</div>
         {rule.body}
       </div>}
       {rule.action !== 'REVIEW' && <div>Only the event and the places shown here decide when it acts. Conditions written in notes are not enforced.</div>}
       {rule.action === 'MERGE' && <div>It checks again that the pull request is yours, approved and passing before it merges.</div>}
-      {rule.action === 'ALLOW' && <div>It allows only the listed operation and exact hosts for each matching request.</div>}
+      {rule.event === 'PERMISSION_REQUESTED' && <div>It allows only the listed operation and exact hosts for each matching request.</div>}
       {rule.action === 'CHECK' && <div>The task still asks before it pushes, unless Decide for me allows pushes.</div>}
       {rule.action === 'RERUN' && <div>It leaves a failure your change caused to you.</div>}
       {(rule.action === 'MERGE' || rule.action === 'RERUN') && !rule.ownedLines && <div>Works where you have write access, also in repositories you do not watch.</div>}

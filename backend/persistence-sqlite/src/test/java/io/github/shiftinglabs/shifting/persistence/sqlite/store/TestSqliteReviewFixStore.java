@@ -13,14 +13,26 @@
  */
 package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixApproval;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestSqliteReviewFixStore
         extends AbstractTestTransactionalSqliteStore
@@ -29,6 +41,75 @@ class TestSqliteReviewFixStore
 
     @Autowired
     private SqliteReviewFixStore store;
+
+    @Autowired
+    private SqliteAgentTaskStore tasks;
+
+    @Autowired
+    private EntityManager entities;
+
+    @Test
+    void refreshOnlyReplacesPendingRequestsAndEditsNeedNewDecisions()
+    {
+        ReviewFixApproval first = ReviewFixApproval.pending("one", "owner/repo", 12, 11, "reviewer", "first", NOW);
+        ReviewFixApproval second = ReviewFixApproval.pending("one", "owner/repo", 12, 21, "reviewer", "second", NOW);
+        ReviewFixApproval third = ReviewFixApproval.pending("one", "owner/repo", 12, 31, "other", "third", NOW.plusSeconds(2));
+        ReviewFixApproval elsewhere = ReviewFixApproval.pending("two", "owner/repo", 12, 11, "reviewer", "first", NOW);
+        store.replacePendingApprovals("one", ImmutableList.of(second, first, third));
+        store.replacePendingApprovals("two", ImmutableList.of(elsewhere));
+        entities.clear();
+        assertThat(store.approvals("one")).containsExactly(first, second, third);
+        assertThat(store.pendingApprovalTasks()).containsExactlyInAnyOrder("one", "two");
+        assertThat(store.listByTask("one")).isEmpty();
+
+        ReviewFixApproval approved = first.decide(true, NOW.plusSeconds(10));
+        ReviewFixApproval skipped = second.decide(false, NOW.plusSeconds(12));
+        store.saveApprovals(ImmutableList.of(approved, skipped));
+        store.replacePendingApprovals("one", ImmutableList.of());
+        entities.clear();
+        assertThat(store.approvals("one")).containsExactly(approved, skipped);
+        assertThat(store.pendingApprovalTasks()).containsExactly("two");
+
+        ReviewFixApproval edit = ReviewFixApproval.pending("one", "owner/repo", 12, 11, "reviewer", "edited", NOW.plusSeconds(15));
+        store.replacePendingApprovals("one", ImmutableList.of(edit));
+        entities.clear();
+        assertThat(store.approvals("one")).containsExactly(skipped, edit);
+        assertThat(store.approvals("two")).containsExactly(elsewhere);
+        assertThatThrownBy(() -> store.saveApprovals(ImmutableList.of(approved))).isInstanceOf(IllegalStateException.class).hasMessageContaining("changed");
+    }
+
+    @Test
+    void deletesPendingAndDecidedCommentsWithTheirTask()
+    {
+        AgentTask task = created(TaskId.random(), Optional.of("workspace"), true, "Answer reviews", AgentLaneId.CODEX_CLI,
+                new RepositoryIdentity("owner", "repo"), Path.of("/tmp/shifting-review-worktree"), AgentPermissionPolicy.AUTO, NOW);
+        tasks.insert(task);
+        String id = task.id().toString();
+        ReviewFixApproval first = ReviewFixApproval.pending(id, "owner/repo", 12, 11, "reviewer", "first", NOW);
+        ReviewFixApproval second = ReviewFixApproval.pending(id, "owner/repo", 12, 21, "other", "second", NOW);
+        store.replacePendingApprovals(id, ImmutableList.of(first, second));
+        store.saveApprovals(ImmutableList.of(first.decide(false, NOW)));
+        tasks.delete(task.id());
+        entities.clear();
+
+        assertThat(store.approvals(id)).isEmpty();
+        assertThat(store.pendingApprovalTasks()).isEmpty();
+    }
+
+    @Test
+    void releasesOnlyAnUnsentBatch()
+    {
+        ReviewFixReply first = ReviewFixReply.requested("task-1", "owner/repo", 12, 10, 11, "review-fix:task-1:11", NOW);
+        ReviewFixReply second = ReviewFixReply.requested("task-1", "owner/repo", 12, 20, 21, "review-fix:task-1:21", NOW);
+        store.insertIfAbsent(first);
+        store.insertIfAbsent(second);
+        store.discardUnsent(ImmutableList.of(first));
+        entities.flush();
+        entities.clear();
+        assertThat(store.listByTask("task-1")).containsExactly(second);
+        store.update(second.answered("Done", true));
+        assertThatThrownBy(() -> store.discardUnsent(ImmutableList.of(second))).isInstanceOf(IllegalStateException.class);
+    }
 
     @Test
     void keepsTheFirstRequestOfACommentAndEveryStepOfItsReply()

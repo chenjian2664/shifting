@@ -15,7 +15,7 @@ import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, controlTimers, element, runScenarios, settle, until } from '../../fixtures/harness';
 import type { AppNotice } from '../../notices/contracts';
-import type { AgentRuleDto, AssistantCalendarOfferDto, AssistantItemDto, AssistantReportDto, Bridge, HeldReviewReplyDto } from '../../types';
+import type { AgentRuleDto, AssistantCalendarOfferDto, AssistantItemDto, AssistantReportDto, Bridge, HeldReviewReplyDto, ReviewFixApprovalDto } from '../../types';
 import { BUILT_IN, foundIn, ruleNotice, ruleOf, startNotice } from '../../rules/fixtures/builtInRules';
 import { NoticeCard } from '../Cards';
 import { DurableReportCard, ResultCard } from '../ResultCards';
@@ -849,6 +849,83 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         button('Undo', card.host).click();
         await settle();
         assert(card.host.querySelector('.assistant-card__verdict')?.textContent === summary, 'Undo brings the card back as it was');
+      }
+      finally { card.dispose(); }
+    }],
+    ['shows exactly what Auto-Review fix would handle and sends only the decision on those comments', async () => {
+      const notice = { ...REPLIES, id: 'review-fix:task-2:snapshot', message: 'Let Auto-Review fix handle @riley’s 2 comments?' };
+      const request: ReviewFixApprovalDto = { requestId: 'snapshot', repo: 'acme/warehouse', number: 4530, author: 'riley', comments: [
+        { commentId: 11, path: 'src/Reader.java', line: 12, comment: '<b>Test the empty case?</b>', url: HELD[0].url },
+        { commentId: 12, path: null, line: null, comment: 'Could this be a map?', url: null },
+      ] };
+      const previous = window.bridge;
+      const decisions: string[] = [];
+      let unavailable = true;
+      let changed = true;
+      window.bridge = { ...previous,
+        readReviewFixApproval: async (task, workspace) => {
+          assert(task === 'task-2' && workspace === 'ws1', 'The comments belong to this task and workspace');
+          if (unavailable) throw new Error('Temporarily unavailable');
+          return request;
+        },
+        decideReviewFix: async (task, workspace, id, approve) => {
+          if (changed) throw new Error('These review comments changed.');
+          decisions.push(`${task} ${workspace} ${id} ${approve}`);
+        },
+      };
+      try {
+        const card = render(notice);
+        try {
+          await settle();
+          assert(card.host.textContent?.includes('Temporarily unavailable') && !card.host.textContent.includes('Approve and fix'), 'Only a readable request can be approved');
+          unavailable = false;
+          button('Try again', card.host).click();
+          await until(() => card.host.textContent?.includes('Approve and fix') === true, 'The request loads');
+          const text = card.host.textContent ?? '';
+          assert(text.includes('@riley doesn’t have push access to acme/warehouse') && text.includes('#4530') && request.comments.every(item => text.includes(item.comment)),
+            `The user sees the scope and both comments as literal text: ${text}`);
+          assert(card.host.querySelector('a[title="src/Reader.java:12"]')?.getAttribute('href') === HELD[0].url, 'The file and line link to the thread');
+          const yes = button('Approve and fix', card.host);
+          assert(yes.hasAttribute('data-click-only') && decisions.length === 0, 'The card shortcut cannot approve');
+          yes.click(); await settle();
+          assert(card.host.textContent?.includes('These review comments changed.') && card.cleared() === 0, 'A failed decision stays visible');
+          changed = false;
+          yes.click(); await settle();
+          assert(decisions.join() === 'task-2 ws1 snapshot true' && card.cleared() === 1 && !card.host.textContent?.includes('Approve and fix'),
+            'Approval names this request and removes the button even before its notice goes');
+        }
+        finally { card.dispose(); }
+        const skip = render(notice);
+        try {
+          await settle();
+          button('Skip', skip.host).click(); await settle();
+          assert(decisions.at(-1) === 'task-2 ws1 snapshot false' && skip.cleared() === 1, 'Skip declines only these comments');
+        }
+        finally { skip.dispose(); }
+        for (const stale of [null, { ...request, requestId: 'newer' }]) {
+          window.bridge.readReviewFixApproval = async () => stale;
+          const old = render(notice);
+          try {
+            await settle();
+            assert(old.host.textContent?.includes('Approval no longer needed') && !old.host.textContent.includes('Approve and fix'), 'No decision on missing or changed comments');
+          }
+          finally { old.dispose(); }
+        }
+      }
+      finally { window.bridge = previous; }
+    }],
+    ['offers future approvals for just this reviewer and repository, with a separate explicit decision', async () => {
+      const rule = foundIn(BUILT_IN.answer, 'acme/warehouse', { name: 'Approve Auto-Review fix for @riley', event: 'REVIEW_FIX_REQUESTED', action: 'ALLOW', agreement: 'ALLOWED', authors: ['riley'] });
+      const before = calls.length;
+      const card = render(ruleNotice(rule, 5));
+      try {
+        const text = card.host.textContent ?? '';
+        assert(text.includes('Let Auto-Review fix handle @riley’s comments in acme/warehouse from now on?') && text.includes('You approved the last 5 requests'),
+          `The question names the reviewer, scope and evidence: ${text}`);
+        const yes = button('Yes, from now on', card.host);
+        assert(yes.hasAttribute('data-click-only') && calls.length === before, 'The rule is off until clicked');
+        yes.click(); await settle();
+        assert(calls.at(-1) === `on ${rule.id} TURN_ON ${rule.version}` && card.cleared() === 1, 'The user turns on the rule as shown');
       }
       finally { card.dispose(); }
     }],

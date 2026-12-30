@@ -61,7 +61,7 @@ public record GitHubReviewThreadsResponse(Optional<Repository> repository)
 
     public record Comment(Optional<Long> databaseId, Optional<Review> pullRequestReview) {}
 
-    public record Review(boolean authorCanPushToRepository) {}
+    public record Review(Optional<Boolean> authorCanPushToRepository) {}
 
     public record PageInfo(boolean hasNextPage, Optional<String> endCursor) {}
 }

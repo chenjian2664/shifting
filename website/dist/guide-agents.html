@@ -426,6 +426,23 @@
               </li>
             </ul>
             <p>
+              <strong>Auto-Review fix</strong> handles new, unresolved comments
+              on current lines from reviewers who can push and from repository
+              bots. When a reviewer can’t push, <strong>Decide</strong> and the
+              pull request page show an approval card for that reviewer.
+              Choose <strong>Approve and fix</strong>
+              to let the agent check those comments, push fixes and prepare
+              replies, or <strong>Skip</strong> to leave them for yourself.
+              Approval covers only the comments shown.
+            </p>
+            <p>
+              After you approve five requests in a row from the same reviewer
+              in the same repository, the Assistant offers to approve future
+              requests from that reviewer there. A skip resets the count.
+              The rule starts only when you accept it. You can turn it off in
+              <strong>Settings → Agents → Rules</strong>.
+            </p>
+            <p>
               To have every task reviewed before it publishes, turn on
               <strong>Reviewer</strong> under <strong>Workflow</strong> in a
               repository’s <strong>Model overrides</strong>. Once a task’s work
@@ -983,6 +1000,13 @@
                 you. A summary such as <strong>Allowed 3 requests under Build
                 access</strong> records permission, not whether the work
                 succeeded.
+              </li>
+              <li>
+                A <code>review-fix-requested</code> rule with <code>does:
+                allow</code> and <code>agrees-when: allowed</code> needs one
+                GitHub login in <code>authors</code> and one repository in
+                <code>repositories</code>. It applies only to tasks with
+                <strong>Auto-Review fix</strong> enabled.
               </li>
               <li>
                 With <code>owned-lines: true</code>, a rule works only in

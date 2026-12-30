@@ -296,6 +296,7 @@ public class CompanionHomeReader
         Set<String> held = ImmutableSet.copyOf(view.heldNotices());
         // Answers to reviewers are sent from the Mac, which shows what they change. Here the comments wait as if no agent had answered them.
         List<AppNotice> current = notices.listed().stream().filter(notice -> !notice.id().startsWith(AppNoticeService.ANSWERS_NOTICE))
+                .filter(notice -> !notice.id().startsWith(AppNoticeService.REVIEW_FIX_NOTICE))
                 .filter(notice -> notice.expiresAt().filter(at -> !at.isAfter(now)).isEmpty() && !held.contains(notice.id()))
                 .collect(toImmutableList());
         List<RunningTask> working = running.current();

@@ -1007,6 +1007,15 @@ export type AgentMetricsDto = {
   counters?: ToolCountersDto;
 };
 
+/** The exact comments from one reviewer that the user may give to Auto-Review fix. */
+export type ReviewFixApprovalDto = {
+  requestId: string;
+  repo: string;
+  number: number;
+  author: string;
+  comments: { commentId: number; path: string | null; line: number | null; url: string | null; comment: string }[];
+};
+
 /** A reply Auto-Review fix holds for the user to check before it posts. */
 export type HeldReviewReplyDto = {
   commentId: number;
@@ -1091,6 +1100,8 @@ export type AnswersClickDto = { head: string; replies: Record<number, string>; p
 export type SentAnswersDto = { commits: number; replies: number; failed: number; changing: boolean };
 
 export type ReviewFixSummaryDto = {
+  /** Comments waiting for permission to start a fix. */
+  approvals: number;
   /** Asked of the agent and not yet answered or posted. */
   waiting: number;
   fixed: number;
@@ -2032,7 +2043,7 @@ export type AgentSkillDto = AgentSkillInput & {
 };
 
 export type AgentRuleEvent = 'REVIEW_REQUESTED' | 'PULL_REQUEST_UPDATED' | 'ISSUE_ASSIGNED' | 'PULL_REQUEST_BEHIND' | 'PULL_REQUEST_MERGED' | 'PERMISSION_REQUESTED' | 'PULL_REQUEST_READY'
-  | 'CHORE_WAITING' | 'CHECKS_FAILED' | 'TASK_READY' | 'REVIEWER_COMMENTED';
+  | 'CHORE_WAITING' | 'CHECKS_FAILED' | 'TASK_READY' | 'REVIEWER_COMMENTED' | 'REVIEW_FIX_REQUESTED';
 export type AgentRuleAction = 'REVIEW' | 'TASK' | 'REBASE' | 'BACKPORT' | 'ALLOW' | 'MERGE' | 'FIX' | 'CHECK' | 'RERUN' | 'ANSWER';
 export type AgentRuleAgreement = 'REVIEWED' | 'STARTED_TASK' | 'UPDATED_BRANCH' | 'OPENED_BACKPORT' | 'ALLOWED' | 'MERGED' | 'ASKED_FOR_CHANGES'
   | 'RERAN_CHECKS' | 'SENT_ANSWERS';
@@ -4020,6 +4031,8 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   markAgentTaskFailed: (taskId: string, workspaceId: string, reason: string) => Promise<AgentTaskDto>;
   /** Stops the task's merge while it waits for its delay; it stays stopped. */
   cancelAgentAutoMerge: (taskId: string, workspaceId: string) => Promise<AgentTaskDto>;
+  readReviewFixApproval: (taskId: string, workspaceId: string) => Promise<ReviewFixApprovalDto | null>;
+  decideReviewFix: (taskId: string, workspaceId: string, requestId: string, approve: boolean) => Promise<void>;
   /** The replies Auto-Review fix holds for the user to check before they post. */
   readHeldReviewReplies: (taskId: string, workspaceId: string) => Promise<HeldReviewReplyDto[]>;
   /** Posts the held replies now instead of when their hold ends; returns those still held. */

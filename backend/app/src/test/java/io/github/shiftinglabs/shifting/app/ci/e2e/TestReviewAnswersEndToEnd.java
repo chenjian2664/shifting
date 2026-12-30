@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentResourceService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
+import io.github.shiftinglabs.shifting.agent.core.AutomationLevel;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
@@ -35,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.answers.AnswersView;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
+import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestWriteClient;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
@@ -289,6 +291,40 @@ class TestReviewAnswersEndToEnd
     {
         task().ifPresent(task -> turns.stopRuntime(task.id(), turns.stopImpact(task.id()).generation()));
         harness.close();
+    }
+
+    @Test
+    void autoReviewFixWaitsForTheReviewerCardAndThenStartsOneTurn(@Autowired ReviewFixService fixes)
+            throws Exception
+    {
+        var launch = new PullRequestTaskService.Launch(ScriptedAgent.LANE.value(), "scripted", Optional.empty(), Optional.of(AutomationLevel.REVIEW_FIX), Optional.empty());
+        AgentTask task = pullRequestTasks.assign(fixture.workspaceId(), pr.repoFullName(), pr.number(), false, Optional.of(launch));
+        written = clock.instant();
+        save(repository.initialHeadSha());
+        doReturn(ImmutableMap.of(RENAME, false, WHY, false)).when(reads).reviewCommentPermissions(any());
+        doAnswer(call -> reads.getPullRequestDetail(call.getArgument(0))).when(reads).refreshForAction(any());
+        fixes.request(task);
+        assertThat(agent.turns()).isEmpty();
+
+        String path = "/agent/tasks/" + task.id() + "/review-fix-approval";
+        JsonNode request = json.readTree(mvc.perform(get(path).param("workspaceId", fixture.workspaceId()).header(AgentController.SESSION_HEADER, SESSION))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        String id = request.path("requestId").asText();
+        assertThat(request.path("author").asText()).isEqualTo("riley");
+        assertThat(request.at("/comments/0/comment").asText()).isEqualTo("Say whose target it is.");
+        assertThat(request.at("/comments/1/path").asText()).isEqualTo("last.txt");
+        assertThat(notices()).singleElement().satisfies(notice -> {
+            assertThat(notice.path("id").asText()).isEqualTo("review-fix:" + task.id() + ":" + id);
+            assertThat(notice.path("kind").asText()).isEqualTo("APPROVAL");
+        });
+
+        agent.enqueueReported(pr, _ -> {}, new DevelopmentResultReport(false, Optional.of("Waiting for the next change.")));
+        mvc.perform(post(path).param("workspaceId", fixture.workspaceId()).header(AgentController.SESSION_HEADER, SESSION).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(ImmutableMap.of("requestId", id, "approve", true)))).andExpect(status().isNoContent());
+        await(() -> !agent.turns().isEmpty() && turnStore.findActive(task.id()).isEmpty());
+        assertThat(agent.turns()).singleElement().satisfies(turn -> assertThat(turn.message()).contains("Say whose target it is.", "Why does this file exist?"));
+        mvc.perform(get(path).param("workspaceId", fixture.workspaceId()).header(AgentController.SESSION_HEADER, SESSION)).andExpect(status().isNoContent());
+        assertThat(notices()).noneMatch(notice -> notice.path("id").asText().startsWith("review-fix:"));
     }
 
     @Test

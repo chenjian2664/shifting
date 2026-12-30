@@ -90,6 +90,7 @@ import {
   parseAgentTask,
   parseHeldReviewReplies,
   parseReviewAnswers,
+  parseReviewFixApproval,
   parseSentAnswers,
   parsePullRequestTaskLink,
   parseAgentTaskActivity,
@@ -1539,6 +1540,11 @@ function registerIpc(): void {
   ipcMain.handle('agent:task:auto-merge:cancel', (_event, taskId: string, workspaceId: string) =>
     backendJson(taskUrl(taskId, '/auto-merge/cancel', { workspaceId }), { method: 'POST' })
       .then((task) => parseAgentTask(task)));
+  ipcMain.handle('agent:task:review-fix-approval', (_event, taskId: string, workspaceId: string) =>
+    backendJson(taskUrl(taskId, '/review-fix-approval', { workspaceId })).then(parseReviewFixApproval));
+  ipcMain.handle('agent:task:review-fix-approval:decide', async (_event, taskId: string, workspaceId: string, requestId: string, approve: boolean) => {
+    await backendJson(taskUrl(taskId, '/review-fix-approval', { workspaceId }), jsonInit('POST', { requestId, approve }));
+  });
   ipcMain.handle('agent:task:review-replies', (_event, taskId: string, workspaceId: string) =>
     backendJson(taskUrl(taskId, '/review-replies', { workspaceId })).then(parseHeldReviewReplies));
   for (const step of ['post', 'keep'] as const) {

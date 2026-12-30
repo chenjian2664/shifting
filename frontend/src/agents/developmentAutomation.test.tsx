@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AutomationControl, AutomationSlider, CiProviderRow } from './AutomationControl';
 import { automationNow, automationSteps, includesLevel, LOCAL_COMMITS_ONLY, developmentQuestion, mergeLabel, stoppingEndsDevelopment } from './developmentAutomation';
-import { parseAgentTask, parseAgentTurn, parseDevelopmentAutomation, parseDevelopmentResult } from './contracts';
+import { parseAgentTask, parseAgentTurn, parseDevelopmentAutomation, parseDevelopmentResult, parseReviewFixApproval } from './contracts';
 import { parseAgentEventSequence } from './events';
 import { canComplete, canQueue, canSend, canSteer, createTaskCreationTracker, initialAgentTaskState, runtimeStatus } from './model';
 import contracts from './fixtures/agent-contracts-v1.json';
@@ -69,7 +69,10 @@ it('marks each step done, running, waiting or needing you from what the task rep
   expect(stopped.COMMIT?.state).toBe('done');
   expect(automationSteps({ ...base, failure: 'Automation stopped. Check for private information: held' }).DRAFT_PR?.state).toBe('attention');
   expect(automationSteps({ ...base, level: 'CI_FIX', failure: 'Automation stopped. Send another message to continue.' }).COMMIT?.state).toBe('attention');
-  const review = { waiting: 0, fixed: 0, declined: 0, needsYou: 0 };
+  const review = { approvals: 0, waiting: 0, fixed: 0, declined: 0, needsYou: 0 };
+  expect(automationSteps(base).REVIEW_FIX?.note).toBe('waiting for review comments');
+  expect(automationSteps({ ...base, reviewFix: { ...review, approvals: 1 } }).REVIEW_FIX).toEqual({ state: 'attention', note: '1 comment needs approval' });
+  expect(automationSteps({ ...base, reviewFix: { ...review, approvals: 2, waiting: 1 } }).REVIEW_FIX?.note).toBe('2 comments need approval');
   expect(automationSteps({ ...base, reviewFix: { ...review, waiting: 2 } }).REVIEW_FIX).toEqual({ state: 'running', note: 'fixing 2 comments' });
   // The review before publishing shows on the step it holds back: the draft PR, or the commit when work stays local.
   expect(automationSteps({ ...base, delivered: true, reviewRound: { stage: 'REVIEWING', comments: 0 } }).DRAFT_PR)
@@ -97,6 +100,16 @@ it('marks each step done, running, waiting or needing you from what the task rep
   expect(() => parseAgentTask({ ...contracts.task, autoMerge: { ...ready, state: 'SOON' } })).toThrow();
   expect(parseAgentTask({ ...contracts.task, reviewFix: { ...review, fixed: 1 } }).reviewFix).toEqual({ ...review, fixed: 1 });
   expect(() => parseAgentTask({ ...contracts.task, reviewFix: { ...review, fixed: '1' } })).toThrow();
+});
+
+it('only forwards the comments and scope of a pending review fix to the card', () => {
+  const comment = { commentId: 17, path: 'src/Reader.java', line: 91, url: null, comment: 'Test the empty case?' };
+  const request = { requestId: 'snapshot', repo: 'acme/warehouse', number: 12, author: 'riley', comments: [comment] };
+  expect(parseReviewFixApproval({ ...request, extra: true, comments: [{ ...comment, extra: true }] })).toEqual(request);
+  expect(parseReviewFixApproval(null)).toBeNull();
+  expect(() => parseReviewFixApproval({ ...request, requestId: null })).toThrow();
+  expect(() => parseReviewFixApproval({ ...request, comments: [] })).toThrow();
+  expect(() => parseReviewFixApproval({ ...request, comments: [{ ...comment, comment: null }] })).toThrow();
 });
 
 it('counts down a waiting merge in the status pill, whose square stops it', () => {

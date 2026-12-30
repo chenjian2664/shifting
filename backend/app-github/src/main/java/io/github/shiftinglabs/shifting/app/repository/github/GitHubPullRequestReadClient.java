@@ -164,9 +164,9 @@ public class GitHubPullRequestReadClient
         return discussions.fetchReviewComments(pat, pr, reviewId);
     }
 
-    public Set<Long> latestReviewCommentsByPushers(String pat, PullRequestRef pr)
+    public Map<Long, Boolean> latestReviewCommentPermissions(String pat, PullRequestRef pr)
     {
-        return discussions.latestReviewCommentsByPushers(pat, pr);
+        return discussions.latestReviewCommentPermissions(pat, pr);
     }
 
     public String findReviewThreadId(String pat, PullRequestRef pr, long rootCommentId)

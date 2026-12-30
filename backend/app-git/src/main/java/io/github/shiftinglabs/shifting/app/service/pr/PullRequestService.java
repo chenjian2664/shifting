@@ -1443,10 +1443,20 @@ public class PullRequestService
         return gitHub.fetchReviewHistory(route.target().access().token(), route.ref());
     }
 
-    /** The latest comment of each review thread whose author can push to the repository, read from GitHub now. */
+    /** Push access by latest comment id on each current, unresolved thread, using the workspace's account. */
+    public Map<Long, Boolean> reviewCommentPermissions(PullRequestRead route)
+    {
+        checkArgument(route.target().access().server().equals(HostingServer.GITHUB_COM), "Review comment permissions require GitHub.com");
+        return gitHub.latestReviewCommentPermissions(route.target().access().token(), route.ref());
+    }
+
+    /** The latest comment of each current, unresolved review thread whose author can push to the repository. */
     public Set<Long> reviewCommentsByPushers(String repo, int number)
     {
-        return gitHub.latestReviewCommentsByPushers(credentialService.resolveGitHubToken(), parseRef(repo, number));
+        return gitHub.latestReviewCommentPermissions(credentialService.resolveGitHubToken(), parseRef(repo, number)).entrySet().stream()
+                .filter(Map.Entry::getValue)
+                .map(Map.Entry::getKey)
+                .collect(toImmutableSet());
     }
 
     public void setReviewThreadResolved(String repo, int number, long rootCommentId, boolean resolved)

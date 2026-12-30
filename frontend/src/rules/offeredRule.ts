@@ -12,15 +12,17 @@
  * limitations under the License.
  */
 import type { AgentRuleDefinitionDto } from '../types';
-import { jobDoes, RULE_EVENTS } from './ruleWords';
+import { jobDoes, RULE_EVENTS, ruleJob } from './ruleWords';
 
 const oneOf = (parts: string[]): string => parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} or ${parts[parts.length - 1]}`;
 const inside = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1);
 
 /** A checked rule in one sentence: when it acts, where, and what it does. Null for one that says more than that, whose file is shown then. */
-export function ruleSays({ event, action, repositories, paths, labels, authors, hosts, operations, ownedLines, withinDays }: AgentRuleDefinitionDto): string | null {
+export function ruleSays(rule: AgentRuleDefinitionDto): string | null {
+  const { event, action, repositories, paths, labels, authors, hosts, operations, ownedLines, withinDays } = rule;
   // Twin of RuleText's days where a file names none.
   if (hosts.length > 0 || operations.length > 0 || ownedLines || withinDays !== (action === 'BACKPORT' ? 7 : 3)) return null;
+  if (event === 'REVIEW_FIX_REQUESTED') return ruleJob({ rule, mode: 'OBSERVE' }).does;
   const where = [
     repositories.length > 0 ? ` in ${oneOf(repositories)}` : '',
     labels.length > 0 ? `, labeled ${oneOf(labels)}` : '',

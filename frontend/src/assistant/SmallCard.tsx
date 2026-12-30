@@ -58,7 +58,7 @@ export function SmallCard({ notice, children }: { notice: AppNotice; children: R
 /** Puts the caret in the details' answer, or on its button where nothing is written. That may allow what nobody has read yet, so what led there is not pressed twice. */
 export function focusAnswer(): void {
   pressedAway();
-  document.querySelector<HTMLElement>('.mw-agent :is(textarea, .assistant-button.is-primary)')?.focus();
+  document.querySelector<HTMLElement>('.mw-agent :is(textarea, .assistant-button.is-primary:not([data-click-only]))')?.focus();
 }
 
 /**
@@ -98,7 +98,7 @@ export function SmallAsk({ id, icon: Icon, tone, who, action, side, text, needs 
       if (!event.metaKey || event.key !== 'Enter') return;
       event.preventDefault();
       event.stopPropagation();
-      event.currentTarget.querySelector<HTMLButtonElement>('.assistant-button.is-primary:not(:disabled)')?.click();
+      event.currentTarget.querySelector<HTMLButtonElement>('.assistant-button.is-primary:not(:disabled, [data-click-only])')?.click();
     }}>
       {waits && <WaitingEdge />}
       <div className="small-card__line"><Icon className={`is-${tone}`} aria-hidden="true" /><span>{who !== undefined && <span className="small-card__who">{who} </span>}{action}</span><span className="small-card__end">{side}</span></div>

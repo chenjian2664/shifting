@@ -79,6 +79,8 @@ export const QUESTION_NOTICE = 'question:';
  * with a deadline, counts down the last minutes. The user asked for those two, so neither gets the last-minute nudge.
  */
 export const REPLIES_NOTICE = 'replies:';
+/** One reviewer's comments awaiting the user's permission to start Auto-Review fix. */
+export const REVIEW_FIX_NOTICE = 'review-fix:';
 /** What an agent prepared for a pull request, answers to its reviewers or a fix, which the user sends from its card; the id goes on with how it stands. */
 export const ANSWERS_NOTICE = 'answers:';
 /** A reminder whose alarm went off, `reminder:<id>:<when it rang>`; its `taskId` is the reminder's id. A snooze rings again under a new id. */
@@ -131,6 +133,7 @@ export const noticeLabel = (notice: AppNotice): string => notice.id.startsWith(D
     : notice.kind === 'FAILURE' && notice.taskId.startsWith(RULE_NOTICE) ? failedRule(notice)
     : notice.kind === 'TURN_FINISHED' && notice.taskId.startsWith(RULE_NOTICE) ? ruleActed(notice)
     : notice.id.startsWith(REPLIES_NOTICE) ? notice.expiresAt === undefined ? 'Replies ready' : 'Posting replies'
+    : notice.id.startsWith(REVIEW_FIX_NOTICE) ? 'Auto-Review fix'
     : notice.id.startsWith(ANSWERS_NOTICE) ? notice.id.includes(':READY:') ? 'Ready to send' : 'Not ready'
     : notice.reviewId === null ? toldFinish(notice) ? 'Task finished' : NOTICE_LABELS[unreadFinish(notice) ? 'RECOVERY' : notice.kind]
       : notice.kind === 'TURN_FINISHED' ? 'Review finished' : notice.kind === 'FAILURE' ? 'Review failed' : NOTICE_LABELS[notice.kind];

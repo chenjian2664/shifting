@@ -24,7 +24,7 @@ export const AUTOMATION_STEPS: readonly { level: AutomationLevel; title: string;
   { level: 'COMMIT', title: 'Auto-Commit', description: 'Commit finished work on this task’s branch. Nothing leaves your Mac.' },
   { level: 'DRAFT_PR', title: 'Auto-Draft PR', description: 'Push commits and create or update this task’s draft PR.' },
   { level: 'CI_FIX', title: 'Auto-CI fix', description: 'Repair failing checks, rerun CI, and mark the draft ready when checks pass.' },
-  { level: 'REVIEW_FIX', title: 'Auto-Review fix', description: 'Fix review comments, reply on each thread, and resolve the threads that were fixed.' },
+  { level: 'REVIEW_FIX', title: 'Auto-Review fix', description: 'Fix review comments, reply, and resolve fixed threads. Ask first for reviewers without push access unless a rule allows them.' },
   { level: 'MERGE', title: 'Auto-merge', description: 'Rebase-merge or join the merge queue once the PR can merge, after the delay set in Settings.' },
 ];
 
@@ -81,7 +81,8 @@ export function automationSteps({ level, generated, delivered, failure, pullRequ
   else if (ci.status === 'ACTIVE') set('CI_FIX', 'running', ciActivity(ci));
   else if (ci.status === 'PAUSED') set('CI_FIX', ci.canMessage ? 'attention' : 'running', ciActivity(ci));
   else set('CI_FIX', ci.finishReason === 'GREEN' ? 'done' : ci.finishReason === 'MAX_ATTEMPTS' || ci.finishReason === 'ERROR' ? 'attention' : 'pending', ciActivity(ci));
-  if (reviewFix === null) set('REVIEW_FIX', 'pending', 'no review comments yet');
+  if (reviewFix === null) set('REVIEW_FIX', 'pending', 'waiting for review comments');
+  else if (reviewFix.approvals > 0) set('REVIEW_FIX', 'attention', `${reviewFix.approvals} ${reviewFix.approvals === 1 ? 'comment needs' : 'comments need'} approval`);
   else if (reviewFix.needsYou > 0) set('REVIEW_FIX', 'attention', `${reviewFix.needsYou} ${reviewFix.needsYou === 1 ? 'comment needs' : 'comments need'} you`);
   else if (reviewFix.waiting > 0) set('REVIEW_FIX', 'running', `fixing ${reviewFix.waiting} ${reviewFix.waiting === 1 ? 'comment' : 'comments'}`);
   else set('REVIEW_FIX', 'done', `${reviewFix.fixed} fixed · ${reviewFix.declined} declined`);

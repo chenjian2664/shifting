@@ -399,6 +399,40 @@ async function holdsTheClickOnThePage(): Promise<void> {
   }
 }
 
+async function approvesReviewFixesOnThePage(): Promise<void> {
+  const review = { ...notice('task-fix'), id: 'review-fix:task-fix:one', message: 'Let Auto-Review fix handle @riley’s comment?' };
+  const { calls } = stub(() => null, [review]);
+  window.bridge.readReviewFixApproval = async () => ({ requestId: 'one', repo: 'acme/warehouse', number: 482, author: 'riley',
+    comments: [{ commentId: 11, path: 'Backoff.java', line: 41, comment: 'Can the wait stop at 30 seconds?', url: null }] });
+  window.bridge.decideReviewFix = async (...args) => { calls.push(args.join(' ')); };
+  const other = await render(<NoticesOnPage repo="acme/warehouse" number={482} workspaceId="ws2" updatedAt={null} />);
+  assert(other.text() === '', 'Another workspace does not authorize this task');
+  other.dispose();
+  const small = await render(<SmallCard notice={review}><NoticeCard notice={review} onOpen={() => {}} onClear={() => {}} /></SmallCard>);
+  try {
+    const yes = button('Approve and fix', small.host);
+    yes.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', metaKey: true }));
+    await settle();
+    assert(small.labels().includes('Approve and fix') && calls.length === 0, 'The card shortcut does not start approval');
+  }
+  finally { small.dispose(); }
+  const timers = controlTimers(HOLD_MS);
+  const shown = await render(<NoticesOnPage repo="Acme/Warehouse" number={482} workspaceId="ws1" updatedAt={null} />);
+  try {
+    await until(() => shown.labels().includes('Approve and fix'), 'The review fix asks on this pull request');
+    assert(shown.text().includes(review.message) && shown.text().includes('Can the wait stop at 30 seconds?'), 'The card includes the comment that needs approval');
+    button('Approve and fix', shown.host).click(); await settle();
+    assert(calls.length === 0 && shown.text().includes('Approving'), 'Approval waits for Undo');
+    await takeBack(shown.host.querySelector<HTMLButtonElement>('.hold-undo'));
+    assert(timers.tick() === 0 && calls.length === 0, 'Undo leaves it pending');
+    button('Approve and fix', shown.host).click(); await settle();
+    assert(timers.tick() === 1, 'Confirmation is sent once');
+    await until(() => shown.text().includes('Approved this review fix'), 'The receipt confirms just this fix');
+    assert(calls.join('|') === `task-fix ws1 one true|remove ${review.id}`, 'The click approved this request and cleared its notice');
+  }
+  finally { shown.dispose(); timers.restore(); }
+}
+
 async function readsAgainWhatItCouldNot(): Promise<void> {
   let failing = true;
   stub(() => { if (failing) throw new Error('The backend is starting'); return view('task-unread'); });
@@ -434,6 +468,7 @@ const SCENARIOS: Parameters<typeof runScenarios>[0] = [
   ['what could not be read says why, and is read again when asked', readsAgainWhatItCouldNot],
   ['a small card leads with the question', leadsWithTheQuestionInASmallCard],
   ['on the pull request’s page a click waits with Undo and then says what it sent', holdsTheClickOnThePage],
+  ['an Auto-Review fix approval for the pull request waits with Undo and the card shortcut cannot grant it', approvesReviewFixesOnThePage],
   ['the page of a pull request asks about the rule whose job the user did there last', asksAboutARuleOnThePage],
 ];
 
