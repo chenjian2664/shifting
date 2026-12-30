@@ -2240,7 +2240,7 @@ export type RecentRowDto = {
   snippet: string | null;
   textId: string | null;
   /** Current cached status, independent of who owns the PR or the recorded action. */
-  pullRequest: Pick<PullRequestDto, 'state' | 'draft' | 'queued'> | null;
+  pullRequest: Pick<PullRequestDto, 'state' | 'draft' | 'queued' | 'mergedAt'> | null;
 };
 
 type RecentDayPageDto = {
@@ -2278,6 +2278,8 @@ export type RecentChangeDto = {
   moved: boolean;
   wantsYou: boolean;
   summary: string | null;
+  /** An unread human reply, even when the PR's last touch is outside Focus. */
+  postMergeReply?: { at: string; row: RecentRowDto } | null;
 };
 
 /** Where an agenda item opens: the page that already shows its pull request, issue, ticket, task, review or work item. */

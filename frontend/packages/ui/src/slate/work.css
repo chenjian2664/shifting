@@ -58,6 +58,7 @@
 .slate-witem-title { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); color: var(--sidebar-foreground); font-size: var(--ui-font-size); line-height: 20px; }
 .slate-witem-inline-repo { flex-shrink: 0; }
 .slate-witem-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slate-witem-text[data-muted] { color: var(--muted-foreground); }
 /* One line: a part with no room for a few letters wraps onto a clipped second line with its dot, so nothing shows as a sliver; the last part
    takes what is left and ends in an ellipsis. */
 .slate-witem-meta { display: flex; min-width: 0; height: 16px; flex-wrap: wrap; align-items: center; align-content: flex-start; overflow: clip; overflow-clip-margin: content-box;

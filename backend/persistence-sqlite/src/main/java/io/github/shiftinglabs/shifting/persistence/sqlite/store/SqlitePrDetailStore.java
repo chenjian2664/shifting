@@ -52,8 +52,10 @@ import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrTimelineJ
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrTimelineJpaRepository.ActivityCandidate;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrTimelineJpaRepository.ChangeEvent;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrTimelineJpaRepository.CommitCandidate;
+import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrTimelineJpaRepository.PostMergeCandidate;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PrTimelineJpaRepository.QueueState;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PullRequestJpaRepository;
+import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PullRequestJpaRepository.MergedCardActivity;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.stereotype.Repository;
@@ -77,7 +79,9 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableListMultimap.toImmutableListMultimap;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
+import static java.util.function.BinaryOperator.maxBy;
 
 @Repository
 public class SqlitePrDetailStore
@@ -220,7 +224,8 @@ public class SqlitePrDetailStore
                 .collect(toImmutableMap(QueueState::getPrId, QueueState::getEvent));
         return detailRepo.findStates(prIds).stream().collect(toImmutableMap(StateSummary::getPrId, row -> {
             String state = row.getMergedAt() == null ? row.getState() : "merged";
-            return new PrStateSummary(state, row.isDraft(), "open".equals(state) && "added_to_merge_queue".equals(queueEvents.get(row.getPrId())));
+            boolean queued = "open".equals(state) && "added_to_merge_queue".equals(queueEvents.get(row.getPrId()));
+            return new PrStateSummary(state, row.isDraft(), queued, Optional.ofNullable(row.getMergedAt()));
         }));
     }
 
@@ -248,6 +253,45 @@ public class SqlitePrDetailStore
                 events.get(row.getPrId()).stream().map(event -> new PrTimelineEvent(null, event.getEvent(), event.getActor(), event.getTimestamp(), null, Optional.empty()))
                         .collect(toImmutableList()),
                 checks.getOrDefault(row.getPrId(), ImmutableList.of()))));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, Instant> findPostMergeReplies(Set<Long> prIds, Optional<String> viewer)
+    {
+        requireNonNull(prIds, "prIds is null");
+        requireNonNull(viewer, "viewer is null");
+        if (prIds.isEmpty()) {
+            return ImmutableMap.of();
+        }
+        Map<Long, Instant> latest = new HashMap<>();
+        // A card can be newer than the stored timeline. Its reader gives bots the same [bot] suffix as the timeline.
+        for (MergedCardActivity card : pullRequestRepo.findMergedCardActivities(prIds)) {
+            PrActivitySummary activity = card.cardActivity();
+            if (activity.timestamp().isAfter(card.mergedAt()) && activity.actor().filter(actor -> otherPerson(actor, false, viewer)).isPresent()
+                    && ("commented".equals(activity.event()) || ("reviewed".equals(activity.event()) && activity.excerpt().isPresent()))) {
+                latest.put(card.id(), activity.timestamp());
+            }
+        }
+        for (PostMergeCandidate event : timelineRepo.findPostMergeCandidates(prIds)) {
+            PrTimelinePayload payload = Optional.ofNullable(event.getPayload()).orElseGet(PrTimelinePayload::empty);
+            if ("review_thread".equals(event.getEvent())) {
+                payload.comments().stream()
+                        .filter(comment -> comment.timestamp() != null && comment.timestamp().isAfter(event.getMergedAt()))
+                        .filter(comment -> otherPerson(comment.actor(), comment.actorBot(), viewer))
+                        .forEach(comment -> latest.merge(event.getPrId(), comment.timestamp(), maxBy(naturalOrder())));
+            }
+            else if (otherPerson(event.getActor(), payload.actorBot(), viewer)
+                    && (!"reviewed".equals(event.getEvent()) || (event.getBody() != null && !event.getBody().isBlank()))) {
+                latest.merge(event.getPrId(), event.getTimestamp(), maxBy(naturalOrder()));
+            }
+        }
+        return ImmutableMap.copyOf(latest);
+    }
+
+    private static boolean otherPerson(String actor, boolean bot, Optional<String> viewer)
+    {
+        return !bot && actor != null && !actor.isBlank() && !actor.endsWith("[bot]") && viewer.filter(actor::equalsIgnoreCase).isEmpty();
     }
 
     @Override

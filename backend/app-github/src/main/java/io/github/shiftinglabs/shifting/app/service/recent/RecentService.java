@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTaskNotFoundException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskService;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.recent.RecentChange.PostMergeReply;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.core.domain.PrChangeSnapshot;
 import io.github.shiftinglabs.shifting.core.domain.PrStateSummary;
@@ -208,13 +209,27 @@ public class RecentService
         if (newestByPr.isEmpty()) {
             return ImmutableList.of();
         }
-        Map<Long, PrViewState> states = viewStates.findByPrIds(ImmutableSet.copyOf(newestByPr.keySet()));
-        Map<Long, PrChangeSnapshot> snapshots = details.findChangeSnapshots(ImmutableSet.copyOf(newestByPr.keySet()));
+        Set<Long> ids = ImmutableSet.copyOf(newestByPr.keySet());
+        Map<Long, PrViewState> states = viewStates.findByPrIds(ids);
+        Map<Long, PrChangeSnapshot> snapshots = details.findChangeSnapshots(ids);
         Optional<String> viewer = credentials.cachedLogin();
-        return newestByPr.entrySet().stream()
-                .map(entry -> change(entry.getValue(), states.get(entry.getKey()), Optional.ofNullable(snapshots.get(entry.getKey())), viewer))
-                .filter(change -> change.moved() || change.wantsYou())
-                .collect(toImmutableList());
+        Map<Long, Instant> replies = details.findPostMergeReplies(ids, viewer);
+        ImmutableList.Builder<RecentChange> changes = ImmutableList.builder();
+        for (RecentTouch touch : newestByPr.values()) {
+            PrChangeSnapshot snapshot = snapshots.get(touch.prId());
+            PrViewState state = states.get(touch.prId());
+            Instant viewed = state == null ? null : state.viewedAt();
+            boolean wantsYou = snapshot != null && viewer.map(login -> snapshot.requestedReviewers().stream().anyMatch(login::equalsIgnoreCase)).orElse(false);
+            PrMovement movement = snapshot != null && viewed != null ? PrMovement.since(snapshot, viewed, viewer) : new PrMovement(0, 0, false);
+            Optional<PostMergeReply> reply = Optional.ofNullable(replies.get(touch.prId()))
+                    .filter(at -> at.isAfter(viewed == null ? touch.touchedAt() : viewed))
+                    .map(at -> new PostMergeReply(at, toRow(touch, Optional.empty(), Optional.empty())));
+            boolean moved = movement.moved() || reply.isPresent();
+            if (moved || wantsYou) {
+                changes.add(new RecentChange(touch.itemKey(), moved, wantsYou, summary(movement), reply));
+            }
+        }
+        return changes.build();
     }
 
     /** Records a touch only the renderer can observe. */
@@ -532,23 +547,6 @@ public class RecentService
     }
 
     // ── Changes ───────────────────────────────────────────────────────────────
-
-    private static RecentChange change(RecentTouch touch, PrViewState state, Optional<PrChangeSnapshot> stored, Optional<String> viewer)
-    {
-        if (stored.isEmpty()) {
-            return new RecentChange(touch.itemKey(), false, false, null);
-        }
-        PrChangeSnapshot detail = stored.orElseThrow();
-        Instant since = state == null ? null : state.viewedAt();
-        boolean wantsYou = viewer
-                .map(login -> detail.requestedReviewers().stream().anyMatch(login::equalsIgnoreCase))
-                .orElse(false);
-        if (since == null) {
-            return new RecentChange(touch.itemKey(), false, wantsYou, null);
-        }
-        PrMovement movement = PrMovement.since(detail, since, viewer);
-        return new RecentChange(touch.itemKey(), movement.moved(), wantsYou, summary(movement));
-    }
 
     private static String summary(PrMovement movement)
     {

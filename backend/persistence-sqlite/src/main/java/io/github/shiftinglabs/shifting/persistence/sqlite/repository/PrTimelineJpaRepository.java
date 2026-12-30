@@ -110,6 +110,21 @@ public interface PrTimelineJpaRepository
         PrTimelinePayload getPayload();
     }
 
+    // A thread opened before the merge can still have replies after it.
+    @Query("""
+            SELECT e.prId AS prId, COALESCE(d.mergedAt, p.mergedAt) AS mergedAt, e.event AS event, e.actor AS actor, e.timestamp AS timestamp, e.body AS body, e.payload AS payload
+            FROM PrDetailEntity d LEFT JOIN PullRequestEntity p ON p.id = d.prId JOIN PrTimelineEntity e ON e.prId = d.prId
+            WHERE d.prId IN :ids AND COALESCE(d.mergedAt, p.mergedAt) IS NOT NULL AND LENGTH(e.localEventKey) IS NULL
+              AND (e.event = 'review_thread' OR (e.timestamp > COALESCE(d.mergedAt, p.mergedAt) AND e.event IN ('commented', 'reviewed', 'review_commented')))
+            """)
+    List<PostMergeCandidate> findPostMergeCandidates(@Param("ids") Set<Long> ids);
+
+    interface PostMergeCandidate
+            extends ActivityCandidate
+    {
+        Instant getMergedAt();
+    }
+
     @Query("""
             SELECT e.prId AS prId, e.actor AS actor, e.timestamp AS timestamp, e.payload AS payload
             FROM PrTimelineEntity e

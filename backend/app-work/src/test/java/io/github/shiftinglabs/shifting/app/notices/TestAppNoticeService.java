@@ -392,10 +392,10 @@ class TestAppNoticeService
         ruleRuns.save(RuleRun.automatic(new RuleAuthorization("rule-merge", "Merge approved green PRs", 4), "pr:58:rule:4:ready:first", "owner/repo#58", "Fix recovery", NOW)
                 .skip("Could not merge it: The merge queue dropped it").finished(RuleRun.Outcome.FAILED));
         when(details.findHeadShas(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, "first"));
-        when(details.findStates(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, new PrStateSummary("open", false, true)));
+        when(details.findStates(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, new PrStateSummary("open", false, true, Optional.empty())));
         assertThat(service.alerts()).isEmpty();
 
-        when(details.findStates(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, new PrStateSummary("open", false, false)));
+        when(details.findStates(ImmutableSet.of(58L))).thenReturn(ImmutableMap.of(58L, new PrStateSummary("open", false, false, Optional.empty())));
         String first = service.alerts().getFirst().id();
         assertThat(service.alerts()).singleElement().extracting(AppNotice::message, AppNotice::occurredAt).containsExactly("Could not merge it: The merge queue dropped it", NOW);
         // The queue dropped what somebody sent after that: nothing is said until the run tells why, and then it is another card, with its own time.

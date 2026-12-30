@@ -112,16 +112,20 @@ function startReading(): () => void {
 
 /** The sidebar's Working rows; pinned rows read the same snapshot to mark their own work. */
 export function useRunningTasks(): RunningTask[] {
-  const tasks = useAllRunningTasks();
+  const tasks = visibleRunningTasks(useAllRunningTasks(), Date.now());
+  useWorkDeadline(tasks);
+  return tasks;
+}
+
+/** The next visible task or merged PR to leave its group, even if nothing else changes. */
+export function useWorkDeadline(tasks: RunningTask[], mergeDeadline = Infinity) {
+  const next = Math.min(mergeDeadline, ...tasks.map(task => task.expiresAt === null ? Infinity : Date.parse(task.expiresAt)));
   const [, tick] = useState(0);
-  const now = Date.now();
   useEffect(() => {
-    const deadlines = tasks.flatMap(task => task.expiresAt === null ? [] : [Date.parse(task.expiresAt)]).filter(at => at > now);
-    if (deadlines.length === 0) return;
-    const timer = window.setTimeout(() => tick(value => value + 1), Math.max(0, Math.min(...deadlines) - Date.now()));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => tick(value => value + 1), Math.max(0, next - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [tasks, now]);
-  return visibleRunningTasks(tasks, now);
+  }, [next]);
 }
 
 /** The same read also covers pins and settled work in the Focus window. */
@@ -248,9 +252,9 @@ export function taskMenuItems(node: TaskNode, { pin, pinned, removable, onRename
 }
 
 /** The Working heading's menu: archive everything finished. */
-export function workingMenuItems(roots: TaskNode[], act: (work: () => Promise<void>) => void): RowMenuItem[] {
+export function workingMenuItems(roots: TaskNode[], workingIds: ReadonlySet<string>, act: (work: () => Promise<void>) => void): RowMenuItem[] {
   const nodes = roots.flatMap(function all(node): TaskNode[] { return [node, ...node.children.flatMap(all)]; });
-  const finished = nodes.filter(node => node.task.kind === 'TASK' && settledBranch(node)).map(node => node.task);
+  const finished = nodes.filter(node => node.task.kind === 'TASK' && workingIds.has(`task:${node.task.id}`) && settledBranch(node)).map(node => node.task);
   return [
     { label: `Archive finished (${finished.length})`, icon: <Archive aria-hidden="true" />, disabled: finished.length === 0 ? 'Nothing has finished' : undefined,
       run: () => act(() => archiveTasks(finished)) },

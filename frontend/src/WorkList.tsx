@@ -11,14 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { refText } from '@shifting/ui/displayText';
 import { Failure, WorkNav, type WorkInput, type WorkItemData, type WorkStatusValue, type WorkTask } from '@shifting/ui/slate';
 import { useDeleteTask } from './agents/DeleteTasksDialog';
 import { markOpened, pinItems, pinOf, pullPin, refreshRunningTasks, renameTask, taskMenuItems, taskTarget, useAllRunningTasks, useOpenedTasks,
-  useRunningTasks, useRunningTasksRead, workingMenuItems } from './agents/RunningTasks';
-import { removedFromRunning, standsForPullRequest, taskTree, tasksOnPull, unreadResult, type RunningTask, type TaskNode } from './agents/runningTaskModel';
+  useRunningTasksRead, useWorkDeadline, workingMenuItems } from './agents/RunningTasks';
+import { isLive, removedFromRunning, standsForPullRequest, taskTree, tasksOnPull, unreadResult, visibleRunningTasks, type RunningTask, type TaskNode } from './agents/runningTaskModel';
 import { errorMessage } from './errorMessage';
 import { openPinned, usePinnedItems, type PinnedItem } from './home/pinned';
 import { pullRequestState, useStoredPullRequest } from './pulls/PullRequestStateIcon';
@@ -31,6 +31,7 @@ import type { PullRequestDto, RecentItemType, RecentRowDto, WorkspaceDto } from 
 import { hostOf, linkItems, RenameField, RowMenu, storedPullUrl, type RowMenuItem } from './WorkRowMenu';
 import { useRepositoryAvatar } from './RepoAvatar';
 import { useFolds } from './useFolds';
+import { retireMerged, type SelectedPull, type WorkRow } from './workListMerges';
 import { openFromWorkList } from './workListOpening';
 
 type Mode = 'sections' | 'repo' | 'attention';
@@ -42,7 +43,8 @@ const MODE_KEY = 'shifting.work-nav-mode';
 const DENSITY_KEY = 'shifting.sidebar-row-style';
 /** What the user picks in a row's menu can take this long to change the list. */
 const PICKED_MS = 4_000;
-const SECTIONS = [{ id: 'pinned', title: 'Pinned' }, { id: 'working', title: 'Working' }, { id: 'focus', title: 'Focus' }];
+const SECTIONS = [{ id: 'pinned', title: 'Pinned' }, { id: 'working', title: 'Working' }, { id: 'focus', title: 'Focus' },
+  { id: 'merged', title: 'Recently merged', separate: true }];
 const TASK_KIND = { TASK: 'code', REVIEW: 'review', CI_FIX: 'fix', CHERRY_PICK: 'cherry' } as const satisfies Record<RunningTask['kind'], WorkTask['kind']>;
 /** A task's part in the pull request it works on: its chip's name, and where the work it started came from. */
 const ROLE = { TASK: 'Dev', REVIEW: 'Review', CI_FIX: 'CI fix', CHERRY_PICK: 'Backport' } as const satisfies Record<RunningTask['kind'], string>;
@@ -122,7 +124,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const [filter, setFilter] = useState('');
   const [mode, setMode] = useState<Mode>(() => { const value = readView(MODE_KEY); return value === 'repo' || value === 'attention' ? value : 'sections'; });
   const [density, setDensity] = useState<Density>(() => readView(DENSITY_KEY) === 'compact' ? 'compact' : 'detailed');
-  const [folded, fold] = useFolds('shifting.work-nav-folds');
+  const [folded, fold] = useFolds('shifting.work-nav-folds', ['sec:merged']);
   // Whose menu is open and what it hangs from; its choices are read fresh each render, so they follow the task.
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [renaming, setRenaming] = useState<{ task: RunningTask; anchor: HTMLElement } | null>(null);
@@ -139,7 +141,6 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   // The row whose menu opened last, which Rename puts its field over.
   const menuRow = useRef<HTMLElement | null>(null);
   const pinnedItems = usePinnedItems();
-  const runningTasks = useRunningTasks();
   const allRunningTasks = useAllRunningTasks();
   const tasksRead = useRunningTasksRead();
   const opened = useOpenedTasks();
@@ -149,7 +150,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const act = (work: () => Promise<void>) => { setError(null); work().catch((failure: unknown) => setError(errorMessage(failure))); };
 
   const available = allRunningTasks.filter(task => !removedFromRunning(task, removed));
-  const listed = runningTasks.filter(task => !removedFromRunning(task, removed));
+  const listed = visibleRunningTasks(available, now);
   const pinnedKeys = new Set(pinnedItems.map(item => item.key));
   // A pinned task takes the tasks split from it along.
   const branch = (task: RunningTask, among = listed): TaskNode => ({ task, children: among.filter(each => each.parentId === task.id && each.id !== task.id).map(each => branch(each, among)) });
@@ -172,7 +173,11 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const runningIds = new Set([...listed.map(task => task.id), ...pins.flatMap(({ task }) => task ? [task.id] : [])]);
   const runningPulls = new Set(available.flatMap(task => task.pullRequestNumber !== null && runningIds.has(task.id)
     ? [pullKey(task.repository, task.pullRequestNumber, task.workspaceId), pullKey(task.repository, task.pullRequestNumber)] : []));
-  const { rows: focus, unread, read } = useFocusRows(workspace?.id ?? null, row => shownAbove(row, pinnedItems, runningIds, runningPulls));
+  const { rows: focus, unread, read, postMergeReplies } = useFocusRows(workspace, allRunningTasks, row => shownAbove(row, pinnedItems, runningIds, runningPulls));
+  const mergeFacts = (key: string, pr: RecentRowDto['pullRequest']) => {
+    const hasReply = postMergeReplies?.has(key);
+    return { pullKey: key, mergedAt: pr?.mergedAt, hasReply, state: hasReply ? 'merged' as const : stateOf(pr) };
+  };
 
   const rows = new Map<string, Row>();
   const reads = new Map<string, { repo: string; number: number; workspaceId?: string }>();
@@ -223,7 +228,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
       children: node.children.map(child => childItem(child, task, section)), section };
   };
   /** A pull request and the tasks on it; the task that opened it gives the row its click and menu. */
-  const pullItem = (nodes: TaskNode[], number: number, section: string, removable = true): WorkItemData => {
+  const pullItem = (nodes: TaskNode[], number: number, section: string, removable = true): WorkRow => {
     const lead = nodes.find(node => standsForPullRequest(node.task)) ?? nodes[0];
     const { repository: repo, workspaceId } = lead.task;
     const pr = stored(repo, number, workspaceId);
@@ -241,7 +246,8 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
       },
       menu: mine ? taskMenu(lead, removable, pin, links) : [...pinItems(pin, pinnedKeys.has(pin.key)), ...linkItems(links.host, links.url)],
     });
-    return { id, kind: 'pr', title, state: stateOf(pr), repo: repoOf(repo), number, author: authorOf(pr), input: mine ? inputOf(lead.task) : undefined,
+    return { id, kind: 'pr', title, ...mergeFacts(pr ? `pr:${pr.id}` : id, pr), live: nodes.some(({ task }) => task.expiresAt === null || isLive(task)),
+      repo: repoOf(repo), number, author: authorOf(pr), input: mine ? inputOf(lead.task) : undefined,
       selected: pullShown(repo, number), ...onPull(nodes, section, removable), section };
   };
   /**
@@ -293,12 +299,11 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     const number = nodes[0].task.pullRequestNumber;
     return number === null ? taskItem(nodes[0], 'working') : pullItem(nodes, number, 'working');
   });
-  rows.set('section:working', { label: 'Working', open: () => {}, menu: workingMenuItems(roots, act) });
 
   const focused = (focus ?? []).filter(({ row, linkedTasks = [] }) => {
     const linked = row.type === 'PULL_REQUEST' && row.repo && row.number ? tasksOnPull(available, row.repo, row.number, row.workspaceId) : [];
     return matchesFilter(filter, row.title, row.number, row.repo, ...linkedTasks.map(task => task.title), ...linked.flatMap(task => [task.title, task.pullRequestTitle]));
-  }).map((item: FocusRow): WorkItemData => {
+  }).map((item: FocusRow): WorkRow => {
     const { row, linkedTasks = [] } = item;
     const id = `focus:${row.itemKey}`;
     const taskId = taskIdOf(row);
@@ -315,8 +320,9 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     const extra = linkedTasks.filter(link => !linked.some(each => each.id === link.id));
     // Rows from tasks and search lack queue status until Recent has the pull request itself.
     const hasStatus = row.pullRequest?.queued !== undefined;
-    const pr = pull !== null && (!hasStatus || !row.mine) ? stored(pull.repo, pull.number, row.workspaceId) : null;
-    const status = hasStatus ? row.pullRequest : pr ?? row.pullRequest;
+    const missingMerge = row.pullRequest?.state === 'merged' && !row.pullRequest.mergedAt;
+    const pr = pull !== null && (!hasStatus || !row.mine || missingMerge) ? stored(pull.repo, pull.number, row.workspaceId) : null;
+    const status = pr?.state === 'merged' && pr.mergedAt ? pr : hasStatus ? row.pullRequest : pr ?? row.pullRequest;
     const title = linked.find(each => each.pullRequestTitle)?.pullRequestTitle ?? row.title;
     rows.set(id, {
       label: title,
@@ -330,12 +336,18 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
       return { id: `task:${link.id}`, kind: 'code', title: link.title, selected: onScreen(`task:${link.id}`) };
     });
     const own = onPull(treesOf(linked), 'focus', true);
-    return { id, kind: ROW_KIND[row.type], title, state: pull === null ? undefined : stateOf(status), repo: row.repo === null ? undefined : repoOf(row.repo),
+    return { id, kind: ROW_KIND[row.type], title, ...pull && mergeFacts(pr ? `pr:${pr.id}` : row.itemKey, status), repo: row.repo === null ? undefined : repoOf(row.repo),
       number: row.number ?? undefined, author: row.mine ? undefined : authorOf(pr), ...task === undefined ? {} : mark(task),
       // A task's Recent key is the screen key its page has.
       selected: pull === null ? onScreen(row.itemKey) : pullShown(pull.repo, pull.number),
       tasks: [...own.tasks, ...others], children: own.children, section: 'focus' };
   });
+
+  const selected = useRef<SelectedPull | null>(null);
+  const { visible, workingIds, next, current } = retireMerged([...working, ...focused], now, selected.current);
+  useLayoutEffect(() => { selected.current = current; });
+  useWorkDeadline(listed, next);
+  rows.set('section:working', { label: 'Working', open: () => {}, menu: workingMenuItems(roots, workingIds, act) });
 
   /** Opens `id`'s menu under `anchor`; `row` is where Rename puts its field. The … that opened a menu closes it again. */
   const openMenu = (id: string, row: HTMLElement, anchor: HTMLElement, toggle: boolean): boolean => {
@@ -363,7 +375,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
 
   return <div className="work-list" onContextMenu={fromRow}
     onKeyDown={event => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') fromRow(event); }}>
-    <WorkNav ready={tasksRead && focus !== null} items={[...pinned, ...working, ...focused]} sections={SECTIONS} mode={mode} density={density} filter={filter} onFilterChange={setFilter}
+    <WorkNav ready={tasksRead && focus !== null} items={[...pinned, ...visible]} sections={SECTIONS} mode={mode} density={density} filter={filter} onFilterChange={setFilter}
       folded={folded} onFold={fold} menuOf={menu?.id} hold={menu !== null || renaming !== null ? true : performance.now() - pickedAt.current < PICKED_MS ? false : undefined}
       onModeChange={next => { setMode(next); saveView(MODE_KEY, next); }} onDensityChange={next => { setDensity(next); saveView(DENSITY_KEY, next); }}
       onSelect={item => { setError(null); rows.get(item.id)?.open(); }} onSelectTask={task => { setError(null); rows.get(task.id ?? '')?.open(); }}

@@ -259,7 +259,7 @@ class TestSqlitePrDetailStore
         RecordingStatementInspector.STATEMENTS.clear();
 
         assertThat(store.findStates(ImmutableSet.of(prId, prId + 1, prId + 200))).containsExactlyInAnyOrderEntriesOf(ImmutableMap.of(
-                prId, new PrStateSummary("open", false, true), prId + 1, new PrStateSummary("open", false, false)));
+                prId, new PrStateSummary("open", false, true, Optional.empty()), prId + 1, new PrStateSummary("open", false, false, Optional.empty())));
         assertThat(RecordingStatementInspector.STATEMENTS).hasSize(2).allSatisfy(sql -> assertThat(sql).doesNotContain("body", "pr_review", "pr_check_run", "payload"));
         assertThat(store.findStates(ImmutableSet.of())).isEmpty();
         assertThat(RecordingStatementInspector.STATEMENTS).hasSize(2);
@@ -287,7 +287,8 @@ class TestSqlitePrDetailStore
         header.setMergedAt(merged ? NOW : null);
         details.saveAndFlush(header);
 
-        assertThat(store.findStates(ImmutableSet.of(prId))).containsEntry(prId, new PrStateSummary(expectedState, draft, expectedState.equals("open")));
+        assertThat(store.findStates(ImmutableSet.of(prId))).containsEntry(prId,
+                new PrStateSummary(expectedState, draft, expectedState.equals("open"), merged ? Optional.of(NOW) : Optional.empty()));
     }
 
     @Test
@@ -314,6 +315,100 @@ class TestSqlitePrDetailStore
         assertThat(RecordingStatementInspector.STATEMENTS).hasSize(3).allSatisfy(sql -> assertThat(sql).doesNotContain("pr_review", "payload", "body"));
         assertThat(store.findChangeSnapshots(ImmutableSet.of())).isEmpty();
         assertThat(RecordingStatementInspector.STATEMENTS).hasSize(3);
+    }
+
+    @Test
+    void batchesCommentsAndReviewMessagesFromOthersAfterEachMerge()
+    {
+        saveMerged(prId, NOW,
+                remote(1, NOW.plusSeconds(1)),
+                new PrTimelineEvent(2L, "reviewed", "lee", NOW.plusSeconds(2), "@viewer, what about the tests?", Optional.empty()),
+                new PrTimelineEvent(3L, "reviewed", "lee", NOW.plusSeconds(3), " \n", Optional.empty()),
+                new PrTimelineEvent(4L, "commented", "Viewer", NOW.plusSeconds(4), "Done", Optional.empty()),
+                new PrTimelineEvent(5L, "commented", "app[bot]", NOW.plusSeconds(5), "Build started", Optional.empty()),
+                new PrTimelineEvent(6L, "commented", "ci", NOW.plusSeconds(6), "Build passed", PrTimelinePayload.builder().actorBot(true).build(), Optional.empty()),
+                new PrTimelineEvent(7L, "mentioned", "lee", NOW.plusSeconds(7), null, Optional.empty()),
+                remote(8, null));
+        store.recordLocalTimelineEvent(hostingRepositoryId, PULL_REQUEST.number(),
+                new PrTimelineEvent(null, "commented", "lee", NOW.plusSeconds(8), "Local", Optional.of("local")));
+        saveMerged(prId + 1, NOW, remote(9, NOW.plusSeconds(1)));
+        saveMerged(prId + 2, NOW.plusSeconds(1), remote(10, NOW), remote(11, NOW.plusSeconds(1)));
+        store.saveCached(prId + 3, detail(remote(12, NOW.plusSeconds(1))));
+        saveMerged(prId + 4, NOW, remote(13, NOW.plusSeconds(1)));
+        RecordingStatementInspector.STATEMENTS.clear();
+
+        assertThat(store.findPostMergeReplies(ImmutableSet.of(prId, prId + 1, prId + 2, prId + 3), Optional.of("viewer")))
+                .containsExactlyInAnyOrderEntriesOf(ImmutableMap.of(prId, NOW.plusSeconds(2), prId + 1, NOW.plusSeconds(1)));
+        assertThat(store.findPostMergeReplies(ImmutableSet.of(), Optional.empty())).isEmpty();
+        assertThat(RecordingStatementInspector.STATEMENTS).hasSize(2);
+        assertThat(store.findPostMergeReplies(ImmutableSet.of(prId), Optional.empty())).containsEntry(prId, NOW.plusSeconds(4));
+    }
+
+    @Test
+    void usesTheMergeAndLatestReplyFromDiscoveryBeforeTheDetailCatchesUp()
+    {
+        var row = pullRequests.findById(prId).orElseThrow();
+        row.setMergedAt(NOW);
+        row.setCardActivity(cardActivity("commented", "lee", NOW.plusSeconds(2), "@viewer, can you check?"));
+        pullRequests.saveAndFlush(row);
+
+        assertThat(store.findPostMergeReplies(ImmutableSet.of(prId), Optional.of("viewer"))).containsEntry(prId, NOW.plusSeconds(2));
+
+        store.saveCached(prId, withTimeline(avatarDetail(null), remote(1, NOW.plusSeconds(1))));
+        assertThat(store.findStates(ImmutableSet.of(prId))).containsEntry(prId, new PrStateSummary("merged", false, false, Optional.of(NOW)));
+        assertThat(store.findPostMergeReplies(ImmutableSet.of(prId), Optional.of("viewer"))).containsEntry(prId, NOW.plusSeconds(2));
+
+        store.saveCached(prId, withTimeline(avatarDetail(null), remote(2, NOW.plusSeconds(3))));
+        assertThat(store.findPostMergeReplies(ImmutableSet.of(prId), Optional.of("viewer"))).containsEntry(prId, NOW.plusSeconds(3));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "reviewed,lee,Question,1,true",
+            "reviewed,lee,,1,false",
+            "commented,lee,Hi,0,false",
+            "commented,VIEWER,Hi,1,false",
+            "commented,ci[bot],Hi,1,false",
+            "review_requested,lee,Hi,1,false"})
+    void filtersCardActivityAfterMerge(String event, String actor, String body, int seconds, boolean replied)
+    {
+        var row = pullRequests.findById(prId).orElseThrow();
+        row.setMergedAt(NOW);
+        row.setCardActivity(cardActivity(event, actor, NOW.plusSeconds(seconds), body));
+        pullRequests.saveAndFlush(row);
+
+        Map<Long, Instant> expected = replied ? ImmutableMap.of(prId, NOW.plusSeconds(seconds)) : ImmutableMap.of();
+        assertThat(store.findPostMergeReplies(ImmutableSet.of(prId), Optional.of("viewer"))).isEqualTo(expected);
+    }
+
+    private static PrActivitySummary cardActivity(String event, String actor, Instant at, String body)
+    {
+        return new PrActivitySummary(event, Optional.of(actor), at, Optional.empty(), Optional.empty(), Optional.empty(),
+                PrActivitySummary.excerpt(body), Optional.empty(), OptionalInt.empty());
+    }
+
+    @Test
+    void countsAnInlineReplyEvenWhenTheThreadStartedBeforeTheMerge()
+    {
+        List<PrTimelineComment> comments = ImmutableList.of(
+                new PrTimelineComment(1L, "viewer", null, false, NOW.minusSeconds(1), "Question", null, null, null, ImmutableList.of()),
+                new PrTimelineComment(2L, "lee", null, false, NOW.plusSeconds(2), "Answer", null, null, 1L, ImmutableList.of()),
+                new PrTimelineComment(3L, "VIEWER", null, false, NOW.plusSeconds(3), "Thanks", null, null, 1L, ImmutableList.of()),
+                new PrTimelineComment(4L, "ci", null, true, NOW.plusSeconds(4), "Passed", null, null, 1L, ImmutableList.of()));
+        saveMerged(prId, NOW, remote(5, NOW.plusSeconds(1)),
+                new PrTimelineEvent(1L, "review_thread", "viewer", NOW.minusSeconds(1), null, PrTimelinePayload.builder().comments(comments).build(), Optional.empty()));
+        saveMerged(prId + 1, NOW, thread(6, "lee", NOW, "Before the merge"));
+
+        assertThat(store.findPostMergeReplies(ImmutableSet.of(prId, prId + 1), Optional.of("viewer"))).containsExactlyEntriesOf(ImmutableMap.of(prId, NOW.plusSeconds(2)));
+    }
+
+    private void saveMerged(long id, Instant mergedAt, PrTimelineEvent... events)
+    {
+        store.saveCached(id, detail(ImmutableList.copyOf(events)));
+        var header = details.findById(id).orElseThrow();
+        header.setState("closed");
+        header.setMergedAt(mergedAt);
+        details.saveAndFlush(header);
     }
 
     @Test

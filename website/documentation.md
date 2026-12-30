@@ -193,15 +193,25 @@ tasks working on them hanging underneath, and tasks that have no pull request
 yet. Its header reads **Work**.
 Click its filter icon, or press **/**, to narrow it to the rows that hold a few
 words; **Esc** clears it. Its view icon groups it by **Sections** (**Pinned**,
-**Working** and **Focus**), **Repository** or **Attention**, at **Detailed** or
-**Compact** density.
+**Working**, **Focus** and **Recently merged**), **Repository** or **Attention**,
+at **Detailed** or **Compact** density.
 Focus is the work you opened, did something on, or that a task replied in or
 others moved, within the last two days, latest change first. Commenting,
-reviewing, resolving a thread, merging, closing, editing or prompting a task
+reviewing, resolving a thread, closing, editing or prompting a task
 moves a row to the top, and so does a task's reply or others' activity; opening
 or reading it leaves it in place. Something new you open from ⌘K joins at the
 top. Pin work to keep it listed.
 **Settings → Agents → Assistant → Focus window** sets the two days, up to seven.
+
+When a pull request merges, its title dims and it moves below open work in its
+group. One hour after the merge it moves to **Recently merged**, folded at
+first. After 24 hours it leaves **Work**. You can still find it in **Recent**
+or with **⌘K**. Pinned rows stay pinned, and tasks that are running or need
+you stay in **Working**. The row you're reading stays in place until you leave.
+When Shifting sees a new comment or @mention from another person on a pull
+request in **Recent**, it brings the row back to **Focus** until you read it.
+Neither opening a pull request nor a bot update restarts the 24 hours.
+
 Point at a row for its **…**
 menu, or right-click it: pin or unpin it, open it on GitHub, copy its link, or
 remove it from the list until something new happens on it. A task's menu
@@ -2396,12 +2406,14 @@ words again.
 
 The work list's **Working** section keeps tasks visible while they run or need
 your attention. Finished work moves to **Focus** eight hours after an agent last
-ran on it or you last changed it: a prompt, a comment, a review, an edit or a
-merge. Only those bring it back to **Working**; opening it leaves it where it is,
-and so does someone else's update. Tasks linked to the same pull request and
-tasks split from one another move together. While you move the pointer in the
-list, rows keep their places; they go to their new ones once you stop. Pinned
-items stay in **Pinned**.
+ran on it or you last changed it with a prompt, a comment, a review or an
+edit. Merged pull requests follow the shorter schedule above.
+Only your actions or an agent's work bring a task back to **Working**.
+Opening it leaves it where it is, and so does someone else's update.
+Tasks on the same pull request move together. A task split from another
+stays with it until their pull requests retire separately. While you move
+the pointer in the list, rows keep their places and move once you stop.
+Pinned items stay in **Pinned**.
 
 **Detailed** shows each row's repository and number, then the author of
 someone else's pull request or what started your work: an issue, a Jira ticket

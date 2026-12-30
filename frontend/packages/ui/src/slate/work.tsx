@@ -49,6 +49,7 @@ export interface WorkTask { id?: string; kind: 'code' | 'review' | 'fix' | 'repl
  */
 export interface WorkItemData {
   id: string; kind: 'pr' | 'task' | 'issue' | 'jira' | 'commit'; state?: PullState; title: string; repo?: Repo; number?: number; author?: string; input?: WorkInput;
+  /** A quieter title and a place after the other items in the group. */ muted?: boolean;
   /** A task item's kind, for its icon. */ taskKind?: WorkTask['kind'];
   /** The meta row's last word: where a sub-task came from, or that the work has no pull request yet. */ note?: string;
   status?: WorkStatusValue | null; checks?: WorkChecks; selected?: boolean; href?: string; section?: string; tasks?: WorkTask[]; children?: WorkItemData[];
@@ -202,7 +203,7 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
         <span className="slate-witem-icon" data-tone={tone} role="img" aria-label={item.kind === 'pr' ? `${item.state ?? 'open'} pull request` : OTHER[item.kind][1]}><Icon /></span>
         <span className="slate-witem-body">
           <span className="slate-witem-title">{compact && showRepo && item.repo && <RepoMark repo={item.repo} decorative className="slate-witem-inline-repo" />}
-            <span className={cn('slate-witem-text', running && 'slate-shimmer')}>{item.title}</span></span>
+            <span className={cn('slate-witem-text', running && 'slate-shimmer')} data-muted={item.muted ? '' : undefined}>{item.title}</span></span>
           {!compact && <span className="slate-witem-meta">{meta}</span>}
         </span>
         <WorkStatus status={dot === undefined ? item.status : null} checks={item.checks} />
@@ -232,7 +233,9 @@ type Group = { id: string; title: string; repo?: Repo; items: WorkItemData[] };
 /** The left nav's work: a quiet header with filter and view tucked into icons, then groups by the chosen mode. `/` opens the filter. */
 export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 'sections', onModeChange, density: chosenDensity, defaultDensity = 'detailed', onDensityChange,
   filter, onFilterChange, folded: chosenFolds, onFold, hold, menuOf, onSelect, onSelectTask, onMore, title, ready = true, globalShortcut = true, 'aria-label': label, className, style }: {
-    items: WorkItemData[]; sections?: { id: string; title: string }[]; mode?: Mode; defaultMode?: Mode; onModeChange?: (mode: Mode) => void;
+    items: WorkItemData[]; mode?: Mode; defaultMode?: Mode; onModeChange?: (mode: Mode) => void;
+    /** Separate sections stay below the groups when grouping by repository or attention. */
+    sections?: { id: string; title: string; separate?: boolean }[];
     density?: Density; defaultDensity?: Density; onDensityChange?: (density: Density) => void;
     /** Controls the filter's text; the nav then shows `items` as given, so the app filters them its own way. */ filter?: string; onFilterChange?: (filter: string) => void;
     /** The folded groups, by id. */ folded?: readonly string[]; onFold?: (group: string) => void;
@@ -273,22 +276,25 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
   }, [globalShortcut]);
 
   const shown = filter === undefined ? items.filter(item => matches(item, query)) : items;
-  let groups: Group[];
+  const kept = mode === 'sections' ? sections : sections.filter(section => section.separate);
+  const regroup = mode === 'sections' ? [] : shown.filter(item => !kept.some(section => section.id === item.section));
+  let groups: Group[] = [];
   if (mode === 'repo') {
     const byRepo = new Map<string, Group>();
-    for (const item of shown) {
+    for (const item of regroup) {
       const name = repoName(item.repo) || 'No repository';
       const group = byRepo.get(name) ?? { id: `repo:${name}`, title: name, repo: item.repo, items: [] };
       byRepo.set(name, group);
       group.items.push(item);
     }
     groups = [...byRepo.values()];
-    for (const group of groups) group.items.sort((a, b) => rankOf(attentionOf(b)) - rankOf(attentionOf(a)));
     groups.sort((a, b) => rankOf(topStatus(b.items.map(attentionOf))) - rankOf(topStatus(a.items.map(attentionOf))) || a.title.localeCompare(b.title));
   } else if (mode === 'attention') {
-    groups = ATTENTION.map(([key, name]) => ({ id: `att:${key}`, title: name, items: shown.filter(item => bucket(attentionOf(item)) === key) }));
-  } else {
-    groups = sections.map(section => ({ id: `sec:${section.id}`, title: section.title, items: shown.filter(item => item.section === section.id) }));
+    groups = ATTENTION.map(([key, name]) => ({ id: `att:${key}`, title: name, items: regroup.filter(item => bucket(attentionOf(item)) === key) }));
+  }
+  for (const { id, title } of kept) groups.push({ id: `sec:${id}`, title, items: shown.filter(item => item.section === id) });
+  for (const group of groups) {
+    group.items.sort((a, b) => Number(a.muted === true) - Number(b.muted === true) || ('repo' in group ? rankOf(attentionOf(b)) - rankOf(attentionOf(a)) : 0));
   }
   // Words typed, another way to group and another density are another list, which stands at once.
   const view = [mode, density, query].join('\n');
@@ -328,12 +334,13 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
     <div className="slate-wnav-body" ref={body}>
       {drawn.length > 0 ? drawn.map(group => {
         const isFolded = folded.includes(group.id);
+        const byRepo = 'repo' in group;
         return <section key={group.id} className="slate-wnav-group" aria-label={group.title}>
           <button type="button" className="slate-wnav-ghead" data-row={group.id} aria-expanded={!isFolded} onClick={() => fold(group.id)}>
-            {mode === 'repo' && <RepoMark repo={group.repo} size={16} decorative />}<span className="slate-wnav-gtitle">{group.title}</span>
+            {byRepo && <RepoMark repo={group.repo} size={16} decorative />}<span className="slate-wnav-gtitle">{group.title}</span>
             <span className="slate-wnav-gcount">{group.items.length}</span><ChevronDown className="slate-wnav-gchev" />
           </button>
-          {!isFolded && <ul className="slate-wnav-list">{group.items.map(item => <WorkItem key={item.id} item={item} density={density} showRepo={mode !== 'repo'}
+          {!isFolded && <ul className="slate-wnav-list">{group.items.map(item => <WorkItem key={item.id} item={item} density={density} showRepo={!byRepo}
             menuOf={menuOf} onSelect={onSelect} onSelectTask={onSelectTask} onMore={onMore} />)}</ul>}
         </section>;
       }) : ready && <p className="slate-wnav-empty">{query !== '' ? `Nothing matches “${query}”.` : 'No work yet.'}</p>}

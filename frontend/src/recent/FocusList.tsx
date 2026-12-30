@@ -13,11 +13,12 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Archive, CodeXml, Pin, Trash2, X } from 'lucide-react';
-import { useAllRunningTasks } from '../agents/RunningTasks';
+import type { RunningTask } from '../agents/runningTaskModel';
 import { errorMessage } from '../errorMessage';
 import { setPinned } from '../home/pinned';
 import type { JiraConnection } from '../jira/contracts';
-import type { RecentRowDto } from '../types';
+import { useMerges } from '../pulls/merges';
+import type { RecentRowDto, WorkspaceDto } from '../types';
 import { hostOf, linkItems, storedPullUrl, type RowMenuItem } from '../WorkRowMenu';
 import { openFromWorkList } from '../workListOpening';
 import { DAY, DEFAULT_FOCUS_DAYS, focusRows, onOpened, openedRows, taskIdOf, type FocusRow } from './focus';
@@ -29,14 +30,17 @@ import { useTaskFacts } from './taskFacts';
 // ponytail: a light poll of local reads; a pushed "recent changed" event would replace it if one appears.
 const REFRESH_MS = 60_000;
 
-type Read = { workspaceId: string | null; rows: RecentRowDto[]; moved: Map<string, number>; days: number };
+type Read = { workspaceId: string | null; rows: RecentRowDto[]; moved: Map<string, number>; postMergeReplies: Set<string>; days: number };
 
 /**
  * The window's work, read day by day back to the window's start, with what others moved since you looked; null until it was read. `unread` says why
  * that failed, while there is nothing to show.
  */
-export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDto) => boolean): { rows: FocusRow[] | null; unread: string | null; read: () => Promise<void> } {
-  const tasks = useAllRunningTasks().filter(task => workspaceId === null || task.workspaceId === workspaceId);
+export function useFocusRows(workspace: WorkspaceDto | null, allTasks: RunningTask[], hide: (row: RecentRowDto) => boolean) {
+  const workspaceId = workspace?.id ?? null;
+  const repository = workspace === null ? null : `${workspace.monitoredOwner}/${workspace.monitoredRepo}`.toLowerCase();
+  const merges = useMerges();
+  const tasks = allTasks.filter(task => workspaceId === null || task.workspaceId === workspaceId);
   // Rows remember whose they are, so another workspace's never show while its own are read.
   const [read, setRead] = useState<Read | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -51,22 +55,37 @@ export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDt
     const load = async () => {
       const days = await window.bridge.getAppPreferences().then(preferences => preferences.focusWindowDays, () => DEFAULT_FOCUS_DAYS);
       const to = isoDay(new Date());
-      const from = isoDay(new Date(Date.now() - days * DAY));
+      // A PR that merged just before its Focus window closed still gets a full day from the merge.
+      const from = isoDay(new Date(Date.now() - (days + 1) * DAY));
       const rows: RecentRowDto[] = [];
       let cursor: string | undefined;
       // One day per read, so the window's days bound the reads.
       for (let page = 0; page <= days + 1; page++) {
         const result = await window.bridge.fetchRecent({ from, to, workspace: workspaceId ?? undefined, cursor });
-        rows.push(...result.rows);
+        rows.push(...result.day === from ? result.rows.filter(row => row.pullRequest?.mergedAt) : result.rows);
         if (result.endOfWindow || result.nextCursor === null) break;
         cursor = result.nextCursor;
       }
       const changes = await window.bridge.fetchRecentChanges().catch(() => []);
-      const moved = new Set(changes.filter(change => change.moved).map(change => change.itemKey));
-      const seen = movedSeen.current;
-      for (const key of seen.keys()) if (!moved.has(key)) seen.delete(key);
-      for (const key of moved) if (!seen.has(key)) seen.set(key, Date.now());
-      if (live) setRead({ workspaceId, rows, days, moved: new Map(seen) });
+      if (!live) return;
+      const moved = new Map<string, number>();
+      const postMergeReplies = new Set<string>();
+      for (const { itemKey, moved: changed, postMergeReply } of changes) {
+        if (!changed) continue;
+        if (!postMergeReply) {
+          moved.set(itemKey, movedSeen.current.get(itemKey) ?? Date.now());
+          continue;
+        }
+        const { row, at } = postMergeReply;
+        if (row.repo === null || row.number === null) continue;
+        if (workspaceId !== null && row.workspaceId !== workspaceId && (row.workspaceId !== null || row.repo.toLowerCase() !== repository)) continue;
+        // A reply can reach back beyond the days we paged through. Keep the real time so removing it lasts until another reply.
+        if (!rows.some(each => each.itemKey === row.itemKey)) rows.push(row);
+        moved.set(itemKey, Date.parse(at));
+        postMergeReplies.add(itemKey);
+      }
+      movedSeen.current = moved;
+      setRead({ workspaceId, rows, days, moved, postMergeReplies });
     };
     const start = () => load().then(() => { if (live) setFailure(null); }, (reason: unknown) => { if (live) setFailure(errorMessage(reason)); });
     // Later refreshes wait while the window is hidden, and one that fails keeps the last rows and is silent.
@@ -84,7 +103,7 @@ export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDt
       window.removeEventListener('hashchange', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [workspaceId]);
+  }, [workspaceId, repository, merges]);
   const now = Date.now();
   const current = read !== null && read.workspaceId === workspaceId ? read : null;
   const opens = current === null ? [] : openedRows().filter(open => workspaceId === null || open.row.workspaceId === workspaceId);
@@ -97,7 +116,7 @@ export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDt
   }));
   const removed = useRemovedRows();
   return { rows: current === null ? null : focusRows({ rows: current.rows, opens, tasks, moved: current.moved, facts, removed, days: current.days, now, hide }),
-    unread: current === null ? failure : null, read: again.current };
+    postMergeReplies: current?.postMergeReplies, unread: current === null ? failure : null, read: again.current };
 }
 
 /** Pins what a Focus row names, keyed as the rest of the app keys it, so pinning the same thing twice keeps one pin. */

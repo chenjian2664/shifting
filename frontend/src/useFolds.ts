@@ -22,14 +22,16 @@ export function keptWords(key: string): string[] {
   catch { return []; }
 }
 
-/** The groups of a list the user folded, by id, kept across restarts; `fold` folds one or opens it again. */
-export function useFolds(key: string): [folded: readonly string[], fold: (id: string) => void] {
-  const [folded, setFolded] = useState(() => keptWords(key));
+const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(each => each !== id) : [...ids, id];
+
+/** Store only choices that differ from the default, so a new group starts folded even in an existing list. */
+export function useFolds(key: string, initiallyFolded: readonly string[] = []): [folded: readonly string[], fold: (id: string) => void] {
+  const [changed, setChanged] = useState(() => keptWords(key));
   const fold = (id: string) => {
-    const next = folded.includes(id) ? folded.filter(each => each !== id) : [...folded, id];
-    setFolded(next);
+    const next = toggle(changed, id);
+    setChanged(next);
     try { window.localStorage.setItem(key, JSON.stringify(next)); }
     catch { /* The fold still holds while Shifting runs. */ }
   };
-  return [folded, fold];
+  return [initiallyFolded.reduce(toggle, changed), fold];
 }

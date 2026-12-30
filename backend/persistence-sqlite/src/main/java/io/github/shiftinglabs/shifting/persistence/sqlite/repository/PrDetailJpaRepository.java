@@ -50,7 +50,11 @@ public interface PrDetailJpaRepository
     @Query("SELECT e.prId AS prId, e.body AS body FROM PrDetailEntity e WHERE e.prId IN :ids AND e.body IS NOT NULL")
     List<Description> findBodies(@Param("ids") Set<Long> ids);
 
-    @Query("SELECT e.prId AS prId, e.state AS state, e.draft AS draft, e.mergedAt AS mergedAt FROM PrDetailEntity e WHERE e.prId IN :ids")
+    // Discovery can observe the merge before the next detail read.
+    @Query("""
+            SELECT d.prId AS prId, d.state AS state, d.draft AS draft, COALESCE(d.mergedAt, p.mergedAt) AS mergedAt
+            FROM PrDetailEntity d LEFT JOIN PullRequestEntity p ON p.id = d.prId WHERE d.prId IN :ids
+            """)
     List<StateSummary> findStates(@Param("ids") Set<Long> ids);
 
     @Query("SELECT e.prId AS prId, e.requestedReviewers AS requestedReviewers FROM PrDetailEntity e WHERE e.prId IN :ids")

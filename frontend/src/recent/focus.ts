@@ -18,7 +18,7 @@ import type { TaskFacts } from './taskFacts';
 import { createListeners } from '../listeners';
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
+export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 export const DEFAULT_FOCUS_DAYS = 2;
 
@@ -157,7 +157,10 @@ export function focusRows({ rows, opens, tasks, moved, facts = new Map(), remove
     const seen = Math.max(activeAt, last);
     const linkedTasks = [...links.get(row.itemKey) ?? []].sort(([, a], [, b]) => b.at - a.at)
       .map(([id, { title, workspaceId }]) => ({ id, title, workspaceId }));
-    const item: FocusRow = { row, taskId: linkedTasks[0]?.id ?? taskId, linkedTasks, activeAt, moved: moved.has(row.itemKey), leavesAt: seen + days * DAY };
+    const merged = Date.parse(row.pullRequest?.mergedAt ?? '');
+    const expires = seen + days * DAY;
+    const leavesAt = merged <= expires ? Math.max(expires, merged + DAY) : expires;
+    const item: FocusRow = { row, taskId: linkedTasks[0]?.id ?? taskId, linkedTasks, activeAt, moved: moved.has(row.itemKey), leavesAt };
     return !hide(row) && seen > (removed.get(row.itemKey) ?? 0) && (item.moved || item.leavesAt > now) ? [item] : [];
   }).toSorted((a, b) => b.activeAt - a.activeAt);
 }

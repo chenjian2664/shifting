@@ -377,8 +377,8 @@ class TestPullRequestService
         when(store.findAttentionCandidates()).thenReturn(ImmutableList.of(row));
         when(detailStore.findSyncedTimes()).thenReturn(ImmutableMap.of(12L, REVIEWED_AT), ImmutableMap.of(12L, REVIEWED_AT.plusSeconds(60)));
         when(detailStore.findStates(ImmutableSet.of(12L))).thenReturn(
-                ImmutableMap.of(12L, new PrStateSummary("open", false, true)),
-                ImmutableMap.of(12L, new PrStateSummary("open", false, false)));
+                ImmutableMap.of(12L, new PrStateSummary("open", false, true, Optional.empty())),
+                ImmutableMap.of(12L, new PrStateSummary("open", false, false, Optional.empty())));
 
         assertThat(service.listed(row).queued()).isTrue();
         AttentionList queued = service.attentionList();
@@ -1016,7 +1016,7 @@ class TestPullRequestService
         when(detailStore.findFreshness(ImmutableSet.of(12L))).thenReturn(ImmutableMap.of(12L,
                 new PrDetailFreshness(Optional.empty(), Optional.empty(), Optional.of(REVIEWED_AT), Optional.empty())));
         when(detailStore.findApprovers(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(13L, ImmutableList.of("maya", "sam")));
-        when(detailStore.findStates(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(13L, new PrStateSummary("open", false, true)));
+        when(detailStore.findStates(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(13L, new PrStateSummary("open", false, true, Optional.empty())));
 
         ListedPullRequestPage page = service.listed(service.listPullRequests(1, 3));
         assertThat(page).isEqualTo(new ListedPullRequestPage(ImmutableList.of(

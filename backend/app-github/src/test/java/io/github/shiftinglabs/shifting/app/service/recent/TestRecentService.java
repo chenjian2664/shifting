@@ -146,7 +146,7 @@ class TestRecentService
     {
         store.put(touch("pr:o/r#1", TODAY, NOW, RecentReason.READ, 7));
         for (String event : ImmutableList.of("added_to_merge_queue", "commented", "removed_from_merge_queue", "added_to_merge_queue")) {
-            PrStateSummary expected = new PrStateSummary("open", false, !event.equals("removed_from_merge_queue"));
+            PrStateSummary expected = new PrStateSummary("open", false, !event.equals("removed_from_merge_queue"), Optional.empty());
             when(details.findStates(ImmutableSet.of(11L))).thenReturn(ImmutableMap.of(11L, expected));
             assertThat(service.stream(everything(), null).rows()).singleElement().satisfies(row -> {
                 assertThat(row.pullRequest()).contains(expected);
@@ -366,6 +366,29 @@ class TestRecentService
         assertThat(changes.getFirst().summary())
                 .isEqualTo("1 new reply and 1 new commit and CI went red since you read it");
         verify(details).findChangeSnapshots(ImmutableSet.of(11L));
+        verify(details, never()).find(anyLong());
+    }
+
+    @Test
+    void bringsBackAnOlderMergedPullRequestOnlyUntilItsReplyIsRead()
+    {
+        Instant merged = NOW.minus(Duration.ofDays(4));
+        Instant reply = NOW.minusSeconds(90);
+        store.put(touch("pr:o/r#1", TODAY.minusDays(4), merged, RecentReason.MERGED, 0));
+        when(details.findPostMergeReplies(ImmutableSet.of(11L), Optional.of("me"))).thenReturn(ImmutableMap.of(11L, reply));
+        when(viewStates.findByPrIds(anySet())).thenReturn(
+                ImmutableMap.of(11L, new PrViewState(11L, merged, null, null, null)),
+                ImmutableMap.of(11L, new PrViewState(11L, reply, null, null, null)));
+
+        assertThat(service.changes()).singleElement().satisfies(change -> {
+            assertThat(change.moved()).isTrue();
+            assertThat(change.postMergeReply()).hasValueSatisfying(unread -> {
+                assertThat(unread.at()).isEqualTo(reply);
+                assertThat(unread.row().itemKey()).isEqualTo("pr:o/r#1");
+                assertThat(unread.row().touchedAt()).isEqualTo(merged);
+            });
+        });
+        assertThat(service.changes()).isEmpty();
         verify(details, never()).find(anyLong());
     }
 

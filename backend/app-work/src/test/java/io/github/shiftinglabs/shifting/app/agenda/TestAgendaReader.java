@@ -292,7 +292,7 @@ class TestAgendaReader
         PullRequest queued = pullRequest(31402, "me", PullRequest.Origin.AUTHORED, ImmutableList.of(), "APPROVED", 30, 4);
         when(credentials.cachedLogin()).thenReturn(Optional.of("me"));
         when(pullRequests.listAttentionCandidates()).thenReturn(ImmutableList.of(queued));
-        when(details.findStates(ImmutableSet.of(queued.id()))).thenReturn(ImmutableMap.of(queued.id(), new PrStateSummary("open", false, true)));
+        when(details.findStates(ImmutableSet.of(queued.id()))).thenReturn(ImmutableMap.of(queued.id(), new PrStateSummary("open", false, true, Optional.empty())));
 
         assertThat(reader().waiting().mine()).extracting(AgendaSnapshot.Mine::queued).containsExactly(true);
     }

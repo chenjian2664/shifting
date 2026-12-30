@@ -24,7 +24,7 @@ import { WorkList } from '../../WorkList';
 import { OPEN_AS_PAGE } from '../../workListOpening';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { assert, button, changeInput, element, press, runScenarios, settle, showPage, textButton, until, workChipName, workRow } from '../../fixtures/harness';
-import { createFixtureRoot } from '../../fixtures/reactFixture';
+import { controlClock, createFixtureRoot } from '../../fixtures/reactFixture';
 import '../../index.css';
 
 const HOUR = 3_600_000;
@@ -329,6 +329,92 @@ async function tasksAsPulls() {
   }
 }
 
+async function mergedPulls() {
+  const clock = controlClock(Date.now());
+  const repo = 'acme/lakehouse', recent = 'Recently merged';
+  const pull = (number: number, title: string, hours: number | null) => pr({ repo, id: number, number, title, queued: false,
+    state: hours === null ? 'open' : 'merged', mergedAt: hours === null ? null : ago(hours) });
+  const pulls = [pull(51, 'Add an index', 1), pull(52, 'Update the guide', 30), pull(53, 'Export data', 30),
+    pull(54, 'Sort tags', 0.5), pull(55, 'Validate input', null), pull(56, 'Trim spaces', 23.5)];
+  const rows = pulls.map(pullRequest => row(String(pullRequest.number), pullRequest.number === 55 ? 2 : 0.25, 'a',
+    { title: pullRequest.title, number: pullRequest.number, pullRequest }));
+  const done: RunningTask = { id: 'index', targetId: 'index', workspaceId: 'a', title: 'Build index', repository: repo, kind: 'TASK', status: 'COMPLETED',
+    startedAt: ago(2), endedAt: ago(1), expiresAt: ago(-7), pullRequestNumber: 51, branch: null, parentId: null, model: null, issueNumber: null, jiraKey: null, waiting: false };
+  bridge(async () => page(rows), {
+    listRunningTasks: async () => [done, { ...done, id: 'guide', targetId: 'guide', title: 'Check links', status: 'WAITING', endedAt: null, expiresAt: null, pullRequestNumber: 52 }],
+    findStoredPullRequest: async (_repo, number) => pulls.find(pull => pull.number === number) ?? null,
+  });
+  setPinned({ key: `${repo}#53`, title: 'Export data', target: { kind: 'pull', workspaceId: 'a', repo, number: 53 } }, true);
+  const fixture = createFixtureRoot();
+  const render = (shown: string | null) => flushSync(() => fixture.root.render(<WorkList workspace={null} shown={shown} onOpenRecent={() => {}} />));
+  try {
+    render(null);
+    await until(() => group(recent)?.querySelector('.slate-wnav-gcount')?.textContent === '2'
+      && ['Pinned', 'Working'].every(name => group(name)?.querySelector('[aria-label="merged pull request"]')), 'Work reads the merge times of its PRs');
+    assert(titles('Pinned').join() === 'Export data' && titles('Working').join() === 'Update the guide', 'Pins and tasks waiting on you stay after a day');
+    element('.slate-wnav-ghead', group('Working') ?? document).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await until(() => choices() === 'Archive finished (0)', 'Archive finished leaves the task in Recently merged alone');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    assert(titles('Focus').join() === 'Validate input,Sort tags', 'A fresh merge follows older open work');
+    const ink = (title: string) => getComputedStyle(element('.slate-witem-text', workRow(title))).color;
+    assert(ink('Sort tags') !== ink('Validate input') && element('.slate-witem-icon', workRow('Sort tags')).dataset.tone === 'merged',
+      'The fresh merge has a quieter title and keeps its merge icon');
+    const heading = element('.slate-wnav-ghead', group(recent) ?? document);
+    assert(group('Focus')?.nextElementSibling === group(recent) && heading.ariaExpanded === 'false' && titles(recent).length === 0,
+      'Recently merged starts folded below Focus');
+    heading.click();
+    await until(() => titles(recent).includes('Trim spaces') && links(recent) === done.title, 'Expanding shows merges from both lists with their tasks');
+    render(`pr:${repo}#54`);
+    clock.tick(HOUR / 2);
+    render(`pr:${repo}#54`);
+    await until(() => titles(recent).join() === 'Add an index' && !titles('Focus').includes('Trim spaces'), 'At 24 hours a PR leaves Work even if you just read it');
+    assert(titles('Focus').includes('Sort tags') && workRow('Sort tags').ariaCurrent === 'page', 'The selected PR keeps its place at one hour');
+    render(null);
+    await until(() => !titles('Focus').includes('Sort tags') && titles(recent).includes('Sort tags'), 'Leaving the PR lets it move into Recently merged');
+    for (const mode of ['Repository', 'Attention']) {
+      await chooseView(mode);
+      assert(titles(recent).length === 2 && group(recent)?.nextElementSibling === null, `Recently merged stays separate under ${mode}`);
+    }
+    await chooseView('Sections');
+  }
+  finally {
+    fixture.dispose();
+    clock.restore();
+    window.localStorage.removeItem('shifting.attention.pinned.v1');
+    window.localStorage.removeItem('shifting.work-nav-folds');
+  }
+}
+
+async function postMergeReplies() {
+  const hidePage = showPage();
+  const fixture = createFixtureRoot();
+  const merged = (number: number, title: string, hours: number) => row(String(number), hours, 'a', {
+    number, title, mine: true, pullRequest: { state: 'merged', mergedAt: ago(hours), draft: false, queued: false },
+  });
+  const old = merged(61, 'Answer the question', 96);
+  const other = { ...merged(62, 'Another workspace', 96), workspaceId: 'b' };
+  const ci = merged(63, 'Check the logs', 26);
+  const folded = merged(64, 'Review the notes', 5);
+  let unread = true;
+  bridge(async () => page([ci, folded]), {
+    fetchRecentChanges: async () => [
+      { itemKey: ci.itemKey, moved: true, wantsYou: false, summary: 'CI went red' },
+      ...[old, other, folded].filter(() => unread).map(row => ({ itemKey: row.itemKey, moved: true, wantsYou: false, summary: null, postMergeReply: { row, at: ago(1) } })),
+    ],
+  });
+  try {
+    flushSync(() => fixture.root.render(<Host workspaceId="a" opened={[]} />));
+    await until(() => titles('Focus').includes(old.title), 'A reply brings a PR back from outside the Focus window');
+    assert(titles('Focus').length === 2 && titles('Focus').includes(folded.title) && group('Recently merged') === null,
+      'Only replies in this workspace bring merged PRs back, even when a failed check also moved one');
+    unread = false;
+    window.dispatchEvent(new Event('focus'));
+    await until(() => group('Focus') === null && group('Recently merged') !== null, 'Reading replies restores the original merge deadlines');
+  }
+  finally { fixture.dispose(); hidePage(); }
+}
+
 async function viewAndHandoff() {
   const realNow = Date.now;
   let now = realNow();
@@ -443,6 +529,8 @@ async function viewAndHandoff() {
 
 export const run = () => runScenarios([
   ['Density and grouping come from the View menu, and the eight-hour handoff keeps the linked tasks together', viewAndHandoff],
+  ['Merged pull requests move down, fold after an hour and leave Work after a day', mergedPulls],
+  ['Only unread human replies bring a merged pull request back into Focus', postMergeReplies],
   ['A pull request shows once, with the task that opened it and its reviews and CI fixes under it', tasksAsPulls],
   ['Every row has one menu, from … or right-click, to pin, archive or reach it', rowMenus],
   ['A workspace change reads its own items even while the window is hidden', hiddenScopeChange],

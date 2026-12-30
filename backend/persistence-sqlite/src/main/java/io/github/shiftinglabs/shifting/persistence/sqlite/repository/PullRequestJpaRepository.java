@@ -126,6 +126,13 @@ public interface PullRequestJpaRepository
     @Query("SELECT e.id AS id, e.cardActivity AS cardActivity FROM PullRequestEntity e WHERE e.id IN :ids AND e.cardActivity IS NOT NULL")
     List<CardActivity> findCardActivities(@Param("ids") Set<Long> ids);
 
+    @Query("""
+            SELECT p.id AS id, COALESCE(d.mergedAt, p.mergedAt) AS mergedAt, p.cardActivity AS cardActivity
+            FROM PullRequestEntity p LEFT JOIN PrDetailEntity d ON d.prId = p.id
+            WHERE p.id IN :ids AND p.cardActivity IS NOT NULL AND COALESCE(d.mergedAt, p.mergedAt) IS NOT NULL
+            """)
+    List<MergedCardActivity> findMergedCardActivities(@Param("ids") Set<Long> ids);
+
     @Query("SELECT e.id AS id, e.attentionActivityAt AS attentionActivityAt FROM PullRequestEntity e WHERE e.id IN :ids "
             + "AND e.attentionActivityAt IS NOT NULL")
     List<AttentionActivity> findAttentionActivities(@Param("ids") Set<Long> ids);
@@ -146,6 +153,8 @@ public interface PullRequestJpaRepository
 
     // Records, not interfaces: Spring Data builds a proxy for each row of an interface projection, and Home's attention list reads thousands.
     record CardActivity(long id, PrActivitySummary cardActivity) {}
+
+    record MergedCardActivity(long id, Instant mergedAt, PrActivitySummary cardActivity) {}
 
     record AttentionActivity(long id, Instant attentionActivityAt) {}
 

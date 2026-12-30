@@ -61,6 +61,9 @@ public interface PrDetailStore
     /** Batched inputs for changed-since-read indicators, without discussion bodies or review hydration. */
     Map<Long, PrChangeSnapshot> findChangeSnapshots(Set<Long> prIds);
 
+    /** The latest cached comment after each pull request merged, including inline replies, excluding bots and the viewer. */
+    Map<Long, Instant> findPostMergeReplies(Set<Long> prIds, Optional<String> viewer);
+
     PrDetailFreshness findFreshness(long prId);
 
     /** The freshness of each stored detail among {@code prIds}; a pull request with no stored detail is absent. */

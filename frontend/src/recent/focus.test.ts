@@ -40,6 +40,13 @@ describe('the work list\'s Focus', () => {
     expect(run([row('a1', 30), row('b2', 100)], { days: 7 })).toEqual(['a1', 'b2']);
   });
 
+  it('keeps a merge that happened near the end of Focus for its full day', () => {
+    const recent = row('a1', 60, { pullRequest: { state: 'merged', mergedAt: ago(18), draft: false } });
+    expect(run([recent])).toEqual(['a1']);
+    expect(run([recent], { now: now + 6 * HOUR })).toEqual([]);
+    expect(run([recent], { days: 1 })).toEqual([]);
+  });
+
   it('counts each item once, at its latest touch', () => {
     expect(run([row('a1', 47), row('a1', 2, { id: 'a1' })])).toEqual(['a1']);
   });

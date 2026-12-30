@@ -13,11 +13,18 @@
  */
 package io.github.shiftinglabs.shifting.app.service.recent;
 
+import java.time.Instant;
+import java.util.Optional;
+
 /**
  * What moved on one recently-touched item since the user last looked at it.
  *
  * @param moved drives the blue dot.
  * @param wantsYou drives the amber dot.
  * @param summary the dim line on the active palette row, already phrased.
+ * @param postMergeReply an unread reply from another person, with the row in case its last touch predates the Focus window.
  */
-public record RecentChange(String itemKey, boolean moved, boolean wantsYou, String summary) {}
+public record RecentChange(String itemKey, boolean moved, boolean wantsYou, String summary, Optional<PostMergeReply> postMergeReply)
+{
+    public record PostMergeReply(Instant at, RecentRow row) {}
+}

@@ -13,13 +13,17 @@
  */
 package io.github.shiftinglabs.shifting.core.domain;
 
+import java.time.Instant;
+import java.util.Optional;
+
 import static java.util.Objects.requireNonNull;
 
 /** The cached PR badges a list needs, without loading its discussion or checks. */
-public record PrStateSummary(String state, boolean draft, boolean queued)
+public record PrStateSummary(String state, boolean draft, boolean queued, Optional<Instant> mergedAt)
 {
     public PrStateSummary
     {
         requireNonNull(state, "state is null");
+        requireNonNull(mergedAt, "mergedAt is null");
     }
 }

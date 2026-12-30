@@ -20,7 +20,7 @@ import { parseRunningTasks, restartWouldInterrupt, runningTaskQueries, settledBr
 // The list reads its tasks from the shared poll, which a server render never starts.
 const live = vi.hoisted(() => ({ tasks: [] as RunningTask[] }));
 vi.mock('./RunningTasks', async importOriginal => ({
-  ...await importOriginal<typeof import('./RunningTasks')>(), useRunningTasks: () => live.tasks, useAllRunningTasks: () => live.tasks,
+  ...await importOriginal<typeof import('./RunningTasks')>(), useAllRunningTasks: () => live.tasks,
 }));
 
 const now = Date.parse('2026-10-01T10:00:00Z');
@@ -88,7 +88,7 @@ describe('Working sidebar', () => {
     const parent: RunningTask = { ...task, id: 'parent', targetId: 'parent', status: 'COMPLETED', endedAt: new Date(now - 120_000).toISOString(),
       model: 'Opus 5.5', issueNumber: 31 };
     const live: RunningTask = { ...task, id: 'live', targetId: 'live', parentId: 'parent', jiraKey: 'DEMO-7', pullRequestNumber: 915 };
-    const done: RunningTask = { ...task, id: 'done', targetId: 'done', parentId: 'parent', status: 'COMPLETED' };
+    const done: RunningTask = { ...task, id: 'done', targetId: 'done', parentId: 'parent', status: 'COMPLETED', startedAt: new Date(now - 60_000).toISOString() };
     const deep: RunningTask = { ...task, id: 'deep', targetId: 'deep', parentId: 'live', status: 'WAITING' };
     const orphan: RunningTask = { ...task, id: 'orphan', targetId: 'orphan', parentId: 'gone' };
     const tree = taskTree([parent, live, done, deep, orphan]);
