@@ -557,6 +557,26 @@ describe('MarkdownBody', () => {
     expect(html).not.toContain(`href="${url}."`);
   });
 
+  it.each(['pull/42#discussion_r7', 'pull/42#issuecomment-8', 'issues/42#issuecomment-9', 'pull/42#pullrequestreview-10', 'pull/42/files#r11', 'pull/42/changes#r12'])(
+    'shows a compact link to the comment at %s', path => {
+      const url = `https://github.com/Owner/repo/${path}`;
+      const html = renderToStaticMarkup(<MarkdownBody repository="owner/repo" body={`See ${url}. Please follow up.`} />);
+      expect(html).toContain(`<p>See <a href="${url}">#42 (comment)</a>. Please follow up.</p>`);
+    });
+
+  it('names the other repository on pasted comment links and keeps authored labels', () => {
+    const url = 'https://github.com/other/repo/pull/42?view=1#issuecomment-7';
+    const html = renderToStaticMarkup(<MarkdownBody repository="owner/repo" body={`${url} or [the **reply**](${url})`} />);
+    expect(html).toContain(`<a href="${url}">other/repo#42 (comment)</a> or <a href="${url}">the <strong>reply</strong></a>`);
+  });
+
+  it('shortens URL labels only for GitHub comment permalinks', () => {
+    const url = 'https://github.com/owner/repo/pull/42#discussion_r7';
+    const external = 'https://example.com/owner/repo/pull/42#discussion_r7';
+    const html = renderToStaticMarkup(<MarkdownBody repository="owner/repo" body={`[${url}](${url}) and ${external}`} />);
+    expect(html).toContain(`<a href="${url}">#42 (comment)</a> and <a href="${external}">${external}</a>`);
+  });
+
   it('renders an upstream PR link without nested links or leftover Markdown', () => {
     const body = '- Upstream PR: [example/upstream#428](https://github.com/example/upstream/pull/428)';
     const html = renderToStaticMarkup(<MarkdownBody body={body} repository="acme/downstream" />);

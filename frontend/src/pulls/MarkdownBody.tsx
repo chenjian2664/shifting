@@ -614,6 +614,15 @@ function openMarkdownLink(href: string, resolveWebLink?: WebLinkResolver) {
   return resolveWebLink === undefined ? openWebLink(href) : window.bridge.openInAppBrowser(href);
 }
 
+// The native issue and pull request views cannot scroll to a comment. Keep the full URL for the browser.
+function gitHubCommentLabel(href: string, repository?: string): string | null {
+  if (!/#(?:issuecomment-|pullrequestreview-|(?:discussion_)?r)[1-9]\d*$/.test(href)) return null;
+  const reference = parseGitHubReference(href.replace(/(\/pull\/\d+)\/(?:files|changes)\/?(?=[?#])/, '$1'));
+  if (!reference) return null;
+  const repo = `${reference.owner}/${reference.repo}`;
+  return `${repo.toLowerCase() === repository?.toLowerCase() ? '' : repo}#${reference.number} (comment)`;
+}
+
 const EMPTY_LINK_DEFINITIONS = new Map<string, string>();
 
 export function inline(
@@ -664,25 +673,30 @@ export function inline(
     const referenceLink = directLink ? null : part.match(/^\[([^\]]+)\](?:\[([^\]]*)\])?$/);
     const definitionLabel = referenceLink ? referenceLink[2] || referenceLink[1] : null;
     const definition = definitionLabel ? definitions.get(normalizeLinkLabel(definitionLabel)) : undefined;
-    const linkText = directLink?.[1] ?? (definition ? referenceLink?.[1] : undefined);
-    const destination = directLink?.[2] ?? definition;
+    const bareUrl = /^https?:\/\//i.test(part) ? part : undefined;
+    const linkText = bareUrl ?? directLink?.[1] ?? (definition ? referenceLink?.[1] : undefined);
+    const destination = bareUrl ?? directLink?.[2] ?? definition;
     const linkHref = destination === undefined ? undefined : linkDestination(destination);
     if (linkText && linkHref) {
       const localFile = /^(?:file:\/\/|(?:\/(?!\/)|[a-z]:[\\/]).*:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$)/i.test(linkHref);
       if (localFile || (agent && !/^https?:\/\//i.test(linkHref))) return <code key={key} title={linkHref}>{linkText}</code>;
       const href = resolveWebLink === undefined ? linkHref.startsWith('/') ? `https://github.com${linkHref}` : linkHref : resolveWebLink(linkHref);
-      if (!href) return <span key={key}>{linkText} ({linkHref})</span>;
-      const words = linkWords(linkText, href);
+      if (!href) return <span key={key}>{bareUrl ?? `${linkText} (${linkHref})`}</span>;
+      const words = bareUrl ?? linkWords(linkText, href);
       const reference = words.match(/^(.*) (#\d+)$/);
-      // The native PR view opens the pull request without scrolling to a GitHub discussion.
-      const githubReference = resolveWebLink === undefined && !/#discussion_r\d+$/.test(href) ? parseGitHubReference(href) : null;
-      const showTitle = /^https?:\/\//i.test(words) || (agent && /#\d+$/.test(words));
+      const comment = resolveWebLink === undefined ? gitHubCommentLabel(href, repository) : null;
+      const githubReference = resolveWebLink === undefined && !comment ? parseGitHubReference(href) : null;
+      const urlLabel = /^https?:\/\//i.test(words);
+      const showTitle = urlLabel || (agent && /#\d+$/.test(words));
       const mention = words.startsWith('@') && /^https:\/\/[a-z0-9-]+\.atlassian\.net\/jira\/people\/[^/?#]+$/i.test(href);
       // The label is already inside a link, so its own #numbers stay text.
-      const label = mention || (showTitle && !githubReference)
-        ? words.replace(/\\([!-/:-@[-`{-~])/g, '$1')
-        : /^https?:\/\//i.test(words) && githubReference ? <>{githubReference.owner}/{githubReference.repo} <small>#{githubReference.number}</small></>
-          : !agent && reference ? <>{reference[1]} <small>{reference[2]}</small></> : inline(words, `${key}-link`, definitions, undefined, agent, resolveWebLink);
+      let label: ReactNode;
+      if (comment && words === href) label = comment;
+      else if (urlLabel && githubReference) label = <>{githubReference.owner}/{githubReference.repo} <small>#{githubReference.number}</small></>;
+      else if (bareUrl) label = repository === ANY_REPOSITORY ? shortCommit(bareUrl) : bareUrl;
+      else if (mention || (showTitle && !githubReference)) label = words.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+      else if (!agent && reference) label = <>{reference[1]} <small>{reference[2]}</small></>;
+      else label = inline(words, `${key}-link`, definitions, undefined, agent, resolveWebLink);
       if (githubReference) return (
         <ReferenceLink key={key} reference={githubReference} showTitle={showTitle}>{label}</ReferenceLink>
       );
@@ -702,20 +716,6 @@ export function inline(
         {referenceLink[2] !== undefined && <>[{inline(referenceLink[2], `${key}-reference-label`, definitions, repository, agent, resolveWebLink)}]</>}
       </Fragment>
     );
-    const bareReference = resolveWebLink === undefined ? parseGitHubReference(part) : null;
-    if (bareReference) return (
-      <ReferenceLink key={key} reference={bareReference} showTitle>
-        {bareReference.owner}/{bareReference.repo} <small>#{bareReference.number}</small>
-      </ReferenceLink>
-    );
-    if (agent && /^https?:\/\//i.test(part)) return <a key={key} href={part} target="_blank" rel="noreferrer">{part}</a>;
-    if (/^https?:\/\//i.test(part)) {
-      const href = resolveWebLink === undefined ? part : resolveWebLink(part);
-      if (!href) return <span key={key}>{part}</span>;
-      return <a key={key} href={href} onClick={event => {
-        event.preventDefault(); void openMarkdownLink(href, resolveWebLink);
-      }}>{repository === ANY_REPOSITORY ? shortCommit(part) : part}</a>;
-    }
     if (part.startsWith('@')) return <Named key={key} text={part} inWord={/[\p{L}\p{N}_./-]$/u.test(all[index - 1] ?? '')} />;
     if (agent) return <Fragment key={key}>{linkIssueNumbers(part, repository)}</Fragment>;
     // Unlike Markdown files, GitHub descriptions and comments keep every source line break.

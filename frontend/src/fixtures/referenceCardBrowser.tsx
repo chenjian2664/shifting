@@ -70,6 +70,14 @@ export async function run(): Promise<boolean> {
     assert(opened.at(-1) === link.href, 'Opening the reference must use the issue URL');
 
     const discussion = 'https://github.com/owner/repository/pull/42#discussion_r7';
+    flushSync(() => root.render(<MarkdownBody posted repository="owner/repository" body={`See ${discussion}.`} />));
+    await settle();
+    const comment = element<HTMLAnchorElement>('a', host);
+    assert(comment.textContent === '#42 (comment)', 'A comment link must keep its compact label after previews load');
+    comment.click();
+    await settle();
+    assert(opened.pop() === discussion, 'Opening a pasted link must go to the exact comment');
+
     flushSync(() => root.render(<MarkdownBody posted body={`[![Minor](https://example.com/minor.svg) Check the missing value.](${discussion})`} />));
     const badge = element<HTMLImageElement>('a img', host, 'Missing linked finding badge');
     badge.click();
