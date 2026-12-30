@@ -241,7 +241,11 @@ export function parseAgentHistoryPage(value: unknown, expectedTaskId: string): A
     }
     return text;
   };
-  return { events, firstSequence, lastSequence, latestSequence, beforeCursor: cursor(page.beforeCursor), afterCursor: cursor(page.afterCursor) };
+  const tailCursor = cursor(page.tailCursor ?? null);
+  if (tailCursor !== null && (page.afterCursor !== null || (lastSequence !== null && lastSequence !== latestSequence))) {
+    throw new Error('Invalid history tail cursor');
+  }
+  return { events, firstSequence, lastSequence, latestSequence, beforeCursor: cursor(page.beforeCursor), afterCursor: cursor(page.afterCursor), tailCursor };
 }
 
 export function parseAgentPendingApprovals(value: unknown, taskId: string, turnId: string): AgentPendingApprovalDto[] {

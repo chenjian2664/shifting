@@ -495,8 +495,26 @@ type RecentAgentHistory = {
   earlier: AgentHistoryPageDto[];
 };
 
-/** Reuse the unchanged prefix of the bounded window when the latest transport page overlaps it. */
+/** A tail read must pick up exactly where the previous page ended, even if it omits replaced message pieces. */
+function appendHistory(previous: RecentAgentHistory, added: AgentHistoryPageDto): RecentAgentHistory | null {
+  const { latestSequence, tailCursor } = previous.page;
+  if (added.afterCursor !== null || tailCursor == null) return null;
+  if (added.events.length === 0) return added.latestSequence === latestSequence ? previous : null;
+  if (added.firstSequence !== latestSequence + 1 || added.lastSequence !== added.latestSequence) return null;
+  if (latestSequence === 0) return { page: added, earlier: [] };
+  if (added.beforeCursor !== tailCursor) return null;
+
+  const prior = { ...previous.page, afterCursor: tailCursor, tailCursor: null };
+  const [first, second] = compactHistoryPages([prior, added], false);
+  return second === undefined ? { page: first, earlier: previous.earlier } : { page: second, earlier: [...previous.earlier, first].slice(-2) };
+}
+
+/** Follow the log from its last complete record. After a gap larger than a page, reopen at the newest bounded window. */
 export async function readRecentAgentHistory(bridge: Pick<Bridge, 'readAgentHistory'>, taskId: string, previous?: RecentAgentHistory): Promise<RecentAgentHistory> {
+  if (previous?.page.tailCursor != null) {
+    const next = appendHistory(previous, await bridge.readAgentHistory(taskId, undefined, previous.page.tailCursor));
+    if (next !== null) return next;
+  }
   const page = await bridge.readAgentHistory(taskId);
   const firstSequence = page.firstSequence;
   if (page.beforeCursor !== null && firstSequence !== null && previous !== undefined) {
@@ -507,7 +525,7 @@ export async function readRecentAgentHistory(bridge: Pick<Bridge, 'readAgentHist
       && entry.firstSequence < firstSequence && firstSequence - 1 <= entry.lastSequence);
     if (boundary >= 0) {
       const earlier = cached.slice(0, boundary + 1);
-      earlier[earlier.length - 1] = { ...cached[boundary], lastSequence: firstSequence - 1,
+      earlier[earlier.length - 1] = { ...cached[boundary], lastSequence: firstSequence - 1, tailCursor: null,
         events: cached[boundary].events.filter(event => event.sequence < firstSequence), afterCursor: page.beforeCursor };
       return { page, earlier: compactHistoryPages(earlier, false).slice(-2) };
     }
@@ -589,6 +607,8 @@ export async function startAgentConversationSession(
     }
     catch {
       if (!stopped && isActive()) dispatch({ type: 'history/failed' });
+      // A rejected cursor must not strand every retry at the same offset.
+      recent = { ...recent, page: { ...recent.page, tailCursor: null } };
       dirty = true;
       delay = retryDelay;
       retryDelay = Math.min(retryDelay * 2, 5000);
@@ -633,21 +653,31 @@ export async function startAgentConversationSession(
   return close;
 }
 
-/** Each preview refresh replaces its most recent history page. */
+/** Previews keep one page. When appends outgrow it, read a full page so the preview still shows the surrounding conversation. */
+async function previewPage(bridge: Pick<Bridge, 'readAgentHistory'>, taskId: string, previous?: AgentHistoryPageDto): Promise<AgentHistoryPageDto> {
+  if (previous?.tailCursor != null) {
+    const added = await bridge.readAgentHistory(taskId, undefined, previous.tailCursor);
+    const latest = appendHistory({ page: previous, earlier: [] }, added);
+    if (latest?.earlier.length === 0) return latest.page;
+  }
+  return bridge.readAgentHistory(taskId);
+}
+
 export async function pollAgentTask(
   bridge: Pick<Bridge, 'getAgentTask' | 'readAgentHistory'>,
   taskId: string,
   workspaceId: string,
   dispatch: (action: AgentTaskAction) => void,
   isActive: () => boolean = () => true,
+  previous?: AgentHistoryPageDto,
 ): Promise<void> {
   // A failed read must not release the next poll while its sibling is still in flight.
-  const [task, page] = await Promise.allSettled([bridge.getAgentTask(taskId, workspaceId), bridge.readAgentHistory(taskId)]);
+  const [task, page] = await Promise.allSettled([bridge.getAgentTask(taskId, workspaceId), previewPage(bridge, taskId, previous)]);
   if (task.status === 'rejected') throw task.reason;
   if (page.status === 'rejected') throw page.reason;
   if (!isActive()) return;
   dispatch({ type: 'task/loaded', task: task.value });
-  dispatch({ type: 'history/loaded', page: page.value, direction: 'latest' });
+  if (page.value !== previous) dispatch({ type: 'history/loaded', page: page.value, direction: 'latest' });
 }
 
 /**

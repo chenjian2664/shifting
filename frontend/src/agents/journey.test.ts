@@ -92,7 +92,7 @@ describe('a task window', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('replaces one recent page on every poll instead of accumulating history', async () => {
+  it('keeps one recent page and reuses its events on a poll that finds no change', async () => {
     const bridge = createPreviewBridge('workspace-1', { replayThrough: 14 });
     let state = initialAgentTaskState();
     const dispatch = (action: AgentTaskAction): void => { state = agentTaskReducer(state, action); };
@@ -101,10 +101,25 @@ describe('a task window', () => {
     expect(state.historyPages).toHaveLength(1);
     expect(names(bridge.commands)).toEqual(['getAgentTask', 'readAgentHistory']);
     bridge.commands.length = 0;
-    await pollAgentTask(bridge, 'task-1', 'workspace-1', dispatch);
+    const shown = state.events;
+    await pollAgentTask(bridge, 'task-1', 'workspace-1', dispatch, () => true, state.historyPages[0]);
     expect(names(bridge.commands)).toEqual(['getAgentTask', 'readAgentHistory']);
-    expect(state.events).toHaveLength(14);
+    expect(bridge.commands[1].args).toEqual(['task-1', undefined, '14']);
+    expect(state.events).toBe(shown);
     expect(state.historyPages).toHaveLength(1);
+  });
+
+  it('fills the preview with the latest page after a long absence', async () => {
+    const bridge = createPreviewBridge('workspace-1', { replayThrough: 14 });
+    const first = await bridge.readAgentHistory('task-1', '3');
+    const previous = { ...first, afterCursor: null, latestSequence: 3, tailCursor: '3' };
+    const missed = await bridge.readAgentHistory('task-1', undefined, '3');
+    const readAgentHistory = vi.fn(bridge.readAgentHistory).mockResolvedValueOnce({ ...missed, events: missed.events.slice(0, 7), lastSequence: 10, afterCursor: '10', tailCursor: null });
+    let state = initialAgentTaskState();
+    await pollAgentTask({ ...bridge, readAgentHistory }, 'task-1', 'workspace-1', action => { state = agentTaskReducer(state, action); }, () => true, previous);
+    expect(readAgentHistory.mock.calls).toEqual([['task-1', undefined, '3'], ['task-1']]);
+    expect(state.historyPages).toHaveLength(1);
+    expect(state.events).toEqual(bridge.events);
   });
 });
 
@@ -114,8 +129,8 @@ describe('a workflow-owned conversation', () => {
     let stop = (): void => {};
     try {
       const preview = createPreviewBridge('workspace-1');
-      const initial: AgentHistoryPageDto = { events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0 };
-      const latest = { ...initial, events: preview.events, latestSequence: preview.events.at(-1)?.sequence ?? 0 };
+      const initial: AgentHistoryPageDto = { events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0, tailCursor: '0' };
+      const latest = { ...initial, events: preview.events, firstSequence: 1, lastSequence: preview.events.at(-1)?.sequence ?? null, latestSequence: preview.events.at(-1)?.sequence ?? 0 };
       const readAgentHistory = vi.fn().mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('Temporary history failure')).mockResolvedValue(latest);
       let notify: (message: AgentStreamMessage) => void = () => { throw new Error('subscription not open'); };
       const subscribeAgentTask = async (_taskId: string, _after: number, listener: typeof notify) => {
@@ -136,7 +151,7 @@ describe('a workflow-owned conversation', () => {
       await vi.advanceTimersByTimeAsync(reconnected ? 200 : 1000);
 
       expect(state.events).toEqual(preview.events);
-      expect(readAgentHistory).toHaveBeenCalledTimes(3);
+      expect(readAgentHistory.mock.calls).toEqual([['task-1'], ['task-1', undefined, '0'], ['task-1']]);
       await vi.advanceTimersByTimeAsync(60000);
       expect(readAgentHistory).toHaveBeenCalledTimes(3);
     }

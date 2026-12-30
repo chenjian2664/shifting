@@ -17,6 +17,8 @@ import type { AgentEventEnvelope } from './events';
 
 const MAX_EVENTS = 1000;
 const MAX_BYTES = 12 * 1024 * 1024;
+// Keep live appends the size of a log page. A single page can be larger after wire normalization.
+const LOG_PAGE_BYTES = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
 
 /** The same bounds apply to a wire page and to two pages joined in the renderer. */
@@ -25,6 +27,23 @@ export function fitsHistoryPage(events: unknown[]): boolean {
   const json = JSON.stringify(events);
   // Each UTF-16 code unit costs at most three UTF-8 bytes. Most pages need no encoded copy.
   return json.length * 3 <= MAX_BYTES || (json.length <= MAX_BYTES && encoder.encode(json).byteLength <= MAX_BYTES);
+}
+
+// An append reuses the preceding events. Measure each immutable event once instead of serializing megabytes on each join.
+const eventBytes = new WeakMap<AgentEventEnvelope, number>();
+function fitsJoinedPage(events: AgentEventEnvelope[], limit: number): boolean {
+  if (events.length > MAX_EVENTS) return false;
+  let bytes = 2 + Math.max(0, events.length - 1); // Array brackets and commas.
+  for (const event of events) {
+    let size = eventBytes.get(event);
+    if (size === undefined) {
+      size = encoder.encode(JSON.stringify(event)).byteLength;
+      eventBytes.set(event, size);
+    }
+    bytes += size;
+    if (bytes > limit) return false;
+  }
+  return true;
 }
 
 function itemKey(event: AgentEventEnvelope): string | null {
@@ -98,13 +117,13 @@ export function compactHistoryPages(pages: AgentHistoryPageDto[], compactDeltas 
     const adjacent = previous !== undefined && previous.afterCursor !== null && previous.afterCursor === current.beforeCursor;
     if (adjacent) {
       const combined = contents([...previous.events, ...current.events]);
-      if (fitsHistoryPage(combined)) {
+      if (fitsJoinedPage(combined, compactDeltas ? MAX_BYTES : LOG_PAGE_BYTES)) {
         result[result.length - 1] = {
+          ...current,
           events: combined,
           firstSequence: previous.firstSequence ?? current.firstSequence,
           lastSequence: current.lastSequence ?? previous.lastSequence,
           beforeCursor: previous.beforeCursor,
-          afterCursor: current.afterCursor,
           latestSequence: Math.max(previous.latestSequence, current.latestSequence),
         };
         continue;

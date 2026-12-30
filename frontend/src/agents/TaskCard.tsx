@@ -15,9 +15,9 @@
 import React, { useEffect, useMemo, useReducer, useRef } from 'react';
 import { Spinner } from '@shifting/ui/slate';
 import { X } from 'lucide-react';
-import { getCached, setCached } from '../dataCache';
 import { pollVisible } from '../ide/pollVisible';
 import { relativeTime } from '@shifting/ui/relativeTime';
+import { keepLast } from '../pulls/keptDetails';
 import RepoAvatar from '../RepoAvatar';
 import { displayModelName, laneLabel } from '../settings/model';
 import { TurnView } from './AgentConversation';
@@ -123,6 +123,13 @@ export function TaskCard({ ref, task, events, providers, width, active = false, 
   );
 }
 
+// A preview can hold megabytes of tool output. Only a successful poll earns a place, even when the whole grid remounts.
+const previews = new Map<string, AgentTaskState>();
+
+export function keepTaskPreview(state: AgentTaskState): void {
+  if (state.task !== null && previews.get(state.task.id) !== state) keepLast(previews, state.task.id, state, 5);
+}
+
 /** A visible card refreshes its single recent history page and current task facts. */
 function TaskWindow({ task: listed, bridge, ...card }: {
   task: AgentTaskDto;
@@ -134,16 +141,18 @@ function TaskWindow({ task: listed, bridge, ...card }: {
   onOpen: () => void;
   onClose?: () => void;
 }): React.JSX.Element {
-  // The overview remounts each time it opens; the window's last state paints the thumbnail until the poll replaces it.
-  // ponytail: one retained state per task shown this session; evict closed tasks if renderer memory ever matters.
-  const seed = `task-window:${listed.id}`;
   const ref = useRef<HTMLDivElement>(null);
-  const [state, dispatch] = useReducer(agentTaskReducer, seed, (key) => getCached<AgentTaskState>(key) ?? initialAgentTaskState());
-  useEffect(() => { setCached(seed, state); }, [seed, state]);
+  const [state, dispatch] = useReducer(agentTaskReducer, listed.id, id => previews.get(id) ?? initialAgentTaskState());
+  const page = useRef(state.historyPages.at(-1));
+  useEffect(() => {
+    page.current = state.historyPages.at(-1);
+    keepTaskPreview(state);
+  }, [state]);
   useEffect(() => {
     if (!ref.current) return;
     let active = true;
-    const stop = pollVisible(() => pollAgentTask(bridge(), listed.id, listed.workspaceId, dispatch, () => active).catch(() => {}), WINDOW_POLL_MS, ref.current);
+    const stop = pollVisible(() => pollAgentTask(bridge(), listed.id, listed.workspaceId, dispatch, () => active, page.current)
+      .catch(() => { if (active) page.current = undefined; }), WINDOW_POLL_MS, ref.current);
     return () => { active = false; stop(); };
   }, [bridge, listed.id, listed.workspaceId]);
   return <TaskCard ref={ref} now={Date.now()} task={state.task ?? listed} events={state.events} historyIncomplete={(state.historyPages[0]?.beforeCursor ?? null) !== null} {...card} />;

@@ -319,7 +319,9 @@ export function createPreviewBridge(
       const start = after === undefined ? Math.max(0, (before === undefined ? all.length : Number(before)) - 1000) : Number(after);
       const end = before === undefined ? Math.min(all.length, start + 1000) : Number(before);
       const slice = all.slice(start, end);
-      return { events: slice, firstSequence: slice[0]?.sequence ?? null, lastSequence: slice.at(-1)?.sequence ?? null, beforeCursor: start > 0 ? String(start) : null, afterCursor: end < all.length ? String(end) : null, latestSequence: all.at(-1)?.sequence ?? 0 };
+      return { events: slice, firstSequence: slice[0]?.sequence ?? null, lastSequence: slice.at(-1)?.sequence ?? null,
+        beforeCursor: start > 0 ? String(start) : null, afterCursor: end < all.length ? String(end) : null,
+        tailCursor: end === all.length ? String(end) : null, latestSequence: all.at(-1)?.sequence ?? 0 };
     },
     readAgentPendingApprovals: async (taskId, turnId) => {
       record('readAgentPendingApprovals', taskId, turnId);

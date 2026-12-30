@@ -21,16 +21,27 @@ import java.util.OptionalLong;
 import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
-/** A bounded ascending event window with adjacent byte cursors and its live sequence watermark. */
-public record AgentHistoryPage(List<AgentEventEnvelope> events, OptionalLong beforeCursor, OptionalLong afterCursor, long latestSequence)
+/**
+ * A bounded ascending event window. A live log at its last page has no next page yet, but its tail cursor can be passed
+ * as the next read's after cursor to pick up only the events appended since this read.
+ */
+public record AgentHistoryPage(List<AgentEventEnvelope> events, OptionalLong beforeCursor, OptionalLong afterCursor, long latestSequence, OptionalLong tailCursor)
 {
+    public AgentHistoryPage(List<AgentEventEnvelope> events, OptionalLong beforeCursor, OptionalLong afterCursor, long latestSequence)
+    {
+        this(events, beforeCursor, afterCursor, latestSequence, OptionalLong.empty());
+    }
+
     public AgentHistoryPage
     {
         events = ImmutableList.copyOf(events);
         requireNonNull(beforeCursor, "beforeCursor is null");
         requireNonNull(afterCursor, "afterCursor is null");
+        requireNonNull(tailCursor, "tailCursor is null");
         checkArgument(latestSequence >= 0, "latestSequence is negative");
         checkArgument(beforeCursor.isEmpty() || beforeCursor.orElseThrow() >= 0, "beforeCursor is negative");
         checkArgument(afterCursor.isEmpty() || afterCursor.orElseThrow() >= 0, "afterCursor is negative");
+        checkArgument(tailCursor.isEmpty() || tailCursor.orElseThrow() >= 0, "tailCursor is negative");
+        checkArgument(tailCursor.isEmpty() || afterCursor.isEmpty(), "Only the last page can have a tail cursor");
     }
 }

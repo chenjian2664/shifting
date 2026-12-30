@@ -27,7 +27,7 @@ import { parseAgentEventSequence } from './events';
 import fixture from './fixtures/agent-events-v2.json';
 import { createPreviewBridge, previewTask } from './fixtures/previewBridge';
 import { initialAgentTaskState } from './model';
-import { TaskWindows } from './TaskCard';
+import { keepTaskPreview, TaskWindows } from './TaskCard';
 
 /** Home as its workspace shows it: with the attention the workspace reads once for all its pages. */
 function WorkspaceHome({ workspaceId }: { workspaceId: string }) {
@@ -158,16 +158,17 @@ describe('agent home on a return visit', () => {
     expect(markup).not.toContain('Rename task: #30304');
   });
 
-  it('paints a window from its last state instead of an empty card', () => {
-    const task = { ...previewTask('workspace-windows', 'window-1'), title: 'Audit storage' };
-    const windows = () => renderToStaticMarkup(
+  it('paints the last five refreshed task previews and lets older histories go', () => {
+    const tasks = Array.from({ length: 6 }, (_, index) => previewTask('workspace-windows', `window-${index}`));
+    const preview = (task: AgentTaskDto) => renderToStaticMarkup(
       <TaskWindows tasks={[task]} providers={[]} width={250} bridge={() => createPreviewBridge('workspace-windows')} onOpen={() => {}} />);
-    expect(windows()).not.toContain('class="agt-turn');
+    expect(preview(tasks[0])).not.toContain('class="agt-turn');
 
-    setCached('task-window:window-1', { ...initialAgentTaskState(), task, events: parseAgentEventSequence(fixture.events) });
-    const seeded = windows();
-    expect(seeded).toContain('class="agt-turn');
-    expect(seeded).toContain('I found one authentication regression.');
+    const events = parseAgentEventSequence(fixture.events);
+    for (const index of [0, 1, 2, 3, 4, 0, 5]) keepTaskPreview({ ...initialAgentTaskState(), task: tasks[index], events });
+    keepTaskPreview(initialAgentTaskState());
+    expect(preview(tasks[1])).not.toContain('class="agt-turn');
+    for (const index of [0, 2, 3, 4, 5]) expect(preview(tasks[index])).toContain('I found one authentication regression.');
   });
 });
 

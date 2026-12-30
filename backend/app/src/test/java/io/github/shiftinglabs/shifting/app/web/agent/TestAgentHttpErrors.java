@@ -253,7 +253,7 @@ class TestAgentHttpErrors
         TaskId id = TaskId.random();
         var message = new AgentEventPayload.AssistantMessage(AgentEventPayload.MessageKind.ANSWER, AgentEventPayload.MessagePhase.FINAL, "hello");
         var event = new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 2, id, Optional.empty(), AgentEventSource.root(), Instant.EPOCH, message);
-        AgentHistoryPage latest = new AgentHistoryPage(ImmutableList.of(event), OptionalLong.of(120), OptionalLong.empty(), 2);
+        AgentHistoryPage latest = new AgentHistoryPage(ImmutableList.of(event), OptionalLong.of(120), OptionalLong.empty(), 2, OptionalLong.of(390));
         AgentHistoryPage older = new AgentHistoryPage(ImmutableList.of(), OptionalLong.empty(), OptionalLong.of(120), 2);
         when(events.readHistory(id, OptionalLong.empty(), OptionalLong.empty())).thenReturn(latest);
         when(events.readHistory(id, OptionalLong.of(120), OptionalLong.empty())).thenReturn(older);
@@ -267,10 +267,12 @@ class TestAgentHttpErrors
                 .andExpect(jsonPath("$.events[0].type").value("assistant_message"))
                 .andExpect(jsonPath("$.events[0].payload.text").value("hello"))
                 .andExpect(jsonPath("$.beforeCursor").value("120"))
+                .andExpect(jsonPath("$.tailCursor").value("390"))
                 .andExpect(jsonPath("$.afterCursor").isEmpty());
         mvc.perform(get(history, id).queryParam("before", "120"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.beforeCursor").isEmpty())
+                .andExpect(jsonPath("$.tailCursor").isEmpty())
                 .andExpect(jsonPath("$.afterCursor").value("120"));
         mvc.perform(get(history, id).queryParam("after", "120"))
                 .andExpect(status().isOk())

@@ -362,6 +362,8 @@ class TestFileTaskLogStore
     @Test
     void pagesHistoryInBothDirectionsWithoutSplittingEvents()
     {
+        AgentHistoryPage empty = store.readHistory(taskId, OptionalLong.empty(), OptionalLong.empty());
+        assertThat(empty.tailCursor()).hasValue(0);
         ImmutableList.Builder<AgentEventEnvelope> fixture = ImmutableList.builder();
         for (int sequence = 1; sequence <= 2250; sequence++) {
             fixture.add(envelope(sequence, message("event " + sequence)));
@@ -374,8 +376,10 @@ class TestFileTaskLogStore
         assertThat(latest.events().getLast().sequence()).isEqualTo(2250);
         assertThat(latest.latestSequence()).isEqualTo(2250);
         assertThat(latest.afterCursor()).isEmpty();
+        assertThat(latest.tailCursor()).isPresent();
 
         AgentHistoryPage older = store.readHistory(taskId, latest.beforeCursor(), OptionalLong.empty());
+        assertThat(older.tailCursor()).isEmpty();
         assertThat(older.events()).hasSize(1000);
         assertThat(older.events().getFirst().sequence()).isEqualTo(251);
         assertThat(older.events().getLast().sequence()).isEqualTo(1250);
@@ -389,7 +393,22 @@ class TestFileTaskLogStore
         assertThat(newer.beforeCursor()).isEqualTo(older.beforeCursor());
         assertThat(newer.afterCursor()).isEqualTo(older.afterCursor());
 
-        store.append(envelope(2251, message("appended after the page")));
+        AgentHistoryPage firstBatch = store.readHistory(taskId, OptionalLong.empty(), empty.tailCursor());
+        assertThat(firstBatch.events()).hasSize(1000);
+        assertThat(firstBatch.afterCursor()).isPresent();
+        assertThat(firstBatch.tailCursor()).isEmpty();
+
+        AgentEventEnvelope appended = envelope(2251, message("appended after the page"));
+        store.append(appended);
+        AgentHistoryPage change = store.readHistory(taskId, OptionalLong.empty(), latest.tailCursor());
+        assertThat(change.events()).containsExactly(appended);
+        assertThat(change.beforeCursor()).isEqualTo(latest.tailCursor());
+        assertThat(change.afterCursor()).isEmpty();
+        assertThat(change.tailCursor().orElseThrow()).isGreaterThan(latest.tailCursor().orElseThrow());
+        AgentHistoryPage caughtUp = store.readHistory(taskId, OptionalLong.empty(), change.tailCursor());
+        assertThat(caughtUp.events()).isEmpty();
+        assertThat(caughtUp.tailCursor()).isEqualTo(change.tailCursor());
+
         AgentHistoryPage sameOlder = store.readHistory(taskId, latest.beforeCursor(), OptionalLong.empty());
         assertThat(sameOlder.events()).containsExactlyElementsOf(older.events());
         assertThat(sameOlder.latestSequence()).isEqualTo(2251);
@@ -470,6 +489,7 @@ class TestFileTaskLogStore
         AgentHistoryPage latest = store.readHistory(taskId, OptionalLong.empty(), OptionalLong.empty());
         assertThat(latest.events()).containsExactly(first);
         assertThat(latest.latestSequence()).isEqualTo(1);
+        assertThat(latest.tailCursor()).hasValue(completeEnd);
         assertThat(Files.size(file)).isEqualTo(tornSize);
         assertThat(store.readHistory(taskId, OptionalLong.empty(), OptionalLong.of(completeEnd)).events()).isEmpty();
         assertThatThrownBy(() -> store.readHistory(taskId, OptionalLong.of(1), OptionalLong.empty())).isInstanceOf(InvalidAgentRequestException.class);

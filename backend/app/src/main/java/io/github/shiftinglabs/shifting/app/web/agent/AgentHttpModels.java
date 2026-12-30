@@ -80,9 +80,15 @@ public final class AgentHttpModels
                 withoutReplacedPieces(events).stream().map(AgentHttpModels::event).collect(toImmutableList()),
                 events.isEmpty() ? OptionalLong.empty() : OptionalLong.of(events.getFirst().sequence()),
                 events.isEmpty() ? OptionalLong.empty() : OptionalLong.of(events.getLast().sequence()),
-                page.beforeCursor().isPresent() ? Optional.of(Long.toString(page.beforeCursor().getAsLong())) : Optional.empty(),
-                page.afterCursor().isPresent() ? Optional.of(Long.toString(page.afterCursor().getAsLong())) : Optional.empty(),
-                page.latestSequence());
+                cursor(page.beforeCursor()),
+                cursor(page.afterCursor()),
+                page.latestSequence(),
+                cursor(page.tailCursor()));
+    }
+
+    private static Optional<String> cursor(OptionalLong offset)
+    {
+        return offset.isPresent() ? Optional.of(Long.toString(offset.orElseThrow())) : Optional.empty();
     }
 
     /**
@@ -178,7 +184,8 @@ public final class AgentHttpModels
 
     /** The events skip streamed pieces their completed message replaces; the sequence bounds are the page's own, before that. */
     public record HistoryResponse(
-            List<EventResponse> events, OptionalLong firstSequence, OptionalLong lastSequence, Optional<String> beforeCursor, Optional<String> afterCursor, long latestSequence) {}
+            List<EventResponse> events, OptionalLong firstSequence, OptionalLong lastSequence,
+            Optional<String> beforeCursor, Optional<String> afterCursor, long latestSequence, Optional<String> tailCursor) {}
 
     public record PendingApprovalResponse(
             String approvalId, String taskId, String turnId, AgentEventSource source, Instant occurredAt, Instant expiresAt,

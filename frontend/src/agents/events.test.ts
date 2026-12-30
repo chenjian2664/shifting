@@ -212,9 +212,10 @@ describe('bounded history contract', () => {
   });
 
   it('accepts a partial history window and preserves a large byte cursor exactly', () => {
-    const parsed = parseAgentHistoryPage(page(), taskId);
+    const parsed = parseAgentHistoryPage({ ...page(), tailCursor: '9007199254740993' }, taskId);
     expect(parsed.events[0].sequence).toBe(9);
     expect(parsed.beforeCursor).toBe('4294967296');
+    expect(parsed.tailCursor).toBe('9007199254740993');
     expect(parsed.latestSequence).toBe(14);
     expect(parseAgentHistoryPage({ ...page(), events: [], firstSequence: null, lastSequence: null, beforeCursor: null }, taskId).events).toEqual([]);
   });
@@ -237,6 +238,12 @@ describe('bounded history contract', () => {
 
   it.each(['-1', '1.5', '01', '9223372036854775808'])('rejects invalid byte cursor %s', (beforeCursor) => {
     expect(() => parseAgentHistoryPage({ ...page(), beforeCursor }, taskId)).toThrow('cursor');
+    expect(() => parseAgentHistoryPage({ ...page(), tailCursor: beforeCursor }, taskId)).toThrow('cursor');
+  });
+
+  it('only accepts a tail cursor at the live end of the log', () => {
+    expect(() => parseAgentHistoryPage({ ...page(), afterCursor: '911', tailCursor: '912' }, taskId)).toThrow('cursor');
+    expect(() => parseAgentHistoryPage({ ...page(), latestSequence: 15, tailCursor: '912' }, taskId)).toThrow('cursor');
   });
 
   it('enforces both the event count and serialized byte budget', () => {

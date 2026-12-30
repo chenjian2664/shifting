@@ -62,6 +62,14 @@ describe('compact conversation history', () => {
     expect(cached[0]).toMatchObject({ firstSequence: 1, lastSequence: 3, beforeCursor: null, afterCursor: null, latestSequence: 3 });
   });
 
+  it('rolls live appends to a new log page at the UTF-8 byte limit while keeping the same displayed text', () => {
+    const events = [message(1, '大'.repeat(400000)), message(2, '大'.repeat(400000))];
+    const raw = compactHistoryPages(pages(events, 1), false);
+    expect(raw).toHaveLength(2);
+    expect(compactHistoryPages(raw)).toHaveLength(1);
+    expect(flattened(raw)).toEqual(events);
+  });
+
   it('keeps 7,000 command updates and their surrounding messages in one bounded logical page', () => {
     const before = message(1, 'Running the build.', true);
     const after = message(7002, 'The build finished.', true);

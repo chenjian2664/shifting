@@ -875,6 +875,48 @@ describe('bounded history pages', () => {
     expect(agentTaskReducer(state, { type: 'live/changed', sequence: 31, turnId: 'turn-1' }).events).toBe(state.events);
   });
 
+  it('reads only appends, including after an empty log, keeping the last cursor across joins and empty reads', async () => {
+    const empty = { events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0, tailCursor: '0' };
+    const added = page(4, 6, 6);
+    const readAgentHistory = vi.fn().mockResolvedValueOnce(empty)
+      .mockResolvedValueOnce({ ...page(1, 3, 3), tailCursor: 'byte-4' })
+      .mockResolvedValueOnce({ ...added, events: added.events.slice(1), tailCursor: 'byte-7' })
+      .mockResolvedValueOnce({ ...empty, latestSequence: 6, beforeCursor: 'byte-7', tailCursor: 'byte-7' });
+    const read = (previous?: Awaited<ReturnType<typeof readRecentAgentHistory>>) => readRecentAgentHistory({ readAgentHistory }, 'task-1', previous);
+    const initial = await read(await read());
+    const joined = await read(initial);
+    expect(joined.page.events.map(event => event.sequence)).toEqual([1, 2, 3, 5, 6]);
+    expect(joined.page.events[0]).toBe(initial.page.events[0]);
+    expect(joined.page).toMatchObject({ firstSequence: 1, lastSequence: 6, beforeCursor: null, afterCursor: null, tailCursor: 'byte-7' });
+    expect(await read(joined)).toBe(joined);
+    expect(readAgentHistory.mock.calls).toEqual([['task-1'], ['task-1', undefined, '0'], ['task-1', undefined, 'byte-4'], ['task-1', undefined, 'byte-7']]);
+  });
+
+  it('keeps three navigable pages as appends fill the current page', async () => {
+    const readAgentHistory = vi.fn().mockResolvedValueOnce({ ...page(2001, 3000, 3000), tailCursor: 'byte-3001' })
+      .mockResolvedValueOnce(page(1001, 2000, 3000)).mockResolvedValueOnce(page(1, 1000, 3000))
+      .mockResolvedValueOnce({ ...page(3001, 3002, 3002), tailCursor: 'byte-3003' });
+    const previous = await readRecentAgentHistory({ readAgentHistory }, 'task-1');
+    const latest = await readRecentAgentHistory({ readAgentHistory }, 'task-1', previous);
+    expect(latest.earlier.map(entry => entry.firstSequence)).toEqual([1001, 2001]);
+    expect(latest.earlier.at(-1)).toMatchObject({ afterCursor: 'byte-3001', tailCursor: null });
+    const state = agentTaskReducer(initialAgentTaskState(), { type: 'history/loaded', ...latest, direction: 'latest' });
+    expect(historyBefore(state)).toBe('byte-1001');
+    expect(historyAfter(state)).toBeNull();
+    expect(state.events).toHaveLength(2002);
+    expect(state.lastSequence).toBe(3002);
+  });
+
+  it('reopens the latest window if more than one page arrived while disconnected', async () => {
+    const readAgentHistory = vi.fn().mockResolvedValueOnce({ ...page(1, 5, 5), tailCursor: 'byte-6' })
+      .mockResolvedValueOnce(page(6, 1005, 4000)).mockResolvedValueOnce({ ...page(3001, 4000, 4000), tailCursor: 'byte-4001' })
+      .mockResolvedValueOnce(page(2001, 3000, 4000)).mockResolvedValueOnce(page(1001, 2000, 4000));
+    const previous = await readRecentAgentHistory({ readAgentHistory }, 'task-1');
+    const latest = await readRecentAgentHistory({ readAgentHistory }, 'task-1', previous);
+    expect(latest.earlier.map(entry => entry.firstSequence)).toEqual([1001, 2001]);
+    expect(latest.page).toMatchObject({ lastSequence: 4000, tailCursor: 'byte-4001' });
+  });
+
   it('refreshes overlapping live output with one read while retaining bounded, contiguous history', async () => {
     const readAgentHistory = vi.fn().mockResolvedValueOnce(page(2001, 3000, 3000))
       .mockResolvedValueOnce(page(1001, 2000, 3000)).mockResolvedValueOnce(page(1, 1000, 3000));

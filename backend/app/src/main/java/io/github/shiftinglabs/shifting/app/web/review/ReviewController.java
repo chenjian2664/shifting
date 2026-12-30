@@ -396,7 +396,7 @@ public class ReviewController
                 after.map(OptionalLong::of).orElse(OptionalLong.empty())));
     }
 
-    /** Events after a sequence number; history cursors are log offsets, which a caught-up reader never receives. */
+    /** This route takes an event sequence number. History cursors are byte offsets in the log. */
     @GetMapping("/{reviewId}/events")
     public List<AgentHttpModels.EventResponse> events(@PathVariable String reviewId, @RequestParam(defaultValue = "0") long after, @RequestParam(defaultValue = "100") int limit)
     {

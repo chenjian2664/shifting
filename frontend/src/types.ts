@@ -1607,6 +1607,8 @@ export type AgentHistoryPageDto = {
   lastSequence: number | null;
   beforeCursor: string | null;
   afterCursor: string | null;
+  /** At the live end, where the next append will start. There is no newer page to browse yet. */
+  tailCursor?: string | null;
   latestSequence: number;
 };
 

@@ -314,8 +314,9 @@ public final class FileTaskLogStore
             throws IOException
     {
         List<IndexedMark> marks = new ArrayList<>();
+        ByteBuffer block = ByteBuffer.allocate(READ_BLOCK_BYTES);
         for (long position = from; position < end; ) {
-            StoredRecord record = nextRecord(events, taskId, position, end);
+            StoredRecord record = nextRecord(events, taskId, position, end, block);
             AgentEventEnvelope event = record.envelope();
             LogMark.of(event).ifPresent(mark -> marks.add(new IndexedMark(event.sequence(), mark, record.start(), record.byteSize())));
             position = record.end();
@@ -410,14 +411,15 @@ public final class FileTaskLogStore
                 long completeEnd = completeEnd(channel);
                 long cursor = before.orElse(after.orElse(completeEnd));
                 validateHistoryCursor(channel, cursor, completeEnd);
-                long latestSequence = completeEnd == 0 ? 0 : previousRecord(channel, taskId, completeEnd).envelope().sequence();
+                // Page through the log with one scratch buffer. A page can contain a thousand small records.
+                ByteBuffer block = ByteBuffer.allocate(READ_BLOCK_BYTES);
                 ArrayDeque<AgentEventEnvelope> events = new ArrayDeque<>();
                 long start = cursor;
                 long end = cursor;
                 int bytes = 0;
-                long expected = after.isPresent() && cursor > 0 ? previousRecord(channel, taskId, cursor).envelope().sequence() + 1 : 1;
+                long expected = after.isPresent() && cursor > 0 && cursor < completeEnd ? previousRecord(channel, taskId, cursor, block).envelope().sequence() + 1 : 1;
                 while (events.size() < HISTORY_MAX_EVENTS && (after.isPresent() ? end < completeEnd : start > 0)) {
-                    StoredRecord record = after.isPresent() ? nextRecord(channel, taskId, end, completeEnd) : previousRecord(channel, taskId, start);
+                    StoredRecord record = after.isPresent() ? nextRecord(channel, taskId, end, completeEnd, block) : previousRecord(channel, taskId, start, block);
                     if (record.byteSize() > HISTORY_MAX_BYTES) {
                         throw new AgentStorageException("Task log record exceeds the history page size limit");
                     }
@@ -441,11 +443,18 @@ public final class FileTaskLogStore
                     }
                     bytes += record.byteSize();
                 }
+                long latestSequence = 0;
+                if (completeEnd > 0) {
+                    latestSequence = end == completeEnd && !events.isEmpty()
+                            ? events.getLast().sequence()
+                            : previousRecord(channel, taskId, completeEnd, block).envelope().sequence();
+                }
                 return new AgentHistoryPage(
                         ImmutableList.copyOf(events),
                         start > 0 ? OptionalLong.of(start) : OptionalLong.empty(),
                         end < completeEnd ? OptionalLong.of(end) : OptionalLong.empty(),
-                        latestSequence);
+                        latestSequence,
+                        end == completeEnd ? OptionalLong.of(end) : OptionalLong.empty());
             }
             catch (IOException e) {
                 throw new AgentStorageException("Cannot read task history", e);
@@ -466,8 +475,9 @@ public final class FileTaskLogStore
             }
             try (FileChannel channel = FileChannel.open(eventsFile, StandardOpenOption.READ)) {
                 long end = completeEnd(channel);
+                ByteBuffer block = ByteBuffer.allocate(READ_BLOCK_BYTES);
                 for (int visited = 0; end > 0 && visited < maxRecords; visited++) {
-                    StoredRecord record = previousRecord(channel, taskId, end);
+                    StoredRecord record = previousRecord(channel, taskId, end, block);
                     if (matches.test(record.envelope())) {
                         return Optional.of(record.envelope());
                     }
@@ -659,13 +669,12 @@ public final class FileTaskLogStore
     private static long findLastNewline(FileChannel channel, long position)
             throws IOException
     {
-        return findLastNewline(channel, position, 0);
+        return findLastNewline(channel, position, 0, ByteBuffer.allocate(READ_BLOCK_BYTES));
     }
 
-    private static long findLastNewline(FileChannel channel, long position, long lowerBound)
+    private static long findLastNewline(FileChannel channel, long position, long lowerBound, ByteBuffer block)
             throws IOException
     {
-        ByteBuffer block = ByteBuffer.allocate(READ_BLOCK_BYTES);
         long end = position + 1;
         while (end > lowerBound) {
             long start = Math.max(lowerBound, end - READ_BLOCK_BYTES);
@@ -687,10 +696,11 @@ public final class FileTaskLogStore
         ImmutableList.Builder<AgentEventEnvelope> result = ImmutableList.builderWithExpectedSize(Math.min(limit, 100));
         try (FileChannel channel = FileChannel.open(eventsFile, StandardOpenOption.READ)) {
             long end = completeEnd(channel);
-            long position = afterSequence == 0 ? 0 : findAfter(channel, taskId, afterSequence, limit, end);
+            ByteBuffer block = ByteBuffer.allocate(READ_BLOCK_BYTES);
+            long position = afterSequence == 0 ? 0 : findAfter(channel, taskId, afterSequence, limit, end, block);
             long expectedSequence = afterSequence;
             while (position < end && limit-- > 0) {
-                StoredRecord record = nextRecord(channel, taskId, position, end);
+                StoredRecord record = nextRecord(channel, taskId, position, end, block);
                 validateSequence(taskId, record.envelope(), ++expectedSequence);
                 result.add(record.envelope());
                 position = record.end();
@@ -702,20 +712,20 @@ public final class FileTaskLogStore
         }
     }
 
-    private long findAfter(FileChannel channel, TaskId taskId, long sequence, int limit, long end)
+    private long findAfter(FileChannel channel, TaskId taskId, long sequence, int limit, long end, ByteBuffer block)
             throws IOException
     {
         if (end == 0) {
             return 0;
         }
-        StoredRecord last = previousRecord(channel, taskId, end);
+        StoredRecord last = previousRecord(channel, taskId, end, block);
         if (sequence >= last.envelope().sequence()) {
             return end;
         }
         // Live subscriptions are normally at the tail; do not probe old output to deliver a new event.
         if (last.envelope().sequence() - sequence <= limit) {
             while (last.envelope().sequence() > sequence + 1 && last.start() > 0) {
-                StoredRecord previous = previousRecord(channel, taskId, last.start());
+                StoredRecord previous = previousRecord(channel, taskId, last.start(), block);
                 validateSequence(taskId, previous.envelope(), last.envelope().sequence() - 1);
                 last = previous;
             }
@@ -725,8 +735,8 @@ public final class FileTaskLogStore
         long high = end;
         while (low < high) {
             long middle = low + (high - low) / 2;
-            long start = recordStart(channel, middle);
-            StoredRecord record = nextRecord(channel, taskId, start, end);
+            long start = recordStart(channel, middle, block);
+            StoredRecord record = nextRecord(channel, taskId, start, end, block);
             if (record.envelope().sequence() <= sequence) {
                 low = record.end();
             }
@@ -737,27 +747,26 @@ public final class FileTaskLogStore
         return low;
     }
 
-    private long recordStart(FileChannel channel, long position)
+    private long recordStart(FileChannel channel, long position, ByteBuffer block)
             throws IOException
     {
         long lowerBound = Math.max(0, position - maxEventBytes - 1L);
-        long newline = findLastNewline(channel, position - 1, lowerBound);
+        long newline = findLastNewline(channel, position - 1, lowerBound, block);
         if (newline < 0 && lowerBound > 0) {
             throw new AgentStorageException("Task log record exceeds the configured size limit");
         }
         return newline + 1;
     }
 
-    private StoredRecord previousRecord(FileChannel channel, TaskId taskId, long end)
+    private StoredRecord previousRecord(FileChannel channel, TaskId taskId, long end, ByteBuffer block)
             throws IOException
     {
-        return record(channel, taskId, recordStart(channel, end - 1), end);
+        return record(channel, taskId, recordStart(channel, end - 1, block), end);
     }
 
-    private StoredRecord nextRecord(FileChannel channel, TaskId taskId, long start, long completeEnd)
+    private StoredRecord nextRecord(FileChannel channel, TaskId taskId, long start, long completeEnd, ByteBuffer block)
             throws IOException
     {
-        ByteBuffer block = ByteBuffer.allocate(READ_BLOCK_BYTES);
         long limit = Math.min(completeEnd, start + maxEventBytes + 1L);
         for (long position = start; position < limit; position += block.limit()) {
             block.clear().limit(toIntExact(Math.min(READ_BLOCK_BYTES, limit - position)));
