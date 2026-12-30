@@ -11,6 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import type { InAppBrowserTab } from './types';
+
+/** History and Bookmarks also have no address, but are pages in their own right. */
+export function isNewWebPage(tab: InAppBrowserTab): boolean {
+  return !tab.url && !tab.history && !tab.bookmarks;
+}
+
 export function normalizeWebAddress(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) throw new Error('Enter a web address.');
   const address = value.trim();

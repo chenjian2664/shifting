@@ -21,10 +21,11 @@ const shown = (element: Element) => element.checkVisibility({ visibilityProperty
  * Where to write from `from`: in the pane it is in, else in the first box of the page in front. A page says with `data-main-composer` which part
  * of it holds that box.
  */
-function mainComposer(from: Element): HTMLTextAreaElement | null {
-  const front = [...document.querySelectorAll(OVER)].findLast(shown) ?? document.body;
+function mainComposer(from: Element): HTMLTextAreaElement | HTMLInputElement | null {
+  const front = [...document.querySelectorAll(OVER)].findLast(each => shown(each) && !each.closest('[inert]')) ?? document.body;
   for (let at: Element | null = front.contains(from) ? from : front; at !== null && front.contains(at); at = at.parentElement) {
-    const field = [...at.querySelectorAll<HTMLTextAreaElement>('[data-main-composer] textarea:enabled')].find(each => shown(each) && each.closest('[inert]') === null);
+    const field = [...at.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[data-main-composer] textarea:enabled, input[data-main-composer]:enabled')]
+      .find(each => shown(each) && each.closest('[inert]') === null);
     if (field !== undefined) return field;
   }
   return null;
@@ -33,7 +34,7 @@ function mainComposer(from: Element): HTMLTextAreaElement | null {
 /** I goes to the page's main composer, from anywhere on the page where no letters are typed. */
 export function watchMainComposer(): () => void {
   const hear = (event: KeyboardEvent) => {
-    if (event.key.toLowerCase() !== 'i' || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.defaultPrevented) return;
+    if (event.key.toLowerCase() !== 'i' || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.isComposing || event.defaultPrevented) return;
     const from = event.target instanceof Element ? event.target : document.body;
     if (from.matches(':read-write') || from.closest('select, .cm-editor, .xterm') !== null) return;
     const field = mainComposer(from);
@@ -42,6 +43,10 @@ export function watchMainComposer(): () => void {
     // Held down, it types nothing into the box it led to.
     spendKey();
     field.focus({ preventScroll: true });
+    if (field instanceof HTMLInputElement) {
+      field.select();
+      return;
+    }
     field.setSelectionRange(field.value.length, field.value.length);
     // The whole of it, so its buttons are in sight too.
     field.closest('[data-main-composer]')?.scrollIntoView({ block: 'nearest' });

@@ -3519,6 +3519,7 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   clearRecentWebPages: (range: { since: string | null; spaceId: string | null }) => Promise<void>;
   onInAppBrowserState: (callback: (state: InAppBrowserState) => void) => () => void;
   onInAppBrowserFind: (callback: (id: string) => void) => () => void;
+  onInAppBrowserAddress: (callback: (id: string) => void) => () => void;
   selectInAppBrowserTab: (id: string) => Promise<void>;
   pinInAppBrowserTab: (id: string, pinned: boolean) => Promise<void>;
   showInAppTabMenu: (id: string) => Promise<void>;

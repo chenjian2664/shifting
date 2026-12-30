@@ -1719,8 +1719,13 @@ card to keep it open; **Escape** or a press elsewhere closes it.
 
 ## Browse web pages
 
-Press **⌘T** anywhere in Shifting or choose **New page** in the left column.
-Enter an address or type words to search Google. While you type, the address bar suggests your open
+Press **⌘T** anywhere in Shifting or choose **+ New page** in the left column.
+The address bar is ready for you to type an address or search Google. Press
+**I** to select the address again, unless you’re typing or the site uses that
+key. If you leave a new page before opening an address, it closes automatically.
+Press **Esc** once to dismiss an empty new page.
+
+While you type, the address bar suggests your open
 pages, bookmarks and history, then your pull requests, issues, Jira tickets and
 tasks, which open in Shifting, then the search itself; use the arrow keys
 and **Return** to pick one. A thin line under the toolbar shows a page loading,
@@ -1734,11 +1739,11 @@ Drag a page to move it, or into the pinned group to pin it. **⌥↑** and **⌥
 move it too.
 A page opens beside your work list, so a task that waits on you stays in sight;
 choosing anything in the work list or the column brings the app back.
-**⇧⌘T** brings back the last closed page, including one closed automatically.
+**⇧⌘T** brings back the last closed site, including one closed automatically.
 A page playing sound shows a speaker. Click it to mute that page. **⌘F** finds text on
 a page. The button at the left of the toolbar names the place you came from,
-such as **Pull requests**; it, or **Esc**, takes you back and keeps the page
-open.
+such as **Pull requests**. Click it or press **Esc** to go back and keep the
+site open.
 
 **Show beside the app**, in the page's toolbar or its menu, puts the page on the
 right and keeps the app live on the left, so you can read a ticket or a doc

@@ -108,7 +108,7 @@ it('protects real page drafts, searches native page content and creates empty pa
           tabs.newPage();
           const id = tabs.getState().activeTabId;
           assert.notEqual(id, first);
-          assert.equal(tabs.getState().tabs.length, 2);
+          assert.equal(tabs.getState().tabs.length, 1);
           assert.ok(tabs.getState().tabs.every(tab => tab.url === '' && !tab.loading));
           assert.equal(webContents.getAllWebContents().length, contentsCount);
           await tabs.navigate(id, 'https://fixture.test/draft');
@@ -167,7 +167,7 @@ it('protects real page drafts, searches native page content and creates empty pa
           await until(() => contents.isDestroyed() && !tabs.getState().tabs.some(tab => tab.id === id), 'confirmed page closure');
           assert.equal(prompts, 3);
           assert.equal(tabs.getState().activeTabId, null);
-          assert.equal(tabs.getState().tabs[0].id, first);
+          assert.equal(tabs.getState().tabs.length, 0);
           // Hovering a link shows where it goes in a small view at the bottom of the page.
           tabs.newPage();
           const linkPage = tabs.getState().activeTabId;
@@ -351,9 +351,11 @@ it('protects real page drafts, searches native page content and creates empty pa
           tabs.close(askPage);
           await until(() => !tabs.getState().tabs.some(tab => tab.id === askPage), 'closing the page asked about');
           // A closed page comes back with its back history, and open pages come back after a restart.
-          await tabs.navigate(first, 'https://fixture.test/one');
-          await tabs.navigate(first, 'https://fixture.test/two');
-          tabs.close(first);
+          tabs.newPage();
+          const withHistory = tabs.getState().activeTabId;
+          await tabs.navigate(withHistory, 'https://fixture.test/one');
+          await tabs.navigate(withHistory, 'https://fixture.test/two');
+          tabs.close(withHistory);
           await until(() => tabs.getState().tabs.length === 0, 'closing a page with back history');
           tabs.reopenClosed();
           await until(() => tabs.getState().tabs.find(tab => tab.url === 'https://fixture.test/two' && tab.canGoBack && !tab.loading), 'the reopened page and its back history');
@@ -504,7 +506,8 @@ it('protects real page drafts, searches native page content and creates empty pa
           assert.equal(await textOf('<p>All the words of the page</p><main>Loading</main>'), 'All the words of the page\\n\\nLoading');
           assert.equal(await textOf('<p>The page</p><main hidden>All the words of another page</main>'), 'The page');
           // ⌘K is the site's when it has a use for it, and opens Shifting's search otherwise.
-          require('electron').ipcMain.on('browser:search', event => tabs.searchFrom(event));
+          require('electron').ipcMain.on('browser:search', event => tabs.shortcutFrom(event, 'search'));
+          require('electron').ipcMain.on('browser:address', event => tabs.shortcutFrom(event, 'address'));
           const searches = () => messages.filter(message => message.channel === 'inapp:search').length;
           // A page hears no keys until it has painted, so each press is repeated until something answers it.
           const pressSearch = () => {
@@ -519,7 +522,24 @@ it('protects real page drafts, searches native page content and creates empty pa
           await tabs.navigate(bandsId, 'https://fixture.test/draft');
           await shown('https://fixture.test/draft');
           assert.equal(searches(), 0);
+          const addresses = () => messages.filter(message => message.channel === 'inapp:address' && message.args[0] === bandsId).length;
+          const pressI = () => {
+            page.focus();
+            for (const type of ['keyDown', 'char', 'keyUp']) page.sendInputEvent({ type, keyCode: 'i' });
+          };
+          await page.executeJavaScript('document.querySelector("textarea").focus()');
+          await until(async () => { pressI(); return page.executeJavaScript('document.querySelector("textarea").value.includes("i")'); }, 'typing i in a website field');
           await until(() => { pressSearch(); return searches() > 0; }, 'the shortcut a page leaves alone');
+          assert.equal(addresses(), 0, 'typing i leaves the address bar alone');
+          await page.executeJavaScript('document.activeElement.blur()');
+          await until(() => { pressI(); return addresses() > 0; }, 'i outside a website field selects the address');
+          page.focus();
+          for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode: 'T', modifiers: ['meta'] });
+          await until(() => tabs.getState().activeTabId !== bandsId, '⌘T from the website');
+          const blank = tabs.getState().activeTabId;
+          assert.equal(tabs.getState().tabs.find(tab => tab.id === blank)?.url, '');
+          tabs.select(bandsId);
+          assert.ok(!tabs.getState().tabs.some(tab => tab.id === blank), 'returning to the website drops the blank page');
           const results = { drafts: true, find: true, newPages: true, picture: true, private: true, recent: true, reopen: true, search: true, sleep: true, spaces: true, text: true };
           require('node:fs').writeSync(1, JSON.stringify(results) + '\\n');
           tabs.releaseWindow();

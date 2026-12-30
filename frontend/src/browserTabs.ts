@@ -39,7 +39,7 @@ import { PrivateJsonFile, writePrivateJson } from './privateFile';
 import { RecentWebPages, safeToKeep, type HistoryRange } from './recentWebPages';
 import { signInAddress, withoutSecrets } from './webPageRules';
 import { PAGE_NOTE, fileSize, pageTitle, type PageLink } from './agents/pageBlocks';
-import { changePasswordAddress, faviconUrl, host, httpsFirst, normalizeWebAddress, onThisMac } from './webAddress';
+import { changePasswordAddress, faviconUrl, host, httpsFirst, isNewWebPage, normalizeWebAddress, onThisMac } from './webAddress';
 
 type LivePageWatcher = (contents: WebContents, groupId: string, setIcon?: (icon: string | undefined) => void) => void;
 
@@ -285,7 +285,7 @@ async function confirmExternal(contents: WebContents | null, externalUrl: unknow
 /** The sessions web pages run in, each recorded when its permissions are limited. */
 const pageSessions = new WeakSet<Session>();
 
-/** The app's own pages get their bridges. A browser tab may only report a sign-in or a search shortcut. */
+/** The app's own pages get their bridges. A browser tab may only report a sign-in or a keyboard shortcut. */
 export function refusePageCalls(ipc: Electron.IpcMain): void {
   const handle = ipc.handle.bind(ipc);
   const on = ipc.on.bind(ipc);
@@ -294,7 +294,7 @@ export function refusePageCalls(ipc: Electron.IpcMain): void {
     return listener(event, ...args);
   });
   ipc.on = (channel, listener) => on(channel, (event, ...args) => {
-    const report = channel === 'browser:sign-in' || channel === 'browser:search';
+    const report = channel === 'browser:sign-in' || channel === 'browser:search' || channel === 'browser:address';
     if (report ? pageSessions.has(event.sender.session) : allowsAppCall(event, channel)) listener(event, ...args);
   });
 }
@@ -974,17 +974,17 @@ export class BrowserTabs {
     this.reload(id);
   }
 
-  /** A page sent a sign-in form. Only its own top frame on https counts, whatever the message says. */
-  /** ⌘K in the page in front, which has no use for it itself: Shifting's search opens over the page. */
-  searchFrom(event: Electron.IpcMainEvent): void {
+  /** Only the page in front may hand the keyboard back to the app. */
+  shortcutFrom(event: Electron.IpcMainEvent, shortcut: 'search' | 'address'): void {
     const window = this.window();
     const tab = this.tabOf(event.sender);
-    if (!tab || tab.state.id !== this.activeTabId || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !window || window.isDestroyed()) return;
-    // The search box can take focus only once the window's own page has it back from the web page.
+    if (!tab || tab.state.id !== this.activeTabId || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !window || window.isDestroyed() || window.webContents.isDestroyed()) return;
     window.webContents.focus();
-    window.webContents.send('inapp:search');
+    if (shortcut === 'address') window.webContents.send('inapp:address', tab.state.id);
+    else window.webContents.send('inapp:search');
   }
 
+  /** A page sent a sign-in form. Only its own top frame on https counts, whatever the message says. */
   signedIn(event: Electron.IpcMainEvent, data: unknown): void {
     const tab = this.tabOf(event.sender);
     const origin = event.senderFrame && event.senderFrame === event.sender.mainFrame ? originOf(event.senderFrame.url) : null;
@@ -1403,8 +1403,7 @@ export class BrowserTabs {
     this.restore();
     if (group && [...this.tabs.values()].some(tab => tab.state.spaceId === spaceId && this.inGroup(tab))) throw new Error('Remove the group\'s pages first.');
     for (const tab of [...this.tabs.values()].filter(other => other.state.spaceId === spaceId && !other.state.private)) {
-      if (this.activeTabId === tab.state.id) this.hide();
-      this.tabs.delete(tab.state.id);
+      this.forgetTab(tab);
       if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
     }
     this.closed = this.closed.filter(page => page.spaceId !== spaceId);
@@ -1720,14 +1719,17 @@ export class BrowserTabs {
   }
 
   private removeTab(tab: Tab): void {
-    // Closing the open page returns to the app; the rail is a set of pages, not a tab strip.
-    if (this.activeTabId === tab.state.id) this.hide();
     this.forgetTab(tab, tab.reopen);
     this.saveQuietly();
     this.emit();
   }
 
   private forgetTab(tab: Tab, reopen?: ClosedPage | null): void {
+    // Closing the open page returns to the app; the rail is a set of pages, not a tab strip.
+    if (this.activeTabId === tab.state.id) {
+      this.unmountSurface();
+      this.activeTabId = null;
+    }
     this.tabs.delete(tab.state.id);
     this.removeQuestions(tab.state.id);
     if (reopen) {
@@ -1741,13 +1743,9 @@ export class BrowserTabs {
   /** Closes every private page at once, which ends the private session. */
   closePrivatePages(): void {
     for (const tab of [...this.tabs.values()].filter(other => other.state.private)) {
-      if (this.activeTabId === tab.state.id) this.hide();
-      this.tabs.delete(tab.state.id);
-      this.removeQuestions(tab.state.id);
-      closePopups(tab);
+      this.forgetTab(tab);
       if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
     }
-    this.endPrivate();
     this.emit();
   }
 
@@ -1791,6 +1789,7 @@ export class BrowserTabs {
     if (previous) previous.usedAt = now;
     if (next) next.usedAt = now;
     this.activeTabId = next?.state.id ?? null;
+    if (previous && previous !== next && isNewWebPage(previous.state)) this.forgetTab(previous);
     if ([previous, next].some(tab => tab?.state.url && !tab.state.private)) this.saveQuietly();
   }
 
@@ -2042,6 +2041,11 @@ export class BrowserTabs {
     tab.githubWeb = githubWeb;
     if (privately) tab.state.private = true;
     this.tabs.set(id, tab);
+    if (!url && !this.attached) {
+      // A local New page takes keystrokes in the window, even when another native view had focus.
+      const window = this.window();
+      if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.focus();
+    }
     if (background) {
       this.saveQuietly();
       this.createView(tab);
@@ -2573,7 +2577,8 @@ export function registerBrowserTabIpc(tabs: BrowserTabs, window: () => BrowserWi
   ipcMain.handle('inapp:cert:continue', (event, id: string) => { trusted(event); tabs.continueWithCertificate(id); });
   // Pages report a sent sign-in form; the sender is checked inside, since any page can send this.
   ipcMain.on('browser:sign-in', (event, data: unknown) => tabs.signedIn(event, data));
-  ipcMain.on('browser:search', event => tabs.searchFrom(event));
+  ipcMain.on('browser:search', event => tabs.shortcutFrom(event, 'search'));
+  ipcMain.on('browser:address', event => tabs.shortcutFrom(event, 'address'));
   ipcMain.handle('inapp:password:answer', (event, id: string, choice: unknown, username: unknown) => { trusted(event); tabs.answerPassword(id, choice, username); });
   ipcMain.handle('inapp:password:warning', (event, id: string, choice: unknown) => { trusted(event); tabs.answerPasswordWarning(id, choice); });
   ipcMain.handle('inapp:password:logins', (event, id: string) => { trusted(event); return tabs.pageLogins(id); });

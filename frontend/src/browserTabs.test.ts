@@ -149,13 +149,11 @@ function open(url: string): string {
   return tabs.getState().activeTabId as string;
 }
 
-it('creates distinct local new pages without loading until an address is submitted', async () => {
+it('focuses a local new page without loading until an address is submitted', async () => {
   tabs.newPage();
   const first = tabs.getState().activeTabId as string;
-  tabs.newPage();
-  const second = tabs.getState().activeTabId as string;
-  expect(second).not.toBe(first);
-  expect(tabs.getState().tabs).toEqual([first, second].map(id => expect.objectContaining({ id, url: '', title: 'New page', pinned: false, loading: false })));
+  expect(sender.focus).toHaveBeenCalled();
+  expect(tabs.getState().tabs).toMatchObject([{ id: first, url: '', title: 'New page', pinned: false, loading: false }]);
   tabs.select(first);
   tabs.mount(first, bounds);
   tabs.reload(first);
@@ -169,11 +167,54 @@ it('creates distinct local new pages without loading until an address is submitt
   expect(view(0).webContents.loadURL).toHaveBeenCalledWith('https://example.com/');
   expect(tabs.getState().tabs[0]).toMatchObject({ id: first, url: 'https://example.com/' });
   expect(contentView.addChildView).toHaveBeenLastCalledWith(view(0));
-  tabs.close(second);
+  tabs.hide();
   expect(tabs.getState().tabs).toHaveLength(1);
-  expect(tabs.getState().activeTabId).toBe(first);
   tabs.pin(first, true);
   expect(JSON.parse(fs.readFileSync(file, 'utf8'))[0].url).toBe('https://example.com/');
+});
+
+it('drops a New page when leaving it, but not when its view is covered or selected again', () => {
+  tabs.newPage();
+  const first = tabs.getState().activeTabId as string;
+  tabs.mount(first, bounds);
+  tabs.unmount(first);
+  tabs.select(first);
+  expect(tabs.getState()).toMatchObject({ activeTabId: first, tabs: [{ id: first }] });
+  tabs.newPage();
+  const second = tabs.getState().activeTabId;
+  expect(second).not.toBe(first);
+  expect(tabs.getState().tabs).toMatchObject([{ id: second }]);
+  tabs.hide();
+  tabs.reopenClosed();
+  expect(tabs.getState()).toMatchObject({ activeTabId: null, tabs: [] });
+  expect(electron.views).toHaveLength(0);
+});
+
+it('keeps History, Bookmarks and sites when switching away from an empty page', () => {
+  const site = open('https://example.com/');
+  tabs.openHistory();
+  tabs.openBookmarks();
+  tabs.newPage();
+  tabs.select(site);
+  expect(tabs.getState()).toMatchObject({ activeTabId: site, tabs: [{ id: site }, { history: true }, { bookmarks: true }] });
+  tabs.newPrivatePage();
+  tabs.hide();
+  expect(tabs.getState().tabs).toHaveLength(3);
+  expect(electron.cleared).toHaveLength(3);
+});
+
+it('only takes the address shortcut from the active page’s main frame', () => {
+  const id = open('https://example.com/');
+  const contents = view(0).webContents as unknown as Electron.WebContents;
+  const address = (senderFrame: object) => tabs.shortcutFrom({ sender: contents, senderFrame } as Electron.IpcMainEvent, 'address');
+  address({});
+  expect(sender.focus).not.toHaveBeenCalled();
+  address(contents.mainFrame);
+  expect(sender.send).toHaveBeenLastCalledWith('inapp:address', id);
+  expect(sender.focus).toHaveBeenCalledOnce();
+  tabs.hide();
+  address(contents.mainFrame);
+  expect(sender.focus).toHaveBeenCalledOnce();
 });
 
 it('restores pinned pages before opening a local new page through trusted IPC', () => {

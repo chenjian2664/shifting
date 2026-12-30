@@ -14,7 +14,7 @@
 /**
  * Runs in every web page's top frame, in Electron's isolated world: the page's scripts can't see or call it. It
  * reports a sign-in form's name and password when the form is sent, and fills the ones main sends once macOS allows it. It also
- * passes on ⌘K when the page has no use for it.
+ * passes on ⌘K and I when the page has no use for them.
  * Main trusts only the frame a message comes from, never what the message says about where it came from.
  */
 import { ipcRenderer } from 'electron';
@@ -82,9 +82,14 @@ ipcRenderer.on('browser:fill', (_event, login: { username: string; password: str
   password.focus();
 });
 
-// ⌘K belongs to the page first, as in Slack; only one it leaves alone opens Shifting's search.
+// The page gets its own shortcuts first, as with ⌘K in Slack. Only the page can tell if I would type into a field.
 window.addEventListener('keydown', event => {
-  if (!event.isTrusted || event.repeat || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+  if (!event.isTrusted || event.repeat || event.isComposing || event.ctrlKey || event.altKey || event.shiftKey) return;
+  const search = event.metaKey && event.key.toLowerCase() === 'k';
+  if (!search) {
+    if (event.metaKey || event.key.toLowerCase() !== 'i') return;
+    if (event.composedPath().some(node => node instanceof Element && node.matches(':read-write, input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"]'))) return;
+  }
   // Heard before the page's own listeners, so the answer is asked for once they have all run.
-  setTimeout(() => { if (!event.defaultPrevented) ipcRenderer.send('browser:search'); });
+  setTimeout(() => { if (!event.defaultPrevented) ipcRenderer.send(search ? 'browser:search' : 'browser:address'); });
 }, true);

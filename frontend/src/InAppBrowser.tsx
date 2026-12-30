@@ -19,6 +19,7 @@ import { SpaceTile } from './BrowserTiles';
 import NewWebPage from './NewWebPage';
 import WebHistory from './WebHistory';
 import WebAddressForm from './WebAddressForm';
+import { isNewWebPage } from './webAddress';
 import FindBar from './FindBar';
 import PageMenu from './PageMenu';
 import { PermissionBar, SiteButton, SitePanel } from './SitePanel';
@@ -116,6 +117,7 @@ export default function InAppBrowser({ tab, overPage = false, group = null, tabs
   const [findRequest, setFindRequest] = useState(0);
   const isFrozen = frozen !== null;
   const tabId = tab.id;
+  const newPage = isNewWebPage(tab);
   const pageError = tab.error;
   const run = useCallback((action: Promise<void>) => {
     onError(null);
@@ -300,7 +302,7 @@ export default function InAppBrowser({ tab, overPage = false, group = null, tabs
     <section className="inapp-browser" role="dialog" aria-label={tab.title || 'Web browser'}>
       <div className="inapp-browser__toolbar">
         <button type="button" className="inapp-browser__back-to-app" onClick={onBack} aria-label={`Back to ${backTo}`}
-          title={`Back to ${backTo} (Esc). ${group === null ? 'Your pages stay open.' : `${group.space.name} keeps running.`}`}>
+          title={`Back to ${backTo} (Esc). ${newPage ? 'This empty page will close.' : group === null ? 'Your pages stay open.' : `${group.space.name} keeps running.`}`}>
           <ChevronLeft size={16} aria-hidden="true" /><span className="inapp-browser__label">{backTo}</span>
         </button>
         <div className="inapp-browser__nav" role="group" aria-label="In-app browser navigation">
@@ -323,7 +325,7 @@ export default function InAppBrowser({ tab, overPage = false, group = null, tabs
           : space && <span className="inapp-browser__space" title={`This page uses the sign-ins of the ${space.name} space`}>
             <SpaceTile space={space} spaces={spaces} /><span className="inapp-browser__label">{space.name}</span>
           </span>}
-        <WebAddressForm key={tab.id} url={tab.url} autoFocus={!tab.url && !tab.history && !tab.bookmarks}
+        <WebAddressForm key={tab.id} url={tab.url} newPage={newPage}
           placeholder={tab.history ? 'History' : tab.bookmarks ? 'Bookmarks' : undefined}
           onNavigate={url => window.bridge.inAppNavigate(tab.id, url)} onSuggesting={setSuggesting}
           pages={{ tabs, currentId: tab.id, onSelect: id => run(window.bridge.selectInAppBrowserTab(id)), onOpenWork }}
@@ -397,7 +399,7 @@ export default function InAppBrowser({ tab, overPage = false, group = null, tabs
         {frozen && <img className="inapp-browser__frozen" src={frozen} alt="" />}
         {picking !== null && <PictureArea held={picking} target={attachTo ?? 'a task'} onAttach={attachArea} onCancel={stopPicking}
           onText={() => { stopPicking(); attachText(); }} />}
-        {!tab.url && !tab.history && !tab.bookmarks && <NewWebPage key={tab.id} tabId={tab.id} spaceId={tab.spaceId} spaces={spaces} groups={groups} onOpenGroup={onOpenGroup} run={run} privately={tab.private === true} />}
+        {newPage && <NewWebPage key={tab.id} tabId={tab.id} spaceId={tab.spaceId} spaces={spaces} groups={groups} onOpenGroup={onOpenGroup} run={run} privately={tab.private === true} />}
         {tab.history && <WebHistory key={tab.id} spaces={spaces} run={run} />}
         {tab.bookmarks && <WebBookmarksPage key={tab.id} spaces={spaces} spaceId={tab.spaceId} run={run} />}
         <PasskeyPicker tab={tab} run={run} />

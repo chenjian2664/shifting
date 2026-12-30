@@ -20,6 +20,7 @@ import { zoomReference } from '../githubReference';
 import { prDetail } from '../pulls/fixtures/pullRequest';
 import type { JiraConnection } from '../jira/contracts';
 import type { Bridge, InAppBrowserState, PullRequestRoute, WorkspaceDto } from '../types';
+import { isNewWebPage } from '../webAddress';
 import { assert, settle, until, element, changeInput, workList, workListArrived, workRow } from './harness';
 import '../index.css';
 
@@ -42,6 +43,7 @@ export async function run(): Promise<{ name: string }[]> {
   let navigate: (target: AppNavigationTarget) => void = () => {};
   let notificationOpens: Parameters<Bridge['onPrNotificationOpen']>[0] = () => {};
   let browserChanged: (state: InAppBrowserState) => void = () => {};
+  let selectAddress: (id: string) => void = () => {};
   let browser: InAppBrowserState = { tabs: [], activeTabId: null, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null };
   const docs = { id: 'docs', url: 'https://example.com/docs', title: 'Docs', name: null, favicon: null, pinned: false,
     canGoBack: false, canGoForward: false, loading: false, error: null, audible: false, muted: false, spaceId: 'default', type: 'plain' as const, history: false, zoom: 1 };
@@ -70,11 +72,15 @@ export async function run(): Promise<{ name: string }[]> {
     onInAppBrowserGitHubLink: () => () => {},
     onInAppBrowserCopied: () => () => {},
     onInAppBrowserState: callback => { browserChanged = callback; return () => { browserChanged = () => {}; }; },
+    onInAppBrowserAddress: callback => { selectAddress = callback; return () => { selectAddress = () => {}; }; },
     getWindowState: async () => ({ fullScreen: false, focused: true }),
     onWindowState: () => () => {},
     hideInAppBrowser: async () => {
       browserHidden++;
-      if (!deferBrowserHide) { browser = { ...browser, activeTabId: null }; browserChanged(browser); }
+      if (!deferBrowserHide) {
+        browser = { ...browser, tabs: browser.tabs.filter(tab => !isNewWebPage(tab)), activeTabId: null };
+        browserChanged(browser);
+      }
     },
     mountInAppBrowser: async () => {},
     setInAppBrowserBounds: async () => {},
@@ -270,14 +276,39 @@ export async function run(): Promise<{ name: string }[]> {
     navigate('new-page');
     await until(() => document.activeElement?.getAttribute('aria-label') === 'Web address', '⌘T opens a new page and focuses the address bar');
     assert(window.location.hash === '#/recent' && browser.tabs.length === 1, 'The new page keeps the current app route');
+    const pressI = (options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key: 'i', bubbles: true, cancelable: true, ...options });
+      (document.activeElement ?? document.body).dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const empty = element<HTMLInputElement>('[aria-label="Web address"]');
+    await settle();
+    assert(document.activeElement === empty && !pressI(), 'Typing an address starting with i works immediately');
+    empty.blur();
+    assert(pressI() && document.activeElement === empty, 'I returns to the empty address bar');
+    assert(pressI({ repeat: true }) && !pressI(), 'Holding I does not type, pressing it again does');
     await go('work');
     assert(document.querySelector('.mw-page') !== null && document.querySelector('.inapp-browser') === null
-      && browser.tabs[0]?.id === 'new', '⌘M shows My work and keeps the new page open');
+      && !document.querySelector('#browser-rail [aria-label="Open pages"]'), '⌘M shows My work and leaves no empty page in the column');
+    element<HTMLButtonElement>('#browser-rail [aria-label="Open a new web page"]').click();
+    await until(() => document.activeElement?.getAttribute('aria-label') === 'Web address', 'The + button also focuses the address bar');
+    element('[aria-label="Web address"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await until(() => document.querySelector('.inapp-browser, #browser-rail [aria-label="Open pages"]') === null, 'One Escape dismisses an untouched New page');
 
     await go(4, '#/recent');
     browser = { ...browser, tabs: [docs], activeTabId: docs.id };
     browserChanged(browser);
     await until(() => document.querySelector('.inapp-browser') !== null, 'The browser appears over the app');
+    const address = element<HTMLInputElement>('[aria-label="Web address"]');
+    const selected = () => document.activeElement === address && address.selectionStart === 0 && address.selectionEnd === docs.url.length;
+    element<HTMLButtonElement>('[aria-label="Reload"]').focus();
+    assert(!pressI({ metaKey: true }) && !pressI({ isComposing: true }) && !selected(), 'Modified keys and composition leave focus alone');
+    assert(pressI() && selected(), 'I from the toolbar selects the full URL');
+    address.blur();
+    selectAddress('old');
+    assert(!selected(), 'A previous page cannot request focus');
+    selectAddress(docs.id);
+    assert(selected(), 'I from the live page selects the full URL');
     const overlay = element<HTMLElement>('.inapp-browser-overlay').getBoundingClientRect();
     const list = element<HTMLElement>('.app-sidebar').getBoundingClientRect();
     assert(Math.abs(overlay.left - list.right) <= 1, 'The page opens beside the work list, not over it');

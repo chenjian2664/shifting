@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { spendKey } from '@shifting/ui/usePopoverDismiss';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { SuggestionList, suggest, type Suggestion } from './AddressSuggestions';
 import { foundKey, pullShortcut, useWork } from './search/everything';
@@ -19,7 +20,7 @@ import { readAddress, typedWebAddress } from './webAddress';
 
 type Props = {
   url?: string;
-  autoFocus?: boolean;
+  newPage: boolean;
   placeholder?: string;
   onNavigate: (url: string) => Promise<void>;
   /** Offers open pages, history and stored work while typing; picking an open page shows it, and work opens in Shifting. */
@@ -32,7 +33,7 @@ type Props = {
   lead?: ReactNode;
 };
 
-export default function WebAddressForm({ url = '', autoFocus = url === '', placeholder = 'Search Google or enter a web address', onNavigate, pages, onSuggesting, children, lead }: Props) {
+export default function WebAddressForm({ url = '', newPage, placeholder = 'Search Google or enter a web address', onNavigate, pages, onSuggesting, children, lead }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const listId = useId();
@@ -44,6 +45,16 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
   const [marks, setMarks] = useState<Bookmark[] | null>(null);
   // The row's own key, since work arrives after the pages and moves the rows below it.
   const [activeKey, setActiveKey] = useState<string | null>(null);
+
+  const tabId = pages?.currentId;
+  useEffect(() => {
+    if (newPage) input.current?.select();
+  }, [newPage]);
+  useEffect(() => window.bridge.onInAppBrowserAddress?.(id => {
+    if (id !== tabId) return;
+    spendKey();
+    input.current?.select();
+  }), [tabId]);
 
   // The tools beside the address change with the page (zoom, key, star, a blocked pop-up), so the text stops where they start.
   const extras = useRef<HTMLSpanElement>(null);
@@ -143,7 +154,7 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
         {lead && <span className="web-address__lead">{lead}</span>}
         <input
           ref={input}
-          autoFocus={autoFocus}
+          data-main-composer=""
           className="sh-input web-address__input"
           style={room ? { paddingRight: room + 8 } : undefined}
           aria-label="Web address"
@@ -172,6 +183,9 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
               return;
             }
             if (event.key !== 'Escape') return;
+            if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
+            // With nothing to cancel, Escape can take the user straight back to the app.
+            if (newPage && !event.currentTarget.value && !error) return;
             event.preventDefault();
             event.stopPropagation();
             setDraft(null);

@@ -63,6 +63,7 @@ export const SHORTCUTS: { title: string; note?: string; rows: Shortcut[] }[] = [
   ] },
   { title: 'Web pages', rows: [
     app('new-page', 'New web page'),
+    { name: 'Select the web address', keys: ['I'], when: 'not while typing', more: 'A site that uses I itself keeps it.' },
     { name: 'New private page', keys: ['⇧ ⌘ P'], more: 'Nothing about it is kept once the last one closes.' },
     { name: 'Close page', keys: ['⌘ W'] },
     { name: 'Reopen the last closed page', keys: ['⇧ ⌘ T'] },
