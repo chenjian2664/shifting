@@ -52,9 +52,10 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class RelatedPullRequests
 {
-    private static final Pattern URL = Pattern.compile("https?://github\\.com/([\\w.-]+)/([\\w.-]+)/pull/(\\d+)");
-    private static final Pattern QUALIFIED = Pattern.compile("(?<![\\w./-])([\\w.-]+)/([\\w.-]+)#(\\d+)\\b");
-    private static final Pattern BARE = Pattern.compile("(?<![\\w/#])#(\\d+)\\b");
+    private static final String NUMBER = "([1-9]\\d{0,8})\\b";
+    private static final Pattern URL = Pattern.compile("https?://github\\.com/([\\w.-]+)/([\\w.-]+)/pull/" + NUMBER);
+    private static final Pattern QUALIFIED = Pattern.compile("(?<![\\w./-])([\\w.-]+)/([\\w.-]+)#" + NUMBER);
+    private static final Pattern BARE = Pattern.compile("(?<![\\w/#&])#" + NUMBER);
     private static final int MENTION_LIMIT = 30;
 
     private final AgentTaskService tasks;
@@ -88,7 +89,7 @@ public class RelatedPullRequests
 
     public record Item(Relation relation, Optional<String> direction, String repo, Optional<RelatedWorkspaceWork.LinkedPullRequest> pullRequest, Optional<TaskRef> task) {}
 
-    record Ref(String repo, int number)
+    public record Ref(String repo, int number)
     {
         String key()
         {
@@ -194,9 +195,9 @@ public class RelatedPullRequests
     }
 
     /** Pull request references in one message: GitHub URLs, owner/repo#n, and #n in the task workspace's repository. */
-    static Set<Ref> references(String text, String repository)
+    public static Set<Ref> references(String text, String repository)
     {
-        Set<Ref> refs = new LinkedHashSet<>();
+        ImmutableSet.Builder<Ref> refs = ImmutableSet.builder();
         Matcher url = URL.matcher(text);
         while (url.find()) {
             refs.add(new Ref(url.group(1) + "/" + url.group(2), Integer.parseInt(url.group(3))));
@@ -209,7 +210,7 @@ public class RelatedPullRequests
         while (bare.find()) {
             refs.add(new Ref(repository, Integer.parseInt(bare.group(1))));
         }
-        return refs;
+        return refs.build();
     }
 
     private static String inverse(String direction)

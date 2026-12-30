@@ -207,7 +207,7 @@ class TestCompanionHomeReader
     private final HostingIdentityStore identities = mock(HostingIdentityStore.class);
     private final CredentialService credentials = mock(CredentialService.class);
     private final Settings settings = new Settings();
-    private final HomeNotices home = new HomeNotices(notices, settings, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final HomeNotices home = new HomeNotices(notices, settings, mock(io.github.shiftinglabs.shifting.app.notices.PullFacts.class), Clock.fixed(NOW, ZoneOffset.UTC));
     private final WorkItemCloser closer = mock(WorkItemCloser.class);
     private final WaitingSteps steps = mock(WaitingSteps.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);

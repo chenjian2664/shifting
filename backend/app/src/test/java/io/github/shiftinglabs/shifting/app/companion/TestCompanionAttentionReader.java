@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.home.PullDecisions;
 import io.github.shiftinglabs.shifting.app.notices.AppNotice;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.notices.HomeNotices;
+import io.github.shiftinglabs.shifting.app.notices.PullFacts;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -119,7 +120,7 @@ class TestCompanionAttentionReader
         when(source.results(any(), any(), eq(201))).thenReturn(ImmutableList.of(seen, open, later));
         CompanionAttentionReader reader = reader();
         // Cleared a minute ago, on the Mac or a phone: the results it saw carry that time, and one that came after it stays open.
-        new HomeNotices(notices, settings, Clock.fixed(NOW.minusSeconds(60), ZoneOffset.UTC)).clear("finished:" + seen.taskId(), Optional.empty());
+        new HomeNotices(notices, settings, mock(PullFacts.class), Clock.fixed(NOW.minusSeconds(60), ZoneOffset.UTC)).clear("finished:" + seen.taskId(), Optional.empty());
         assertThat(reader.current().entries()).extracting(Entry::title, Entry::clearedAt)
                 .containsExactlyInAnyOrder(tuple("Seen", Optional.of(NOW.minusSeconds(60).toEpochMilli())), tuple("Open", Optional.empty()), tuple("Later", Optional.empty()));
     }
@@ -282,8 +283,8 @@ class TestCompanionAttentionReader
                 .delivered(deliveries.getOrDefault(task, AssistantReport.Delivery.ANNOUNCE), "The turn delivered its work.")).collect(toImmutableList()))
                 .when(notices).taskAlerts(any());
         when(pullDecisions.quiet(any())).thenAnswer(call -> call.getArgument(0));
-        return new CompanionAttentionReader(source, approvals, workspaces, notices, new HomeNotices(notices, settings, Clock.fixed(NOW, ZoneOffset.UTC)), taskCards,
-                pullDecisions, MAPPER,
+        return new CompanionAttentionReader(source, approvals, workspaces, notices,
+                new HomeNotices(notices, settings, mock(PullFacts.class), Clock.fixed(NOW, ZoneOffset.UTC)), taskCards, pullDecisions, MAPPER,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

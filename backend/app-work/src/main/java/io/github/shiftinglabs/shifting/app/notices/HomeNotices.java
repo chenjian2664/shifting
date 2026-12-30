@@ -63,13 +63,15 @@ public class HomeNotices
 
     private final AppNoticeService notices;
     private final AppSettingsStore settings;
+    private final PullFacts facts;
     private final Clock clock;
     private final AtomicLong revision = new AtomicLong();
 
-    public HomeNotices(AppNoticeService notices, AppSettingsStore settings, Clock clock)
+    public HomeNotices(AppNoticeService notices, AppSettingsStore settings, PullFacts facts, Clock clock)
     {
         this.notices = requireNonNull(notices, "notices is null");
         this.settings = requireNonNull(settings, "settings is null");
+        this.facts = requireNonNull(facts, "facts is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -84,6 +86,18 @@ public class HomeNotices
     }
 
     public List<AppNotice> listed()
+    {
+        // The window can poll before the background check has recorded why the question left.
+        return uncleared().stream().filter(card -> !settled(card)).collect(toImmutableList());
+    }
+
+    private boolean settled(AppNotice card)
+    {
+        return facts.endedQuestion(card).isPresent() && !wanted(card.id());
+    }
+
+    /** Includes questions the next check still has to take back and record in Finished. */
+    List<AppNotice> uncleared()
     {
         return listed(notices.alerts(), cleared(), clock.instant());
     }
@@ -109,6 +123,9 @@ public class HomeNotices
         for (AppNotice notice : shown) {
             Stream.of(notice.id(), PASSIVE + notice.id()).filter(mark -> marks.contains(mark) && (!mark.startsWith(PASSIVE) || !interrupts(notice))).findFirst()
                     .ifPresent(mark -> times.put(notice.id(), Instant.ofEpochMilli(at(CLEARED + mark))));
+            if (!times.containsKey(notice.id()) && settled(notice)) {
+                times.put(notice.id(), clock.instant());
+            }
         }
         return times;
     }

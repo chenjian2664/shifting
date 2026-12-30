@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.home.PullDecisions;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.notices.HomeNotices;
+import io.github.shiftinglabs.shifting.app.notices.PullFacts;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicNextWork;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
@@ -55,7 +56,7 @@ class TestAppNoticeController
         when(notices.alerts()).thenReturn(ImmutableList.of());
         AgentRuleService rules = mock(AgentRuleService.class);
         ReviewFixService reviewFixes = mock(ReviewFixService.class);
-        HomeNotices home = new HomeNotices(notices, new InMemoryAppSettingsStore(), Clock.fixed(Instant.parse("2026-11-10T15:00:00Z"), ZoneOffset.UTC));
+        HomeNotices home = new HomeNotices(notices, new InMemoryAppSettingsStore(), mock(PullFacts.class), Clock.fixed(Instant.parse("2026-11-10T15:00:00Z"), ZoneOffset.UTC));
         PullDecisions pulls = mock(PullDecisions.class);
         when(pulls.quiet(any())).thenAnswer(call -> call.getArgument(0));
         var mvc = standaloneSetup(new AppNoticeController(home, pulls, writes, next, rules, reviewFixes)).build();

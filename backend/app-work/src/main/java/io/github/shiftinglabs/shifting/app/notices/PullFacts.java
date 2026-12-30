@@ -17,16 +17,27 @@ import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.app.agent.RelatedPullRequests;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.service.recent.PrMovement;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PrActivitySummary;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
+import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
+import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -37,6 +48,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -54,6 +66,9 @@ public class PullFacts
 {
     /** What the facts are read from. */
     public static final List<String> TABLES = ImmutableList.of("pull_requests", "pr_timeline", "pull_request_task");
+    /** Evidence on a decision that only concerns whether a pull request should go in. */
+    public static final String REVIEW_OF = "review-of:";
+    public static final String NO_REVIEW = REVIEW_OF + "none";
     private static final Set<String> SAID = ImmutableSet.of("commented", "reviewed", "review_commented");
     private static final int SUMMARIZED = 3;
     private static final Splitter PARTS = Splitter.on('|');
@@ -62,19 +77,27 @@ public class PullFacts
     private static final int CHECKS = 3;
     private static final String CLEAN = "clean";
     private static final String PASSING = "passing";
+    private static final Pattern SENTENCE = Pattern.compile("(?<=[.!?])\\s+");
+    private static final Pattern VERDICT = Pattern.compile("(?i)\\b(?:merge|approve|review|request changes on)\\s+(?:(?:pr|pull request)\\s+)?(?=#|[\\w.-]+/|https?://)"
+            + "|\\d\\b\\s+(?:is |looks )?(?:(?:ready|safe) to merge|mergeable|has no merge blockers?)\\b");
+    private static final Pattern IMPLICIT_VERDICT = Pattern.compile("(?i)\\b(?:merge|approve|review) (?:it|this)\\b|\\b(?:ready|safe) to merge\\b");
 
     private final TaskPullRequestOwnership ownership;
     private final PullRequestStore pullRequests;
     private final PrDetailStore details;
+    private final WorkspaceStore workspaces;
+    private final AgentTurnStore turns;
     private final WriteVersion writes;
     // Read on every poll for each waiting card, so each task's is kept until one of the tables is written.
     private final Map<TaskId, Held> held = new ConcurrentHashMap<>();
 
-    public PullFacts(TaskPullRequestOwnership ownership, PullRequestStore pullRequests, PrDetailStore details, WriteVersion writes)
+    public PullFacts(TaskPullRequestOwnership ownership, PullRequestStore pullRequests, PrDetailStore details, WorkspaceStore workspaces, AgentTurnStore turns, WriteVersion writes)
     {
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.details = requireNonNull(details, "details is null");
+        this.workspaces = requireNonNull(workspaces, "workspaces is null");
+        this.turns = requireNonNull(turns, "turns is null");
         this.writes = requireNonNull(writes, "writes is null");
     }
 
@@ -107,6 +130,68 @@ public class PullFacts
             held.put(task.id(), known);
         }
         return known.standing();
+    }
+
+    /** A development conversation can review somebody else's pull request without owning its branch. Only its decision follows that request. */
+    Optional<String> endedQuestion(AppNotice card)
+    {
+        if (!card.id().startsWith(WaitingCards.QUESTION) || card.reviewId().isPresent() || card.expiresAt().isPresent()) {
+            return Optional.empty();
+        }
+        if (card.pullRequest().isPresent()) {
+            return card.pullRequest().flatMap(PullRequestRef::parse).filter(ref -> ref.repoFullName().equalsIgnoreCase(card.repository()))
+                    .flatMap(ref -> stored(card, ref.number())).flatMap(pull -> ended(pull, card.occurredAt()));
+        }
+        // Only infer a subject for questions that were never assessed for one.
+        if (card.report().filter(report -> report.offer().isPresent() || report.evidence().contains(NO_REVIEW)).isPresent()) {
+            return Optional.empty();
+        }
+        String verdict = SENTENCE.split(card.message(), 2)[0];
+        Optional<String> subject = card.report().stream().flatMap(report -> report.evidence().stream()).filter(ref -> ref.startsWith(REVIEW_OF))
+                .map(ref -> ref.substring(REVIEW_OF.length())).findFirst().or(() -> Optional.of(verdict).filter(text -> VERDICT.matcher(text).find()));
+        if (subject.isEmpty() && (!IMPLICIT_VERDICT.matcher(verdict).find() || !RelatedPullRequests.references(card.message(), card.repository()).isEmpty())) {
+            return Optional.empty();
+        }
+        // A review can finish after the merge. A new request made after it, on the other hand, may ask for follow-up work.
+        return card.turnId().map(TurnId::valueOf).flatMap(turns::find)
+                .filter(turn -> turn.developmentResult().flatMap(DevelopmentResultReport::message)
+                        .filter(message -> message.contains(DevelopmentResultReport.PUSH_TOOL_NAME) || message.contains(DevelopmentResultReport.CLOSE_TOOL_NAME)).isEmpty())
+                .flatMap(turn -> discussed(card, turn, subject).flatMap(pull -> ended(pull, turn.createdAt())));
+    }
+
+    private Optional<PullRequest> discussed(AppNotice card, AgentTurn turn, Optional<String> subject)
+    {
+        // The verdict names the subject. Its evidence and the rest of the conversation may name other changes it builds on.
+        Set<RelatedPullRequests.Ref> refs = subject.map(text -> RelatedPullRequests.references(text, card.repository()))
+                .orElseGet(() -> turn.start().stream().flatMap(start -> start.from().stream()).filter(ref -> ref.kind().equals(WorkRef.PULL_REQUEST))
+                        .flatMap(ref -> RelatedPullRequests.references(ref.name(), card.repository()).stream()).collect(ImmutableSet.toImmutableSet()));
+        if (refs.size() != 1) {
+            return Optional.empty();
+        }
+        RelatedPullRequests.Ref ref = refs.iterator().next();
+        if (!ref.repo().equalsIgnoreCase(card.repository())) {
+            return Optional.empty();
+        }
+        // On GitLab #N is an issue, and a github.com URL cannot name a request on an enterprise host.
+        return workspaces.findById(card.workspaceId()).filter(workspace -> workspace.provider() == HostingProvider.GITHUB)
+                .map(Workspace::server).filter(server -> server.equals(HostingServer.GITHUB_COM) || subject.filter(text -> text.contains("://")).isEmpty())
+                .flatMap(_ -> stored(card, ref.number()));
+    }
+
+    private Optional<PullRequest> stored(AppNotice card, int number)
+    {
+        return workspaces.findHostingRepositoryId(card.workspaceId()).flatMap(repository -> pullRequests.findByHostingRepository(repository, number));
+    }
+
+    static Optional<String> ended(PullRequest pull, Instant since)
+    {
+        boolean merged = pull.mergedAt() != null || "merged".equalsIgnoreCase(pull.state());
+        if (!merged && !"closed".equalsIgnoreCase(pull.state())) {
+            return Optional.empty();
+        }
+        // A detail read can supply the terminal state without a close time.
+        Instant ended = Optional.ofNullable(pull.mergedAt()).or(() -> Optional.ofNullable(pull.closedAt())).orElse(pull.updatedAt());
+        return ended.isAfter(since) ? Optional.of(merged ? "the pull request was merged" : "the pull request was closed") : Optional.empty();
     }
 
     private String facts(PullRequest pull)

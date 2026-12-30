@@ -35,7 +35,6 @@ import io.github.shiftinglabs.shifting.core.store.DecisionEventStore;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -86,7 +85,7 @@ public class WaitingCards
     /** The cards on Home that a pull request can settle, apart from those the user asked to keep. */
     public List<AppNotice> waiting()
     {
-        return home.listed().stream().filter(card -> card.reviewId().isEmpty())
+        return home.uncleared().stream().filter(card -> card.reviewId().isEmpty())
                 .filter(card -> card.id().startsWith(QUESTION) || card.id().startsWith(CI) || card.id().startsWith(FAILED))
                 .filter(card -> !home.wanted(card.id())).collect(toImmutableList());
     }
@@ -115,14 +114,16 @@ public class WaitingCards
     }
 
     /** Why stored facts alone settle this card; empty while they do not. */
-    public Optional<String> settled(AppNotice card, AgentTask task, Standing now, Optional<String> before)
+    public Optional<String> settled(AppNotice card, AgentTask task, Optional<Standing> standing, Optional<String> before)
     {
+        if (standing.isEmpty()) {
+            return facts.endedQuestion(card);
+        }
+        Standing now = standing.orElseThrow();
         PullRequest pull = now.pull();
-        boolean merged = pull.mergedAt() != null;
-        Instant ended = merged ? pull.mergedAt() : pull.closedAt();
-        // A question asked after the pull request ended is about what comes next.
-        if (ended != null && ended.isAfter(card.occurredAt()) && (merged || !card.id().startsWith(FAILED))) {
-            return Optional.of(merged ? "the pull request was merged" : "the pull request was closed");
+        Optional<String> ended = PullFacts.ended(pull, card.occurredAt());
+        if (ended.isPresent() && (pull.mergedAt() != null || !card.id().startsWith(FAILED))) {
+            return ended;
         }
         if (card.id().startsWith(CI) && before.filter(facts -> PullFacts.nowPassing(facts, now.facts())).isPresent()) {
             return Optional.of("the checks pass now");
@@ -202,6 +203,10 @@ public class WaitingCards
         Optional<AppNotice> card = waiting(turn.orElseThrow());
         if (card.isEmpty()) {
             return Optional.empty();
+        }
+        Optional<String> ended = facts.endedQuestion(card.orElseThrow());
+        if (ended.isPresent()) {
+            return Optional.of("No longer needed: " + ended.orElseThrow());
         }
         AssistantAssessment basis = basis(follows.assessments(shown.taskId()), card.orElseThrow()).orElse(shown);
         // An agent's own question keeps its words, whatever a check wrote about it.

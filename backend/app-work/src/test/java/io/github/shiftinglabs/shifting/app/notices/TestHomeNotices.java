@@ -47,7 +47,7 @@ class TestHomeNotices
     {
         AppNoticeService notices = mock(AppNoticeService.class);
         InMemoryAppSettingsStore settings = new InMemoryAppSettingsStore();
-        HomeNotices home = new HomeNotices(notices, settings, Clock.fixed(NOW, ZoneOffset.UTC));
+        HomeNotices home = new HomeNotices(notices, settings, mock(PullFacts.class), Clock.fixed(NOW, ZoneOffset.UTC));
         AppNotice quiet = notice("question:1", AppNotice.Kind.QUESTION, "task-1", NOW.minusSeconds(60), AssistantReport.Delivery.PASSIVE);
         when(notices.alerts()).thenReturn(ImmutableList.of(quiet));
 
@@ -71,7 +71,7 @@ class TestHomeNotices
     {
         AppNoticeService notices = mock(AppNoticeService.class);
         InMemoryAppSettingsStore settings = new InMemoryAppSettingsStore();
-        HomeNotices home = new HomeNotices(notices, settings, Clock.fixed(NOW, ZoneOffset.UTC));
+        HomeNotices home = new HomeNotices(notices, settings, mock(PullFacts.class), Clock.fixed(NOW, ZoneOffset.UTC));
         when(notices.alerts()).thenReturn(ImmutableList.of());
         // What 0.5.8 saved: the time the phone cleared the card, then the lines it remembered about it.
         settings.put("companion.home.hidden:result:task-1", NOW.minus(Duration.ofDays(2)).toEpochMilli() + "\nSummary");

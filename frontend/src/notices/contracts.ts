@@ -188,8 +188,15 @@ export function parseNotices(value: unknown): AppNotice[] {
       message: item.message, repository: item.repository, laneId: item.laneId, occurredAt: item.occurredAt,
       ...(item.ruleRun == null ? {} : { ruleRun: parseAgentRuleRuns([item.ruleRun])[0] }), ...(item.ruleAsk == null ? {} : { ruleAsk: parseAgentRuleAsk(item.ruleAsk) }),
       ...(Array.isArray(item.starters) && item.starters.length > 0 ? { starters: parseAgentRules(item.starters) } : {}),
+      ...(item.check == null ? {} : { check: parseCheck(item.check) }),
       ...(branch === null ? {} : { branch }), ...(workItemId === null ? {} : { workItemId }), ...(expiresAt === null ? {} : { expiresAt }) } as AppNotice;
   });
+}
+function parseCheck(raw: unknown): NonNullable<AppNotice['check']> {
+  if (raw === null || typeof raw !== 'object') throw new Error('Invalid notice check');
+  const { read, running } = raw as Record<string, unknown>;
+  if (typeof read !== 'string' || !read.trim() || read.length > 200 || typeof running !== 'boolean') throw new Error('Invalid notice check');
+  return { read, running };
 }
 function parseChanges(raw: unknown): NoticeChanges | null {
   if (raw === null) return null;

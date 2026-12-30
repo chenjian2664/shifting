@@ -98,6 +98,17 @@ it('replaces a completion with its question and prioritizes requests', () => {
   expect(store.snapshot(true).popupIds).toEqual(['other']);
 });
 
+it('removes a settled question and its popup when the backend stops listing it', () => {
+  const store = new NoticeStore();
+  store.update([], now);
+  const question = { ...notice('question:turn', 'QUESTION'), check: { read: 'read-1', running: false } };
+  const other = notice('approval:other', 'APPROVAL', 'other');
+  store.update(parseNotices([question, other]), now);
+  expect(store.snapshot(true)).toMatchObject({ notices: [other, question], popupIds: [other.id, question.id] });
+  store.update([other], now + 5000);
+  expect(store.snapshot(true)).toMatchObject({ notices: [other], popupIds: [other.id] });
+});
+
 it('waits for shutdown to remain blocked, without replaying startup or transient recovery', () => {
   const store = new NoticeStore(); store.update([], now);
   const blocked = notice('blocked', 'RECOVERY');
@@ -180,6 +191,16 @@ it('draws an approval in its last minute over newer alerts, soonest deadline fir
   expect(shownAlert([calm, finished], now)).toBe(finished);
   expect(shownAlert([calm, later, finished], now)).toBe(later);
   expect(shownAlert([later, early, finished], now)).toBe(early);
+});
+
+it('keeps the read a question was asked on and whether it is being checked again', () => {
+  const question = notice('question:turn', 'QUESTION');
+  const checking = { ...question, check: { read: 'read-2', running: true } };
+  expect(parseNotices([checking])).toEqual([checking]);
+  expect(parseNotices([{ ...question, check: null }])).toStrictEqual([question]);
+  for (const check of ['read-2', {}, { read: ' ', running: true }, { read: 'x'.repeat(201), running: false }, { read: 2, running: false }, { read: 'read-2', running: 'yes' }]) {
+    expect(() => parseNotices([{ ...question, check }])).toThrow();
+  }
 });
 
 it('rejects malformed data at the desktop boundary', () => {

@@ -35,6 +35,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.app.agent.RelatedPullRequests;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
@@ -119,7 +120,10 @@ class AssistantFollowing
             Do not invent checks, evidence, approvals, or actions. Mention relevant actions already authorized by rules.
             Evidence is bounded; say when a conclusion cannot be established from it.
             Return only JSON {"summary":"short plain Markdown without links","options":[],"attention":"NONE","reason":"why this delivery is appropriate",
-            "nextStep":"NONE","handBack":"NONE","checked":[],"notChecked":[]}.
+            "nextStep":"NONE","handBack":"NONE","checked":[],"notChecked":[],"reviewOf":""}.
+            Set reviewOf only when the whole decision is whether to approve, request changes on or merge ONE pull request, including
+            checking it for bugs before merge. Copy its owner/repo#number or #number from the evidence. Leave it empty for other work,
+            including a backport, a follow-up after merge, or when several pull requests need decisions.
             reason is shown to the user with the result: one plain sentence of at most 20 words that speaks to them as "you" and says why
             nothing needs them, or what does.
             checked lists up to four checks the evidence shows ran, each with its result, such as "Unit tests for the parser pass".
@@ -338,7 +342,7 @@ class AssistantFollowing
             Optional<PullFacts.Standing> now = facts.standing(task.orElseThrow());
             List<AssistantAssessment> jobs = follows.assessments(card.taskId());
             Optional<AssistantAssessment> asked = WaitingCards.basis(jobs, card);
-            Optional<String> settled = now.flatMap(standing -> cards.settled(card, task.orElseThrow(), standing, asked.flatMap(AssistantAssessment::facts)));
+            Optional<String> settled = cards.settled(card, task.orElseThrow(), now, asked.flatMap(AssistantAssessment::facts));
             if (settled.isPresent()) {
                 cards.leave(card, settled.orElseThrow());
             }
@@ -671,14 +675,14 @@ class AssistantFollowing
         String alike = alike(job);
         String prompt = "User request or activated rule: " + clip(job.context(), 4000) + "\nApp facts: " + job.sourceLine() + "\nCard state: " + job.report().state()
                 + pullRequest + asked + (alike.isEmpty() ? "" : "\nFinishes in this repository that stayed quiet until the user asked to be told, newest first:\n" + alike)
-                + "\nRule actions already recorded (bounded): " + clip(resultReport(job).ruleActions().toString(), 8000)
+                + "\nRule actions already recorded (bounded): " + clip(resultReport(job, Optional.empty()).ruleActions().toString(), 8000)
                 + "\nRetained evidence (bounded, not a complete transcript):\n" + evidence.text();
         AssistantRead.Input input = new AssistantRead.Input(sha256(prompt), sha256(evidence.text()), evidence.lastEvent());
-        Reading first = tryRead(job, lane, model, effort, prompt, input);
-        return first.answer().isPresent() ? first : tryRead(job, lane, model, effort, prompt, input);
+        Reading first = tryRead(job, lane, model, effort, prompt, input, evidence);
+        return first.answer().isPresent() ? first : tryRead(job, lane, model, effort, prompt, input, evidence);
     }
 
-    private Reading tryRead(AssistantAssessment job, AgentLaneId lane, Optional<String> model, Optional<String> effort, String prompt, AssistantRead.Input input)
+    private Reading tryRead(AssistantAssessment job, AgentLaneId lane, Optional<String> model, Optional<String> effort, String prompt, AssistantRead.Input input, Evidence evidence)
     {
         Optional<String> agent = Optional.of(lane.value());
         String answered;
@@ -694,7 +698,7 @@ class AssistantFollowing
             // Claude wraps its JSON in a Markdown code fence, as every other model answer read here allows.
             Interpretation answer = mapper.readValue(unfence(answered), Interpretation.class);
             return new Reading(Optional.of(answer), AssistantRead.answered(clock.instant(), model, READ_INSTRUCTIONS, answer.attention(), answer.handBack(), agent, effort,
-                    build, input));
+                    build, input), answer.reviewEvidence(job.sourceLine(), evidence));
         }
         catch (JsonProcessingException invalid) {
             log.warn("Could not read the Assistant's assessment of task {}: {}", job.taskId(), invalid.getOriginalMessage());
@@ -883,7 +887,7 @@ class AssistantFollowing
                     : job.askedOn(earlier.facts()).assessed(earlier.report(), AssistantAssessment.State.PUBLISHED, read));
             return;
         }
-        AssistantReport report = resultReport(job);
+        AssistantReport report = resultReport(job, reading.flatMap(Reading::reviewEvidence));
         // A step left for the user to do by hand is a blocker, never something to continue past on their behalf.
         HandBack handBack = assessment.map(Interpretation::handBack).orElse(HandBack.NONE);
         if (setup.preferences().assistantEnabled() && !job.requested() && job.conversationId().isPresent() && report.state() == AssistantReport.State.RESULT_READY
@@ -959,7 +963,7 @@ class AssistantFollowing
         closeFollowIfEnded(job);
     }
 
-    private AssistantReport resultReport(AssistantAssessment job)
+    private AssistantReport resultReport(AssistantAssessment job, Optional<String> reviewEvidence)
     {
         AssistantReport report = job.report();
         if (report.state() != AssistantReport.State.RESULT_READY && report.state() != AssistantReport.State.COMPLETED) {
@@ -969,7 +973,10 @@ class AssistantFollowing
         for (AssistantAssessment receipt : follows.ruleReceipts(job.conversationId(), job.taskId())) {
             receipt.report().ruleActions().forEach(action -> receipts.putIfAbsent(receipt.report().noticeId(), action));
         }
-        return new AssistantReport(report.state(), report.noticeId(), report.target(), report.sourceTurnId(), report.assessment(), report.evidence(),
+        ImmutableList.Builder<String> evidence = ImmutableList.builder();
+        report.evidence().stream().filter(ref -> !ref.startsWith(PullFacts.REVIEW_OF)).forEach(evidence::add);
+        reviewEvidence.ifPresent(evidence::add);
+        return new AssistantReport(report.state(), report.noticeId(), report.target(), report.sourceTurnId(), report.assessment(), evidence.build(),
                 ImmutableList.<AssistantRuleAction>builder().addAll(report.ruleActions()).addAll(receipts.values()).build(), report.outcome(),
                 report.delivery(), report.deliveryReason(), report.offer(), report.options(), report.checked(), report.notChecked());
     }
@@ -994,11 +1001,17 @@ class AssistantFollowing
     private enum NextStep { NONE, SAFE_CONTINUE }
 
     /** A read that ran: the answer the app acts on, when the model gave a valid one, and the read as it happened. */
-    private record Reading(Optional<Interpretation> answer, AssistantRead read) {}
+    private record Reading(Optional<Interpretation> answer, AssistantRead read, Optional<String> reviewEvidence)
+    {
+        Reading(Optional<Interpretation> answer, AssistantRead read)
+        {
+            this(answer, read, Optional.empty());
+        }
+    }
 
     /** The assessor's answer; an answer without handBack left nothing to the user. */
     private record Interpretation(String summary, List<String> options, Attention attention, String reason, NextStep nextStep, HandBack handBack, List<String> checked,
-            List<String> notChecked)
+            List<String> notChecked, String reviewOf)
     {
         Interpretation
         {
@@ -1014,6 +1027,23 @@ class AssistantFollowing
             handBack = requireNonNullElse(handBack, HandBack.NONE);
             checked = lines(checked);
             notChecked = lines(notChecked);
+        }
+
+        /** Keep the subject only if the evidence actually named it. A bare number cannot stand in for another repository's pull request. */
+        Optional<String> reviewEvidence(String source, Evidence evidence)
+        {
+            if (attention == Attention.RISK || handBack != HandBack.NONE) {
+                return Optional.of(PullFacts.NO_REVIEW);
+            }
+            if (attention != Attention.DECISION || reviewOf == null) {
+                return Optional.empty();
+            }
+            if (reviewOf.isBlank()) {
+                return Optional.of(PullFacts.NO_REVIEW);
+            }
+            return RelatedPullRequests.references(source + "\n" + evidence.text(), "").stream()
+                    .map(ref -> ref.repo() + "#" + ref.number()).filter(reviewOf.strip()::equalsIgnoreCase).findFirst()
+                    .map(ref -> PullFacts.REVIEW_OF + ref).or(() -> Optional.of(PullFacts.NO_REVIEW));
         }
 
         /** A check line is shown as written, so a blank, repeated or too long one is left out rather than cut. */

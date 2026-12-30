@@ -66,7 +66,7 @@ class TestWaitingCards
     private final GitCommandRunner git = mock(GitCommandRunner.class);
     private final AgentTask task = mock(AgentTask.class, withSettings().mockMaker(INLINE));
     private final Clock clock = Clock.fixed(ASKED, ZoneOffset.UTC);
-    private final HomeNotices home = new HomeNotices(notices, new InMemoryAppSettingsStore(), clock);
+    private final HomeNotices home = new HomeNotices(notices, new InMemoryAppSettingsStore(), facts, clock);
     private final WaitingCards cards = new WaitingCards(home, follows, mock(AgentTaskStore.class), turns, facts, git,
             new HomeDecisions(mock(HomeDecisionStore.class), clock), mock(DecisionEventStore.class), clock);
 
@@ -77,13 +77,13 @@ class TestWaitingCards
         Standing closed = new Standing(pull(ASKED.plusSeconds(60), null), "closed");
         for (AppNotice card : ImmutableList.of(card("question:" + TURN, AppNotice.Kind.QUESTION), card("ci:run:attempts", AppNotice.Kind.CI_ATTENTION),
                 card("failed:" + TURN, AppNotice.Kind.FAILURE))) {
-            assertThat(cards.settled(card, task, merged, Optional.empty())).contains("the pull request was merged");
-            assertThat(cards.settled(card, task, closed, Optional.empty())).isEqualTo(card.kind() == AppNotice.Kind.FAILURE ? Optional.empty()
+            assertThat(cards.settled(card, task, Optional.of(merged), Optional.empty())).contains("the pull request was merged");
+            assertThat(cards.settled(card, task, Optional.of(closed), Optional.empty())).isEqualTo(card.kind() == AppNotice.Kind.FAILURE ? Optional.empty()
                     : Optional.of("the pull request was closed"));
         }
         // What an agent asks once its pull request is merged is about what comes next.
         Standing before = new Standing(pull(ASKED.minusSeconds(60), ASKED.minusSeconds(60)), "merged");
-        assertThat(cards.settled(card("question:" + TURN, AppNotice.Kind.QUESTION), task, before, Optional.empty())).isEmpty();
+        assertThat(cards.settled(card("question:" + TURN, AppNotice.Kind.QUESTION), task, Optional.of(before), Optional.empty())).isEmpty();
     }
 
     @Test
@@ -91,9 +91,9 @@ class TestWaitingCards
     {
         AppNotice repair = card("ci:run:attempts", AppNotice.Kind.CI_ATTENTION);
         Standing passing = new Standing(pull(null, null), PASSING);
-        assertThat(cards.settled(repair, task, passing, Optional.of(FAILING))).contains("the checks pass now");
-        assertThat(cards.settled(repair, task, passing, Optional.of(PASSING))).isEmpty();
-        assertThat(cards.settled(card("question:" + TURN, AppNotice.Kind.QUESTION), task, passing, Optional.of(FAILING))).isEmpty();
+        assertThat(cards.settled(repair, task, Optional.of(passing), Optional.of(FAILING))).contains("the checks pass now");
+        assertThat(cards.settled(repair, task, Optional.of(passing), Optional.of(PASSING))).isEmpty();
+        assertThat(cards.settled(card("question:" + TURN, AppNotice.Kind.QUESTION), task, Optional.of(passing), Optional.of(FAILING))).isEmpty();
     }
 
     @Test
@@ -106,9 +106,9 @@ class TestWaitingCards
         when(task.taskWorktree()).thenReturn(Optional.of(worktree));
         when(facts.head(any())).thenReturn(Optional.of("a1"));
         when(git.resolve(Path.of("/worktree"), "HEAD")).thenReturn(Optional.of("b2"));
-        assertThat(cards.settled(offer, task, standing, Optional.empty())).isEmpty();
+        assertThat(cards.settled(offer, task, Optional.of(standing), Optional.empty())).isEmpty();
         when(git.resolve(Path.of("/worktree"), "HEAD")).thenReturn(Optional.of("a1"));
-        assertThat(cards.settled(offer, task, standing, Optional.empty())).contains("the branch is already pushed");
+        assertThat(cards.settled(offer, task, Optional.of(standing), Optional.empty())).contains("the branch is already pushed");
     }
 
     @Test

@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.core.TurnStart;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
@@ -75,6 +76,10 @@ import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
+import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
+import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
@@ -85,6 +90,7 @@ import io.github.shiftinglabs.shifting.core.store.HomeDecisionStore;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
+import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -156,9 +162,10 @@ class TestAssistantFollowing
     private final WriteVersion writes = new WriteVersion();
     private final PullRequestStore pullRequests = mock(PullRequestStore.class);
     private final PrDetailStore details = mock(PrDetailStore.class);
-    private final PullFacts facts = new PullFacts(ownership, pullRequests, details, writes);
+    private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
+    private final PullFacts facts = new PullFacts(ownership, pullRequests, details, workspaces, turns, writes);
     private final TickingClock clock = new TickingClock();
-    private final HomeNotices home = new HomeNotices(notices, new InMemoryAppSettingsStore(), clock);
+    private final HomeNotices home = new HomeNotices(notices, new InMemoryAppSettingsStore(), facts, clock);
     private final MemoryDecisions decided = new MemoryDecisions();
     private final WaitingCards cards = new WaitingCards(home, follows, tasks, turns, facts, mock(GitCommandRunner.class), new HomeDecisions(decided, clock),
             mock(DecisionEventStore.class), clock);
@@ -1239,6 +1246,132 @@ class TestAssistantFollowing
     }
 
     @Test
+    void theDecisionAboutAnotherAuthorsPullRequestLeavesAsSoonAsItsMergeIsKnown()
+    {
+        reviewTask();
+        when(setup.preferences().assistantEnabled()).thenReturn(false);
+        AppNotice question = reviewQuestion("I’d merge #4021 as is. It builds on #4020.");
+        when(notices.alerts()).thenReturn(ImmutableList.of(question));
+        when(pullRequests.findByHostingRepository(71L, 4021)).thenReturn(Optional.of(pullRequest(true, PullRequestDetail.CiStatus.PASSING, null, ImmutableList.of())));
+        following.poll(conversations::add);
+        assertThat(home.listed()).containsExactly(question);
+        verify(pullRequests, never()).findByHostingRepository(71L, 4020);
+
+        when(pullRequests.findByHostingRepository(71L, 4021)).thenReturn(Optional.of(merged(NOW.plusSeconds(5))));
+        writes.written("pull_requests");
+        assertThat(home.listed()).isEmpty();
+        assertThat(home.clearedAt(ImmutableList.of(question))).containsKey(question.id());
+        assertThat(cards.moved(follows.jobs.keySet().iterator().next())).contains("No longer needed: the pull request was merged");
+        following.poll(conversations::add);
+        assertThat(home.takenBack(question.id())).isTrue();
+        assertThat(decided.saved.values()).extracting(HomeDecision::outcome).containsExactly("No longer needed: the pull request was merged");
+        assertThat(queued).isEmpty();
+
+        assertThat(cards.askAnyway(question.id())).isTrue();
+        assertThat(home.listed()).containsExactly(question);
+    }
+
+    @Test
+    void aReviewThatEndsAfterTheMergeNeverAsksAndUsesTheSubjectOfTheRead()
+    {
+        reviewTask();
+        when(notices.current(anyCollection())).thenReturn(ImmutableList.of(finished("Checked #4021 against #4020.", NOW)));
+        answering("""
+                {"summary":"The regression tests passed on both changes.","attention":"DECISION","reviewOf":"#4021",
+                 "reason":"You asked what to do with the change.","nextStep":"NONE"}
+                """);
+        following.poll(conversations::add);
+        queued.removeFirst().run();
+        AssistantReport read = follows.jobs.values().iterator().next().report();
+        assertThat(read.evidence()).contains("review-of:#4021");
+        AppNotice question = reviewQuestion(read.assessment().orElseThrow()).withReport(read);
+        when(notices.alerts()).thenReturn(ImmutableList.of(question));
+        when(pullRequests.findByHostingRepository(71L, 4021)).thenReturn(Optional.of(merged(NOW.minusSeconds(10))));
+        assertThat(home.listed()).isEmpty();
+        create().poll(conversations::add);
+        assertThat(home.takenBack(question.id())).isTrue();
+    }
+
+    @Test
+    void anUnconfirmedSubjectCannotSettleAQuestion()
+    {
+        reviewTask();
+        answering("""
+                {"summary":"I found a regression.","attention":"DECISION","reviewOf":"#999",
+                 "reason":"You asked whether this was safe.","nextStep":"NONE"}
+                """);
+        following.poll(conversations::add);
+        queued.removeFirst().run();
+        assertThat(follows.jobs.values()).singleElement().satisfies(job -> assertThat(job.report().evidence()).containsExactly("task:" + TASK, "review-of:none"));
+    }
+
+    @Test
+    void aDecisionAboutFurtherWorkStaysEvenIfTheRecommendationNamesAMergedPullRequest()
+    {
+        reviewTask();
+        when(notices.current(anyCollection())).thenReturn(ImmutableList.of(finished("Checked #4021 and its backport.", NOW)));
+        answering("""
+                {"summary":"I’d merge #4021. Should I also backport it?","attention":"DECISION","reviewOf":"",
+                 "reason":"You need to decide on the backport.","nextStep":"NONE"}
+                """);
+        following.poll(conversations::add);
+        queued.removeFirst().run();
+        AssistantReport read = follows.jobs.values().iterator().next().report();
+        AppNotice question = reviewQuestion(read.assessment().orElseThrow()).withReport(read);
+        when(notices.alerts()).thenReturn(ImmutableList.of(question));
+        when(pullRequests.findByHostingRepository(71L, 4021)).thenReturn(Optional.of(merged(NOW.plusSeconds(5))));
+        assertThat(home.listed()).containsExactly(question);
+    }
+
+    @Test
+    void aClosedReviewTargetNoLongerNeedsAnAnswer()
+    {
+        reviewTask();
+        AppNotice question = reviewQuestion("Approve https://github.com/owner/repo/pull/4021?");
+        when(notices.alerts()).thenReturn(ImmutableList.of(question));
+        when(pullRequests.findByHostingRepository(71L, 4021)).thenReturn(Optional.of(ended(NOW.plusSeconds(5), false)));
+        assertThat(home.listed()).isEmpty();
+        following.poll(conversations::add);
+        assertThat(decided.saved.values()).extracting(HomeDecision::outcome).containsExactly("No longer needed: the pull request was closed");
+    }
+
+    @Test
+    void onlyTheReviewSubjectCanSettleAnUnlinkedQuestion()
+    {
+        reviewTask();
+        when(pullRequests.findByHostingRepository(71L, 4021)).thenReturn(Optional.of(merged(NOW.plusSeconds(5))));
+        for (String question : ImmutableList.of("Merge #4022? It depends on #4021.", "Merge #4021 or #4022?", "Approve other/repo#4021?",
+                "Should I backport #4021?", "Should I push the review fixes for #4021?", "Should we merge it after #4021?", "Merge #9999999999999999?")) {
+            when(notices.alerts()).thenReturn(ImmutableList.of(reviewQuestion(question)));
+            assertThat(home.listed()).as(question).hasSize(1);
+        }
+        when(turn.start()).thenReturn(Optional.of(new TurnStart(ImmutableList.of(WorkRef.of(WorkRef.PULL_REQUEST, "owner/repo#4021", "Parser")),
+                ImmutableList.of(), 0, ImmutableList.of(), ImmutableList.of(), false)));
+        when(notices.alerts()).thenReturn(ImmutableList.of(reviewQuestion("Should we merge it?")));
+        assertThat(home.listed()).isEmpty();
+        when(pullRequests.findByHostingRepository(71L, 4021)).thenReturn(Optional.of(merged(NOW.minusSeconds(120))));
+        writes.written("pull_requests");
+        assertThat(home.listed()).hasSize(1);
+    }
+
+    private void reviewTask()
+    {
+        unfollowed();
+        when(turn.createdAt()).thenReturn(NOW.minusSeconds(60));
+        Workspace workspace = mock(Workspace.class, withSettings().mockMaker(INLINE));
+        when(workspace.server()).thenReturn(HostingServer.GITHUB_COM);
+        when(workspace.provider()).thenReturn(HostingProvider.GITHUB);
+        when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace));
+        when(workspaces.findHostingRepositoryId("workspace")).thenReturn(Optional.of(71L));
+    }
+
+    private static AppNotice reviewQuestion(String message)
+    {
+        return new AppNotice("question:" + TURN, AppNotice.Kind.QUESTION, TASK.toString(), "workspace", Optional.of(TURN.toString()), Optional.empty(),
+                "Check parser", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), message, "owner/repo", "claude", Optional.empty(), NOW, Optional.empty());
+    }
+
+    @Test
     void theAgentsOwnQuestionIsCheckedTooAndKeepsItsWordsWhileItStands()
     {
         AppNotice question = new AppNotice("question:" + TURN, AppNotice.Kind.QUESTION, TASK.toString(), "workspace", Optional.of(TURN.toString()), Optional.empty(),
@@ -1326,9 +1459,14 @@ class TestAssistantFollowing
 
     private static PullRequest merged(Instant at)
     {
+        return ended(at, true);
+    }
+
+    private static PullRequest ended(Instant at, boolean merged)
+    {
         return new PullRequest(4021, "owner/repo", 4021, "Fix the test", "viewer", "https://github.com/owner/repo/pull/4021", NOW, NOW, PullRequest.Origin.AUTHORED,
-                ImmutableList.of(), ImmutableMap.of(), false, null, null, null, ImmutableList.of(), PullRequestDetail.CiStatus.PASSING, 1, 0, 0, "merged", at, at, null, null,
-                NOW, "feature", null, null, null, null);
+                ImmutableList.of(), ImmutableMap.of(), false, null, null, null, ImmutableList.of(), PullRequestDetail.CiStatus.PASSING, 1, 0, 0, merged ? "merged" : "closed",
+                at, merged ? at : null, null, null, NOW, "feature", null, null, null, null);
     }
 
     private static PrTimelineEvent requested(String reviewer, Instant at)
