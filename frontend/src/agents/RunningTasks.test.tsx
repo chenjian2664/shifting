@@ -116,6 +116,16 @@ describe('Working sidebar', () => {
     // A task on the sub-task's pull request joins it there as a chip, out of Working's own list.
     const review: RunningTask = { ...task, id: 'review', targetId: 'review', kind: 'REVIEW', title: 'Review: Port the reset rules', pullRequestNumber: 915 };
     expect(ids(nav([parent, live, review]))).toEqual(['task:parent', 'working:pr:ws-1:owner/repo#915', 'task:live', 'task:review']);
+
+    vi.stubGlobal('window', { localStorage: { getItem: (key: string) => key === 'shifting.sidebar-row-style' ? 'compact' : null } });
+    const compact = nav([parent, live, done, deep], 'task:deep');
+    expect(ids(compact)).toEqual(ids(html));
+    expect(compact.match(/aria-label="Sub-tasks"/g)).toHaveLength(2);
+    expect(compact).not.toContain('slate-witem-meta');
+    expect(row(compact, 'task:parent')).toContain('data-status="unseen"');
+    expect(row(compact, 'task:live')).toContain('data-status="running"');
+    expect(row(compact, 'task:deep')).toContain('aria-current="page"');
+    expect(row(compact, 'task:deep')).toContain('data-status="needs-you"');
   });
 
   it('puts the tasks on a pull request on its chips, named by their part in it', () => {

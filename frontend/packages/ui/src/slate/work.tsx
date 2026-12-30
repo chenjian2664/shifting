@@ -71,15 +71,16 @@ function topStatus(list: Status[]) {
   for (const status of list) if (status && rankOf(status) > rankOf(best)) best = status;
   return best;
 }
-type Urgent = { status: WorkStatusValue; item: WorkItemData; task?: WorkTask };
-/** The most urgent status on an item, and whose it is: the item's own, one of its tasks', or one from the work under it. */
-function mostUrgent(item: WorkItemData): Urgent | null {
-  let best: Urgent | null = item.status ? { status: item.status, item } : null;
-  const under = [...(item.tasks ?? []).map((task): Urgent | null => task.status ? { status: task.status, item, task } : null), ...(item.children ?? []).map(mostUrgent)];
-  for (const next of under) if (next !== null && rankOf(next.status) > rankOf(best?.status)) best = next;
+/** A compact row gives its status to a task on that row only when the task is more urgent. */
+function urgentTask(item: WorkItemData): WorkTask | undefined {
+  let best: WorkTask | undefined;
+  for (const task of item.tasks ?? []) if (rankOf(task.status) > rankOf(best?.status ?? item.status)) best = task;
   return best;
 }
-const attentionOf = (item: WorkItemData): WorkStatusValue | null => mostUrgent(item)?.status ?? null;
+/** Grouping keeps the whole branch together, even when a sub-task needs attention first. */
+function attentionOf(item: WorkItemData): WorkStatusValue | null {
+  return topStatus([urgentTask(item)?.status ?? item.status, ...(item.children ?? []).map(attentionOf)]);
+}
 
 /** A still ring, filled by the share of checks that passed. */
 export function ChecksRing({ passed, total }: WorkChecks) {
@@ -153,21 +154,13 @@ export function RowLink({ href, onSelect, current = false, ...props }: RowLinkPr
 }
 
 /** A task of the item's own: hover names it, a click opens it. `count` is how many checks passed, beside the ring where the row has room. */
-function TaskChip({ task, count, onSelect }: { task: WorkTask; count?: string; onSelect?: (task: WorkTask) => void }) {
+function TaskChip({ task, count, dot, onSelect }: { task: WorkTask; count?: string; dot?: boolean; onSelect?: (task: WorkTask) => void }) {
   const Icon = TASK[task.kind];
   const label = [task.title, task.status ? labelOf(task.status, task.checks) : undefined].filter(part => part).join(' · ');
-  return <RowLink data-id={task.id} href={task.href} onSelect={onSelect && (() => onSelect(task))} className="slate-wchip" current={task.selected} title={label}
-    aria-label={label} data-count={count}><Icon aria-hidden="true" />{task.status && <WorkStatus status={task.status} checks={task.checks} label={label} />}
+  return <RowLink data-id={task.id} href={task.href} onSelect={onSelect && (() => onSelect(task))} className={cn('slate-wchip', dot && 'slate-witem-dot')}
+    current={!dot && task.selected} title={label} aria-label={label} data-count={count}>
+    {!dot && <Icon aria-hidden="true" />}{task.status && <WorkStatus status={task.status} checks={task.checks} label={label} />}
     {count !== undefined && <span className="slate-wchip-count">{count}</span>}</RowLink>;
-}
-
-/** A compact row's status when it is a task's or a sub-task's: a click opens that one, where the row opens the item. */
-function UrgentDot({ urgent: { status, item, task }, onSelect, onSelectTask }: { urgent: Urgent; onSelect?: (item: WorkItemData) => void; onSelectTask?: (task: WorkTask) => void }) {
-  const { id, title, href, checks } = task ?? item;
-  const open = task === undefined ? onSelect && (() => onSelect(item)) : onSelectTask && (() => onSelectTask(task));
-  const label = `${title} · ${labelOf(status, checks)}`;
-  return <RowLink data-id={id} href={href} onSelect={open} className="slate-wchip slate-witem-dot" title={label} aria-label={label}><WorkStatus status={status} checks={checks}
-    label={label} /></RowLink>;
 }
 
 /** One pull request or task in the work nav: its own tasks as chips on the meta row, and the work it started indented under it. */
@@ -197,9 +190,8 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
   // Two chips leave the row no room for a count.
   const checks = chips.length === 1 && chips[0].status === 'waiting' ? chips[0].checks : undefined;
   const count = checks !== undefined && checks.total > 0 ? `${checks.passed}/${checks.total}` : undefined;
-  const children = compact ? [] : item.children ?? [];
-  const urgent = compact ? mostUrgent(item) : null;
-  const dot = urgent !== null && (urgent.task !== undefined || urgent.item !== item) ? urgent : null;
+  const children = item.children ?? [];
+  const dot = compact ? urgentTask(item) : undefined;
   // An open task marks its whole row, and its chip says which task it is.
   const marked = item.selected || item.tasks?.some(task => task.selected);
   const running = item.status === 'running' || item.tasks?.some(task => task.status === 'running');
@@ -213,9 +205,9 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
             <span className={cn('slate-witem-text', running && 'slate-shimmer')}>{item.title}</span></span>
           {!compact && <span className="slate-witem-meta">{meta}</span>}
         </span>
-        <WorkStatus status={dot === null ? item.status : null} checks={item.checks} />
+        <WorkStatus status={dot === undefined ? item.status : null} checks={item.checks} />
       </RowLink>
-      {dot !== null && <UrgentDot urgent={dot} onSelect={onSelect} onSelectTask={onSelectTask} />}
+      {dot && <TaskChip task={dot} dot onSelect={onSelectTask} />}
       {onMore && <button type="button" className="slate-witem-more" aria-label={`More actions for ${item.title}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => onMore(item, event)}><Ellipsis /></button>}
       {chips.length > 0 && <span className="slate-wchips">{chips.map((task, index) => <TaskChip key={task.id ?? index} task={task} count={count} onSelect={onSelectTask} />)}</span>}
     </div>

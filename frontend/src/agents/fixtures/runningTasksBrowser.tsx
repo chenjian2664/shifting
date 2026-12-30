@@ -373,7 +373,15 @@ export async function run() {
   snapshot = [watched, asks, done(split)]; await refresh();
   assert(item('task:watched')?.contains(item('task:asks')) === true && dotOf('task:asks') === 'needs-you' && drawn('task:asks', '--label-amber'),
     'A sub-task waiting for the user shows under its task with the amber dot');
-  rowOf('task:asks')?.click(); await settle();
+  button('View options', host).click(); await settle();
+  button('Compact', host).click(); await settle();
+  const source = rowOf('task:watched');
+  const question = rowOf('task:asks');
+  assert(source && question && question.checkVisibility() && question.getBoundingClientRect().left > source.getBoundingClientRect().left,
+    'Compact keeps the question indented under its source');
+  assert(dotOf('task:watched') === 'running' && dotOf('task:asks') === 'needs-you', 'Each status stays on its own row');
+  question.click(); await settle();
+  assert(lastPage() === taskPage('asks'), 'The compact sub-task row opens its own task');
   assert(dotOf('task:asks') === 'needs-you', 'Opening a question does not answer it');
   assert(dotOf('task:elsewhere') === 'unseen', 'A sub-task\'s unread result keeps its dot');
   dots.render(<><TaskResultReader layer={{ kind: 'task', workspaceId: split.workspaceId, taskId: split.id }} /><RunningTasks /></>);
@@ -381,6 +389,8 @@ export async function run() {
   assert(dotOf('task:elsewhere') === null, 'Opening the task in a card clears its dot');
 
   // A task that only waits for CI holds still. Its count gives way before the pull request's number does.
+  button('View options', host).click(); await settle();
+  button('Detailed', host).click(); await settle();
   snapshot = [{ ...task, pullRequestNumber: 812, ciWait: { passed: 12, total: 14 } }]; await refresh();
   const waits = rowOf('task:one');
   assert(waits?.querySelector('.slate-ring-passed') != null && host.querySelector('.slate-spinner, .slate-shimmer') === null, 'Waiting for CI shows a still ring');
