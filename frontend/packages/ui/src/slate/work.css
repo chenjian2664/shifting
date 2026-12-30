@@ -51,6 +51,7 @@
 .slate-witem-icon { display: flex; padding-top: var(--space-0-5); color: var(--muted-foreground); }
 .slate-witem-icon svg { width: 16px; height: 16px; }
 :is(.slate-witem-icon, .slate-lin-icon)[data-tone='success'] { color: var(--success-text); }
+:is(.slate-witem-icon, .slate-lin-icon)[data-tone='warning'] { color: var(--warning-text); }
 :is(.slate-witem-icon, .slate-lin-icon)[data-tone='merged'] { color: var(--merged-text); }
 :is(.slate-witem-icon, .slate-lin-icon)[data-tone='destructive'] { color: var(--destructive); }
 .slate-witem-body { display: grid; min-width: 0; gap: var(--space-0-5); }

@@ -18,6 +18,7 @@ import type { AgentTaskDto, Bridge, RecentFilterQuery, RecentRowDto } from '../.
 import type { RunningTask } from '../../agents/runningTaskModel';
 import { setPinned } from '../../home/pinned';
 import { refreshRunningTasks } from '../../agents/RunningTasks';
+import { pr } from '../../pulls/fixtures/pullRequest';
 import Said from '../../said';
 import { WorkList } from '../../WorkList';
 import { OPEN_AS_PAGE } from '../../workListOpening';
@@ -205,7 +206,7 @@ async function rowMenus() {
   const archived: string[] = [];
   window.localStorage.removeItem('shifting.attention.pinned.v1');
   bridge(async () => page([
-    row('p1', 1, 'a', { title: 'Cache Parquet footers', htmlUrl: 'https://github.com/acme/lakehouse/pull/1' }),
+    row('p1', 1, 'a', { title: 'Cache Parquet footers', htmlUrl: 'https://github.com/acme/lakehouse/pull/1', mine: true, pullRequest: { state: 'open', draft: false, queued: true } }),
     row('t2', 2, 'a', { type: 'TASK', itemKey: 'task:t2', title: 'Summarize open review comments' }),
     row('b3', 3, 'a', { title: 'Reject invalid table properties', number: 3 }),
   ]), {
@@ -220,6 +221,8 @@ async function rowMenus() {
   try {
     await until(() => titles('Focus').length === 3, 'Focus lists the rows');
     assert(group('Pinned') === null, 'Pinned stays out of the list while nothing is pinned');
+    assert(element('.slate-witem-icon[aria-label="queued pull request"]', workRow('Cache Parquet footers')).dataset.tone === 'warning',
+      'Focus shows the merge queue state from Recent');
     const inset = (selector: string) => element(selector, group('Focus') ?? document).getBoundingClientRect().left;
     assert(inset('.slate-witem-icon') === inset('.slate-wnav-gtitle'), `Focus's heading and its row icons line up: ${inset('.slate-witem-icon')}`);
     press(more('Cache Parquet footers'), 'keys'); await settle();
@@ -268,7 +271,7 @@ async function tasksAsPulls() {
   const trim = (): RunningTask => ({ ...review('r5', 'Trim stale snapshots', 'COMPLETED', 1), pullRequestNumber: null, endedAt: trimEnded });
   const pulls: Record<string, { number: number; title: string }> = { t5: { number: 3152, title: 'Retry stale snapshot reads' }, t6: { number: 77, title: 'Speed up planning for wide joins' } };
   bridge(async () => page([
-    row('t5', 2, 'a', { type: 'TASK', itemKey: 'task:t5', title: 'Retry the snapshot read', repo: 'contributor/copy' }),
+    row('t5', 2, 'a', { type: 'TASK', itemKey: 'task:t5', title: 'Retry the snapshot read', repo: 'contributor/copy', mine: true }),
     row('t6', 1, 'a', { type: 'TASK', itemKey: 'task:t6', title: 'Plan wide joins' }),
     row('p77', 1, 'a', { title: 'Speed up planning for wide joins', number: 77 }),
     row('p42', 1, 'a', { title: 'Check partition selection', number: 42 }),
@@ -278,7 +281,7 @@ async function tasksAsPulls() {
     getWorkspace: async id => workspaceFixture({ id, topology: 'FORK', selectedRepo: 'copy', monitoredOwner: 'acme', monitoredRepo: 'lakehouse' }),
     getAgentTask: async (id: string) => ({ id, version: 1, archivedAt: null,
       pullRequest: pulls[id] === undefined ? null : { ...pulls[id], state: 'OPEN', draft: false } }) as unknown as AgentTaskDto,
-    findStoredPullRequest: async () => null,
+    findStoredPullRequest: async (repo, number) => number === 77 || number === 3152 ? pr({ repo, number, title: `Pull request #${number}`, queued: true }) : null,
     onPullRequestsSynced: () => () => {},
   });
   const fixture = createFixtureRoot();
@@ -290,6 +293,8 @@ async function tasksAsPulls() {
   const tasksUnder = (id: string) => [...document.querySelectorAll(`[data-id="${id}"] .slate-wchip`)].map(workChipName).join('|');
   try {
     await until(() => titles('Focus').includes('Retry stale snapshot reads'), 'A task that opened a pull request shows as that pull request');
+    await until(() => ['Working', 'Focus'].every(name => group(name)?.querySelector('[aria-label="queued pull request"]')),
+      'Working and a task without its own Recent PR row both show the stored merge queue status');
     assert(JSON.stringify(titles('Focus')) === '["Retry stale snapshot reads"]', `Focus leaves out task rows and the pull request Working lists: ${titles('Focus').join()}`);
     workRow('Retry stale snapshot reads', group('Focus') ?? document).click();
     assert(opened[0]?.repo === 'acme/lakehouse' && opened[0].number === 3152 && opened[0].workspaceId === 'a', 'The fork task opens its upstream pull request');

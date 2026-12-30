@@ -35,7 +35,7 @@ import './work.css';
 export type WorkStatusValue = 'needs-you' | 'unseen' | 'failed' | 'running' | 'waiting';
 /** How many checks passed, out of how many: none out of none until one reports. */
 export interface WorkChecks { passed: number; total: number }
-type PullState = 'open' | 'draft' | 'merged' | 'closed';
+type PullState = 'open' | 'draft' | 'queued' | 'merged' | 'closed';
 type Repo = string | { name: string; avatar?: string };
 
 export interface WorkInput { kind: 'issue' | 'jira' | 'slack' | 'assistant' | 'workitem' | 'pr'; label: string; title?: string; href?: string }
@@ -121,7 +121,8 @@ export function RepoMark({ repo, name, src, size = 14, decorative = false, class
 }
 
 const PR: Record<PullState, [LucideIcon, string]> = {
-  open: [GitPullRequest, 'success'], draft: [GitPullRequestDraft, 'muted'], merged: [GitMerge, 'merged'], closed: [GitPullRequestClosed, 'destructive'],
+  open: [GitPullRequest, 'success'], draft: [GitPullRequestDraft, 'muted'], queued: [GitPullRequest, 'warning'],
+  merged: [GitMerge, 'merged'], closed: [GitPullRequestClosed, 'destructive'],
 };
 const TASK: Record<WorkTask['kind'], LucideIcon> = { code: CodeXml, review: Eye, fix: Wrench, reply: Reply, investigate: Search, cherry: Cherry, task: CodeXml };
 const OTHER: Record<Exclude<WorkItemData['kind'], 'pr'>, [LucideIcon, string]> = {

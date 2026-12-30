@@ -206,6 +206,7 @@ class TestPullRequestRefreshControllers
         when(pullRequests.findCachedFailingChecks(candidates)).thenReturn(ImmutableMap.of(13L, ImmutableList.of("ci / test")));
         when(pullRequests.findCachedPassedChecks(candidates)).thenReturn(ImmutableMap.of(12L, new PassedChecks(9, 14)));
         when(pullRequests.findCachedApprovers(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(13L, ImmutableList.of("maya", "sam")));
+        when(pullRequests.findInMergeQueue(candidates)).thenReturn(ImmutableSet.of(12L));
         when(pullRequests.findMentioned(candidates)).thenReturn(ImmutableSet.of(13L));
         when(pullRequests.findCommented(candidates)).thenReturn(ImmutableSet.of(12L));
         when(pullRequests.findFixedIssues(candidates)).thenReturn(ImmutableMap.of(12L, 5));
@@ -239,6 +240,8 @@ class TestPullRequestRefreshControllers
                 .andExpect(jsonPath("$[0].approvedBy").isEmpty())
                 .andExpect(jsonPath("$[1].checks").value(nullValue()))
                 .andExpect(jsonPath("$[1].approvedBy", contains("maya", "sam")))
+                .andExpect(jsonPath("$[0].queued").value(true))
+                .andExpect(jsonPath("$[1].queued").value(false))
                 .andExpect(jsonPath("$[0].mentioned").value(false))
                 .andExpect(jsonPath("$[0].commented").value(true))
                 .andExpect(jsonPath("$[1].commented").value(false))
@@ -267,6 +270,7 @@ class TestPullRequestRefreshControllers
         verify(pullRequests).findCachedFailingChecks(candidates);
         verify(pullRequests).findCachedPassedChecks(candidates);
         verify(pullRequests).findCachedApprovers(ImmutableSet.of(12L, 13L));
+        verify(pullRequests).findInMergeQueue(candidates);
         verify(pullRequests).findMentioned(candidates);
         verify(pullRequests).findCommented(candidates);
         verify(pullRequests).findFixedIssues(candidates);
@@ -357,12 +361,14 @@ class TestPullRequestRefreshControllers
         PullRequestRefreshService refresh = mock(PullRequestRefreshService.class);
         when(pullRequests.findStored(read("owner/repository", 12))).thenReturn(Optional.of(attentionPullRequest(12)));
         when(pullRequests.findStored(read("owner/repository", 13))).thenReturn(Optional.empty());
+        when(pullRequests.findInMergeQueue(ImmutableList.of(attentionPullRequest(12)))).thenReturn(ImmutableSet.of(12L));
         var mvc = routed(new PullRequestController(pullRequests, refresh)).build();
 
         mvc.perform(get("/prs/stored").queryParam("repo", "owner/repository").queryParam("number", "12"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(12))
                 .andExpect(jsonPath("$.repo").value("owner/repository"))
+                .andExpect(jsonPath("$.queued").value(true))
                 .andExpect(jsonPath("$.checks").value(nullValue()))
                 .andExpect(jsonPath("$.approvedBy").isEmpty());
         mvc.perform(get("/prs/stored").queryParam("repo", "owner/repository").queryParam("number", "13"))
@@ -373,6 +379,7 @@ class TestPullRequestRefreshControllers
         verify(pullRequests).findStored(read("owner/repository", 13));
         verify(pullRequests).findCachedPassedChecks(ImmutableList.of(attentionPullRequest(12)));
         verify(pullRequests).findCachedApprovers(ImmutableSet.of(12L));
+        verify(pullRequests).findInMergeQueue(ImmutableList.of(attentionPullRequest(12)));
         verifyNoMoreInteractions(ignoreStubs(pullRequests));
         verifyNoInteractions(refresh);
     }

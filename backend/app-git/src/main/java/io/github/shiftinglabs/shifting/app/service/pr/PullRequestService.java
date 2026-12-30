@@ -43,6 +43,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrCommitLine;
 import io.github.shiftinglabs.shifting.core.domain.PrDetailFreshness;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PrReviewState;
+import io.github.shiftinglabs.shifting.core.domain.PrStateSummary;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrViewState;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
@@ -144,6 +145,7 @@ public class PullRequestService
     private final StoredFacts<PrActivitySummary> latestActivities;
     private final StoredFacts<StoredChecks> storedChecks;
     private final StoredFacts<List<String>> approvers;
+    private final StoredFacts<PrStateSummary> states;
     private volatile SavedTimes savedTimes;
     private final Object candidatesLock = new Object();
     private Candidates storedCandidates;
@@ -207,6 +209,7 @@ public class PullRequestService
         this.storedChecks = new StoredFacts<>(ids -> details.findCheckRuns(ids).entrySet().stream()
                 .collect(toImmutableMap(Map.Entry::getKey, entry -> PullRequestDetailMapper.storedChecks(entry.getValue()))));
         this.approvers = new StoredFacts<>(details::findApprovers);
+        this.states = new StoredFacts<>(details::findStates);
         this.viewStateStore = requireNonNull(viewStateStore, "viewStateStore is null");
         this.credentialService = requireNonNull(credentialService, "credentialService is null");
         this.connections = requireNonNull(connections, "connections is null");
@@ -239,19 +242,21 @@ public class PullRequestService
         List<PullRequest> rows = page.pullRequests();
         Map<Long, PassedChecks> checks = findCachedPassedChecks(rows);
         Map<Long, List<String>> approvedBy = findCachedApprovers(rows.stream().map(PullRequest::id).collect(toImmutableSet()));
-        return new ListedPullRequestPage(rows.stream().map(row -> listed(row, checks, approvedBy)).collect(toImmutableList()), page.page(), page.pageSize(),
+        Set<Long> queued = findInMergeQueue(rows);
+        return new ListedPullRequestPage(rows.stream().map(row -> listed(row, checks, approvedBy, queued)).collect(toImmutableList()), page.page(), page.pageSize(),
                 page.totalPullRequests(), page.openPullRequests(), page.hasMore());
     }
 
     /** One row as the list it goes into has it. */
     public ListedPullRequest listed(PullRequest row)
     {
-        return listed(row, findCachedPassedChecks(ImmutableList.of(row)), findCachedApprovers(ImmutableSet.of(row.id())));
+        List<PullRequest> rows = ImmutableList.of(row);
+        return listed(row, findCachedPassedChecks(rows), findCachedApprovers(ImmutableSet.of(row.id())), findInMergeQueue(rows));
     }
 
-    private static ListedPullRequest listed(PullRequest row, Map<Long, PassedChecks> checks, Map<Long, List<String>> approvedBy)
+    private static ListedPullRequest listed(PullRequest row, Map<Long, PassedChecks> checks, Map<Long, List<String>> approvedBy, Set<Long> queued)
     {
-        return new ListedPullRequest(row, Optional.ofNullable(checks.get(row.id())), approvedBy.getOrDefault(row.id(), ImmutableList.of()));
+        return new ListedPullRequest(row, Optional.ofNullable(checks.get(row.id())), approvedBy.getOrDefault(row.id(), ImmutableList.of()), queued.contains(row.id()));
     }
 
     /**
@@ -297,6 +302,7 @@ public class PullRequestService
         Map<Long, List<String>> failingChecks = findCachedFailingChecks(candidates);
         Map<Long, PassedChecks> checks = findCachedPassedChecks(candidates);
         Map<Long, List<String>> approvedBy = findCachedApprovers(ids);
+        Set<Long> queued = findInMergeQueue(candidates);
         Set<Long> mentioned = findMentioned(candidates);
         Set<Long> commented = findCommented(candidates);
         Map<Long, Integer> fixedIssues = findFixedIssues(candidates);
@@ -305,7 +311,8 @@ public class PullRequestService
                 .map(pullRequest -> new AttentionPullRequest(pullRequest, heads.get(pullRequest.id()), avatars.get(pullRequest.id()), activities.get(pullRequest.id()),
                         attentionActivities.get(pullRequest.id()), commits.getOrDefault(pullRequest.id(), ImmutableList.of()),
                         failingChecks.getOrDefault(pullRequest.id(), ImmutableList.of()), Optional.ofNullable(checks.get(pullRequest.id())),
-                        approvedBy.getOrDefault(pullRequest.id(), ImmutableList.of()), mentioned.contains(pullRequest.id()), mentionReads.get(pullRequest.id()),
+                        approvedBy.getOrDefault(pullRequest.id(), ImmutableList.of()), queued.contains(pullRequest.id()),
+                        mentioned.contains(pullRequest.id()), mentionReads.get(pullRequest.id()),
                         commented.contains(pullRequest.id()),
                         Optional.ofNullable(fixedIssues.get(pullRequest.id())),
                         routes.getOrDefault(pullRequest.id(), none).workspaceId().orElse(null),
@@ -606,6 +613,16 @@ public class PullRequestService
     public Map<Long, List<String>> findCachedApprovers(Set<Long> prIds)
     {
         return approvers.find(prIds, savedTimes());
+    }
+
+    /** Open pull requests whose latest stored queue event placed them in the merge queue. */
+    public Set<Long> findInMergeQueue(List<PullRequest> rows)
+    {
+        Set<Long> open = rows.stream().filter(PullRequest::open).map(PullRequest::id).collect(toImmutableSet());
+        return states.find(open, savedTimes()).entrySet().stream()
+                .filter(entry -> entry.getValue().queued())
+                .map(Map.Entry::getKey)
+                .collect(toImmutableSet());
     }
 
     private static boolean activityIsCurrent(PullRequest pullRequest, Optional<Instant> checkedAt)

@@ -74,9 +74,8 @@ function inputOf(task: RunningTask): WorkInput | undefined {
   return undefined;
 }
 
-function stateOf(pr: Pick<PullRequestDto, 'state' | 'draft'> | null): PullState {
-  const state = pullRequestState(pr);
-  return state === null ? undefined : state === 'queued' ? 'open' : state;
+function stateOf(pr: RecentRowDto['pullRequest']): PullState {
+  return pullRequestState(pr) ?? undefined;
 }
 
 /** Someone else's pull request names its author; yours names what started the work instead. */
@@ -314,8 +313,10 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     const pull = row.type === 'PULL_REQUEST' && row.repo !== null && row.number !== null ? { repo: row.repo, number: row.number } : null;
     const linked = pull === null ? [] : tasksOnPull(available, pull.repo, pull.number, row.workspaceId);
     const extra = linkedTasks.filter(link => !linked.some(each => each.id === link.id));
-    // A stored read gives the state Recent lacks and the author of someone else's pull request.
-    const pr = pull !== null && (row.pullRequest === null || !row.mine) ? stored(pull.repo, pull.number, row.workspaceId) : null;
+    // Rows from tasks and search lack queue status until Recent has the pull request itself.
+    const hasStatus = row.pullRequest?.queued !== undefined;
+    const pr = pull !== null && (!hasStatus || !row.mine) ? stored(pull.repo, pull.number, row.workspaceId) : null;
+    const status = hasStatus ? row.pullRequest : pr ?? row.pullRequest;
     const title = linked.find(each => each.pullRequestTitle)?.pullRequestTitle ?? row.title;
     rows.set(id, {
       label: title,
@@ -329,7 +330,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
       return { id: `task:${link.id}`, kind: 'code', title: link.title, selected: onScreen(`task:${link.id}`) };
     });
     const own = onPull(treesOf(linked), 'focus', true);
-    return { id, kind: ROW_KIND[row.type], title, state: pull === null ? undefined : stateOf(row.pullRequest ?? pr), repo: row.repo === null ? undefined : repoOf(row.repo),
+    return { id, kind: ROW_KIND[row.type], title, state: pull === null ? undefined : stateOf(status), repo: row.repo === null ? undefined : repoOf(row.repo),
       number: row.number ?? undefined, author: row.mine ? undefined : authorOf(pr), ...task === undefined ? {} : mark(task),
       // A task's Recent key is the screen key its page has.
       selected: pull === null ? onScreen(row.itemKey) : pullShown(pull.repo, pull.number),

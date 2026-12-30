@@ -114,7 +114,7 @@ export function focusRows({ rows, opens, tasks, moved, facts = new Map(), remove
       const key = pendingPullKey(repo, number, source.workspaceId);
       const own = pulls.get(key) ?? pulls.get(pendingPullKey(repo, number));
       row = own ?? { ...source, type: 'PULL_REQUEST', repo, itemKey: key, number, title: working?.pullRequestTitle ?? pull?.title ?? source.title,
-        htmlUrl: null, pullRequest: pull === null ? null : { state: pull.state, draft: pull.draft, queued: false } };
+        htmlUrl: null, pullRequest: pull === null ? null : { state: pull.state, draft: pull.draft } };
       if (!task?.gone && source.workspaceId !== null) {
         const linked = links.get(row.itemKey) ?? new Map<string, Link>();
         const touched = Date.parse(source.touchedAt);

@@ -295,13 +295,15 @@ async function pinning(): Promise<void> {
     button(f.host, `Pin ${original.title}`).click(); await settle();
     assert(f.cards().length === 1 && f.opens === 0 && loadPinned()[0]?.key === original.key, 'Pin must keep the card without opening it');
     color('success-text');
-    for (const [state, draft, expected] of [
-      ['open', true, 'muted-foreground'],
-      ['closed', true, 'destructive'],
-      ['merged', true, 'merged-text'],
-      ['open', false, 'success-text'],
+    for (const [state, draft, queued, expected] of [
+      ['open', false, true, 'warning-text'],
+      ['open', false, false, 'success-text'],
+      ['open', true, true, 'muted-foreground'],
+      ['closed', true, true, 'destructive'],
+      ['merged', true, true, 'merged-text'],
+      ['open', false, false, 'success-text'],
     ] as const) {
-      stored = { ...stored, state, draft };
+      stored = { ...stored, state, draft, queued };
       synced(); await settle();
       color(expected);
     }

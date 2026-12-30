@@ -65,6 +65,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrDetailFreshness;
 import io.github.shiftinglabs.shifting.core.domain.PrDiffEtags;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PrReviewState;
+import io.github.shiftinglabs.shifting.core.domain.PrStateSummary;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
@@ -367,6 +368,27 @@ class TestPullRequestService
         AttentionList merged = service.attentionList();
         assertThat(merged.rows()).extracting(row -> row.pullRequest().state()).containsExactly("merged");
         assertThat(merged.version()).isNotEqualTo(first.version());
+    }
+
+    @Test
+    void storedAndAttentionRowsFollowTheMergeQueue()
+    {
+        PullRequest row = attentionPullRequest(12, null, null, null, PullRequestDetail.CiStatus.PASSING);
+        when(store.findAttentionCandidates()).thenReturn(ImmutableList.of(row));
+        when(detailStore.findSyncedTimes()).thenReturn(ImmutableMap.of(12L, REVIEWED_AT), ImmutableMap.of(12L, REVIEWED_AT.plusSeconds(60)));
+        when(detailStore.findStates(ImmutableSet.of(12L))).thenReturn(
+                ImmutableMap.of(12L, new PrStateSummary("open", false, true)),
+                ImmutableMap.of(12L, new PrStateSummary("open", false, false)));
+
+        assertThat(service.listed(row).queued()).isTrue();
+        AttentionList queued = service.attentionList();
+        assertThat(queued.rows().getFirst().queued()).isTrue();
+
+        writeVersion.written("pr_detail");
+        AttentionList removed = service.attentionList();
+        assertThat(removed.version()).isNotEqualTo(queued.version());
+        assertThat(removed.rows().getFirst().queued()).isFalse();
+        assertThat(service.listed(row).queued()).isFalse();
     }
 
     @Test
@@ -982,7 +1004,7 @@ class TestPullRequestService
     }
 
     @Test
-    void listsAPageWithItsChecksAndApproversInOneReadEach()
+    void listsAPageWithItsChecksApproversAndQueueStatusInOneReadEach()
     {
         PullRequest running = attentionPullRequest(12, null, null, null, PullRequestDetail.CiStatus.PENDING);
         PullRequest approved = attentionPullRequest(13, null, null, null, PullRequestDetail.CiStatus.PASSING);
@@ -994,12 +1016,13 @@ class TestPullRequestService
         when(detailStore.findFreshness(ImmutableSet.of(12L))).thenReturn(ImmutableMap.of(12L,
                 new PrDetailFreshness(Optional.empty(), Optional.empty(), Optional.of(REVIEWED_AT), Optional.empty())));
         when(detailStore.findApprovers(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(13L, ImmutableList.of("maya", "sam")));
+        when(detailStore.findStates(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(13L, new PrStateSummary("open", false, true)));
 
         ListedPullRequestPage page = service.listed(service.listPullRequests(1, 3));
         assertThat(page).isEqualTo(new ListedPullRequestPage(ImmutableList.of(
-                new ListedPullRequest(running, Optional.of(new PassedChecks(0, 1)), ImmutableList.of()),
-                new ListedPullRequest(approved, Optional.empty(), ImmutableList.of("maya", "sam")),
-                new ListedPullRequest(unread, Optional.empty(), ImmutableList.of())), 1, 3, 9, 7, true));
+                new ListedPullRequest(running, Optional.of(new PassedChecks(0, 1)), ImmutableList.of(), false),
+                new ListedPullRequest(approved, Optional.empty(), ImmutableList.of("maya", "sam"), true),
+                new ListedPullRequest(unread, Optional.empty(), ImmutableList.of(), false)), 1, 3, 9, 7, true));
         // A page that is read again while no detail was saved keeps what it knows, and one row says the same as its page.
         assertThat(service.listed(service.listPullRequests(1, 3))).isEqualTo(page);
         assertThat(service.listed(approved)).isEqualTo(page.pullRequests().get(1));
@@ -1007,6 +1030,7 @@ class TestPullRequestService
         verify(detailStore).findSyncedTimes();
         verify(detailStore).findCheckRuns(any());
         verify(detailStore).findApprovers(any());
+        verify(detailStore).findStates(any());
         verify(detailStore, never()).find(anyLong());
     }
 

@@ -100,6 +100,8 @@ export type PullRequestDto = {
   labels: string[];
   labelColors: Record<string, string> | null;
   draft: boolean;
+  /** Whether the latest cached merge queue event put this pull request in the queue. */
+  queued?: boolean;
   viewedAt: string | null;
   reviewedAt: string | null;
   handledAction: 'APPROVED' | 'MERGED' | 'CHANGES_REQUESTED' | 'COMMENTED' | null;
@@ -2225,7 +2227,7 @@ export type RecentRowDto = {
   snippet: string | null;
   textId: string | null;
   /** Current cached status, independent of who owns the PR or the recorded action. */
-  pullRequest: (Pick<PullRequestDto, 'state' | 'draft'> & { queued: boolean }) | null;
+  pullRequest: Pick<PullRequestDto, 'state' | 'draft' | 'queued'> | null;
 };
 
 type RecentDayPageDto = {

@@ -23,12 +23,12 @@ import java.util.Optional;
 import static java.util.Objects.requireNonNull;
 
 /**
- * A pull request as a list draws it, with what its stored detail says of its checks and its reviews: nothing here reads the provider.
+ * A pull request as a list draws it, with its stored checks, reviews and merge queue status.
  *
  * @param checks empty unless the pull request is open and its stored runs are those its CI status tells of.
  * @param approvedBy who approves it by their latest verdict, the oldest approval first; empty until its reviews have been read once.
  */
-public record ListedPullRequest(@JsonUnwrapped PullRequest pullRequest, Optional<PassedChecks> checks, List<String> approvedBy)
+public record ListedPullRequest(@JsonUnwrapped PullRequest pullRequest, Optional<PassedChecks> checks, List<String> approvedBy, boolean queued)
 {
     public ListedPullRequest
     {

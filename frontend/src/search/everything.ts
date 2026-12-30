@@ -52,7 +52,7 @@ function storedRow(type: RecentItemType, item: ComposerItemDto): RecentRowDto {
     id: item.ref, type, number, title: item.title, workspaceId, mine: false, touchedAt: item.at, reason: 'READ', reasonLabel: '',
     itemKey: type === 'PULL_REQUEST' && number !== null ? pendingPullKey(item.where, number, workspaceId) : item.ref,
     repo: type === 'JIRA' ? null : item.where, subtitle: type === 'JIRA' ? item.number : null, htmlUrl: item.link ?? null, snippet: null, textId: null,
-    pullRequest: type === 'PULL_REQUEST' && item.state ? { state: item.state, draft: item.state === 'draft', queued: false } : null,
+    pullRequest: type === 'PULL_REQUEST' && item.state ? { state: item.state, draft: item.state === 'draft' } : null,
   };
 }
 

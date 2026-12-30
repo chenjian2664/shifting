@@ -18,7 +18,7 @@ import { heldAttentionPrs } from '../home/attentionPrs';
 import type { PullRequestDto } from '../types';
 import { useMerges } from './merges';
 
-type StatePullRequest = (Pick<PullRequestDto, 'state' | 'draft'> & { queued?: boolean }) | null;
+type StatePullRequest = Pick<PullRequestDto, 'state' | 'draft' | 'queued'> | null;
 
 export function pullRequestState(pullRequest: StatePullRequest): 'merged' | 'closed' | 'draft' | 'queued' | 'open' | null {
   return pullRequest === null ? null
