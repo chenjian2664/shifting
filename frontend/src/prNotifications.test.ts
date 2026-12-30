@@ -86,6 +86,13 @@ describe('review request and mention alerts', () => {
   });
   const asking = (): PrNotificationState => ({ ...empty(), asksSince: since });
 
+  it('orders eligible alerts by activity and skips unrelated updates and settled requests', () => {
+    const newer = { ...pr, id: 2, updatedAt: '2026-09-06T10:02:00Z' };
+    const unrelated = { ...newer, id: 3, monitoredAt: null };
+    const approved = { ...asked, id: 4, handledAction: 'APPROVED' as const };
+    expect(pendingPrNotifications([asked, unrelated, approved, newer], asking(), now).map(item => item.pr?.id)).toEqual([2, asked.id]);
+  });
+
   it('alerts once per round of review without a bell, and not for requests from before these alerts began', () => {
     const [item] = pendingPrNotifications([asked], asking(), now);
     expect(notificationTitle(item)).toBe('Review requested · owner/repo #42');

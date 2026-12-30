@@ -15,6 +15,7 @@ import type { PullRequestDto } from './types';
 import {
   attentionActivityVersion,
   attentionCandidates,
+  attentionKind,
   visibleAttention,
   type AttentionItem,
   type Handled,
@@ -32,8 +33,8 @@ export type PrNotificationState = {
  * A review request for the viewer, or a mention of them that the app read as needing them, which alerts on any pull request, with or
  * without a bell. A mention not read yet waits; one that asks nothing, such as thanks, never alerts.
  */
-function asksViewer(item: AttentionItem): boolean {
-  return item.kind === 'review' || (item.pr?.mentioned === true && item.pr.mentionRead?.needsYou === true);
+function asksViewer(pr: PullRequestDto): boolean {
+  return attentionKind(pr) === 'review' || (pr.mentioned === true && pr.mentionRead?.needsYou === true);
 }
 
 export function notificationVersion(item: AttentionItem, handled?: Handled[string]): string {
@@ -62,11 +63,13 @@ export function notificationTitle(item: AttentionItem): string {
  * pull request alerts when it asks for the viewer's review or mentions them, after asks began alerting.
  */
 export function pendingPrNotifications(prs: PullRequestDto[], state: PrNotificationState, now: number): AttentionItem[] {
-  return visibleAttention(attentionCandidates(prs), state.handled, now).filter(item => {
+  // Snoozes can expire between updates. Only build and sort cards that can alert on each five-second poll.
+  const eligible = prs.filter(pr => pr.monitoredAt != null || asksViewer(pr));
+  return visibleAttention(attentionCandidates(eligible), state.handled, now).filter(item => {
     const pr = item.pr;
     if (pr === null || state.pinnedKeys?.includes(item.key)) return false;
     const due = pr.monitoredAt != null ? Date.parse(pr.activityAt ?? pr.updatedAt) > Date.parse(pr.monitoredAt)
-      : asksViewer(item) && Date.parse((item.kind === 'review' ? pr.reviewRequestedAt : null) ?? pr.updatedAt) > (state.asksSince ?? now);
+      : Date.parse((item.kind === 'review' ? pr.reviewRequestedAt : null) ?? pr.updatedAt) > (state.asksSince ?? now);
     return due && state.delivered[item.key] !== notificationVersion(item, state.handled[item.key]);
   });
 }
