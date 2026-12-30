@@ -1820,6 +1820,7 @@ export class BrowserTabs {
   }
 
   releaseWindow(): void {
+    this.linkStatus.close();
     this.unmountSurface();
     this.setActive(null);
     const hadPrivate = [...this.tabs.values()].some(tab => tab.state.private);

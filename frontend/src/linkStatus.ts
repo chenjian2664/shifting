@@ -32,9 +32,12 @@ export class LinkStatus {
   private view: WebContentsView | null = null;
   private ready: Promise<void> | null = null;
   private window: BrowserWindow | null = null;
+  private idleClose?: ReturnType<typeof setTimeout>;
 
   /** Shows the address at the bottom left of the page, or at the right while the pointer is near the left corner. */
   show(window: BrowserWindow, page: Rectangle, url: string): void {
+    clearTimeout(this.idleClose);
+    this.idleClose = undefined;
     const view = this.ensure(window);
     const width = Math.min(WIDTH, Math.round(page.width / 2));
     const cursor = screen.getCursorScreenPoint();
@@ -50,11 +53,25 @@ export class LinkStatus {
   }
 
   hide(): void {
-    if (this.view && !this.view.webContents.isDestroyed()) this.view.setVisible(false);
+    if (!this.view || this.idleClose !== undefined) return;
+    if (!this.view.webContents.isDestroyed()) this.view.setVisible(false);
+    // Moving between links reuses this renderer, but one hover shouldn't keep it running all day.
+    this.idleClose = setTimeout(() => this.close(), 10_000).unref();
+  }
+
+  close(): void {
+    clearTimeout(this.idleClose);
+    this.idleClose = undefined;
+    if (this.view && this.window && !this.window.isDestroyed()) this.window.contentView.removeChildView(this.view);
+    if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.close();
+    this.view = null;
+    this.ready = null;
+    this.window = null;
   }
 
   private ensure(window: BrowserWindow): WebContentsView {
     if (this.view && this.window === window && !this.view.webContents.isDestroyed()) return this.view;
+    this.close();
     this.view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'link-status' } });
     this.view.setBackgroundColor('#00000000');
     this.window = window;

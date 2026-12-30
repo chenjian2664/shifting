@@ -30,6 +30,7 @@ vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events');
   return {
     app: { getApplicationNameForProtocol: electron.appForProtocol, configureWebAuthn: electron.configureWebAuthn },
+    screen: { getCursorScreenPoint: () => ({ x: 300, y: 200 }) },
     clipboard: { writeText: async (text: string) => { electron.copied.push(text); }, readText: async () => electron.copied.at(-1) ?? '', clear: () => { electron.copied.push(''); } },
     webContents: { fromFrame: (frame: { contents?: unknown }) => frame.contents,
       fromId: (id: number) => (electron.views as { webContents: { id: number } }[]).find(view => view.webContents.id === id)?.webContents },
@@ -53,7 +54,7 @@ vi.mock('electron', async () => {
         id: electron.views.length + 1, url: '', title: '', destroyed: false, preventUnload: false, formValue: '', scrollY: 0, history: [] as Electron.NavigationEntry[],
         session: Object.assign(new EventEmitter(), { setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn(), registerPreloadScript: vi.fn(), getPreloadScripts: () => [],
           webRequest: { onBeforeRequest: vi.fn() }, isPersistent: () => String(this.options?.webPreferences?.partition).startsWith('persist:') }),
-        mainFrame: {}, send: vi.fn(),
+        mainFrame: {}, send: vi.fn(), executeJavaScript: vi.fn(),
         isDestroyed: () => this.webContents.destroyed,
         getURL: () => this.webContents.url,
         getTitle: () => this.webContents.title,
@@ -89,6 +90,7 @@ vi.mock('electron', async () => {
         capturePage: vi.fn(async () => ({ isEmpty: () => this.webContents.url === '', toDataURL: () => 'data:image/png;base64,AAAA' })),
       });
       setVisible = vi.fn();
+      getBounds = () => bounds;
       setBounds = vi.fn();
       setBackgroundColor = vi.fn();
       constructor(readonly options: Electron.WebContentsViewConstructorOptions) { electron.views.push(this); }
@@ -415,6 +417,34 @@ it('preserves each live page/history across switch, hide and renderer reload; ig
   expect(view(0).webContents.close).not.toHaveBeenCalled();
   expect(view(1).webContents.close).not.toHaveBeenCalled();
   expect(sender.focus).toHaveBeenCalled();
+});
+
+it('reuses the link address renderer between hovers and releases it when idle or its window closes', () => {
+  vi.useFakeTimers();
+  const id = open('https://example.com/');
+  tabs.mount(id, bounds);
+  const hover = (url: string) => view(0).webContents.emit('update-target-url', {}, url);
+  hover('https://example.com/first');
+  const address = view(1);
+  hover('');
+  expect(address.setVisible).toHaveBeenLastCalledWith(false);
+  vi.advanceTimersByTime(5_000);
+  hover('https://example.com/second');
+  vi.advanceTimersByTime(10_000);
+  expect(electron.views).toHaveLength(2);
+  expect(address.setVisible).toHaveBeenLastCalledWith(true);
+  expect(address.webContents.destroyed).toBe(false);
+
+  tabs.unmount(id);
+  vi.advanceTimersByTime(10_000);
+  expect(contentView.removeChildView).toHaveBeenCalledWith(address);
+  expect(address.webContents.destroyed).toBe(true);
+  expect(view(0).webContents.destroyed).toBe(false);
+
+  tabs.mount(id, bounds);
+  hover('https://example.com/third');
+  tabs.releaseWindow();
+  expect(view(2).webContents.destroyed).toBe(true);
 });
 
 it('keeps a DOM focus choice when remounting after companion entrance', () => {
