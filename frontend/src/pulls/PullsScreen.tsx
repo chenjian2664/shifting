@@ -108,6 +108,7 @@ import { usePendingReviewComments, useReviewDraft } from './usePendingReviewComm
 import { PendingBadge, PendingFoot, ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
 import { useKeptKeyboard } from './useKeptKeyboard';
 import { useLanding } from './useLanding';
+import { mentionCandidates, useMentions } from './useMentions';
 import { useNextTask } from './useNextTask';
 import { usePrCommentCommand } from './usePrCommentCommand';
 import { usePullCommentThreads } from './usePullCommentThreads';
@@ -1649,8 +1650,11 @@ export function ReviewDialog({
   const [commentPreview, setCommentPreview] = useState(false);
   const savedDraft = useRef(draft);
   const edited = useRef(false);
-  const command = usePrCommentCommand({ repository: detail.repo, number: detail.number, value: body,
-    onChange: text => { edited.current = true; setBody(text); }, textareaRef: bodyRef });
+  const editor = { repository: detail.repo, value: body, textareaRef: bodyRef, onChange: (text: string) => { edited.current = true; setBody(text); } };
+  const command = usePrCommentCommand({ ...editor, number: detail.number });
+  const participants = useMemo(() => mentionCandidates(detail), [detail]);
+  const mentions = useMentions({ ...editor, participants });
+  const dismissSuggestions = () => { command.dismiss(); mentions.dismiss(); };
   const inFlight = useRef(false);
   const authored = pr.origin === 'AUTHORED';
   const { capabilities, server, accountId } = useHostingPresentation();
@@ -1956,10 +1960,10 @@ export function ReviewDialog({
           title={commentEdit !== null ? 'Save or cancel the comment edit before submitting.' : undefined}
           onClick={() => { void submit(); }}>{submitLabel}</Button>
     </>}>
-        <MarkdownComposer value={body} repository={detail.repo} pictures={{ page: detail.htmlUrl, until: 'you post it' }} preview={bodyPreview} textareaRef={bodyRef} busy={submitting || saving !== null || reviewSend !== null}
-          onChange={text => { edited.current = true; setBody(text); }} onPreviewChange={next => {
+        <MarkdownComposer {...editor} pictures={{ page: detail.htmlUrl, until: 'you post it' }} preview={bodyPreview} busy={submitting || saving !== null || reviewSend !== null}
+          onPreviewChange={next => {
             setBodyPreview(next);
-            if (next) command.dismiss();
+            if (next) dismissSuggestions();
           }}
           field={<>
             <textarea
@@ -1972,10 +1976,18 @@ export function ReviewDialog({
               placeholder="Leave a comment on this pull request…"
               aria-label="Review comment"
               {...command.inputProps}
-              onBlur={command.dismiss}
-              onKeyDown={command.keyDown}
-              onChange={command.change} />
+              {...(mentions.open ? mentions.inputProps : {})}
+              onBlur={dismissSuggestions}
+              onClick={dismissSuggestions}
+              onKeyDown={event => {
+                if (!command.keyDown(event)) mentions.keyDown(event);
+              }}
+              onChange={event => {
+                command.change(event);
+                mentions.change(event.target);
+              }} />
             {command.suggestion}
+            {mentions.list}
           </>}
           betterWords={<BetterWordsButton text={body} textareaRef={bodyRef} repository={detail.repo} workspaceId={review?.workspaceId}
             disabled={busy || reviewSend !== null || bodyPreview} onError={value => setError(value === null ? null : errorMessage(value))} />} />

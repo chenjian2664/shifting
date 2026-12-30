@@ -21,6 +21,7 @@ import { element as fixtureElement, assert, changeInput, settle } from '../../fi
 import MarkdownEditor from '../MarkdownEditor';
 import { DiscussionComposer } from '../PullOverview';
 import { remotePullRequest } from '../model';
+import { PullRequestWorkspaceProvider } from '../PullRequestWorkspace';
 import { ReviewDialog } from '../PullsScreen';
 import '../../css/base.css';
 
@@ -54,8 +55,9 @@ export async function run(): Promise<string> {
     saveReviewDraft: async (_repo, _number, version, body) => (saved = draft(body, version + 1)),
     submitReviewDraft: async (_repo, _number, _version, body) => { posted.push(body); return (saved = draft('', saved.version + 1)); },
     fetchPullRequestDetailByRef: async () => detail,
-    fetchRepoUsers: async repo => {
+    fetchRepoUsers: async (repo, route) => {
       assert(repo === detail.repo, 'Mentions must read this repository\'s people');
+      if (route === 'review-space') return [{ login: 'alex', avatarUrl: null, bot: false }];
       return [['albert', false], ['alice', false], ['bob', false], ['alfred-bot', true]].map(([login, bot]) => ({ login: String(login), avatarUrl: null, bot: Boolean(bot) }));
     },
   } satisfies Pick<Bridge, 'fetchPrDiffCommits' | 'getReviewDraft' | 'saveReviewDraft' | 'submitReviewDraft' | 'fetchPullRequestDetailByRef' | 'fetchRepoUsers'>;
@@ -141,14 +143,28 @@ export async function run(): Promise<string> {
     render(); await type('/tes');
     assert(option() === null, 'Issue composers must not offer PR commands');
 
-    flushSync(() => root.render(<ReviewDialog pr={remotePullRequest(detail, 'alice')} detail={detail}
-      onReviewSubmitted={() => {}} onClose={() => { closed = true; }} />));
+    flushSync(() => root.render(<PullRequestWorkspaceProvider workspaceId="review-space">
+      <ReviewDialog pr={remotePullRequest(detail, 'alice')} detail={detail} onReviewSubmitted={() => {}} onClose={() => { closed = true; }} />
+    </PullRequestWorkspaceProvider>));
+    await type('Thanks');
+    fixtureElement<HTMLButtonElement>('button[aria-label="Mention someone"]', host).click(); await settle();
+    assert(editor().value === 'Thanks @' && mentions().join() === 'alice,alex', 'The review @ button suggests participants first, then people from this workspace');
+    const list = fixtureElement('[role="listbox"]:popover-open', host);
+    assert(editor().getAttribute('aria-controls') === list.id && list.checkVisibility(), 'The review field controls the visible mention list');
+    await key('Escape');
+    assert(mentions().length === 0 && !closed && editor().value === 'Thanks @', 'Escape dismisses mentions without closing the review or changing the draft');
     await type('/tes'); await key('Escape');
     assert(option() === null && !closed, 'Escape dismisses the suggestion before the review dialog');
     await type('/te'); await key('Enter');
     assert(editor().value === `${command} sha=${head}` && Number(posted.length) === 1, 'Review command acceptance does not submit the review');
+    await type(`${editor().value}\nThanks @ali`);
+    assert(mentions().join() === 'alice', 'Typing a login filters review mentions');
+    await key('Enter');
+    const review = `${command} sha=${head}\nThanks @alice`;
+    assert(editor().value === `${review} ` && editor().selectionStart === editor().value.length
+      && mentions().length === 0 && Number(posted.length) === 1, 'Choosing a mention leaves the caret after it without submitting the review');
     host.querySelector<HTMLButtonElement>('.pr-review-sheet__footer .is-primary')?.click(); await settle();
-    assert(posted[1] === `${command} sha=${head}`, 'Submit review posts the completed draft');
+    assert(posted[1] === review, 'Submit review posts the completed draft');
 
     let lineComment = '';
     let cancelled = false;

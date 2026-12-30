@@ -16,6 +16,7 @@ import { useCallback, useEffect, useId, useState, type KeyboardEvent, type RefOb
 import Avatar from '../Avatar';
 import { once } from '../dataCache';
 import { displayActor } from './model';
+import { usePullRequestRoute } from './PullRequestWorkspace';
 import type { PullRequestDetailDto, RepoUserDto } from '../types';
 
 export type MentionCandidate = { login: string; avatarUrl: string | null };
@@ -68,22 +69,25 @@ export function useMentions({ repository, workspaceId, participants = NO_PEOPLE,
 }) {
   const [mention, setMention] = useState<ActiveMention | null>(null);
   const [selected, setSelected] = useState(0);
-  const [loaded, setLoaded] = useState<{ repository: string; people: MentionCandidate[] } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; people: MentionCandidate[] } | null>(null);
   const listId = useId();
-  const loading = mention !== null && repository !== undefined && loaded?.repository !== repository;
-  const people = loaded !== null && loaded.repository === repository ? loaded.people : NO_PEOPLE;
+  const pullRoute = usePullRequestRoute();
+  const route = workspaceId ?? pullRoute;
+  const key = JSON.stringify([route, repository?.toLowerCase()]);
+  const loading = mention !== null && repository !== undefined && loaded?.key !== key;
+  const people = loaded?.key === key ? loaded.people : NO_PEOPLE;
   const candidates = mention === null ? NO_PEOPLE : matchingMentions([...participants, ...people], mention.query);
 
   useEffect(() => {
     if (!loading || repository === undefined) return;
     let live = true;
-    void once(repositoryPeople, repository.toLowerCase(), () => window.bridge.fetchRepoUsers(repository, workspaceId))
+    void once(repositoryPeople, key, () => window.bridge.fetchRepoUsers(repository, route))
       .then(users => {
         // A bot's `[bot]` login does not link as a mention.
-        if (live) setLoaded({ repository, people: (users ?? []).filter(user => !user.bot) });
+        if (live) setLoaded({ key, people: (users ?? []).filter(user => !user.bot) });
       });
     return () => { live = false; };
-  }, [loading, repository, workspaceId]);
+  }, [loading, repository, route, key]);
 
   const dismiss = useCallback(() => setMention(null), []);
   const choose = (candidate: MentionCandidate) => {
