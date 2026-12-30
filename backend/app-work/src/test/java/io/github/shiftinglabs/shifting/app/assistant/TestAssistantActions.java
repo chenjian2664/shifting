@@ -64,6 +64,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaFixtures;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.InteractiveAgentTaskStarter;
@@ -256,6 +257,7 @@ class TestAssistantActions
     private final WorkLinkStore links = mock(WorkLinkStore.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final HeldSources held = mock(HeldSources.class);
+    private final RepositoryDisclosure disclosure = mock(RepositoryDisclosure.class);
     private AssistantActions actions;
     private AssistantCommands commands;
     private AssistantWork work;
@@ -295,8 +297,10 @@ class TestAssistantActions
         work = new AssistantWork(issueDevelopment, jira, epics, workItemService, workItems, workspaces, rows, attentionMarks, decisions);
         ItemTaskStarter starts = new ItemTaskStarter(starter, models, settings, workspaces, workItems, issues, jira, workItemService, issueDevelopment);
         commands = new AssistantCommands(approvals, tasks, turns, starts, pullRequestTasks, pullRequests, workspaces, reviews, pulls, clock, guard, reviewer, reviewMessages,
-                hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log, new TalkShares(copies, mock(LaneAgents.class), models, clock)), homeStarts, files,
-                new QuestionFiles(resources, models), links, ownership, held);
+                hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log,
+                        new TalkShares(copies, mock(LaneAgents.class), models, clock, mock(RepositoryDisclosure.class))),
+                homeStarts, files,
+                new QuestionFiles(resources, models), links, ownership, held, disclosure);
         actions = new AssistantActions(store, permissions, approvals, approvalService, tasks, turns, starts, pullRequestTasks, notices, work, pulls, findings, mapper, clock,
                 guard, files, commands, held);
     }
@@ -1473,6 +1477,30 @@ class TestAssistantActions
         assertThat(jiraStart.jiraSource().orElseThrow().key()).isEqualTo("ICE-7");
         // Each started from its item, which names it in the work list, so Home keeps none of them.
         verify(homeStarts, never()).save(any());
+    }
+
+    @Test
+    void aJiraStartKeepsTheLocalSourceAndChecksOnlyTheHandoff()
+    {
+        JiraIssue ticket = ticket();
+        when(jira.cachedIssue("cloud", "10042")).thenReturn(Optional.of(ticket));
+        doThrow(new IllegalArgumentException("Protected content")).when(disclosure).checkConversation(eq("ws1"), any(),
+                ArgumentMatchers.argThat(parts -> parts.stream().anyMatch(part -> part.contains("ICE-") || part.contains(ticket.title()))));
+        Map<String, ServedRef> seen = ImmutableMap.of("jira:cloud:10042", SERVED);
+        String start = "{\"op\":\"start_task\",\"from\":\"jira:cloud:10042\",\"words\":\"%s\",\"notes\":\"%s\"}";
+
+        act(message("resolve ICE-7", ImmutableList.of()), seen, start.formatted("resolve ICE-7", "Check the parser."));
+        InteractiveTaskStart request = started();
+        assertThat(request.jiraSource().orElseThrow().key()).isEqualTo(ticket.key());
+        assertThat(request.message().text()).contains("Implement ICE-7: Expire snapshots by branch", "Check the parser.");
+        assertThat(request.message().words()).isEqualTo("resolve ICE-7");
+        verify(disclosure).checkConversation(eq("ws1"), eq(request.taskId()), ArgumentMatchers.argThat(parts -> parts.getFirst().contains("Check the parser.")));
+
+        assertThat(act(message("go ahead", ImmutableList.of()), seen, start.formatted("go ahead", "See ICE-7"))).contains("Protected content");
+        assertThat(act(message("also check ICE-71", ImmutableList.of()), seen, start.formatted("also check ICE-71", ""))).contains("Protected content");
+        AssistantItem attached = message("start it", ImmutableList.of()).withFiles(files.keep(CONVERSATION, ImmutableList.of(added("notes.txt", "ICE-7.txt", "notes"))));
+        assertThat(act(attached, seen, start.formatted("start it", ""))).contains("Protected content");
+        verify(starter, times(1)).start(any());
     }
 
     @Test

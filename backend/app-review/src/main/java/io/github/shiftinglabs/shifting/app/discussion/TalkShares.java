@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
@@ -63,13 +64,15 @@ public class TalkShares
     private final LaneAgents agents;
     private final ModelSettingsService models;
     private final Clock clock;
+    private final RepositoryDisclosure disclosure;
 
-    public TalkShares(TalkShareStore store, LaneAgents agents, ModelSettingsService models, Clock clock)
+    public TalkShares(TalkShareStore store, LaneAgents agents, ModelSettingsService models, Clock clock, RepositoryDisclosure disclosure)
     {
         this.models = requireNonNull(models, "models is null");
         this.store = requireNonNull(store, "store is null");
         this.agents = requireNonNull(agents, "agents is null");
         this.clock = requireNonNull(clock, "clock is null");
+        this.disclosure = requireNonNull(disclosure, "disclosure is null");
     }
 
     /**
@@ -157,9 +160,14 @@ public class TalkShares
     public TalkShare save(String id, AgentTask receiver, TalkSide unseen, List<String> messageIds)
     {
         agents.checkWorkspaceAccess(receiver.laneId(), receiver.workspaceId());
-        TalkShare saved = store.find(id).orElseGet(() -> store.insertOrGet(
-                new TalkShare(id, unseen.talk(), receiver.id().toString(), unseen.from(), choose(unseen, messageIds), clock.instant())));
-        if (!saved.taskId().equals(receiver.id().toString())) {
+        Optional<TalkShare> existing = store.find(id);
+        TalkShare candidate = existing.orElseGet(() -> new TalkShare(id, unseen.talk(), receiver.id().toString(), unseen.from(), choose(unseen, messageIds), clock.instant()));
+        if (!candidate.taskId().equals(receiver.id().toString())) {
+            throw new AgentConflictException("This question was already sent to another agent");
+        }
+        disclosure.checkConversation(receiver.workspaceId().orElseThrow(), receiver.id(), ImmutableList.of(node(candidate.from(), candidate.exchanges()).toString()));
+        TalkShare saved = existing.orElseGet(() -> store.insertOrGet(candidate));
+        if (!saved.equals(candidate)) {
             throw new AgentConflictException("This question was already sent to another agent");
         }
         return saved;

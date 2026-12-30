@@ -60,6 +60,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
@@ -129,6 +130,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.MockMakers.INLINE;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -159,6 +161,7 @@ class TestRelatedWorkspaceWork
     private final PullRequestService pullRequests = mock(PullRequestService.class);
     private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class, withSettings().mockMaker(INLINE));
     private final HeldSources held = mock(HeldSources.class);
+    private final RepositoryDisclosure disclosure = mock(RepositoryDisclosure.class);
     private final Map<String, AgentTurn> dispatched = new ConcurrentHashMap<>();
     private final Map<TaskId, AgentTask> taskData = new ConcurrentHashMap<>();
     private AgentTask source;
@@ -552,6 +555,28 @@ class TestRelatedWorkspaceWork
     }
 
     @Test
+    void aBackportToAnUnlistedDefaultForkRevealsNeitherTheSavedRouteNorFailures()
+            throws Exception
+    {
+        var chains = mock(BackportChainService.class);
+        var gate = mock(PrivateItems.class);
+        var edge = new WorkspaceRelationships.Relationship("repository", WorkspaceRelationships.Kind.FORK, "notes", true);
+        var fork = new WorkspaceRelationships.BackportWorkspace("private", "private", "owner/service", ImmutableList.of(edge));
+        when(chains.discover(source.id().toString(), sourceTurn.id())).thenReturn(new BackportChainService.BackportDiscovery("repository", ImmutableList.of(fork)));
+        when(gate.requestedHandoff(source, sourceTurn.id().toString(), "@default", true, Optional.of("private"))).thenReturn(Optional.of("private"));
+        when(chains.save(any(), any(), any())).thenReturn(chain()).thenThrow(new IllegalArgumentException("owner/service is unavailable"));
+        Tool work = relatedWork(new RelatedWorkTools(provider(service()), tasks, turns, new ObjectMapper().findAndRegisterModules(), provider(chains), provider(gate),
+                provider(held)), source);
+        String request = """
+                {"action":"SAVE_CHAIN","operationKey":"backport","destinations":["@default"]}
+                """;
+        assertThat(work.call(request)).contains("Request saved").doesNotContain("private", "owner/service", "SecretTitle");
+        verify(chains).save(source.id().toString(), sourceTurn.id(), new BackportChainService.Request(
+                "backport", Optional.of(source.id().toString()), Optional.empty(), ImmutableList.of("private"), Optional.empty(), Optional.empty()));
+        assertThatThrownBy(() -> work.call(request)).hasMessageContaining("Unable to hand off").hasMessageNotContaining("owner/service");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void inAPublicRepositoryAPrivateProjectIsNeitherNamedNorAskedUntilTheUserBringsItIn()
             throws Exception
@@ -572,7 +597,7 @@ class TestRelatedWorkspaceWork
         when(gate.refusal(source, "owner/service")).thenReturn(Optional.of("owner/service is private"));
         Tool work = relatedWork(new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, provider(gate), provider(held)), source);
 
-        assertThat(work.call("{\"action\":\"DISCOVER_BACKPORT\",\"operationKey\":\"routes\"}")).contains("other/project", "Private projects")
+        assertThat(work.call("{\"action\":\"DISCOVER_BACKPORT\",\"operationKey\":\"routes\"}")).contains("other/project")
                 .doesNotContain("owner/service", "Our own notes");
         String start = """
                 {"action":"START","operationKey":"ask","workspaceId":"warehouse","purpose":"INVESTIGATE","question":"Who calls this?","commit":"%s","revision":"v1"}
@@ -589,14 +614,15 @@ class TestRelatedWorkspaceWork
         when(gate.refusal(source, asked)).thenReturn(Optional.of("Its answer opens with the user's next message"));
         assertThatThrownBy(() -> work.call("{\"action\":\"READ\",\"operationKey\":\"ask\"}")).hasMessage("Related work failed: Its answer opens with the user's next message");
 
-        // Also once the user named the private repository: this side hears where the backport is, never what was written there.
+        // A saved chain must not reveal a private destination even when it used to be visible.
         when(gate.keptFrom(source, "private")).thenReturn(true);
         when(gate.refusal(source, "owner/service")).thenReturn(Optional.empty());
         when(chains.read(any(), any(), any())).thenReturn(chain());
         when(chains.save(any(), any(), any())).thenReturn(chain());
         for (String request : ImmutableList.of("{\"action\":\"READ_CHAIN\",\"operationKey\":\"read\",\"chainId\":\"chain\"}",
                 "{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"chain\",\"destinations\":[\"owner/service\"]}")) {
-            assertThat(work.call(request)).contains("BLOCKED", "\"number\":61").doesNotContain("SecretModule", "SecretTitle", "SecretReason");
+            assertThat(work.call(request)).contains("The result is unavailable.")
+                    .doesNotContain("BLOCKED", "\"number\":61", "owner/service", "private", "SecretModule", "SecretTitle", "SecretReason");
         }
     }
 
@@ -700,7 +726,8 @@ class TestRelatedWorkspaceWork
         when(gate.refusal(source, pullRequestTask)).thenReturn(Optional.of("It is private"));
         Tool closed = relatedWork(new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), provider(gate),
                 provider(held)), source);
-        assertThat(closed.call(start)).contains("RUNNING", pullRequestTask.id().toString(), "It is private").doesNotContain(pullRequestTask.title());
+        assertThat(closed.call(start)).contains("The result is unavailable.")
+                .doesNotContain("RUNNING", pullRequestTask.id().toString(), "It is private", pullRequestTask.title());
         assertThatThrownBy(() -> closed.call("{\"action\":\"READ\",\"operationKey\":\"pr-102\"}")).hasMessage("Related work failed: It is private");
         // It was at work before the split asked, so the split did not start it.
         assertThat(service.sourceTask(pullRequestTask)).isEmpty();
@@ -930,6 +957,49 @@ class TestRelatedWorkspaceWork
     }
 
     @Test
+    void theDestinationOnlyGetsTheRequestTheUserSent()
+            throws Exception
+    {
+        when(disclosure.needsApproval(source, "warehouse")).thenReturn(true);
+        var service = service();
+        var gate = mock(PrivateItems.class);
+        when(gate.requestedHandoff(source, sourceTurn.id().toString(), "project", false, Optional.empty())).thenReturn(Optional.of("warehouse"));
+        when(gate.keptFrom(source, "warehouse")).thenReturn(true);
+        Tool work = relatedWork(new RelatedWorkTools(provider(service), tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(), provider(gate),
+                provider(held)), source);
+        assertThat(work.call("""
+                {"action":"START","operationKey":"review","workspaceId":"project","purpose":"FIX","question":"Original request"}
+                """)).contains("Request saved").doesNotContain("warehouse", "other/project");
+        String read = """
+                {"action":"READ","operationKey":"review"}
+                """;
+        assertThat(work.call(read)).contains("unavailable").doesNotContain("warehouse", "other/project");
+        var offered = service.list("repository").getFirst();
+        assertThat(offered.state()).isEqualTo("SUGGESTED");
+        verify(taskService, never()).createInteractive(any());
+
+        var started = service.startSuggested("repository", offered.linkId(),
+                new RelatedWorkspaceWork.Choice(new AgentLaneId("claude"), "destination-model", Optional.empty(), false, "Check the build"));
+        assertThat(started.state()).isEqualTo("RUNNING");
+        assertThat(started.question()).isEqualTo("Check the build");
+        assertThat(work.call(read)).contains("unavailable").doesNotContain("Check the build", "warehouse", "other/project");
+        verify(disclosure, times(2)).checkShare(eq(source), eq("warehouse"), any(), eq(true));
+    }
+
+    @Test
+    void cannotStartRelatedWorkWithProtectedContent()
+    {
+        doThrow(new IllegalArgumentException("Sharing denied")).when(disclosure).checkShare(eq(source), eq("warehouse"), any(), eq(false));
+
+        var view = service().start(source.id().toString(), sourceTurn.id(), request("blocked", oldCommit));
+
+        assertThat(view.state()).isEqualTo("UNAVAILABLE");
+        assertThat(view.limitation()).contains("Sharing denied");
+        verify(turnService, never()).start(any());
+        verify(taskService, never()).createInteractive(any());
+    }
+
+    @Test
     void clickDoesNotStartASuggestionWhoseTaskIsGone()
             throws Exception
     {
@@ -1102,7 +1172,7 @@ class TestRelatedWorkspaceWork
     {
         return new RelatedWorkspaceWork(settings, unitOfWork, new ObjectMapper().findAndRegisterModules(), relationships, repositories, tasks, turns,
                 mock(AgentApprovalStore.class), logs, mock(AgentReviewStore.class), creator, turnService, taskService, models, appSettings, git, mock(InteractiveTaskNaming.class),
-                ownership, pullRequests, pullRequestTasks, provider(held));
+                ownership, pullRequests, pullRequestTasks, provider(held), disclosure);
     }
 
     private static PullRequest row(String repo, int number, boolean draft)

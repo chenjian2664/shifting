@@ -506,8 +506,45 @@ answers 404 and has none; after any other failure a page stays out. Settings nam
 open tasks that have something of a source already, because that stays in their
 conversations.
 
+To replace the [default workspace policy](design.md#default-workspace-access-control),
+register a Spring bean implementing
+[`WorkspaceAccessControl`](../backend/app-base/src/main/java/io/github/shiftinglabs/shifting/app/access/WorkspaceAccessControl.java).
+Its only method, `allows(actor, target, action)`, must return `true` to proceed.
+Provider errors stop the action.
+
+- The actor carries the role, task ID and source workspace ID when present.
+  Direct user actions have no agent role.
+- The target carries a workspace ID and `publicOnly`, which requires every
+  underlying repository to be public. Account items outside a workspace have no workspace ID.
+- Actions are `READ`, `WRITE`, `PUBLISH` and `SHARE`. A handoff requires read
+  access on each side and permission to share with the recipient. Publishing
+  to another workspace also requires `SHARE`.
+
+`RepositoryAccess` checks both fork and upstream. Unknown visibility blocks
+access. For shared remotes, the task's own workspace takes precedence when
+it matches. Otherwise every matching workspace must allow the action and
+no single workspace's source exemptions apply.
+
+Shifting checks access before checkout and turn admission. Tools bind the
+caller from the session. Background writes bind the task again. The Assistant
+filters results and omits summaries that mix readable and restricted work.
+
+For public development tasks with private input, `PublicationReview` reserves
+**Allow once** for the user. Shifting rechecks the account, destination,
+revision and remote state before publishing. Approval never bypasses checks
+on the final outgoing fields. A managed push checks the branch name before
+remote lookup and streams every outgoing commit. Incomplete output, a one-minute
+timeout or a patch line or commit message over 16 MiB stops the push.
+
+For public destinations, `ProtectedContent` checks current and former private
+repository paths, restricted hosts, Jira keys, links, cached titles and matching
+lines of at least 32 characters from descriptions and comments. Short one-word
+titles like “Cleanup” match only a whole line. Credential checks apply to all
+destinations. These checks cannot detect every paraphrase, uncached reference,
+binary attachment or independent external write.
+
 `PrivateItems` keeps what is not public out of public repositories. A task there gets
-a ticket, a page, a message, an email, a local work item or a private repository only
+a ticket, a page, a message, an email or a local work item only
 when the user named it in words they typed, picked or attached it, or the work came
 from it, as `WorkOrigins` tells. When the user goes on from a pull request, the tasks
 that made it come along with what they came from, back to the first round. Of one that
@@ -537,9 +574,13 @@ turn starts with, before it reads anything. A task counts as holding something p
 when its work is a ticket or an item of the user's, or has their text, an Epic or a
 link to such a thing. `look_up` leaves out where a private repository mentions a
 public issue or pull request, and in a public GitLab project everything that people
-wrote there, since a saved note need not say that it is for members only. The command
-line and the MCP servers a user picks are not asked: the agent's orders tell it to
-stay with public repositories there. In `look_up` a private thing leads on: what it
+wrote there, since a saved note need not say that it is for members only. Naming a
+repository or asking for a backport grants no repository access. For a
+single private destination, `related_workspace_work` resolves the current
+user's typed request locally. The target must be unambiguous and satisfy
+the workspace policy. A backport must also follow a configured fork edge.
+The public task receives no destination details, even on failure.
+In `look_up` a private thing leads on: what it
 links to opens too, but not what only names it, went on from it or made it, and a
 ticket or a thread in Slack that was opened once stays open to the task. A link to any
 message of a thread names the thread, as its card does. A Slack channel needs more, in
@@ -566,10 +607,11 @@ keeps it, from the `early_backport` row, which is saved before the fork's task g
 first words. The tasks and reviews of the pull request can't have the fork named to
 them: its answers, memory and lists stay closed, also when the user names it. Neither
 side gets a login to the host, so Shifting publishes for both, and what the fork
-publishes links nowhere into the other repository. Apart from that wall, every task of
-a public repository finds the clones and worktrees of private ones closed on disk,
-unless the user brought that project to it. The sandbox enforces this; a build that
-Claude runs outside it is only told. A chain and an early copy never bring the same
+publishes links nowhere into the other repository. Shifting requests folder
+exclusions for public tasks through the provider's existing sandbox. Enforcement
+depends on the provider. Keeping a private checkout does not disable Codex.
+Workspace checks do not intercept arbitrary shell commands or external tools.
+A chain and an early copy never bring the same
 pull request into the same repository. What goes the other way is a request that the
 user sent: a public name in a fixed sentence, or their own words, in which every name must be
 in the public code. The fork's task reports causes through `report_backport_check` and
@@ -2939,7 +2981,8 @@ refuses a changed flag, so a private destination becoming public needs a new tur
 For a public destination, the working agent uses local Git/file tools and retained
 source context to inspect outgoing history, paths, branch and PR text before
 publishing. Unresolved disclosures stop that publication turn without editing its
-verified revision. No separate model reviewer or content size limit is involved.
+verified revision. The backend still checks the outgoing content and requires
+one-time user approval for public tasks that received private input.
 CI repair agents also inspect their commits and proposed descriptions within their
 repair scope.
 Source-backed provider sessions withhold direct GitHub commands; Shifting's own

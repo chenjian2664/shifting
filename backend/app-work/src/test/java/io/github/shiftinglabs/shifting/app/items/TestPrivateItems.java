@@ -30,6 +30,10 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Action;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Actor;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Role;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
@@ -38,9 +42,6 @@ import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
-import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
-import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position;
-import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Related;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
@@ -114,6 +115,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -150,7 +152,7 @@ class TestPrivateItems
     private final TaskPullRequestLinkStore linked = mock(TaskPullRequestLinkStore.class);
     private final WorkLinkStore links = mock(WorkLinkStore.class);
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
-    private final WorkspaceRelationships relationships = mock(WorkspaceRelationships.class);
+    private final RepositoryAccess repositories = mock(RepositoryAccess.class);
     private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
     private final HostingIdentityStore identities = mock(HostingIdentityStore.class);
     private final RepositoryIssueStore issues = mock(RepositoryIssueStore.class);
@@ -164,6 +166,8 @@ class TestPrivateItems
     @BeforeEach
     void setUp()
     {
+        when(repositories.allows(any(), anyString(), any())).thenReturn(true);
+        when(repositories.allows(any(), any(), any(), any())).thenReturn(true);
         when(hosting.publishesPublicly(anyString())).thenCallRealMethod();
         when(hosting.visibility("public")).thenReturn(PUBLIC);
         when(hosting.visibility("private")).thenReturn(PRIVATE);
@@ -190,7 +194,7 @@ class TestPrivateItems
 
     private PrivateItems items()
     {
-        return new PrivateItems(tasks, reviews, approvals, requests, origins, workItems, splits, ownership, linked, links, workspaces, relationships, hosting, identities,
+        return new PrivateItems(tasks, reviews, approvals, requests, origins, workItems, splits, ownership, linked, links, workspaces, repositories, hosting, identities,
                 issues, connections, jira, slack, limits, new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits, Clock.systemUTC()), early,
                 new WorkspacePaths("/managed"), conversations);
     }
@@ -1131,27 +1135,69 @@ class TestPrivateItems
     }
 
     @Test
-    void askingForABackportNamesTheProjectsBehindThisOne()
+    void requestingABackportDoesNotGrantReadAccessToDownstreamRepositories()
     {
-        when(relationships.related("public")).thenReturn(ImmutableList.of(new Related("private", Position.DOWNSTREAM, "")));
-        said(task, typed("Is this a backport?"));
+        said(task, typed("@backport this pull request"));
         assertThat(items.given(task)).isFalse();
         assertThat(items.tellable(task)).rejects("private");
+        assertThat(items.refusal(task, "owner/service")).isPresent();
+    }
 
+    @Test
+    void aBackportMayUseOnlyAnAuthorizedDestinationFromTheCurrentUserRequest()
+    {
+        when(repositories.allows(any(), eq("private"), eq(Action.READ))).thenReturn(false);
+        // The receiving agent reads its own workspace, the sender does not.
+        var receiver = new Actor(Optional.of(Role.PRIVATE_AGENT), Optional.empty(), Optional.of("private"));
+        when(repositories.actor("private", Optional.empty())).thenReturn(receiver);
+        when(repositories.allows(receiver, "private", Action.READ)).thenReturn(true);
         said(task, typed("@backport this pull request"));
-        assertThat(items.given(task)).isTrue();
-        assertThat(items.tellable(task)).accepts("private");
-        assertThat(items.refusal(task, "owner/service")).isEmpty();
+        assertThat(items.requestedHandoff(task, "turn-0", "@default", true, Optional.of("private"))).contains("private");
+        assertThat(items.requestedHandoff(task, "turn-0", "service", true, Optional.empty())).isEmpty();
+        assertThat(items.requestedHandoff(task, "turn-0", "@default", true, Optional.empty())).isEmpty();
+        said(task, typed("backport to service"), SentWords.untyped("backport to service"));
+        assertThat(items.requestedHandoff(task, "turn-0", "service", true, Optional.empty())).contains("private");
+        assertThat(items.requestedHandoff(task, "turn-0", "@default", true, Optional.of("private"))).isEmpty();
+        assertThat(items.requestedHandoff(task, "turn-1", "service", true, Optional.empty())).isEmpty();
+        assertThat(items.tellable(task)).rejects("private");
+        when(repositories.allows(any(), eq("private"), eq(Action.SHARE))).thenReturn(false);
+        assertThat(items.requestedHandoff(task, "turn-0", "service", true, Optional.empty())).isEmpty();
+    }
 
-        // Said in another repository, they name the projects behind that one.
-        when(hosting.visibility("library")).thenReturn(PUBLIC);
-        when(relationships.related("library")).thenReturn(ImmutableList.of());
-        AgentTask asked = task("library");
-        said(asked, typed("@backport this pull request"));
-        AgentTask split = task("public");
-        when(origins.of(WorkLink.task(split.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from(WorkLink.task(asked.id().toString()))));
-        assertThat(items.given(split)).isFalse();
-        assertThat(items.tellable(split)).rejects("private");
+    @Test
+    void aCommonWordDoesNotSelectAForkWithoutARequestOrWhenTheNameIsAmbiguous()
+    {
+        when(repositories.allows(any(), eq("private"), eq(Action.READ))).thenReturn(false);
+        var receiver = new Actor(Optional.of(Role.PRIVATE_AGENT), Optional.empty(), Optional.of("private"));
+        when(repositories.actor("private", Optional.empty())).thenReturn(receiver);
+        when(repositories.allows(receiver, "private", Action.READ)).thenReturn(true);
+        for (String message : ImmutableList.of("Fix the service timeout", "Does the service need a backport?", "Backport the service changes to another-fork",
+                "Do not backport to service", "Backport to service-v2", "Backport to service/another", "Backport to service and another", "Backport service2")) {
+            said(task, typed(message));
+            assertThat(items.requestedHandoff(task, "turn-0", "service", true, Optional.empty())).as(message).isEmpty();
+            assertThat(items.requestedHandoff(task, "turn-0", "@default", true, Optional.of("private"))).as(message).isEmpty();
+        }
+        said(task, typed("Please backport #12"));
+        assertThat(items.requestedHandoff(task, "turn-0", "@default", true, Optional.of("private"))).contains("private");
+        said(task, typed("@backport https://example.org/owner/example/pull/12"));
+        assertThat(items.requestedHandoff(task, "turn-0", "@default", true, Optional.of("private"))).contains("private");
+        said(task, typed("Can you backport this into service?"));
+        assertThat(items.requestedHandoff(task, "turn-0", "service", true, Optional.empty())).contains("private");
+        List<Workspace> forks = ImmutableList.of(workspace("private", "owner/service"), workspace("another", "other/service"));
+        when(workspaces.findAll()).thenReturn(forks);
+        said(task, typed("backport to service"));
+        assertThat(items.requestedHandoff(task, "turn-0", "service", true, Optional.empty())).isEmpty();
+        said(task, typed("backport to owner/service"));
+        assertThat(items.requestedHandoff(task, "turn-0", "owner/service", true, Optional.empty())).contains("private");
+    }
+
+    @Test
+    void namingARepositoryCannotOverrideADeniedRead()
+    {
+        when(repositories.allows(any(), anyString(), any())).thenReturn(false);
+        said(task, typed("Read owner/service"));
+        assertThat(items.tellable(task)).rejects("private", "public");
+        assertThat(items.refusal(task, "owner/service")).contains(RepositoryAccess.DENIED);
     }
 
     @Test

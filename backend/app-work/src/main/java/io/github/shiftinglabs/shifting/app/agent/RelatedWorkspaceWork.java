@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.discussion.TaskArchiveHold;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
@@ -108,13 +109,15 @@ public class RelatedWorkspaceWork
     private final PullRequestService pullRequests;
     private final PullRequestTaskService pullRequestTasks;
     private final ObjectProvider<HeldSources> held;
+    private final RepositoryDisclosure disclosure;
     private final Striped<Lock> requests = Striped.lock(64);
 
     public RelatedWorkspaceWork(AppSettingsStore settings, AgentUnitOfWork unitOfWork, ObjectMapper mapper, WorkspaceRelationships relationships,
             WorkspaceRepositoryService repositories, AgentTaskStore tasks, AgentTurnStore turns, AgentApprovalStore approvals,
             TaskLogStore logs, AgentReviewStore reviews, InteractiveAgentTaskCreator creator, AgentTurnService turnService,
             AgentTaskService taskService, ModelSettingsService models, AppSettingsService appSettings, GitCommandRunner git, InteractiveTaskNaming naming,
-            TaskPullRequestOwnership ownership, PullRequestService pullRequests, PullRequestTaskService pullRequestTasks, ObjectProvider<HeldSources> held)
+            TaskPullRequestOwnership ownership, PullRequestService pullRequests, PullRequestTaskService pullRequestTasks, ObjectProvider<HeldSources> held,
+            RepositoryDisclosure disclosure)
     {
         this.settings = requireNonNull(settings, "settings is null");
         this.unitOfWork = requireNonNull(unitOfWork, "unitOfWork is null");
@@ -138,6 +141,7 @@ public class RelatedWorkspaceWork
         this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
         // What a task came from is told by its links, some of which are kept here.
         this.held = requireNonNull(held, "held is null");
+        this.disclosure = requireNonNull(disclosure, "disclosure is null");
     }
 
     public enum Purpose { INVESTIGATE, FIX }
@@ -280,7 +284,8 @@ public class RelatedWorkspaceWork
         String workspaceId = source.workspaceId().orElseThrow();
         Lock requestLock = requests.get(sourceTaskId + ":" + request.operationKey());
         return withLock(requestLock, () -> {
-            boolean ask = !request.workspaceId().equals(workspaceId) && held.getObject().refusal(request.workspaceId(), source).isPresent();
+            boolean ask = !request.workspaceId().equals(workspaceId)
+                    && (held.getObject().refusal(request.workspaceId(), source).isPresent() || disclosure.needsApproval(source, request.workspaceId()));
             Link link = saveOnce(workspaceId, sourceTaskId, acceptedTurn, request, ask ? Optional.of(Instant.now()) : Optional.empty(), waits);
             // A card that the user already sent stays started.
             return ask && turns.findByIdempotencyKey(TaskId.valueOf(link.targetTaskId()), "related-work:" + link.targetTaskId()).isEmpty() ? view(workspaceId, link)
@@ -384,7 +389,9 @@ public class RelatedWorkspaceWork
         if (turns.findByIdempotencyKey(source.id(), key).isPresent() || turnService.findQueuedByIdempotencyKey(source.id(), key).isPresent()) {
             return;
         }
-        String fix = tasks.find(TaskId.valueOf(link.targetTaskId())).flatMap(ownership::linkedPullRequest)
+        // A private pull request's title must never travel back as part of an automatic wake-up.
+        String fix = source.workspaceId().filter(link.request().workspaceId()::equals)
+                .flatMap(_ -> tasks.find(TaskId.valueOf(link.targetTaskId()))).flatMap(ownership::linkedPullRequest)
                 .map(pr -> "#" + pr.number() + " " + pr.title()).orElse("the split task's pull request");
         String message = reason == WaitEnd.MERGED
                 ? "Shifting: " + fix + " merged. Rebase this branch onto the updated default branch, then continue the work this task was waiting to finish."
@@ -434,12 +441,17 @@ public class RelatedWorkspaceWork
      * Creates the target task and its first turn once.
      *
      * @param sent the user read the request on its card and sent it
-     * @param authorized checked again around each step that can wait
+     * @param checkSource checked again around each step that can wait
      */
-    private View launch(String workspaceId, Link saved, boolean sent, Runnable authorized)
+    private View launch(String workspaceId, Link saved, boolean sent, Runnable checkSource)
     {
         Link link = ownership.spent(TaskId.valueOf(saved.targetTaskId())) ? retarget(workspaceId, saved, TaskId.random()) : saved;
         Request request = link.request();
+        Runnable authorized = () -> {
+            checkSource.run();
+            AgentTask source = tasks.find(TaskId.valueOf(link.sourceTaskId())).orElseThrow(() -> new IllegalArgumentException(READ_FIRST));
+            disclosure.checkShare(source, request.workspaceId(), ImmutableList.of(message(link)), sent);
+        };
         requireDestination(workspaceId, link);
         settings.put(SOURCE + link.targetTaskId(), workspaceId);
         String key = "related-work:" + link.targetTaskId();
@@ -486,6 +498,12 @@ public class RelatedWorkspaceWork
             save(workspaceId, current.withFailure(Optional.of(Optional.ofNullable(failure.getMessage()).orElse("Could not start related work"))));
         }
         return view(workspaceId, find(workspaceId, link.sourceTaskId(), request.operationKey()).orElseThrow());
+    }
+
+    /** Only the tool's reply crosses back to the agent. The owner's private view remains available. */
+    void checkReturn(AgentTask sender, AgentTask recipient, String reply)
+    {
+        disclosure.checkShare(sender, recipient.workspaceId().orElseThrow(), ImmutableList.of(reply), false);
     }
 
     /** The request may retell what the task that wrote it had. */

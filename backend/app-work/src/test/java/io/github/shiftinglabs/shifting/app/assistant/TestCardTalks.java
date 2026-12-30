@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.assistant.CardTalkView.Answer;
 import io.github.shiftinglabs.shifting.app.discussion.MemoryTalkShareStore;
@@ -88,7 +89,7 @@ class TestCardTalks
     private final AgentTask developer = task(Optional.of(mock(AgentSessionRef.class, withSettings().mockMaker(MockMakers.INLINE))));
     private final AgentTask review = task(Optional.of(mock(AgentSessionRef.class, withSettings().mockMaker(MockMakers.INLINE))));
     private final CardTalks talks = new CardTalks(store, reviews, tasks, turns, queue, log,
-            new TalkShares(copies, mock(LaneAgents.class), mock(ModelSettingsService.class), Clock.fixed(NOW, ZoneOffset.UTC)));
+            new TalkShares(copies, mock(LaneAgents.class), mock(ModelSettingsService.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(RepositoryDisclosure.class)));
 
     @BeforeEach
     void setUp()

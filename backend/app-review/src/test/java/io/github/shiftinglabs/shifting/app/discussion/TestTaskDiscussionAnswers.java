@@ -55,6 +55,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.DiscussionContextBridge;
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.agent.TaskFile;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
@@ -1175,7 +1176,7 @@ class TestTaskDiscussionAnswers
                 LaneFixtures.lane(AgentLaneId.CLAUDE_CLI, driver.agent));
         return new TaskDiscussionService(store, tasks, agents, logStore, turns, Clock.fixed(NOW, ZoneOffset.UTC), ownership, pullRequests,
                 new ReviewCommentReader(mock(PullRequestStore.class), details), writer, words, reviews,
-                new TalkShares(copies, agents, mock(ModelSettingsService.class), Clock.fixed(NOW, ZoneOffset.UTC)), questionFiles, executor);
+                new TalkShares(copies, agents, mock(ModelSettingsService.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(RepositoryDisclosure.class)), questionFiles, executor);
     }
 
     private void hostReview(AgentReview review)

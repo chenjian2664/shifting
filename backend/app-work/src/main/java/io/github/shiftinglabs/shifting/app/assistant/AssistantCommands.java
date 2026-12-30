@@ -27,6 +27,8 @@ import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs.Kind;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
@@ -116,6 +118,7 @@ class AssistantCommands
     private final WorkLinkStore links;
     private final TaskPullRequestOwnership ownership;
     private final HeldSources held;
+    private final RepositoryDisclosure disclosure;
 
     AssistantCommands(
             AgentApprovalStore approvals,
@@ -138,7 +141,8 @@ class AssistantCommands
             QuestionFiles questionFiles,
             WorkLinkStore links,
             TaskPullRequestOwnership ownership,
-            HeldSources held)
+            HeldSources held,
+            RepositoryDisclosure disclosure)
     {
         this.approvals = requireNonNull(approvals, "approvals is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
@@ -161,6 +165,7 @@ class AssistantCommands
         this.links = requireNonNull(links, "links is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.held = requireNonNull(held, "held is null");
+        this.disclosure = requireNonNull(disclosure, "disclosure is null");
     }
 
     /**
@@ -316,11 +321,19 @@ class AssistantCommands
         String key = DRAFT_PREFIX + draft.id();
         TaskId taskId = new TaskId(UUID.fromString(value.taskId()));
         ItemTaskStarter.Start start = starts.freeText(value.workspaceId(), notes.isBlank() ? typed(words) : typed(words).briefed(draft.conversationId(), notes));
+        checkHandoff(value.workspaceId(), taskId, start.message(), draft.files());
         value.from().ifPresent(ref -> cameFrom(taskId, value.workspaceId(), ref));
         ItemTaskStarter.Started started = starts.start(files.with(start, draft.conversationId(), draft.files()), Optional.empty(), taskId, key)
                 .orElseThrow(() -> new AgentConflictException("The agent for " + value.repository() + " isn't ready"));
         startedFromHome(started, words);
         return AssistantItem.receipt(draft.conversationId(), clock.instant(), "Started “" + clip(started.task().title(), 80) + "”", started(started, key));
+    }
+
+    void checkHandoff(String workspace, TaskId receiver, SentWords message, List<AssistantFile> added)
+    {
+        ImmutableList.Builder<String> content = ImmutableList.<String>builder().add(message.text());
+        added.forEach(file -> content.add(file.title()));
+        RepositoryAccess.as(RepositoryAccess.ASSISTANT_ACTOR).run(() -> disclosure.checkConversation(workspace, receiver, content.build()));
     }
 
     /** Posts a comment the assistant offered, from its card's Post, in the words the user left there, as its page's comment box does. */

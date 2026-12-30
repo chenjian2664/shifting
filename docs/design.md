@@ -279,6 +279,42 @@ user's click, the user's words, an explicitly accepted automation scope, or a
 decision the user handed to the Assistant. A completed
 agent task does not by itself prove that the user's goal has been achieved.
 
+### Default workspace access control
+
+Permissions apply to a workspace, including when it uses a personal fork.
+Shifting checks the underlying repositories separately. A public push or PR
+destination makes the task public. A private checkout stays private to other
+workspaces even when its upstream is public.
+
+| Role | Read | Write locally | Publish | Share |
+| --- | --- | --- | --- | --- |
+| Public agent | Own workspace and public sources | Own and public workspaces | Own and public repositories | Public material and approved handoffs |
+| Private agent | Own workspace and public sources | Own workspace | Own workspace | Authorized private recipients |
+| Assistant | Permitted workspaces and account items | No | Enabled PR actions | Approved handoffs |
+
+- A **subagent** inherits its parent's role and can have the same or fewer
+  permissions.
+- A **delegated agent** gets the role of the destination workspace. Shifting
+  checks its permissions independently.
+
+The account, available tools and user approvals still limit each action.
+A reviewer sharing a checkout can only read it.
+
+Starting from internal Jira keeps the public agent's permissions. It needs
+**Allow once** to push, open or replace a PR. Clean edits, replies and CI
+fixes use their usual approvals. Shifting checks every publication for
+protected content and keeps the conversation private.
+
+Sharing requires permission in that direction. When another private workspace
+cannot read the source, the user can review and send a single request on its
+card. Neither agent gains access to the other workspace. [Privacy checks](architecture.md#what-stays-out)
+still apply even when a custom policy allows the action.
+
+For a public-to-private backport, name the destination in the request or use
+the single default fork. Shifting saves the route privately. The public
+agent receives a receipt and cannot read the fork or its results. General
+automatic delegation and a shared history of permission decisions remain planned.
+
 ### One Assistant, independent work
 
 The Assistant is one place to ask, decide, and understand results. Independent

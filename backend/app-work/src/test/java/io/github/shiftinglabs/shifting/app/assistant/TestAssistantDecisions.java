@@ -274,6 +274,18 @@ class TestAssistantDecisions
     }
 
     @Test
+    void theAssistantCannotApprovePublishingFromATaskWithPrivateInput()
+    {
+        reading("{\"pick\":\"ALLOW\",\"answers\":{},\"because\":\"You asked to push.\",\"confident\":true}");
+        ApprovalRequest publication = card("review_public_task_publication", "Publish to a public repository?", "Push bbbbbbbbbbbb to the public repository");
+
+        decisions.decide(publication);
+
+        assertThat(AssistantDecisions.cap(AssistantDecisions.kind(publication.providerRequest()))).isNotEqualTo(Level.ACT);
+        verify(approvalService, never()).allowUnder(any(), any());
+    }
+
+    @Test
     void actsOnlyOnAConfidentAllowOfAKindAtAct()
     {
         reading("{\"pick\":\"ALLOW\",\"answers\":{},\"because\":\"You asked for replies to the review.\",\"confident\":true}");

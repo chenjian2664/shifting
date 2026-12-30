@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewTool;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs.Kind;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
@@ -79,6 +80,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
+import static io.github.shiftinglabs.shifting.app.access.RepositoryAccess.ASSISTANT_ACTOR;
 import static io.github.shiftinglabs.shifting.app.agent.TaskTurnWords.ASSISTANT_PREFIX;
 import static io.github.shiftinglabs.shifting.app.assistant.AssistantApprovals.refused;
 import static io.github.shiftinglabs.shifting.app.assistant.AssistantToolCalls.read;
@@ -624,7 +626,7 @@ class AssistantActions
                 if (refused.isEmpty() && offered(call)) {
                     return offer(call);
                 }
-                result = refused.map(refusal -> Result.refused(call.operation(), refusal)).orElseGet(() -> guarded(call));
+                result = refused.map(refusal -> Result.refused(call.operation(), refusal)).orElseGet(() -> RepositoryAccess.as(ASSISTANT_ACTOR).call(() -> guarded(call)));
             }
             catch (AssistantActionGuard.Refused refused) {
                 result = Result.refused(call.operation(), new Refusal(clip(refused.getMessage(), REASON), Optional.empty()));
@@ -795,7 +797,9 @@ class AssistantActions
             AgentTask task = AssistantRows.taskId(AgendaRefs.id(call.target())).flatMap(tasks::find).orElseThrow();
             // Steering the words into the running turn stays a button on the task's page; the turn service refuses a queue behind anything but that turn.
             boolean working = task.worktreeMutationClaim().isPresent();
-            TaskInput.send(turns, task.id(), task.version(), files.into(task, typed(call.words()), message.conversationId(), filesFor(call)), key(call), working,
+            List<AssistantFile> added = filesFor(call);
+            commands.checkHandoff(task.workspaceId().orElseThrow(), task.id(), typed(call.words()), added);
+            TaskInput.send(turns, task.id(), task.version(), files.into(task, typed(call.words()), message.conversationId(), added), key(call), working,
                     Optional.empty());
             return new Result((working ? "Queued your words for " : "Sent your words to ") + clip(task.title(), 80),
                     AssistantReceipt.done(Operation.REPLY_TO_TASK, commands.target(task.id())).withDetail(AssistantCommands.waits(working)), Optional.of(task.id().toString()));
@@ -813,11 +817,20 @@ class AssistantActions
                     .orElseGet(() -> starts.freeText(named.orElseGet(() -> workspaceOf(call.text("from"))), typed(words)));
             TaskId taskId = new TaskId(stableId(identity(call)));
             ItemTaskStarter.Start start = asked.saying(briefed(call, taskId, asked.workspaceId(), asked.message()));
+            List<AssistantFile> added = filesFor(call);
+            // The task starter verifies the selected Jira source and supplies its key and title locally. Check only
+            // what this handoff adds. Only the user's verified words can repeat that key, never the Assistant's notes.
+            SentWords shared = start.jira().map(ticket -> {
+                String selected = "(?i)(?<![\\w/-])" + Pattern.quote(ticket.key()) + "(?![\\w/-])";
+                SentWords request = typed(call.words().replaceAll(selected, "[selected ticket]"));
+                return start.message().hasNotes() ? request.briefed(message.conversationId(), call.text("notes")) : request;
+            }).orElse(start.message());
+            commands.checkHandoff(start.workspaceId(), taskId, shared, added);
             String key = key(call);
             if (item.isEmpty()) {
                 about(message, call.body()).ifPresent(ref -> commands.cameFrom(taskId, asked.workspaceId(), ref));
             }
-            Optional<ItemTaskStarter.Started> started = starts.start(files.with(start, message.conversationId(), filesFor(call)), call.optional("agent"), taskId, key);
+            Optional<ItemTaskStarter.Started> started = starts.start(files.with(start, message.conversationId(), added), call.optional("agent"), taskId, key);
             if (started.isEmpty()) {
                 return Result.refused(Operation.START_TASK, new Refusal("That agent isn't ready", Optional.empty()));
             }
@@ -856,6 +869,7 @@ class AssistantActions
             SentWords said = typed(call.words()).followedBy(context.card(AgendaRefs.pull(pr.repo(), pr.number())).map(CARD::formatted).orElse(""));
             SentWords words = briefed(call, task.id(), workspace.id(), said);
             List<AssistantFile> added = filesFor(call);
+            commands.checkHandoff(workspace.id(), task.id(), words, added);
             TaskInput.Accepted accepted = commands.send(task, key, () -> files.into(task, words, message.conversationId(), added));
             Optional<AgendaTarget> target = commands.target(task.id());
             target.ifPresent(opens -> context.serve(AgendaRefs.task(task.id().toString()), new ServedRef("act", Optional.of(opens))));

@@ -2462,7 +2462,8 @@ runs around the icon while any step works; it turns green when every step is
 done and red when one needs you. Click it to see how each step stands:
 
 - **Auto-Draft PR:** commits on the task’s branch, pushes and opens a draft PR.
-  Every task goes at least this far.
+  For a public task that used private information, Shifting waits for your
+  approval before publishing.
 - **Auto-CI fix:** reruns flaky jobs, repairs failures the PR caused, and marks
   the PR ready once checks pass.
 - **Auto-Review fix:** answers review comments and pushes fixes, at most three
@@ -2507,15 +2508,26 @@ them, the next push replaces them with a lease. It stops instead when the PR
 branch has commits the task never had. When automation stops on an error, your
 next message retries the delivery, even if that turn changes nothing.
 
-Before a task publishes to a public repository, its agent checks the outgoing
-commits, files, branch name and PR text for credentials and private source
-details. If it finds one, it holds the publication and says why without showing
-the private value. Private and internal destinations skip this check; when
-Shifting can't tell a destination's visibility, it holds publication.
+By default, a public agent can work across public repositories. A private
+agent can read public sources and work in its own workspace. Your account
+permissions and approval settings still apply. A personal fork and its
+upstream belong to one workspace.
+Shifting checks both repositories and stops if it can't verify their visibility.
+A public upstream doesn't give other agents access to your private checkout.
 
-In a public repository, an agent gets a ticket, a web page, a Slack message, a mail, a
-local work item or anything of a private repository only when you bring it in: you
-start from it, attach it, pick it or name it in your own words. A name that only
+From a public task, send `backport to <workspace>` for one private fork
+or `@backport` for the single configured default fork. Shifting
+checks the route and keeps its details in your app. The public task gains
+no access to the private workspace or its results. You can also start work
+in the private workspace with the public pull request.
+
+When you ask one private workspace to send work to another that cannot read
+the source, review the request on its card. You can edit the message before
+sending it. The recipient gets only the approved request.
+
+In a public repository, an agent gets a ticket, web page, Slack message, email
+or local work item only when you start from it, attach it, pick it or name it
+in your own words. A name that only
 someone else wrote, such as a ticket's key in a comment, opens nothing, also when you
 paste that comment into your message. From a private
 thing you brought in, the agent may follow the links it holds, but not those in an
@@ -2526,28 +2538,41 @@ answers, and the Assistant always leaves that question to you. An issue, a pull
 request or code of a public GitHub repository is not private. On GitLab an issue you
 attach counts as private, because it may be for members only, and notes for members
 only never get there. What Ask answered counts as private too: it may have looked at
-your tickets.
+your tickets. If a turn started without private material, use **Run next**
+to add a private page or ticket.
 
-Once a task in a public repository holds something private, its agent can't use
-`gh`, `glab` or `git push` itself, each of its commands is checked, and it saves
-nothing to the repository's memory. Ask for a push, a pull request or a comment
-as before: Shifting sends it. With Codex this is a rule the agent follows, not a
-wall. This stays so for the rest of the task, because its conversation keeps what
-it was told. While a turn that holds nothing private runs, a private page or a
-picked ticket is refused: send it with **Run next**.
+You can start from an internal Jira ticket and open a public draft PR in the
+same task. On the **Publish to a public repository?** card, check the destination
+and the proposed PR title and description. Review the changes at the commit
+shown on the card, then choose **Allow once** to publish.
+That approval includes the push needed to open the PR. Each later development
+push or PR replacement needs a new decision, even with automatic draft
+delivery enabled. The agent can still update the PR title and description,
+comment and reply to reviews. These actions and CI fixes keep their usual
+approval rules.
 
-Shifting doesn't compare texts, so an agent can still repeat something private in
-what it publishes; read it before others do. Some ways in stay open. `gh` and `glab`
-read whatever your login can, and only the agent's orders tell it to stay with
-public repositories. Shifting doesn't check what an MCP server tells or sends, so in
-a public repository tick one with private data only for a task that may have it. An
-agent that goes looking on your Mac can also read the logs of other tasks, and
-GitLab's internal notes on its own merge request reach it like any other comment.
+Approval never overrides Shifting's checks for private content. If a check
+blocks publication, remove the sensitive details from the outgoing text or
+commits and try again. The task's conversation stays private and the task
+cannot save its private context to repository memory.
+
+Shifting checks the branch name, outgoing commits, PR text and shared messages.
+It blocks known private repository paths, internal Jira references and matching
+ticket text from going public. It checks for likely credentials even for
+private destinations. Large pushes are checked in batches. A push stops
+if inspection fails, takes over a minute or encounters a patch line or commit
+message over 16 MiB. Review what you send. Reworded details and images can
+escape these checks.
+
+You can still use Codex on public repositories alongside private workspaces.
+Each provider's sandbox governs shell access. Commands using your own login
+and transfers through external tools or MCP servers can bypass these checks.
 
 To replace a task's GitHub PR with one from a different branch, ask the agent in
-that task's conversation and give the new branch name. When your message names
-the branch, Shifting starts at once; otherwise choose **Allow once** on the
-**Replace task pull request** card after checking its PR, branch and commit.
+that task's conversation and give the new branch name. A public task that used
+private information always asks for **Allow once**. Other tasks can start at
+once if you named the branch. Otherwise review the PR, branch and commit on
+the **Replace task pull request** card.
 Shifting copies the current PR's title, description and draft status, verifies
 the replacement, connects it to the same task, then closes the previous PR.
 Your conversation, working copy and enabled CI/review automation stay connected;
@@ -2558,25 +2583,24 @@ ask the agent to retry with the same branch name: Shifting checks the saved
 result and continues without blindly creating another PR. No terminal command
 is needed.
 
-Ask the agent to push the task's branch or close its PR, and Shifting does it
-with your account, so you never run a command yourself. When your message in
-that turn says push or close, it runs at once. Only the words you typed count,
-or an answer you picked: a page you attached, a text you pasted, a comment you
-quoted, an item's title, a Slack message or the Assistant's notes in the same
-message ask for nothing. When the task's automation
-includes **Auto-Draft PR**, a push never asks: Shifting pushes after the turn,
-the same way it publishes any draft PR. Otherwise a **Push task branch**
-or **Close task pull request** card asks first. A push sends only committed work
-and stops if the branch has commits the task never had. Closing keeps the
-branch. A task's agent does not merge: you do that on the pull request's page, or
-**Auto-merge** does.
+Ask the agent to push the task's branch or close its PR. Shifting uses your
+account. Only words you typed or an answer you picked count as a request.
+Shifting can act immediately on that request, with one exception for pushes.
+A public task that used private information always asks you to review the push.
+For other tasks, **Auto-Draft PR** can push after the turn. Without a request or
+automation, a **Push task branch** or **Close task pull request** card asks first.
+
+A push sends only committed work and stops if the branch has commits the task
+never had. Closing keeps the branch. You can merge on the pull request's page
+or enable **Auto-merge**.
 
 For a task that only commits, such as one a rule started, ask the agent to
 open a PR for the task, and Shifting pushes its committed work and opens a draft
-PR with the agent's title and description. When your message asks to open or
-create the PR, it runs at once; otherwise a **Create task pull request** card
-shows the complete PR first. A branch that already has a PR doesn't get a
-second one.
+PR with the agent's title and description. A public task that used private
+information asks for approval even when you explicitly request the PR.
+Other tasks can act on your request immediately or show the complete PR on
+a **Create task pull request** card. A branch that already has a PR doesn't
+get a second one.
 
 The agent can reply to and resolve review threads on its PR. It reads the open
 threads from GitHub first. On your own open PR it posts at once. On someone

@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.core.TitleSource;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
@@ -62,7 +63,7 @@ class TestTalkShares
     private final MemoryTalkShareStore store = new MemoryTalkShareStore();
     private final LaneAgents agents = mock(LaneAgents.class);
     private final ModelSettingsService models = mock(ModelSettingsService.class);
-    private final TalkShares shares = new TalkShares(store, agents, models, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final TalkShares shares = new TalkShares(store, agents, models, Clock.fixed(NOW, ZoneOffset.UTC), mock(RepositoryDisclosure.class));
 
     @Test
     void givesEachAgentOnlyWhatIsNewToIt()

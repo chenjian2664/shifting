@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.context.QuestionFiles;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
@@ -77,7 +78,8 @@ class TestTaskDiscussionService
             store, tasks, agents, logStore, mock(AgentTurnStore.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(TaskPullRequestOwnership.class),
             mock(PullRequestService.class), new ReviewCommentReader(mock(PullRequestStore.class), mock(PrDetailStore.class)),
             mock(BetterWordsService.class), mock(CommentWordsService.class), mock(AgentReviewStore.class),
-            new TalkShares(new MemoryTalkShareStore(), agents, mock(ModelSettingsService.class), Clock.fixed(NOW, ZoneOffset.UTC)), mock(QuestionFiles.class));
+            new TalkShares(new MemoryTalkShareStore(), agents, mock(ModelSettingsService.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(RepositoryDisclosure.class)),
+            mock(QuestionFiles.class));
 
     @Test
     void refusesAskingOnceTheWorktreeIsReleasedAfterCompletion()

@@ -22,6 +22,8 @@ import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Action;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
@@ -35,8 +37,6 @@ import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
-import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
-import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Related;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackport;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
@@ -88,7 +88,6 @@ import java.util.stream.Stream;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.service.settings.SourceAccess.NOT_ALLOWED;
-import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position.DOWNSTREAM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
@@ -109,6 +108,10 @@ public class PrivateItems
 {
     private static final Pattern PAGES = Pattern.compile("(?m)^(?:(?:Text|Picture) of “|Added here: “What I marked on the page”)");
     private static final Pattern LINKS = Pattern.compile("(?m)^Added here: “\\d+ links? on ");
+    // Only an explicit request can select an unlisted fork. Never substitute the default for a named destination.
+    private static final Pattern BACKPORT = Pattern.compile(
+            "(?:(?:can|could|would) you )?(?:please )?@?backport(?: (?:this|that|the|it))?(?: (?:change|fix|commit|pr|pull request))?" +
+                    "(?: (?:https?://\\S+/(?:pull|merge_requests)/|[\\w./-]*[#!])?\\d+)?(?: (?:to|into|onto) (?<destination>.+?))?[.!?]?");
     private static final int ADDRESS = 2000;
     /** More pull requests than any real chain of rounds has; it only bounds the reads. */
     private static final int ROUNDS = 20;
@@ -137,7 +140,7 @@ public class PrivateItems
     private final TaskPullRequestLinkStore linked;
     private final WorkLinkStore links;
     private final WorkspaceStore workspaces;
-    private final WorkspaceRelationships relationships;
+    private final RepositoryAccess repositories;
     private final WorkspaceHostingService hosting;
     private final HostingIdentityStore identities;
     private final RepositoryIssueStore issues;
@@ -156,7 +159,7 @@ public class PrivateItems
 
     public PrivateItems(AgentTaskStore tasks, AgentReviewStore reviews, AgentApprovalStore approvals, TaskRequests requests, WorkOrigins origins, WorkItemStore workItems,
             RelatedWorkspaceWork splits, TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkLinkStore links, WorkspaceStore workspaces,
-            WorkspaceRelationships relationships, WorkspaceHostingService hosting, HostingIdentityStore identities, RepositoryIssueStore issues, JiraConnections connections,
+            RepositoryAccess repositories, WorkspaceHostingService hosting, HostingIdentityStore identities, RepositoryIssueStore issues, JiraConnections connections,
             JiraClient jira, SlackGroup slack, SourceAccess access, HeldSources held, EarlyBackportStore early, WorkspacePaths paths, ConversationFiles conversations)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
@@ -170,7 +173,7 @@ public class PrivateItems
         this.linked = requireNonNull(linked, "linked is null");
         this.links = requireNonNull(links, "links is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
-        this.relationships = requireNonNull(relationships, "relationships is null");
+        this.repositories = requireNonNull(repositories, "repositories is null");
         this.hosting = requireNonNull(hosting, "hosting is null");
         this.identities = requireNonNull(identities, "identities is null");
         this.issues = requireNonNull(issues, "issues is null");
@@ -214,11 +217,7 @@ public class PrivateItems
         return walls().anyMatch(each -> each.targetTaskId().equals(id)) || !copiesOf(task).isEmpty();
     }
 
-    /**
-     * What a task of a public repository may not read on this Mac: the clones and worktrees of every project that is not public, unless the
-     * user brought it to the task, and what the agents of a fork that copies its pull request said. The host's command line is another way in,
-     * which {@link #hostClosed} closes.
-     */
+    /** Keep other private checkouts and early backport conversations out of a public task. */
     public List<Path> closedFolders(AgentTask task)
     {
         if (!publicTask(task)) {
@@ -243,7 +242,7 @@ public class PrivateItems
     /** Whether what is written in that workspace stays out of this task, whatever the user named: everyone reads the task's repository, and not that one. */
     public boolean keptFrom(AgentTask task, String workspaceId)
     {
-        return publicTask(task) && hosting.visibility(workspaceId) != PUBLIC;
+        return !repositories.allows(repositories.actor(task), workspaceId, Action.READ) || publicTask(task) && hosting.visibility(workspaceId) != PUBLIC;
     }
 
     /** The early backports that have something to keep: out of a repository everyone reads, into one they do not. */
@@ -311,6 +310,9 @@ public class PrivateItems
     /** Why the task may not read this repository of its own host now; empty when it may. */
     public Optional<String> refusal(AgentTask task, HostingRepository repository)
     {
+        if (!repositories.allows(repositories.actor(task), repository, identities.visibility(repository.id()), Action.READ)) {
+            return Optional.of(RepositoryAccess.DENIED);
+        }
         if (identities.visibility(repository.id()) == PUBLIC) {
             return Optional.empty();
         }
@@ -328,6 +330,9 @@ public class PrivateItems
     {
         String workspaceId = workspaces.findAll().stream().filter(each -> each.monitoredRepository().fullName().equalsIgnoreCase(workspace)).map(Workspace::id).findFirst()
                 .orElse(workspace);
+        if (!repositories.allows(repositories.actor(task), workspaceId, Action.READ)) {
+            return Optional.of(RepositoryAccess.DENIED);
+        }
         if (hosting.visibility(workspaceId) == PUBLIC) {
             return Optional.empty();
         }
@@ -425,15 +430,8 @@ public class PrivateItems
         }
         Line line = line(task);
         List<AgentTask> started = splits.started(task);
-        List<String> words = new ArrayList<>();
-        List<String> downstream = new ArrayList<>();
-        for (AgentTask each : line.tasks()) {
-            List<String> own = own(each);
-            words.addAll(own);
-            // The projects downstream of the repository in which the user said it, as told() asks too.
-            backports(each, own).map(this::repository).forEach(downstream::add);
-        }
-        Set<String> known = Stream.of(line.from().stream().flatMap(PrivateItems::names), downstream.stream(),
+        List<String> words = line.tasks().stream().flatMap(each -> own(each).stream()).collect(toImmutableList());
+        Set<String> known = Stream.of(line.from().stream().flatMap(PrivateItems::names),
                         // Anything else may have been open to everyone when it was read, and private since.
                         read(task.id().toString()).filter(link -> neverPublic(link.to())).flatMap(PrivateItems::names),
                         Stream.concat(line.tasks().stream(), started.stream()).filter(each -> !each.id().equals(task.id()))
@@ -456,12 +454,54 @@ public class PrivateItems
         return own(task).stream().anyMatch(said -> UserWords.brings(said, name));
     }
 
+    /** Resolve a user-supplied destination locally. A handoff does not put the destination in the agent's readable catalogue. */
+    public Optional<String> requestedHandoff(AgentTask task, String turn, String selector, boolean backport, Optional<String> defaultFork)
+    {
+        boolean useDefault = backport && selector.equals("@default");
+        boolean requested = messages(task).stream().flatMap(List::stream)
+                .filter(request -> request.turnId().equals(turn) && request.message().typed().isPresent())
+                .map(request -> UserWords.own(request.message().words()))
+                .anyMatch(words -> backport ? requestsBackport(words, selector) : UserWords.brings(words, selector));
+        if (!requested || publicTask(task) != backport) {
+            return Optional.empty();
+        }
+        List<Workspace> matches = workspaces.findAll().stream()
+                .filter(workspace -> useDefault ? defaultFork.equals(Optional.of(workspace.id()))
+                        : workspace.id().equals(selector) || workspace.name().equalsIgnoreCase(selector)
+                        || workspace.monitoredRepository().fullName().equalsIgnoreCase(selector) || workspace.monitoredRepository().repo().equalsIgnoreCase(selector))
+                .collect(toImmutableList());
+        if (matches.size() != 1) {
+            return Optional.empty();
+        }
+        String destination = matches.getFirst().id();
+        if (task.workspaceId().equals(Optional.of(destination)) || hosting.publishesPublicly(destination) || walled(task, destination)) {
+            return Optional.empty();
+        }
+        var actor = repositories.actor(task);
+        if (repositories.allows(actor, destination, Action.READ)) {
+            return Optional.empty();
+        }
+        var recipient = repositories.actor(destination, Optional.empty());
+        if (!repositories.allows(actor, task.workspaceId().orElseThrow(), Action.READ) || !repositories.allows(actor, destination, Action.SHARE)
+                || !repositories.allows(recipient, destination, Action.READ) || backport && !repositories.allows(recipient, task.workspaceId().orElseThrow(), Action.READ)) {
+            return Optional.empty();
+        }
+        return Optional.of(destination);
+    }
+
+    private static boolean requestsBackport(String words, String selector)
+    {
+        Matcher request = BACKPORT.matcher(UserWords.normal(words));
+        return request.matches() && (selector.equals("@default") ? request.group("destination") == null : selector.equalsIgnoreCase(request.group("destination")));
+    }
+
     /** The other workspaces a task's message may tell about: in a public repository only public ones, and those that were brought in. */
     public Predicate<String> tellable(AgentTask task)
     {
         Predicate<Collection<String>> brought = brought(task);
-        // A fork that copies this pull request is no longer brought, whoever names it.
-        return workspaceId -> hosting.visibility(workspaceId) == PUBLIC || brought.test(ImmutableList.of(repository(workspaceId)));
+        var actor = repositories.actor(task);
+        return workspaceId -> repositories.allows(actor, workspaceId, Action.READ)
+                && (hosting.visibility(workspaceId) == PUBLIC || brought.test(ImmutableList.of(repository(workspaceId))));
     }
 
     /**
@@ -668,8 +708,7 @@ public class PrivateItems
             List<String> words = words(task, messages);
             Stream<String> beside = messages.stream().flatMap(sent -> AttachedPage.attached(sent.message()).stream().flatMap(page -> named(page.address(), sent.at())));
             return messages.stream().anyMatch(sent -> attached(task, sent.message(), sent.at()) || picksPrivate(task, sent.message().words()))
-                    || namesPrivate(task, Stream.concat(words.stream(), beside).collect(toImmutableList()))
-                    || backports(task, words).anyMatch(workspaceId -> hosting.visibility(workspaceId) != PUBLIC);
+                    || namesPrivate(task, Stream.concat(words.stream(), beside).collect(toImmutableList()));
         }).orElse(true);
     }
 
@@ -822,13 +861,6 @@ public class PrivateItems
                 || SlackAddress.in(said).stream().filter(address -> slack.at(address.host()).isPresent()).map(SlackAddress::link).anyMatch(named)
                 || workspaces.findAll().stream().filter(other -> named.test(other.monitoredRepository().fullName()) && !own(task, other.monitoredRepository().fullName()))
                         .anyMatch(other -> hosting.visibility(other.id()) != PUBLIC);
-    }
-
-    /** The user's {@code @backport} names every project that their settings put downstream of this one. */
-    private Stream<String> backports(AgentTask task, List<String> words)
-    {
-        return words.stream().noneMatch(said -> UserWords.brings(said, "@backport")) ? Stream.of()
-                : relationships.related(task.workspaceId().orElseThrow()).stream().filter(other -> other.position() == DOWNSTREAM).map(Related::workspaceId);
     }
 
     /** A pull request the user linked puts only its name into the message, so an unknown repository waits for the tool that reads it. */
