@@ -32,9 +32,11 @@ const desktop = vi.hoisted(() => ({
   listeners: new Map<string, () => Promise<void>>(),
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   windows: [] as EventEmitter[],
+  focusApp: vi.fn(),
   focusWindow: vi.fn(),
+  restoreWindow: vi.fn(),
   showWindow: vi.fn(),
-  notifications: [] as EventEmitter[],
+  notifications: [] as (EventEmitter & { close(): void })[],
   constructNotification: vi.fn(),
   show: vi.fn(),
   send: vi.fn(),
@@ -50,7 +52,7 @@ vi.mock('electron', async () => {
     shell: { openExternal: desktop.openExternal },
     nativeTheme: { on: vi.fn(), themeSource: 'system', shouldUseDarkColors: false },
     app: {
-      setName: vi.fn(), commandLine: { appendSwitch: vi.fn() }, requestSingleInstanceLock: () => true,
+      setName: vi.fn(), focus: desktop.focusApp, commandLine: { appendSwitch: vi.fn() }, requestSingleInstanceLock: () => true,
       on: (event: string, listener: () => Promise<void>) => desktop.listeners.set(event, listener),
       getAppPath: () => process.cwd(), getPath: () => desktop.userData, getVersion: () => 'test', setAboutPanelOptions: vi.fn(), isReady: () => true, getSystemLocale: () => 'en-GB',
     },
@@ -59,6 +61,8 @@ vi.mock('electron', async () => {
       constructor() { super(); desktop.windows.push(this); }
       webContents = Object.assign(new EventEmitter(), { mainFrame: { url: 'http://127.0.0.1:5173/' }, send: desktop.send, setWindowOpenHandler: vi.fn(), focus: vi.fn(), isDestroyed: () => false });
       focus = desktop.focusWindow;
+      isMinimized = () => false;
+      restore = desktop.restoreWindow;
       show = desktop.showWindow;
       isFocused = () => false;
       setWindowButtonVisibility = vi.fn();
@@ -113,7 +117,9 @@ beforeEach(async () => {
   desktop.restartBackend.mockClear();
   desktop.showWindow.mockClear();
   desktop.windows.length = 0;
+  desktop.focusApp.mockClear();
   desktop.focusWindow.mockClear();
+  desktop.restoreWindow.mockClear();
   desktop.notifications.length = 0;
   desktop.constructNotification.mockReset();
   desktop.show.mockReset();
@@ -361,6 +367,57 @@ it('opens completed reviews through their review route and checks their task and
     await expect(desktop.openNotice(notice)).rejects.toThrow('no longer matches');
   }
   expect(desktop.send).not.toHaveBeenCalled();
+});
+
+it.each(['minimized', 'closed'])('opens the clicked PR once when the window was %s', async state => {
+  const target = { ...pr, accountId: 12, workspaceId: 'workspace' };
+  vi.mocked(fetch).mockImplementation(async url => new Response(JSON.stringify(String(url).endsWith('/prs/attention') ? [target] : {})));
+  desktop.show.mockImplementation((notification: EventEmitter) => notification.emit('show'));
+  await start();
+  if (state === 'closed') desktop.windows[0].emit('closed');
+  else Object.assign(desktop.windows[0], { isMinimized: () => true });
+  desktop.showWindow.mockClear();
+  desktop.notifications[0].emit('click');
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(desktop.windows).toHaveLength(state === 'closed' ? 2 : 1);
+  expect(desktop.restoreWindow).toHaveBeenCalledTimes(state === 'minimized' ? 1 : 0);
+  if (process.platform === 'darwin') expect(desktop.focusApp).toHaveBeenCalledWith({ steal: true });
+  expect(desktop.showWindow).toHaveBeenCalled();
+  expect(desktop.focusWindow).toHaveBeenCalled();
+  expect(desktop.send).toHaveBeenCalledWith('prs:notification-open');
+  const pending = () => desktop.handlers.get('prs:notification:pending')?.(appEvent());
+  expect(pending()).toEqual({ repo: pr.repo, number: pr.number, workspaceId: 'workspace', accountId: 12 });
+  expect(pending()).toBeNull();
+});
+
+it('keeps each delivered PR notification until it is clicked, dismissed or replaced by a newer update', async () => {
+  let rows = prs;
+  vi.mocked(fetch).mockImplementation(async url => new Response(JSON.stringify(String(url).endsWith('/prs/attention') ? rows : {})));
+  await start();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(desktop.notifications).toHaveLength(2);
+  const [first, second] = desktop.notifications;
+  first.emit('show');
+  second.emit('show');
+  second.emit('close');
+
+  rows = rows.map(row => ({ ...row, commentCount: 1 }));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(desktop.notifications).toHaveLength(4);
+  const [, , newer, other] = desktop.notifications;
+  newer.emit('show');
+  other.emit('show');
+  expect(first.close).toHaveBeenCalledOnce();
+  expect(second.close).not.toHaveBeenCalled();
+  first.emit('close');
+  other.emit('click');
+
+  rows = rows.map(row => ({ ...row, commentCount: 2 }));
+  await vi.advanceTimersByTimeAsync(5000);
+  for (const next of desktop.notifications.slice(4)) next.emit('show');
+  expect(newer.close).toHaveBeenCalledOnce();
+  expect(other.close).not.toHaveBeenCalled();
 });
 
 it.each(['failed event', 'show throws', 'constructor throws'])('pauses native delivery after %s while attention updates keep polling', async mode => {

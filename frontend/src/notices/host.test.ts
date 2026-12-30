@@ -53,7 +53,7 @@ function setup() {
       const index = children.indexOf(child); if (index >= 0) children.splice(index, 1);
       children.push(child);
     }), removeChildView: vi.fn() },
-    isDestroyed: () => false, isVisible: (): boolean => true, isMinimized: (): boolean => false, isFocused: (): boolean => true,
+    isDestroyed: (): boolean => false, isVisible: (): boolean => true, isMinimized: (): boolean => false, isFocused: (): boolean => true,
     getContentBounds: () => ({ x: 0, y: 0, width: 1000, height: 620 }),
   });
   const read = vi.fn(async (): Promise<unknown> => []);
@@ -427,6 +427,8 @@ it.each([true, false])('marks a closed alert seen only when the user closed it (
 it('also shows a new alert on macOS while the user is in another app, and closes it once the alert leaves', async () => {
   const { host, read, reveal, window } = setup();
   await host.refresh();
+  desktop.handlers.get('notices:read')?.({ sender: window.webContents, senderFrame: window.webContents.mainFrame });
+  window.webContents.emit('did-start-navigation', { isSameDocument: true, isMainFrame: true });
   const focused = vi.spyOn(window, 'isFocused').mockReturnValue(false);
   read.mockResolvedValue([notice]); await host.refresh(); await host.refresh();
   expect(desktop.notifications).toHaveLength(1);
@@ -442,6 +444,49 @@ it('also shows a new alert on macOS while the user is in another app, and closes
   expect(reveal).toHaveBeenCalledTimes(1);
   await host.refresh(); await host.refresh();
   expect(shown.close).toHaveBeenCalledTimes(1);
+  host.stop();
+});
+
+it.each([true, false])('opens a macOS task alert once the reopened window listens, if it still exists (listed: %s)', async listed => {
+  const { host, read, open, clear, reveal, window } = setup();
+  const owner = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+  const listen = () => desktop.handlers.get('notices:read')?.(owner);
+  await host.refresh();
+  listen();
+  host.releaseWindow();
+  const destroyed = vi.spyOn(window, 'isDestroyed').mockReturnValue(true);
+  const result: AppNotice = { ...notice, id: 'finished:turn', kind: 'TURN_FINISHED', delivery: 'ANNOUNCE' };
+  read.mockResolvedValue([result]); await host.refresh();
+  reveal.mockImplementationOnce(async () => { destroyed.mockReturnValue(false); });
+  (desktop.notifications[0] as Shown).emit('click');
+  await new Promise(resolve => { setImmediate(resolve); });
+  expect(reveal).toHaveBeenCalledTimes(1);
+  expect(open).not.toHaveBeenCalled();
+  expect(clear).not.toHaveBeenCalled();
+  if (!listed) read.mockResolvedValue([]);
+  listen(); listen();
+  await new Promise(resolve => { setImmediate(resolve); });
+  expect(open).toHaveBeenCalledTimes(listed ? 1 : 0);
+  if (listed) expect(open).toHaveBeenCalledWith(result);
+  expect(clear).toHaveBeenCalledTimes(listed ? 1 : 0);
+  host.stop();
+});
+
+it('waits for the main page to read notices after a reload even when the alert overlay already listens', async () => {
+  const { host, read, window } = setup();
+  const owner = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+  await host.refresh();
+  desktop.handlers.get('notices:read')?.(owner);
+  vi.spyOn(window, 'isFocused').mockReturnValue(false);
+  read.mockResolvedValue([notice]); await host.refresh();
+  window.webContents.emit('did-start-navigation', { isSameDocument: false, isMainFrame: true });
+  (desktop.notifications[0] as Shown).emit('click');
+  const view = desktop.views[0] as { webContents: { mainFrame: object } };
+  desktop.handlers.get('notices:read')?.({ sender: view.webContents, senderFrame: view.webContents.mainFrame });
+  await new Promise(resolve => { setImmediate(resolve); });
+  expect(window.webContents.send).not.toHaveBeenCalledWith('assistant:open-card', notice.id);
+  desktop.handlers.get('notices:read')?.(owner);
+  await vi.waitFor(() => expect(window.webContents.send).toHaveBeenCalledWith('assistant:open-card', notice.id));
   host.stop();
 });
 

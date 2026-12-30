@@ -94,7 +94,7 @@ function useNameless(): (NonNullable<RemoteServerStatus['account']> & { host: st
 }
 
 /** A clicked notification opens its chat, and a group's link, sent as `join/` and its code, that group's page, from wherever the window is. */
-export function useOpenChat(): void {
+export function useOpenChat(openRoute: (hash: string) => void): void {
   const conversations = useChat(state => state.conversations);
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => window.bridge.onOpenChat?.(setAsked), []);
@@ -102,7 +102,7 @@ export function useOpenChat(): void {
   const route = asked?.startsWith('join/') ? `#/chats/${asked}` : found && routeOf(found);
   useEffect(() => {
     if (route === undefined) return;
-    window.location.hash = route;
+    openRoute(route);
     setAsked(null);
-  }, [route]);
+  }, [openRoute, route]);
 }

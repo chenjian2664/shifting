@@ -249,7 +249,9 @@ let pendingCompanionTask: { workspaceId: string; taskId: string } | null = null;
 let sentAttention: SentAttention = new Map();
 /** The last poll: its etag, and the etag its rows first came with, which is the one a page holds them by. */
 let polledAttention: { etag: string | null; rowsEtag: string | null; prs: PullRequestDto[] } | null = null;
-const showingPrNotifications = new Map<number, Notification>();
+const inFlightPrNotifications = new Map<number, Notification>();
+// Keep the latest delivered notification alive for its click without blocking the next update to that PR.
+const deliveredPrNotifications = new Map<number, Notification>();
 
 function notificationState(): PrNotificationState {
   if (prNotificationState === null) {
@@ -310,7 +312,7 @@ async function pollPrNotifications(): Promise<void> {
     for (const item of pendingPrNotifications(prs, state, Date.now())) {
       if (nativePrNotificationsDisabled) break;
       const pr = item.pr;
-      if (pr === null || showingPrNotifications.has(pr.id)) continue;
+      if (pr === null || inFlightPrNotifications.has(pr.id)) continue;
       const version = notificationVersion(item, state.handled[item.key]);
       let notification: Notification;
       try {
@@ -323,27 +325,30 @@ async function pollPrNotifications(): Promise<void> {
         disableNativePrNotifications(error);
         break;
       }
-      showingPrNotifications.set(pr.id, notification);
+      inFlightPrNotifications.set(pr.id, notification);
       const release = () => {
-        if (showingPrNotifications.get(pr.id) === notification) showingPrNotifications.delete(pr.id);
+        if (inFlightPrNotifications.get(pr.id) === notification) inFlightPrNotifications.delete(pr.id);
+        if (deliveredPrNotifications.get(pr.id) === notification) deliveredPrNotifications.delete(pr.id);
       };
       notification.on('click', () => {
+        release();
         pendingPrNotification = { repo: item.repo, number: item.number, ...(item.workspaceId === null ? {} : { workspaceId: item.workspaceId }),
           ...(item.accountId == null ? {} : { accountId: item.accountId }) };
-        void ensureWindow().then(() => {
-          mainWindow?.show();
-          mainWindow?.focus();
+        void revealWindow().then(() => {
+          mainWindow?.webContents.focus();
           mainWindow?.webContents.send('prs:notification-open');
         }).catch(error => console.warn('Unable to open PR notification', error));
       });
       notification.on('show', () => {
-        if (showingPrNotifications.get(pr.id) !== notification) return;
-        release();
+        if (inFlightPrNotifications.get(pr.id) !== notification) return;
+        inFlightPrNotifications.delete(pr.id);
         if (generation !== prNotificationGeneration || prMonitorMutations > 0
           || pendingPrNotifications([pr], state, Date.now()).length === 0) {
           notification.close();
           return;
         }
+        deliveredPrNotifications.get(pr.id)?.close();
+        deliveredPrNotifications.set(pr.id, notification);
         state.delivered[item.key] = version;
         saveNotificationState();
       });
@@ -698,8 +703,13 @@ function openPopup(url: string, partition: string): void {
   void popup.loadURL(url);
 }
 
-function revealWindow(): Promise<void> {
-  return ensureWindow().then(() => { mainWindow?.show(); mainWindow?.focus(); });
+async function revealWindow(): Promise<void> {
+  await ensureWindow();
+  if (!mainWindow || mainWindow.isDestroyed() || quitting) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (process.platform === 'darwin') app.focus({ steal: true });
+  mainWindow.show();
+  mainWindow.focus();
 }
 
 async function openAssistantAnywhere(): Promise<void> {

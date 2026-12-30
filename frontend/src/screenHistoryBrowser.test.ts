@@ -21,7 +21,7 @@ const fixture = { prefix: 'shifting-screen-history-', entry: 'src/fixtures/scree
 
 it('goes back and forward through pages, cards, places and web pages in one history', async () => {
   const results = await runBrowserFixture<{ name: string }[]>(fixture);
-  expect(results.map(result => result.name)).toEqual(['pages and places', 'cards', 'web pages', 'search over a web page', 'beside the app']);
+  expect(results.map(result => result.name)).toEqual(['pages and places', 'cards', 'web pages', 'search over a web page', 'beside the app', 'chat notifications']);
 }, deadline(30_000));
 
 it('returns to a workspace from the pull request over it', async () => {

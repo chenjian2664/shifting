@@ -34,6 +34,8 @@ export class NoticeHost {
   // Kept until the alert leaves, so a click on its macOS notification still has a handler; null when none was shown.
   private readonly announced = new Map<string, Notification | null>();
   private nativeDisabled = false;
+  private mainReady = false;
+  private pendingClick: string | null = null;
   private badge = -1;
   private jumped: string | null = null;
 
@@ -58,8 +60,15 @@ export class NoticeHost {
       if (!this.view || event.sender !== this.view.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Unknown notice surface');
     };
     // Home's Decide and the count of waiting tasks read the same notices, so the main window may read and open them too.
-    const ownerOrChild = (event: IpcMainInvokeEvent): void => { if (!owner(event)) child(event); };
-    ipcMain.handle('notices:read', event => { ownerOrChild(event); return this.snapshot(); });
+    ipcMain.handle('notices:read', event => {
+      if (owner(event)) {
+        // The main page subscribes to navigation when it first asks for notices, which can be well after the window loads.
+        this.mainReady = true;
+        this.openPendingClick();
+      }
+      else child(event);
+      return this.snapshot();
+    });
     ipcMain.handle('notices:dismiss', (event, id: unknown, seen: unknown) => {
       child(event);
       if (typeof id !== 'string' || typeof seen !== 'boolean') throw new Error('Invalid notice');
@@ -74,9 +83,10 @@ export class NoticeHost {
       this.remove(id, whole === true); this.publish();
     });
     ipcMain.handle('notices:open', async (event, id: unknown) => {
-      ownerOrChild(event);
+      const fromAlert = !owner(event);
+      if (fromAlert) child(event);
       if (typeof id !== 'string') throw new Error('Invalid notice');
-      await this.open(id, !owner(event));
+      await this.open(id, fromAlert);
     });
     ipcMain.on('notices:resize', (event, height: unknown) => {
       child(event);
@@ -113,6 +123,7 @@ export class NoticeHost {
     window.webContents.on('did-start-navigation', ({ isSameDocument, isMainFrame }) => {
       // Hash navigation keeps React mounted, so visible tasks will not register again.
       if (isSameDocument || !isMainFrame) return;
+      this.mainReady = false;
       this.sources.clear(); this.obscured = false; this.mainNotices = ''; this.publish();
     });
     this.publish();
@@ -143,6 +154,13 @@ export class NoticeHost {
     const notice = waiting[(waiting.findIndex(item => item.id === this.jumped) + 1) % waiting.length];
     this.jumped = notice.id;
     await this.open(notice.id, false);
+  }
+
+  private openPendingClick(): void {
+    if (!this.mainReady || this.pendingClick === null) return;
+    const id = this.pendingClick;
+    this.pendingClick = null;
+    void this.open(id, true).catch(error => console.warn('Unable to open a task notice', error));
   }
 
   private async open(id: string, fromAlert: boolean): Promise<void> {
@@ -210,10 +228,10 @@ export class NoticeHost {
         });
       }
       shown.on('click', () => {
-        // ponytail: a reopened window's page may not listen yet, so then the click only brings Shifting back and keeps the alert.
-        const window = this.window();
-        const ready = Boolean(window && !window.isDestroyed());
-        void this.reveal().then(() => ready ? this.open(notice.id, true) : undefined).catch(error => console.warn('Unable to open a task notice', error));
+        void this.reveal().then(() => {
+          this.pendingClick = notice.id;
+          this.openPendingClick();
+        }).catch(error => console.warn('Unable to show Shifting for a task notice', error));
       });
       shown.on('failed', (_event, error) => this.disableNative(error));
       shown.show();
@@ -314,6 +332,7 @@ export class NoticeHost {
   }
 
   releaseWindow(): void {
+    this.mainReady = false;
     this.closeView(); this.obscured = false; this.mainNotices = '';
     this.sources.clear();
   }

@@ -187,7 +187,6 @@ export default function App() {
 
 function AppContent() {
   const [status, setStatus] = useState<Status>('checking');
-  useOpenChat();
   const [setup, setSetup] = useState<SetupPreferencesDto | null>(null);
   const [hostingConnected, setHostingConnected] = useState(false);
   const [githubConnected, setGithubConnected] = useState(false);
@@ -434,6 +433,14 @@ function AppContent() {
       setTaskSwitcher(null);
     });
   }, [askFor]);
+  /** Leaves whatever is over the app, a web page included, for a route. */
+  const openRoute = useCallback((hash: string) => {
+    if (appCovered) backToApp();
+    setPaletteOpen(false);
+    openPage(hash);
+  }, [appCovered, backToApp, openPage]);
+  useOpenChat(openRoute);
+
   // An address closes every card, whatever sets it: a place, a link anywhere, the phone. So it changes only once the cards said yes.
   useEffect(() => {
     const hold = (event: Event) => {
@@ -1266,12 +1273,6 @@ function AppContent() {
 
   const openWorkspace = (workspaceId: string) => {
     window.location.hash = workspaceRoute(workspaceId);
-  };
-
-  /** Leaves whatever is over the app, a web page included, for a route. */
-  const openRoute = (hash: string) => {
-    if (appCovered) backToApp();
-    openPage(hash);
   };
 
   const layersCovered = appCovered || askActive || waitingActive;

@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
+import { applyChat, NO_CHAT } from '@shifting/remote/contracts';
 import { prDetail } from '../pulls/fixtures/pullRequest';
 import { EMPTY_TIMELINE_PAYLOAD } from '../pulls/model';
 import { zoomReference } from '../githubReference';
@@ -26,7 +27,10 @@ const press = (key: string, init: KeyboardEventInit = {}) => window.dispatchEven
 
 /** Everything that opens is a step of one history: Back and Forward go through pages, cards, places and web pages alike. */
 export async function run(): Promise<{ name: string }[]> {
-  const app = openWorkListApp();
+  let openChat: (id: string) => void = () => {};
+  const state = applyChat(NO_CHAT, { kind: 'conversation', id: 'talk', status: 'open', muted: false, pinned: false, unread: 0, mentions: 0,
+    members: [{ github: { id: 10, login: 'sam-example' } }, { github: { id: 11, login: 'lee-example' } }] });
+  const app = openWorkListApp({ getChat: async () => ({ number: 1, state }), onOpenChat: listener => { openChat = listener; return () => {}; } });
   const { repo, workspace, webPages, openPin } = app;
   const passed: { name: string }[] = [];
   /** What is on screen: the route, the page over it, the cards over that and the web page in front. */
@@ -139,6 +143,13 @@ export async function run(): Promise<{ name: string }[]> {
     button('Show over the app').click(); await settle();
     press('Escape'); await shows('recent · page 8', 'Closing the web page leaves the app where it is');
     passed.push({ name: 'beside the app' });
+
+    webPages.open('wiki'); await shows('recent · page 8 · wiki 1', 'A web page covers the app');
+    openChat('talk'); await shows('chats/11', 'A chat notification brings the conversation in front of the web page');
+    await until(() => document.querySelector('[aria-label="Chat with lee-example"]') !== null, 'The message opens its own conversation');
+    openPin(7); await shows('chats/11 · page 7', 'A pull request covers the conversation');
+    openChat('talk'); await shows('chats/11', 'Another notification uncovers the same conversation');
+    passed.push({ name: 'chat notifications' });
     return passed;
   }
   finally { app.dispose(); }
