@@ -72,6 +72,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.SteerDeliveryStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentAttachment;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
@@ -82,6 +83,7 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
 import io.github.shiftinglabs.shifting.core.domain.Failures;
 import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 import org.slf4j.Logger;
@@ -1085,6 +1087,7 @@ public final class DefaultAgentTurnService
                 }
                 AgentTask task = taskStore.require(taskId);
                 requireNoDevelopmentContinuation(task);
+                checkRepositoryAccess(task, turn.settings().orElseThrow().permissionPolicy());
                 if (!lanes.capabilities(task.laneId()).steering()) {
                     throw new AgentUnavailableException("Provider " + task.laneId() + " cannot add input to a running turn");
                 }
@@ -1251,6 +1254,7 @@ public final class DefaultAgentTurnService
             if (!ownTurnRunning && !behindReview) {
                 throw new AgentConflictException(claim.isPresent() ? claim.orElseThrow().conflictMessage() : "Task has no active turn to queue behind: " + task.id());
             }
+            checkRepositoryAccess(task, task.permissionPolicy());
             List<AgentAttachmentReference> attachments = references(command.attachments());
             requireUserMessageFits(task.id(), command.message().text(), attachments);
             reviewTurnInput.checkMessage(task, command.message());
@@ -1630,8 +1634,14 @@ public final class DefaultAgentTurnService
         runtimeRegistry.unverifiedClose(task.id()).ifPresent(failure -> {
             throw new AgentConflictException("Task provider process is not verified stopped: " + failureMessage(failure));
         });
+        checkRepositoryAccess(task, task.permissionPolicy());
         runtimeRegistry.checkBranchAdmission(task);
         return idleWorktreePreparation.apply(task);
+    }
+
+    private void checkRepositoryAccess(AgentTask task, AgentPermissionPolicy policy)
+    {
+        lanes.checkRepositoryAccess(task.workspaceId().orElseThrow(), task.id(), AgentSessionPolicy.access(task, policy) == SessionAccess.FULL);
     }
 
     private AgentTask requireReady(AgentTask task, AgentTurnSettings settings)
@@ -2067,6 +2077,7 @@ public final class DefaultAgentTurnService
         TurnId turnId = turn.id();
         SendTiming.mark("turn.session_context.begin", task.id(), turnId);
         lanes.checkWorkspaceAccess(task.laneId(), task.workspaceId());
+        checkRepositoryAccess(task, turn.settings().orElseThrow().permissionPolicy());
         // Fails before the provider starts when the task's runtime folder is missing or a symbolic link.
         resourceService.require(task.id());
         // Retained sessions route approvals to whichever turn is running when the request arrives.

@@ -183,11 +183,7 @@ final class AssistantContext
                 case "waiting" -> reader.waiting(visible);
                 case "screen" -> reader.screen(onScreen);
                 case "lookup" -> reader.lookup(ref);
-                case "result" -> {
-                    AssistantReader.Page result = reader.result(ref);
-                    reader.taskRef(ref).ifPresent(assess);
-                    yield result;
-                }
+                case "result" -> reader.result(ref);
                 case "discussion" -> reader.discussion(ref, page.asInt(0));
                 case "search" -> reader.search(request.path("query").asText(""), page.asInt(0));
                 case "start_options" -> reader.startOptions();
@@ -197,6 +193,10 @@ final class AssistantContext
                 case "activity" -> reader.activity(ref, page.asInt(0));
                 default -> throw new IllegalArgumentException("Unknown kind " + kind);
             };
+            reader.checkRead(read.refs().values().stream().flatMap(Optional::stream));
+            if (kind.equals("result") && !read.refs().isEmpty()) {
+                reader.taskRef(ref).ifPresent(assess);
+            }
             read.refs().forEach((handedOut, target) -> serve(handedOut, new ServedRef(kind, target)));
             recordStep(step(kind, ref, request.path("query").asText("")));
             return mapper.writeValueAsString(read.body());
@@ -220,6 +220,7 @@ final class AssistantContext
         AgendaSnapshot snapshot = reader.agenda(day);
         AgendaPages pages = new AgendaPages(snapshot, mapper);
         String text = pages.call(request);
+        reader.checkRead(pages.served().keySet().stream().map(ref -> snapshot.refs().get(ref).target()));
         pages.served().forEach((ref, kind) -> serve(ref, new ServedRef(kind, Optional.of(snapshot.refs().get(ref).target()))));
         return text;
     }

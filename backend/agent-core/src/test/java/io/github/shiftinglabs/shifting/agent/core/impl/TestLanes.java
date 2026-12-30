@@ -19,6 +19,7 @@ import io.github.shiftinglabs.codej.Agent;
 import io.github.shiftinglabs.codej.AgentStatus;
 import io.github.shiftinglabs.shifting.agent.core.AgentLanes;
 import io.github.shiftinglabs.shifting.agent.core.AgentSetup;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -37,6 +38,7 @@ public final class TestLanes
     private final Map<AgentLaneId, Agent> agents;
     private final Map<AgentLaneId, AgentProviderStatus> checked = new ConcurrentHashMap<>();
     private volatile BiConsumer<AgentLaneId, Optional<String>> workspaceAccess = (_, _) -> {};
+    private volatile BiConsumer<TaskId, Boolean> repositoryAccess = (_, _) -> {};
 
     public TestLanes(Map<AgentLaneId, ? extends Agent> agents)
     {
@@ -52,6 +54,17 @@ public final class TestLanes
     public void workspaceAccess(BiConsumer<AgentLaneId, Optional<String>> check)
     {
         workspaceAccess = check;
+    }
+
+    void repositoryAccess(BiConsumer<TaskId, Boolean> check)
+    {
+        repositoryAccess = check;
+    }
+
+    @Override
+    public void checkRepositoryAccess(String workspaceId, TaskId taskId, boolean write)
+    {
+        repositoryAccess.accept(taskId, write);
     }
 
     @Override

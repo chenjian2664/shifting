@@ -28,6 +28,13 @@ public interface HostingRepositoryJpaRepository
 
     List<HostingRepositoryEntity> findByInstanceIdAndFullPathIgnoreCase(long instanceId, String fullPath);
 
+    @Query("""
+            SELECT r.fullPath FROM HostingRepositoryEntity r WHERE r.visibility IS NULL OR r.visibility <> 'PUBLIC'
+            UNION
+            SELECT KEY(p) FROM HostingRepositoryEntity r JOIN r.formerPaths p WHERE r.visibility IS NULL OR r.visibility <> 'PUBLIC'
+            """)
+    List<String> protectedPaths();
+
     @Query("SELECT r AS repository, VALUE(p) AS until FROM HostingRepositoryEntity r JOIN r.formerPaths p WHERE r.instance.id = :instanceId AND KEY(p) = :path")
     List<Former> findFormer(long instanceId, String path);
 

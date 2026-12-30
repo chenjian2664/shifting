@@ -42,6 +42,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.activity.AreaGrowth;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfile;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfiles;
@@ -118,12 +119,16 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.app.access.RepositoryAccess.ASSISTANT_ACTOR;
+import static io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Action.READ;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -176,13 +181,15 @@ class TestAssistantContext
     private final Growth growth = mock(Growth.class);
     private final EventReadStore reads = mock(EventReadStore.class);
     private final ReviewAnswers answers = mock(ReviewAnswers.class);
+    private final RepositoryAccess access = mock(RepositoryAccess.class);
     private final AssistantReader reader = new AssistantReader(agenda, agendas, agendaService, running, notices, approvals, tasks, activities, reviews, digests, discussions,
-            pullRequests, workItems, workspaces, rows, credentials, models, settings, areas, gains, growth, ledger, reads, answers,
+            pullRequests, workItems, workspaces, access, rows, credentials, models, settings, areas, gains, growth, ledger, reads, answers,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void storesHoldOneDay()
     {
+        when(access.allows(any(), anyString(), any())).thenReturn(true);
         when(agenda.read(any(), any(), anyList(), any())).thenAnswer(ignored -> AgendaFixtures.friday(1));
         when(running.current()).thenReturn(ImmutableList.of(
                 new RunningTask(TASK.id().toString(), "ws1", TASK.title(), "owner/repository", RunningTask.Kind.TASK, TASK.id().toString(), RunningTask.Status.WAITING,
@@ -223,7 +230,12 @@ class TestAssistantContext
                 Workspace.Topology.DIRECT, "master", "https://github.com/owner/repository.git", Optional.empty(), Optional.empty(), "/managed/repository", Optional.empty(),
                 Optional.empty(), 0, NOW, NOW, HostingServer.GITHUB_COM);
         when(workspaces.findAll()).thenReturn(ImmutableList.of(repository));
+        when(workspaces.findAllRetained()).thenReturn(ImmutableList.of(repository));
+        when(access.allows(ASSISTANT_ACTOR, 20L, READ)).thenReturn(true);
+        when(pullRequests.findHostingIdentity(1L)).thenReturn(Optional.of(new HostingPullRequest(1, 20, 31402)));
         when(pullRequests.findHostingIdentity(7L)).thenReturn(Optional.of(new HostingPullRequest(7, 20, 31402)));
+        when(pullRequests.findHostingIdentities(any())).thenAnswer(call -> call.<Set<Long>>getArgument(0).stream()
+                .map(pullRequests::findHostingIdentity).flatMap(Optional::stream).collect(toImmutableMap(HostingPullRequest::id, pull -> pull)));
         when(workspaces.findByHostingRepositoryId(20)).thenReturn(Optional.of(repository));
         when(models.agentModel(AgentModelType.DEVELOPMENT, Optional.of("ws1")))
                 .thenReturn(new AgentModelSetting(AgentModelType.DEVELOPMENT, true, "claude", "Claude Code", "opus", "Opus 5.5", Optional.empty()));
@@ -359,6 +371,111 @@ class TestAssistantContext
                 .containsEntry("ws:ws1", new ServedRef("start_options", Optional.empty()));
         // The first page that named a ref keeps it.
         assertThat(second.served().get("task:" + TASK.id()).kind()).isEqualTo("waiting");
+    }
+
+    @Test
+    void deniedWorkNeverReachesTheAssistantOrItsAssessments()
+            throws Exception
+    {
+        when(access.allows(ASSISTANT_ACTOR, "ws1", READ)).thenReturn(false);
+        when(areas.forActivities(ImmutableList.of())).thenReturn(new AreaProfile(Optional.empty(), ImmutableList.of(), ImmutableMap.of()));
+        List<String> assessments = new ArrayList<>();
+        String pull = "pr:owner/repository#31402";
+        List<String> visible = ImmutableList.of("approval:" + COMMAND, "pick:" + pull);
+        AssistantContext context = new AssistantContext(reader, TODAY, visible, Optional.of(pull), ImmutableMap.of(), mapper, assessments::add);
+        Tool tool = context.tool();
+
+        assertThat(named(tool, "result", "task:" + FINISHED.id()).path("entries")).isEmpty();
+        assertThat(named(tool, "lookup", "work:w22").path("entries")).isEmpty();
+        assertThat(read(tool, "screen").path("entries")).isEmpty();
+        assertThat(read(tool, "running").path("entries")).isEmpty();
+        assertThat(read(tool, "waiting").path("entries")).isEmpty();
+        assertThat(read(tool, "start_options").path("repositories")).isEmpty();
+        assertThat(reader.cards(visible)).isEmpty();
+        assertThat(reader.recentWork()).isEmpty();
+        assertThat(read(tool, "tasks").required("entries")).isEmpty();
+        assertThat(read(tool, "areas").required("entries")).isEmpty();
+        assertThat(context.served()).isEmpty();
+        assertThat(assessments).isEmpty();
+        verify(activities, never()).read(anyList());
+    }
+
+    @Test
+    void anUnreadableRetainedWorkspaceLeavesTheOtherSummariesAvailable()
+            throws Exception
+    {
+        Workspace retained = new Workspace("ws2", "Gateway", 2, RepoRef.of("owner", "gateway"), Optional.empty(), Optional.empty(), 2, RepoRef.of("owner", "gateway"),
+                Workspace.Topology.DIRECT, "master", "https://github.com/owner/gateway.git", Optional.empty(), Optional.empty(), "/managed/gateway", Optional.empty(),
+                Optional.empty(), 1, NOW, NOW, HostingServer.GITHUB_COM);
+        Workspace visible = workspaces.findAll().getFirst();
+        when(workspaces.findAllRetained()).thenReturn(ImmutableList.of(visible, retained));
+        when(access.allows(ASSISTANT_ACTOR, "ws2", READ)).thenReturn(false);
+        Activity available = picked("work:w22", "Visible change");
+        Activity hidden = new Activity("hidden", NOW, Activity.Verb.REVIEWED, Optional.of("owner/gateway"), "work:w23", "Hidden change");
+        when(ledger.since(any())).thenReturn(ImmutableList.of(available, hidden));
+        when(areas.forActivities(ImmutableList.of(available))).thenReturn(new AreaProfile(Optional.empty(), ImmutableList.of(
+                new AreaProfile.Area("owner/repository", Optional.empty(), Optional.empty(), 1, AreaProfile.Trend.NEW,
+                        ImmutableMap.of(Activity.Verb.PICK_FINISHED, 1), ImmutableList.of(available.title()))), ImmutableMap.of()));
+        when(gains.recent(any())).thenReturn(ImmutableList.of(
+                new Gain(Gain.Kind.CLOSED, NOW, available.subject(), available.title(), available.repository(), 1, Optional.empty(), Optional.empty()),
+                new Gain(Gain.Kind.CLOSED, NOW, hidden.subject(), hidden.title(), hidden.repository(), 1, Optional.empty(), Optional.empty())));
+        AssistantContext context = context(Optional.empty(), ImmutableMap.of());
+        Tool tool = context.tool();
+
+        // The fixture's "mine" PR names the restricted repository. The other rows have a readable workspace.
+        JsonNode counts = read(tool, "overview").required("counts");
+        assertThat(counts.required("mine").asInt()).isZero();
+        assertThat(counts.required("tasks").asInt()).isOne();
+        assertThat(read(tool, "history").required("days").get(0).required("items")).hasSize(1);
+        assertThat(read(tool, "mine").required("entries")).isEmpty();
+        assertThat(read(tool, "tasks").required("entries")).hasSize(1);
+        for (String kind : ImmutableList.of("areas", "gains", "activity")) {
+            assertThat(read(tool, kind).required("entries").toString()).contains("Visible change").doesNotContain("Hidden change");
+        }
+        assertThat(reader.recentWork()).contains("Largest areas: owner/repository 100% new.");
+        assertThat(context.served()).containsKeys("work:w22", "task:t1").doesNotContainKeys("work:w23", "pr:owner/gateway#612");
+        verify(areas, never()).current();
+    }
+
+    @Test
+    void aPreferredWorkspaceCannotGrantAccessToASharedUpstream()
+            throws Exception
+    {
+        String ref = "pr:owner/repository#31402";
+        when(access.allows(ASSISTANT_ACTOR, 20L, READ)).thenReturn(false);
+        AssistantContext context = context(Optional.empty(), ImmutableMap.of());
+        Tool tool = context.tool();
+
+        assertThat(named(tool, "lookup", ref).required("entries")).isEmpty();
+        assertThat(reader.canMention(ref)).isFalse();
+        assertThat(read(tool, "tasks").toString()).contains(RepositoryAccess.DENIED).doesNotContain(ref);
+        assertThat(context.served()).isEmpty();
+        verify(answers, never()).prepared(any());
+
+        when(access.allows(ASSISTANT_ACTOR, 20L, READ)).thenReturn(true);
+        assertThat(named(tool, "lookup", ref).required("entries")).hasSize(1);
+        assertThat(reader.canMention(ref)).isTrue();
+        assertThat(context.served()).containsOnlyKeys(ref);
+    }
+
+    @Test
+    void aDiscussionChecksTheAccountRepositoryBeforeServingAnyTextOrRefs()
+            throws Exception
+    {
+        String ref = "pr:example/harbor#12";
+        AgendaTarget pull = AgendaTarget.pull(12, "example/harbor", 12, Optional.empty());
+        when(discussions.read(ref, 0)).thenReturn(new AssistantReader.Page(new AssistantReader.Entries("discussion", ImmutableList.of("Restricted text")),
+                ImmutableMap.of(ref, Optional.of(pull))));
+        AssistantContext context = context(Optional.empty(), ImmutableMap.of());
+        Tool tool = context.tool();
+
+        assertThat(named(tool, "discussion", ref).path("error").path("message").asText()).isEqualTo(RepositoryAccess.DENIED);
+        when(pullRequests.findHostingIdentity(12L)).thenReturn(Optional.of(new HostingPullRequest(12, 35, 12)));
+        assertThat(named(tool, "discussion", ref).toString()).contains(RepositoryAccess.DENIED).doesNotContain("Restricted text");
+        assertThat(context.served()).isEmpty();
+        when(access.allows(ASSISTANT_ACTOR, 35L, READ)).thenReturn(true);
+        assertThat(named(tool, "discussion", ref).path("entries").get(0).asText()).isEqualTo("Restricted text");
+        assertThat(context.served()).containsOnlyKeys(ref);
     }
 
     @Test
@@ -499,6 +616,7 @@ class TestAssistantContext
             throws Exception
     {
         AgendaTarget pull = AgendaTarget.pull(12, "example/harbor", 12, Optional.of("ws1"));
+        when(pullRequests.findHostingIdentity(12L)).thenReturn(Optional.of(new HostingPullRequest(12, 20, 12)));
         when(discussions.read("pr:example/harbor#12", 1)).thenReturn(new AssistantReader.Page(new AssistantDiscussion.Read("discussion", "pr:example/harbor#12",
                 Optional.of(NOW), Optional.empty(), ImmutableList.of(), Optional.empty()), ImmutableMap.of("pr:example/harbor#12", Optional.of(pull))));
         AssistantContext context = context(Optional.empty(), ImmutableMap.of());
@@ -516,6 +634,7 @@ class TestAssistantContext
     {
         when(pullRequests.findAttentionCandidates()).thenReturn(ImmutableList.of(pull(7, 31402, "Retry Warehouse commit on conflict", NOW.minusSeconds(60)),
                 pull(8, 31377, "Add Warehouse snapshot cache", NOW.minusSeconds(7200))));
+        when(pullRequests.findHostingIdentity(8L)).thenReturn(Optional.of(new HostingPullRequest(8, 20, 31377)));
         when(issues.findPage(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.eq(0), ArgumentMatchers.eq(200))).thenReturn(new RepositoryIssuePage(1,
                 RepoRef.of("owner", "repository"),
                 ImmutableList.of(new RepositoryIssue(901, 77, "Snapshot ids in $snapshots", "body", "marlo-t", "", "https://github.com/owner/repository/issues/77",

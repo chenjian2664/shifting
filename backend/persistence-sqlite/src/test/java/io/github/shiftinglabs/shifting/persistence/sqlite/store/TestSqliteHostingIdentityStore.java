@@ -125,17 +125,21 @@ class TestSqliteHostingIdentityStore
         HostingInstance instance = gitlab("https://gitlab.com");
         long id = repository(instance, "99", "group/project").id();
         assertThat(store.visibility(id)).isEqualTo(RepositoryVisibility.PUBLIC);
+        assertThat(store.protectedPaths()).isEmpty();
+        store.calledBefore(new HostingServer(instance.provider(), instance.webBaseUrl(), instance.apiBaseUrl()), 99, "former/name");
 
         store.upsertRepository(instance.id(), new RemoteHostingRepository("99", "group/project", URI.create("https://gitlab.com/group/project"),
                 URI.create("https://gitlab.com/group/project.git"), Optional.empty(), Optional.empty(), RepositoryVisibility.PRIVATE));
         entityManager.flush();
         entityManager.clear();
         assertThat(store.visibility(id)).isEqualTo(RepositoryVisibility.PRIVATE);
+        assertThat(store.protectedPaths()).containsExactlyInAnyOrder("group/project", "former/name");
 
         // A repository stored before Shifting asked for it.
         entityManager.createNativeQuery("UPDATE hosting_repositories SET visibility = NULL").executeUpdate();
         entityManager.clear();
         assertThat(store.visibility(id)).isEqualTo(RepositoryVisibility.UNKNOWN);
+        assertThat(store.protectedPaths()).containsExactlyInAnyOrder("group/project", "former/name");
         assertThat(store.visibility(id + 1)).isEqualTo(RepositoryVisibility.UNKNOWN);
     }
 

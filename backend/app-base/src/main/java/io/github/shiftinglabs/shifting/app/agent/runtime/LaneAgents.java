@@ -47,6 +47,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.service.settings.AntigravityAccount;
 import io.github.shiftinglabs.shifting.app.service.settings.AntigravityAccounts;
 import io.github.shiftinglabs.shifting.app.service.settings.ClaudeAccount;
@@ -79,7 +80,9 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Action.READ;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -107,6 +110,7 @@ public class LaneAgents
     private final AgentProperties properties;
     private final AgentResourceService resources;
     private final ClosedFiles closedFiles;
+    private final RepositoryAccess access;
     private final ObjectMapper mapper;
     private final boolean codexEnabled;
     private final boolean claudeEnabled;
@@ -128,6 +132,7 @@ public class LaneAgents
             AgentProperties properties,
             AgentResourceService resources,
             ClosedFiles closedFiles,
+            RepositoryAccess access,
             ObjectMapper mapper,
             @Value("${shifting.agent.codex-enabled:false}") boolean codexEnabled,
             @Value("${shifting.agent.claude-enabled:false}") boolean claudeEnabled,
@@ -142,6 +147,7 @@ public class LaneAgents
         this.properties = requireNonNull(properties, "properties is null");
         this.resources = requireNonNull(resources, "resources is null");
         this.closedFiles = requireNonNull(closedFiles, "closedFiles is null");
+        this.access = requireNonNull(access, "access is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.codexEnabled = codexEnabled;
         this.claudeEnabled = claudeEnabled;
@@ -296,6 +302,18 @@ public class LaneAgents
         claudeAccounts.checkWorkspaceAccess(lane.value(), workspaceId);
         codexAccounts.checkWorkspaceAccess(lane.value(), workspaceId);
         antigravityAccounts.checkWorkspaceAccess(lane.value(), workspaceId);
+    }
+
+    @Override
+    public void checkRepositoryAccess(String workspaceId, TaskId taskId, boolean write)
+    {
+        access.checkTask(workspaceId, taskId, write);
+    }
+
+    /** An artifact can have its own checkout without belonging to a task. */
+    public void checkWorkspaceRead(String workspaceId)
+    {
+        checkArgument(access.allows(access.actor(workspaceId, Optional.empty()), workspaceId, READ), RepositoryAccess.DENIED);
     }
 
     /**
@@ -540,6 +558,7 @@ public class LaneAgents
             Duration limit, Consumer<Turn> started)
     {
         checkWorkspaceAccess(task.laneId(), task.workspaceId());
+        access.checkTask(task, false);
         SessionOptions.Builder options = closedFiles.in(task.taskWorktree().orElseThrow().canonicalWorktree()).instructions(instructions);
         tools.forEach(options::tool);
         model.ifPresent(options::model);

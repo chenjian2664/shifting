@@ -23,7 +23,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -56,6 +59,25 @@ public record AgendaSnapshot(
         history = ImmutableList.copyOf(history);
         others = ImmutableList.copyOf(others);
         refs = ImmutableMap.copyOf(refs);
+    }
+
+    /** Filter before counting or paging. A row can also name work outside its own workspace. */
+    public AgendaSnapshot visibleTo(Predicate<RefInfo> readable, Predicate<String> repository)
+    {
+        Map<String, RefInfo> visible = refs.entrySet().stream().filter(entry -> readable.test(entry.getValue())).collect(toImmutableMap(Map.Entry::getKey, Map.Entry::getValue));
+        List<Change> changed = changes.stream().filter(row -> visible.containsKey(row.ref())).collect(toImmutableList());
+        List<Mine> pulls = mine.stream().filter(row -> visible.containsKey(row.ref()) && row.task().stream().allMatch(visible::containsKey)).collect(toImmutableList());
+        List<Task> work = tasks.stream().filter(row -> visible.containsKey(row.ref()) && row.pr().stream().allMatch(visible::containsKey)
+                && row.work().stream().allMatch(visible::containsKey)).collect(toImmutableList());
+        List<Ask> requests = asks.stream().filter(row -> visible.containsKey(row.ref())).collect(toImmutableList());
+        List<EpicEntry> projects = epics.stream().filter(row -> visible.containsKey(row.ref()) && row.ready().stream().allMatch(item -> visible.containsKey(item.ref()))
+                && row.working().stream().allMatch(item -> visible.containsKey(item.ref()) && item.pr().stream().allMatch(visible::containsKey))).collect(toImmutableList());
+        List<HistoryDay> past = history.stream().map(day -> new HistoryDay(day.day(), day.items().stream().filter(item -> visible.containsKey(item.ref()))
+                .collect(toImmutableList()))).collect(toImmutableList());
+        Counts counts = new Counts(changed.size(), pulls.size(), work.size(), requests.size(), projects.size());
+        Overview day = new Overview(overview.today(), overview.weekday(), overview.since(), counts,
+                overview.newlyWatched().stream().filter(repository).collect(toImmutableList()), overview.calendar());
+        return new AgendaSnapshot(day, changed, pulls, work, requests, projects, past, ImmutableList.of(), visible);
     }
 
     /**

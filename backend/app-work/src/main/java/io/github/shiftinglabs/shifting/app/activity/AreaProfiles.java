@@ -111,6 +111,12 @@ public class AreaProfiles
         return profile;
     }
 
+    /** Recompute shares from a permitted subset without reusing a summary written for all workspaces. */
+    public AreaProfile forActivities(List<Activity> recent)
+    {
+        return profile(recent, Optional.empty(), clock.instant());
+    }
+
     AreaProfile profile(List<Activity> recent, Optional<AreaNaming> naming, Instant now)
     {
         Map<String, List<String>> placed = place(recent);

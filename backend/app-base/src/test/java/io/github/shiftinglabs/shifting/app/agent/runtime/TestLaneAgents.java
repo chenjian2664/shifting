@@ -27,6 +27,9 @@ import io.github.shiftinglabs.codej.TurnResult;
 import io.github.shiftinglabs.codej.Usage;
 import io.github.shiftinglabs.shifting.agent.core.AgentResourceService;
 import io.github.shiftinglabs.shifting.agent.core.AgentSetup;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskResources;
 import io.github.shiftinglabs.shifting.agent.core.impl.FakeAgent;
 import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
@@ -35,6 +38,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.service.settings.AntigravityAccount;
 import io.github.shiftinglabs.shifting.app.service.settings.AntigravityAccounts;
@@ -57,10 +61,12 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -77,6 +83,7 @@ class TestLaneAgents
     private final CodexAccounts codexAccounts = new CodexAccounts(settings, mapper);
     private final AntigravityAccounts antigravityAccounts = new AntigravityAccounts(settings, mapper);
     private final ModelApiKeyStore keys = mock(ModelApiKeyStore.class);
+    private final RepositoryAccess access = mock();
     private AgentProperties properties;
     private LaneAgents agents;
 
@@ -92,6 +99,20 @@ class TestLaneAgents
     void close()
     {
         agents.close();
+    }
+
+    @Test
+    void aReadOnlyHelperChecksTheWorkspaceBeforeOpeningAProviderSession()
+    {
+        agents = agents(true, lane(AgentLaneId.CODEX_CLI));
+        assertThatThrownBy(() -> agents.checkWorkspaceRead("workspace")).isInstanceOf(IllegalArgumentException.class).hasMessage(RepositoryAccess.DENIED);
+
+        AgentTask task = created(TaskId.random(), Optional.of("workspace"), true, "Task", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("example/repo"),
+                folder, AgentPermissionPolicy.AUTO, Instant.EPOCH);
+        doThrow(new IllegalArgumentException(RepositoryAccess.DENIED)).when(access).checkTask(task, false);
+        assertThatThrownBy(() -> agents.answerOnceInWorktree(task, "Read", ImmutableList.of(), Optional.empty(), "Describe it", Duration.ofMinutes(1), _ -> {}))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(RepositoryAccess.DENIED);
     }
 
     @Test
@@ -366,7 +387,7 @@ class TestLaneAgents
     private LaneAgents agents(boolean enabled, CliLane... lanes)
     {
         return new LaneAgents(ImmutableList.copyOf(lanes), claudeAccounts, codexAccounts, antigravityAccounts, keys, properties, mock(AgentResourceService.class),
-                LaneFixtures.closedFiles(), mapper,
+                LaneFixtures.closedFiles(), access, mapper,
                 enabled, enabled, enabled, "");
     }
 }

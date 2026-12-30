@@ -31,6 +31,13 @@ public interface WorkspaceJpaRepository
 
     @Query("""
             SELECT w FROM WorkspaceEntity w
+            WHERE w.hostingAccount IS NOT NULL
+              AND (w.selectedHostingRepository.id = :id OR w.upstreamHostingRepository.id = :id)
+            """)
+    List<WorkspaceEntity> findHostingBindings(@Param("id") long repositoryId);
+
+    @Query("""
+            SELECT w FROM WorkspaceEntity w
             WHERE w.hostingAccount IS NOT NULL AND COALESCE(w.upstreamHostingRepository.id, w.selectedHostingRepository.id) IN :ids
             ORDER BY w.watched DESC, w.displayOrder, w.createdAt, w.id
             """)

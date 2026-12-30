@@ -133,6 +133,14 @@ final class InMemoryWorkspaceStore
     }
 
     @Override
+    public synchronized List<WorkspaceHostingBinding> findHostingBindings(long repositoryId)
+    {
+        return bindings.values().stream()
+                .filter(binding -> binding.selectedRepositoryId() == repositoryId || binding.monitoredRepositoryId() == repositoryId)
+                .collect(toImmutableList());
+    }
+
+    @Override
     public synchronized Optional<WorkspaceHostingBinding> findHostingBinding(String workspaceId)
     {
         return Optional.ofNullable(bindings.get(workspaceId));

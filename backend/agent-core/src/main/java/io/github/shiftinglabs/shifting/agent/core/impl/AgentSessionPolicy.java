@@ -84,12 +84,17 @@ final class AgentSessionPolicy
         this.environment = ImmutableMap.copyOf(environment);
     }
 
+    static SessionAccess access(AgentTask task, AgentPermissionPolicy policy)
+    {
+        // A CI repair writes its development task's checkout; branch admission keeps the two from writing at once.
+        return task.taskWorktree().isPresent() && !task.ownsWorktree() && policy != AgentPermissionPolicy.CI_AUTOFIX
+                ? SessionAccess.REVIEW_READ_ONLY : SessionAccess.FULL;
+    }
+
     AgentSessionContext context(AgentTask task, AgentTurn turn, AgentApprovalHandler approvals)
     {
         AgentTurnSettings settings = turn.settings().orElseThrow();
-        // A CI repair writes its development task's checkout; branch admission keeps the two from writing at once.
-        SessionAccess access = task.taskWorktree().isPresent() && !task.ownsWorktree() && settings.permissionPolicy() != AgentPermissionPolicy.CI_AUTOFIX
-                ? SessionAccess.REVIEW_READ_ONLY : SessionAccess.FULL;
+        SessionAccess access = access(task, settings.permissionPolicy());
         String taskId = task.id().toString();
         boolean full = access == SessionAccess.FULL;
         boolean antigravity = task.laneId().usesAntigravity();

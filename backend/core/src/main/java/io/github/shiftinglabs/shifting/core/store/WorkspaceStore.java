@@ -51,6 +51,9 @@ public interface WorkspaceStore
 
     Optional<WorkspaceHostingBinding> findHostingBinding(String workspaceId);
 
+    /** Every retained binding selecting or monitoring this local hosting repository, independent of watch status or display order. */
+    List<WorkspaceHostingBinding> findHostingBindings(long repositoryId);
+
     default Optional<Long> findHostingRepositoryId(String workspaceId)
     {
         return findHostingBinding(workspaceId).map(WorkspaceHostingBinding::monitoredRepositoryId);

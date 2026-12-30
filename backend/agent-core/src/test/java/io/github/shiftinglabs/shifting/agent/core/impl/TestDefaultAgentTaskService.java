@@ -94,6 +94,31 @@ class TestDefaultAgentTaskService
     }
 
     @Test
+    void repositoryWriteDenialPreventsProvisioningAndSharedRepairsButAllowsBorrowedReviews()
+    {
+        TestLanes restricted = new TestLanes(driver.id(), driver.agent());
+        restricted.repositoryAccess((_, write) -> {
+            if (write) {
+                throw new IllegalArgumentException("Repository write denied");
+            }
+        });
+        DefaultAgentTaskService scoped = new DefaultAgentTaskService(stores, managedWorktrees, resources, restricted, Clock.fixed(NOW, ZoneOffset.UTC));
+        assertThatThrownBy(() -> scoped.createInteractive(interactiveCommand(TaskId.random(), true))).hasMessage("Repository write denied");
+        assertThatThrownBy(() -> scoped.create(command())).hasMessage("Repository write denied");
+        assertThatThrownBy(() -> scoped.prepare(command())).hasMessage("Repository write denied");
+        assertThat(managedWorktrees.provisioned).isEmpty();
+        assertThat(allocatedResources).isEmpty();
+
+        AgentTask source = service.createInteractive(interactiveCommand(TaskId.random()));
+        assertThatThrownBy(() -> scoped.createShared(command(AgentPermissionPolicy.CI_AUTOFIX), source.id())).hasMessage("Repository write denied");
+        assertThat(scoped.createShared(command(), source.id()).ownsWorktree()).isFalse();
+        restricted.repositoryAccess((_, _) -> {
+            throw new IllegalArgumentException("Repository read denied");
+        });
+        assertThatThrownBy(() -> scoped.createShared(command(), source.id())).hasMessage("Repository read denied");
+    }
+
+    @Test
     void sharedReviewerUsesTheSourceWorktreeAndNeverCleansItOnCreationFailure()
     {
         AgentTask original = service.createInteractive(interactiveCommand(TaskId.random()));

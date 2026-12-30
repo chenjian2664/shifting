@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
+import com.google.common.primitives.Longs;
 import io.github.shiftinglabs.shifting.agent.core.AgentApproval;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
@@ -29,6 +30,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.QuestionToolInput;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.activity.AreaGrowth;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfile;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfiles;
@@ -65,6 +67,7 @@ import io.github.shiftinglabs.shifting.core.domain.Gain;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.ActivityStore;
 import io.github.shiftinglabs.shifting.core.store.AgendaStore;
@@ -89,7 +92,10 @@ import java.util.stream.Stream;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.QUESTION_TOOL;
+import static io.github.shiftinglabs.shifting.app.access.RepositoryAccess.ASSISTANT_ACTOR;
+import static io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Action.READ;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
@@ -127,6 +133,7 @@ class AssistantReader
     private final PullRequestStore pullRequests;
     private final WorkItemStore workItems;
     private final WorkspaceStore workspaces;
+    private final RepositoryAccess access;
     private final AssistantRows rows;
     private final CredentialService credentials;
     private final ModelSettingsService models;
@@ -154,6 +161,7 @@ class AssistantReader
             PullRequestStore pullRequests,
             WorkItemStore workItems,
             WorkspaceStore workspaces,
+            RepositoryAccess access,
             AssistantRows rows,
             CredentialService credentials,
             ModelSettingsService models,
@@ -180,6 +188,7 @@ class AssistantReader
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
+        this.access = requireNonNull(access, "access is null");
         this.rows = requireNonNull(rows, "rows is null");
         this.credentials = requireNonNull(credentials, "credentials is null");
         this.models = requireNonNull(models, "models is null");
@@ -207,6 +216,61 @@ class AssistantReader
         }
     }
 
+    /** Check the whole page before returning any of it, including nested agenda references. */
+    void checkRead(Stream<AgendaTarget> targets)
+    {
+        Set<AgendaTarget> page = targets.collect(toImmutableSet());
+        checkArgument(readableTargets(page.stream()).equals(page), RepositoryAccess.DENIED);
+    }
+
+    /** A PR's preferred workspace tells us where to open it. Other workspaces can restrict the same upstream. */
+    private Set<AgendaTarget> readableTargets(Stream<AgendaTarget> targets)
+    {
+        Set<AgendaTarget> page = targets.collect(toImmutableSet());
+        Set<String> allowedWorkspaces = page.stream().flatMap(target -> target.workspaceId().stream()).distinct().filter(this::readable).collect(toImmutableSet());
+        Set<Long> ids = page.stream().filter(target -> target.kind() == AgendaTarget.Kind.PULL)
+                .flatMap(target -> target.id().map(Longs::tryParse).stream()).collect(toImmutableSet());
+        Map<Long, HostingPullRequest> pulls = ids.isEmpty() ? ImmutableMap.of() : pullRequests.findHostingIdentities(ids);
+        Set<Long> allowedRepositories = pulls.values().stream().map(HostingPullRequest::repositoryId).distinct()
+                .filter(repository -> access.allows(ASSISTANT_ACTOR, repository, READ)).collect(toImmutableSet());
+        return page.stream().filter(target -> target.workspaceId().stream().allMatch(allowedWorkspaces::contains))
+                .filter(target -> target.kind() != AgendaTarget.Kind.PULL || target.id().map(Longs::tryParse).map(pulls::get)
+                        .map(HostingPullRequest::repositoryId).filter(allowedRepositories::contains).isPresent())
+                .collect(toImmutableSet());
+    }
+
+    private boolean readable(String workspace)
+    {
+        return access.allows(ASSISTANT_ACTOR, workspace, READ);
+    }
+
+    /** Activity rows only carry repository paths. A shared path needs permission for every workspace it could name. */
+    private SummaryScope summaryScope()
+    {
+        List<Workspace> retained = workspaces.findAllRetained();
+        Set<String> allowed = retained.stream().map(Workspace::id).filter(this::readable).collect(toImmutableSet());
+        Map<String, Boolean> paths = new LinkedHashMap<>();
+        for (Workspace workspace : retained) {
+            for (var repo : ImmutableList.of(workspace.selectedRepository(), workspace.monitoredRepository())) {
+                paths.merge(repo.fullName().toLowerCase(Locale.ROOT), allowed.contains(workspace.id()), Boolean::logicalAnd);
+            }
+        }
+        return new SummaryScope(allowed, allowed.size() != retained.size(), ImmutableMap.copyOf(paths));
+    }
+
+    private record SummaryScope(Set<String> allowed, boolean limited, Map<String, Boolean> paths)
+    {
+        boolean includes(String repository)
+        {
+            return !limited || paths.getOrDefault(repository.toLowerCase(Locale.ROOT), false);
+        }
+
+        boolean includes(Optional<String> repository)
+        {
+            return !limited || repository.filter(this::includes).isPresent();
+        }
+    }
+
     /** The day's pages as the stores stand now: new since the previous day's first look, and the calendar today's list read. */
     AgendaSnapshot agenda(LocalDate today)
     {
@@ -215,7 +279,15 @@ class AssistantReader
         Instant since = earlier.stream().map(AgendaDay::generatedAt).findFirst().orElse(clock.instant().minus(AgendaService.FIRST_LOOK));
         // Reading the calendar again would ask Google; the busy times today's list read are enough to talk about the day.
         AgendaCalendar calendar = recent.stream().filter(day -> day.day().equals(today)).findFirst().flatMap(AgendaDay::calendar).orElse(AgendaCalendar.of("off"));
-        return agenda.read(today, since, earlier, calendar);
+        AgendaSnapshot snapshot = agenda.read(today, since, earlier, calendar);
+        SummaryScope scope = summaryScope();
+        if (!scope.limited()) {
+            return snapshot;
+        }
+        Set<AgendaTarget> readable = readableTargets(snapshot.refs().values().stream().map(AgendaSnapshot.RefInfo::target));
+        return snapshot.visibleTo(info -> info.workspaceId().stream().allMatch(scope.allowed()::contains)
+                && info.target().repo().stream().allMatch(repo -> scope.paths().getOrDefault(repo.toLowerCase(Locale.ROOT), true))
+                && readable.contains(info.target()), scope::includes);
     }
 
     /** Today's picks as the Assistant shows them: each with its reason, why line and whether it is done or set aside. */
@@ -223,8 +295,10 @@ class AssistantReader
     {
         AgendaView view = agendaService.today(Optional.empty());
         Map<String, Optional<AgendaTarget>> refs = new LinkedHashMap<>();
-        view.items().forEach(item -> refs.put(item.ref(), Optional.of(item.target())));
-        List<Planned> items = view.items().stream().map(item -> new Planned(item.ref(), item.reason(), item.title(), item.why(), item.status()))
+        Set<AgendaTarget> readable = readableTargets(view.items().stream().map(AgendaView.Item::target));
+        List<AgendaView.Item> visible = view.items().stream().filter(item -> readable.contains(item.target())).collect(toImmutableList());
+        visible.forEach(item -> refs.put(item.ref(), Optional.of(item.target())));
+        List<Planned> items = visible.stream().map(item -> new Planned(item.ref(), item.reason(), item.title(), item.why(), item.status()))
                 .collect(toImmutableList());
         return new Page(new Today("today", items), refs);
     }
@@ -236,6 +310,9 @@ class AssistantReader
         ImmutableList.Builder<Running> entries = ImmutableList.builder();
         Map<String, Optional<AgendaTarget>> refs = new LinkedHashMap<>();
         for (RunningTask task : running.current()) {
+            if (!readable(task.workspaceId())) {
+                continue;
+            }
             // A cherry-pick or CI repair opens from its pull request, not from a page of its own.
             Optional<AgendaTarget> target = switch (task.kind()) {
                 case TASK -> Optional.of(AgendaTarget.of(AgendaTarget.Kind.TASK, task.workspaceId(), task.id()));
@@ -263,7 +340,7 @@ class AssistantReader
         Map<String, Optional<AgendaTarget>> refs = new LinkedHashMap<>();
         for (String ref : visible.stream().distinct().toList()) {
             AppNotice notice = shown.get(ref);
-            if (notice == null) {
+            if (notice == null || !readable(notice.workspaceId())) {
                 // Answered or gone since the message was sent.
                 continue;
             }
@@ -293,16 +370,24 @@ class AssistantReader
      */
     List<String> cards(List<String> visible)
     {
-        return Stream.concat(notices.current().stream().filter(notice -> visible.contains(notice.id()))
+        return Stream.concat(notices.current().stream().filter(notice -> visible.contains(notice.id()) && readable(notice.workspaceId()))
                         .map(notice -> notice.id() + ": " + clip(notice.title(), TITLE) + " · " + clip(notice.message(), TITLE)),
                 visible.stream().flatMap(key -> card(key).map(said -> key + ": " + said).stream()))
                 .collect(toImmutableList());
     }
 
+    /** Even an on-screen reference can contain the path of a private repository. */
+    boolean canMention(String ref)
+    {
+        return AgendaRefs.kind(ref) == Kind.OTHER
+                || !readableTargets(rows.titles(ImmutableList.of(ref)).values().stream().map(AssistantRow::target)).isEmpty();
+    }
+
     /** What a Home card about an item says it needs, as the card shows it from the item's newest activity; empty for any other card. */
     Optional<String> card(String key)
     {
-        return subject(key).flatMap(subject -> Optional.ofNullable(reads.find(ImmutableList.of(subject)).get(subject)))
+        return subject(key).filter(this::canMention)
+                .flatMap(subject -> Optional.ofNullable(reads.find(ImmutableList.of(subject)).get(subject)))
                 .map(read -> clip(read.happening(), LINE) + " " + clip(read.why(), LINE));
     }
 
@@ -355,14 +440,19 @@ class AssistantReader
     /** Each item the user's message picked from a composer list that still resolves, with where it opens. */
     Map<String, AgendaTarget> picked(String text)
     {
-        return rows.rows(ComposerItems.picked(text)).entrySet().stream().collect(toImmutableMap(Map.Entry::getKey, entry -> entry.getValue().target()));
+        Map<String, AssistantRow> picked = rows.rows(ComposerItems.picked(text));
+        Set<AgendaTarget> readable = readableTargets(picked.values().stream().map(AssistantRow::target));
+        return picked.entrySet().stream().filter(entry -> readable.contains(entry.getValue().target()))
+                .collect(toImmutableMap(Map.Entry::getKey, entry -> entry.getValue().target()));
     }
 
     /** One page of the stored items whose title, number or key matches the query, exact numbers and keys first, then the newest. */
     Page search(String query, int page)
     {
         checkArgument(query.strip().length() >= 2, "search needs a query of at least 2 characters");
-        List<AssistantRows.Found> found = rows.search(query, true);
+        List<AssistantRows.Found> results = rows.search(query, true);
+        Set<AgendaTarget> readable = readableTargets(results.stream().map(AssistantRows.Found::target));
+        List<AssistantRows.Found> found = results.stream().filter(item -> readable.contains(item.target())).collect(toImmutableList());
         int from = Math.min(found.size(), page * AgendaPages.PAGE);
         int to = Math.min(found.size(), from + AgendaPages.PAGE);
         Map<String, Optional<AgendaTarget>> refs = new LinkedHashMap<>();
@@ -380,6 +470,9 @@ class AssistantReader
         ImmutableList.Builder<Repository> repositories = ImmutableList.builder();
         Map<String, Optional<AgendaTarget>> refs = new LinkedHashMap<>();
         for (Workspace workspace : workspaces.findAll()) {
+            if (!readable(workspace.id())) {
+                continue;
+            }
             String ref = "ws:" + workspace.id();
             AgentModelSetting development = models.agentModel(AgentModelType.DEVELOPMENT, Optional.of(workspace.id()));
             repositories.add(new Repository(ref, workspace.monitoredRepository().fullName(), development.configId(), development.modelLabel()));
@@ -395,7 +488,7 @@ class AssistantReader
         return switch (AgendaRefs.kind(ref)) {
             case PR -> pullRequest(kind, ref);
             case TASK, REVIEW -> named(ref).map(named -> task(kind, named));
-            case WORK -> workItems.find(AgendaRefs.id(ref)).map(item -> work(kind, item));
+            case WORK -> workItems.find(AgendaRefs.id(ref)).filter(item -> readable(item.workspaceId())).map(item -> work(kind, item));
             default -> Optional.empty();
         };
     }
@@ -404,9 +497,11 @@ class AssistantReader
     private Optional<Named> named(String ref)
     {
         return switch (AgendaRefs.kind(ref)) {
-            case TASK -> AssistantRows.taskId(AgendaRefs.id(ref)).flatMap(tasks::find).map(task -> new Named(AgendaRefs.task(task.id().toString()), task,
-                    task.workspaceId().map(workspace -> AgendaTarget.of(AgendaTarget.Kind.TASK, workspace, task.id().toString()))));
-            case REVIEW -> reviews.findReview(AgendaRefs.id(ref)).flatMap(review -> AssistantRows.taskId(review.taskId()).flatMap(tasks::find)
+            case TASK -> AssistantRows.taskId(AgendaRefs.id(ref)).flatMap(tasks::find).filter(task -> task.workspaceId().filter(this::readable).isPresent())
+                    .map(task -> new Named(AgendaRefs.task(task.id().toString()), task,
+                            task.workspaceId().map(workspace -> AgendaTarget.of(AgendaTarget.Kind.TASK, workspace, task.id().toString()))));
+            case REVIEW -> reviews.findReview(AgendaRefs.id(ref)).filter(review -> readable(review.workspaceId()))
+                    .flatMap(review -> AssistantRows.taskId(review.taskId()).flatMap(tasks::find).filter(task -> task.workspaceId().equals(Optional.of(review.workspaceId())))
                     .map(task -> new Named(AgendaRefs.review(review.id()), task, Optional.of(AgendaTarget.of(AgendaTarget.Kind.REVIEW, review.workspaceId(), review.id())))));
             default -> Optional.empty();
         };
@@ -416,8 +511,15 @@ class AssistantReader
     {
         return AgendaRefs.numbered(ref).flatMap(number -> pullRequests.findIdByRepoAndNumber(number.repo(), number.number())).flatMap(pullRequests::findById).map(pr -> {
             String canonical = AgendaRefs.pull(pr.repo(), pr.number());
-            Optional<String> workspace = pullRequests.findHostingIdentity(pr.id())
-                    .flatMap(identity -> workspaces.findByHostingRepositoryId(identity.repositoryId())).map(Workspace::id);
+            Optional<HostingPullRequest> identity = pullRequests.findHostingIdentity(pr.id()).filter(pull -> access.allows(ASSISTANT_ACTOR, pull.repositoryId(), READ));
+            if (identity.isEmpty()) {
+                return nothing(kind);
+            }
+            Optional<String> workspace = workspaces.findByHostingRepositoryId(identity.orElseThrow().repositoryId()).map(Workspace::id);
+            if (!workspace.stream().allMatch(this::readable)) {
+                return nothing(kind);
+            }
+            AgendaTarget target = AgendaTarget.pull(pr.id(), pr.repo(), pr.number(), workspace);
             Optional<String> merge = merge(pr);
             // The host works mergeability out lazily; one it has not worked out yet is read again for a later look, and says unknown now.
             if (merge.filter("unknown"::equals).isPresent()) {
@@ -427,7 +529,7 @@ class AssistantReader
                     AssistantRows.state(pr), Optional.ofNullable(pr.ciStatus()).map(AssistantReader::lower),
                     Optional.ofNullable(pr.reviewDecision()).map(decision -> decision.toLowerCase(Locale.ROOT)), merge, pr.requestedReviewers(),
                     answers.prepared(pr).map(AssistantReader::prepared), Optional.ofNullable(pr.activityAt()).or(() -> Optional.ofNullable(pr.updatedAt())));
-            return new Page(new Entries(kind, ImmutableList.of(facts)), ImmutableMap.of(canonical, Optional.of(AgendaTarget.pull(pr.id(), pr.repo(), pr.number(), workspace))));
+            return new Page(new Entries(kind, ImmutableList.of(facts)), ImmutableMap.of(canonical, Optional.of(target)));
         });
     }
 
@@ -524,12 +626,14 @@ class AssistantReader
      */
     Page areas()
     {
-        AreaProfile profile = areas.current();
+        SummaryScope scope = summaryScope();
+        List<Activity> recent = activities(scope, AreaProfiles.WINDOW);
+        AreaProfile profile = scope.limited() ? areas.forActivities(recent) : areas.current();
         List<AreaEntry> entries = profile.areas().stream()
                 .map(area -> new AreaEntry(area.folder().orElse(""), area.name(), area.repository(), (int) Math.round(area.share() * 100), lower(area.trend()),
                         area.counts().entrySet().stream().collect(toImmutableMap(entry -> lower(entry.getKey()), Map.Entry::getValue)), area.titles()))
                 .collect(toImmutableList());
-        return new Page(new Areas("areas", profile.summary(), entries), told(ledger.since(clock.instant().minus(AreaProfiles.WINDOW)).stream().map(Activity::subject)));
+        return new Page(new Areas("areas", profile.summary(), entries), told(recent.stream().map(Activity::subject)));
     }
 
     record Areas(String kind, Optional<String> summary, List<AreaEntry> entries) {}
@@ -537,7 +641,8 @@ class AssistantReader
     /** What the user's finished work gave over the last seven days, the newest first, each sized by the effort behind it. */
     Page gains()
     {
-        List<GainEntry> entries = gains.recent(GAINS_WINDOW).stream()
+        SummaryScope scope = summaryScope();
+        List<GainEntry> entries = gains.recent(GAINS_WINDOW).stream().filter(gain -> scope.includes(gain.repository()))
                 .map(gain -> new GainEntry(lower(gain.kind()), gain.subject(), gain.title(), gain.effort(), gain.facts(), gain.at()))
                 .collect(toImmutableList());
         return new Page(new Entries("gains", entries), told(entries.stream().map(GainEntry::item)));
@@ -548,7 +653,8 @@ class AssistantReader
     /** Each area's long history, the most mastered first: its level, its mastery, when it began and last grew, and its dated milestones. */
     Page growth()
     {
-        List<GrowthEntry> entries = growth.areas().stream().limit(GROWTH_AREAS)
+        SummaryScope scope = summaryScope();
+        List<GrowthEntry> entries = growth.areas().stream().filter(area -> scope.includes(area.area().split(":", 2)[0])).limit(GROWTH_AREAS)
                 .map(area -> new GrowthEntry(area.area(), lower(area.level()), area.mastery(), area.first(), area.last(), area.milestones()))
                 .collect(toImmutableList());
         return new Page(new Entries("growth", entries), ImmutableMap.of());
@@ -556,13 +662,18 @@ class AssistantReader
 
     record GrowthEntry(String area, String level, int mastery, Instant first, Instant last, List<AreaGrowth.Milestone> milestones) {}
 
+    private List<Activity> activities(SummaryScope scope, Duration window)
+    {
+        return ledger.since(clock.instant().minus(window)).stream().filter(activity -> scope.includes(activity.repository())).collect(toImmutableList());
+    }
+
     /**
      * What the user did over the last 90 days, the newest first, a page at a time: each action with its item, title, repository and main
      * area. A non-empty {@code ref} narrows it to one area key, such as owner/repo:plugin/storage, or to a repository.
      */
     Page activity(String ref, int page)
     {
-        List<Activity> window = ledger.since(clock.instant().minus(ACTIVITY_WINDOW));
+        List<Activity> window = activities(summaryScope(), ACTIVITY_WINDOW);
         Map<String, String> placed = areas.mainAreas(window);
         List<Activity> matching = Lists.reverse(window).stream()
                 .filter(activity -> ref.isEmpty() || activity.repository().filter(ref::equals).isPresent() || ref.equals(placed.get(activity.subject())))
@@ -590,7 +701,8 @@ class AssistantReader
     /** A line on the user's recent work for every message, so a conversation starts knowing it: the day's summary and the largest areas. */
     Optional<String> recentWork()
     {
-        AreaProfile profile = areas.current();
+        SummaryScope scope = summaryScope();
+        AreaProfile profile = scope.limited() ? areas.forActivities(activities(scope, AreaProfiles.WINDOW)) : areas.current();
         if (profile.areas().isEmpty()) {
             return Optional.empty();
         }

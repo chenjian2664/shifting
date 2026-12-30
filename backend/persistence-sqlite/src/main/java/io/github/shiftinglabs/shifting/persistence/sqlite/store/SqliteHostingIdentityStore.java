@@ -162,6 +162,12 @@ public class SqliteHostingIdentityStore
     }
 
     @Override
+    public List<String> protectedPaths()
+    {
+        return repositories.protectedPaths();
+    }
+
+    @Override
     public Optional<HostingRepository> findRepository(HostingServer server, String remoteId)
     {
         requireNonNull(remoteId, "remoteId is null");

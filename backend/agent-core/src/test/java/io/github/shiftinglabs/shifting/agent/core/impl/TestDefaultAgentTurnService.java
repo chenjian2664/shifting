@@ -236,6 +236,24 @@ class TestDefaultAgentTurnService
     }
 
     @Test
+    void requiresRepositoryWritePermissionBeforePreparingADevelopmentTurn()
+    {
+        useScopedLanes().repositoryAccess((subject, write) -> {
+            assertThat(subject).isEqualTo(task.id());
+            assertThat(write).isTrue();
+            throw new AgentUnavailableException("Repository write access denied");
+        });
+        idleWorktreePreparation = _ -> {
+            throw new AssertionError("Must check repository access before preparing the worktree");
+        };
+
+        assertThatThrownBy(() -> service.start(command("first", "key-1")))
+                .isInstanceOf(AgentUnavailableException.class)
+                .hasMessage("Repository write access denied");
+        assertThat(stores.list(task.id())).isEmpty();
+    }
+
+    @Test
     void sharedCheckoutClaimsExcludeDeveloperAndReviewerInBothDirections()
     {
         TaskId reviewerId = TaskId.random();
@@ -266,9 +284,15 @@ class TestDefaultAgentTurnService
         reviewTasks.add(reviewerId.toString());
         // A borrowed checkout never publishes, so an issue binding protects nothing there.
         issueBoundTasks.add(reviewerId.toString());
+        List<Boolean> writes = new CopyOnWriteArrayList<>();
+        useScopedLanes().repositoryAccess((subject, write) -> {
+            assertThat(subject).isEqualTo(reviewerId);
+            writes.add(write);
+        });
 
         service.start(new StartAgentTurnCommand(reviewerId, typed("Review the edits"), ImmutableList.of(), "shared-review"));
 
+        assertThat(writes).containsOnly(false);
         assertThat(planned(reviewerId).scope())
                 .isEqualTo(AgentCommandPolicy.apply(new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.REVIEW_READ_ONLY, true, false)
                         .withReadOnlySubagents(true).withNoSubagents(true).withApproveEveryEdit(true)));
@@ -3492,14 +3516,11 @@ class TestDefaultAgentTurnService
     {
         service.start(command("first", "key-1"));
         driver.complete("done");
-        TestLanes restricted = lanes(driver);
-        restricted.workspaceAccess((lane, workspaceId) -> {
+        useScopedLanes().workspaceAccess((lane, workspaceId) -> {
             if (lane.equals(driver.id()) && workspaceId.equals(task.workspaceId())) {
                 throw new AgentUnavailableException("Account belongs to another repository");
             }
         });
-        scopedLanes = Optional.of(restricted);
-        service = service(driver, runtimeRegistry, events, approvals, CLOCK);
         assertThatThrownBy(() -> service.start(command("second", "key-2")))
                 .isInstanceOf(AgentUnavailableException.class).hasMessageContaining("another repository");
         assertThat(driver.commands()).hasSize(1);
@@ -4026,6 +4047,29 @@ class TestDefaultAgentTurnService
         assertThat(driver.openedReferences())
                 .hasSize(2)
                 .allSatisfy(reference -> assertThat(reference).isEqualTo(driver.openedReferences().getFirst()));
+    }
+
+    @Test
+    void revokedAccessPreventsSteeringQueueingAndProviderRetries()
+    {
+        TestLanes restricted = useScopedLanes();
+        service.retryWait((_, retry) -> retry.run());
+        AgentTurn first = service.start(command("first", "key-1"));
+        restricted.repositoryAccess((_, _) -> {
+            throw new IllegalArgumentException("Repository access denied");
+        });
+
+        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(first.id(), typed("also this"), ImmutableList.of(), "steer-1")))
+                .hasMessage("Repository access denied");
+        assertThat(driver.steers()).isEmpty();
+        assertThat(service.findSteerByIdempotencyKey(first.id(), "steer-1")).isEmpty();
+        QueueAgentInputCommand next = new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("next"), ImmutableList.of(), "queue-1", Optional.empty());
+        assertThatThrownBy(() -> service.enqueue(next)).hasMessage("Repository access denied");
+        assertThat(stores.listQueued(task.id())).isEmpty();
+
+        driver.failTransiently("Selected model is at capacity.");
+        assertThat(service.get(first.id()).terminalReason()).hasValueSatisfying(reason -> assertThat(reason).contains("Repository access denied"));
+        assertThat(driver.commands()).hasSize(1);
     }
 
     @Test
@@ -5166,6 +5210,14 @@ class TestDefaultAgentTurnService
                 task -> idleWorktreePreparation.apply(task),
                 ImmutableMap.of("HOME", temporaryDirectory.toString()),
                 ImmutableList.of(temporaryDirectory.resolve("credentials.key")));
+    }
+
+    private TestLanes useScopedLanes()
+    {
+        TestLanes restricted = lanes(driver);
+        scopedLanes = Optional.of(restricted);
+        service = service(driver, runtimeRegistry);
+        return restricted;
     }
 
     private static TestLanes lanes(DeterministicAgent... agents)

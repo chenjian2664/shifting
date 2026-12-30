@@ -54,6 +54,9 @@ public interface HostingIdentityStore
     /** Who can read the repository, as its host last said; unknown when it never did. */
     RepositoryVisibility visibility(long repositoryId);
 
+    /** Current and former paths of retained repositories whose visibility is private, internal or unknown. */
+    List<String> protectedPaths();
+
     /** The repository with this remote id on this server, as last read from the provider. */
     Optional<HostingRepository> findRepository(HostingServer server, String remoteId);
 

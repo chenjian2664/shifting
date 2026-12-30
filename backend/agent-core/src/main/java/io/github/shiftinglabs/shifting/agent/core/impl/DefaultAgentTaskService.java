@@ -39,6 +39,7 @@ import io.github.shiftinglabs.shifting.agent.core.WorktreeMutationClaim;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeService;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderUnavailableException;
 
@@ -81,6 +82,7 @@ public final class DefaultAgentTaskService
         requireNonNull(command, "command is null");
         requireNonNull(persistTask, "persistTask is null");
         lanes.checkWorkspaceAccess(command.laneId(), Optional.of(command.workspaceId()));
+        lanes.checkRepositoryAccess(command.workspaceId(), command.taskId(), true);
         SendTiming.mark("task.core_readiness.begin", command.taskId(), "-");
         if (command.useTrustedCreationReadiness()) {
             // Only the application creator supplies this after validating the same lane and defaults
@@ -130,6 +132,7 @@ public final class DefaultAgentTaskService
     {
         requireNonNull(command, "command is null");
         lanes.checkWorkspaceAccess(command.laneId(), Optional.of(command.workspaceId()));
+        lanes.checkRepositoryAccess(command.workspaceId(), command.taskId(), true);
         lanes.require(command.laneId(), AgentSetup.NONE);
         if (taskStore.find(command.taskId()).isPresent()) {
             throw new AgentConflictException("Task already exists: " + command.taskId());
@@ -146,6 +149,8 @@ public final class DefaultAgentTaskService
     @Override
     public AgentTask createShared(CreateAgentTaskCommand command, TaskId sourceTaskId)
     {
+        // A reviewer only reads the development checkout. A CI repair may write to it.
+        lanes.checkRepositoryAccess(command.workspaceId(), command.taskId(), command.defaults().permissionPolicy() == AgentPermissionPolicy.CI_AUTOFIX);
         AgentTask source = getInteractive(command.workspaceId(), sourceTaskId);
         if (source.state() != TaskState.OPEN || source.worktreeRemovedAt().isPresent() || !source.ownsWorktree()) {
             throw new AgentConflictException("The development working copy is unavailable");

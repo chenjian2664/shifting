@@ -1077,7 +1077,7 @@ public class AssistantService
         AssistantContext context = new AssistantContext(reader, currentDay(), message.visible(), message.onScreen(), stored.served(), mapper,
                 ref -> following.request(id, ref, message.said(), this::append));
         // What the user pointed at stays theirs to act on for the rest of the conversation, as a ref the read tool handed out does.
-        message.target().ifPresent(pointed -> context.serve(pointed.ref(), new ServedRef("pointed", Optional.empty())));
+        message.target().filter(pointed -> reader.canMention(pointed.ref())).ifPresent(pointed -> context.serve(pointed.ref(), new ServedRef("pointed", Optional.empty())));
         actions.tellCards(message, context);
         run.reading(pageStep(message), context);
         // What the user picked from the composer's lists they named themselves, so a reply may act on it.
@@ -1248,7 +1248,7 @@ public class AssistantService
                 .append(text).append("\n\n"));
         prompt.append("Local time: ").append(LOCAL_TIME.format(clock.instant().atZone(ZoneId.systemDefault()))).append('\n');
         reader.recentWork().ifPresent(work -> prompt.append("Recent work (14 days): ").append(work).append('\n'));
-        prompt.append("On screen: ").append(message.onScreen().orElse("nothing with a ref")).append('\n');
+        prompt.append("On screen: ").append(message.onScreen().filter(reader::canMention).orElse("nothing with a ref")).append('\n');
         List<String> cards = reader.cards(message.visible());
         prompt.append("Cards on screen:").append(cards.isEmpty() ? " none" : "").append('\n');
         cards.forEach(card -> prompt.append("- ").append(card).append('\n'));
@@ -1257,7 +1257,7 @@ public class AssistantService
         }
         message.ask().filter(AssistantAsk::web).ifPresent(ask -> prompt.append('\n').append(pages(ask)));
         message.onScreen().filter(_ -> AssistantHandoff.fromCard(message.onScreen())).ifPresent(card -> prompt.append('\n').append(handoff.messages(card)));
-        message.target().ifPresent(target -> prompt.append('\n').append(pointed(target)));
+        message.target().filter(target -> reader.canMention(target.ref())).ifPresent(target -> prompt.append('\n').append(pointed(target)));
         if (!message.files().isEmpty()) {
             prompt.append('\n').append(files.shown(message));
         }

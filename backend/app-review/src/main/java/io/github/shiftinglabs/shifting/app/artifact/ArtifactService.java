@@ -475,6 +475,7 @@ public class ArtifactService
         try {
             AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.of(artifact.workspaceId()));
             AgentLaneId lane = new AgentLaneId(model.configId());
+            agents.checkWorkspaceRead(artifact.workspaceId());
             agents.checkWorkspaceAccess(lane, Optional.of(artifact.workspaceId()));
             WorkflowAgentTasks.requireReady(agents, lane);
             models.validateSelection(lane.value(), model.model(), model.effort(), Optional.empty());
@@ -560,6 +561,7 @@ public class ArtifactService
     private LaneAgents.Answer converse(Run run, Artifact artifact, AgentModelSetting model, Checkout checkout, Optional<DiscussionSession> resume, String prompt)
     {
         AgentLaneId lane = new AgentLaneId(model.configId());
+        agents.checkWorkspaceRead(artifact.workspaceId());
         SessionOptions.Builder options = closedFiles.in(checkout.folder())
                 .model(model.model())
                 .instructions(INSTRUCTIONS)

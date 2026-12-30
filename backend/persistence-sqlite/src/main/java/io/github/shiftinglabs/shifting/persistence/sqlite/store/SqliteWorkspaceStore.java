@@ -131,6 +131,14 @@ public class SqliteWorkspaceStore
     }
 
     @Override
+    public List<WorkspaceHostingBinding> findHostingBindings(long repositoryId)
+    {
+        return repository.findHostingBindings(repositoryId).stream()
+                .map(row -> row.hostingBinding().orElseThrow())
+                .collect(toImmutableList());
+    }
+
+    @Override
     public Map<Long, Workspace> findByHostingRepositoryIds(Set<Long> repositoryIds)
     {
         if (repositoryIds.isEmpty()) {

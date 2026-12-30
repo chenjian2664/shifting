@@ -215,6 +215,7 @@ class TestAssistantConversation
             Files.createDirectories(scratch.resolve("provider"));
             return new TaskResources(scratch, scratch.resolve("events.jsonl"), scratch.resolve("blobs"));
         });
+        when(reader.canMention(any())).thenReturn(true);
         when(reader.running()).thenReturn(new AssistantReader.Page(new AssistantReader.Entries("running", ImmutableList.of()),
                 ImmutableMap.of("task:t1", Optional.of(TASK), "ws:ws1", Optional.empty())));
         when(reader.cards(anyList())).thenAnswer(call -> call.<List<String>>getArgument(0).stream().map(ref -> ref + ": Retry Warehouse commit · Allow Claude Bash")
@@ -499,6 +500,20 @@ class TestAssistantConversation
         assertThat(file).exists();
         assertThat(store.items(C1).getFirst().files()).isEqualTo(kept);
         assertThat(agent.opened()).isEmpty();
+    }
+
+    @Test
+    void hidesDeniedRepositoryReferencesAndSelectedCodeFromTheAssistant()
+    {
+        String ref = "pr:team/restricted#87";
+        when(reader.canMention(ref)).thenReturn(false);
+        AssistantTarget lines = new AssistantTarget(ref, "sample.ts", Optional.of("private example"));
+        assistant.send(C1, "Explain these lines", ImmutableList.of(), Optional.of(ref), "key-1", ImmutableList.of(), Optional.empty(),
+                Optional.of(AssistantItem.Intent.TASK), Optional.of(lines), () -> {});
+
+        waitForReply();
+        assertThat(prompts.getFirst()).contains("Explain these lines").doesNotContain(ref, "sample.ts", "private example");
+        assertThat(store.items(C1).getFirst().target()).contains(lines);
     }
 
     @Test

@@ -34,6 +34,9 @@ public interface AgentLanes
      */
     void checkWorkspaceAccess(AgentLaneId lane, Optional<String> workspaceId);
 
+    /** Check the task's workspace before preparing its checkout or admitting new input. */
+    void checkRepositoryAccess(String workspaceId, TaskId taskId, boolean write);
+
     /**
      * Checks the lane's CLI and account. Never throws for an unready lane: the status says what is wrong.
      *

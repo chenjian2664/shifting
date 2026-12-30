@@ -52,6 +52,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
+import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.core.memory.Memory;
 import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.rebase.BranchRebase;
@@ -179,9 +180,12 @@ class TestSqliteWorkspaceStore
             Workspace direct = create(direct("direct", 100, 0));
             Workspace first = create(fork("first", 200, 300, 1));
             Workspace second = create(fork("second", 400, 300, 2));
-            long directId = store.findHostingRepositoryId(direct.id()).orElseThrow();
-            long upstreamId = store.findHostingRepositoryId(first.id()).orElseThrow();
-            long forkId = store.findHostingBinding(first.id()).orElseThrow().selectedRepositoryId();
+            WorkspaceHostingBinding directBinding = store.findHostingBinding(direct.id()).orElseThrow();
+            WorkspaceHostingBinding firstBinding = store.findHostingBinding(first.id()).orElseThrow();
+            WorkspaceHostingBinding secondBinding = store.findHostingBinding(second.id()).orElseThrow();
+            long directId = directBinding.monitoredRepositoryId();
+            long upstreamId = firstBinding.monitoredRepositoryId();
+            long forkId = firstBinding.selectedRepositoryId();
             statistics.setStatisticsEnabled(true);
             long before = statistics.getPrepareStatementCount();
             assertThat(store.findByHostingRepositoryId(upstreamId)).contains(first);
@@ -197,6 +201,13 @@ class TestSqliteWorkspaceStore
             assertThat(store.findByHostingRepositoryId(upstreamId)).contains(second);
             assertThat(store.findByHostingRepositoryId(directId)).contains(direct);
             assertThat(store.findByHostingRepositoryId(forkId)).isEmpty();
+
+            before = statistics.getPrepareStatementCount();
+            assertThat(store.findHostingBindings(upstreamId)).containsExactlyInAnyOrder(firstBinding, secondBinding);
+            assertThat(statistics.getPrepareStatementCount() - before).isOne();
+            assertThat(store.findHostingBindings(forkId)).containsExactly(firstBinding);
+            assertThat(store.findHostingBindings(directId)).containsExactly(directBinding);
+            assertThat(store.findHostingBindings(Long.MAX_VALUE)).isEmpty();
         }
         finally {
             statistics.setStatisticsEnabled(enabled);
