@@ -225,8 +225,8 @@ export function parseAgentHistoryPage(value: unknown, expectedTaskId: string): A
   if (!fitsHistoryPage(rawEvents)) {
     throw new Error('History page exceeds its count or byte limit');
   }
-  const firstSequence = page.firstSequence === null ? null : integerValue(page.firstSequence, 'history.firstSequence');
-  const lastSequence = page.lastSequence === null ? null : integerValue(page.lastSequence, 'history.lastSequence');
+  const firstSequence = nullableInteger(page.firstSequence, 'history.firstSequence');
+  const lastSequence = nullableInteger(page.lastSequence, 'history.lastSequence');
   // Left-out streamed pieces leave gaps, never events outside the slice's own bounds.
   const events = parseAgentEventSequence(rawEvents, (firstSequence ?? 1) - 1, true);
   if (events.some((event) => event.taskId !== expectedTaskId)) throw new Error('History belongs to another task');
