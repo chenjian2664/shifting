@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.git;
 
+import io.github.shiftinglabs.shifting.app.access.RepositoryDisclosure;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 
 import java.io.IOException;
@@ -21,8 +22,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static java.nio.file.StandardOpenOption.APPEND;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** Plain git plumbing for tests that build throwaway repositories. */
 public final class GitTestSupport
@@ -30,6 +34,13 @@ public final class GitTestSupport
     private static final GitCommandRunner GIT = new GitCommandRunner();
 
     private GitTestSupport() {}
+
+    public static GitPublicationCheck publicationBlocking(GitCommandRunner runner, String workspaceId, String reference)
+    {
+        RepositoryDisclosure disclosure = mock(RepositoryDisclosure.class);
+        when(disclosure.forWorkspace(workspaceId)).thenReturn(text -> checkArgument(!text.contains(reference), "Private reference"));
+        return new GitPublicationCheck(runner, disclosure);
+    }
 
     public static String git(Path directory, String... arguments)
     {

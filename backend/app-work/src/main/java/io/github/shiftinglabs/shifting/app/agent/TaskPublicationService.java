@@ -29,11 +29,13 @@ import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
+import io.github.shiftinglabs.shifting.app.access.PublicationReview;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.ai.AgentAttribution;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -131,6 +133,7 @@ public class TaskPublicationService
     private final DevelopmentGitInspector git;
     private final WorkspaceHostingService hosting;
     private final HostingIntegrations integrations;
+    private final HostingPublication publication;
     private final TaskPullRequestOwnership ownership;
     private final PullRequestService pullRequests;
     private final PullRequestRefreshService refresh;
@@ -145,7 +148,7 @@ public class TaskPublicationService
     private final Set<TurnId> issueTurns = ConcurrentHashMap.newKeySet();
 
     public TaskPublicationService(TaskPullRequestReplacementService replacements, AgentTurnStore turns, QueuedInputStore queue, DevelopmentGitInspector git,
-            WorkspaceHostingService hosting, HostingIntegrations integrations, TaskPullRequestOwnership ownership, PullRequestService pullRequests,
+            WorkspaceHostingService hosting, HostingIntegrations integrations, HostingPublication publication, TaskPullRequestOwnership ownership, PullRequestService pullRequests,
             PullRequestRefreshService refresh, TaskTurnWords words, WorkItemPublicationService workItems, ObjectProvider<WorkOrigins> origins, CommentWordsService samples,
             ObjectProvider<DevelopmentFollowupCoordinator> followups, EarlyBackportStore early)
     {
@@ -156,6 +159,7 @@ public class TaskPublicationService
         this.git = requireNonNull(git, "git is null");
         this.hosting = requireNonNull(hosting, "hosting is null");
         this.integrations = requireNonNull(integrations, "integrations is null");
+        this.publication = requireNonNull(publication, "publication is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.refresh = requireNonNull(refresh, "refresh is null");
@@ -196,13 +200,19 @@ public class TaskPublicationService
             return new PreparedWrite("Nothing to push", () -> where + " is already at " + abbreviate(head) + "; nothing was pushed.", Optional.of("nothing to push"));
         }
         checkState(remote.isEmpty() || git.branchHeld(baseline.worktree(), remote.orElseThrow()), "The branch has commits this task never had; rebase onto them first");
-        String preview = "Push " + abbreviate(head) + " to " + where + remote.map(previous -> ", moving it from " + abbreviate(previous)).orElse(" as a new branch")
+        Optional<WorkspaceHostingRead> account = PublicationReview.required() ? Optional.of(hosting.captureRead(baseline.worktree().workspaceId())) : Optional.empty();
+        boolean review = account.isPresent();
+        String preview = "Push " + (review ? head : abbreviate(head)) + " to " + where
+                + remote.map(previous -> ", moving it from " + abbreviate(previous)).orElse(" as a new branch")
                 + baseline.route().assignedPullRequest().map(pr -> "\nUpdates PR #" + pr.number()).orElse("");
-        Optional<String> authorization = authorization(id, turnId, said, "push");
-        if (authorization.isEmpty() && publishesAfterTurn(id, turnId)) {
+        if (review) {
+            preview = baseline.route().server().webBaseUrl() + " as " + account.orElseThrow().login() + "\n" + preview;
+        }
+        Optional<String> authorization = review ? Optional.empty() : authorization(id, turnId, said, "push");
+        if (!review && authorization.isEmpty() && publishesAfterTurn(id, turnId)) {
             return leftToDelivery(id, turnId, preview, "Nothing was pushed now. This task's automation pushes " + abbreviate(head) + " to " + where);
         }
-        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> pushNow(id, turnId, baseline, head, remote, where)), authorization);
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> pushNow(id, turnId, baseline, account, remote, where)), authorization);
     }
 
     private PreparedWrite leftToDelivery(TaskId id, TurnId turnId, String preview, String said)
@@ -243,21 +253,29 @@ public class TaskPublicationService
         Optional<String> remote = facts.remoteHeadSha();
         boolean pushed = remote.filter(head::equals).isPresent();
         checkState(pushed || remote.isEmpty() || git.branchHeld(baseline.worktree(), remote.orElseThrow()), "The branch has commits this task never had; rebase onto them first");
-        String title = AgentAttribution.strip(request.title()).strip();
+        String title = early.withoutLinks(id.toString(), AgentAttribution.strip(request.title()).strip());
         checkState(!title.isBlank(), "The pull request title is only an attribution");
-        String body = AgentAttribution.strip(request.body());
+        String body = early.withoutLinks(id.toString(), route.server().provider().withoutCommands(AgentAttribution.strip(request.body())));
         String where = route.headRepository().fullName() + ":" + route.headBranch();
+        boolean review = PublicationReview.required();
+        String revision = pushed ? "" : ", pushing " + abbreviate(head) + " first";
+        if (review) {
+            revision = (pushed ? ", using " : ", pushing ") + head + " on " + route.server().webBaseUrl();
+        }
+        WorkspaceHostingRead account = hosting.captureRead(baseline.worktree().workspaceId());
         String preview = "Open a draft pull request from " + where + " into " + route.baseRepository().fullName() + ":" + route.baseBranch() + " as "
-                + hosting.captureRead(baseline.worktree().workspaceId()).login() + (pushed ? "" : ", pushing " + abbreviate(head) + " first") + ":\n\n" + title + "\n\n" + body;
-        Optional<String> authorization = said.filter(text -> PULL_REQUEST_REQUEST.matcher(UserWords.typed(text)).find())
+                + account.login() + revision + ":\n\n" + title + "\n\n" + body;
+        Optional<String> authorization = review ? Optional.empty() : said.filter(text -> PULL_REQUEST_REQUEST.matcher(UserWords.typed(text)).find())
                 .flatMap(_ -> authorization(id, turnId, said, "pr", "pull request"));
-        if (authorization.isEmpty() && publishesAfterTurn(id, turnId)) {
+        if (!review && authorization.isEmpty() && publishesAfterTurn(id, turnId)) {
             return leftToDelivery(id, turnId, preview, "Nothing was created now. This task's automation opens the draft pull request");
         }
-        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> createPullRequestNow(id, turnId, baseline, remote, where, title, body)), authorization);
+        return new PreparedWrite(preview, () -> withLock(operations.get(id),
+                () -> createPullRequestNow(id, turnId, baseline, remote, where, account, title, body)), authorization);
     }
 
-    private String createPullRequestNow(TaskId id, TurnId turnId, DevelopmentBaseline prepared, Optional<String> remote, String where, String title, String body)
+    private String createPullRequestNow(TaskId id, TurnId turnId, DevelopmentBaseline prepared, Optional<String> remote, String where,
+            WorkspaceHostingRead account, String publishTitle, String publishBody)
     {
         String head = prepared.local().headSha();
         DevelopmentPublicationRoute route = prepared.route();
@@ -268,15 +286,34 @@ public class TaskPublicationService
         DevelopmentPublicationFacts facts = git.inspectPublication(current.worktree(), route);
         checkState(facts.remoteHeadSha().equals(remote), "The remote branch moved after the pull request was prepared; ask again");
         checkState(DevelopmentFollowupCoordinator.matchingPr(route, facts).isEmpty(), "A pull request now tracks this branch; nothing was created");
-        String pushed = remote.filter(head::equals).isPresent() ? "" : pushNow(id, turnId, current, head, remote, where) + " ";
+        checkState(early.withoutLinks(id.toString(), publishTitle).equals(publishTitle) && early.withoutLinks(id.toString(), publishBody).equals(publishBody),
+                "The pull request text changed after it was prepared; ask again");
         WorkspaceHostingRead selected = hosting.captureRead(current.worktree().workspaceId());
+        requireSameAccount(account, selected);
         checkState(selected.session().access().server().equals(route.server()) && selected.repository().fullPath().equals(route.baseRepository().fullName()),
                 "The publication repository changed");
+        String pushed = "";
+        if (remote.filter(head::equals).isEmpty()) {
+            publication.check(selected.target(), route.headRepository().fullName(), route.headBranch(), route.baseBranch(), publishTitle, publishBody);
+            pushed = pushNow(id, turnId, current, Optional.of(account), remote, where) + " ";
+            selected = hosting.captureRead(current.worktree().workspaceId());
+            requireSameAccount(account, selected);
+        }
         HostingTarget target = selected.target();
+        requireTask(id, turnId);
         CreatedPullRequest created = integrations.of(target).writer().create(target, route.headRepository(), route.headBranch(), route.baseBranch(),
-                early.withoutLinks(id.toString(), title), early.withoutLinks(id.toString(), route.server().provider().withoutCommands(body)), true);
+                publishTitle, publishBody, true);
         ownership.opened(task, created.number());
         return pushed + "Created draft pull request " + created.url() + ".";
+    }
+
+    static void requireSameAccount(WorkspaceHostingRead prepared, WorkspaceHostingRead selected)
+    {
+        checkState(selected.session().accountId() == prepared.session().accountId() && selected.repository().id() == prepared.repository().id()
+                        && selected.repository().remoteId().equals(prepared.repository().remoteId())
+                        && selected.repository().fullPath().equals(prepared.repository().fullPath())
+                        && selected.session().access().server().equals(prepared.session().access().server()) && selected.login().equals(prepared.login()),
+                "The hosting account or repository changed; prepare a new update");
     }
 
     /** Closes the task's own open pull request, keeping its branch. */
@@ -727,9 +764,7 @@ public class TaskPublicationService
                         && ownership.linkedPullRequest(task).filter(link -> link.number() == number && link.repo().equalsIgnoreCase(prepared.repository().fullPath())).isPresent(),
                 "The task's linked pull request changed; prepare a new update");
         WorkspaceHostingRead selected = descriptionRead(workspaceId);
-        checkState(selected.session().accountId() == prepared.session().accountId() && selected.repository().id() == prepared.repository().id()
-                        && selected.session().access().server().equals(prepared.session().access().server()) && selected.login().equals(prepared.login()),
-                "The hosting account or repository changed; prepare a new update");
+        requireSameAccount(prepared, selected);
         PullRequestIdentity current = editableIdentity(selected, number);
         checkState(current.equals(original), "The pull request changed after the update was prepared; read it again");
         String body = description(selected, number);
@@ -783,12 +818,14 @@ public class TaskPublicationService
         }
     }
 
-    private String pushNow(TaskId id, TurnId turnId, DevelopmentBaseline prepared, String head, Optional<String> remote, String where)
+    private String pushNow(TaskId id, TurnId turnId, DevelopmentBaseline prepared, Optional<WorkspaceHostingRead> account, Optional<String> remote, String where)
     {
+        String head = prepared.local().headSha();
         DevelopmentBaseline current = git.capture(requireTask(id, turnId));
         checkState(current.route().equals(prepared.route()) && current.local().headSha().equals(head) && current.local().uncommittedFileCount() == 0,
                 "The task's branch or commit changed after the push was prepared; ask again");
         checkState(git.inspectPublication(current.worktree(), current.route()).remoteHeadSha().equals(remote), "The remote branch moved after the push was prepared; ask again");
+        account.ifPresent(reviewed -> requireSameAccount(reviewed, hosting.captureRead(current.worktree().workspaceId())));
         requireTask(id, turnId);
         git.pushDevelopmentHead(current.worktree(), current.route(), head, remote);
         checkState(git.inspectPublication(current.worktree(), current.route()).remoteHeadSha().filter(head::equals).isPresent(),

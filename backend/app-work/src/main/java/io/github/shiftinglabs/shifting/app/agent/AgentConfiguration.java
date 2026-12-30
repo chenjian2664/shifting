@@ -54,6 +54,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentStartupRecovery;
 import io.github.shiftinglabs.shifting.app.agent.runtime.CliLane;
@@ -256,6 +257,7 @@ public class AgentConfiguration
             BridgeResolver<ReviewBridge> reviewBridges,
             McpServerRegistry mcpServers,
             List<TaskTools> taskTools,
+            RepositoryAccess access,
             RepositorySignIn signIn,
             ObjectProvider<PrivateItems> privateItems,
             ObjectProvider<WorkOrigins> workOrigins,
@@ -289,7 +291,7 @@ public class AgentConfiguration
                         .privateGiven(task -> privateItems.getObject().given(task))
                         .hostClosed(task -> privateItems.getObject().hostClosed(task))
                         .closedFolders(task -> privateItems.getObject().closedFolders(task))
-                        .features(taskTools)
+                        .features(taskTools.stream().map(feature -> (TaskTools) new AuthorizedTaskTools(feature, taskStore, access)).collect(toImmutableList()))
                         .build(),
                 new ReviewTurnInputResolver()
                 {

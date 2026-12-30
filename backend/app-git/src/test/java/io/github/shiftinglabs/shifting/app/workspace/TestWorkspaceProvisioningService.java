@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.workspace;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.app.git.GitPublicationCheck;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
@@ -155,7 +156,7 @@ class TestWorkspaceProvisioningService
         Workspace workspace = store.create(workspace("remote-read", false));
         assertThat(service(store, routed).synchronizeCode(workspace.id()).successful()).isTrue();
         var managed = new ManagedWorkspaceGit(new WorkspacePaths(temporary.resolve("workspaces").toString()), routed,
-                mock(CredentialService.class), new InMemoryRemoteSourceStore());
+                mock(CredentialService.class), new InMemoryRemoteSourceStore(), mock(GitPublicationCheck.class));
         assertThat(managed.remoteBranchSha(workspace, "main")).contains(git(origin.bare(), "rev-parse", "refs/heads/main"));
         assertThat(managed.remoteBranchSha(workspace, "absent")).isEmpty();
         git(directPath(workspace), "remote", "set-url", "origin", CUSTOM_URL);
@@ -498,7 +499,8 @@ class TestWorkspaceProvisioningService
         CredentialService credentials = new CredentialService(global, mock(GhCliService.class), gitHub, hosting, store);
         WorkspacePaths paths = new WorkspacePaths(temporary.resolve("workspaces").toString());
         InMemoryRemoteSourceStore remoteSources = new InMemoryRemoteSourceStore();
-        WorkspaceProvisioningService service = new WorkspaceProvisioningService(store, new ManagedWorkspaceGit(paths, authenticated, credentials, remoteSources),
+        WorkspaceProvisioningService service = new WorkspaceProvisioningService(store,
+                new ManagedWorkspaceGit(paths, authenticated, credentials, remoteSources, mock(GitPublicationCheck.class)),
                 new WorkspaceRelationships(store, new InMemoryAppSettingsStore(), new ObjectMapper(), bothProviders()), remoteSources, hosting, Clock.fixed(NOW, ZoneOffset.UTC));
 
         assertThat(service.synchronizeCode(workspace.id()).successful()).isTrue();
@@ -541,7 +543,7 @@ class TestWorkspaceProvisioningService
         WorkspacePaths paths = new WorkspacePaths(temporary.resolve("workspaces").toString());
         return new WorkspaceProvisioningService(
                 store,
-                new ManagedWorkspaceGit(paths, git, credentials, remoteSources),
+                new ManagedWorkspaceGit(paths, git, credentials, remoteSources, mock(GitPublicationCheck.class)),
                 relationships,
                 remoteSources,
                 hosting,

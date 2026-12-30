@@ -174,6 +174,11 @@ public class GitHubPullRequestReadClient
         return discussions.findReviewThreadId(pat, pr, rootCommentId);
     }
 
+    public boolean containsReviewThread(String pat, PullRequestRef pr, String threadId)
+    {
+        return discussions.containsReviewThread(pat, pr, threadId);
+    }
+
     public Map<Long, String> findReviewThreadIds(String pat, PullRequestRef pr, Set<Long> rootCommentIds)
     {
         return discussions.findReviewThreadIds(pat, pr, rootCommentIds);

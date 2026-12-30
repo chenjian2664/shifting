@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubTeamActivityC
 import io.github.shiftinglabs.shifting.app.service.hosting.GitHubIssueClient;
 import io.github.shiftinglabs.shifting.app.service.hosting.GitHubPullRequestContentReader;
 import io.github.shiftinglabs.shifting.app.service.hosting.GitHubPullRequestDiscovery;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.core.hosting.HostingIntegration;
 import io.github.shiftinglabs.shifting.integration.github.GitHubIntegration;
 import io.github.shiftinglabs.shifting.integration.gitlab.GitLabIntegration;
@@ -31,27 +32,35 @@ import org.springframework.context.annotation.Configuration;
 import java.net.http.HttpClient;
 
 import static io.github.shiftinglabs.shifting.app.config.HttpClients.STAYS_ON_SERVER;
+import static java.util.Objects.requireNonNull;
 
 @Configuration
 public class HostingConfiguration
 {
+    private final HostingPublication publication;
+
+    public HostingConfiguration(HostingPublication publication)
+    {
+        this.publication = requireNonNull(publication, "publication is null");
+    }
+
     @Bean
     HostingIntegration gitHubHostingIntegration(GitHubHostingTransport transport, ObjectMapper mapper, GitHubPullRequestContentReader contents,
             GitHubPullRequestWriter writer, GitHubIssueClient issues, GitHubPullRequestDiscovery discovery, GitHubActionsClient actions, GitHubTeamActivityClient team)
     {
-        return GitHubIntegration.create(transport, mapper, contents, writer, issues, issues, discovery, actions, team);
+        return publication.guard(GitHubIntegration.create(transport, mapper, contents, writer, issues, issues, discovery, actions, team));
     }
 
     @Bean
     HostingIntegration gitLabHostingIntegration(@Qualifier(STAYS_ON_SERVER) HttpClient http, ObjectMapper mapper)
     {
-        return GitLabIntegration.create(http, mapper);
+        return publication.guard(GitLabIntegration.create(http, mapper));
     }
 
     /** Servers before GitLab 16.11; the registry picks it from the release read when an account is verified. */
     @Bean
     HostingIntegration gitLabLegacyHostingIntegration(@Qualifier(STAYS_ON_SERVER) HttpClient http, ObjectMapper mapper)
     {
-        return GitLabIntegration.createLegacy(http, mapper);
+        return publication.guard(GitLabIntegration.createLegacy(http, mapper));
     }
 }

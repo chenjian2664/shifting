@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.app.notices.ResultDigest;
 import io.github.shiftinglabs.shifting.app.review.ReviewPublicationService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
@@ -115,13 +116,14 @@ class TestAssistantPullRequests
             "/managed/repository", Optional.empty(), Optional.empty(), 0, NOW, NOW, HostingServer.GITHUB_COM);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final HostingIntegrations integrations = mock(HostingIntegrations.class);
+    private final HostingPublication publication = mock(HostingPublication.class);
     private final PullRequestContentReader contents = mock(PullRequestContentReader.class);
     private final PullRequestWriter writer = mock(PullRequestWriter.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final WorkItemService work = mock(WorkItemService.class);
     private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class);
     private final ReviewAnswers answers = mock(ReviewAnswers.class);
-    private final AssistantPullRequests pulls = new AssistantPullRequests(service, reviews, pullRequests, details, workspaces, tasks, integrations, ownership, work,
+    private final AssistantPullRequests pulls = new AssistantPullRequests(service, reviews, pullRequests, details, workspaces, tasks, integrations, publication, ownership, work,
             pullRequestTasks, answers);
 
     @BeforeEach

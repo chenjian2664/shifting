@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import io.github.shiftinglabs.shifting.agent.spi.UserWrite;
+import io.github.shiftinglabs.shifting.app.access.PublicationReview;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.DescriptionEdit;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.IssueRequest;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.PullRequestRequest;
@@ -101,7 +102,8 @@ public class PullRequestTools
             co-authorship or generated-with trailer. Shifting pushes the committed head first. It runs at once when the
             user's message in this turn asks to create or open the pull request, passed as words; otherwise, when this task's
             automation creates draft pull requests, it is left to that step after the turn, and anything else shows an Allow
-            once / Deny card with the complete pull request.
+            once / Deny card with the complete pull request. For a public task that used private information, pushes and
+            draft publication always require the user's one-time approval, even with explicit words or automation.
 
             To create an issue on this workspace's GitHub or GitLab server, use create_issue with its title and complete body.
             It goes to this workspace's repository, or to another one on the same server when repository gives its full path.
@@ -136,9 +138,9 @@ public class PullRequestTools
             changes nothing; do not retry without a new user request. Never use gh or the GitHub API for these, and never ask
             the user to do them by hand. Inspect a comment for private details before posting it to a public repository.
             """;
-    private static final String PUSH_DESCRIPTION = "Push this task's committed branch with Shifting's credentials. "
-            + "Runs at once on the user's own words in this turn; when the task's automation publishes pull requests, Shifting pushes after the turn "
-            + "instead of asking; else waits for an in-app Allow once / Deny approval; root agent only";
+    private static final String REVISION_APPROVAL = "A public task that used private information always needs Allow once. "
+            + "Otherwise Shifting follows the user's request or automation settings and asks when neither applies. Root agent only.";
+    private static final String PUSH_DESCRIPTION = "Push this task's committed branch with Shifting's credentials. " + REVISION_APPROVAL;
     private static final String CLOSE_DESCRIPTION = "Close this task's own open pull request, keeping its branch. "
             + "Runs at once on the user's own words in this turn, else waits for an in-app Allow once / Deny approval; root agent only";
     private static final String WORDS_SCHEMA = json(object(ImmutableMap.of("words", WORDS)));
@@ -166,9 +168,8 @@ public class PullRequestTools
             "workItemId", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 200),
             "words", WORDS)));
     private static final String ISSUE_ARGUMENTS = "Give title and body, optionally with repository, or workItemId alone, and optionally the user's words";
-    private static final String PULL_REQUEST_DESCRIPTION = "Open a draft pull request for this task's committed branch when none tracks it, pushing it first, "
-            + "with Shifting's credentials. Runs at once on the user's own words in this turn; when the task's automation creates draft pull requests, "
-            + "Shifting does it after the turn instead of asking; else waits for an in-app Allow once / Deny approval; root agent only";
+    private static final String PULL_REQUEST_DESCRIPTION = "Open a draft pull request for this task's committed branch when none tracks it, "
+            + "pushing it first with Shifting's credentials. " + REVISION_APPROVAL;
     private static final String PULL_REQUEST_SCHEMA = json(object(ImmutableMap.of(
             "title", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskPublicationService.MAXIMUM_PULL_REQUEST_TITLE_CHARACTERS),
             "body", ImmutableMap.of("type", "string", "maxLength", TaskPublicationService.MAXIMUM_PULL_REQUEST_BODY_CHARACTERS),
@@ -259,26 +260,29 @@ public class PullRequestTools
         return turn(task).orElseThrow(() -> new IllegalStateException(unavailable));
     }
 
-    /** Pushes only for the turn it was offered to: a late call must not push for the next one. */
+    /** A retained session can ask for a fresh review. A push without that review stays bound to its original turn. */
     private Tool push(Session session, TaskId task, TurnId turn)
     {
         UserWrite write = new UserWrite(PUSH_TOOL_NAME, "Push task branch", "Nothing was pushed.", "preview", SHORT_PREVIEW);
-        return onWords(session, write, PUSH_DESCRIPTION, "Push stopped", words -> publications.getObject().push(task, turn, words));
+        return onWords(write, PUSH_DESCRIPTION, "Push stopped", words -> {
+            TurnId requesting = PublicationReview.required() ? current(task, "Pushing is no longer available") : turn;
+            return PublicationReview.run(session, write, publications.getObject().push(task, requesting, words));
+        });
     }
 
-    /** Closes only for the turn it was offered to, as a push does. */
+    /** Closes only for the turn it was offered to. */
     private Tool close(Session session, TaskId task, TurnId turn)
     {
         UserWrite write = new UserWrite(CLOSE_TOOL_NAME, "Close task pull request", "Nothing was closed.", "preview", SHORT_PREVIEW);
-        return onWords(session, write, CLOSE_DESCRIPTION, "Close stopped", words -> publications.getObject().close(task, turn, words));
+        return onWords(write, CLOSE_DESCRIPTION, "Close stopped", words -> write.run(publications.getObject().close(task, turn, words), session.approvals()));
     }
 
-    private static Tool onWords(Session session, UserWrite write, String description, String stopped, Function<Optional<String>, PreparedWrite> prepare)
+    private static Tool onWords(UserWrite write, String description, String stopped, Function<Optional<String>, String> execute)
     {
         String refusal = write.tool() + " takes only the user's words, at most " + MAXIMUM_WORDS_CHARACTERS + " characters";
         return Tool.withSchema(write.tool(), description, WORDS_SCHEMA, arguments -> {
             Optional<String> words = words(require(arguments, refusal), refusal);
-            return naming(stopped, () -> write.run(prepare.apply(words), session.approvals()));
+            return naming(stopped, () -> execute.apply(words));
         });
     }
 
@@ -321,8 +325,8 @@ public class PullRequestTools
             Optional<String> words = words(input, PULL_REQUEST_ARGUMENTS, "title", "body");
             checkArgument(input.get("title").isTextual() && input.get("body").isTextual(), PULL_REQUEST_ARGUMENTS);
             PullRequestRequest request = new PullRequestRequest(input.get("title").textValue(), input.get("body").textValue());
-            return naming("Creating the pull request stopped", () -> write.run(
-                    publications.getObject().createPullRequest(task, current(task, "Creating pull requests is no longer available"), request, words), session.approvals()));
+            return naming("Creating the pull request stopped", () -> PublicationReview.run(session, write,
+                    publications.getObject().createPullRequest(task, current(task, "Creating pull requests is no longer available"), request, words)));
         });
     }
 

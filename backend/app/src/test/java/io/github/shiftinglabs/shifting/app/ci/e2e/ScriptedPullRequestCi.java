@@ -25,9 +25,12 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.hosting.HostingIntegration;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
+import io.github.shiftinglabs.shifting.core.hosting.HostingRepositories;
+import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingVersion;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestCi;
+import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -45,9 +48,14 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 import static com.google.common.base.Preconditions.checkState;
+import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
 import static io.github.shiftinglabs.shifting.app.utils.PullRequestRefUtil.parseRef;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** Scripted CI for every provider; logs go through the real shared log reader. */
 final class ScriptedPullRequestCi
@@ -65,16 +73,25 @@ final class ScriptedPullRequestCi
     /** The registry with this scripted CI in place of each provider's own. */
     static HostingIntegrations integrations(ObjectProvider<HostingIntegration> integrations, HostingIdentityStore identities, ScriptedPullRequestCi ci)
     {
+        HostingRepositories repositories = mock(HostingRepositories.class);
+        when(repositories.findByPath(any(), anyString())).thenAnswer(call -> remote(identities, identities.findRepositories(GITHUB_SERVER, call.getArgument(1)).getFirst()));
+        when(repositories.findById(any(), anyString())).thenAnswer(call -> remote(identities, identities.findRepository(GITHUB_SERVER, call.getArgument(1)).orElseThrow()));
         return new HostingIntegrations(integrations, identities)
         {
             @Override
             public HostingIntegration of(HostingProvider provider, Optional<HostingVersion> version)
             {
                 HostingIntegration real = super.of(provider, version);
-                return new HostingIntegration(real.provider(), real.since(), real.capabilities(), real.accounts(), real.repositories(), real.pullRequests(),
+                return new HostingIntegration(real.provider(), real.since(), real.capabilities(), real.accounts(), repositories, real.pullRequests(),
                         real.contents(), real.writer(), real.issues(), real.metadata(), real.discovery(), ci, real.team());
             }
         };
+    }
+
+    private static RemoteHostingRepository remote(HostingIdentityStore identities, HostingRepository repository)
+    {
+        return new RemoteHostingRepository(repository.remoteId(), repository.fullPath(), repository.webUrl(), repository.httpCloneUrl(),
+                repository.sshCloneUrl(), repository.defaultBranch(), identities.visibility(repository.id()));
     }
 
     synchronized void reset()

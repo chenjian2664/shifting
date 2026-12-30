@@ -40,6 +40,7 @@ import io.github.shiftinglabs.shifting.agent.core.WorktreeSnapshot;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
 import io.github.shiftinglabs.shifting.agent.spi.CiDescriptionProposal;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentStartupRecovery;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.pr.PullRequestTimelineService;
@@ -139,6 +140,7 @@ public class CiAutofixService
 
     private final CiAutofixStore store;
     private final WorkspaceHostingService hosting;
+    private final RepositoryAccess access;
     private final HostingIntegrations integrations;
     private final AgentTaskService taskService;
     private final AgentTurnService turnService;
@@ -181,12 +183,14 @@ public class CiAutofixService
             DevelopmentCiOwnership ownership,
             ObjectProvider<AgentStartupRecovery> recovery,
             TextOnlyHelper textOnly,
-            EarlyBackportStore early)
+            EarlyBackportStore early,
+            RepositoryAccess access)
     {
         this.early = requireNonNull(early, "early is null");
         this.textOnly = requireNonNull(textOnly, "textOnly is null");
         this.store = requireNonNull(store, "store is null");
         this.hosting = requireNonNull(hosting, "hosting is null");
+        this.access = requireNonNull(access, "access is null");
         this.integrations = requireNonNull(integrations, "integrations is null");
         this.taskService = requireNonNull(taskService, "taskService is null");
         this.turnService = requireNonNull(turnService, "turnService is null");
@@ -812,7 +816,8 @@ public class CiAutofixService
                 return stopDevelopmentRun(run, FinishReason.CANCELLED, "The development task closed; local and remote results were preserved");
             }
             // A finished run writes nothing, so it closes its own task even after the development task revoked it.
-            CiAutofixRun result = run.status() == Status.FINISHED ? advanceLocked(runId) : ownership.execute(run, () -> advanceOrPause(runId));
+            CiAutofixRun result = run.status() == Status.FINISHED ? advanceLocked(runId) : ownership.execute(run, () ->
+                    RepositoryAccess.as(access.actor(run.scope().workspaceId(), run.agentTaskId().or(run.scope()::parentTaskId))).call(() -> advanceOrPause(runId)));
             if (result.status() == Status.FINISHED) {
                 inheritedFailures.remove(result.id());
                 serverErrorsSince.remove(result.id());

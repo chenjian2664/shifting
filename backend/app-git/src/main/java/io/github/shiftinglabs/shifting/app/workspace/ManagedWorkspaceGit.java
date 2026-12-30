@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.io.MoreFiles;
 import com.google.common.io.RecursiveDeleteOption;
+import io.github.shiftinglabs.shifting.app.git.GitPublicationCheck;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner.Result;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
@@ -62,13 +63,15 @@ public class ManagedWorkspaceGit
     private final GitCommandRunner git;
     private final CredentialService credentials;
     private final RemoteSourceStore remoteSources;
+    private final GitPublicationCheck publication;
 
-    ManagedWorkspaceGit(WorkspacePaths paths, GitCommandRunner git, CredentialService credentials, RemoteSourceStore remoteSources)
+    ManagedWorkspaceGit(WorkspacePaths paths, GitCommandRunner git, CredentialService credentials, RemoteSourceStore remoteSources, GitPublicationCheck publication)
     {
         this.paths = requireNonNull(paths, "paths is null");
         this.git = requireNonNull(git, "git is null");
         this.credentials = requireNonNull(credentials, "credentials is null");
         this.remoteSources = requireNonNull(remoteSources, "remoteSources is null");
+        this.publication = requireNonNull(publication, "publication is null");
     }
 
     void provision(Workspace previous, Workspace current)
@@ -94,15 +97,16 @@ public class ManagedWorkspaceGit
     }
 
     /** Pushes one retained Shifting task branch to the persisted {@code origin} without force. */
-    public void pushBranch(Workspace workspace, String branch, String expectedSha)
+    public void pushBranch(Workspace workspace, String branch, String baseSha, String expectedSha, String... accompanyingText)
     {
         Path repository = requireBranchAt(workspace, branch, expectedSha);
-        String localRef = "refs/heads/" + branch;
+        publication.check(workspace.id(), repository, branch, baseSha, expectedSha, accompanyingText);
+        requireOrigin(workspace, repository);
         Result pushed = git.run(
                 repository,
                 NETWORK_TIMEOUT,
                 authenticationEnvironment(workspace),
-                ImmutableList.of("push", "--porcelain", "origin", localRef + ":refs/heads/" + branch));
+                ImmutableList.of("push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "origin", expectedSha + ":refs/heads/" + branch));
         requireGitSuccess(pushed, "push generated branch to origin");
     }
 
@@ -111,12 +115,15 @@ public class ManagedWorkspaceGit
     {
         requireNonNull(leaseSha, "leaseSha is null");
         Path repository = requireBranchAt(workspace, branch, expectedSha);
+        publication.check(workspace.id(), repository, branch, leaseSha, expectedSha);
+        requireOrigin(workspace, repository);
         String ref = "refs/heads/" + branch;
         Result pushed = git.run(
                 repository,
                 NETWORK_TIMEOUT,
                 authenticationEnvironment(workspace),
-                ImmutableList.of("push", "--porcelain", "--force-with-lease=" + ref + ":" + leaseSha, "origin", ref + ":" + ref));
+                ImmutableList.of("push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
+                        "--force-with-lease=" + ref + ":" + leaseSha, "origin", expectedSha + ":" + ref));
         requireGitSuccess(pushed, "replace generated branch on origin");
     }
 
@@ -133,7 +140,8 @@ public class ManagedWorkspaceGit
                 repository,
                 NETWORK_TIMEOUT,
                 authenticationEnvironment(workspace),
-                ImmutableList.of("push", "--porcelain", "--force-with-lease=" + ref + ":" + leaseSha, "origin", ":" + ref));
+                ImmutableList.of("push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
+                        "--force-with-lease=" + ref + ":" + leaseSha, "origin", ":" + ref));
         requireGitSuccess(deleted, "delete generated branch from origin");
     }
 
@@ -144,7 +152,6 @@ public class ManagedWorkspaceGit
         requireNonNull(expectedSha, "expectedSha is null");
         validateRouting(workspace);
         Path repository = requireOwnedCheckout(workspace);
-        requireOrigin(workspace, repository);
         Result head = git.run(repository, "rev-parse", "--verify", "refs/heads/" + branch + "^{commit}");
         requireGitSuccess(head, "inspect generated branch");
         if (!head.output().strip().equals(expectedSha)) {
@@ -171,6 +178,7 @@ public class ManagedWorkspaceGit
     {
         validateRouting(workspace);
         Path repository = requireOwnedCheckout(workspace);
+        publication.checkBranch(workspace.id(), branch);
         requireOrigin(workspace, repository);
         String ref = "refs/heads/" + branch;
         Result result = git.run(repository, PROBE_TIMEOUT, authenticationEnvironment(workspace),

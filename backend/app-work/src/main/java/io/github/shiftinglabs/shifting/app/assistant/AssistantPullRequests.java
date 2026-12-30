@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.notices.ResultDigest;
 import io.github.shiftinglabs.shifting.app.review.ReviewPublicationService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -89,14 +90,15 @@ class AssistantPullRequests
     private final WorkspaceStore workspaces;
     private final AgentTaskStore tasks;
     private final HostingIntegrations integrations;
+    private final HostingPublication publication;
     private final TaskPullRequestOwnership ownership;
     private final WorkItemService work;
     private final PullRequestTaskService pullRequestTasks;
     private final ReviewAnswers answers;
 
     AssistantPullRequests(PullRequestService service, ReviewPublicationService reviews, PullRequestStore pullRequests, PrDetailStore details, WorkspaceStore workspaces,
-            AgentTaskStore tasks, HostingIntegrations integrations, TaskPullRequestOwnership ownership, WorkItemService work, PullRequestTaskService pullRequestTasks,
-            ReviewAnswers answers)
+            AgentTaskStore tasks, HostingIntegrations integrations, HostingPublication publication, TaskPullRequestOwnership ownership, WorkItemService work,
+            PullRequestTaskService pullRequestTasks, ReviewAnswers answers)
     {
         this.service = requireNonNull(service, "service is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -105,6 +107,7 @@ class AssistantPullRequests
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.integrations = requireNonNull(integrations, "integrations is null");
+        this.publication = requireNonNull(publication, "publication is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.work = requireNonNull(work, "work is null");
         this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
@@ -406,6 +409,7 @@ class AssistantPullRequests
         PullRequestIdentity current = hosting.contents().identity(target, found.number());
         checkState(current.state() == PullRequestIdentity.State.OPEN && current.headSha().equals(pr.detail().headSha()), "It changed just now; look at it again");
         checkArgument(!current.headBranch().equals(branch), "It's already on %s", branch);
+        publication.check(target, branch);
         int number = hosting.contents().identitiesByHead(target, current.headRepository(), branch).stream()
                 .filter(earlier -> earlier.state() == PullRequestIdentity.State.OPEN && earlier.baseBranch().equals(current.baseBranch())
                         && earlier.headSha().equals(current.headSha()))
@@ -430,12 +434,13 @@ class AssistantPullRequests
                 Optional.of(found.repo() + "#" + number + " · #" + found.number() + "'s branch kept"), Optional.of(opens), found.repo() + "#" + number);
     }
 
-    private static int openOnBranch(HostingIntegration hosting, HostingTarget target, PullRequestIdentity current, String branch, String title, int previous)
+    private int openOnBranch(HostingIntegration hosting, HostingTarget target, PullRequestIdentity current, String branch, String title, int previous)
     {
+        String body = hosting.contents().description(target, previous);
+        publication.check(target, current.headRepository().fullName(), branch, current.baseBranch(), title, body);
         hosting.writer().createBranch(target, current.headRepository(), branch, current.headSha());
         try {
-            return hosting.writer().create(target, current.headRepository(), branch, current.baseBranch(), title, hosting.contents().description(target, previous),
-                    current.draft()).number();
+            return hosting.writer().create(target, current.headRepository(), branch, current.baseBranch(), title, body, current.draft()).number();
         }
         catch (RuntimeException failure) {
             throw new IllegalStateException("Made branch " + branch + ", but opening its pull request failed: " + failure.getMessage() + ". Ask again to retry",

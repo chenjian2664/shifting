@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import io.github.shiftinglabs.shifting.agent.spi.UserWrite;
+import io.github.shiftinglabs.shifting.app.access.PublicationReview;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -50,8 +51,9 @@ public class ReplacementTools
             When the user asks to replace this task's pull request under another branch name, use replace_task_pull_request.
             Supply the exact new branch name. Shifting prepares the replacement from this task's linked pull request and
             verified revision. When the user's message in this turn asks for the replacement, pass their exact words, including
-            the new branch name, in words, and Shifting replaces at once; otherwise it shows an in-app Allow once / Deny card and
-            waits for the answer. Do not ask the user to run git or gh commands or approve an action only in prose. Do not duplicate this operation through shell or HTTP.
+            the new branch name, in words. Shifting waits for an in-app Allow once / Deny card when those words are missing
+            or a public task used private information. Do not ask the user to run git or gh commands or approve an action only in prose.
+            Do not duplicate this operation through shell or HTTP.
             Shifting creates and verifies the replacement before closing the old pull request and keeps the replacement
             connected to this task. Report the returned result faithfully, including any partial completion.
             A denial or expired approval performs no replacement; preserve it and do not retry without a new user request.
@@ -59,7 +61,7 @@ public class ReplacementTools
             can be reconciled. Only the root agent may call this tool; helpers report their findings to the root.
             """;
     private static final String DESCRIPTION = "Replace this task's pull request under a new branch, keeping task tracking. "
-            + "Runs at once on the user's own words in this turn, else waits for an in-app Allow once / Deny approval; root agent only";
+            + "Waits for in-app approval when required. Only the root agent can replace a pull request.";
     private static final String SCHEMA = json(object(ImmutableMap.of(
             "branch", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 255), "words", WORDS), "branch"));
     private static final String ARGUMENTS =
@@ -100,7 +102,12 @@ public class ReplacementTools
             Optional<String> words = words(input, ARGUMENTS, "branch");
             JsonNode branch = input.path("branch");
             checkArgument(branch.isTextual() && !branch.asText().isBlank() && branch.asText().length() <= 255, ARGUMENTS);
-            return naming("Pull request replacement stopped", () -> WRITE.run(replacements.getObject().prepare(task, turn, branch.asText(), words), session.approvals()));
+            return naming("Pull request replacement stopped", () -> {
+                TurnId requesting = PublicationReview.required()
+                        ? turns.findActive(task).orElseThrow(() -> new IllegalStateException("The user turn ended before replacement")).id()
+                        : turn;
+                return PublicationReview.run(session, WRITE, replacements.getObject().prepare(task, requesting, branch.asText(), words));
+            });
         });
     }
 }

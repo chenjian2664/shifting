@@ -15,14 +15,18 @@ package io.github.shiftinglabs.shifting.app.companion;
 
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.CommentChange;
+import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.IssueComment;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.IssueState;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.MergeChange;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.ReactChange;
+import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.ReplyChange;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.RerunChange;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.ResolveChange;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.ReviewChange;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.ViewedChange;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestWriteClient;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -48,9 +52,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class TestCompanionHostingChanges
@@ -59,9 +65,11 @@ class TestCompanionHostingChanges
     private static final HostingRepository REPOSITORY = new HostingRepository(1, 1, "1", "owner/repo", URI.create("https://github.com/owner/repo"),
             URI.create("https://github.com/owner/repo.git"), Optional.empty(), Optional.of("main"));
     private final PullRequestService pulls = mock(PullRequestService.class);
+    private final GitHubPullRequestReadClient reads = mock(GitHubPullRequestReadClient.class);
     private final GitHubPullRequestWriteClient github = mock(GitHubPullRequestWriteClient.class);
     private final UnsavedPullRequests unsaved = mock(UnsavedPullRequests.class);
-    private final CompanionHostingChanges changes = new CompanionHostingChanges(pulls, github, unsaved);
+    private final HostingPublication publication = mock(HostingPublication.class);
+    private final CompanionHostingChanges changes = new CompanionHostingChanges(pulls, reads, github, unsaved, publication);
 
     @Test
     void mergesAsTheMacDoesAndSaysWhetherItMergedOrQueued()
@@ -91,10 +99,33 @@ class TestCompanionHostingChanges
         verify(github).setFileViewed("pat", "PR_7", "src/app.ts", true);
         assertThat(changes.pullRequest(route, HEAD, null, new RerunChange(77))).isEqualTo("rerun");
         verify(github).rerunJob("pat", RepoRef.of("owner", "repo"), 77);
+        when(reads.containsReviewThread("pat", PullRequestRef.of("owner", "repo", 7), "PRRT_1")).thenReturn(true);
         assertThat(changes.pullRequest(route, HEAD, null, new ResolveChange("PRRT_1", false))).isEqualTo("unresolved");
         verify(github).setReviewThreadResolved("pat", "PRRT_1", false);
         assertThat(changes.issue(route.target(), 160, new IssueState(Optional.empty()))).isEqualTo("reopened");
         verify(github).setIssueState("pat", PullRequestRef.of("owner", "repo", 160), Optional.empty());
+    }
+
+    @Test
+    void checksDirectGitHubWritesBeforeSendingAnyWords()
+    {
+        PullRequestRead route = route(HostingProvider.GITHUB, "https://github.com", "https://api.github.com");
+        doThrow(new IllegalArgumentException("Private content")).when(publication).check(route.target(), "DEMO-7");
+        assertThatThrownBy(() -> changes.issue(route.target(), 7, new IssueComment("DEMO-7"))).hasMessage("Private content");
+        assertThatThrownBy(() -> changes.pullRequest(route, HEAD, null, new ReplyChange("PRRT_1", "DEMO-7"))).hasMessage("Private content");
+        verifyNoInteractions(github);
+    }
+
+    @Test
+    void theThreadMustBelongToTheCheckedDestination()
+    {
+        PullRequestRead route = route(HostingProvider.GITHUB, "https://github.com", "https://api.github.com");
+        ReplyChange reply = new ReplyChange("PRRT_2", "Thanks");
+        assertThatThrownBy(() -> changes.pullRequest(route, HEAD, null, reply)).isInstanceOf(CompanionRefused.class);
+        verifyNoInteractions(github);
+        when(reads.containsReviewThread("pat", PullRequestRef.of("owner", "repo", 7), reply.thread())).thenReturn(true);
+        assertThat(changes.pullRequest(route, HEAD, null, reply)).isEqualTo("replied");
+        verify(github).replyToReviewThread("pat", reply.thread(), reply.body());
     }
 
     @Test

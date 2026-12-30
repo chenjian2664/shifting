@@ -15,6 +15,9 @@ package io.github.shiftinglabs.shifting.app.cherrypick;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Actor;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Role;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -111,11 +114,15 @@ class TestWorkspacePullRequestService
     {
         Fixture fixture = fixture(directWorkspace(), true);
         BackportChain chain = chain(fixture);
+        Mockito.doAnswer(_ -> {
+            assertThat(RepositoryAccess.caller().taskId()).contains("destination-task");
+            return null;
+        }).when(fixture.git()).pushBranch(fixture.workspace(), WORK_BRANCH, PARENT_SHA, PARENT_SHA, "PR title", "PR body");
 
         int result = fixture.service().deliverChain(chain.id(), 0, false);
         int repeated = fixture.service().deliverChain(chain.id(), 0, false);
 
-        verify(fixture.git()).pushBranch(fixture.workspace(), WORK_BRANCH, PARENT_SHA);
+        verify(fixture.git()).pushBranch(fixture.workspace(), WORK_BRANCH, PARENT_SHA, PARENT_SHA, "PR title", "PR body");
         verify(fixture.pullRequests(), times(1)).create(
                 argThat(target -> target.repository().fullPath().equals("owner/project")), eq(RepoRef.of("owner", "project")), eq(WORK_BRANCH), eq("main"),
                 eq("PR title"), eq("PR body"), eq(false));
@@ -127,6 +134,20 @@ class TestWorkspacePullRequestService
     }
 
     @Test
+    void disclosureRejectionStopsTheBackportBeforeRecordingAPushOrOpeningAPullRequest()
+    {
+        Fixture fixture = fixture(forkWorkspace(), true);
+        BackportChain chain = chain(fixture);
+        doThrow(new IllegalArgumentException("Private reference")).when(fixture.git())
+                .pushBranch(fixture.workspace(), WORK_BRANCH, PARENT_SHA, PARENT_SHA, "PR title", "PR body");
+
+        assertThatThrownBy(() -> fixture.service().deliverChain(chain.id(), 0, false)).hasMessage("Private reference");
+
+        assertThat(fixture.executions().find(fixture.executionId()).orElseThrow().delivery()).isEmpty();
+        verifyNoInteractions(fixture.pullRequests(), fixture.pullRequestCatalog(), fixture.ciAutofix());
+    }
+
+    @Test
     void forkDeliveryPushesForkOriginAndTargetsUpstream()
     {
         Fixture fixture = fixture(forkWorkspace(), true);
@@ -134,7 +155,7 @@ class TestWorkspacePullRequestService
 
         assertThat(fixture.service().deliverChain(chain.id(), 0, false)).isEqualTo(12);
 
-        verify(fixture.git()).pushBranch(fixture.workspace(), WORK_BRANCH, PARENT_SHA);
+        verify(fixture.git()).pushBranch(fixture.workspace(), WORK_BRANCH, PARENT_SHA, PARENT_SHA, "PR title", "PR body");
         verify(fixture.pullRequests()).create(
                 argThat(target -> target.repository().fullPath().equals("upstream/project")), eq(RepoRef.of("contributor", "project")), eq(WORK_BRANCH), eq("main"),
                 eq("PR title"), eq("PR body"), eq(false));
@@ -152,7 +173,7 @@ class TestWorkspacePullRequestService
 
         assertThat(fixture.service().deliverChain(chain.id(), 0, false)).isEqualTo(12);
 
-        verify(fixture.git()).pushBranch(fixture.workspace(), WORK_BRANCH, PARENT_SHA);
+        verify(fixture.git()).pushBranch(fixture.workspace(), WORK_BRANCH, PARENT_SHA, PARENT_SHA, "PR title", "PR body");
         verify(fixture.pullRequests()).create(
                 argThat(target -> target.repository().fullPath().equals("upstream/project")), eq(RepoRef.of("contributor", "project")), eq(WORK_BRANCH), eq("release/478"),
                 eq("PR title"), eq("PR body"), eq(false));
@@ -213,7 +234,7 @@ class TestWorkspacePullRequestService
 
         assertThat(fixture.service().deliverChain(chain.id(), 0, false)).isEqualTo(12);
 
-        verify(fixture.git(), never()).pushBranch(any(), any(), any());
+        verify(fixture.git(), never()).pushBranch(any(), any(), any(), any(), any(String[].class));
         verify(fixture.pullRequests()).create(any(), eq(RepoRef.of("owner", "project")), eq(WORK_BRANCH), eq("main"), eq("PR title"), eq("PR body"), eq(false));
         verifyNoInteractions(fixture.ciAutofix());
     }
@@ -245,7 +266,7 @@ class TestWorkspacePullRequestService
         Mockito.doAnswer(_ -> {
             saved.set(chain.withState(BackportChain.State.STOPPING, Optional.of("Stop"), NOW));
             return null;
-        }).when(fixture.git()).pushBranch(any(), any(), any());
+        }).when(fixture.git()).pushBranch(any(), any(), any(), any(), any(String[].class));
         assertThatThrownBy(() -> fixture.service().deliverChain(chain.id(), 0, false)).hasMessageContaining("stopped or blocked");
         verify(fixture.pullRequests(), never()).create(any(), any(), any(), any(), any(), any(), anyBoolean());
         verifyNoInteractions(fixture.ciAutofix());
@@ -262,7 +283,7 @@ class TestWorkspacePullRequestService
                 new PullRequestIdentity(PullRequestRef.of(repo.owner(), repo.repo(), 12), "https://github.com/owner/project/pull/12",
                         repo, WORK_BRANCH, PARENT_SHA, repo, "main", SHA, PullRequestIdentity.State.OPEN, false, "owner")));
         assertThat(fixture.service().deliverChain(chain.id(), 0, true)).isEqualTo(12);
-        verify(fixture.git(), never()).pushBranch(any(), any(), any());
+        verify(fixture.git(), never()).pushBranch(any(), any(), any(), any(), any(String[].class));
         verifyNoInteractions(fixture.pullRequests());
         verifyNoInteractions(fixture.ciAutofix());
     }
@@ -298,7 +319,7 @@ class TestWorkspacePullRequestService
         when(fixture.git().remoteBranchSha(any(), any())).thenReturn(Optional.empty(), Optional.of(SHA));
         assertThatThrownBy(() -> fixture.service().deliverChain(chain.id(), 0, true)).hasMessageContaining("Remote result unknown");
         assertThatThrownBy(() -> fixture.service().deliverChain(chain.id(), 0, true)).hasMessageContaining("Remote result unknown");
-        verify(fixture.git(), never()).pushBranch(any(), any(), any());
+        verify(fixture.git(), never()).pushBranch(any(), any(), any(), any(), any(String[].class));
         verifyNoInteractions(fixture.pullRequests(), fixture.reads(), fixture.ciAutofix());
     }
 
@@ -325,7 +346,7 @@ class TestWorkspacePullRequestService
 
         assertThat(fixture.executions().find(execution.id()).orElseThrow().delivery().orElseThrow().pullRequestNumber()).isEmpty();
         verify(fixture.pullRequests(), times(1)).create(any(), any(), any(), any(), any(), any(), anyBoolean());
-        verify(fixture.git(), times(1)).pushBranch(any(), any(), any());
+        verify(fixture.git(), times(1)).pushBranch(any(), any(), any(), any(), any(String[].class));
         verifyNoInteractions(fixture.ciAutofix(), fixture.pullRequestCatalog());
     }
 
@@ -347,7 +368,7 @@ class TestWorkspacePullRequestService
 
         assertThat(recovered.delivery().orElseThrow().pullRequestNumber()).contains(12);
         verify(fixture.pullRequests(), times(1)).create(any(), any(), any(), any(), any(), any(), anyBoolean());
-        verify(fixture.git(), times(1)).pushBranch(any(), any(), any());
+        verify(fixture.git(), times(1)).pushBranch(any(), any(), any(), any(), any(String[].class));
         verify(fixture.ciAutofix()).start(argThat(command -> command.pullRequestNumber() == 12),
                 argThat(identity -> identity.baseBranch().equals("release") && identity.headSha().equals(PARENT_SHA)));
     }
@@ -492,6 +513,8 @@ class TestWorkspacePullRequestService
         WorkspaceRelationships relationships = mock(WorkspaceRelationships.class);
         BackportChainStore chains = mock(BackportChainStore.class);
         TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+        RepositoryAccess permissions = mock(RepositoryAccess.class);
+        when(permissions.actor(eq("workspace"), any())).thenAnswer(call -> new Actor(Optional.of(Role.PUBLIC_AGENT), call.getArgument(1), Optional.of("workspace")));
         WorkspacePullRequestService service = new WorkspacePullRequestService(
                 workspaceStore,
                 executionStore,
@@ -502,7 +525,7 @@ class TestWorkspacePullRequestService
                 pullRequestCatalog,
                 ciAutofix,
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                relationships, chains, ownership);
+                relationships, chains, ownership, permissions);
         return new Fixture(
                 service,
                 workspace,
@@ -537,6 +560,7 @@ class TestWorkspacePullRequestService
                         ImmutableList.of(item),
                         false,
                         NOW)
+                .withAgentTask("destination-task", NOW)
                 .finish(FinishReason.COMPLETED, "Done", NOW);
     }
 

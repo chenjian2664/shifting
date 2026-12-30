@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.hash.Hashing;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.app.git.GitPublicationCheck;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner.Result;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
@@ -55,11 +56,13 @@ public class CiGitService
 
     private final GitCommandRunner runner;
     private final CredentialService credentials;
+    private final GitPublicationCheck publication;
 
-    CiGitService(GitCommandRunner runner, CredentialService credentials)
+    CiGitService(GitCommandRunner runner, CredentialService credentials, GitPublicationCheck publication)
     {
         this.runner = requireNonNull(runner, "runner is null");
         this.credentials = requireNonNull(credentials, "credentials is null");
+        this.publication = requireNonNull(publication, "publication is null");
     }
 
     /** Fetches the reported base SHA and points a private branch at it without moving the PR branch. */
@@ -175,6 +178,7 @@ public class CiGitService
             if (!fingerprint.equals(journal.localFingerprint())) {
                 return CiPushResult.failed(REJECTED, "Local Git fingerprint changed after inspection");
             }
+            publication.check(command.workspaceId(), worktree, command.remoteHeadRef(), journal.expectedRemoteSha(), head);
 
             worktree = validateWorktree(command.worktree(), command.physicalRepository(), command.webBaseUrl(), command.localBranch());
             requireCleanAndResolved(worktree);
@@ -189,7 +193,7 @@ public class CiGitService
                     pushArguments(command.remote(), command.remoteHeadRef(), journal.expectedRemoteSha(), journal.localHeadSha(), descendant));
             return reconcilePush(worktree, command.remote(), command.remoteHeadRef(), journal, push, environment);
         }
-        catch (GitProblem problem) {
+        catch (GitProblem | IllegalArgumentException problem) {
             return CiPushResult.failed(REJECTED, problem.getMessage());
         }
     }

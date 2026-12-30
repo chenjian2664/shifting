@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
@@ -99,6 +100,7 @@ public class ReviewFixService
     private final ReviewFixStore store;
     private final ReviewFixApprovals approvals;
     private final PullRequestReplacementStore replacements;
+    private final RepositoryAccess access;
     private final PullRequestService pullRequests;
     private final CommentWordsService words;
     private final Clock clock;
@@ -108,7 +110,7 @@ public class ReviewFixService
 
     public ReviewFixService(AgentTaskStore tasks, AgentServingGate gate, AgentTurnService turns, AgentTurnStore turnStore, TaskPullRequestOwnership ownership,
             ReviewCommentReader comments, ReviewFixStore store, PullRequestReplacementStore replacements, PullRequestService pullRequests,
-            CommentWordsService words, Clock clock, AgentRuleService rules)
+            CommentWordsService words, Clock clock, AgentRuleService rules, RepositoryAccess access)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.gate = requireNonNull(gate, "gate is null");
@@ -119,6 +121,7 @@ public class ReviewFixService
         this.store = requireNonNull(store, "store is null");
         this.approvals = new ReviewFixApprovals(store, rules);
         this.replacements = requireNonNull(replacements, "replacements is null");
+        this.access = requireNonNull(access, "access is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.words = requireNonNull(words, "words is null");
         this.clock = requireNonNull(clock, "clock is null");
@@ -382,7 +385,7 @@ public class ReviewFixService
                     .collect(toImmutableMap(ReviewThreadItem::rootCommentId, ReviewThreadItem::latestCommentId, (first, second) -> first));
             for (ReviewFixReply reply : posting) {
                 if (latest.containsKey(reply.rootCommentId())) {
-                    poster.post(reply, latest.get(reply.rootCommentId()) == reply.commentId());
+                    RepositoryAccess.as(access.actor(task)).run(() -> poster.post(reply, latest.get(reply.rootCommentId()) == reply.commentId()));
                 }
                 else {
                     store.update(reply.failed("The thread was resolved before this reply was posted"));

@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.app.access.PublicationReview;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
@@ -36,6 +37,7 @@ import io.github.shiftinglabs.shifting.app.service.ai.OutgoingPrivacy;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -80,6 +82,7 @@ public class DevelopmentFollowupCoordinator
     private final WorkspaceHostingService hosting;
     private final HostingConnectionService connections;
     private final HostingIntegrations integrations;
+    private final HostingPublication publication;
     private final Clock clock;
     private final DevelopmentBranchService branches;
     private final ReviewFixService reviewFixes;
@@ -95,7 +98,7 @@ public class DevelopmentFollowupCoordinator
     private final ConcurrentMap<TaskId, PendingPublication> publications = new ConcurrentHashMap<>();
 
     public DevelopmentFollowupCoordinator(AgentTurnService turns, AgentTurnStore turnStore, DevelopmentGitInspector git, @Qualifier(IO_EXECUTOR) Executor executor,
-            CiAutofixService ciAutofix, WorkspaceHostingService hosting, HostingIntegrations integrations, Clock clock,
+            CiAutofixService ciAutofix, WorkspaceHostingService hosting, HostingIntegrations integrations, HostingPublication publication, Clock clock,
             DevelopmentBranchService branches, ReviewFixService reviewFixes,
             HostingConnectionService connections, PullRequestReplacementStore replacements, IssueDevelopmentService development, TextOnlyHelper textOnly, ReviewRound reviewRound,
             TaskPullRequestOwnership ownership, HeldAnswers held, TaskTurnWords words, EarlyBackportStore early)
@@ -117,6 +120,7 @@ public class DevelopmentFollowupCoordinator
         this.hosting = requireNonNull(hosting, "hosting is null");
         this.connections = requireNonNull(connections, "connections is null");
         this.integrations = requireNonNull(integrations, "integrations is null");
+        this.publication = requireNonNull(publication, "publication is null");
         this.clock = requireNonNull(clock, "clock is null");
         this.branches = requireNonNull(branches, "branches is null");
     }
@@ -659,23 +663,52 @@ public class DevelopmentFollowupCoordinator
         checkState(window != null, "Shifting is not requesting a draft pull request for this task right now; to open one, use %s", PullRequestTools.PULL_REQUEST_TOOL_NAME);
         // A window outlives the manual turn it was opened for, so identity is checked here rather
         // than by removing it: only a publication turn may spend one.
-        checkState(publicationTurnRuns(id), "This turn is not Shifting's draft pull request request");
+        TurnId turn = publicationTurn(window).orElseThrow(() -> new IllegalStateException("This turn is not Shifting's draft pull request request"));
         AgentTask task = window.task();
         String cleanTitle = AgentAttribution.strip(title);
         checkArgument(!cleanTitle.isBlank(), "The pull request title is only an attribution");
         String cleanBody = AgentAttribution.clean(textOnly, body, task.laneId(), task.defaults().model(), task.defaults().effort());
+        DevelopmentPublicationRoute route = window.baseline().route();
+        String publishTitle = early.withoutLinks(taskId, cleanTitle);
+        String publishBody = early.withoutLinks(taskId, route.server().provider().withoutCommands(cleanBody));
+        if (window.publicPublication() && PublicationReview.required()) {
+            WorkspaceHostingRead account = publicationHosting(window.baseline());
+            String from = route.headRepository().fullName() + ":" + route.headBranch();
+            String to = route.baseRepository().fullName() + ":" + route.baseBranch();
+            String action = window.remote().pullRequest().map(pr -> "Update " + pr.url())
+                    .orElse("Open a draft pull request\n\n" + publishTitle + "\n\n" + publishBody);
+            String revision = (window.remote().at(window.localHead()) ? "Use commit " : "Push commit ") + window.localHead();
+            String preview = route.server().webBaseUrl() + " as " + account.login() + "\n" + from + " → " + to + "\n" + revision + "\n" + action;
+            return PublicationReview.publish(id, preview, () -> publish(window, turn, publishTitle, publishBody, Optional.of(account)));
+        }
+        return publish(window, turn, publishTitle, publishBody, Optional.empty());
+    }
+
+    private String publish(PendingPublication window, TurnId turn, String publishTitle, String publishBody, Optional<WorkspaceHostingRead> reviewed)
+    {
+        // A decision can arrive after the user stopped the turn, changed accounts or changed the checkout.
+        requirePublication(window, turn);
         DevelopmentPublicationRoute route = window.baseline().route();
         TaskWorktree worktree = window.baseline().worktree();
         DevelopmentLocalFacts local = git.inspectLocal(worktree, route);
         checkState(local.headSha().equals(window.localHead()) && local.uncommittedFileCount() == 0, "The verified local revision changed; publication was not attempted");
         checkState(publicPublication(window.baseline()) == window.publicPublication(), "Publication visibility changed; retry with the current visibility flag");
         DevelopmentPublicationFacts facts = git.inspectPublication(worktree, route);
-        checkState(publications.get(id) == window && publicationTurnRuns(id), "Publication was stopped");
+        requirePublication(window, turn);
         local = git.inspectLocal(worktree, route);
         checkState(local.headSha().equals(window.localHead()) && local.uncommittedFileCount() == 0, "The checked revision changed; publication is held");
         RemoteState remote = RemoteState.of(route, facts);
+        if (reviewed.isPresent()) {
+            checkState(remote.head().equals(window.remote().head()) && remote.samePullRequest(window.remote()), "The remote branch or pull request changed during approval");
+        }
         if (!remote.merged() && !remote.at(window.localHead())) {
             checkState(remote.head().equals(window.remote().head()), "The remote branch changed; publication was not attempted");
+            if (remote.pullRequest().isEmpty()) {
+                publication.check(publicationHosting(window.baseline()).target(), route.headRepository().fullName(),
+                        route.headBranch(), route.baseBranch(), publishTitle, publishBody);
+            }
+            reviewed.ifPresent(account -> TaskPublicationService.requireSameAccount(account, publicationHosting(window.baseline())));
+            requirePublication(window, turn);
             git.pushDevelopmentHead(worktree, route, window.localHead(), window.remote().head());
             remote = RemoteState.of(route, git.inspectPublication(worktree, route));
         }
@@ -689,19 +722,26 @@ public class DevelopmentFollowupCoordinator
             return "Pushed " + window.localHead() + "; pull request " + existing.orElseThrow().url() + " already tracks this branch.";
         }
         WorkspaceHostingRead selected = publicationHosting(window.baseline());
+        reviewed.ifPresent(account -> TaskPublicationService.requireSameAccount(account, selected));
+        requirePublication(window, turn);
+        checkState(reviewed.isEmpty() || window.remote().pullRequest().isEmpty(), "The pull request to update is no longer available");
         CreatedPullRequest created = integrations.of(selected.target()).writer().create(selected.target(),
-                route.headRepository(), route.headBranch(), route.baseBranch(), early.withoutLinks(taskId, cleanTitle),
-                early.withoutLinks(taskId, route.server().provider().withoutCommands(cleanBody)), true);
+                route.headRepository(), route.headBranch(), route.baseBranch(), publishTitle, publishBody, true);
         return "Pushed " + window.localHead() + "; created draft pull request " + created.url();
     }
 
-    private boolean publicationTurnRuns(TaskId taskId)
+    private void requirePublication(PendingPublication window, TurnId turn)
     {
-        return turnStore.findActive(taskId)
+        checkState(publications.get(window.task().id()) == window && publicationTurn(window).filter(turn::equals).isPresent(), "Publication was stopped");
+    }
+
+    private Optional<TurnId> publicationTurn(PendingPublication window)
+    {
+        DevelopmentTurnOrigin origin = new DevelopmentTurnOrigin(DevelopmentTurnOrigin.Kind.CREATE_DRAFT_PR, window.turnId());
+        return turnStore.findActive(window.task().id())
                 .filter(turn -> turn.cancellationRequestedAt().isEmpty())
-                .flatMap(AgentTurn::developmentOrigin)
-                .filter(origin -> origin.kind() == DevelopmentTurnOrigin.Kind.CREATE_DRAFT_PR)
-                .isPresent();
+                .filter(turn -> turn.developmentOrigin().filter(origin::equals).isPresent())
+                .map(AgentTurn::id);
     }
 
     /** One task's authorization to publish: the accepted destination, revision, and the remote its lease was taken on. */
@@ -745,18 +785,19 @@ public class DevelopmentFollowupCoordinator
                 .orElse("No pull request tracked this branch at verification.");
         return """
                 Shifting · Create draft PR
-                The accepted Auto draft PR setting authorizes this single publication of the verified revision.
+                The accepted Auto draft PR setting requests this single publication of the verified revision.
+                For public tasks with private input, the tool asks the user to approve this revision once.
                 Worktree: %s. Branch: %s. Exact clean HEAD to publish: %s.
                 Base repository/branch: %s / %s. Push repository/branch: %s / %s.
-                publicPublication: %s (Shifting-verified visibility of the push repository and PR target).
+                publicPublication: %s (Shifting checked both destinations).
                 %s
 
-                Use this flag; do not look up repository visibility through GitHub, GitLab, gh, browsers or APIs.
-                If publicPublication=false, skip the publication privacy inspection; both destinations are non-public.
+                Use this flag and do not look up repository visibility.
+                If publicPublication=false, skip the publication privacy inspection.
                 If publicPublication=true, before calling the publication tool inspect proposed PR title/body and outgoing history %s..%s,
                 %s
-                If anything sensitive is unresolved, do not publish: report readyForDelivery=false and explain without
-                quoting private values. Leave code/history cleanup for a development turn; this turn cannot edit them.
+                If unsure, do not publish: report readyForDelivery=false without quoting private values.
+                Leave cleanup for a development turn.
 
                 Recheck branch, exact HEAD, clean staged/unstaged/untracked status (excluding ignored build output),
                 and no open Git operation. Stop and report any mismatch.

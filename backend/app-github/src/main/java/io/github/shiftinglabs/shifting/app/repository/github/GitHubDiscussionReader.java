@@ -580,6 +580,11 @@ final class GitHubDiscussionReader
         return findReviewThreadIds(pat, pr, ImmutableSet.of(rootCommentId)).get(rootCommentId);
     }
 
+    boolean containsReviewThread(String pat, PullRequestRef pr, String threadId)
+    {
+        return fetchReviewThreadsByRoot(pat, pr).values().stream().anyMatch(thread -> thread.id().filter(threadId::equals).isPresent());
+    }
+
     /** The thread of each root comment, in the order asked, from one scan of the pull request's threads. */
     Map<Long, String> findReviewThreadIds(String pat, PullRequestRef pr, Set<Long> rootCommentIds)
     {

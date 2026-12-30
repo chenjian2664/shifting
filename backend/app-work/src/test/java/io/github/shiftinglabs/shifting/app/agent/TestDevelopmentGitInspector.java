@@ -74,6 +74,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.git;
+import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.publicationBlocking;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.integrations;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.pullRequests;
@@ -150,7 +151,8 @@ class TestDevelopmentGitInspector
         task = created(worktree.taskId(), true, "Development test", TitleSource.USER, AgentLaneId.CODEX_CLI,
                 worktree, AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW);
         inspector = new DevelopmentGitInspector(worktreeService, workspaces, git, credentials,
-                integrations(pullRequests(HostingProvider.GITHUB, pullRequests, mock(PullRequestWriter.class))), hosting, assignments, cachedPullRequests);
+                integrations(pullRequests(HostingProvider.GITHUB, pullRequests, mock(PullRequestWriter.class))), hosting, assignments, cachedPullRequests,
+                publicationBlocking(git, WORKSPACE_ID, "DEMO-7"));
         Mockito.clearInvocations(pullRequests);
     }
 
@@ -726,6 +728,24 @@ class TestDevelopmentGitInspector
         assertThat(run(worktree.canonicalWorktree(), "rev-parse", "HEAD")).isEqualTo(later);
         assertThat(run(repository, "for-each-ref", "--format=%(refname)", "refs/heads/" + branch)).isEmpty();
         assertThat(run(bareRemote, "tag", "--list")).isEmpty();
+    }
+
+    @Test
+    void checksEveryOutgoingCommitAndTheReplacementBranchBeforePushing()
+            throws IOException
+    {
+        DevelopmentPublicationRoute route = inspector.capture(task).route();
+        String safe = commit("An ordinary change");
+        commit("DEMO-7");
+        String cleaned = commit("Clean content");
+
+        assertThatThrownBy(() -> inspector.pushDevelopmentHead(worktree, route, cleaned, Optional.empty())).hasMessage("Private reference");
+        assertThatThrownBy(() -> inspector.inspectReplacement(worktree, route, "fix-DEMO-7")).hasMessage("Private reference");
+        assertThatThrownBy(() -> inspector.pushReplacementHead(worktree, route, "fix-DEMO-7", safe)).hasMessage("Private reference");
+
+        assertThat(git.remoteReads).isZero();
+        verifyNoInteractions(credentials, pullRequests);
+        assertThat(run(bareRemote, "for-each-ref", "refs/heads")).isEmpty();
     }
 
     @Test

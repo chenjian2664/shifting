@@ -42,6 +42,9 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Actor;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Role;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
@@ -110,6 +113,7 @@ class TestReviewFixService
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final PullRequestStore pullRequestStore = mock(PullRequestStore.class);
     private final PrDetailStore details = mock(PrDetailStore.class);
+    private final RepositoryAccess access = mock(RepositoryAccess.class);
     private final PullRequestService pullRequests = mock(PullRequestService.class);
     private final CommentWordsService words = mock(CommentWordsService.class);
     private final PullRequestReplacementStore replacements = mock(PullRequestReplacementStore.class);
@@ -118,12 +122,13 @@ class TestReviewFixService
     private final Clock clock = mock(Clock.class);
     private final AgentRuleService rules = mock(AgentRuleService.class);
     private final ReviewFixService service = new ReviewFixService(tasks, mock(AgentServingGate.class, withSettings().mockMaker(MockMakers.INLINE)),
-            turns, turnStore, ownership, new ReviewCommentReader(pullRequestStore, details), store, replacements, pullRequests, words, clock, rules);
+            turns, turnStore, ownership, new ReviewCommentReader(pullRequestStore, details), store, replacements, pullRequests, words, clock, rules, access);
     private final AgentTask task = task(AutomationLevel.REVIEW_FIX);
 
     @BeforeEach
     void setUp()
     {
+        when(access.actor(any())).thenReturn(new Actor(Optional.of(Role.PUBLIC_AGENT), Optional.of(task.id().toString()), task.workspaceId()));
         when(clock.instant()).thenReturn(NOW);
         when(tasks.find(task.id())).thenReturn(Optional.of(task));
         when(tasks.listLive()).thenReturn(ImmutableList.of(task));
@@ -460,6 +465,10 @@ class TestReviewFixService
     @Test
     void postsAndResolvesAThreadItsFixOutdated()
     {
+        doAnswer(_ -> {
+            assertThat(RepositoryAccess.caller().taskId()).contains(task.id().toString());
+            return null;
+        }).when(pullRequests).replyToReviewComment(REPO, 12, 10, "Renamed it.");
         cache(thread(10, comment(11L, "bob", false, "Rename it.")));
         service.request(task);
         service.publish(task.id(), answered(new ReviewThreadReply(11, "Renamed it.", true)), true);

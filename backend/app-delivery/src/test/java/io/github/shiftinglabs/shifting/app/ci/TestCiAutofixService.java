@@ -67,6 +67,9 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentProviderUnavailableExcepti
 import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
 import io.github.shiftinglabs.shifting.agent.spi.CiDescriptionProposal;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Actor;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Role;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentStartupRecovery;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.pr.PullRequestTimelineService;
@@ -203,6 +206,7 @@ class TestCiAutofixService
     private InMemoryCiAutofixStore store;
     private PullRequestCi ci;
     private CiLogReader ciLogs;
+    private final RepositoryAccess access = mock(RepositoryAccess.class);
     private final PullRequestWriter writer = mock(PullRequestWriter.class);
     private final EarlyBackportStore early = mock(EarlyBackportStore.class);
     private final PullRequestContentReader contents = mock(PullRequestContentReader.class);
@@ -277,6 +281,7 @@ class TestCiAutofixService
         Path log = Files.writeString(blobs.resolve("ci.log"), "compile failed");
         resources = new TaskResources(runtime, runtime.resolve("events.jsonl"), blobs);
 
+        when(access.actor(anyString(), any())).thenAnswer(call -> new Actor(Optional.of(Role.PUBLIC_AGENT), call.getArgument(1), Optional.of(call.getArgument(0))));
         when(ci.deliveryChecks(any(), anyInt())).thenAnswer(_ -> deliveryChecks(true, ImmutableList.of(), ImmutableList.of()));
         when(hosting.captureRead("workspace-1")).thenReturn(route("author"));
         when(hosting.storedRead("workspace-1")).thenReturn(route("author"));
@@ -1121,6 +1126,10 @@ class TestCiAutofixService
     @Test
     void descriptionRepairAfterDaysWaitsForANewWorkflowAndAllRemainingCiWithoutRerunningTheOldEvent()
     {
+        doAnswer(_ -> {
+            assertThat(RepositoryAccess.caller().taskId()).contains(taskId.toString());
+            return null;
+        }).when(writer).updateDescription(any(), anyInt(), any());
         CiAutofixRun run = descriptionProposal();
         service = service(store, Clock.fixed(NOW.plus(Duration.ofDays(3)), ZoneOffset.UTC));
         service.proposeDescription(taskId, turnId, new CiDescriptionProposal(200, "Fixes #4012.", "- Fixes #4012."));
@@ -2976,7 +2985,8 @@ class TestCiAutofixService
                 requestedOwnership,
                 recovery,
                 mock(TextOnlyHelper.class),
-                early);
+                early,
+                access);
     }
 
     private AtomicReference<BranchRebase> deferRebases(boolean completeAfterFirst)

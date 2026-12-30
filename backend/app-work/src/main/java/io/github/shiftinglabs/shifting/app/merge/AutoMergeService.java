@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.agent.TaskTurnWords;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
@@ -115,12 +116,14 @@ public class AutoMergeService
     private final TaskTurnWords words;
     private final CheckReruns reruns;
     private final EarlyBackportStore early;
+    private final RepositoryAccess access;
     private final Clock clock;
     private final BackgroundWorker worker = new BackgroundWorker("auto-merge", log);
 
     public AutoMergeService(AgentTaskStore tasks, AgentTurnStore turns, QueuedInputStore queue, AgentServingGate gate, TaskPullRequestOwnership ownership,
             PullRequestService pullRequests, CiAutofixStore ciRuns, ReviewFixService reviewFixes, AutoMergeStore store,
-            PullRequestReplacementStore replacements, AppSettingsService settings, HeldAnswers held, TaskTurnWords words, CheckReruns reruns, EarlyBackportStore early, Clock clock)
+            PullRequestReplacementStore replacements, AppSettingsService settings, HeldAnswers held, TaskTurnWords words, CheckReruns reruns, EarlyBackportStore early, Clock clock,
+            RepositoryAccess access)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -137,6 +140,7 @@ public class AutoMergeService
         this.words = requireNonNull(words, "words is null");
         this.reruns = requireNonNull(reruns, "reruns is null");
         this.early = requireNonNull(early, "early is null");
+        this.access = requireNonNull(access, "access is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -214,7 +218,8 @@ public class AutoMergeService
         if (now.isBefore(current.readySince().orElseThrow().plus(delay()))) {
             return;
         }
-        merge(current, pr, raw, route, () -> true);
+        AutoMerge ready = current;
+        RepositoryAccess.as(access.actor(task)).run(() -> merge(ready, pr, raw, route, () -> true));
     }
 
     /** Stops a waiting merge for this task; it stays stopped, like a stopped automation. */

@@ -29,7 +29,9 @@ import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.Re
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.ReviewChange;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.UpdateBranchChange;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.ViewedChange;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestWriteClient;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.pr.UnsavedPullRequests;
@@ -55,14 +57,19 @@ import static java.util.Objects.requireNonNull;
 public class CompanionHostingChanges
 {
     private final PullRequestService pulls;
+    private final GitHubPullRequestReadClient reads;
     private final GitHubPullRequestWriteClient github;
     private final UnsavedPullRequests unsaved;
+    private final HostingPublication publication;
 
-    public CompanionHostingChanges(PullRequestService pulls, GitHubPullRequestWriteClient github, UnsavedPullRequests unsaved)
+    public CompanionHostingChanges(PullRequestService pulls, GitHubPullRequestReadClient reads, GitHubPullRequestWriteClient github, UnsavedPullRequests unsaved,
+            HostingPublication publication)
     {
         this.pulls = requireNonNull(pulls, "pulls is null");
+        this.reads = requireNonNull(reads, "reads is null");
         this.github = requireNonNull(github, "github is null");
         this.unsaved = requireNonNull(unsaved, "unsaved is null");
+        this.publication = requireNonNull(publication, "publication is null");
     }
 
     /** Whether the change acts at the head the phone showed, on an open pull request, so the computer reads it fresh first. */
@@ -145,15 +152,15 @@ public class CompanionHostingChanges
                 yield "rerun";
             }
             case ResolveChange resolve -> {
-                github.setReviewThreadResolved(token(target), resolve.thread(), resolve.resolved());
+                github.setReviewThreadResolved(threadToken(target, pullRequest, resolve.thread()), resolve.thread(), resolve.resolved());
                 yield resolve.resolved() ? "resolved" : "unresolved";
             }
             case ReplyChange reply -> {
-                github.replyToReviewThread(token(target), reply.thread(), reply.body());
+                github.replyToReviewThread(threadToken(target, pullRequest, reply.thread(), reply.body()), reply.thread(), reply.body());
                 yield "replied";
             }
             case ViewedChange viewed -> {
-                String token = token(target);
+                String token = token(target, viewed.path());
                 String id = github.pullRequestNodeId(token, pullRequest).orElseThrow(() -> new CompanionRefused("GitHub no longer shows this pull request"));
                 github.setFileViewed(token, id, viewed.path(), viewed.viewed());
                 yield viewed.viewed() ? "viewed" : "unviewed";
@@ -172,7 +179,7 @@ public class CompanionHostingChanges
         PullRequestRef issue = parseRef(target.repository().fullPath(), number);
         return switch (change) {
             case IssueComment comment -> {
-                github.createIssueComment(token(target), issue, comment.body());
+                github.createIssueComment(token(target, comment.body()), issue, comment.body());
                 yield "commented";
             }
             case IssueState state -> {
@@ -196,13 +203,24 @@ public class CompanionHostingChanges
         throw new CompanionRefused(result.message() == null ? "GitHub didn't merge it" : result.message());
     }
 
+    // GraphQL addresses a thread by global ID alone. It must belong to the repository whose visibility was checked.
+    private String threadToken(HostingTarget target, PullRequestRef pull, String thread, String... content)
+    {
+        String token = token(target, content);
+        if (!reads.containsReviewThread(token, pull, thread)) {
+            throw new CompanionRefused("GitHub no longer shows this thread on that pull request");
+        }
+        return token;
+    }
+
     // ponytail: GitHub.com only, as the phone's own changes are; GitLab repositories keep changing from the phone until the Mac can rerun a
     // GitLab job and reopen a GitLab issue.
-    private static String token(HostingTarget target)
+    private String token(HostingTarget target, String... content)
     {
         if (!target.access().server().equals(HostingServer.GITHUB_COM)) {
             throw new CompanionRefused("Make this change from the phone; the Mac makes it only on GitHub");
         }
+        publication.check(target, content);
         return target.access().token();
     }
 }

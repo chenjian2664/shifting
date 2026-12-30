@@ -30,13 +30,19 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.access.PublicationReview;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Actor;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.DescriptionEdit;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.IssueRequest;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.PullRequestRequest;
@@ -44,6 +50,7 @@ import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.ThreadAn
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
@@ -98,15 +105,21 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools;
+import static io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Role.PUBLIC_AGENT;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.issues;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.pullRequests;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.targeting;
+import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -150,6 +163,7 @@ class TestTaskPublicationService
     private final DevelopmentGitInspector git = mock(DevelopmentGitInspector.class);
     private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
     private final HostingIntegrations integrations = mock(HostingIntegrations.class);
+    private final HostingPublication publication = mock(HostingPublication.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final PullRequestService requests = mock(PullRequestService.class);
     private final PullRequestRefreshService refresh = mock(PullRequestRefreshService.class);
@@ -164,7 +178,7 @@ class TestTaskPublicationService
     private final CommentWordsService samples = mock(CommentWordsService.class);
     private final DevelopmentFollowupCoordinator delivery = mock(DevelopmentFollowupCoordinator.class);
     private final ObjectProvider<DevelopmentFollowupCoordinator> followups = mock();
-    private final TaskPublicationService service = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
+    private final TaskPublicationService service = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, publication, ownership, requests,
             refresh, words, workItems, origins, samples, followups,
                 mock(EarlyBackportStore.class, CALLS_REAL_METHODS));
     private final WorkspaceHostingRead selected = HostingTestFixture.route("owner/repo", "token");
@@ -364,6 +378,81 @@ class TestTaskPublicationService
     }
 
     @Test
+    void aPublicTaskWithPrivateInputNeedsOneUserDecisionForThePushAndDraft()
+            throws Exception
+    {
+        AgentTaskStore tasks = mock(AgentTaskStore.class);
+        RepositoryAccess access = mock(RepositoryAccess.class);
+        when(tasks.require(id)).thenReturn(task);
+        when(tasks.markedPrivate(id)).thenReturn(true);
+        when(access.actor(task)).thenReturn(new Actor(Optional.of(PUBLIC_AGENT), Optional.of(id.toString()), task.workspaceId()));
+        var feature = new AuthorizedTaskTools(new PullRequestTools(provider(service), turns), tasks, access);
+        when(words.authorize(id, turn.id(), Optional.of("push it"), "push")).thenReturn(Optional.of("push it"));
+        when(words.authorize(id, turn.id(), Optional.of("open a PR"), "pr")).thenReturn(Optional.of("open a PR"));
+        var cards = new ArrayList<ProviderApprovalRequest>();
+        var offered = tools(feature, attended(id, (card, _) -> {
+            cards.add(card);
+            verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
+            verifyNoInteractions(writer);
+            return completedFuture(cards.size() == 1 ? ProviderApprovalDecision.deny() : ProviderApprovalDecision.allow());
+        }));
+        assertThat(offered.get("push_task_branch").call("{\"words\":\"push it\"}")).contains("Not approved");
+        assertThat(cards).singleElement().satisfies(card -> assertThat(card.detail()).contains(HEAD, WHERE, "https://github.com as contributor"));
+        when(writer.create(any(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(new CreatedPullRequest(1, 12, "https://github.com/owner/repo/pull/12"));
+        assertThat(offered.get("create_task_pull_request").call("{\"words\":\"open a PR\",\"title\":\"Fix ordering\",\"body\":\"Preserve input order\"}"))
+                .contains("Created draft pull request");
+        assertThat(cards).hasSize(2).allSatisfy(card -> assertThat(card.requestedPermissions()).containsExactly("review_public_task_publication"));
+        assertThat(cards.getLast().detail()).contains(HEAD, WHERE, "owner/repo:main", "Fix ordering", "Preserve input order");
+        verify(git).pushDevelopmentHead(eq(worktree), any(), eq(HEAD), eq(Optional.empty()));
+        verify(writer).create(any(), eq(HEAD_REPOSITORY), eq(BRANCH), eq("main"), eq("Fix ordering"), eq("Preserve input order"), eq(true));
+    }
+
+    @Test
+    void aReviewedPushCannotSwitchHostingAccounts()
+    {
+        PreparedWrite prepared = PublicationReview.require((_, _) -> completedFuture(ProviderApprovalDecision.allow()))
+                .call(() -> service.push(id, turn.id(), Optional.empty()));
+        HostingReadSession other = new HostingReadSession(99, "other", selected.session().access());
+        when(hosting.captureRead("workspace")).thenReturn(new WorkspaceHostingRead(other, selected.repository(), selected.login()));
+
+        assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("hosting account or repository changed");
+        verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
+    }
+
+    @Test
+    void aRetainedPublicSessionReviewsEachNewPushEvenWithDeliveryEnabled()
+            throws Exception
+    {
+        AgentTaskStore tasks = mock(AgentTaskStore.class);
+        RepositoryAccess access = mock(RepositoryAccess.class);
+        when(tasks.require(id)).thenReturn(task);
+        when(access.actor(task)).thenReturn(new Actor(Optional.of(PUBLIC_AGENT), Optional.of(id.toString()), task.workspaceId()));
+        var feature = new AuthorizedTaskTools(new PullRequestTools(provider(service), turns), tasks, access);
+        var cards = new ArrayList<ProviderApprovalRequest>();
+        var offered = tools(feature, attended(id, (card, _) -> {
+            cards.add(card);
+            localHead = OLD;
+            return completedFuture(ProviderApprovalDecision.allow());
+        }));
+        when(tasks.markedPrivate(id)).thenReturn(true);
+        AgentTurnSettings publishing = new AgentTurnSettings(Optional.of("model"), Optional.empty(), AgentPermissionPolicy.AUTO, Duration.ofMinutes(10),
+                ImmutableList.of(), Optional.empty(), Optional.of(new DevelopmentAutomation(true, AutomationLevel.CI_FIX, Optional.empty())));
+        AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "new-request", publishing, Instant.EPOCH)
+                .markDeliveryStarted(Instant.EPOCH).running(new ProviderTurnRef("provider"), Optional.empty());
+        when(turns.findActive(id)).thenReturn(Optional.of(next));
+
+        var push = offered.get("push_task_branch");
+        assertThatThrownBy(() -> push.call("{}")).hasMessageContaining("commit changed");
+        assertThat(cards).singleElement().satisfies(card -> assertThat(card.detail()).contains(HEAD));
+        verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
+        assertThat(push.call("{}")).contains("Pushed");
+        assertThat(cards).hasSize(2);
+        assertThat(cards.getLast().detail()).contains(OLD);
+        verify(git).pushDevelopmentHead(eq(worktree), any(), eq(OLD), eq(Optional.empty()));
+        verifyNoInteractions(delivery);
+    }
+
+    @Test
     void opensADraftPullRequestAfterPushingTheCommittedHeadWithoutItsAttribution()
     {
         when(writer.create(any(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(new CreatedPullRequest(1, 12, "https://github.com/owner/repo/pull/12"));
@@ -406,6 +495,11 @@ class TestTaskPublicationService
         PreparedWrite moved = service.createPullRequest(id, turn.id(), request, Optional.empty());
         remoteHead = Optional.of(OLD);
         assertThatThrownBy(() -> moved.execute().get()).hasMessageContaining("remote branch moved");
+        remoteHead = Optional.empty();
+        PreparedWrite changedAccount = service.createPullRequest(id, turn.id(), request, Optional.empty());
+        HostingReadSession account = new HostingReadSession(99, "other", selected.session().access());
+        when(hosting.captureRead("workspace")).thenReturn(new WorkspaceHostingRead(account, selected.repository(), selected.login()));
+        assertThatThrownBy(() -> changedAccount.execute().get()).hasMessageContaining("hosting account or repository changed");
         verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
         verifyNoInteractions(writer);
     }
@@ -703,7 +797,7 @@ class TestTaskPublicationService
     {
         threads();
         TaskLogStore logs = mock(TaskLogStore.class);
-        TaskPublicationService currentService = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
+        TaskPublicationService currentService = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, publication, ownership, requests,
                 refresh, new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
                         mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, origins,
                 samples, followups, mock(EarlyBackportStore.class, CALLS_REAL_METHODS));
@@ -1070,7 +1164,7 @@ class TestTaskPublicationService
         TaskLogStore logs = mock(TaskLogStore.class);
         when(turns.list(id)).thenReturn(ImmutableList.of(turn));
         userSaid(logs, message);
-        return new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests, refresh,
+        return new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, publication, ownership, requests, refresh,
                 new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
                         mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, origins, samples, followups,
                 mock(EarlyBackportStore.class, CALLS_REAL_METHODS));

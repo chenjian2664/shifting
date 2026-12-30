@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeService;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeSnapshot;
+import io.github.shiftinglabs.shifting.app.git.GitPublicationCheck;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner.Result;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
@@ -78,6 +79,7 @@ public class DevelopmentGitInspector
     private final WorkspaceHostingService hosting;
     private final PullRequestTaskStore assignments;
     private final PullRequestService cachedPullRequests;
+    private final GitPublicationCheck publication;
 
     public DevelopmentGitInspector(
             WorktreeService worktrees,
@@ -86,7 +88,8 @@ public class DevelopmentGitInspector
             CredentialService credentials,
             HostingIntegrations integrations, WorkspaceHostingService hosting,
             PullRequestTaskStore assignments,
-            PullRequestService cachedPullRequests)
+            PullRequestService cachedPullRequests,
+            GitPublicationCheck publication)
     {
         this.worktrees = requireNonNull(worktrees, "worktrees is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
@@ -96,6 +99,7 @@ public class DevelopmentGitInspector
         this.hosting = requireNonNull(hosting, "hosting is null");
         this.assignments = requireNonNull(assignments, "assignments is null");
         this.cachedPullRequests = requireNonNull(cachedPullRequests, "cachedPullRequests is null");
+        this.publication = requireNonNull(publication, "publication is null");
     }
 
     /** The Git operation left open in the task's worktree, named for the user, such as "cherry-pick"; a generic name once its marker is gone. */
@@ -196,6 +200,9 @@ public class DevelopmentGitInspector
     public DevelopmentPublicationFacts inspectPublication(TaskWorktree worktree, DevelopmentPublicationRoute route)
     {
         verify(worktree, route);
+        if (route.assignedPullRequest().isEmpty()) {
+            publication.checkBranch(worktree.workspaceId(), route.headBranch());
+        }
         DevelopmentPublicationFacts facts = readPublication(worktree, route);
         for (int read = 1; read < HEAD_READS && headsDiffer(facts); read++) {
             sleepUninterruptibly(HEAD_REST);
@@ -216,6 +223,7 @@ public class DevelopmentGitInspector
     {
         requireReplacementBranch(worktree, branch);
         verify(worktree, route);
+        publication.checkBranch(worktree.workspaceId(), branch);
         DevelopmentPublicationFacts facts = readPublication(worktree, replacementRoute(route, branch));
         verify(worktree, route);
         return facts;
@@ -226,6 +234,8 @@ public class DevelopmentGitInspector
         requireReplacementBranch(worktree, branch);
         requireCommit(worktree, head);
         verify(worktree, route);
+        publication.check(worktree.workspaceId(), worktree.canonicalWorktree(), branch, route.baseSha(), head);
+        requireRemote(worktree, "origin", route.pushUrl());
         String ref = "refs/heads/" + branch;
         Result result = git.run(worktree.canonicalWorktree(), Duration.ofSeconds(120),
                 credentials.gitAuthenticationEnvironment(worktree.workspaceId(), ImmutableList.of(route.pushUrl())),
@@ -272,6 +282,7 @@ public class DevelopmentGitInspector
         checkState(output(worktree, "for-each-ref", "--format=%(refname)",
                 "refs/heads/" + branch, "refs/remotes/origin/" + branch, "refs/remotes/upstream/" + branch).isBlank(), "The proposed branch name is already in use");
         DevelopmentPublicationRoute renamedRoute = route.withHeadBranch(branch);
+        publication.checkBranch(worktree.workspaceId(), branch);
         DevelopmentPublicationFacts target = readPublication(worktree, renamedRoute);
         checkState(target.remoteHeadSha().isEmpty() && target.matchingPullRequests().isEmpty(), "The proposed branch name is already in use on the remote");
         WorktreeSnapshot checked = verify(worktree, route);
@@ -380,6 +391,8 @@ public class DevelopmentGitInspector
         requireCommit(worktree, localHead);
         expectedRemoteSha.ifPresent(value -> checkSha(value, "expected remote SHA"));
         verify(worktree, route);
+        publication.check(worktree.workspaceId(), worktree.canonicalWorktree(), route.headBranch(), expectedRemoteSha.orElse(route.baseSha()), localHead);
+        requireRemote(worktree, "origin", route.pushUrl());
         String ref = "refs/heads/" + route.headBranch();
         Result result = git.run(worktree.canonicalWorktree(), Duration.ofSeconds(120),
                 credentials.gitAuthenticationEnvironment(worktree.workspaceId(), ImmutableList.of(route.pushUrl())),

@@ -42,6 +42,9 @@ import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.agent.spi.TestRun;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Actor;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Role;
 import io.github.shiftinglabs.shifting.app.agent.DevelopmentGitInspector;
 import io.github.shiftinglabs.shifting.app.agent.DevelopmentPublicationFacts;
 import io.github.shiftinglabs.shifting.app.agent.DevelopmentPublicationRoute;
@@ -124,6 +127,7 @@ class TestReviewAnswers
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class);
     private final PullRequestService pullRequests = mock(PullRequestService.class);
+    private final RepositoryAccess access = mock(RepositoryAccess.class);
     private final DevelopmentGitInspector git = mock(DevelopmentGitInspector.class);
     private final GitBrowseService browse = mock(GitBrowseService.class);
     private final AgentRuleService rules = mock(AgentRuleService.class);
@@ -132,7 +136,7 @@ class TestReviewAnswers
     private final InMemoryReviewFixStore store = new InMemoryReviewFixStore();
     private final HeldAnswers held = new HeldAnswers(turns, new ReviewCommentReader(pullRequestStore, details), store, pullRequests, mock(CommentWordsService.class), clock);
     private final ReviewAnswers answers = new ReviewAnswers(tasks, turnStore, turns, gate, held, ownership, pullRequestTasks, pullRequests,
-            mock(PullRequestRefreshService.class), details, git, browse, rules, hosting, clock);
+            mock(PullRequestRefreshService.class), details, git, browse, rules, hosting, clock, access);
     private final AgentTask task = task(AutomationLevel.DRAFT_PR);
     private final PullRequest pr = pullRequest();
     private final List<AgentTurn> history = new ArrayList<>();
@@ -147,6 +151,7 @@ class TestReviewAnswers
     @BeforeEach
     void setUp()
     {
+        when(access.actor(any())).thenReturn(new Actor(Optional.of(Role.PUBLIC_AGENT), Optional.of(task.id().toString()), task.workspaceId()));
         when(clock.instant()).thenAnswer(_ -> now);
         when(gate.isReady()).thenReturn(true);
         when(tasks.find(task.id())).thenReturn(Optional.of(task));
@@ -183,7 +188,11 @@ class TestReviewAnswers
         when(git.holds(any(), any())).thenReturn(true);
         when(git.isAncestor(any(), any(), any())).thenAnswer(call -> call.<String>getArgument(1).compareTo(call.getArgument(2)) <= 0);
         when(git.commitsBetween(any(), any(), any())).thenReturn(2);
-        doAnswer(call -> remote = call.getArgument(2)).when(git).pushDevelopmentHead(any(), any(), any(), any());
+        doAnswer(call -> {
+            assertThat(RepositoryAccess.caller().taskId()).contains(task.id().toString());
+            remote = call.getArgument(2);
+            return null;
+        }).when(git).pushDevelopmentHead(any(), any(), any(), any());
         when(browse.diff(any(), eq(ON), any())).thenReturn(ImmutableList.of(
                 new GitBrowseService.DiffFile("src/A.java", "modified", 1, 1, Optional.of("@@ -2,3 +2,3 @@\n same\n-old\n+new")),
                 new GitBrowseService.DiffFile("src/ATest.java", "modified", 5, 0, Optional.of("@@ -9,0 +10,5 @@\n+test"))));
@@ -278,7 +287,9 @@ class TestReviewAnswers
 
         assertThat(answers.send(task, new ReviewAnswers.Click(HEAD, ImmutableMap.of(11L, "done, thanks"), ImmutableMap.of())))
                 .isEqualTo(new ReviewAnswers.Sent(2, 2, 0, false));
-        verify(git, times(1)).pushDevelopmentHead(task.taskWorktree().orElseThrow(), git.route(task.taskWorktree().orElseThrow()), HEAD, Optional.of(ON));
+        TaskWorktree worktree = task.taskWorktree().orElseThrow();
+        DevelopmentPublicationRoute route = git.route(worktree);
+        verify(git).pushDevelopmentHead(worktree, route, HEAD, Optional.of(ON));
         verify(pullRequests).replyToReviewComment(REPO, 12, 10, "done, thanks");
         verify(pullRequests).replyToReviewComment(REPO, 12, 20, "on purpose");
         assertThat(answers.view(task)).isEmpty();

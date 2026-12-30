@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.ci;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.app.git.GitPublicationCheck;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
@@ -60,6 +61,7 @@ import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.commit;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.configureUser;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.git;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.head;
+import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.publicationBlocking;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.write;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -112,7 +114,7 @@ class TestCiGitService
                 return routed.run(worktree, timeout, environment, arguments);
             }
         };
-        CiGitService service = new CiGitService(authenticated, credentials);
+        CiGitService service = new CiGitService(authenticated, credentials, mock(GitPublicationCheck.class));
 
         assertThat(service.synchronizeBase(synchronize(fixture, nextBase)).outcome()).isEqualTo(CiBaseSynchronization.Outcome.READY);
         write(fixture.worktree().resolve("source.txt"), "base\ntarget\nfix\n");
@@ -125,6 +127,22 @@ class TestCiGitService
     }
 
     @Test
+    void rejectsPrivateContentBeforePushingCiRepair()
+            throws IOException
+    {
+        Repository fixture = repository("private-repair");
+        write(fixture.worktree().resolve("source.txt"), "base\ntarget\nDEMO-7\n");
+        commit(fixture.worktree(), "fixup! Target change");
+        CiGitService service = service();
+
+        CiPushResult result = service.push(push(fixture, service.inspectAgentResult(inspect(fixture)), 0));
+
+        assertThat(result.outcome()).isEqualTo(REJECTED);
+        assertThat(result.reason()).contains("Private reference");
+        assertThat(remoteHead(fixture)).isEqualTo(fixture.inputSha());
+    }
+
+    @Test
     void keepsSshTransportIndependentOfSavedTokens()
             throws IOException
     {
@@ -133,7 +151,7 @@ class TestCiGitService
         git(fixture.worktree(), "config", "remote.origin.url", sshUrl);
         git(fixture.worktree(), "config", RoutedGitCommandRunner.ROUTE_CONFIG, RoutedGitCommandRunner.route(fixture.remote(), sshUrl));
         CredentialService credentials = mock(CredentialService.class);
-        CiGitService service = new CiGitService(new RoutedGitCommandRunner(), credentials);
+        CiGitService service = new CiGitService(new RoutedGitCommandRunner(), credentials, mock(GitPublicationCheck.class));
 
         assertThat(service.synchronizeBase(synchronize(fixture, advanceRemoteBase(fixture))).outcome()).isEqualTo(CiBaseSynchronization.Outcome.READY);
         write(fixture.worktree().resolve("source.txt"), "base\ntarget\nfix\n");
@@ -665,7 +683,8 @@ class TestCiGitService
     {
         CredentialService credentials = mock(CredentialService.class);
         when(credentials.gitAuthenticationEnvironment(anyString(), anyCollection())).thenReturn(ImmutableMap.of());
-        return new CiGitService(new RoutedGitCommandRunner(), credentials);
+        GitCommandRunner runner = new RoutedGitCommandRunner();
+        return new CiGitService(runner, credentials, publicationBlocking(runner, WORKSPACE_ID, "DEMO-7"));
     }
 
     private Repository repository(String name)

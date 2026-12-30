@@ -35,6 +35,7 @@ import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.agent.spi.TestRun;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.agent.DevelopmentGitInspector;
 import io.github.shiftinglabs.shifting.app.agent.DevelopmentPublicationRoute;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
@@ -119,6 +120,7 @@ public class ReviewAnswers
     private final HeldAnswers answers;
     private final TaskPullRequestOwnership ownership;
     private final PullRequestTaskService pullRequestTasks;
+    private final RepositoryAccess access;
     private final PullRequestService pullRequests;
     private final PullRequestRefreshService refresh;
     private final PrDetailStore details;
@@ -136,7 +138,7 @@ public class ReviewAnswers
     public ReviewAnswers(AgentTaskStore tasks, AgentTurnStore turnStore, AgentTurnService turns, AgentServingGate gate, HeldAnswers answers,
             TaskPullRequestOwnership ownership, PullRequestTaskService pullRequestTasks, PullRequestService pullRequests, PullRequestRefreshService refresh,
             PrDetailStore details, DevelopmentGitInspector git, GitBrowseService browse, AgentRuleService rules,
-            WorkspaceHostingService hosting, Clock clock)
+            WorkspaceHostingService hosting, Clock clock, RepositoryAccess access)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turnStore = requireNonNull(turnStore, "turnStore is null");
@@ -145,6 +147,7 @@ public class ReviewAnswers
         this.answers = requireNonNull(answers, "answers is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
+        this.access = requireNonNull(access, "access is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.refresh = requireNonNull(refresh, "refresh is null");
         this.details = requireNonNull(details, "details is null");
@@ -811,6 +814,11 @@ public class ReviewAnswers
 
     /** The two writes: exactly {@code head}, on nothing but what the task knows of the branch, and then the replies. */
     private Sent deliver(AgentTask task, PullRequest pr, String head, Map<Long, String> replies, boolean unread)
+    {
+        return RepositoryAccess.as(access.actor(task)).call(() -> sendAnswers(task, pr, head, replies, unread));
+    }
+
+    private Sent sendAnswers(AgentTask task, PullRequest pr, String head, Map<Long, String> replies, boolean unread)
     {
         TaskWorktree worktree = task.taskWorktree().orElseThrow();
         if (git.unfinished(worktree).isPresent()) {

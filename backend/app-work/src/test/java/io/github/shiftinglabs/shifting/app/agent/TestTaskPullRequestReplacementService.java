@@ -31,14 +31,21 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.access.PublicationReview;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Actor;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Role;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
@@ -76,9 +83,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.pullRequests;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -129,6 +140,7 @@ class TestTaskPullRequestReplacementService
     private final DevelopmentGitInspector git = mock(DevelopmentGitInspector.class);
     private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
     private final HostingIntegrations integrations = mock(HostingIntegrations.class);
+    private final HostingPublication publication = mock(HostingPublication.class);
     private final PullRequestService requests = mock(PullRequestService.class);
     private final PullRequestRefreshService refresh = mock(PullRequestRefreshService.class);
     private final CiAutofixService ci = mock(CiAutofixService.class);
@@ -144,7 +156,7 @@ class TestTaskPullRequestReplacementService
     private final TaskTurnWords words = mock(TaskTurnWords.class);
     private final WorkItemService work = mock(WorkItemService.class);
     private final TaskPullRequestReplacementService service = new TaskPullRequestReplacementService(tasks, turns, queue, reviews, ownership,
-            assignments, replacements, git, hosting, integrations, requests, refresh, ci, reviewFixes, autoMerge, followups, runtime, unitOfWork, words, work,
+            assignments, replacements, git, hosting, integrations, publication, requests, refresh, ci, reviewFixes, autoMerge, followups, runtime, unitOfWork, words, work,
             Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     private Optional<PullRequestReplacement> saved = Optional.empty();
     private Optional<PullRequestTask> assigned = Optional.empty();
@@ -254,6 +266,58 @@ class TestTaskPullRequestReplacementService
         when(words.authorize(id, turn.id(), said, BRANCH)).thenReturn(said);
         assertThat(service.prepare(id, turn.id(), BRANCH, said).authorization()).contains("the user asked: “rename the branch to fix-ordering”");
         verifyNoInteractions(writer);
+    }
+
+    @Test
+    void privateInputRequiresReviewOfTheExactReplacementEvenWithUserWords()
+            throws Exception
+    {
+        Optional<String> said = Optional.of("rename the branch to fix-ordering");
+        when(words.authorize(id, turn.id(), said, BRANCH)).thenReturn(said);
+        assertThat(reviewReplacement((request, _) -> {
+            assertThat(request.requestedPermissions()).containsExactly("review_public_task_publication");
+            assertThat(request.detail()).contains("https://github.com", "contributor/repo:fix-ordering", "owner/repo:main", "owner/repo#11",
+                    HEAD, "Fix ordering", "Existing PR description");
+            return CompletableFuture.completedFuture(ProviderApprovalDecision.deny());
+        })).contains("Nothing was published");
+        verifyNoInteractions(writer, ci, autoMerge);
+        verify(git, never()).pushReplacementHead(any(), any(), anyString(), anyString());
+
+        assertThat(reviewReplacement((_, _) -> CompletableFuture.completedFuture(ProviderApprovalDecision.allow()))).contains("closed PR #11");
+        verify(git).pushReplacementHead(eq(worktree), any(), eq(BRANCH), eq(HEAD));
+        verify(writer).create(any(), eq(HEAD_REPOSITORY), eq(BRANCH), eq("main"), eq("Fix ordering"), eq("Existing PR description"), eq(true));
+    }
+
+    @Test
+    void aRouteChangeDuringReplacementReviewStopsBeforePushing()
+    {
+        assertThatThrownBy(() -> reviewReplacement((_, _) -> {
+            DevelopmentBaseline changed = new DevelopmentBaseline(worktree, baseline().route().withHeadBranch(BRANCH), local());
+            when(git.capture(task)).thenReturn(changed);
+            return CompletableFuture.completedFuture(ProviderApprovalDecision.allow());
+        })).hasMessageContaining("publication route changed");
+        verifyNoInteractions(writer, ci, autoMerge);
+        verify(git, never()).pushReplacementHead(any(), any(), anyString(), anyString());
+    }
+
+    private String reviewReplacement(AgentApprovalHandler approvals)
+            throws Exception
+    {
+        Actor actor = new Actor(Optional.of(Role.PUBLIC_AGENT), Optional.of(id.toString()), task.workspaceId());
+        var replace = tools(new ReplacementTools(provider(service), turns), attended(id.toString())).get(ReplacementTools.TOOL_NAME);
+        return RepositoryAccess.as(actor).call(() -> PublicationReview.require(approvals).call(() ->
+                replace.call("{\"branch\":\"fix-ordering\",\"words\":\"rename the branch to fix-ordering\"}")));
+    }
+
+    @Test
+    void refusesProtectedCopiesBeforeStoppingCiOrPushingTheReplacement()
+    {
+        doThrow(new IllegalArgumentException("Private content")).when(publication)
+                .check(selected.target(), HEAD_REPOSITORY.fullName(), BRANCH, "main", "Fix ordering", "Existing PR description");
+        assertThatThrownBy(this::execute).hasMessage("Private content");
+        verifyNoInteractions(writer, ci, autoMerge);
+        verify(replacements, never()).save(any());
+        verify(git, never()).pushReplacementHead(any(), any(), anyString(), anyString());
     }
 
     @Test

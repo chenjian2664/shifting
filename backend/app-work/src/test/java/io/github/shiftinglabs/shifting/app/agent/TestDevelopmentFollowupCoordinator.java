@@ -31,12 +31,18 @@ import io.github.shiftinglabs.shifting.agent.core.TitleSource;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
+import io.github.shiftinglabs.shifting.app.access.PublicationReview;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Actor;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Role;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.discussion.HeldAnswers;
@@ -46,7 +52,9 @@ import io.github.shiftinglabs.shifting.app.service.ai.OutgoingPrivacy;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.backport.EarlyBackportStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
@@ -128,6 +136,7 @@ class TestDevelopmentFollowupCoordinator
     private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
     private final HostingConnectionService connections = mock(HostingConnectionService.class);
     private final HostingIntegrations dispatch = mock(HostingIntegrations.class);
+    private final HostingPublication publication = mock(HostingPublication.class);
     private final PullRequestWriter writes = mock(PullRequestWriter.class);
     private final Clock clock = mock(Clock.class);
     private final ArrayDeque<Runnable> pending = new ArrayDeque<>();
@@ -144,8 +153,8 @@ class TestDevelopmentFollowupCoordinator
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final HeldAnswers heldAnswers = mock(HeldAnswers.class);
     private final TaskTurnWords words = mock(TaskTurnWords.class);
-    private final DevelopmentFollowupCoordinator coordinator = new DevelopmentFollowupCoordinator(turns, turnStore, git, pending::add, ci, hosting, dispatch, clock, branches,
-            reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words,
+    private final DevelopmentFollowupCoordinator coordinator = new DevelopmentFollowupCoordinator(turns, turnStore, git, pending::add, ci, hosting, dispatch,
+            publication, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words,
                     mock(EarlyBackportStore.class, CALLS_REAL_METHODS));
     private final TaskId taskId = TaskId.random();
     private final TaskWorktree worktree = new TaskWorktree(taskId, "workspace", new RepositoryIdentity("owner", "repo"),
@@ -1237,7 +1246,7 @@ class TestDevelopmentFollowupCoordinator
         var rejected = new DevelopmentFollowupCoordinator(turns, turnStore, git, ignored -> {
             throw new RejectedExecutionException("stopped");
         },
-                ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words,
+                ci, hosting, dispatch, publication, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership, heldAnswers, words,
                     mock(EarlyBackportStore.class, CALLS_REAL_METHODS));
         rejected.completed(outcome);
         verify(turns).failDevelopmentContinuation(eq(taskId), eq(source.id()), contains("Could not start"));
@@ -1257,6 +1266,7 @@ class TestDevelopmentFollowupCoordinator
                 "Do not discard changes", "Exclude ignored build output and credentials", "local validation limitations", "Do not push or create a pull request",
                 "readyForDelivery=false with a question", "Shifting controls later stages using accepted automation settings");
         assertThat(publication).contains("accepted Auto draft PR setting", "single publication of the verified revision", "Recheck branch, exact HEAD",
+                "the tool asks the user to approve this revision once",
                 "clean staged/unstaged/untracked status (excluding ignored build output)", "no open Git operation", "Stop and report any mismatch",
                 "exactly once with title and body as tool input", "never write a body file", "its own lease", "draft PR creation or existing PR update",
                 "Do not commit, edit code, amend, rebase, reset, switch branches", "independent CI repair loop", "stop without retrying",
@@ -1403,6 +1413,94 @@ class TestDevelopmentFollowupCoordinator
 
         verify(helper).answer(eq(AgentLaneId.CODEX_CLI), any(), any(), contains("3: I used Claude Code for this change."), anyString(), anyString(), any(Duration.class));
         verifyCreated(route.headRepository(), route.headBranch(), route.baseBranch(), "Keep selection", "Retain identifiers across refreshes.", true);
+    }
+
+    @Test
+    void automaticPublicationWithPrivateInputWaitsForApprovalOfTheExactPublicDraft()
+    {
+        route = new DevelopmentPublicationRoute(GITHUB_SERVER, new RepoRef("forker", "repo"), new RepoRef("upstream", "repo"),
+                "https://github.com/forker/repo.git", "upstream", "release", BASE, worktree.generatedBranch(), Optional.empty());
+        trackedRemote(Optional.empty(), Optional.empty());
+        prepare(local(BASE, false), local(HEAD, false), DRAFT_ONLY, true);
+        generated(CREATE_DRAFT_PR, true, () -> assertThat(reviewedPublication((card, _) -> {
+            assertThat(card.detail()).contains(HEAD, "https://github.com as contributor", "forker/repo:" + route.headBranch(), "upstream/repo:release",
+                            "Keep selection\n\nRetain identifiers.")
+                    .doesNotContain("AI Disclosure");
+            verify(git, never()).pushDevelopmentHead(any(), any(), anyString(), any());
+            verifyNoInteractions(writes);
+            return CompletableFuture.completedFuture(ProviderApprovalDecision.allow());
+        })).contains("created draft pull request"));
+
+        advance();
+
+        verify(git).pushDevelopmentHead(worktree, route, HEAD, Optional.empty());
+        verifyCreated(route.headRepository(), route.headBranch(), route.baseBranch(), "Keep selection", "Retain identifiers.", true);
+    }
+
+    @Test
+    void denyingAnAutomaticUpdateLeavesTheExistingBranchAlone()
+    {
+        PullRequestIdentity existing = pr(BASE, true);
+        trackedRemote(Optional.of(BASE), Optional.of(existing));
+        prepare(local(BASE, false), local(HEAD, false), DRAFT_ONLY, true);
+        generated(CREATE_DRAFT_PR, false, () -> assertThat(reviewedPublication((card, _) -> {
+            assertThat(card.detail()).contains(HEAD, existing.url()).doesNotContain("Open a draft", "Retain identifiers.");
+            return CompletableFuture.completedFuture(ProviderApprovalDecision.deny());
+        })).contains("Nothing was published"));
+
+        advance();
+
+        verify(git, never()).pushDevelopmentHead(any(), any(), anyString(), any());
+        verifyNoInteractions(writes);
+        verify(turns).finishDevelopmentContinuation(taskId, source.id());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anApprovalCannotPublishAfterTheLocalOrRemoteBranchMoves(boolean remoteChanged)
+    {
+        AtomicReference<DevelopmentPublicationFacts> remote = trackedRemote(Optional.empty(), Optional.empty());
+        prepare(local(BASE, false), local(HEAD, false), DRAFT_ONLY, true);
+        generated(CREATE_DRAFT_PR, false, () -> assertThatThrownBy(() -> reviewedPublication((_, _) -> {
+            if (remoteChanged) {
+                remote.set(publication(Optional.of(NEXT), Optional.empty()));
+            }
+            else {
+                when(git.inspectLocal(worktree, route)).thenReturn(local(NEXT, false));
+            }
+            return CompletableFuture.completedFuture(ProviderApprovalDecision.allow());
+        })).hasMessageContaining(remoteChanged ? "changed during approval" : "local revision changed"));
+
+        advance();
+
+        verify(git, never()).pushDevelopmentHead(any(), any(), anyString(), any());
+        verifyNoInteractions(writes);
+        verify(turns).finishDevelopmentContinuation(taskId, source.id());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aChangedHostingLoginStopsAnApprovedPushOrDraft(boolean alreadyPushed)
+    {
+        prepare(local(BASE, false), local(HEAD, false), DRAFT_ONLY, true);
+        trackedRemote(alreadyPushed ? Optional.of(HEAD) : Optional.empty(), Optional.empty());
+        generated(CREATE_DRAFT_PR, false, () -> assertThatThrownBy(() -> reviewedPublication((_, _) -> {
+            WorkspaceHostingRead selected = hosting.captureRead(worktree.workspaceId());
+            when(hosting.captureRead(worktree.workspaceId())).thenReturn(new WorkspaceHostingRead(selected.session(), selected.repository(), "other"));
+            return CompletableFuture.completedFuture(ProviderApprovalDecision.allow());
+        })).hasMessageContaining("hosting account or repository changed"));
+
+        advance();
+
+        verify(git, never()).pushDevelopmentHead(any(), any(), anyString(), any());
+        verifyNoInteractions(writes);
+    }
+
+    private String reviewedPublication(AgentApprovalHandler approvals)
+    {
+        Actor actor = new Actor(Optional.of(Role.PUBLIC_AGENT), Optional.of(taskId.toString()), task.workspaceId());
+        return RepositoryAccess.as(actor).call(() -> PublicationReview.require(approvals).call(() ->
+                coordinator.publishDraftPullRequest(taskId.toString(), "Keep selection", "Retain identifiers.\n\n**AI Disclosure**\n- Model: Claude")));
     }
 
     @Test

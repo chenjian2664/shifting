@@ -189,10 +189,16 @@ public class GitCommandRunner
     private Result run(Path worktree, Duration timeout, int maximumOutputBytes, Map<String, String> environment, List<String> arguments, boolean separateErrors, int stdoutExitCode,
             boolean lowPriority)
     {
+        checkArgument(maximumOutputBytes > 0, "maximumOutputBytes is not positive");
+        return run(worktree, timeout, input -> capture(input, maximumOutputBytes), environment, arguments, separateErrors, stdoutExitCode, lowPriority);
+    }
+
+    private Result run(Path worktree, Duration timeout, Function<InputStream, CapturedOutput> reader, Map<String, String> environment, List<String> arguments,
+            boolean separateErrors, int stdoutExitCode, boolean lowPriority)
+    {
         requireNonNull(worktree, "worktree is null");
         requireNonNull(timeout, "timeout is null");
         checkArgument(!timeout.isZero() && !timeout.isNegative(), "timeout is not positive");
-        checkArgument(maximumOutputBytes > 0, "maximumOutputBytes is not positive");
         requireNonNull(environment, "environment is null");
         requireNonNull(arguments, "arguments is null");
         ImmutableList.Builder<String> command = ImmutableList.builderWithExpectedSize(arguments.size() + 6);
@@ -206,7 +212,7 @@ public class GitCommandRunner
         builder.environment().put("LC_ALL", "C");
         builder.environment().putAll(environment);
         try {
-            return execute(builder, timeout, maximumOutputBytes, "Git", separateErrors, stdoutExitCode);
+            return execute(builder, timeout, reader, "Git", separateErrors, stdoutExitCode);
         }
         catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -224,6 +230,27 @@ public class GitCommandRunner
     public Result runLocalBoundedStdout(Path worktree, Duration timeout, int maximumOutputBytes, List<String> arguments)
     {
         return run(worktree, timeout, maximumOutputBytes, LOCAL_ONLY, arguments, true, 0, false);
+    }
+
+    /** Reads local objects without retaining stdout. The reader must inspect the whole stream and may reject it before Git exits. */
+    public Result streamLocalStdout(Path worktree, Duration timeout, List<String> arguments, OutputReader reader)
+    {
+        return run(worktree, timeout, input -> {
+            try (input) {
+                reader.read(input);
+                return new CapturedOutput("", input.read() != -1);
+            }
+            catch (IOException failure) {
+                throw new IllegalStateException("Cannot read command output", failure);
+            }
+        }, LOCAL_ONLY, arguments, true, 0, false);
+    }
+
+    @FunctionalInterface
+    public interface OutputReader
+    {
+        void read(InputStream input)
+                throws IOException;
     }
 
     /** A local read at low priority, below work the user waits on, such as measuring disk use. */
@@ -440,6 +467,12 @@ public class GitCommandRunner
     private static Result execute(ProcessBuilder builder, Duration timeout, int maximumOutputBytes, String name, boolean separateErrors, int stdoutExitCode)
             throws InterruptedException
     {
+        return execute(builder, timeout, input -> capture(input, maximumOutputBytes), name, separateErrors, stdoutExitCode);
+    }
+
+    private static Result execute(ProcessBuilder builder, Duration timeout, Function<InputStream, CapturedOutput> reader, String name, boolean separateErrors, int stdoutExitCode)
+            throws InterruptedException
+    {
         Process process;
         try {
             // Privileged mode skips BASH_ENV and imported shell functions; argv and stdin stay literal.
@@ -460,9 +493,9 @@ public class GitCommandRunner
             return Result.failed(name + " input could not be closed: " + message(failure));
         }
 
-        CompletableFuture<CapturedOutput> output = drain(process.getInputStream(), maximumOutputBytes);
+        CompletableFuture<CapturedOutput> output = drain(process.getInputStream(), reader);
         // A merged error stream reads as empty at once.
-        CompletableFuture<CapturedOutput> errors = drain(process.getErrorStream(), MAXIMUM_ERROR_BYTES);
+        CompletableFuture<CapturedOutput> errors = drain(process.getErrorStream(), input -> capture(input, MAXIMUM_ERROR_BYTES));
         try {
             if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 terminate(process);
@@ -481,16 +514,19 @@ public class GitCommandRunner
         }
         catch (ExecutionException | TimeoutException e) {
             terminate(process);
+            if (e.getCause() instanceof IllegalArgumentException refusal) {
+                throw refusal;
+            }
             return Result.failed(name + " output could not be read: " + message(e));
         }
     }
 
-    private static CompletableFuture<CapturedOutput> drain(InputStream input, int maximumBytes)
+    private static CompletableFuture<CapturedOutput> drain(InputStream input, Function<InputStream, CapturedOutput> reader)
     {
         CompletableFuture<CapturedOutput> captured = new CompletableFuture<>();
         Thread.ofVirtual().name("shifting-command-output").start(() -> {
             try {
-                captured.complete(capture(input, maximumBytes));
+                captured.complete(reader.apply(input));
             }
             catch (RuntimeException failure) {
                 captured.completeExceptionally(failure);

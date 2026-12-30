@@ -37,6 +37,9 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Actor;
+import io.github.shiftinglabs.shifting.app.access.WorkspaceAccessControl.Role;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.TaskTurnWords;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
@@ -149,10 +152,11 @@ class TestAutoMergeService
     private final HeldAnswers held = mock(HeldAnswers.class);
     private final TaskTurnWords words = mock(TaskTurnWords.class);
     private final CheckReruns reruns = mock(CheckReruns.class);
+    private final RepositoryAccess access = mock(RepositoryAccess.class);
     private final InMemoryRuleRunStore runs = new InMemoryRuleRunStore();
     private final AutoMergeService service = new AutoMergeService(tasks, turns, mock(QueuedInputStore.class),
             mock(AgentServingGate.class, withSettings().mockMaker(MockMakers.INLINE)), ownership, pullRequests, ciRuns, reviewFixes, new MemoryStore(),
-            replacements, settings, held, words, reruns, mock(EarlyBackportStore.class), clock);
+            replacements, settings, held, words, reruns, mock(EarlyBackportStore.class), clock, access);
     private final AgentTask task = task();
 
     @Test
@@ -358,6 +362,7 @@ class TestAutoMergeService
     @BeforeEach
     void setUp()
     {
+        when(access.actor(any())).thenReturn(new Actor(Optional.of(Role.PUBLIC_AGENT), Optional.of(task.id().toString()), task.workspaceId()));
         when(turns.list(task.id())).thenReturn(ImmutableList.of(turn().withDevelopmentResult(new DevelopmentResultReport(true, Optional.empty()))
                 .finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), CREATED)));
         when(ownership.linkedPullRequest(any())).thenReturn(Optional.of(pullRequest()));
@@ -373,6 +378,10 @@ class TestAutoMergeService
     @Test
     void waitsForTheDelayAfterThePullRequestBecomesMergeableThenMergesTheCheckedHead()
     {
+        when(pullRequests.mergePullRequest(taskRoute, 12L, "default", HEAD)).thenAnswer(_ -> {
+            assertThat(RepositoryAccess.caller().taskId()).contains(task.id().toString());
+            return new MergeResult(HEAD, true, "Merged");
+        });
         service.advance(task);
         assertThat(summary().state()).isEqualTo("READY");
         assertThat(summary().mergeAt()).contains(clock.instant().plus(Duration.ofHours(1)));

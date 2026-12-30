@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.cherrypick;
 import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.Striped;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.app.access.RepositoryAccess;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
@@ -74,6 +75,7 @@ public class WorkspacePullRequestService
     private final WorkspaceRelationships relationships;
     private final BackportChainStore chains;
     private final TaskPullRequestOwnership ownership;
+    private final RepositoryAccess access;
     private final Striped<Lock> locks = Striped.lock(64);
 
     public WorkspacePullRequestService(
@@ -86,7 +88,7 @@ public class WorkspacePullRequestService
             PullRequestService pullRequestCatalog,
             CiAutofixService ciAutofix,
             Clock clock,
-            WorkspaceRelationships relationships, BackportChainStore chains, TaskPullRequestOwnership ownership)
+            WorkspaceRelationships relationships, BackportChainStore chains, TaskPullRequestOwnership ownership, RepositoryAccess access)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.executions = requireNonNull(executions, "executions is null");
@@ -100,6 +102,13 @@ public class WorkspacePullRequestService
         this.relationships = requireNonNull(relationships, "relationships is null");
         this.chains = requireNonNull(chains, "chains is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
+        this.access = requireNonNull(access, "access is null");
+    }
+
+    // A background hop runs as the task in the destination workspace, even after the source task has ended.
+    private ScopedValue.Carrier asTask(CherryPickExecution execution)
+    {
+        return RepositoryAccess.as(access.actor(execution.workspace().workspaceId(), execution.agentTaskId()));
     }
 
     private CherryPickExecution push(Workspace workspace, CherryPickExecution execution)
@@ -111,12 +120,31 @@ public class WorkspacePullRequestService
         requireWritable(workspace, remote(workspace));
         String branch = execution.workspace().workBranch();
         try {
-            git.pushBranch(workspace, branch, execution.currentTargetSha());
+            pushBranch(workspace, execution);
         }
         catch (ManagedWorkspaceGit.Failure failure) {
             throw WorkspaceException.deliveryFailed(failure.safeMessage());
         }
         return executions.save(execution.recordPush("origin", branch, execution.currentTargetSha(), clock.instant()));
+    }
+
+    private void pushBranch(Workspace workspace, CherryPickExecution execution)
+    {
+        PullRequestDraft draft = execution.pullRequestDraft().orElseThrow();
+        asTask(execution).run(() -> git.pushBranch(workspace, execution.workspace().workBranch(), execution.range().initialTargetSha(),
+                execution.currentTargetSha(), draft.title(), draft.body()));
+    }
+
+    private Optional<String> remoteBranchSha(Workspace workspace, CherryPickExecution execution)
+    {
+        return asTask(execution).call(() -> git.remoteBranchSha(workspace, execution.workspace().workBranch()));
+    }
+
+    private CreatedPullRequest open(Workspace workspace, CherryPickExecution execution, Remote remote, boolean draft)
+    {
+        PullRequestDraft text = execution.pullRequestDraft().orElseThrow();
+        return asTask(execution).call(() -> remote.integration().writer().create(remote.target(), workspace.selectedRepository(), execution.workspace().workBranch(),
+                execution.workspace().targetBranch(), text.title(), text.body(), draft));
     }
 
     private int createPullRequest(Workspace workspace, CherryPickExecution execution, Runnable requireAuthority)
@@ -125,10 +153,8 @@ public class WorkspacePullRequestService
         relationships.requireTransferAllowed(execution.workspace().sourceRepository(), execution.workspace().repository());
         Remote remote = remote(workspace);
         hosting.pushTarget(workspace.id(), remote.read());
-        PullRequestDraft draft = execution.pullRequestDraft().orElseThrow();
         requireAuthority.run();
-        CreatedPullRequest created = remote.integration().writer().create(remote.target(), workspace.selectedRepository(), execution.workspace().workBranch(),
-                execution.workspace().targetBranch(), draft.title(), draft.body(), false);
+        CreatedPullRequest created = open(workspace, execution, remote, false);
         executions.save(execution.recordPullRequest(created.number(), created.url(), clock.instant()));
         requireAuthority.run();
         pullRequestCatalog.observeWorkspacePullRequest(workspace.id(), created.number());
@@ -169,7 +195,7 @@ public class WorkspacePullRequestService
                 // An attempted publication never becomes another write merely because its response was lost.
                 Remote remote = remote(workspace);
                 hosting.pushTarget(workspace.id(), remote.read());
-                checkState(git.remoteBranchSha(workspace, execution.workspace().workBranch()).filter(execution.currentTargetSha()::equals).isPresent(),
+                checkState(remoteBranchSha(workspace, execution).filter(execution.currentTargetSha()::equals).isPresent(),
                         "Remote result unknown: the exact pushed branch was not verified. Inspect the existing branch and PR.");
                 var matches = remote.integration().contents().identitiesByHead(remote.target(), workspace.selectedRepository(), execution.workspace().workBranch());
                 checkState(matches.size() == 1, "Remote result unknown: no unique published PR was verified. Inspect it before continuing.");
@@ -222,8 +248,8 @@ public class WorkspacePullRequestService
             try {
                 if (execution.delivery().isEmpty()) {
                     requireWritable(workspace, remote);
-                    if (git.remoteBranchSha(workspace, branch).filter(execution.currentTargetSha()::equals).isEmpty()) {
-                        git.pushBranch(workspace, branch, execution.currentTargetSha());
+                    if (remoteBranchSha(workspace, execution).filter(execution.currentTargetSha()::equals).isEmpty()) {
+                        pushBranch(workspace, execution);
                     }
                     execution = executions.save(execution.recordPush("origin", branch, execution.currentTargetSha(), clock.instant()));
                 }
@@ -243,9 +269,7 @@ public class WorkspacePullRequestService
                     execution = executions.save(execution.recordPullRequest(identity.pullRequest().number(), identity.url(), clock.instant()));
                 }
                 else {
-                    PullRequestDraft draft = execution.pullRequestDraft().orElseThrow();
-                    CreatedPullRequest created = remote.integration().writer().create(remote.target(), workspace.selectedRepository(), branch,
-                            execution.workspace().targetBranch(), draft.title(), draft.body(), true);
+                    CreatedPullRequest created = open(workspace, execution, remote, true);
                     execution = executions.save(execution.recordPullRequest(created.number(), created.url(), clock.instant()));
                 }
                 pullRequestCatalog.observeWorkspacePullRequest(workspace.id(), pullRequestNumber(execution));
@@ -278,7 +302,7 @@ public class WorkspacePullRequestService
         Workspace workspace = requireWorkspace(execution.workspace().workspaceId());
         requirePublishedHead(execution, leaseSha);
         try {
-            git.replaceBranch(workspace, execution.workspace().workBranch(), tipSha, leaseSha);
+            asTask(execution).run(() -> git.replaceBranch(workspace, execution.workspace().workBranch(), tipSha, leaseSha));
         }
         catch (ManagedWorkspaceGit.Failure failure) {
             throw WorkspaceException.deliveryFailed(failure.safeMessage());
@@ -322,7 +346,7 @@ public class WorkspacePullRequestService
         Workspace workspace = requireWorkspace(execution.workspace().workspaceId());
         requirePublishedHead(execution, execution.currentTargetSha());
         Remote remote = remote(workspace);
-        remote.integration().writer().markReady(remote.target(), pullRequestNumber(execution));
+        asTask(execution).run(() -> remote.integration().writer().markReady(remote.target(), pullRequestNumber(execution)));
         pullRequestCatalog.observeWorkspacePullRequest(workspace.id(), pullRequestNumber(execution));
     }
 
@@ -348,7 +372,7 @@ public class WorkspacePullRequestService
             try {
                 if (closePullRequest && identity.state() == PullRequestIdentity.State.OPEN) {
                     Remote remote = remote(workspace);
-                    remote.integration().writer().close(remote.target(), pullRequestNumber(execution));
+                    asTask(execution).run(() -> remote.integration().writer().close(remote.target(), pullRequestNumber(execution)));
                     pullRequestCatalog.observeWorkspacePullRequest(workspace.id(), pullRequestNumber(execution));
                 }
             }
@@ -358,7 +382,7 @@ public class WorkspacePullRequestService
         }
         String branch = execution.workspace().workBranch();
         try {
-            git.remoteBranchSha(workspace, branch).ifPresent(sha -> git.deleteBranch(workspace, branch, sha));
+            asTask(execution).run(() -> git.remoteBranchSha(workspace, branch).ifPresent(sha -> git.deleteBranch(workspace, branch, sha)));
         }
         catch (ManagedWorkspaceGit.Failure failure) {
             problems.add("Could not delete " + branch + " from origin: " + failure.safeMessage());

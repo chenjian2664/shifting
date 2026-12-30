@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.publicationBlocking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -335,18 +336,22 @@ class TestManagedWorktreeService
             public Result run(Path worktree, Duration timeout, Map<String, String> environment, List<String> arguments)
             {
                 if (arguments.getFirst().equals("push")) {
-                    assertThat(arguments.subList(0, 3)).containsExactly("push", "--porcelain", "origin");
+                    assertThat(arguments.subList(0, 5)).containsExactly("push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "origin");
+                    assertThat(arguments.getLast()).startsWith(expectedSha + ":");
                     // Route only the test transport; validation still sees the real checkout configuration.
-                    return super.run(worktree, timeout, environment, ImmutableList.of("push", "--porcelain", remote.toString(), arguments.get(3)));
+                    return super.run(worktree, timeout, environment, ImmutableList.of("push", "--porcelain", remote.toString(), arguments.getLast()));
                 }
                 return super.run(worktree, timeout, environment, arguments);
             }
         });
 
-        assertThatThrownBy(() -> workspaceGit.pushBranch(workspace(), worktree.generatedBranch(), startCommit))
+        assertThatThrownBy(() -> workspaceGit.pushBranch(workspace(), worktree.generatedBranch(), startCommit, startCommit))
                 .isInstanceOf(ManagedWorkspaceGit.Failure.class)
                 .hasMessageContaining("Generated branch does not match");
-        workspaceGit.pushBranch(workspace(), worktree.generatedBranch(), expectedSha);
+        assertThatThrownBy(() -> workspaceGit.pushBranch(workspace(), worktree.generatedBranch(), startCommit, expectedSha, "Title", "DEMO-7"))
+                .hasMessage("Private reference");
+        assertThat(run(remote, "for-each-ref", "refs/heads").output()).isBlank();
+        workspaceGit.pushBranch(workspace(), worktree.generatedBranch(), startCommit, expectedSha);
 
         assertThat(worktree.canonicalWorktree()).doesNotExist();
         assertThat(run(remote, "rev-parse", "refs/heads/" + worktree.generatedBranch()).output().strip())
@@ -366,7 +371,7 @@ class TestManagedWorktreeService
         run(repository, "config", "url." + remote.toUri() + "." + rewrite, ORIGIN);
         ManagedWorkspaceGit workspaceGit = workspaceGit(git);
 
-        assertThatThrownBy(() -> workspaceGit.pushBranch(workspace(), branch, startCommit))
+        assertThatThrownBy(() -> workspaceGit.pushBranch(workspace(), branch, startCommit, startCommit))
                 .isInstanceOf(ManagedWorkspaceGit.Failure.class).hasMessageContaining("persisted push routing");
         assertThatThrownBy(() -> workspaceGit.replaceBranch(workspace(), branch, startCommit, startCommit))
                 .isInstanceOf(ManagedWorkspaceGit.Failure.class).hasMessageContaining("persisted push routing");
@@ -377,13 +382,33 @@ class TestManagedWorktreeService
         assertThat(run(remote, "rev-parse", ref).output().strip()).isEqualTo(startCommit);
     }
 
+    @Test
+    void rejectsProtectedBranchProbesAndReplacementsBeforeContactingOrigin()
+    {
+        TaskWorktree worktree = service.provision(command(TaskId.random()));
+        run(worktree.canonicalWorktree(), "commit", "--allow-empty", "-m", "See DEMO-7");
+        String replacement = run(worktree.canonicalWorktree(), "rev-parse", "HEAD").output().strip();
+        ManagedWorkspaceGit workspaceGit = workspaceGit(new GitCommandRunner()
+        {
+            @Override
+            public Result run(Path worktree, Duration timeout, Map<String, String> environment, List<String> arguments)
+            {
+                assertThat(arguments.getFirst()).isNotIn("ls-remote", "push");
+                return super.run(worktree, timeout, environment, arguments);
+            }
+        });
+
+        assertThatThrownBy(() -> workspaceGit.remoteBranchSha(workspace(), "feature/DEMO-7")).hasMessage("Private reference");
+        assertThatThrownBy(() -> workspaceGit.replaceBranch(workspace(), worktree.generatedBranch(), replacement, startCommit)).hasMessage("Private reference");
+    }
+
     private ManagedWorkspaceGit workspaceGit(GitCommandRunner runner)
     {
         CredentialService credentials = mock(CredentialService.class);
         when(credentials.gitAuthenticationEnvironment(anyString(), anyCollection())).thenReturn(ImmutableMap.of());
         RemoteSourceStore remoteSources = mock(RemoteSourceStore.class);
         when(remoteSources.findByWorkspace(WORKSPACE_ID)).thenReturn(ImmutableList.of());
-        return new ManagedWorkspaceGit(paths, runner, credentials, remoteSources);
+        return new ManagedWorkspaceGit(paths, runner, credentials, remoteSources, publicationBlocking(runner, WORKSPACE_ID, "DEMO-7"));
     }
 
     @Test

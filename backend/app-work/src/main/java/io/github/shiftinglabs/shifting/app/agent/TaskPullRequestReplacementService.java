@@ -26,11 +26,13 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
+import io.github.shiftinglabs.shifting.app.access.PublicationReview;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingPublication;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
@@ -74,6 +76,7 @@ public class TaskPullRequestReplacementService
     private final DevelopmentGitInspector git;
     private final WorkspaceHostingService hosting;
     private final HostingIntegrations integrations;
+    private final HostingPublication publication;
     private final PullRequestService pullRequests;
     private final PullRequestRefreshService refresh;
     private final CiAutofixService ciAutofix;
@@ -89,7 +92,7 @@ public class TaskPullRequestReplacementService
 
     public TaskPullRequestReplacementService(AgentTaskStore tasks, AgentTurnStore turns, QueuedInputStore queue, AgentReviewStore reviews, TaskPullRequestOwnership ownership,
             PullRequestTaskStore assignments, PullRequestReplacementStore replacements, DevelopmentGitInspector git, WorkspaceHostingService hosting,
-            HostingIntegrations integrations, PullRequestService pullRequests, PullRequestRefreshService refresh, CiAutofixService ciAutofix,
+            HostingIntegrations integrations, HostingPublication publication, PullRequestService pullRequests, PullRequestRefreshService refresh, CiAutofixService ciAutofix,
             ReviewFixService reviewFixes, AutoMergeService autoMerge, ObjectProvider<DevelopmentFollowupCoordinator> followups,
             AgentRuntimeRegistry runtime, AgentUnitOfWork unitOfWork, TaskTurnWords words, WorkItemService work, Clock clock)
     {
@@ -103,6 +106,7 @@ public class TaskPullRequestReplacementService
         this.git = requireNonNull(git, "git is null");
         this.hosting = requireNonNull(hosting, "hosting is null");
         this.integrations = requireNonNull(integrations, "integrations is null");
+        this.publication = requireNonNull(publication, "publication is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.refresh = requireNonNull(refresh, "refresh is null");
         this.ciAutofix = requireNonNull(ciAutofix, "ciAutofix is null");
@@ -122,7 +126,7 @@ public class TaskPullRequestReplacementService
                 .filter(task -> !task.permissionPolicy().unattended() && reviews.findReviewByTask(id.toString()).isEmpty());
     }
 
-    /** The replacement onto {@code branch}, which runs at once when {@code said} is the user's own request in this turn. */
+    /** Prepare the destination, revision and copied PR text together so the user approves the exact replacement. */
     public PreparedWrite prepare(TaskId id, TurnId turnId, String branch, Optional<String> said)
     {
         AgentTask task = requireTask(id, turnId);
@@ -165,16 +169,26 @@ public class TaskPullRequestReplacementService
                 + "\nCreate and verify the replacement, keep this conversation and its enabled CI/review tracking connected, then close the previous PR."
                 + "\nExisting branches are kept. Existing GitHub reviews and checks remain on the previous PR; the replacement gets fresh checks."
                 + (plan.createStarted() && !plan.completed() ? "\nResume the saved operation; an uncertain create will be checked, never blindly repeated." : "");
-        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> execute(id, turnId, plan, stored)),
-                words.authorize(id, turnId, said, plan.branch()).map(quoted -> "the user asked: “" + quoted + "”"));
+        boolean review = PublicationReview.required();
+        if (review && !plan.completed()) {
+            preview = baseline.route().server().webBaseUrl() + " as " + selected.login()
+                    + "\n" + plan.headRepository().fullName() + ":" + plan.branch() + " → " + plan.baseRepository().fullName() + ":" + plan.baseBranch()
+                    + "\n" + preview + "\n\n" + plan.body();
+        }
+        Optional<String> authorization = review ? Optional.empty() : words.authorize(id, turnId, said, plan.branch()).map(quoted -> "the user asked: “" + quoted + "”");
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> execute(id, turnId, plan, stored, baseline.route())), authorization);
     }
 
-    private String execute(TaskId id, TurnId turnId, PullRequestReplacement approved, Optional<PullRequestReplacement> expected)
+    private String execute(TaskId id, TurnId turnId, PullRequestReplacement approved, Optional<PullRequestReplacement> expected, DevelopmentPublicationRoute prepared)
     {
         AgentTask task = requireTask(id, turnId);
         checkState(replacements.find(id.toString()).equals(expected), "The replacement changed while awaiting approval; request a fresh preview");
         DevelopmentBaseline baseline = git.capture(task);
         WorkspaceHostingRead selected = hosting.captureRead(approved.workspaceId());
+        if (PublicationReview.required()) {
+            checkState(prepared.equals(baseline.route()) && prepared.server().equals(selected.session().access().server()),
+                    "The publication route changed while awaiting approval; request a fresh preview");
+        }
         requireRoute(approved, baseline, selected);
         if (approved.completed()) {
             PullRequestIdentity current = integrations.of(selected.target()).contents().identity(selected.target(), approved.replacementNumber().orElseThrow());
@@ -190,6 +204,9 @@ public class TaskPullRequestReplacementService
             requireRevision(baseline, approved.headSha());
         }
         requireOriginal(approved, selected);
+        if (!approved.createStarted()) {
+            publication.check(selected.target(), approved.headRepository().fullName(), approved.branch(), approved.baseBranch(), approved.title(), approved.body());
+        }
         autoMerge.preparePullRequestReplacement(id.toString());
         if (assignments.findByTaskId(id.toString()).filter(value -> approved.replacementNumber().filter(number -> number == value.number()).isPresent()).isEmpty()) {
             ciAutofix.stopDevelopment(id);
