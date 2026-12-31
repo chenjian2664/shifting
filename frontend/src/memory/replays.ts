@@ -31,8 +31,6 @@ export type ReplayDto = { id: string; number: number; title: string; url: string
 export type StartReplayRequest = { repo: string; number: number };
 export type MarkReplayRequest = { commentId: string; memory: boolean; raised: boolean };
 
-const line = (value: unknown, what: string): number | null => value == null ? null : count(value, what);
-
 function finding(value: unknown): ReplayFindingDto {
   const item = object(value, 'replay finding');
   return { id: text(item.id, 'replay finding id'), label: text(item.label, 'replay finding label'), title: text(item.title, 'replay finding title'),
@@ -49,7 +47,7 @@ function side(value: unknown): ReplaySideDto {
 function comment(value: unknown): ReplayCommentDto {
   const item = object(value, 'replay comment');
   return { id: text(item.id, 'replay comment id'), author: text(item.author, 'replay comment author'), path: text(item.path, 'replay comment path'),
-    side: text(item.side, 'replay comment side'), line: line(item.line, 'replay comment line'), startLine: line(item.startLine, 'replay comment start line'),
+    side: text(item.side, 'replay comment side'), line: optionalCount(item.line, 'replay comment line'), startLine: optionalCount(item.startLine, 'replay comment start line'),
     onReplayedHead: flag(item.onReplayedHead, 'replay comment head'), body: text(item.body, 'replay comment body'), url: text(item.url, 'replay comment url'),
     at: text(item.at, 'replay comment time'), marks: list(item.marks, 'replay marks', mark => {
       const entry = object(mark, 'replay mark');

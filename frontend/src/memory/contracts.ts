@@ -294,8 +294,8 @@ export function parseStartMemoryHarvestRequest(value: unknown): StartMemoryHarve
   for (const key of Object.keys(item)) if (!['requestKey', 'expectedBuildSequence', 'pull', 'repo'].includes(key)) throw new Error(`Malformed harvest request: ${key}`);
   const requestKey = text(item.requestKey, 'harvest request key');
   const sequence = count(item.expectedBuildSequence, 'harvest request sequence');
-  const pull = item.pull == null ? null : count(item.pull, 'harvest pull request');
-  const repo = item.repo == null ? null : text(item.repo, 'harvest repository');
+  const pull = optionalCount(item.pull, 'harvest pull request');
+  const repo = optionalText(item.repo, 'harvest repository');
   if (requestKey.trim() === '' || !Number.isSafeInteger(sequence) || sequence < 0 || (pull !== null && (!Number.isSafeInteger(pull) || pull < 1))
     || (pull === null) !== (repo === null) || (repo !== null && !/^[A-Za-z0-9-]+\/(?!\.\.?$)[\w.-]+$/.test(repo))) {
     throw new Error('Malformed harvest request');
