@@ -342,9 +342,9 @@ export function parseAgentTaskActivity(value: unknown): Record<string, AgentTask
   return Object.fromEntries(Object.entries(source).map(([taskId, entry]) => {
     const path = `taskActivity.${taskId}`;
     const activity = object(entry, path);
-    const message = activity.lastMessage === null || activity.lastMessage === undefined ? null : object(activity.lastMessage, `${path}.lastMessage`);
-    const approval = activity.pendingApproval === null || activity.pendingApproval === undefined ? null : object(activity.pendingApproval, `${path}.pendingApproval`);
-    const turn = activity.latestTurn === null || activity.latestTurn === undefined ? null : object(activity.latestTurn, `${path}.latestTurn`);
+    const message = activity.lastMessage == null ? null : object(activity.lastMessage, `${path}.lastMessage`);
+    const approval = activity.pendingApproval == null ? null : object(activity.pendingApproval, `${path}.pendingApproval`);
+    const turn = activity.latestTurn == null ? null : object(activity.latestTurn, `${path}.latestTurn`);
     return [taskId, {
       lastMessage: message === null ? null : {
         author: enumText(message.author, ['USER', 'AGENT'] as const, `${path}.lastMessage.author`),
