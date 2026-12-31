@@ -486,9 +486,7 @@ export function parseAgentTurn(value: unknown, path = 'turn'): AgentTurnDto {
       : enumText(source.failureKind, ['AUTHENTICATION_REQUIRED'] as const, `${path}.failureKind`),
     terminalReason: optionalText(source.terminalReason, `${path}.terminalReason`),
     metrics: metrics(source.metrics, `${path}.metrics`),
-    guidelines: source.guidelines === null || source.guidelines === undefined
-      ? []
-      : list(source.guidelines, `${path}.guidelines`).map((value, index) => text(value, `${path}.guidelines[${index}]`)),
+    guidelines: textList(source.guidelines ?? [], `${path}.guidelines`),
     memories: source.memories === null || source.memories === undefined
       ? []
       : list(source.memories, `${path}.memories`).map((value, index) => {
@@ -681,7 +679,7 @@ const RULE_STEPS = ['TURN_ON', 'PUSH', 'KEEP'] as const;
 
 export function parseAgentRuleDefinition(value: unknown, path = 'agentRule'): AgentRuleDefinitionDto {
   const source = object(value, path);
-  const strings = (key: string) => list(source[key], `${path}.${key}`).map((entry, index) => text(entry, `${path}.${key}[${index}]`));
+  const strings = (key: string) => textList(source[key], `${path}.${key}`);
   return {
     name: text(source.name, `${path}.name`),
     event: enumText(source.event, RULE_EVENTS, `${path}.event`),
