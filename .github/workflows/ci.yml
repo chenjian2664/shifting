@@ -241,9 +241,12 @@ jobs:
           # The IDE and artifact viewer rely on native window focus. Keep them with the Mac packaging tests.
           - name: App, IDE, settings, integrations
             os: macos-latest
+            # One for each: with two patterns in braces Vitest ran only the files it should have left out.
             files: >-
-              --exclude src/{pulls,commits,hosting,workspaces,calendar,jira,agents,assistant,memory,chat,dictation,home,workitems,focus}/**
-              --exclude src/{browserScenarios,overlaysBrowser,screenHistoryBrowser}.test.ts
+              --exclude src/pulls/** --exclude src/commits/** --exclude src/hosting/** --exclude src/workspaces/** --exclude src/calendar/**
+              --exclude src/jira/** --exclude src/agents/** --exclude src/assistant/** --exclude src/memory/** --exclude src/chat/**
+              --exclude src/dictation/** --exclude src/home/** --exclude src/workitems/** --exclude src/focus/**
+              --exclude src/browserScenarios.test.ts --exclude src/overlaysBrowser.test.ts --exclude src/screenHistoryBrowser.test.ts
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
