@@ -155,12 +155,12 @@ describe('workspace commit history', () => {
     expect(history({ commits, checked: new Set(['0123456789abcdef']) })).toContain('class="cmt-commit-list is-choosing"');
   });
 
-  it('keeps yesterday’s committed day after midnight and shows the exact local time on hover', () => {
+  it('keeps yesterday’s committed day after midnight and shows the exact local time on hover', ({ onTestFinished }) => {
+    onTestFinished(() => { vi.useRealTimers(); });
+    vi.setSystemTime(new Date('2026-09-11T00:04:00'));
     const committedAt = new Date('2026-09-10T22:20:15');
-    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-11T00:04:00'));
     const html = history({ commits: [commit({ title: 'Separate the Git timestamps', authorAvatarUrl: null, committer: 'example-committer',
       committerAvatarUrl: null, authoredAt: '2026-08-13T10:00:00Z', committedAt: committedAt.toISOString() })] });
-    now.mockRestore();
 
     expect(html).toContain('<span>Thu, Sep 10</span>');
     expect(html).not.toContain('Aug 13');
