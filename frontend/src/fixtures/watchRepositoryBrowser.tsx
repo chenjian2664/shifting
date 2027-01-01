@@ -169,11 +169,15 @@ export async function run(): Promise<string[]> {
     await click('.sm-unwatched .sm-btn');
     assert(host.querySelector('[role="alert"]')?.textContent === 'Repository access unavailable', 'Lookup failures must be visible');
     failLookup = false;
-    await click('.sm-unwatched .sm-btn');
-    assert(host.querySelector('.modal-preview__confirm') !== null && watched === 0, 'Watch must require confirmation before writing');
+    const openPreview = async () => {
+      await click('.sm-unwatched .sm-btn');
+      await until(() => host.querySelector('.modal-preview__confirm') !== null, 'Watch must show the routing after looking up the repository');
+      assert(watched === 0, 'Watch must require confirmation before writing');
+    };
+    await openPreview();
     await click('.modal__close');
     assert(watched === 0 && host.querySelector('.modal') === null, 'Cancelling must not watch the repository');
-    await click('.sm-unwatched .sm-btn');
+    await openPreview();
     await click('.modal-preview__confirm');
     assert(Number(watched) === 1 && host.querySelector('[title="Ask an agent to review"]') !== null && host.querySelector('.modal') === null,
       'Watching must refresh the review context and close confirmation');

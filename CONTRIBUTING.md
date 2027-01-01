@@ -437,6 +437,15 @@ and cross-feature browser tests in the host, and provider behavior tests in the
 owning package. Include checks for affected consuming packages and relevant
 host behavior when shared UI, exported contracts, or application wiring change.
 
+On pull requests, [CI](.github/workflows/ci.yml) selects checks from the
+[changed paths](scripts/ci_jobs.py). A frontend feature change runs the
+static checks and all three frontend test groups, since browser fixtures
+use code across features. Changes to packaging, dependencies, app entry
+points or the bundled runtime also build and smoke-test the Mac package.
+Pushes to `main`, merge groups and manual runs keep the full suite.
+When adding an input shared across projects, update the selection rules
+and run `python3 scripts/test_ci_jobs.py` from the repository root.
+
 The host Vitest run compiles the Tailwind utilities once and shares the CSS
 with its workers. Each browser suite still builds its own bundle, and each
 fixture run gets a fresh Electron profile. Vitest runs one worker for every

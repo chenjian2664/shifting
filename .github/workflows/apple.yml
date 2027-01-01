@@ -88,6 +88,9 @@ jobs:
               everything = {job['name'] for job in jobs}
               wanted = set()
               for path in files:
+                  # The files API also returns unrelated changes on mixed PRs. Only Apple inputs can require every simulator.
+                  if not path.startswith(('apple/', 'remote/apple/')) and path not in ('.github/workflows/apple.yml', '.github/iphone-test-jobs.json'):
+                      continue
                   if not matches(path, config['skip']):
                       wanted |= {job['name'] for job in jobs if matches(path, job['paths'] + [f'apple/ShiftingUITests/{c}.swift' for c in job['classes']])} or everything
               # GitHub lists at most 3,000 files of a pull request.
