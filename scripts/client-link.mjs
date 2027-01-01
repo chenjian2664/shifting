@@ -20,8 +20,8 @@
 //
 //   node scripts/client-link.mjs darwin-arm64 | linux-x64
 
-import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { constants, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,10 +44,18 @@ mkdirSync(target, { recursive: true });
 if (system === "darwin") {
   const swiftArch = { arm64: "arm64", x64: "x86_64" }[arch];
   if (swiftArch === undefined) throw new Error(`A Mac's link helper builds for arm64 or x64, not ${arch}`);
+  const executable = join(target, "shifting-client-link");
+  if (process.env.GITHUB_ACTIONS === "true" && process.env.SHIFTING_CI_CLIENT_LINK_CACHE_HIT === "true" && process.env.SHIFTING_SIGN_RELEASE !== "1") {
+    const cached = statSync(executable, { throwIfNoEntry: false });
+    if (cached?.isFile() && (cached.mode & constants.S_IXUSR) && spawnSync("/usr/bin/lipo", [executable, "-verify_arch", swiftArch]).status === 0) {
+      console.log(`client-link: reusing cached ${platform} helper`);
+      process.exit(0);
+    }
+  }
   const options = ["-c", "release", "--force-resolved-versions", "--arch", swiftArch, "--product", "shifting-client-link", "--package-path", remote];
   execFileSync("swift", ["build", ...options], { stdio: "inherit" });
   const built = execFileSync("swift", ["build", ...options, "--show-bin-path"], { encoding: "utf8" }).trim();
-  copyFileSync(join(built, "shifting-client-link"), join(target, "shifting-client-link"));
+  copyFileSync(join(built, "shifting-client-link"), executable);
 } else if (system === "linux") {
   const triple = { x64: "x86_64", arm64: "aarch64" }[arch];
   if (triple === undefined) throw new Error(`Linux's link helper builds for x64 or arm64, not ${arch}`);

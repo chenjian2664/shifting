@@ -158,6 +158,31 @@ jobs:
         with:
           path: ~/Library/Caches/electron
           key: electron-download-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
+      # Only unsigned CI packages reuse compiled helpers. Include paths, file modes and Swift package pins.
+      - name: Fingerprint macOS helpers
+        id: native
+        run: |
+          {
+            sw_vers -buildVersion
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-build-version
+            swift --version
+            git ls-tree -r HEAD -- scripts/{client-link,companion-helper,dictation-helper,mac-apps}.mjs \
+              apple/ShiftingMacHelper apple/Packages/ShiftingSync apple/Shifting.xcodeproj apple/Config \
+              remote/apple/ShiftingRemote frontend/dictation frontend/passwords frontend/sleep-permission build/icon.icns
+          } > "$RUNNER_TEMP/native-inputs"
+          digest=$(shasum -a 256 "$RUNNER_TEMP/native-inputs" | cut -d' ' -f1)
+          echo "key=mac-helpers-v1-$RUNNER_ARCH-$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: helpers
+        with:
+          key: ${{ steps.native.outputs.key }}
+          path: |
+            frontend/vendor/client-link
+            frontend/vendor/companion
+            frontend/vendor/dictation
+            frontend/vendor/passwords
+            frontend/vendor/sleep-permission
       - name: Install dependencies
         working-directory: frontend
         run: npm ci --no-audit --prefer-offline
@@ -165,10 +190,8 @@ jobs:
         run: node --test scripts/java-runtime.test.mjs
       - name: Check Swift package revisions
         run: python3 scripts/audit_swift.py
-      - name: Test dictation helper build
-        run: node --test scripts/dictation-helper.test.mjs
-      - name: Test companion helper build
-        run: node --test scripts/companion-helper.test.mjs
+      - name: Test macOS helper builds
+        run: node --test scripts/{client-link,companion-helper,dictation-helper,mac-apps}.test.mjs
       - name: Test part bundles build
         run: node --test scripts/part-bundles.test.mjs
       - name: Package
@@ -176,6 +199,7 @@ jobs:
         env:
           # As in the release, the bundles outgrow the runner's default 2 GB heap.
           NODE_OPTIONS: --max-old-space-size=6144
+          SHIFTING_CI_CLIENT_LINK_CACHE_HIT: ${{ steps.helpers.outputs.cache-hit }}
         run: npm run package
       - name: Check the packaged Rust extension dependencies
         run: python3 scripts/audit_npm.py --editor
@@ -207,7 +231,9 @@ jobs:
             os: ubuntu-22.04
             # Wrap Vitest once. This image's xvfb-run mixes stderr into stdout, where each fixture returns JSON.
             # Concurrent windows on one display can interrupt each other's hover tests.
-            files: --maxWorkers=1 src/pulls/ src/commits/ src/hosting/ src/workspaces/ src/browserScenarios.test.ts
+            files: >-
+              --maxWorkers=1 src/pulls/ src/commits/ src/hosting/ src/workspaces/ src/calendar/ src/jira/
+              src/browserScenarios.test.ts src/overlaysBrowser.test.ts src/screenHistoryBrowser.test.ts
           - name: Agents, Assistant
             os: ubuntu-22.04
             files: --maxWorkers=1 src/agents/ src/assistant/ src/memory/ src/chat/ src/dictation/ src/home/ src/workitems/ src/focus/
@@ -216,8 +242,8 @@ jobs:
           - name: App, IDE, settings, integrations
             os: macos-latest
             files: >-
-              --exclude src/{pulls,commits,hosting,workspaces,agents,assistant,memory,chat,dictation,home,workitems,focus}/**
-              --exclude src/browserScenarios.test.ts
+              --exclude src/{pulls,commits,hosting,workspaces,calendar,jira,agents,assistant,memory,chat,dictation,home,workitems,focus}/**
+              --exclude src/{browserScenarios,overlaysBrowser,screenHistoryBrowser}.test.ts
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

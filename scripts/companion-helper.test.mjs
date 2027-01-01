@@ -13,7 +13,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -132,7 +132,8 @@ if (args[0] === '-version') { console.log('Xcode fixture'); process.exit(0); }
 fs.appendFileSync(path.join(process.env.FAKE_ROOT, 'calls'), JSON.stringify(args) + '\\n');
 if (process.env.FAKE_BUILD_FAILURE) process.exit(1);
 const app = path.join(args[args.indexOf('-derivedDataPath') + 1], 'Build', 'Products', 'Debug', 'ShiftingMacHelper.app');
-fs.mkdirSync(path.join(app, 'Contents'), { recursive: true });
+fs.mkdirSync(path.join(app, 'Contents', 'MacOS'), { recursive: true });
+fs.writeFileSync(path.join(app, 'Contents', 'MacOS', 'ShiftingMacHelper'), 'helper', { mode: 0o755 });
 fs.writeFileSync(path.join(app, 'Contents', 'Info.plist'), 'unsigned fixture');
 `, { mode: 0o755 });
   const env = { PATH: tools, FAKE_ROOT: root, DEVELOPER_DIR: '/fixture' };
@@ -156,6 +157,25 @@ test('caches unsigned builds, rebuilds changed sources, and preserves the previo
   await writeFile(join(root, 'remote', 'apple', 'ShiftingRemote', 'ServerLink.swift'), 'changed server path');
   await prepareCompanion(root, 'darwin-arm64', false, env);
   assert.notEqual(await readFile(join(target, '.manifest'), 'utf8'), rebuilt);
+});
+
+test('restores a complete unsigned helper across checkouts with the same Swift pins', { skip: process.platform !== 'darwin' }, async t => {
+  const first = await fixture(t);
+  const next = await fixture(t);
+  await prepareCompanion(first.root, 'darwin-arm64', false, first.env);
+  await cp(first.target, next.target, { recursive: true });
+  const restore = () => prepareCompanion(next.root, 'darwin-arm64', false, { ...next.env, FAKE_BUILD_FAILURE: '1' });
+  await restore();
+  await writeFile(join(next.root, 'remote', 'apple', 'ShiftingRemote', 'Package.resolved'), 'changed pins');
+  await assert.rejects(restore());
+  await prepareCompanion(next.root, 'darwin-arm64', false, next.env);
+  const contents = join(next.target, 'ShiftingMacHelper.app', 'Contents');
+  const binary = join(contents, 'MacOS', 'ShiftingMacHelper');
+  await chmod(binary, 0o644);
+  await assert.rejects(restore());
+  await chmod(binary, 0o755);
+  await rm(join(contents, 'Info.plist'));
+  await assert.rejects(restore());
 });
 
 test('a team signs the build, keeps it apart from unsigned builds, and stops with a reason when signing fails', { skip: process.platform !== 'darwin' }, async t => {

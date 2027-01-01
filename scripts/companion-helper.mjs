@@ -14,7 +14,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { constants, existsSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,13 +91,16 @@ export function prebuiltApp(env) {
   return resolve(selected);
 }
 
-async function sourceDigest(folder, hash) {
-  const entries = await readdir(folder, { withFileTypes: true });
+async function sourceDigest(root, folder, hash) {
+  const entries = await readdir(join(root, folder), { withFileTypes: true });
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name.startsWith('.') || entry.name === 'xcuserdata' || entry.name === 'Local.xcconfig') continue;
     const file = join(folder, entry.name);
-    if (entry.isDirectory()) await sourceDigest(file, hash);
-    else if (/\.(swift|pbxproj|xcconfig|plist|entitlements|xcscheme)$/.test(entry.name)) hash.update(file).update(await readFile(file));
+    if (entry.isDirectory()) await sourceDigest(root, file, hash);
+    else if (entry.name === 'Package.resolved' || /\.(swift|pbxproj|xcconfig|plist|entitlements|xcscheme)$/.test(entry.name)) {
+      // Checkouts can move between runners. Only the path inside the repository affects the build.
+      hash.update(file).update(await readFile(join(root, file)));
+    }
   }
 }
 
@@ -129,10 +132,13 @@ export async function prepareCompanion(root, platform, optional, env = process.e
     const hash = createHash('sha256').update(platform).update(version).update(team === null ? 'unsigned-cloudkit-disabled-v1' : `signed-cloudkit-${team}-v1`);
     // The helper links ShiftingRemote too, so its server path rebuilds with it.
     for (const folder of ['apple/ShiftingMacHelper', 'apple/Packages/ShiftingSync', 'apple/Shifting.xcodeproj', 'apple/Config', 'remote/apple/ShiftingRemote']) {
-      await sourceDigest(join(root, folder), hash);
+      await sourceDigest(root, folder, hash);
     }
     marker = signing === null ? hash.digest('hex') : undefined;
-    if (marker !== undefined && await readFile(join(target, '.manifest'), 'utf8').catch(() => '') === marker && existsSync(join(target, appName))) {
+    const contents = join(target, appName, 'Contents');
+    const binary = statSync(join(contents, 'MacOS', 'ShiftingMacHelper'), { throwIfNoEntry: false });
+    if (marker !== undefined && binary?.isFile() && (binary.mode & constants.S_IXUSR) && existsSync(join(contents, 'Info.plist'))
+      && await readFile(join(target, '.manifest'), 'utf8').catch(() => '') === marker) {
       console.log(`companion-helper: current ${team === null ? 'unsigned' : 'signed'} helper already built`);
       return;
     }
