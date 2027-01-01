@@ -27,6 +27,7 @@
 .page-tabs .is-browser .tb-view {
   padding-right: var(--space-1);
   font-size: var(--font-size-sm);
+  line-height: 16px;
 }
 .page-tabs .is-browser .tb-view > svg { width: 14px; height: 14px; }
 .page-tabs .is-browser .tb-extra__close {
@@ -145,7 +146,6 @@
   margin: auto;
   padding: var(--space-5);
   font-size: var(--ui-font-size);
-  line-height: 1.5;
   color: var(--muted-foreground);
 }
 

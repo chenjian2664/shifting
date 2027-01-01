@@ -55,7 +55,7 @@ const PAGES = ['src/settings/*.tsx', 'src/focus/FocusBreakSettings.tsx', 'src/us
   'plugins/remote/src/renderer/{RemoteServerSettings,InviteCodes}.tsx'];
 /** Rows and headings that are no setting: what stands in for an empty list, a step of a question, a fact beside what is set. */
 const NO_SETTING = ['No agent found yet', 'No server yet', 'No site has its own settings', 'No Slack page yet', 'Slack is not added', 'No GitLab account yet', 'No Jira account yet', 'No Google account yet',
-  'No account yet', 'No related workspace yet', 'Chat is off', 'Google Workspace connector', 'Memory learns by itself each day', 'Who gets in', 'What goes through it', 'What the server can see',
+  'No account yet', 'No related workspace yet', 'Chat is off', 'The server hasn’t confirmed these changes', 'Google Workspace connector', 'Memory learns by itself each day', 'Who gets in', 'What goes through it', 'What the server can see',
   'Where the work runs', 'Stopping', 'Your code', 'Invite or setup line', 'Your email', 'Agents', 'History and data', 'Passwords and passkeys', 'Allowed a password from another site'];
 
 /** Every title of a row and of a section that the settings pages write out, by the file it stands in. */
