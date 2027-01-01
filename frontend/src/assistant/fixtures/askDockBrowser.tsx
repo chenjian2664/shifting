@@ -14,7 +14,7 @@
 import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
 import { flushSync } from 'react-dom';
 import { composerReads } from '../../fixtures/composerReads';
-import { assert, button, changeInput, controlTimers, element, otherKey, press as pressOn, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, otherKey, press as pressOn, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { About } from '../../ContextChip';
 import type { AssistantSummaryDto, Bridge, WorkspaceDto } from '../../types';
@@ -620,7 +620,7 @@ const DIGESTS: Record<string, object> = { [REVIEWED.id]: { ...DIGEST,
     mergeable: true, canMerge: false },
   review: { reviewedHead: 'h1', currentHead: 'h1', filesRead: 1, filesChanged: 1, complete: true, omissions: [], warnings: [], commands: [], handled: 0, fixTask: null, submittedAt: null, findings: [finding('F-1'), finding('F-2')] } } };
 
-const ROW = '.waiting-list > .slate-menu__item';
+const ROW = '.waiting-list .slate-menu__item';
 
 /** The count beside the bar over a page with a field of its own, whose tasks and notices change as a scenario says. */
 async function openCount() {
@@ -698,6 +698,75 @@ async function opensWhereItAsks(): Promise<void> {
   finally { view.dispose(); }
 }
 
+async function marksOneRead(): Promise<void> {
+  const view = await openCount(), timers = controlTimers(HOLD_MS);
+  const cleared: string[] = [];
+  window.bridge.removeAppNotice = async (id, whole) => { cleared.push(whole ? 'whole' : id); };
+  const marks = () => [...view.host.querySelectorAll<HTMLButtonElement>('.waiting-list [aria-label="Mark as read"]')];
+  const visible = () => marks().filter(mark => getComputedStyle(mark).opacity === '1');
+  try {
+    await view.now([TASK, REVIEW], [QUESTION, REVIEWED]);
+    await until(() => view.count()?.textContent === '2waiting', 'A question and a finished review wait');
+    pressOn(element('.waiting-count', view.host));
+    await until(() => marks().length === 2, 'Each task has its own check');
+    assert(visible().length === 0, 'No check shows before a row is pointed at');
+    view.rows()[0].dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+    await until(() => visible().length === 1 && visible()[0] === marks()[0], 'Only the pointed-at row shows its check');
+    marks()[0].click();
+    await until(() => view.count()?.textContent === '1waiting' && view.rows().length === 1, 'The count drops and the list stays open');
+    assert(view.rows()[0].textContent?.includes(TASK.title) && view.opened.length === 0, 'Only the question remains and nothing opened');
+    await until(() => document.querySelector('.hold-toast .hold-undo') !== null, 'The user can undo it');
+    await takeBack(element<HTMLButtonElement>('.hold-toast .hold-undo'));
+    await until(() => marks().length === 2, 'Undo puts the review back');
+    assert(timers.tick() === 0 && cleared.length === 0, 'Undo cancels the clear');
+    press(view.rows()[0], 'Home');
+    await until(() => visible()[0] === marks()[0], 'The keyboard shows the check too');
+    pressOn(marks()[0], 'keys');
+    await until(() => marks().length === 1, 'The review leaves again');
+    timers.tick();
+    assert(cleared.join() === REVIEWED.id, 'Only the review notice was cleared');
+    marks()[0].click();
+    await until(() => view.count() === null && view.list() === null, 'The last check closes the list');
+    timers.tick();
+    assert(cleared.join() === [REVIEWED.id, QUESTION.id].join() && view.opened.length === 0, 'Neither task opened');
+  }
+  finally { timers.restore(); forgetHolds(); view.dispose(); }
+}
+
+async function marksAllRead(): Promise<void> {
+  const view = await openCount(), timers = controlTimers(HOLD_MS);
+  const cleared: string[] = [];
+  window.bridge.removeAppNotice = async (id, whole) => { cleared.push(whole ? 'whole' : id); };
+  const second = notice('question:second', 'QUESTION', 'Keep the old default?', { occurredAt: minutes(-5) });
+  const later = notice('question:later', 'QUESTION', 'Change the example?');
+  const waiting = [QUESTION, REVIEWED, second, later];
+  const markAll = async () => {
+    view.count()?.click();
+    await until(() => view.rows().length === 2, 'The two tasks are listed');
+    const all = button('Mark all as read', view.host);
+    assert(all.getBoundingClientRect().bottom <= view.rows()[0].getBoundingClientRect().top, 'Mark all sits above the tasks');
+    all.click();
+    await until(() => view.list() === null && view.count() === null, 'The list and count close together');
+  };
+  try {
+    setCached('seed:agenda:', { heldNotices: [later.id], nextHoldAt: minutes(60) });
+    await view.now([TASK, REVIEW], waiting);
+    await until(() => view.count()?.textContent === '2waiting', 'One task has two questions, the other a review');
+    await markAll();
+    await until(() => document.querySelectorAll('.hold-toast .hold-undo').length === 1, 'One Undo for the whole list');
+    await takeBack(element<HTMLButtonElement>('.hold-toast .hold-undo'));
+    assert(view.count()?.textContent === '2waiting' && timers.tick() === 0 && cleared.length === 0, 'Undo brings both tasks back before any clear');
+    await markAll();
+    const fresh = notice('question:new', 'QUESTION', 'Update the docs too?', { occurredAt: minutes(-1) });
+    await view.now([TASK, REVIEW], [...waiting, fresh]);
+    assert(view.count()?.textContent === '1waiting' && view.list() === null, 'A new question on the same task still counts');
+    assert(timers.tick() === 1, 'One action was waiting');
+    await settle();
+    assert(cleared.sort().join() === [QUESTION.id, second.id, REVIEWED.id].sort().join() && view.opened.length === 0, 'Only the notices waiting at the click were cleared');
+  }
+  finally { forgetCached('seed:agenda:'); timers.restore(); forgetHolds(); view.dispose(); }
+}
+
 /** An answer given anywhere counts at once, and one that could not go asks again; the window's toast says why. */
 async function followsTheAnswer(): Promise<void> {
   // The five seconds of Undo pass when the test says so.
@@ -718,6 +787,10 @@ async function followsTheAnswer(): Promise<void> {
     timers.tick();
     await until(() => document.querySelector('.hold-toast[role="alert"]')?.textContent?.includes('The task is being moved') === true, 'It could not go, and the window says why');
     assert(view.count()?.textContent === '1waiting', 'So the task asks again');
+    view.count()?.click();
+    await until(() => view.list() !== null, 'The question is back in the list');
+    button('Mark all as read', view.host).click();
+    await until(() => view.count() === null, 'The earlier failure does not mask a newer Mark all as read');
   }
   finally { Date.now = clock; timers.restore(); forgetHolds(); view.dispose(); }
 }
@@ -769,6 +842,8 @@ export const run = () => runScenarios([
   ['A half-written follow-up stays with its answer', keepsAFollowUpWithItsAnswer],
   ['The count lists what waits, and what each task asks', listsWhatWaits],
   ['A task in it opens where it asks', opensWhereItAsks],
+  ['Mark as read clears just one waiting notice, with Undo', marksOneRead],
+  ['Mark all as read clears the waiting notices together, with one Undo', marksAllRead],
   ['An answered task does not count, until its answer could not go', followsTheAnswer],
   ['Nor does one that was set aside on Home', leavesOutWhatWasSetAside],
   ['The list never opens by itself', opensNoListByItself],

@@ -2155,6 +2155,11 @@ async function holdsAgentCardsInDecide(): Promise<void> {
     const local = upFrontFixture({ question: false, notices: [question], waiting: [QUEUE_MERGE] });
     try {
       const card = element<HTMLElement>(`.assistant-card[data-card="${question.id}"]`, local.host, 'Decide shows the question without a pull request');
+      hold('waiting:all', { pending: 'Marking 2 notices as read', done: 'Marked 2 notices as read', icon: Wrench },
+        { verdict: '2 notices', itemKey: '', by: 'Waiting on you', covers: [question.id, failed.id] }, async () => {});
+      await until(() => acting(card)?.startsWith('Marking 2 notices as read') === true && buttonsOff(card), 'The question waits for Mark all as read to finish');
+      await takeBack(barUndo(local.host));
+      assert(acting(card) === null && timers.tick() === 0, 'Undo on Home cancels the batch');
       await start(card, 'Tomorrow', ['Tomorrow']);
       finish();
       await until(() => !card.isConnected, 'The question leaves the queue when held');

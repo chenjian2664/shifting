@@ -178,22 +178,27 @@ export function localDay(at: string | number): string {
   return isoDay(new Date(at));
 }
 
-/** A task that waits on the user, with the notice that says what for. */
-export type WaitingTask = { task: RunningTask; notice: AppNotice; digest?: ResultDigest };
+/** Each task shows its first waiting notice. Mark all as read includes the others waiting behind it. */
+export type WaitingTask = { task: RunningTask; notice: AppNotice; digest?: ResultDigest; noticeIds: string[] };
 
 /**
  * The tasks that wait on the user, by the rule and in the order Home asks about them, each once: with its question, its approval, or a result
  * that asks for a click. A notice that `skips` names asks for nothing now, and another of its task takes its place.
  */
 export function waitingTasks(notices: AppNotice[], tasks: RunningTask[], digests: ReadonlyMap<string, ResultDigest>, skips: (notice: AppNotice) => boolean = () => false): WaitingTask[] {
-  const listed = new Set<string>();
-  return decisionOrder(waitingCards(notices, tasks, digests)).flatMap(card => {
-    if (!('notice' in card) || skips(card.notice) || listed.has(card.notice.taskId)) return [];
-    const task = tasks.find(each => each.id === card.notice.taskId);
-    if (task === undefined) return [];
-    listed.add(task.id);
-    return [{ task, notice: card.notice, digest: card.digest }];
-  });
+  const listed = new Map<string, WaitingTask>();
+  for (const card of decisionOrder(waitingCards(notices, tasks, digests))) {
+    if (!('notice' in card) || skips(card.notice)) continue;
+    const { notice, digest } = card;
+    const row = listed.get(notice.taskId);
+    if (row !== undefined) {
+      row.noticeIds.push(notice.id);
+      continue;
+    }
+    const task = tasks.find(each => each.id === notice.taskId);
+    if (task !== undefined) listed.set(task.id, { task, notice, digest, noticeIds: [notice.id] });
+  }
+  return [...listed.values()];
 }
 
 /** What a waiting task asks for, in one line. */

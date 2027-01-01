@@ -832,12 +832,19 @@ When tasks wait on you, the bar has a count beside it, such as **3 waiting**.
 Click it to see each task with what it asks: a question, an approval with the
 time left, or a review with comments to check. Those that run out first come
 first, then those that have waited longest. Click a task to open it where it
-asks; a finished review opens on its pull request, at its comments. A task you
-answered, or set aside with **Later** on Home, doesn't count. Tasks that are at
-work or done show in the work list, and on Home there is no count, because Home
-lists what waits on you itself. A
-task the Assistant starts reads its notes first, but only your words can ask it
-to push or comment.
+asks. A finished review opens on its pull request, at its comments.
+
+To clear one notice, hover over its row and click the **Mark as read**
+checkmark. With the keyboard, select the row with the arrow keys, then press
+**Tab** and **Return**. Choose **Mark all as read** at the top to clear every
+notice waiting now, including multiple notices for the same task. Snoozed
+notices and new arrivals stay untouched. You have five seconds to **Undo**
+either action. Tasks and deadlines stay unchanged.
+
+A task you answered or set aside with **Later** on Home doesn't count. Tasks
+that are at work or done show in the work list. Home lists what waits on you
+itself, so it has no count. A task the Assistant starts reads its notes first,
+but only your words can ask it to push or comment.
 When the conversation has read something that the task's repository may not use,
 such as a page of a website you limited, the task starts with your words alone.
 What waits on you is in **Decide** on [Home](#workspaces), one card at a time,

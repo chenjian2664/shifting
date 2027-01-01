@@ -24,7 +24,7 @@ import '../css/small-card.css';
 
 /** The action taken on a notice, on its own card or on one that stands for it, until it no longer says where the notice stands. */
 const heldFor = (holds: readonly Held[], { id, occurredAt }: AppNotice): Held | undefined =>
-  holds.find(each => (each.key === id || each.covers?.includes(id) === true) && !holdOver(each, occurredAt));
+  holds.findLast(each => (each.key === id || each.covers?.includes(id) === true) && !holdOver(each, occurredAt));
 
 /** For what else shows that a notice waits: the action taken on it, on whichever page. */
 export function useActions(): (notice: AppNotice | null) => Held | undefined {

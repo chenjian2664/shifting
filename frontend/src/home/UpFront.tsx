@@ -531,7 +531,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const ran = useCallback((key: string) => holds.some(held => held.key === key && (held.phase === 'running' || held.phase === 'done' && held.returns !== true)), [holds]);
   const { id: askId, writing, viewer, move: moveAsk, leave: leaveAsk } = useAsk();
   // A card whose own action waits or runs stays on screen with its buttons off until the action ends.
-  const busyOf = useCallback((key: string) => holds.find(held => held.key === key && isActing(held)) ?? null, [holds]);
+  const busyOf = useCallback((key: string) => holds.find(held => isActing(held) && (held.key === key || held.covers?.includes(key))) ?? null, [holds]);
   // Resolving the card being asked about ends the asking; a card whose action waits or runs takes no second action.
   // The events of the requests each card stands for, which its own action settles too.
   const covers = useRef<ReadonlyMap<string, string[]>>(new Map());
