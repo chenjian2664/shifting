@@ -13,7 +13,6 @@
  */
 package io.github.shiftinglabs.shifting.agent.core.impl;
 
-import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.codej.Agent;
 import io.github.shiftinglabs.codej.Session;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
@@ -23,14 +22,10 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
-import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
-import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionScope;
-import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -48,8 +43,6 @@ import static org.mockito.Mockito.when;
 
 class TestAgentRuntimeRegistry
 {
-    private static final TaskSessions.Key KEY = new TaskSessions.Key(Path.of("/work"), new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, false),
-            false, "", ImmutableList.of(), ImmutableList.of());
     private static final TaskId FIRST = TaskId.random();
     private static final TaskId SECOND = TaskId.random();
 
@@ -336,7 +329,7 @@ class TestAgentRuntimeRegistry
 
         StubSession(String taskId, List<String> closed)
         {
-            super(mock(Session.class), mock(Agent.class), new AgentLaneId("codex"), KEY, false);
+            super(mock(Session.class), mock(Agent.class), new AgentLaneId("codex"), mock(TaskSessions.SessionPlan.class), false);
             this.taskId = taskId;
             this.closed = closed;
         }

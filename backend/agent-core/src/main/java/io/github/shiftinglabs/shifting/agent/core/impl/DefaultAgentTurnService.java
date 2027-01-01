@@ -2064,7 +2064,6 @@ public final class DefaultAgentTurnService
         if (existing.isPresent()) {
             TaskSessions.TaskSession session = existing.orElseThrow();
             if (turn.developmentOrigin().isEmpty() && runtimeRegistry.sameWorktree(task) && session.retained() && session.key().equals(plan.key())) {
-                SendTiming.mark("turn.session.reused", task.id(), turn.id());
                 return existing;
             }
             runtimeRegistry.closeSession(task.id(), session);
@@ -2090,6 +2089,9 @@ public final class DefaultAgentTurnService
     {
         if (prepared.isPresent()) {
             checkArgument(runtimeRegistry.session(task.id()).equals(prepared), "Prepared provider session was replaced");
+            // Planning can outlive a cancelled turn. Only the accepted launch under the task lock can install its handlers.
+            checkArgument(prepared.orElseThrow().prepareFor(plan), "Prepared provider session is no longer reusable");
+            SendTiming.mark("turn.session.reused", task.id(), turnId);
             return prepared.orElseThrow();
         }
         boolean reusable = runtimeRegistry.processReuse() && task.taskWorktree().isPresent() && turnStore.require(turnId).developmentOrigin().isEmpty();

@@ -72,10 +72,27 @@ public final class TaskSessions
     /**
      * What a task's session runs with, and the key a later turn compares to tell whether it may run on the same session.
      */
-    public record SessionPlan(SessionOptions options, AgentSetup setup, Key key) {}
+    record SessionPlan(SessionOptions options, AgentSetup setup, Key key, TurnTools handlers) {}
 
-    /** What a session was opened with, apart from the handlers, which find the task's turn when they are called. */
+    /** What a session was opened with, apart from the handlers bound to each turn. */
     public record Key(Path worktree, AgentPermissionScope scope, boolean asksUser, String instructions, List<String> tools, List<McpServer> mcpServers) {}
+
+    /** The provider keeps the registered tools even when a new turn needs its own handlers. */
+    private static final class TurnTools
+    {
+        private volatile List<Tool> current;
+
+        TurnTools(List<Tool> tools, SessionOptions.Builder options)
+        {
+            current = tools;
+            for (int index = 0; index < tools.size(); index++) {
+                int slot = index;
+                Tool tool = tools.get(slot);
+                Tool registered = Tool.withSchema(tool.name(), tool.description(), tool.inputSchema(), arguments -> current.get(slot).call(arguments));
+                options.tool(tool.subagents() ? registered.forSubagents() : registered);
+            }
+        }
+    }
 
     static SessionPlan plan(AgentSessionContext context, Map<String, String> environment, List<Path> closedFiles)
     {
@@ -103,7 +120,7 @@ public final class TaskSessions
         if (!instructions.isEmpty()) {
             options.instructions(instructions);
         }
-        tools.forEach(options::tool);
+        TurnTools handlers = new TurnTools(tools, options);
         context.mcpServers().forEach(options::mcpServer);
         if (context.asksUser()) {
             options.questions(questions(context.approvals()));
@@ -141,7 +158,7 @@ public final class TaskSessions
         Key key = new Key(context.worktree(), scope, context.asksUser(), instructions,
                 tools.stream().map(tool -> tool.name() + "\n" + tool.subagents() + "\n" + tool.description() + "\n" + tool.inputSchema()).collect(toImmutableList()),
                 context.mcpServers());
-        return new SessionPlan(options.build(), setup, key);
+        return new SessionPlan(options.build(), setup, key, handlers);
     }
 
     /** Shifting's deny lists name home folders as {@code ~}; the agent API takes absolute paths. */
@@ -183,7 +200,7 @@ public final class TaskSessions
         Agent agent = lanes.require(lane, plan.setup());
         try {
             Session session = resume.isPresent() ? agent.resumeSession(SessionRefs.api(resume.orElseThrow()), plan.options()) : agent.startSession(plan.options());
-            return new TaskSession(session, agent, lane, plan.key(), reusable);
+            return new TaskSession(session, agent, lane, plan, reusable);
         }
         catch (AgentException failure) {
             throw new AgentUnavailableException(failure.getMessage(), failure);
@@ -275,15 +292,15 @@ public final class TaskSessions
         private final Session session;
         private final Agent agent;
         private final AgentLaneId lane;
-        private final Key key;
+        private final SessionPlan plan;
         private volatile boolean reusable;
 
-        TaskSession(Session session, Agent agent, AgentLaneId lane, Key key, boolean reusable)
+        TaskSession(Session session, Agent agent, AgentLaneId lane, SessionPlan plan, boolean reusable)
         {
             this.session = requireNonNull(session, "session is null");
             this.agent = requireNonNull(agent, "agent is null");
             this.lane = requireNonNull(lane, "lane is null");
-            this.key = requireNonNull(key, "key is null");
+            this.plan = requireNonNull(plan, "plan is null");
             this.reusable = reusable;
         }
 
@@ -294,7 +311,17 @@ public final class TaskSessions
 
         public Key key()
         {
-            return key;
+            return plan.key();
+        }
+
+        boolean prepareFor(SessionPlan next)
+        {
+            if (!retained() || !plan.key().equals(next.key())) {
+                return false;
+            }
+            // Equal keys guarantee the same ordered tool contracts, including root-only restrictions.
+            plan.handlers().current = next.handlers().current;
+            return true;
         }
 
         /** Whether it keeps a process for the task's next turn, which owns the working copy until the session closes. */
@@ -339,7 +366,7 @@ public final class TaskSessions
         /** Whether the agent showed that the processes working in this session's worktree stopped. */
         boolean quiescent()
         {
-            return !agent.unconfirmedDirectories().contains(key.worktree());
+            return !agent.unconfirmedDirectories().contains(key().worktree());
         }
     }
 
