@@ -15,6 +15,8 @@ import { createRoot } from 'react-dom/client';
 import { assert, button, changeInput, element, press, settle, textButton, until } from '../../fixtures/harness';
 import { TaskResultReader, useAllRunningTasks } from '../RunningTasks';
 import type { RunningTask } from '../runningTaskModel';
+import { setPinned } from '../../home/pinned';
+import { tellMerged } from '../../pulls/merges';
 import { OPEN_AS_PAGE } from '../../workListOpening';
 import { WorkList } from '../../WorkList';
 import '../../index.css';
@@ -391,7 +393,8 @@ export async function run() {
   // A task that only waits for CI holds still. Its count gives way before the pull request's number does.
   button('View options', host).click(); await settle();
   button('Detailed', host).click(); await settle();
-  snapshot = [{ ...task, pullRequestNumber: 812, ciWait: { passed: 12, total: 14 } }]; await refresh();
+  const waiting = { ...task, pullRequestNumber: 812, ciWait: { passed: 12, total: 14 } };
+  snapshot = [waiting]; await refresh();
   const waits = rowOf('task:one');
   assert(waits?.querySelector('.slate-ring-passed') != null && host.querySelector('.slate-spinner, .slate-shimmer') === null, 'Waiting for CI shows a still ring');
   const count = element('.slate-wchip-count', waits ?? host);
@@ -404,6 +407,35 @@ export async function run() {
     assert(count.checkVisibility() === counted && end !== undefined && end.top < meta.getBoundingClientRect().bottom && end.right <= (waits?.getBoundingClientRect().left ?? 0),
       `At ${width}px the number stays clear of the chip, ${counted ? 'with' : 'without'} the count`);
   }
+
+  // The pull request can report passing checks or a merge before the next task poll.
+  const pin = { id: 42, repo: task.repository, number: 812, title: task.title, state: 'open', origin: 'AUTHORED', ciStatus: 'PASSING', checks: { passed: 14, total: 14 } };
+  Object.assign(window.bridge, { findStoredPullRequest: async (_repo: string, number: number) => number === pin.number ? { ...pin } : null });
+  const port = { ...task, id: 'port', targetId: 'port', parentId: task.id, pullRequestNumber: 813, ciWait: { passed: 2, total: 5 } };
+  snapshot = [waiting, port];
+  setPinned({ key: 'owner/repo#812', title: pin.title, target: { kind: 'pull', repo: pin.repo, number: pin.number, workspaceId: task.workspaceId } }, true);
+  const sync = async () => { window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated')); await settle(); await settle(); };
+  await sync();
+  const pinned = 'pinned:owner/repo#812';
+  assert(rowOf(pinned) && rowOf('task:one') && dotOf('task:one') === null && dotOf('task:port') === 'waiting', 'Passing checks clear the old count only on their own task');
+  snapshot = [{ ...waiting, ciWait: { passed: 0, total: 0 } }, port]; await refresh();
+  assert(dotOf('task:one') === 'waiting' && !rowOf('task:one')?.querySelector('.slate-ring-passed'), 'A new push waits for its own checks');
+  pin.ciStatus = 'PENDING';
+  pin.checks = { passed: 12, total: 14 };
+  await sync();
+  snapshot = [waiting, port]; await refresh();
+  assert(rowOf('task:one')?.querySelector('.slate-ring-passed'), 'The ring fills again as the new checks pass');
+  button('View options', host).click(); await settle();
+  button('Compact', host).click(); await settle();
+  tellMerged(pin); await settle();
+  assert(rowOf(pinned)?.querySelector('[aria-label="merged pull request"]') && !item('task:one') && dotOf('task:port') === 'waiting',
+    'A merged pin has no CI ring in compact mode, and its open backport keeps its own');
+  button('View options', host).click(); await settle();
+  button('Detailed', host).click(); await settle();
+  assert(rowOf('task:one')?.getAttribute('aria-label') === `Dev · ${task.title}` && !rowOf('task:one')?.querySelector('.slate-wchip-count, .slate-ring'),
+    'The merged task stays available without a CI mark, count or waiting label');
+  snapshot = [{ ...task, pullRequestNumber: pin.number }, port]; await refresh();
+  assert(dotOf('task:one') === 'running', 'An agent working after the merge still shows its spinner');
   dots.unmount();
   window.setTimeout = originalTimeout;
   window.clearTimeout = originalClear;

@@ -68,6 +68,10 @@ function statusOf(task: RunningTask, opened: ReadonlyMap<string, number>, now: n
   return task.status === 'FAILED' ? 'failed' : 'unseen';
 }
 
+function allPassed(checks: PullRequestDto['checks']): boolean {
+  return checks != null && checks.total > 0 && checks.passed === checks.total;
+}
+
 function inputOf(task: RunningTask): WorkInput | undefined {
   if (task.issueNumber !== null) return { kind: 'issue', label: `#${task.issueNumber}` };
   if (task.jiraKey !== null) return { kind: 'jira', label: task.jiraKey };
@@ -198,24 +202,34 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     if (unreadResult(task, opened, Date.now())) markOpened(task);
     openFromWorkList(taskTarget(task));
   };
-  const mark = (task: RunningTask) => ({ status: statusOf(task, opened, now), checks: task.ciWait ?? undefined });
+  const mark = (task: RunningTask, pull?: PullRequestDto | null, state?: PullState) => {
+    const status = statusOf(task, opened, now);
+    if (status !== 'waiting' || !task.ciWait) return { status };
+    const pr = pull === undefined && task.pullRequestNumber !== null ? stored(task.repository, task.pullRequestNumber, task.workspaceId) : pull;
+    if (state === 'merged' || pr?.state === 'merged' || allPassed(task.ciWait)) return { status: null };
+    // The PR can finish before the task poll catches up. Until the first check reports, its summary can still describe the previous push.
+    const passed = pr?.checks == null ? pr?.ciStatus === 'PASSING' : allPassed(pr.checks);
+    if (task.ciWait.total > 0 && passed) return { status: null };
+    return { status, checks: task.ciWait };
+  };
   const taskMenu = (node: TaskNode, removable: boolean, pin: PinnedItem | null, pull: Parameters<typeof taskMenuItems>[1]['pull'] = null) =>
     taskMenuItems(node, { pin, pinned: pin !== null && pinnedKeys.has(pin.key), removable,
       onRename: () => { if (menuRow.current !== null) setRenaming({ task: node.task, anchor: menuRow.current }); }, act,
       onDelete: () => deletion.request(node.task.targetId, node.task.workspaceId), pull });
 
   /** A task's chip on the pull request it works on; its click and menu stay the task's. */
-  const chip = (node: TaskNode, removable: boolean): WorkTask & { id: string } => {
+  const chip = (node: TaskNode, removable: boolean, pr: PullRequestDto | null, state: PullState): WorkTask & { id: string } => {
     const { task } = node;
     const id = `task:${task.id}`;
     // A review named after the pull request it sits on needs no name beyond its role.
     const name = task.kind === 'REVIEW' ? task.title.replace(/^Review:? /, '') : task.title;
     const title = task.kind === 'REVIEW' && name === task.pullRequestTitle ? ROLE.REVIEW : `${ROLE[task.kind]} · ${refText(name)}`;
     rows.set(id, { label: title, open: () => openTask(task), menu: taskMenu(node, removable, pinOf(task)) });
-    return { id, kind: TASK_KIND[task.kind], title, ...mark(task), selected: onScreen(screenOf(task)) };
+    return { id, kind: TASK_KIND[task.kind], title, ...mark(task, pr, state), selected: onScreen(screenOf(task)) };
   };
   /** A pull request's own tasks as chips, and the work they started under it. Only the first can be a sub-task; the rest head their own rows. */
-  const onPull = (nodes: TaskNode[], section: string, removable: boolean) => ({ tasks: nodes.map((node, index) => chip(node, removable || index > 0)),
+  const onPull = (nodes: TaskNode[], section: string, removable: boolean, pr: PullRequestDto | null, state = stateOf(pr)) => ({
+    tasks: nodes.map((node, index) => chip(node, removable || index > 0, pr, state)),
     children: nodes.flatMap(node => node.children.map(child => childItem(child, node.task, section))) });
   // A task shows once in the nav, so its item keeps the task's id, click and menu.
   const taskItem = (node: TaskNode, section: string, removable = true): WorkItemData => {
@@ -246,9 +260,10 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
       },
       menu: mine ? taskMenu(lead, removable, pin, links) : [...pinItems(pin, pinnedKeys.has(pin.key)), ...linkItems(links.host, links.url)],
     });
-    return { id, kind: 'pr', title, ...mergeFacts(pr ? `pr:${pr.id}` : id, pr), live: nodes.some(({ task }) => task.expiresAt === null || isLive(task)),
+    const facts = mergeFacts(pr ? `pr:${pr.id}` : id, pr);
+    return { id, kind: 'pr', title, ...facts, live: nodes.some(({ task }) => task.expiresAt === null || isLive(task)),
       repo: repoOf(repo), number, author: authorOf(pr), input: mine ? inputOf(lead.task) : undefined,
-      selected: pullShown(repo, number), ...onPull(nodes, section, removable), section };
+      selected: pullShown(repo, number), ...onPull(nodes, section, removable, pr, facts.state), section };
   };
   /**
    * Work a task started, under the item it hangs from: the pull request it opened, with it and any task on that pull request as chips, or the task itself
@@ -290,7 +305,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
       repo: 'repo' in target ? repoOf(target.repo) : undefined, number: 'number' in target ? target.number : undefined, author: authorOf(pr),
       ...task === undefined ? {} : mark(task), input: task === undefined ? undefined : inputOf(task),
       selected: target.kind === 'pull' ? pullShown(target.repo, target.number) : onScreen(task === undefined ? null : screenOf(task)),
-      ...onPull(trees, 'pinned', true), section: 'pinned' };
+      ...onPull(trees, 'pinned', true, pr), section: 'pinned' };
   });
 
   // A pull request a sub-task opened shows under that sub-task, so it leaves Working.
@@ -335,8 +350,9 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
       rows.set(`task:${link.id}`, { label: link.title, menu: [], open: () => openFromWorkList({ kind: 'task', workspaceId: link.workspaceId, taskId: link.id }) });
       return { id: `task:${link.id}`, kind: 'code', title: link.title, selected: onScreen(`task:${link.id}`) };
     });
-    const own = onPull(treesOf(linked), 'focus', true);
-    return { id, kind: ROW_KIND[row.type], title, ...pull && mergeFacts(pr ? `pr:${pr.id}` : row.itemKey, status), repo: row.repo === null ? undefined : repoOf(row.repo),
+    const facts = pull && mergeFacts(pr ? `pr:${pr.id}` : row.itemKey, status);
+    const own = onPull(treesOf(linked), 'focus', true, pr, facts?.state);
+    return { id, kind: ROW_KIND[row.type], title, ...facts, repo: row.repo === null ? undefined : repoOf(row.repo),
       number: row.number ?? undefined, author: row.mine ? undefined : authorOf(pr), ...task === undefined ? {} : mark(task),
       // A task's Recent key is the screen key its page has.
       selected: pull === null ? onScreen(row.itemKey) : pullShown(pull.repo, pull.number),

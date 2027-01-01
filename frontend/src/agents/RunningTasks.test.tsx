@@ -150,6 +150,8 @@ describe('Working sidebar', () => {
     const pushed = row(nav([{ ...opened, ciWait: { passed: 0, total: 0 } }]), 'task:one');
     expect(pushed).toContain('Waiting for CI"');
     expect(pushed).not.toMatch(/slate-ring-passed|slate-wchip-count/);
+    const passed = row(nav([{ ...opened, ciWait: { passed: 49, total: 49 } }]), 'task:one');
+    expect(passed).not.toMatch(/Waiting for CI|slate-ring|slate-wchip-count|slate-spinner/);
     // Your own pull request names what started the work.
     expect(pull).toMatch(/repo<\/span><\/span><span>#812<\/span><\/span><span class="slate-witem-input" title="Started from #31">/);
     expect(row(html, 'task:one')).toMatch(/^data-id="task:one" class="slate-wchip" title="Dev · Fix the connector · Running"/);
