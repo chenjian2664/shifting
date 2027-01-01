@@ -173,7 +173,8 @@ public class RelatedPullRequests
     {
         String key = task.id().toString();
         Mentions known = mentions.getOrDefault(key, new Mentions(0, ImmutableSet.of()));
-        long last = logs.lastSequence(task.id());
+        // The panel polls this list: the newest record tells whether anything is new, where lastSequence would validate the whole log under its lock.
+        long last = logs.findLatest(task.id(), event -> true, 1).map(AgentEventEnvelope::sequence).orElse(0L);
         if (last <= known.sequence()) {
             return known.refs();
         }

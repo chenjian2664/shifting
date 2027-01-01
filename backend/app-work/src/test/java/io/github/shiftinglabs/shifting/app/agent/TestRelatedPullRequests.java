@@ -97,7 +97,6 @@ class TestRelatedPullRequests
                 incoming.repository(), incoming.kind(), incoming.purpose(), incoming.question(), incoming.revision(), incoming.commit(), incoming.state(),
                 incoming.turnId(), incoming.result(), incoming.limitation(), incoming.createdAt(), false, Optional.of("UPSTREAM"), Optional.of(sourcePr), Optional.empty(),
                 incoming.linkId(), false, false, Optional.empty())));
-        when(logs.lastSequence(taskId)).thenReturn(0L);
 
         var items = new RelatedPullRequests(tasks, work, ownership, mock(PullRequestStore.class), mock(PullRequestService.class), logs,
                 mock(TaskPullRequestLinkStore.class), Clock.systemUTC())
@@ -196,16 +195,19 @@ class TestRelatedPullRequests
         when(ownership.repository("internal")).thenReturn(RepoRef.of("upstream", "engine"));
         when(work.list("internal")).thenReturn(ImmutableList.of());
         when(work.incoming("internal", taskId.toString())).thenReturn(Optional.empty());
-        when(logs.lastSequence(taskId)).thenReturn(2L);
-        when(logs.readMarked(eq(taskId), any())).thenAnswer(marked(ImmutableList.of(
+        List<AgentEventEnvelope> log = ImmutableList.of(
                 event(taskId, 1, new AgentEventPayload.UserMessage("Build on #77", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty())),
-                event(taskId, 2, new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "Skipped the issue that has open PR #78")))));
+                event(taskId, 2, new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "Skipped the issue that has open PR #78")));
+        when(logs.findLatest(eq(taskId), any(), eq(1))).thenReturn(Optional.of(log.getLast()));
+        when(logs.readMarked(eq(taskId), any())).thenAnswer(marked(log));
 
         new RelatedPullRequests(tasks, work, ownership, store, mock(PullRequestService.class), logs, mock(TaskPullRequestLinkStore.class), Clock.systemUTC())
                 .list("internal", taskId.toString());
 
         verify(store).findIdByRepoAndNumber("upstream/engine", 77);
         verify(store, never()).findIdByRepoAndNumber("upstream/engine", 78);
+        // The panel polls this list, so it reads the newest record rather than validating the whole log.
+        verify(logs, never()).lastSequence(taskId);
     }
 
     private static AgentEventEnvelope event(TaskId taskId, long sequence, AgentEventPayload payload)
