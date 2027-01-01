@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'searches work for the next task and talks it over with an agent, in Chromium',
-  expected: 17,
+  expected: 18,
   timeout: 60_000,
   fixture: { prefix: 'shifting-next-task-box-', entry: 'src/pulls/fixtures/nextTaskBoxBrowser.tsx', global: 'NextTaskBoxTests', styles: true, timeoutMs: 50_000 },
 }]);

@@ -21,6 +21,8 @@ import { endNextTask, keepNewTaskInput, nextTaskIn, prepareAgentInput, prepareNe
 import PageChips from './PageChips';
 import { addToDraft, givenBlock, joinPages, savedPath, splitPages, startWords, type PageBlock } from './pageBlocks';
 import { useTaskSuggestions } from './useTaskSuggestions';
+import { useComposerLesson } from '../pulls/guide/useComposerLesson';
+import { lessonPages, lessonSource } from './lessonContext';
 import { draftWith, editReferenceDraft, referenceDraft, removeReferenceDraft, type ComposerReference } from './composerReference';
 import { notifyJiraChanged, type JiraIssue } from '../jira/contracts';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -271,7 +273,8 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   const [trouble, setTrouble] = useState<StartTrouble | null>(null);
   const [early, setEarly] = useState(NO_EARLY_INPUT);
   // A request in flight keeps the box it was sent with, so it delivers what was typed for it after this composer moved on.
-  const typed = useRef({ input: NO_EARLY_INPUT });
+  const typed = useRef<{ input: EarlyInput; reading?: Promise<void> }>({ input: NO_EARLY_INPUT });
+  const onReadLesson = useCallback((closed: Promise<void>) => { typed.current.reading = closed; }, []);
   const changeEarly = useCallback((input: EarlyInput) => { typed.current.input = input; setEarly(input); }, []);
   const [returned, setReturned] = useState<MessageFile[]>([]);
   /** Back in the composer, what was lined up joins the draft: left waiting out of sight, it would go with the next task. */
@@ -613,6 +616,8 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
         .catch(() => {});
     }, STARTUP_POLL_MS);
     const acceptCreatedTask = async (task: AgentTaskDto) => {
+      watching = false;
+      clearInterval(watch);
       submissions.settled(request.taskId);
       if (pull !== undefined) endNextTask(pull.source);
       if ((direct || itemLaunch) && task.id === request.taskId && task.workspaceId === workspaceId) {
@@ -719,7 +724,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
 
   const workItem = useTaskWorkItem(workspaceId, { itemId: workItemId });
   const start: TaskStart | null = operation !== 'sending' && !autoStarting && trouble === null ? null : {
-    phase: startup, trouble, early, pictures: catalog === null || imagesAccepted, onEarlyChange: changeEarly, stopping, onStop: () => { void stop(); },
+    phase: startup, trouble, early, pictures: catalog === null || imagesAccepted, onEarlyChange: changeEarly, onReadLesson, stopping, onStop: () => { void stop(); },
     onRetry: blocker === null ? () => { void create(); } : undefined,
     onEdit: () => { setTrouble(null); returnEarly(); },
   };
@@ -738,6 +743,11 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       onReferenceChange: setReference,
       about,
       onAboutChange: setAbout,
+      lessonSource: lessonSource(issue ?? sourceJira, workItem),
+      pageFiles: splitPages(draft).pages.flatMap(page => {
+        const id = pageDrafts.current.get(savedPath(page) ?? '');
+        return id ? [{ id, title: page.title }] : [];
+      }),
       sourceAttachment: <div className="agt-auto-row"><TaskSourceAttachment workspaceId={workspaceId} repository={repository} workItem={workItem} jira={sourceJira && { ...sourceJira, issueId: sourceJira.id }}
         issue={issue && {
           number: issue.number, title: issue.title, body: issue.body, url: issue.htmlUrl,
@@ -1001,6 +1011,8 @@ export type TaskComposerProps = {
   onOpenSettings?: () => void;
   automation?: React.ReactNode;
   sourceAttachment?: React.ReactNode;
+  lessonSource?: string;
+  pageFiles?: { id: string; title: string }[];
   images?: DraftImage[];
   busy?: boolean;
   attaching?: boolean;
@@ -1009,20 +1021,20 @@ export type TaskComposerProps = {
   onAttach?: () => void;
   onPasteImages?: (pictures: File[]) => void;
   onRemoveImage?: (id: string) => void;
-  /** Asks a leading-@artifacts draft in a new Artifacts conversation, whose id it answers, instead of creating a task; without it @artifacts is not offered. */
+  /** Home can start a read-only chat in Learn with @ask. Resolves to its conversation id. */
   onAskArtifacts?: (question: string) => Promise<string>;
 };
 
-/** What follows a leading @artifacts, or null when the draft does not start with it. */
+/** Keep recognizing @artifacts so an existing question cannot accidentally start a task. */
 export function artifactsQuestion(draft: string): string | null {
-  const match = /^\s*@artifacts(?:\s|$)/i.exec(draft);
+  const match = /^\s*@(?:ask|artifacts)(?:\s|$)/i.exec(draft);
   return match === null ? null : draft.slice(match[0].length).trim();
 }
 
 /** The card that creates a task: the first message above its provider, automation and model controls. */
 export function TaskComposer({
   given = null, onLeaveOutGiven, draft, blocker, onReadSettings, laneId, providers, models, selection, onDraftChange, onSelectProvider, onSelectModel, onCreate, onOpenSettings, workspaceId, repository,
-  mcpServerIds = [], onSelectMcpServers, images = [], busy = false, attaching = false, fileError = null, onAttach, onPasteImages, onRemoveImage, automation, sourceAttachment, onAskArtifacts,
+  mcpServerIds = [], onSelectMcpServers, images = [], busy = false, attaching = false, fileError = null, onAttach, onPasteImages, onRemoveImage, automation, sourceAttachment, lessonSource, pageFiles = [], onAskArtifacts,
   backport = false, shortcuts = false, reference = null, onReferenceChange, about = null, onAboutChange,
 }: TaskComposerProps & { backport?: boolean; /** Offers the task commands as buttons. */ shortcuts?: boolean }): React.JSX.Element {
   const availability = useAgentAvailability(workspaceId);
@@ -1031,6 +1043,15 @@ export function TaskComposer({
   const disabled = busy && !attaching;
   // What web pages attached waits after the words as chips; the field holds only the words.
   const { words, pages } = splitPages(draft);
+  const learn = useComposerLesson({
+    subject: workspaceId ? { workspaceId, topicId: '' } : null,
+    title: about?.name ?? repository ?? null,
+    backLabel: 'Back to workspace',
+    pull: pages.find(page => page.kind === 'pull'),
+    context: () => [repository, about?.words, lessonSource, given, lessonPages(pages)].filter(Boolean).join('\n\n'),
+    files: [...pageFiles, ...images.map(image => ({ id: image.id, title: image.name }))],
+  });
+  const learning = learn.matches(words);
   // What a pull request left open asks for nothing by itself, so a task that goes on from one starts with the user's words.
   const goesOn = pages.some(page => page.kind === 'pull');
   const unsaid = goesOn && words.trim() === '';
@@ -1075,21 +1096,22 @@ export function TaskComposer({
   };
   const [mcpOpen, setMcpOpen] = useState(false);
   const suggestions = useTaskSuggestions({ draft: visibleDraft, onDraftChange: changeVisibleDraft, workspaceId, inputRef, disabled, backport,
-    artifacts: onAskArtifacts !== undefined, referenceSelected: selected !== null,
+    artifacts: onAskArtifacts !== undefined, learn: Boolean(workspaceId), referenceSelected: selected !== null,
     onChooseReference: onReferenceChange === undefined ? undefined : item => onReferenceChange({ item }),
     onOpenMcp: workspaceId && onSelectMcpServers && !busy ? () => setMcpOpen(true) : undefined,
     onPick: picks.pick,
   });
   const question = onAskArtifacts === undefined ? null : artifactsQuestion(words);
-  const written = useRef(words);
-  written.current = words;
+  const written = useRef(draft);
+  written.current = draft;
   const submit = (): void => {
+    if (learn.start(words, () => { if (written.current === draft) changeWords(''); })) return;
     if (question === null) onCreate();
     else if (question !== '' && !asking && onAskArtifacts !== undefined) {
       setAsking(true);
       onAskArtifacts(question).then(conversation => {
         // Its page opens now, and what was written meanwhile goes on there.
-        const now = written.current, more = (now.startsWith(words) ? now.slice(words.length) : now).trim();
+        const now = splitPages(written.current).words, more = (now.startsWith(words) ? now.slice(words.length) : now).trim();
         if (more !== '') prepareAgentInput(conversation, more);
         onDraftChange('');
       }, () => {}).finally(() => setAsking(false));
@@ -1109,7 +1131,8 @@ export function TaskComposer({
   };
   return (
     <div className="agt-compose-dock" data-main-composer="">
-      {onReadSettings !== undefined ? <Failure line title="Couldn’t load your automation settings" why={blocker} onRetry={onReadSettings} /> : blocker !== null && (
+      {learn.reader}
+      {!learning && (onReadSettings !== undefined ? <Failure line title="Couldn’t load your automation settings" why={blocker} onRetry={onReadSettings} /> : blocker !== null && (
         <div className="agt-compose-blocker" role="status">
           {blocker}
           {(onOpenSettings !== undefined || isDeepSeekKeyLane(laneId)) && (
@@ -1121,7 +1144,7 @@ export function TaskComposer({
             </>
           )}
         </div>
-      )}
+      ))}
       {sourceAttachment}
       <Composer {...suggestions.inputProps} variant="fat" className="is-new-task" inputRef={inputRef} aria-label="Describe a task"
         placeholder={given !== null ? 'Add instructions…' : goesOn ? 'What should the next task do?' : 'Describe a task…'}
@@ -1130,9 +1153,9 @@ export function TaskComposer({
           start: selected.start, end: selected.end, className: 'agt-compose__reference', source: reference.item.url,
           link: { href: reference.item.url, title: reference.item.title, onOpen: () => { void window.bridge.openInAppBrowser(reference.item.url); } },
         }]), ...picks.highlights]}
-        submitEnabled={question !== null ? question !== '' && !busy && !asking : !busy && blocker === null && selection !== null && !unsaid && (draft.trim() !== '' || given !== null)}
-        submitLabel={question !== null ? 'Ask in Artifacts' : 'Send — creates the task'}
-        submitTitle={question !== null ? 'Starts an Artifacts conversation with this question' : unsaid ? 'Say what to do first' : 'Sends the first message, which creates the task'}
+        submitEnabled={learning ? !busy && !asking : question !== null ? question !== '' && !busy && !asking : !busy && blocker === null && selection !== null && !unsaid && (draft.trim() !== '' || given !== null)}
+        submitLabel={learning ? 'Start lesson' : question !== null ? 'Ask in Learn' : 'Send — creates the task'}
+        submitTitle={learning ? 'Start a lesson in this workspace' : question !== null ? 'Starts a read-only chat in Learn' : unsaid ? 'Say what to do first' : 'Sends the first message, which creates the task'}
         header={<>
           <AboutChip about={about} onRemove={() => onAboutChange?.(null)} />
           {given !== null && <PageChips pages={[givenBlock(given)]} disabled={busy} onRemove={onLeaveOutGiven} />}
@@ -1140,8 +1163,9 @@ export function TaskComposer({
           <ComposerAttachments items={images.filter(image => !pictureNames.has(image.name)).map(image => ({ ...image, preview: <ImageAttachment url={image.url} name={image.name} compact /> }))}
             disabled={busy} onRemove={onRemoveImage} />
           {question !== null && <div className="agt-backport-hint" role="status">
-            <strong>Artifacts</strong> · Asks in a new Artifacts conversation, which reads this repository and cannot change it.
+            <strong>Learn</strong> · Starts a chat that can read this repository but cannot change it.
           </div>}
+          {learning && <div className="agt-backport-hint" role="status"><strong>Learn</strong> · Starts a lesson without creating a task.</div>}
           {suggestions.list}
         </>}
         onPaste={event => { cacheJiraLinks(event.clipboardData.getData('text/plain')); pasteImage(event, !busy, onPasteImages); }}
@@ -1171,7 +1195,7 @@ export function TaskComposer({
             window.location.hash = workspaceRoute(choice.id, 'tasks');
           }} />}
           {automation}
-          {workspaceId && onSelectMcpServers && question === null && <McpServerPicker workspaceId={workspaceId} laneId={laneId} selected={mcpServerIds} onChange={onSelectMcpServers}
+          {workspaceId && onSelectMcpServers && question === null && !learning && <McpServerPicker workspaceId={workspaceId} laneId={laneId} selected={mcpServerIds} onChange={onSelectMcpServers}
             disabled={busy} open={mcpOpen} onOpenChange={setMcpOpen} />}
         </>}
         notice={fileError !== null && <div className="agt-error" role="alert">{fileError}</div>}

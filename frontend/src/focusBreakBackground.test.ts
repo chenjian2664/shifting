@@ -66,6 +66,17 @@ it('captures visible native panes in stacking order and maps their bounds to ren
   expect(empty.webContents.capturePage).not.toHaveBeenCalled();
 });
 
+it('freezes only the visible slice of a clipped lesson', async () => {
+  const page = new WebContentsView() as MockView;
+  page.bounds = { x: 0, y: -80, width: 640, height: 480 };
+  const clip = { getVisible: () => true, getBounds: () => ({ x: 20, y: 60, width: 640, height: 240 }), children: [page] };
+  children = [clip];
+  expect(await capture()).toEqual([{ image: 'data:image/png;base64,page', x: 10, y: 30, width: 320, height: 120 }]);
+  expect(page.webContents.capturePage).toHaveBeenCalledWith({ x: 0, y: 80, width: 640, height: 240 }, { stayHidden: true });
+  clip.getVisible = () => false;
+  expect(await capture()).toEqual([]);
+});
+
 it('skips unavailable pictures and rejects callers outside the app main frame', async () => {
   const failing = new WebContentsView();
   const empty = new WebContentsView();

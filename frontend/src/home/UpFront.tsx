@@ -1151,7 +1151,7 @@ function DecisionCard({ card, today, onHold, onPart, failed, acting }: {
   const pullRef = pullKey === undefined ? undefined : `pr:${notice.workspaceId ? `${notice.workspaceId}:` : ''}${pullKey}`;
   const reviewId = card.lane !== undefined ? notice.reviewId : null;
   const { viewer } = useAsk();
-  const ask = useCardAsk({ id: card.key, itemRef: onScreen, visible: notice.id,
+  const ask = useCardAsk({ id: card.key, itemRef: onScreen, workspaceId: notice.workspaceId, visible: notice.id,
     // A task's pull request is the user's own; a review's may be anyone's, as its digest says.
     agents: cardAgents(onScreen, notice.reviewId === null || card.digest?.pull?.mine === true),
     // The whole review has no revisions, so the number sent is not checked.
@@ -1376,7 +1376,8 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
   const acting = waits ?? (there && actingOf(there)), lost = [there ?? here].find(each => each?.phase === 'failed');
   const held: HoldScope['hold'] = (words, run, extra) => hold(card.key, words, { ...subject, ...extra }, run);
   const { viewer, id: askId, enter, move } = useAsk();
-  const ask = useCardAsk({ id: card.key, itemRef: item.ref, visible: card.key, agents: cardAgents(item.ref, card.group === 'work'), about: aboutItem(item, key) });
+  const ask = useCardAsk({ id: card.key, itemRef: item.ref, workspaceId: item.target.workspaceId, visible: card.key,
+    agents: cardAgents(item.ref, card.group === 'work'), about: aboutItem(item, key) });
   // The user's own words for the agent its step starts: the fix or the task.
   const [typed, setTyped] = useKept(card.key, 'words', '');
   const extra = typed.trim() === '' ? undefined : typed.trim();

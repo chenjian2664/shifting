@@ -54,6 +54,18 @@ describe('deliverEarlyInput', () => {
     expect(prepared.mock.calls).toEqual([['task-1', 'And also']]);
   });
 
+  it('runs already queued instructions while a lesson is open and never hands the accepted goal to the task', async () => {
+    const read = Promise.withResolvers<void>(), queued = Promise.withResolvers<string>();
+    const typed = { input: { messages: said('Run tests'), draft: '/learn query plans', files: [] }, reading: read.promise };
+    const bridge = { getAgentTask: async () => task, queueAgentInput: async ({ message }: { message: string }) => queued.resolve(message) } as unknown as AgentBridgePort;
+    const delivery = deliverEarlyInput(bridge, task, typed);
+    expect(await queued.promise).toBe('Run tests');
+    typed.input.draft = '';
+    read.resolve();
+    await delivery;
+    expect(prepared).not.toHaveBeenCalled();
+  });
+
   it('keeps every message that could not be lined up in the task’s composer', async () => {
     const queued: string[] = [];
     await deliver({ messages: said('First', 'Second', 'Third'), draft: 'Typing', files: [] }, message => {

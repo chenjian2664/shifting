@@ -51,7 +51,7 @@ const running = (id = 'now'): AgentTurnDto => agentTurn('RUNNING', { id, taskId:
 const finished = (id = 'before'): AgentTurnDto => agentTurn('COMPLETED', { id, taskId: TASK, startedAt: AT, endedAt: ENDED });
 
 /** One task on its real screen. The scenarios write its log and its records, and answer its calls when they like. */
-async function liveTask(turns: AgentTurnDto[] = [running()]) {
+export async function liveTask(turns: AgentTurnDto[] = [running()]) {
   const bridge = createPreviewBridge(WORKSPACE);
   const events: AgentEventEnvelope[] = [], asked: AgentPendingApprovalDto[] = [];
   let version = 1;

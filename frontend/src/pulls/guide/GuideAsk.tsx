@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { ChevronRight, CircleAlert, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { AttachButton } from '../../agents/AddWork';
 import RoleModel from '../../agents/RoleModel';
 import { dropFiles, useMessageFiles, type MessageFile } from '../../assistant/MessageFiles';
@@ -24,58 +24,69 @@ const SUGGESTIONS = ['Why this approach?', 'Show a smaller example', 'Replay thi
 
 export type Question = { text: string; draftKey: string; files: readonly MessageFile[] };
 
-/** Asks the guide about what is selected, over the page it is on; the answer stays with the book's questions. */
-export default function GuideAsk({ place, draftKey, workspaceId, asking, held, stoppable, answer, failure, answerPage, onAsk, onStop, onShowAnswer, onClose }: {
-  /** What the question is about, such as "Page 7, Statistics cache" or "line 8 of limit.ts". */
+export type AskField = { focus: (question?: string) => void };
+
+export default function GuideAsk({ ref, place, draftKey, workspaceId, asking, held, stoppable, answer, failure, onAsk, onStop, onShowAnswer, onClose, onFocus, anchored, interactive }: {
+  ref: Ref<AskField>;
   place: string;
   draftKey: string;
   workspaceId: string;
-  /** The question being answered. */
   asking: string | null;
-  /** Why a question can't be sent just now. */
-  held: string | null;
+  held: boolean;
   stoppable: boolean;
   answer?: GuideExchange;
   failure: string | null;
-  answerPage: number;
   onAsk: (question: Question) => void;
   onStop: () => void;
   onShowAnswer: () => void;
   onClose: () => void;
+  onFocus: () => void;
+  anchored: boolean;
+  interactive: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(() => getCached<string>(draftKey) ?? '');
   const [files, setFiles] = useState<readonly MessageFile[]>([]);
   const added = useMessageFiles({ files, change: setFiles, inputRef: input });
-  // Files not sent go with the box; the words wait for it to open again.
   const unsent = useRef(files);
   useEffect(() => { unsent.current = files; });
   useEffect(() => () => dropFiles(unsent.current), []);
-  useEffect(() => input.current?.focus({ preventScroll: true }), []);
   const change = (next: string) => {
     setDraft(next);
     if (next) setCached(draftKey, next);
     else forgetCached(draftKey);
   };
+  useImperativeHandle(ref, () => ({
+    focus(question) {
+      if (question) change([draft, question].filter(Boolean).join('\n'));
+      input.current?.focus({ preventScroll: true });
+    },
+  }));
   const busy = asking !== null;
-  const ready = !busy && held === null && draft.trim() !== '';
-  return <section className="pg-ask" role="dialog" aria-label="Ask the guide" onKeyDown={event => {
+  const notice = added.error ?? (draft.length > 3000 ? 'Shorten your question to 3,000 characters.' : held && draft && !busy ? 'You can send after the current step finishes.' : null);
+  const ready = !busy && !held && draft.trim() !== '' && draft.length <= 3000;
+  return <section className="pg-ask" aria-label="Ask the guide" onKeyDown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.stopPropagation();
+    input.current?.blur();
     onClose();
   }}>
-    <div className="pg-between"><span className="pg-quiet pg-clip">Ask about {place[0].toLowerCase() + place.slice(1)}</span>
-      <button type="button" className="pg-icon" aria-label="Close" title="Close (Esc)" onClick={onClose}><X /></button></div>
-    {busy ? <><p className="pg-asked">{asking}</p><p role="status"><span className="slate-shimmer">Working through your question</span></p></>
-      : answer && !failure && <div className="pg-answer"><p className="pg-asked">{answer.question}</p><p className="pg-words">{answer.answer}</p>
-        <button type="button" className="pg-link" onClick={onShowAnswer}>Kept on page {answerPage}<ChevronRight /></button></div>}
+    <div className="pg-between pg-about"><span className="pg-quiet pg-clip" title={place}>{answer ? 'Follow up' : 'Ask about'} {place}</span>
+      {(anchored || answer) ? <button type="button" className="pg-icon" aria-label="Clear question context" title="Clear question context (Esc)" onClick={onClose}><X /></button>
+        : <span className="pg-quiet pg-note">?</span>}
+    </div>
+    {busy ? <div className="pg-answer"><p className="pg-asked">{asking}</p><p role="status"><span className="slate-shimmer">Working through your question</span></p></div>
+      : answer && !failure && <div className="pg-answer" role="status"><p className="pg-asked">{answer.question}</p>
+        {answer.material && <p className="pg-quiet">Updated example · {answer.material.title}</p>}
+        <p className="pg-words">{answer.answer}</p>
+        <button type="button" className="pg-link" onClick={onShowAnswer}>Saved in Questions<ChevronRight /></button></div>}
     {failure !== null && !busy && <div className="pg-alert" role="alert"><CircleAlert /><p>The guide couldn’t answer. <span className="pg-quiet">{failure}</span></p></div>}
-    {!busy && !answer && draft === '' && <div className="pg-chips">{SUGGESTIONS.map(text =>
+    {!busy && !answer && draft === '' && <div className="pg-chips">{[interactive ? 'Compare two inputs side by side' : 'Make this interactive', ...SUGGESTIONS].map(text =>
       <button type="button" key={text} onClick={() => { change(text); input.current?.focus({ preventScroll: true }); }}>{text}</button>)}</div>}
-    <Composer variant="thin" inputRef={input} aria-label="Question" placeholder={busy ? 'Ask the next one when this is done' : answer ? 'Ask a follow-up…' : 'What would you like me to explain?'}
-      value={busy ? '' : draft} readOnly={busy} maxLength={3000} onChange={event => change(event.target.value)}
+    <Composer variant="thin" inputRef={input} aria-label="Question" placeholder={busy ? 'Waiting for an answer…' : answer ? 'Ask a follow-up…' : interactive ? 'Ask a question or change the example…' : 'What would you like me to explain?'}
+      value={busy ? '' : draft} readOnly={busy} maxLength={3000} onFocus={onFocus} onChange={event => change(event.target.value)}
       add={<AttachButton title="Add files or photos (⌘U)" enabled={!busy} onAttach={added.attach} />} header={!busy && added.chips} onPaste={added.paste}
-      notice={(added.error ?? held) !== null && <p className="pg-quiet pg-note" role="status">{added.error ?? held}</p>}
+      notice={notice && <p className="pg-quiet pg-note" role="status">{notice}</p>}
       submitLabel="Send question" submitTitle="Send (Enter)" showSubmit={!busy} submitEnabled={ready} onSubmit={() => onAsk({ text: draft.trim(), draftKey, files })}
       trailingActions={busy && <StopButton variant="thin" label="Stop this answer" disabled={!stoppable} onStop={onStop} />}
       end={<RoleModel type="DEVELOPMENT" workspaceId={workspaceId} />} />

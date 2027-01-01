@@ -15,8 +15,9 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../../fixtures/reactFixture';
 import type { Bridge } from '../../../types';
-import { assert, changeInput, settle } from '../../../fixtures/harness';
+import { assert, changeInput, settle, until } from '../../../fixtures/harness';
 import AgentReviewTab from '../AgentReviewTab';
+import ReviewActivity from '../ReviewActivity';
 import type { AgentReviewDto } from '../contracts';
 import { newLinesReviewFixture, reviewFixture, runningReviewFixture } from './review';
 import { errorMessage } from '../../../errorMessage';
@@ -33,7 +34,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   let resumes = 0;
   let updates = 0;
   const questions: Parameters<Bridge['askAgentReview']>[] = [];
+  const lessons: Parameters<Bridge['startGuide']>[] = [];
+  const empty = { version: 0, lesson: null, running: null, failure: null };
   const bridge = {
+    getGuide: async () => empty,
+    startGuide: async (...args) => {
+      lessons.push(args);
+      return { ...empty, running: args[1].requestId };
+    },
     getAgentReview: async () => saved,
     askAgentReview: async (...args) => {
       questions.push(args);
@@ -57,7 +65,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         fail = reject;
       });
     },
-  } satisfies Pick<Bridge, 'getAgentReview' | 'askAgentReview' | 'updateAgentReview' | 'resumeAgentReview'>;
+  } satisfies Pick<Bridge, 'getAgentReview' | 'askAgentReview' | 'updateAgentReview' | 'resumeAgentReview' | 'getGuide' | 'startGuide'>;
   Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
   const mount = (initial = completed) => {
     saved = initial;
@@ -93,6 +101,49 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     finally { flushSync(() => root.render(null)); }
   };
   try {
+    await scenario('A lesson keeps its pull request and private context without submitting a question', async () => {
+      for (const whole of [true, false]) {
+        mount(completed); await settle();
+        if (whole) headButton('[aria-label="Ask the reviewer"]').click();
+        else buttons('Ask')[0].click();
+        await settle();
+        const input = host.querySelector<HTMLTextAreaElement>(whole ? 'textarea[aria-label="Ask the reviewer about the whole review"]' : '.fc textarea');
+        assert(input, 'The private question editor must open');
+        const goal = whole ? 'Teach me how the parser works' : 'Why does this finding matter?';
+        changeInput(input, whole ? goal : '/learn ' + goal);
+        await settle();
+        const before = lessons.length;
+        const start = buttons('Start lesson')[0];
+        assert(start && !start.disabled, 'A teaching request must identify the destination before submission');
+        if (whole) start.click();
+        else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
+        await until(() => lessons.length > before, 'Learn must receive the question');
+        const [subject, request] = lessons[before];
+        assert(lessons.length === before + 1 && !questions.length && subject.lessonId && 'repo' in subject
+          && subject.repo === completed.repo && subject.number === completed.number && subject.head === completed.observedHeadSha
+          && subject.workspaceId === completed.workspaceId, 'Learn must open one lesson on this PR revision instead of asking the reviewer');
+        assert(request.action === 'open' && request.question === goal && request.context?.includes(whole ? completed.messages[1].body : completed.findings[0].title),
+          'Learn must receive the recent private answer or the selected finding');
+        flushSync(() => root.render(null));
+      }
+    });
+    await scenario('Learning during a running task review keeps the development task and bypasses the queue', async () => {
+      const review = { ...runningReviewFixture(), sourceTaskId: 'development-task', number: null };
+      const before = lessons.length;
+      let sent = false;
+      const send = () => { sent = true; };
+      flushSync(() => root.render(<ReviewActivity review={review} events={[]} turns={{}} models={[]} pendingApprovals={[]}
+        now={Date.now()} composer="/learn how to verify this change" busy={false} onCompose={() => {}} onSend={send}
+        onSteer={send} onQueue={send} onStop={send} onDecide={async () => {}} onRemoveQueued={() => {}} />));
+      await settle();
+      const start = host.querySelector<HTMLButtonElement>('[aria-label="Start lesson"]');
+      assert(start && !start.disabled, 'Learn must be available during a review turn');
+      start.click();
+      await until(() => lessons.length > before, 'Review chat should open a lesson');
+      const [subject, request] = lessons[before];
+      assert(!sent && 'taskId' in subject && subject.taskId === review.sourceTaskId && subject.workspaceId === review.workspaceId
+        && request.action === 'open' && request.question === 'how to verify this change', 'Use the original task and leave the review turn alone');
+    });
     // Evidence is offered only for a run that recorded some.
     const asked = { ...completed, runs: [{ ...completed.runs[0], evidence: completed.findings[0].evidence }] };
     for (const kind of ['a finding', 'the whole review']) {

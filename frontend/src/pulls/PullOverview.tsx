@@ -145,6 +145,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
   const hiddenThreads = privateThreads === undefined ? 0 : hiddenThreadCount(privateThreads);
   const latestThreads = useRef(privateThreads);
   latestThreads.current = privateThreads;
+  const threads = privateThreads && { ...privateThreads, workspaceId: privateThreads.workspaceId ?? workspaceId ?? contributorsWorkspaceId, pull: detail };
   useEffect(() => {
     if (onPrivateThreads === undefined || showThreads === undefined) return;
     onPrivateThreads({ show: showThreads, hidden: hiddenThreads, toggle: () => latestThreads.current?.setShow(!showThreads) });
@@ -179,7 +180,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
           return [
             ...line ? [{ line: true, node: <ActivityLine key={item.key} id={anchor} activities={item.activities} headRef={detail.headRef ?? pr.headRef} pr={pr} /> }] : [],
             ...hasCards(item.activities) ? [{ line: false, node: <div className="pr-timeline__slot" key={`${item.key}:cards`} id={line ? undefined : anchor}>
-              <TimelineItem activities={item.activities} viewerLogin={viewerLogin} privateThreads={privateThreads}
+              <TimelineItem activities={item.activities} viewerLogin={viewerLogin} privateThreads={threads}
                 pr={pr} workspaceId={contributorsWorkspaceId} onDetailUpdate={onDetailUpdate} onQuote={quote} onTakeBack={words => composer.current?.takeBack(words)} />
             </div> }] : [],
           ];
@@ -883,7 +884,7 @@ function ThreadComment({ comment, mark, fallbackUrl, suggestion, viewerLogin, pr
   );
   const threadKey = privateThreads === undefined || commentId === null || !comment.body ? null : privateThreadKey('review_comment', commentId);
   if (privateThreads !== undefined && threadKey !== null && privateThreads.forward === threadKey) {
-    return <PrivateThreadForward threads={privateThreads} threadKey={threadKey} author={displayActor(comment.actor ?? 'github')}
+    return <PrivateThreadForward threads={privateThreads} threadKey={threadKey} location={location} author={displayActor(comment.actor ?? 'github')}
       avatarUrl={comment.actorAvatarUrl} timestamp={comment.timestamp} body={comment.body ?? ''} repository={pr.repo}
       viewerLogin={viewerLogin} onDraftReply={onDraftReply} />;
   }

@@ -11,10 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Reply } from 'lucide-react';
+import { BookOpen, Reply } from 'lucide-react';
 import { Button } from '@shifting/ui/slate';
 import { useRef, useState, type ReactNode } from 'react';
 import { useReviewDraft } from '../ReviewDrafts';
+import { useComposerLesson } from '../guide/useComposerLesson';
+import { pullLesson } from '../agent-review/reviewLesson';
 import Avatar from '../../Avatar';
 import { ProviderAvatar } from '../../agents/ProviderIcon';
 import UserAvatar from '../../UserAvatar';
@@ -59,6 +61,13 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
   const prefix = thread.side === 'LEFT' ? 'L' : 'R';
   const start = thread.startLine ?? thread.line;
   const range = start === thread.line ? `${prefix}${thread.line}` : `${prefix}${start}–${prefix}${thread.line}`;
+  const { workspaceId, taskId } = thread;
+  const learn = useComposerLesson({
+    ...learning ? { subject: { workspaceId, taskId } } : pullLesson(workspaceId, thread),
+    title: learning?.title ?? thread.path,
+    context: () => [learning?.body.slice(0, 1600) ?? `${thread.path} ${range}\n${thread.code.slice(0, 1600)}`,
+      ...thread.messages.slice(-4).map(message => `${message.author}: ${message.body.slice(0, 700)}`)].join('\n'),
+  });
   const { lead, answer } = agentAnswer(working ? 'Answering' : queued ? 'Queued' : null, thread.messages.at(-1));
   const learningSha = learning?.cardId.startsWith('commit:') ? learning.cardId.slice('commit:'.length) : undefined;
   /** Lets these words go, but none that were written since they were sent. */
@@ -74,6 +83,7 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
   };
   const reply = () => {
     if (!body.trim() || disabledReason) return;
+    if (learn.start(body, close)) return;
     void mutate('reply', () => onReply(thread.id, body.trim()));
   };
   const progress = working && <span className="pr-local-review__progress" role="status"><span className="sr-only">Agent responding</span></span>;
@@ -88,7 +98,7 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
       betterWords={<BetterWordsButton text={body} textareaRef={textareaRef} repository={thread.repo} workspaceId={thread.workspaceId}
         disabled={preview || busy || waitingReason !== null} onError={cause => setError(cause === null ? null : cause instanceof Error ? cause.message : 'Could not improve the reply.')} />}>
       <Button size="sm" type="button" pending={pending === 'reply'} disabled={!body.trim() || Boolean(disabledReason)} title={disabledReason ?? undefined} onClick={reply}>
-        <Reply aria-hidden="true" />Reply to agent</Button>
+        {learn.matches(body) ? <><BookOpen aria-hidden="true" />Start lesson</> : <><Reply aria-hidden="true" />Reply to agent</>}</Button>
       <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={close}>Cancel</Button>
     </MarkdownEditor>
   </footer> : <footer className="lrc__foot">
@@ -114,6 +124,7 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
     badges={<>{badges}<CopyLinkButton label="conversation" value={localReviewConversation(thread, outdated)} /></>}
     title={learning !== null ? <SummaryCardTitle sha={learningSha} tooltip={learning.title} /> : <CodeCardTitle path={thread.path} range={range} />}
     code={snapshot} controls={controls}>
+    {learn.reader}
     {learning !== null && <LocalCardMessage timestamp={thread.createdAt} author="Dev agent"
       avatar={<ProviderAvatar id={thread.laneId} />}
       tag={<span className="lrc-message__meta">Summary at time of question</span>}>

@@ -11,11 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { ipcMain, protocol, WebContentsView, type BrowserWindow } from 'electron';
+import { ipcMain, protocol, View, WebContentsView, type BrowserWindow } from 'electron';
 // eslint-disable-next-line import/no-unresolved -- Vite inlines the stylesheet's text; the resolver does not know ?raw.
 import theme from './artifacts/theme.css?raw';
 import { browserBounds } from './browserTabs';
-import { parseArtifactTarget, type ArtifactReaderState, type ArtifactReaderTarget, type ArtifactTarget } from './artifacts/contracts';
+import { parseArtifactTarget, type ArtifactReaderState, type ArtifactReaderTarget, type ArtifactTarget, type MaterialUpdate } from './artifacts/contracts';
+import { materialPage, materialReader, materialValues } from './artifacts/material';
 import { artifactReader, artifactReaderPage } from './artifacts/reader';
 import { sealPage } from './sealedPage';
 
@@ -27,6 +28,8 @@ const ID = /^[a-z0-9-]{1,64}$/;
 
 // Inline scripts and styles only: a page brings everything it needs and reaches nothing.
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+const pageHeaders = { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': POLICY, 'X-DNS-Prefetch-Control': 'off' };
+const readerHeaders = { ...pageHeaders, 'Content-Security-Policy': `${POLICY}; frame-src 'self'` };
 
 /** The page base every page links as `theme.css`, so it matches Shifting and follows its light or dark choice. */
 export const ARTIFACT_THEME = theme;
@@ -35,6 +38,22 @@ export const ARTIFACT_THEME = theme;
 export function artifactUrl(target: ArtifactTarget): string {
   if (!ID.test(target.artifactId) || !ID.test(target.workspaceId)) throw new Error('Invalid artifact');
   return `${SCHEME}://${target.artifactId}/${target.workspaceId}/`;
+}
+
+/** Both readers use an app-controlled outer document and opaque child pages, without preloads or persistent storage. */
+function sealedReader(partition: string, serve: (request: Request) => Response | Promise<Response>, allowPage: (url: string) => boolean) {
+  const view = new WebContentsView({ webPreferences: {
+    partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, navigateOnDragDrop: false,
+  } });
+  const contents = view.webContents;
+  const session = contents.session;
+  if (!session.protocol.isProtocolHandled(SCHEME)) session.protocol.handle(SCHEME, serve);
+  const proxied = sealPage(contents, url => /^(shifting-artifact|data|blob):/.test(url));
+  contents.on('will-frame-navigate', event => {
+    if (!event.isMainFrame && !(event.initiator === contents.mainFrame && event.frame?.parent === contents.mainFrame
+      && allowPage(event.url))) event.preventDefault();
+  });
+  return { view, proxied };
 }
 
 /** Shows the book in one native view; each saved page runs in an opaque-origin sandbox without a bridge. */
@@ -158,19 +177,10 @@ export class ArtifactView {
   }
 
   private create(): WebContentsView {
-    // No preload and no persist: prefix: the page gets no bridge, and nothing it stores outlives the app.
-    const view = new WebContentsView({ webPreferences: {
-      partition: 'shifting-artifacts', sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, navigateOnDragDrop: false,
-    } });
+    const { view, proxied } = sealedReader('shifting-artifacts', request => this.serve(request),
+      url => this.book?.target.pages.some(page => url === `${this.book?.url}pages/${encodeURIComponent(page.id)}/`) === true);
+    this.proxied = proxied;
     const contents = view.webContents;
-    const session = contents.session;
-    if (!session.protocol.isProtocolHandled(SCHEME)) session.protocol.handle(SCHEME, request => this.serve(request));
-    this.proxied = sealPage(contents, url => /^(shifting-artifact|data|blob):/.test(url));
-    contents.on('will-frame-navigate', event => {
-      // Only the app's top-level reader may load a saved version into one of its direct child frames.
-      if (!event.isMainFrame && !(event.initiator === contents.mainFrame && event.frame?.parent === contents.mainFrame
-        && this.book?.target.pages.some(page => event.url === `${this.book?.url}pages/${encodeURIComponent(page.id)}/`))) event.preventDefault();
-    });
     contents.on('did-navigate-in-page', (_event, address, isMainFrame) => { if (isMainFrame) this.track(view, address); });
     // The reader has no bridge; it reports what its host's bar shows through its title.
     contents.on('page-title-updated', (_event, title) => {
@@ -199,15 +209,14 @@ export class ArtifactView {
     if (url.pathname.endsWith('/theme.css')) return new Response(ARTIFACT_THEME, { headers: { 'Content-Type': 'text/css; charset=utf-8' } });
     const book = this.book;
     if (book === null) return new Response('Not found', { status: 404 });
-    const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': POLICY, 'X-DNS-Prefetch-Control': 'off' };
-    if (url.href === book.url) return new Response(artifactReader(book.target), { headers: { ...headers, 'Content-Security-Policy': `${POLICY}; frame-src 'self'` } });
+    if (url.href === book.url) return new Response(artifactReader(book.target), { headers: readerHeaders });
     const page = book.target.pages.find(page => url.href === `${book.url}pages/${encodeURIComponent(page.id)}/`);
     if (!page) return new Response('Not found', { status: 404 });
     try {
-      return new Response(artifactReaderPage(await this.pageHtml(book, page.id), page.id), { headers });
+      return new Response(artifactReaderPage(await this.pageHtml(book, page.id), page.id), { headers: pageHeaders });
     }
     catch {
-      return new Response(artifactReaderPage('<!doctype html><link rel="stylesheet" href="theme.css"><p role="alert">This page could not be opened.</p><button data-artifact-retry>Try again</button>', page.id), { headers });
+      return new Response(artifactReaderPage('<!doctype html><link rel="stylesheet" href="theme.css"><p role="alert">This page could not be opened.</p><button data-artifact-retry>Try again</button>', page.id), { headers: pageHeaders });
     }
   }
 
@@ -228,5 +237,116 @@ export class ArtifactView {
     this.covered = null;
     this.restoreFocus = false;
     if (contents && !contents.isDestroyed()) contents.close();
+  }
+}
+
+type Material = { view: WebContentsView; clip: View; page: string; wasFocused: boolean };
+
+/** A lesson dialog can open above another reader. Each mounted example owns its view until that mount closes. */
+export class LessonMaterials {
+  private readonly open = new Map<string, Material>();
+
+  constructor(private readonly window: () => BrowserWindow | null, private readonly onPresent: () => void) {}
+
+  register(): void {
+    ipcMain.handle('lessons:material', async (event, target: unknown, bounds: unknown) => {
+      const window = this.window();
+      if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('Unknown lesson owner');
+      if (!target || typeof target !== 'object') throw new Error('Invalid lesson material');
+      const { id, action, html, values } = target as Record<string, unknown>;
+      if (typeof id !== 'string' || !ID.test(id)) throw new Error('Invalid lesson material id');
+      if (action === 'close') return this.close(id);
+      if (action === 'place' || action === 'focus') {
+        const material = this.open.get(id);
+        if (material) this.place(window, material, bounds, action === 'focus');
+        return;
+      }
+      if (typeof html !== 'string' || Buffer.byteLength(html) > 256 * 1024 || this.open.has(id)) throw new Error('Invalid lesson material');
+      const url = `${SCHEME}://${id}/`;
+      const { view, proxied } = sealedReader('shifting-lesson-materials', request => this.serve(request), address => address === url + 'page/');
+      const material = { view, clip: new View(), page: materialPage(html, values), wasFocused: false };
+      this.open.set(id, material);
+      material.clip.setVisible(false);
+      material.clip.addChildView(view);
+      const contents = view.webContents;
+      const notify = (update: MaterialUpdate) => {
+        if (this.open.get(id) === material && !window.isDestroyed()) window.webContents.send('lessons:values', update);
+      };
+      contents.on('page-title-updated', (_event, title) => {
+        if (/^height:\d+$/.test(title)) return notify({ id, height: Number(title.split(':')[1]) });
+        if (/^scroll-\d+:-?\d+(\.\d+)?$/.test(title)) return notify({ id, scrollBy: Number(title.split(':')[1]) });
+        if (!/^lesson-\d+$/.test(title)) return;
+        void contents.executeJavaScript('JSON.parse(document.body.dataset.values)').then((value: unknown) => {
+          notify({ id, values: materialValues(value) });
+        }).catch(() => {}); // The mount may already have been closed.
+      });
+      contents.on('before-input-event', (event, input) => {
+        if (input.type === 'keyDown' && input.key === 'Escape') {
+          event.preventDefault();
+          window.webContents.focus();
+        }
+      });
+      try {
+        this.place(window, material, bounds, false);
+        await proxied;
+        if (this.open.get(id) === material) await contents.loadURL(url);
+      }
+      catch (error) {
+        if (this.open.get(id) !== material) return;
+        this.close(id);
+        throw error;
+      }
+    });
+  }
+
+  private serve(request: Request): Response {
+    const url = new URL(request.url);
+    const material = this.open.get(url.hostname);
+    if (material) {
+      if (url.pathname === '/') return new Response(materialReader(), { headers: readerHeaders });
+      if (url.pathname === '/page/') return new Response(material.page, { headers: pageHeaders });
+      if (url.pathname === '/page/theme.css') return new Response(ARTIFACT_THEME + '\nbody{padding:16px}', { headers: { 'Content-Type': 'text/css; charset=utf-8' } });
+    }
+    return new Response('Not found', { status: 404 });
+  }
+
+  private place(window: BrowserWindow, material: Material, bounds: unknown, focus: boolean) {
+    const { clip, view } = material;
+    if (bounds === null) {
+      if (clip.getVisible()) material.wasFocused = view.webContents.isFocused();
+      clip.setVisible(false);
+      return;
+    }
+    const box = browserBounds(bounds, window);
+    const { clippedTop, clippedBottom } = bounds as Record<string, unknown>;
+    const offset = (size: unknown) => {
+      if (typeof size !== 'number' || !Number.isFinite(size) || size < 0 || size > 4096) throw new Error('Invalid lesson offset');
+      return Math.round(size * window.webContents.getZoomFactor());
+    };
+    // Moving the full-size child inside the visible slice keeps controls still and preserves its own scroll position.
+    const top = offset(clippedTop);
+    view.setBounds({ x: 0, y: -top, width: box.width, height: box.height + top + offset(clippedBottom) });
+    clip.setBounds(box);
+    if (!clip.getVisible()) {
+      window.contentView.addChildView(clip);
+      clip.setVisible(true);
+      this.onPresent();
+    }
+    if ((focus || material.wasFocused) && window.isFocused()) view.webContents.focus();
+    material.wasFocused = false;
+  }
+
+  private close(id: string) {
+    const material = this.open.get(id);
+    if (!material) return;
+    this.open.delete(id);
+    const window = this.window();
+    if (window && !window.isDestroyed()) window.contentView.removeChildView(material.clip);
+    const contents = material.view.webContents;
+    if (contents && !contents.isDestroyed()) contents.close();
+  }
+
+  releaseWindow(): void {
+    for (const id of this.open.keys()) this.close(id);
   }
 }

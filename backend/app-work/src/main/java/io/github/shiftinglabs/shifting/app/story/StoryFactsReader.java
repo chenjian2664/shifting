@@ -418,7 +418,7 @@ public class StoryFactsReader
                 event.rootAnswer().ifPresent(answer -> answers.put(event.turnId().get().toString(), answer));
             }
             asked.forEach(event -> moments.add(new StoryFacts.Moment(event.occurredAt(), StoryFacts.Kind.ASKED,
-                    clip("You asked in Artifacts: " + ((AgentEventPayload.UserMessage) event.payload()).text().strip(), TEXT),
+                    clip("You asked in Learn: " + ((AgentEventPayload.UserMessage) event.payload()).text().strip(), TEXT),
                     Optional.ofNullable(answers.get(event.turnId().get().toString())).map(text -> clip(text, DETAIL)))));
         }
         return moments;

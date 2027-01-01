@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { describe, expect, it } from 'vitest';
-import { parseGuideView, type GuideCue, type GuideExchange, type GuideLesson, type GuideScene } from './contracts';
+import { guideRecall, guideRequest, parseGuideView, type GuideCue, type GuideExchange, type GuideLesson, type GuideScene } from './contracts';
+import { answerMoment, materialVersions, placeName } from './pages';
 import { guideFrame, guideMoment, guidePlayer, lastOpenIdea, resumeGuide, startScene, type GuidePlayer } from './player';
 
 const cue: GuideCue = {
@@ -48,7 +49,78 @@ function reply(player: GuidePlayer, id: string, detour?: GuideScene): GuideExcha
 
 const interrupted = guidePlayer(tick(guidePlayer(startScene(scene), { type: 'play' }), 4680), { type: 'select', anchor: { selected: 'override' } });
 
+describe('interactive lesson data', () => {
+  it('reads both page versions but sends only the selected version and inputs back', () => {
+    const original = { title: 'Choose a limit', html: '<input name="limit">' };
+    const revision = { ...original, title: 'Double the limit' };
+    const material = { id: 'original', values: { limit: '8' }, html: 'untrusted replacement' };
+    const moment = { ...guideMoment(interrupted), material };
+    const answer = { ...reply(interrupted, 'revision'), action: 'answer', moment, material: revision };
+    const saved = { ...lesson, scenes: [{ ...scene, material: original }], exchanges: [answer] };
+    const restored = parseGuideView({ version: 3, lesson: saved }).lesson;
+    expect(restored?.scenes[0].material).toEqual(original);
+    expect(restored?.exchanges[0].material).toEqual(revision);
+    const expected = { id: 'original', values: { limit: '8' } };
+    expect(restored?.exchanges[0].moment.material).toEqual(expected);
+    const ask = guideRequest({ action: 'ask', requestId: 'next', version: 3, moment, question: 'Why this value?' });
+    expect(ask).toMatchObject({ moment: { material: expected } });
+    expect(JSON.stringify(ask)).not.toContain('html');
+    expect(guideRecall({ version: 3, recall: '', moment, interaction: 'experiment' }).moment?.material).toEqual(expected);
+  });
+
+  it('rejects malformed or oversized controls', () => {
+    const controls = Object.fromEntries(Array.from({ length: 17 }, (_, i) => ['option' + i, 'a']));
+    for (const values of [controls, { x: 'a'.repeat(201) }, { 'bad.name': '1' }, { x: { y: 'z' } }]) {
+      const moment = { ...guideMoment(interrupted), material: { id: 'original', values } };
+      expect(() => parseGuideView({ version: 3, lesson: { ...lesson, moment } })).toThrow(/material/);
+    }
+  });
+});
+
 describe('PR Guide playback', () => {
+  it('keeps versions and input snapshots inside one topic, across questions, sources, bookmarks and detours', () => {
+    const material = { title: 'Set a limit', html: '<input name="limit" type="number">' };
+    const topic = { ...scene, material };
+    const edit = { type: 'controls', scene: scene.key, id: 'original', values: { limit: '8' }, initial: false } as const;
+    const changed = guidePlayer(startScene(topic), edit);
+    expect(changed.paused).toBe('experiment');
+    const source = guidePlayer(changed, { type: 'select', anchor: { source: 'file', line: 2 } });
+    const exchange: GuideExchange = { ...reply(source, 'new'), action: 'answer', material: { ...material, title: 'Compare two limits' } };
+    const ask = guidePlayer(source, { type: 'ask', requestId: exchange.id });
+    const updated = guidePlayer(ask, { type: 'reply', exchange });
+    expect(guideMoment(updated)).toEqual(answerMoment(exchange));
+    expect(updated.material).toEqual({ id: 'new', values: {} });
+    expect(guidePlayer(updated, edit)).toBe(updated);
+    const prior = guidePlayer(updated, { type: 'version', id: 'original' });
+    expect(prior.material).toEqual({ id: 'original', values: { limit: '8' } });
+    expect(guidePlayer(prior, { ...edit, scene: 'another' })).toBe(prior);
+
+    const follow = guidePlayer(updated, { ...edit, id: 'new', values: { limit: '9' } });
+    const detour = reply(follow, 'why', { ...topic, key: 'detail' });
+    const saved = { ...lesson, scenes: [topic], exchanges: [exchange, detour] };
+    const restored = resumeGuide({ ...saved, moment: { scene: 'detail', cue: cue.id, progress: 0 } });
+    expect(restored.material).toEqual({ id: 'original', values: {} });
+    expect(guideMoment(guidePlayer(restored, { type: 'back' }))).toEqual(detour.moment);
+    expect(guideMoment(resumeGuide({ ...saved, moment: exchange.moment }))).toEqual(exchange.moment);
+    expect(materialVersions(topic, saved.exchanges).map(item => item.id)).toEqual(['original', 'new']);
+    expect(placeName(saved, exchange.moment)).toBe('Example v1 · line 2 of config');
+    expect(placeName(saved, detour.moment)).toBe('Example v2 · limit = 9');
+    expect(placeName(saved, { ...detour.moment, material: { id: 'new', values: { limit: '3', inclusive: 'true' } } }))
+      .toBe('Example v2 · limit = 3 · inclusive = true');
+  });
+
+  it('does not let initial inputs interrupt a question, or a late revision overwrite newer edits', () => {
+    const material = { title: 'Set a limit', html: '<input name="limit" type="number">' };
+    const ask = guidePlayer(startScene({ ...scene, material }), { type: 'ask', requestId: 'first' });
+    const event = { type: 'controls', scene: scene.key, id: 'original', values: { limit: '20' }, initial: true } as const;
+    const loaded = guidePlayer(ask, event);
+    expect(loaded.paused).toBe('ask');
+    const exchange: GuideExchange = { ...reply(ask, 'first'), action: 'answer', material };
+    expect(guidePlayer(loaded, { type: 'reply', exchange }).material?.id).toBe('first');
+    const moved = guidePlayer(loaded, { ...event, initial: false, values: { limit: '10' } });
+    expect(guidePlayer(moved, { type: 'reply', exchange })).toBe(moved);
+  });
+
   it('holds an exact frame during a question and replays just the requested edge', () => {
     const original = guideMoment(interrupted);
     expect(original).toEqual({ scene: 'setting', cue: 'lookup', progress: 0.72, selected: 'override' });
@@ -124,6 +196,88 @@ describe('PR Guide playback', () => {
     // A guide resumed after its prediction has no record of the answer, and still shows what came after it.
     const resumed = resumeGuide({ ...lesson, moment: { scene: 'setting', cue: 'apply', progress: 1 } });
     expect(lastOpenIdea(resumed)).toBe(1);
+  });
+
+  it('shows the rest of a worked example up to the next prediction, even after revisiting a skipped step', () => {
+    const result = scene.cues[1];
+    const topic = { ...scene, cues: [cue, result, { ...result, id: 'why' }, { ...cue, id: 'second' }, { ...result, id: 'second-result' }] };
+    const shown = guidePlayer(startScene(topic), { type: 'idea', index: 1, reveal: true });
+    expect(lastOpenIdea(shown)).toBe(3);
+    expect(shown.choices.size).toBe(0);
+    const back = guidePlayer(shown, { type: 'idea', index: 0 });
+    expect(guideFrame(back, false).prediction).toBeUndefined();
+    expect(guidePlayer(back, { type: 'step', direction: 1 }).index).toBe(1);
+    const next = guidePlayer(back, { type: 'idea', index: 4 });
+    expect(next.index).toBe(3);
+    expect(guideFrame(next, false).prediction).toEqual(cue.predict);
+    const resumed = resumeGuide({ ...lesson, scenes: [topic], moment: guideMoment(shown) });
+    expect(lastOpenIdea(resumed)).toBe(3);
+    expect(lastOpenIdea(guidePlayer(next, { type: 'predict', choice: 'eight' }))).toBe(4);
+  });
+
+  it('recovers only the practice choices and revealed results of this topic when coming back to a source', () => {
+    const second = { ...scene, key: 'other' };
+    const moment = { scene: scene.key, cue: cue.id, progress: 1, source: 'file' };
+    const entry = { kind: 'practice', at: '', text: '' };
+    const activity = [
+      { ...entry, moment: { ...moment, choice: 'eight' } },
+      { ...entry, moment: { ...moment, scene: second.key, choice: 'twenty' } },
+    ];
+    const resumed = resumeGuide({ ...lesson, scenes: [scene, second], moment, activity });
+    expect(guideMoment(resumed)).toEqual({ ...moment, choice: 'eight' });
+    expect(lastOpenIdea(resumed)).toBe(1);
+    expect(guideMoment(startScene(second, false, activity)).choice).toBe('twenty');
+    const previous = resumeGuide({ ...lesson, activity, moment: { ...moment, choice: 'twenty' } });
+    expect(guideMoment(previous).choice).toBe('twenty');
+    const viewed = { ...entry, kind: 'viewed', moment: { ...moment, cue: 'apply' } };
+    const skipped = startScene(scene, false, [viewed]);
+    expect(lastOpenIdea(skipped)).toBe(1);
+    expect(skipped.choices.size).toBe(0);
+  });
+
+  it('reads complete inputs per case and keeps lessons where the input is shared', () => {
+    const shared = { cue: 'lookup', label: 'Default', result: '20', why: 'No override.' };
+    const parse = (input?: unknown) => {
+      const example = { input: 'resolveLimit()', cases: [shared, { cue: 'apply', input, label: 'Override', result: '8', why: 'The explicit value wins.' }] };
+      return parseGuideView({ version: 1, lesson: { ...lesson, scenes: [{ ...scene, example }] } }).lesson?.scenes[0].example;
+    };
+    expect(parse()?.cases[1].input).toBeUndefined();
+    expect(parse(null)?.input).toBe('resolveLimit()');
+    expect(parse('resolveLimit(8)')?.cases[1].input).toBe('resolveLimit(8)');
+    expect(parse('a'.repeat(1200))?.cases[1].input).toHaveLength(1200);
+    for (const bad of [42, '   ', 'a'.repeat(1201)]) expect(() => parse(bad)).toThrow('Malformed case input');
+  });
+
+  it('reads an optional exercise and teaching stage, including lessons saved before either existed', () => {
+    const step = { source: 'file', change: 'Lower the limit.', code: 'limit = 8' };
+    const workshop = { task: 'Allow eight', testSource: 'test', test: 'check(8)', before: 'The limit is 20.', steps: [step], verify: 'Run the check.' };
+    const parse = (stage?: unknown, exercise?: unknown) => parseGuideView({
+      version: 1, lesson: { ...lesson, chapters: [{ ...lesson.chapters[0], stage }], scenes: [{ ...scene, workshop: exercise }],
+        evidence: [...lesson.evidence, { ...lesson.evidence[0], id: 'test', kind: 'test-source' }] },
+    }).lesson;
+    expect(parse()?.scenes).toEqual(lesson.scenes);
+    expect(parse(null, null)?.chapters).toEqual(lesson.chapters);
+    expect(parse('build', workshop)?.scenes[0].workshop).toEqual(workshop);
+    expect(() => parse('other')).toThrow('Malformed chapter stage');
+    for (const steps of [[], Array(5).fill(step), [{ ...step, code: 8 }]]) {
+      expect(() => parse('build', { ...workshop, steps })).toThrow('Malformed');
+    }
+  });
+
+  it('retains an exercise location on the wire and in a bookmark without confusing it with a code line', () => {
+    const base = { scene: scene.key, cue: cue.id, progress: 1 };
+    for (const exerciseStep of [0, 1, 2, 5]) {
+      const moment = { ...base, source: 'file', exerciseStep };
+      const request = { action: 'ask', requestId: 'id', version: 2, question: 'Why?', moment } as const;
+      expect(guideRequest(request)).toEqual(request);
+      expect(guideRecall({ version: 3, recall: '', moment }).moment).toEqual(moment);
+      expect(guideMoment(resumeGuide({ ...lesson, moment }))).toEqual(moment);
+    }
+    const selected = { ...base, source: 'file', exerciseStep: 1 };
+    for (const moment of [{ ...base, exerciseStep: 1 }, { ...selected, line: 2 }, { ...selected, selected: 'limit' },
+      ...[-1, 6, 1.5].map(exerciseStep => ({ ...selected, exerciseStep }))]) {
+      expect(() => guideRecall({ version: 3, recall: '', moment })).toThrow('Malformed exercise step');
+    }
   });
 
   it('steps through complete frames with reduced motion and no timer', () => {

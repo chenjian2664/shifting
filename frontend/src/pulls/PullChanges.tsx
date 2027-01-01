@@ -14,7 +14,7 @@
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
 import { exactTime, lineCount, plural, shortSha } from '@shifting/ui/displayText';
-import { Bot, Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
+import { BookOpen, Bot, Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
 import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { NOTHING_PASTED, usePasted } from '../agents/usePasted';
@@ -70,6 +70,9 @@ import { ReviewDraftStorage, usePendingCommentEdit, useReviewDraft, wordsOf, typ
 import type { NewerChanges, PullRequestChangesSource } from './usePullRequestChanges';
 import { captureReviewCodeLines, reviewCommentDiffLines, useReviewCommentDiff, type ReviewCommentDiff } from './reviewCommentDiff';
 import { MAXIMUM_EXCERPT, pullRef, usePointTarget } from '../assistant/pointTargets';
+import { useComposerLesson, type ComposerLesson } from './guide/useComposerLesson';
+import { learnIntent } from './guide/learnIntent';
+import { pullLesson, reviewLesson } from './agent-review/reviewLesson';
 import { scrollAway, usePlaceBehind } from '../scrollAway';
 
 export type CommitRange = { start: number; end: number } | null;
@@ -332,6 +335,12 @@ export function DiffViewer({
   const headSha = commitRange === null
     ? commits[commits.length - 1]?.sha
     : commits[commitRange.end]?.sha;
+  const head = commits.at(-1)?.sha ?? reviewThreads?.pr.headSha ?? agentReview?.review.observedHeadSha;
+  const workspaceId = review?.workspaceId ?? reviewThreads?.workspaceId ?? agentReview?.review.workspaceId;
+  const learn = useComposerLesson({
+    ...review ? pullLesson(workspaceId, { repo: review.repo, number: review.number, headSha: head ?? null }) : reviewLesson(agentReview?.review ?? null),
+    title: reviewThreads?.pr.title ?? review?.repo ?? null,
+  });
   const selectedCommit = commitRange !== null && commitRange.start === commitRange.end
     ? commits[commitRange.start] : undefined;
   const selectedMessage = selectedCommit ? splitCommitMessage(selectedCommit.message) : null;
@@ -544,6 +553,7 @@ export function DiffViewer({
 
   return (
     <div className="pull-changes" onPointerDownCapture={onUse} onKeyDownCapture={onUse} onScrollCapture={onUse}>
+      {learn.reader}
       {toolbarTarget && toolbar ? createPortal(toolbar, toolbarTarget) : toolbar}
       <div className="pull-changes__panes">
         {treeOpen && <>
@@ -605,6 +615,7 @@ export function DiffViewer({
               reviewThreads={reviewThreads}
               agentReview={displayedAgentReview}
               localReview={localReview}
+              learn={learn}
               onAskAgent={onAskAgent}
               onAskAgentDisabled={onAskAgentDisabled}
               fullDiff={commitRange === null}
@@ -1073,7 +1084,7 @@ export type ReviewLineComposerProps = {
   bodyRef: RefObject<HTMLTextAreaElement | null>;
   suggestion?: SuggestionBase;
   /** Gets the words for the agent, which are not those for people where some of them were pasted. */
-  askAgent?: { sending: boolean; disabledReason?: string | null; onSend: (words: string) => void };
+  askAgent?: { sending: boolean; learn?: ComposerLesson; disabledReason?: string | null; onSend: (words: string) => void };
   /** Whether it takes the keyboard as it opens; words that come back from where they were kept do not. */
   autoFocus?: boolean;
   onCancel: () => void;
@@ -1109,8 +1120,12 @@ export function ReviewLineComposer({
   const [kept, keep] = useReviewDraft(`${place}:pasted`, NOTHING_PASTED);
   const isPrivate = askAgent !== undefined && !canReview;
   const pasted = usePasted(body, kept, keep, isPrivate);
-  const ask = () => askAgent?.onSend(pasted.quoted);
+  const command = body.trimStart().startsWith('/') && learnIntent(body) !== null;
+  const ask = () => askAgent?.onSend(command ? body : pasted.quoted);
   const pictured = picturesIn(body).length > 0;
+  const learning = command || askAgent?.learn?.matches(pasted.quoted);
+  const agentReason = learning ? null : askAgent?.disabledReason;
+  const agentLabel = learning ? <><BookOpen aria-hidden="true" />Start lesson</> : <><Bot aria-hidden="true" />Send to agent</>;
   if (askAgent?.sending) return <p className="pr-local-review__note" role="status">Sending…</p>;
   const postNow = () => {
     keepWriting(bodyRef, preview, onPreviewChange);
@@ -1134,16 +1149,19 @@ export function ReviewLineComposer({
       isPrivate={isPrivate}
       box={pasted.box}
       pictures={review && { page: page ?? null, until: 'you add it' }}
-      statusMessage={[askAgent?.disabledReason, canReview ? reviewDisabledReason : null].filter(Boolean).join(' ')}
+      statusMessage={[agentReason, canReview ? reviewDisabledReason : null].filter(Boolean).join(' ')}
       error={error}
       busy={staging.busy}
       autoFocus={autoFocus}
       onSubmit={() => {
         if (!body.trim()) return;
-        if (canReview) {
+        if (learning) {
+          if (!pictured) ask();
+        }
+        else if (canReview) {
           if (reviewDisabledReason === null) postNow();
         }
-        else if (askAgent && !askAgent.disabledReason) ask();
+        else if (askAgent && !agentReason) ask();
       }}
       // Escape must not throw away a half-written comment.
       onCancel={() => { if (!body.trim()) onCancel(); }}
@@ -1153,15 +1171,16 @@ export function ReviewLineComposer({
         onError={failure => onError(failure === null ? null : errorMessage(failure))} />}>
       {canReview ? <>
         <Button variant="outline" type="button" disabled={staging.busy} onClick={onCancel}>Cancel</Button>
-        {askAgent && <Button variant="outline" type="button" disabled={!body.trim() || staging.busy || Boolean(askAgent.disabledReason) || pictured}
-          title={askAgent.disabledReason ?? (pictured ? 'The agent does not get the pictures of a comment. Take them out to ask it.' : 'Ask the agent privately')} onClick={ask}><Bot aria-hidden="true" />Send to agent</Button>}
+        {askAgent && <Button variant={learning ? 'default' : 'outline'} type="button" disabled={!body.trim() || staging.busy || Boolean(agentReason) || pictured}
+          aria-keyshortcuts={learning ? 'Meta+Enter Control+Enter' : undefined}
+          title={agentReason ?? (pictured ? 'The agent does not get the pictures of a comment. Take them out to ask it.' : learning ? 'Start lesson (⌘Enter)' : 'Ask the agent privately')} onClick={ask}>{agentLabel}</Button>}
         <Button variant="outline" type="button" pending={staging.busy} disabled={!body.trim() || reviewDisabledReason !== null} title={reviewDisabledReason ?? undefined}
           onClick={() => { void staging.run(async () => { await onAddPending(); }); }}>Add to review</Button>
-        <Button type="button" disabled={!body.trim() || staging.busy || reviewDisabledReason !== null} aria-keyshortcuts="Meta+Enter Control+Enter"
-          title={reviewDisabledReason ?? 'Publish this comment immediately (⌘Enter)'} onClick={postNow}>Comment now</Button>
+        <Button variant={learning ? 'outline' : 'default'} type="button" disabled={!body.trim() || staging.busy || reviewDisabledReason !== null} aria-keyshortcuts={learning ? undefined : 'Meta+Enter Control+Enter'}
+          title={reviewDisabledReason ?? (learning ? 'Publish this comment immediately' : 'Publish this comment immediately (⌘Enter)')} onClick={postNow}>Comment now</Button>
       </> : <>
-        {askAgent && <Button size="sm" type="button" disabled={!body.trim() || Boolean(askAgent.disabledReason)} aria-keyshortcuts="Meta+Enter Control+Enter"
-          title={askAgent.disabledReason ?? 'Ask the agent privately (⌘Enter)'} onClick={ask}><Bot aria-hidden="true" />Send to agent</Button>}
+        {askAgent && <Button size="sm" type="button" disabled={!body.trim() || Boolean(agentReason)} aria-keyshortcuts="Meta+Enter Control+Enter"
+          title={agentReason ?? (learning ? 'Start lesson (⌘Enter)' : 'Ask the agent privately (⌘Enter)')} onClick={ask}>{agentLabel}</Button>}
         <Button variant="ghost" size="sm" type="button" onClick={onCancel}>Cancel</Button>
       </>}
     </MarkdownEditor>
@@ -1175,6 +1194,7 @@ function CommentCells({ children }: { children: ReactNode }) {
 
 function DiffFileCard({
   file: listed,
+  learn,
   ghost,
   baseSha,
   headSha,
@@ -1197,6 +1217,7 @@ function DiffFileCard({
   commentCount,
 }: {
   file: DiffFileDto;
+  learn: ComposerLesson;
   /** The pull request no longer changes this file, which shows only for the words still being written on it. */
   ghost: boolean;
   baseSha?: string;
@@ -1523,10 +1544,14 @@ function DiffFileCard({
 
   const askAgent = async (text: string) => {
     const value = comment(text);
-    if (value === null || onAskAgent === undefined || onAskAgentDisabled || submissionInFlight.current) return;
-    submissionInFlight.current = true;
+    if (value === null || submissionInFlight.current) return;
     const lines = adrift === null ? sideLines(value.side, value.startLine ?? value.line, value.line)
       : commentedCodeLines(writtenOn, value.side, value.startLine, value.line).map(line => line.text);
+    if (learn.start(text, () => closeComposer(reviewBody), undefined, {
+      context: `${value.path} ${value.side} ${value.startLine ?? value.line}–${value.line} ${value.commitId ?? ''}\n${lines?.join('\n').slice(0, 2000) ?? ''}`,
+    })) return;
+    if (onAskAgent === undefined || onAskAgentDisabled) return;
+    submissionInFlight.current = true;
     const gutter = bodyRef.current?.closest('.pull-diff-file')?.querySelector<HTMLButtonElement>(
       `[aria-label="Select ${value.side === 'LEFT' ? 'old' : 'new'} line ${value.line}"]`);
     setSendingToAgent(true);
@@ -1563,8 +1588,9 @@ function DiffFileCard({
     onError={setReviewError}
     bodyRef={bodyRef}
     suggestion={selection?.side === 'RIGHT' ? { startLine: selection.start, lines: suggestionLines } : undefined}
-    askAgent={onAskAgent === undefined ? undefined : {
+    askAgent={onAskAgent === undefined && !(reviewBody.trimStart().startsWith('/') && learn.matches(reviewBody)) ? undefined : {
       sending: sendingToAgent,
+      learn,
       disabledReason: onAskAgentDisabled,
       onSend: text => { void askAgent(text); },
     }}

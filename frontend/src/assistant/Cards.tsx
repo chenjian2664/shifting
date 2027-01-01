@@ -37,6 +37,7 @@ import { approvalDecisions, approvalQuestions } from '../agents/model';
 import { AttachButton } from '../agents/AddWork';
 import { TO_AGENT } from '../agents/pasted';
 import { useQuestionFiles } from './questionFiles';
+import { useComposerLesson } from '../pulls/guide/useComposerLesson';
 import { taskAnswered } from '../agents/RunningTasks';
 import { TaskTypeIcon } from '../agents/TaskListCards';
 import { TASK_TYPES, type TaskType } from '../agents/taskList';
@@ -859,8 +860,10 @@ function useTaskAnswer(notice: AppNotice, told: boolean): { anyway: boolean; sen
  * A reply box that goes to the task: Enter sends, Escape puts it away. Its words stay with the task until they went. Whoever opens it puts
  * the caret in it, since a box that comes back by itself must not take it.
  */
-export function ReplyBox({ taskId, inputRef, onSend, onCancel }: {
+export function ReplyBox({ workspaceId, taskId, title, inputRef, onSend, onCancel }: {
+  workspaceId: string | null;
   taskId: string;
+  title: string;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   onSend: (text: string, key: string, files?: AddedFile[]) => Promise<void>;
   onCancel: () => void;
@@ -868,10 +871,12 @@ export function ReplyBox({ taskId, inputRef, onSend, onCancel }: {
   const text = useUnsentWords(taskId);
   const own = useRef<HTMLTextAreaElement>(null), box = inputRef ?? own;
   const files = useQuestionFiles(`reply:${taskId}`, box);
+  const learn = useComposerLesson({ subject: workspaceId ? { workspaceId, taskId } : null, title, files: files.files });
   const { busy, error, run } = useAsyncAction();
   const send = () => {
     const words = text.trim();
     if (words === '' || busy) return;
+    if (learn.start(words, () => { letGo(taskId, words); files.clear(); })) return;
     void run(async () => {
       await files.send(added => onSend(words, keyOf(taskId, words), ...added === undefined ? [] : [added]));
       letGo(taskId, words);
@@ -892,7 +897,10 @@ export function ReplyBox({ taskId, inputRef, onSend, onCancel }: {
     }} /></>}
     notice={(files.error ?? error) !== null && <div className="assistant-card__fail" role="alert">{files.error ?? error}</div>}
     end={<AttachButton title="Add files or photos (⌘U)" enabled={!busy} onAttach={files.attach} />}>
-    <Button size="sm" type="button" className="assistant-button is-primary" pending={busy} disabled={text.trim() === ''} onClick={send}><Send size={14} aria-hidden="true" />Send</Button>
+    {learn.reader}
+    <Button size="sm" type="button" className="assistant-button is-primary" pending={busy} disabled={text.trim() === ''} onClick={send}>
+      {learn.matches(text) ? 'Start lesson' : <><Send size={14} aria-hidden="true" />Send</>}
+    </Button>
     <Button variant="ghost" size="sm" type="button" className="assistant-button" onClick={onCancel}>Cancel</Button>
   </ThinComposer>;
 }

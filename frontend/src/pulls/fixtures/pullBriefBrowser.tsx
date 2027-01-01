@@ -19,6 +19,7 @@ import { assert, button, element, runScenarios, settle, until } from '../../fixt
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { AgentPendingApprovalDto, Bridge, ModelSettingsDto } from '../../types';
 import AgentReviewTab from '../agent-review/AgentReviewTab';
+import type { GuideSubject } from '../guide/contracts';
 import PullBrief from '../PullBrief';
 import { prDetail } from './pullRequest';
 import { NO_BRIEF, SAMPLE_BRIEF, SAMPLE_HEAD, summarySample, type SummaryState } from './summarySample';
@@ -44,7 +45,7 @@ const APPROVAL: AgentPendingApprovalDto = {
 };
 
 type Mounted = { stored: BriefDto; rules: BriefRulesDto; writes: number; subjects: BriefSubject[]; saved: BriefRulesDto[]; shown: Parameters<Bridge['showArtifact']>[];
-  asked: string[]; index: number; read: (section: string, index: boolean) => void; close: () => void };
+  asked: string[]; lessons: GuideSubject[]; index: number; read: (section: string, index: boolean) => void; close: () => void };
 
 /**
  * Draws one state of a Summary over a bridge that answers from the sample; `close` puts the real bridge back. With `taskId` it is the
@@ -54,7 +55,7 @@ export function preview(host: HTMLElement, state: SummaryState, render: (node: R
   const sample = summarySample(state);
   const previous = window.bridge;
   let reading: ((value: { section: string; index: boolean }) => void) | null = null;
-  const mounted: Mounted = { stored: sample.brief, rules: sample.rules, writes: 0, subjects: [], saved: [], shown: [], asked: [], index: 0,
+  const mounted: Mounted = { stored: sample.brief, rules: sample.rules, writes: 0, subjects: [], saved: [], shown: [], asked: [], lessons: [], index: 0,
     read: (section, index) => reading?.({ section, index }),
     close: () => Object.defineProperty(window, 'bridge', { configurable: true, value: previous }) };
   let review = sample.review;
@@ -62,6 +63,11 @@ export function preview(host: HTMLElement, state: SummaryState, render: (node: R
     getBrief: async (_workspaceId, subject) => { mounted.subjects.push(subject); return mounted.stored; },
     writeBrief: async () => { mounted.writes += 1; mounted.stored = { ...mounted.stored, writingSince: new Date(Date.now() - 42_000).toISOString(), failure: null }; return mounted.stored; },
     getBriefRules: async () => mounted.rules,
+    getGuide: async () => ({ version: 0, lesson: null, running: null, failure: null }),
+    startGuide: async (subject, request) => {
+      mounted.lessons.push(subject);
+      return { version: 0, lesson: null, running: request.requestId, failure: null };
+    },
     saveBriefRules: async (_workspaceId, next) => { mounted.saved.push(next); mounted.rules = next; return next; },
     showArtifact: async (...args) => { mounted.shown.push(args); },
     toggleArtifactIndex: async () => { mounted.index += 1; },
@@ -82,7 +88,7 @@ export function preview(host: HTMLElement, state: SummaryState, render: (node: R
     readAgentReviewEvents: async () => [],
   } satisfies Pick<Bridge, 'getBrief' | 'writeBrief' | 'getBriefRules' | 'saveBriefRules' | 'showArtifact' | 'toggleArtifactIndex' | 'onArtifactReader' | 'onArtifactReading'
     | 'getModelSettings' | 'refreshModelSettings' | 'fetchPrDiffCommits' | 'subscribeAgentReview' | 'getAgentReview' | 'askAgentReview' | 'readAgentReviewApprovals'
-    | 'readAgentReviewHistory' | 'readAgentReviewEvents'>;
+    | 'readAgentReviewHistory' | 'readAgentReviewEvents' | 'getGuide' | 'startGuide'>;
   Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
   const detail = prDetail({ repo: 'owner/repo', number: 482, headSha: SAMPLE_HEAD, changedFiles: 41, author: 'sam',
     title: 'Retry failed upload chunks with backoff and resume interrupted multipart sessions from the last confirmed part' });
@@ -189,6 +195,23 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => host.querySelector('dialog.setw-dialog') === null, 'Saving closes the dialog');
         assert(page.saved.length === 1 && page.saved[0].repository === 'At least one approval' && page.saved[0].everywhere === '', 'The rule joins this repository’s list');
         await until(() => host.querySelector('.bb .sm-ibc')?.textContent === '1', 'The bar counts the rule');
+      }],
+      ['A lesson opens from the selected brief version or a task before its first PR', async () => {
+        const page = await mount('main');
+        element<HTMLButtonElement>('.bb__ver', host).click(); await settle();
+        element<HTMLButtonElement>('.sm-drawer .slate-menu__item:last-child', host).click(); await settle();
+        assert(!page.lessons.length, 'Viewing versions must not generate lessons');
+        button('Learn from this brief', host).click();
+        await until(() => page.lessons.length === 1, 'Start a lesson for the brief');
+        const subject = page.lessons[0];
+        assert('pageId' in subject && subject.artifactId === 'artifact-1' && subject.pageId === 'v1', 'The lesson is pinned to the selected version');
+        assert(page.shown.at(-1)?.[0] === null, 'The native view must yield to the lesson');
+        button('Back to brief', host).click();
+        await until(() => page.shown.at(-1)?.[0]?.pageId === 'v1', 'Returning restores the same page');
+        const task = await mount('start', 'local-task');
+        button('Open', host).click();
+        await until(() => task.lessons.length === 1, 'Start a lesson for the task');
+        assert('taskId' in task.lessons[0] && task.lessons[0].taskId === 'local-task' && task.writes === 0, 'The task needs no brief or PR to learn from');
       }],
       ['A failed write says why and keeps what was there', async () => {
         await mount('briefFail');

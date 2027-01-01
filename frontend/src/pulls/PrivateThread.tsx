@@ -23,8 +23,10 @@ import { replyCount, retryTarget } from '../agents/discussions/DiscussionFooter'
 import type { DiscussionBridgePort, TaskDiscussions } from '../agents/discussions/useTaskDiscussions';
 import { FileChips, sentFiles } from '../assistant/MessageFiles';
 import { given, useQuestionFiles } from '../assistant/questionFiles';
-import type { AddedFile, PullCommentTarget, PullRequestDto, PullRequestTaskLink } from '../types';
+import type { AddedFile, PullCommentTarget, PullRequestDetailDto, PullRequestDto, PullRequestTaskLink } from '../types';
 import ReviewComposer from './agent-review/ReviewComposer';
+import { pullLesson } from './agent-review/reviewLesson';
+import { useComposerLesson } from './guide/useComposerLesson';
 import MarkdownBody from './MarkdownBody';
 import { errorMessage } from '../errorMessage';
 import LocalCard, { LocalCardMessage } from './local-review/LocalCard';
@@ -85,6 +87,7 @@ export type PrivateAsk = { to: TalkAgent | null; alone: boolean };
 
 /** The source plus the client-only view state the pull-request tab owns. */
 export type PrivateThreads = PrivateThreadSource & {
+  pull?: Pick<PullRequestDetailDto, 'repo' | 'number' | 'headSha' | 'title'>;
   /** At most one thread is forward per pull-request view. */
   forward: string | null;
   show: boolean;
@@ -348,7 +351,7 @@ function CommentSummary({ summary }: { summary: CommentSummaryDto }) {
  * A comment with its private thread brought forward: the comment folds to one line and the thread
  * opens in its place, so the comments before and after it keep their positions.
  */
-export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, timestamp, body, repository, viewerLogin, onDraftReply }: {
+export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, timestamp, body, repository, location, viewerLogin, onDraftReply }: {
   threads: PrivateThreads;
   threadKey: string;
   author: string;
@@ -356,6 +359,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
   timestamp: string | null;
   body: string;
   repository: string;
+  location?: string;
   viewerLogin?: string;
   /** Review-thread comments only: their thread has a reply editor to fill. */
   onDraftReply?: (thread: TaskDiscussionDto) => void;
@@ -382,6 +386,16 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
   const said = talk.flatMap(each => each.messages.map(message => ({ thread: each, message })))
     .filter(each => !isSummaryRequest(each.message)).toSorted((left, right) => Date.parse(left.message.createdAt) - Date.parse(right.message.createdAt));
   const nameOf = (each: TaskDiscussionDto) => agents.length < 2 || threads.agentOf === undefined ? 'Agent' : AGENT_NAMES[threads.agentOf(each)];
+  const { pull, workspaceId } = threads;
+  const learn = useComposerLesson({
+    ...pullLesson(workspaceId, pull),
+    title: pull?.title ?? repository,
+    context: () => [location, `${author}: ${body.slice(0, 1600)}`, ...said
+      .filter(({ thread }) => !alone || to === undefined || threads.agentOf?.(thread) === to)
+      .slice(-4).map(({ message }) => `${message.author}: ${message.body.slice(0, 700)}`)].filter(Boolean).join('\n'),
+    files: files.files,
+  });
+  const learning = learn.matches(draft);
   const { offer, reread } = useTalkOffer(to === undefined || threads.offer === undefined ? undefined : () => threads.offer?.(threadKey, to) ?? Promise.resolve(null),
     JSON.stringify([threadKey, to, talk.map(each => [each.id, each.version, each.pending])]));
   const settle = async (next: boolean): Promise<void> => {
@@ -404,6 +418,10 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
     }
   };
   const send = async (): Promise<void> => {
+    if (learn.start(draft, () => {
+      threads.setDraft(threadKey, '', draft);
+      files.clear();
+    })) return;
     if (!available.any || sending !== null || threads.busy || threads.sendDisabledReason || ((started || files.any) && draft.trim() === '')) return;
     const shared = alone ? [] : sharedIds(offer);
     setSharing(false);
@@ -449,9 +467,9 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
         <ReviewComposer repository={repository} value={draft} textareaRef={box} files={files} autoFocus busy={sending !== null}
           ariaLabel="Private question to the agent"
           placeholder={to !== undefined ? `Ask the ${AGENT_NAMES[to].toLowerCase()}…` : started ? 'Reply to the agent…' : `Ask about ${author}’s comment…`}
-          primaryLabel={started ? 'Reply' : 'Ask agent'} allowEmpty={!started && !files.any} sendingLabel={threads.sendingLabel}
-          disabledReason={threads.sendDisabledReason}
-          waitingReason={threads.busy ? (answering !== undefined ? 'Wait for the agent’s answer' : threads.busyReason) : null}
+          primaryLabel={learning ? 'Start lesson' : started ? 'Reply' : 'Ask agent'} allowEmpty={!started && !files.any} sendingLabel={threads.sendingLabel}
+          disabledReason={learning ? null : threads.sendDisabledReason}
+          waitingReason={!learning && threads.busy ? (answering !== undefined ? 'Wait for the agent’s answer' : threads.busyReason) : null}
           extra={threads.setup}
           secondary={started ? <Button variant="ghost" size="sm" type="button" pending={sending === 'settle'} disabled={sending !== null && sending !== 'settle'}
             onClick={() => { void run('settle', () => settle(true)).then(done => { if (done) threads.setForward(null); }); }}>
@@ -465,6 +483,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
 
   return (
     <div className="pr-private-forward">
+      {learn.reader}
       <div className="pr-private-fold">
         <div className="pr-private-fold__line">
           <button type="button" className="pr-private-fold__toggle" aria-expanded={unfolded}

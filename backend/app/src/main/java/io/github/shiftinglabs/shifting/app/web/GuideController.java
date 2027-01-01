@@ -52,9 +52,11 @@ public class GuideController
     }
 
     @ModelAttribute
-    Subject subject(@PathVariable String workspaceId, @RequestParam String repo, @RequestParam int number, @RequestParam String head)
+    Subject subject(@PathVariable String workspaceId, @RequestParam Optional<String> repo, @RequestParam Optional<Integer> number, @RequestParam Optional<String> head,
+            @RequestParam Optional<String> taskId, @RequestParam Optional<String> artifactId, @RequestParam Optional<String> pageId,
+            @RequestParam Optional<UUID> topicId, @RequestParam Optional<String> revision, @RequestParam Optional<UUID> lessonId)
     {
-        return new Subject(workspaceId, repo, number, head);
+        return new Subject(workspaceId, repo, number, head, taskId, artifactId, pageId, topicId, revision, lessonId);
     }
 
     @GetMapping
@@ -86,10 +88,8 @@ public class GuideController
     @PutMapping
     public GuideView save(@ModelAttribute(binding = false) Subject subject, @RequestBody Recall request)
     {
-        return guides.remember(subject, request.version(), request.recall(), request.moment(), request.notes());
+        return guides.remember(subject, request.version(), request.recall(), request.moment(), request.notes(), request.interaction());
     }
 
-    /** What the user calls a file, and a picture's media type. */
-
-    public record Recall(long version, String recall, Optional<GuideMoment> moment, Optional<List<Note>> notes) {}
+    public record Recall(long version, String recall, Optional<GuideMoment> moment, Optional<List<Note>> notes, Optional<String> interaction) {}
 }

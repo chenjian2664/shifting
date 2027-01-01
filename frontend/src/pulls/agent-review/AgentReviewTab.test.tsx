@@ -78,7 +78,7 @@ describe('starting a review', () => {
 
   it('offers to watch the repository in one line, before any brief or review', () => {
     const html = tab(null, NO_WORKSPACE);
-    expect(html).toContain('<span>Watch owner/repository to write briefs and run reviews here.</span>');
+    expect(html).toContain('<span>Watch owner/repository to learn from this pull request, write briefs and run reviews here.</span>');
     expect(html).toContain('Watch repository</span>');
     expect(html).not.toContain('Ask an agent');
   });

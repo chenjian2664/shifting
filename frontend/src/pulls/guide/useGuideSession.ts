@@ -15,8 +15,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../errorMessage';
 import type { GuideRecall, GuideRequest, GuideSubject, GuideView } from './contracts';
 
-/** The host mounts only after the reviewer clicks Guide me. Each mount belongs to exactly one workspace, account and revision. */
-export function useGuideSession(subject: GuideSubject, active: boolean) {
+export type GuideOpening = { context?: string; files?: { id: string; title: string }[]; onAccepted?: () => void };
+
+/** The host mounts only when the learner chooses Learn. Each mount belongs to exactly one workspace, account and revision. */
+export function useGuideSession(subject: GuideSubject, active: boolean, fromLibrary: boolean, topic?: string, opening?: GuideOpening) {
   const [view, setView] = useState<GuideView | null>(null);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -24,6 +26,12 @@ export function useGuideSession(subject: GuideSubject, active: boolean) {
   const sequence = useRef(0);
   const opened = useRef(false);
   const writing = useRef(false);
+  const accepted = useRef(false);
+  useEffect(() => {
+    if (!view?.lesson || accepted.current) return;
+    accepted.current = true;
+    opening?.onAccepted?.();
+  }, [view, opening]);
 
   const run = useCallback(async (operation: () => Promise<GuideView>, write = false) => {
     const ticket = ++sequence.current;
@@ -52,10 +60,14 @@ export function useGuideSession(subject: GuideSubject, active: boolean) {
   const read = useCallback(() => run(() => window.bridge.getGuide(subject)), [run, subject]);
   const start = useCallback((request: GuideRequest, files: { id: string; title: string }[] = []) => {
     if (writing.current) return;
+    if (request.action === 'open' && opening) {
+      if (opening.context) request = { ...request, context: opening.context };
+      files = opening.files ?? [];
+    }
     setPending(request);
     setProblem(null);
     void run(() => files.length > 0 ? window.bridge.startGuide(subject, request, files) : window.bridge.startGuide(subject, request), true);
-  }, [run, subject]);
+  }, [run, subject, opening]);
 
   useEffect(() => {
     if (!active || writing.current) return;
@@ -63,12 +75,12 @@ export function useGuideSession(subject: GuideSubject, active: boolean) {
     void read().then(next => {
       if (!here || !next || opened.current) return;
       opened.current = true;
-      if (!next.lesson && !next.running && !next.failure) {
-        start({ action: 'open', requestId: crypto.randomUUID(), version: next.version });
+      if (!fromLibrary && !next.lesson && !next.running && !next.failure) {
+        start({ action: 'open', requestId: crypto.randomUUID(), version: next.version, question: topic });
       }
     });
     return () => { here = false; };
-  }, [active, read, start]);
+  }, [active, read, start, fromLibrary, topic]);
 
   useEffect(() => {
     if (!active || sending || !view?.running || problem) return;
@@ -83,9 +95,9 @@ export function useGuideSession(subject: GuideSubject, active: boolean) {
     void run(() => window.bridge.stopGuide(subject, id), true);
   };
   const save = useCallback((memory: GuideRecall) => {
-    if (writing.current || view?.running) return;
+    if (writing.current) return;
     return run(() => window.bridge.saveGuideRecall(subject, memory), true);
-  }, [run, subject, view?.running]);
+  }, [run, subject]);
   return { view, sending, working: sending || !!view?.running, problem, pending, start, read, stop, save };
 }
 

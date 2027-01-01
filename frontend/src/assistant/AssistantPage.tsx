@@ -33,8 +33,9 @@ import { dropFiles, useMessageFiles, type MessageFile } from './MessageFiles';
 import { openReceipt } from './openReceipt';
 import { Opening } from './Replying';
 import Transcript from './Transcript';
-import { giveBack, keepUnsentAbout, keepUnsentWords, useUnsentAbout, useUnsentWords } from './unsent';
+import { giveBack, keepUnsentAbout, keepUnsentWords, letGo, useUnsentAbout, useUnsentWords } from './unsent';
 import { useAssistant } from './useAssistant';
+import { recentChat, useAssistantLesson } from './useAssistantLesson';
 import { useReading } from './useReading';
 import '../css/assistant.css';
 
@@ -75,13 +76,22 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
     left.current = false;
     return () => { left.current = true; dropFiles(unsent.current); };
   }, []);
-  const work = useWorkSearch({ draft, onDraftChange: words => keepUnsentWords(id, words), inputRef: input, disabled: sending, onAttach: added.attach });
+  const work = useWorkSearch({ draft, onDraftChange: words => keepUnsentWords(id, words), inputRef: input, disabled: sending, onAttach: added.attach, learn: true });
   const tasks = useRunningTasks();
   const items = chat?.items ?? [];
   const running = chat?.running ?? false;
   // A card answered here leaves at once; the notice itself goes on the next read.
   const waiting = notices.filter(notice => !answered.has(notice.id));
   const title = conversations.find(each => each.id === id)?.title ?? items.find(item => item.kind === 'USER')?.text ?? (chat === null ? null : 'New conversation');
+  const learn = useAssistantLesson({
+    text: draft, title, files, disabled: sending, context: () => [about?.words, recentChat(items)].filter(Boolean).join('\n'),
+    onAccepted: () => {
+      letGo(id, draft.trim());
+      keepUnsentAbout(id, null);
+      setFiles(now => now.filter(file => !files.includes(file)));
+      dropFiles(files);
+    },
+  });
   const started = startedTasks(items);
   // The first words start the conversation; the rest answer it.
   const shape = items.length === 0 ? 'fat' : 'thin';
@@ -112,6 +122,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
 
   return (
     <div className="assistant-page" onKeyDown={newOnShortcut}>
+      {learn.reader}
       <header className="assistant-page__head">
         {title !== null && <h1 className="assistant-page__title" title={title}>{title}</h1>}
         <span className="assistant-spacer" />
@@ -138,10 +149,12 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
               <Composer {...work.box} variant={shape} inputRef={input} aria-label="Reply to the Assistant" placeholder={items.length === 0 ? 'Ask a question, or say what needs doing' : 'Reply or ask a follow-up'}
                 maxLength={16 * 1024} busy={sending} onSubmit={submit} submitEnabled={draft.trim() !== '' && !sending} showSubmit={!running || draft.trim() !== ''}
                 submitLabel={busy ? 'Send after the current reply' : 'Send to the Assistant'} submitTitle={busy ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
+                {...learn.action}
                 header={<>
                   <AboutChip about={about} onRemove={() => { keepUnsentAbout(id, null); input.current?.focus(); }} />
                   {added.chips}
                   {work.list}
+                  {learn.notice}
                 </>}
                 onPaste={added.paste} add={shape === 'thin' && work.add}
                 notice={<>
@@ -149,7 +162,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
                   {(added.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{added.error ?? error ?? failure}</p>}
                 </>}
                 trailingActions={running && draft.trim() === '' && <StopButton variant={shape} label="Stop this reply" stopping={stopping} onStop={stop} />}
-                end={<RoleModel type="DEVELOPMENT" />}>{shape === 'fat' && work.add}</Composer>
+                end={<RoleModel type="DEVELOPMENT" />}>{shape === 'fat' ? <>{work.add}{learn.picker}</> : learn.picker}</Composer>
             ) : <p className="assistant-page__off">Turn on the Assistant in <a href={settingsRoute('assistant')}>Settings</a> to reply here.</p>}
           </div>
         </section>

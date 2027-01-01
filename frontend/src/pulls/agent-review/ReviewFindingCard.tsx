@@ -27,6 +27,8 @@ import { codePlace, commentIndexTarget } from '../ReviewCommentIndex';
 import { findingConversation } from '../local-review/conversation';
 import { useUnfolded } from '../ReviewThreadCard';
 import ReviewComposer from './ReviewComposer';
+import { useComposerLesson } from '../guide/useComposerLesson';
+import { reviewLesson, reviewLessonContext } from './reviewLesson';
 import ReviewThread from './ReviewThread';
 import { findingLines, findingSuggestion } from './contracts';
 import type { AgentReviewDto, ReviewFindingDto } from './contracts';
@@ -72,6 +74,7 @@ const LINES_ABOVE = 5;
  */
 export default function ReviewFindingCard({
   review,
+  lesson = reviewLesson(review),
   finding,
   viewerLogin,
   viewerAvatarUrl,
@@ -82,6 +85,7 @@ export default function ReviewFindingCard({
   foldable = false,
 }: {
   review: AgentReviewDto;
+  lesson?: ReturnType<typeof reviewLesson>;
   finding: ReviewFindingDto;
   viewerLogin: string;
   viewerAvatarUrl: string | null;
@@ -109,6 +113,8 @@ export default function ReviewFindingCard({
   const box = useRef<HTMLTextAreaElement>(null);
   const files = useQuestionFiles(`finding:${finding.id}`, box);
   const composer = opened || edited !== null || text.trim() !== '' ? kept : null;
+  const learn = useComposerLesson({ ...lesson, context: () => reviewLessonContext(review, finding), files: composer === 'ask' ? files.files : undefined });
+  const learning = (composer === 'ask' || composer === 'fix') && learn.matches(text);
   const [error, setError] = useState<string | null>(null);
   /** What was pressed, for the button that waits. */
   const [doing, setDoing] = useState<'add' | 'remove' | 'reopen' | null>(null);
@@ -169,6 +175,9 @@ export default function ReviewFindingCard({
     const body = text.trim();
     if (actionsDisabled || (composer === 'post' && awaitingConfirmation)
       || (body === '' && !(composer === 'resolve' && !remember) && !(composer === 'draft' && reviewText !== null))) return;
+    if ((composer === 'ask' || composer === 'fix') && learn.start(text, () => {
+      if (!writtenSince() && words.read(findingKey(finding.id, 'composer')) === composer) close();
+    })) return;
     resolving.current = composer === 'resolve';
     if (await attempt(async () => {
       if (composer === 'fix') { await actions.onRequestFix?.(finding, body); setFixSent(true); }
@@ -275,7 +284,7 @@ export default function ReviewFindingCard({
       placeholder={composer === 'fix' ? 'Tell the developer what to fix…' : composer === 'resolve' ? 'Why is it resolved? (optional)'
         : composer === 'ask' ? 'Ask the reviewer about this finding…' : reviewText !== null ? 'Your review summary…' : 'The text as it will post (edits here never change the finding)'}
       ariaLabel={composer === 'fix' ? 'Instructions for the development agent' : composer === 'resolve' ? 'Why it’s resolved' : composer === 'ask' ? 'Ask the reviewer about this finding' : reviewText !== null ? 'Review summary text' : 'Text to post'}
-      primaryLabel={composer === 'fix' ? 'Send to developer' : composer === 'resolve' ? 'Resolve' : composer === 'ask' ? askLabel(review) : composer === 'post' ? 'Post now' : 'Save'}
+      primaryLabel={learning ? 'Start lesson' : composer === 'fix' ? 'Send to developer' : composer === 'resolve' ? 'Resolve' : composer === 'ask' ? askLabel(review) : composer === 'post' ? 'Post now' : 'Save'}
       outgoing={composer === 'ask' || composer === 'resolve' || composer === 'fix' ? null : ''}
       onChange={setText}
       sendingLabel={composer === 'ask' ? undefined : null}
@@ -305,6 +314,7 @@ export default function ReviewFindingCard({
   return (
     <article ref={card} className={`fc${resolved || withdrawn || foldable ? ' can-fold' : ''}`}
       id={`agent-review-finding-${finding.id}`} data-finding-id={finding.id} data-review-closed={withdrawn || resolved || undefined}>
+      {learn.reader}
       <details open={unfolded} {...commentIndexTarget({
         group: 'Findings', lead: { finding: finding.label }, ...codePlace(lines?.path ?? null, lines?.startLine ?? null),
         notes: [codeChanged ? 'Outdated' : '', messages.length > 0 ? plural(messages.length, 'reply', 'replies') : ''],

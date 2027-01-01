@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.app.guide.GuideMoment;
 import io.github.shiftinglabs.shifting.app.guide.GuideRequest;
 import io.github.shiftinglabs.shifting.app.guide.GuideService;
 import io.github.shiftinglabs.shifting.app.guide.GuideService.Subject;
+import io.github.shiftinglabs.shifting.app.guide.GuideService.Summary;
 import io.github.shiftinglabs.shifting.app.guide.GuideView;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -50,13 +51,14 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 class TestGuideController
 {
-    private static final Subject SUBJECT = new Subject("active", "owner/project", 7, "a".repeat(40));
-    private static final String URL = "/api/workspaces/active/guides?repo=owner/project&number=7&head=" + SUBJECT.head();
+    private static final Subject SUBJECT = new Subject("active", Optional.of("owner/project"), Optional.of(7), Optional.of("a".repeat(40)),
+            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+    private static final String URL = "/api/workspaces/active/guides?repo=owner/project&number=7&head=" + SUBJECT.head().orElseThrow();
     private static final UUID REQUEST = UUID.randomUUID();
     private static final GuideView IDLE = new GuideView(0, Optional.empty(), Optional.empty(), Optional.empty());
 
     private final GuideService guides = mock(GuideService.class);
-    private final MockMvc http = standaloneSetup(new GuideController(guides)).setControllerAdvice(new GlobalExceptionHandler()).build();
+    private final MockMvc http = standaloneSetup(new GuideController(guides), new GuideLibraryController(guides)).setControllerAdvice(new GlobalExceptionHandler()).build();
 
     @Test
     void opensPollsAndStopsOnTheWorkspaceAndRevisionInTheRoute()
@@ -95,14 +97,57 @@ class TestGuideController
         verify(guides).start(SUBJECT, new GuideRequest(REQUEST, 3, "ask", Optional.empty(), Optional.of("Why here?"), Optional.empty(), Optional.of(moment)), ImmutableList.of());
 
         http.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("""
-                {"version":4,"recall":"Keep both outputs","moment":{"scene":"routing","cue":"redirect","progress":0.72,"selected":"arrow","source":"code","line":23}}
+                {"version":4,"recall":"Keep both outputs","interaction":"viewed",
+                 "moment":{"scene":"routing","cue":"redirect","progress":0.72,"selected":"arrow","source":"code","line":23}}
                 """)).andExpect(status().isOk());
-        verify(guides).remember(SUBJECT, 4, "Keep both outputs", Optional.of(moment), Optional.empty());
+        verify(guides).remember(SUBJECT, 4, "Keep both outputs", Optional.of(moment), Optional.empty(), Optional.of("viewed"));
 
         http.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("""
                 {"version":5,"recall":"Inspect the result"}
                 """)).andExpect(status().isOk());
-        verify(guides).remember(SUBJECT, 5, "Inspect the result", Optional.empty(), Optional.empty());
+        verify(guides).remember(SUBJECT, 5, "Inspect the result", Optional.empty(), Optional.empty(), Optional.empty());
+    }
+
+    @Test
+    void opensAWorkspaceTopicWithoutTheQuestionInTheRouteAndListsItsSavedLesson()
+            throws Exception
+    {
+        UUID id = UUID.randomUUID();
+        Subject topic = new Subject("active", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(id), Optional.empty(), Optional.empty());
+        when(guides.library("active")).thenReturn(ImmutableList.of(new Summary(topic, "Why retry?", "c".repeat(40), 1, "now")));
+        http.perform(post("/api/workspaces/active/guides").param("topicId", id.toString()).contentType(MediaType.APPLICATION_JSON).content("""
+                {"requestId":"%s","version":0,"action":"open","question":"Why retry?"}
+                """.formatted(REQUEST))).andExpect(status().isOk());
+        verify(guides).start(topic, new GuideRequest(REQUEST, 0, "open", Optional.empty(), Optional.of("Why retry?"), Optional.empty(), Optional.empty()), ImmutableList.of());
+        http.perform(get("/api/workspaces/active/guides/library"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].subject.topicId").value(id.toString()))
+                .andExpect(jsonPath("$[0].questions").value(1));
+    }
+
+    @Test
+    void startsAFocusedLessonBesideTheDefaultPrLesson()
+            throws Exception
+    {
+        UUID id = UUID.randomUUID();
+        Subject focused = SUBJECT.toBuilder().lessonId(Optional.of(id)).build();
+        GuideRequest open = new GuideRequest(REQUEST, 0, "open", Optional.empty(), Optional.of("How do retries work?"), Optional.empty(), Optional.empty());
+        http.perform(post(URL).param("lessonId", id.toString()).contentType(MediaType.APPLICATION_JSON).content("""
+                {"requestId":"%s","version":0,"action":"open","question":"How do retries work?"}
+                """.formatted(REQUEST))).andExpect(status().isOk());
+        verify(guides).start(focused, open, ImmutableList.of());
+    }
+
+    @Test
+    void rejectsMixedOrIncompleteSources()
+            throws Exception
+    {
+        http.perform(get(URL).param("taskId", "task")).andExpect(status().isBadRequest());
+        http.perform(get("/api/workspaces/active/guides").param("artifactId", "page")).andExpect(status().isBadRequest());
+        http.perform(get("/api/workspaces/active/guides").param("topicId", UUID.randomUUID().toString()).param("revision", "none")).andExpect(status().isBadRequest());
+        http.perform(get("/api/workspaces/active/guides").param("topicId", REQUEST.toString()).param("lessonId", REQUEST.toString())).andExpect(status().isBadRequest());
+        verifyNoInteractions(guides);
     }
 
     @Test

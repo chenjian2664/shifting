@@ -80,7 +80,7 @@ describe('workspace bar', () => {
     <WorkspaceBar workspace={WORKSPACE} tab={tab} relatedWorkspaceId={relatedWorkspaceId} tasksWaiting={tasksWaiting} onSelectTab={vi.fn()} />);
 
   it('lists the tabs over the page and lights Work items for Jira too', () => {
-    expect(navLabels(bar('home'), 'Workspace navigation')).toEqual(['Overview', 'Tasks', 'Pull requests', 'Work items', 'Commits', 'Memory', 'Artifacts']);
+    expect(navLabels(bar('home'), 'Workspace navigation')).toEqual(['Overview', 'Tasks', 'Pull requests', 'Work items', 'Commits', 'Memory', 'Learn']);
     expect(bar('home')).toContain('aria-current="page" aria-label="Overview"');
     expect(bar('issues')).toContain('aria-current="page" aria-label="Work items"');
     expect(bar('jira')).toContain('aria-current="page" aria-label="Work items"');

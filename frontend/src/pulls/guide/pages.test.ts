@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { GuideCue, GuideLesson, GuideScene } from './contracts';
-import { acrossPages, chapterAt, chapterPage, guidePages, ideaTitle, placeName, placeOf, quotedFiles, spreadOf, turnTo, usesOf } from './pages';
+import { ideaTitle, placeName, practiceChecks, sourceLabel, usesOf } from './pages';
 
 const cue: GuideCue = { id: 'one', title: 'Read the value', caption: 'Read it.', basis: 'code', sources: ['limit'], values: [], focus: ['value'], travel: [],
   edges: [{ id: 'route', from: 'value', to: 'check', label: 'Compare' }] };
@@ -29,23 +29,19 @@ const lesson: GuideLesson = {
     scene: closer, takeaway: 'Compare.' }],
 };
 
-describe('Guide pages', () => {
-  it('puts each chapter on two facing pages and ends on a back cover', () => {
-    for (const chapters of [1, 4, 8]) {
-      const pages = guidePages(chapters);
-      expect(pages.last % 2).toBe(0);
-      expect([pages.sources, pages.source].map(spreadOf)).toEqual([spreadOf(pages.sources), spreadOf(pages.sources)]);
-      for (let chapter = 0; chapter < chapters; chapter++) {
-        const page = chapterPage(chapter);
-        expect([page % 2, chapterAt(page, chapters), chapterAt(page + 1, chapters)]).toEqual([0, chapter, chapter]);
-      }
-      expect([pages.before, pages.sources].map(page => chapterAt(page, chapters))).toEqual([-1, -1]);
-    }
+describe('Lesson anchors', () => {
+  it('distinguishes sections of the PR description in citations', () => {
+    expect(sourceLabel({ ...lesson.evidence[0], startLine: 42, endLine: 59 })).toBe('PR description · 42–59');
   });
 
-  it('turns by spread or by page and stops at both covers', () => {
-    expect([turnTo(1, 1, 12, false), turnTo(5, 1, 12, false), turnTo(5, -1, 12, false), turnTo(2, -1, 12, false), turnTo(12, 1, 12, false)]).toEqual([2, 6, 2, 1, 12]);
-    expect([turnTo(1, 1, 12, true), turnTo(1, -1, 12, true), turnTo(12, 1, 12, true)]).toEqual([2, 1, 12]);
+  it('uses only the latest attempt for each question, including after revisiting an example', () => {
+    const question = { ...cue, predict: { question: 'Which side?', expected: 'right', choices: [] } };
+    const topic = { ...lesson, scenes: [{ ...scene, cues: [question] }] };
+    const event = { kind: 'practice', at: '', text: '', moment: { scene: 'first', cue: 'one', progress: 1, choice: 'left' } };
+    expect(practiceChecks(topic)[0].status).toBe('Try it');
+    expect(practiceChecks({ ...topic, activity: [event] })[0].status).toBe('Revisit');
+    const again = { ...event, moment: { ...event.moment, choice: 'right' } };
+    expect(practiceChecks({ ...topic, activity: [event, again, { ...event, kind: 'viewed' }] })[0].status).toBe('Correct');
   });
 
   it('names an idea from its text when its guide is older than idea titles', () => {
@@ -54,20 +50,13 @@ describe('Guide pages', () => {
     expect(ideaTitle({ ...cue, title: null, caption: 'A very long caption that keeps going without any stop for much more than one line' })).toBe('A very long caption that keeps going without any stop for…');
   });
 
-  it('splits only a comparison of two separate examples across its pages', () => {
-    const two: GuideScene = { ...scene, layout: 'comparison', nodes: ['a', 'b', 'c', 'd'].map(id => ({ id, label: id, role: 'step' })),
-      cues: [{ ...cue, edges: [{ id: 'x', from: 'a', to: 'b' }, { id: 'y', from: 'c', to: 'd' }] }] };
-    expect([acrossPages(two), acrossPages({ ...two, layout: 'flow' }), acrossPages({ ...scene, layout: 'comparison' })]).toEqual([true, false, false]);
-  });
-
   it('says where something was asked, also inside a closer look, and where a source is used', () => {
-    const name = (moment: Parameters<typeof placeOf>[1]) => placeName(placeOf(lesson, moment));
-    expect(name({ scene: 'first', cue: 'two', progress: 1 })).toBe('Page 4, idea 2');
-    expect(name({ scene: 'first', cue: 'one', progress: 0, selected: 'check' })).toBe('Page 5, Limit');
-    expect(name({ scene: 'first', cue: 'one', progress: 0, selected: 'route' })).toBe('Page 5, Compare');
-    expect(name({ scene: 'first', cue: 'one', progress: 0, source: 'limit', line: 8 })).toBe('Page 9, line 8 of limit.ts');
-    expect(name({ scene: 'detour-1', cue: 'one', progress: 0 })).toBe('Page 5, the closer look, idea 1');
+    const name = (moment: Parameters<typeof placeName>[1]) => placeName(lesson, moment);
+    expect(name({ scene: 'first', cue: 'two', progress: 1 })).toBe('Read the value');
+    expect(name({ scene: 'first', cue: 'one', progress: 0, selected: 'check' })).toBe('Limit');
+    expect(name({ scene: 'first', cue: 'one', progress: 0, selected: 'route' })).toBe('Compare');
+    expect(name({ scene: 'first', cue: 'one', progress: 0, source: 'limit', line: 8 })).toBe('line 8 of limit.ts');
+    expect(name({ scene: 'detour-1', cue: 'one', progress: 0 })).toBe('Read the value');
     expect(usesOf(lesson, 'test')).toEqual([{ chapter: 0, idea: 1, title: 'Read the value' }]);
-    expect([...quotedFiles(lesson)]).toEqual(['src/limit.ts', 'src/limit.test.ts']);
   });
 });

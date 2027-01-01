@@ -219,7 +219,7 @@ remove it from the list until something new happens on it. A task's menu
 archives or deletes it instead. Start a task with **⇧⌘N**. In a
 workspace, the work list's header switches to another workspace, and the
 workspace's tabs, **Overview**, **Tasks**, **Pull requests**, **Work items**,
-**Commits**, **Memory** and **Artifacts**, sit over its page. From a pull request
+**Commits**, **Memory** and **Learn**, sit over its page. From a pull request
 opened there, the repository's name at its top opens the **Overview** again, and
 **Workspaces** in the column returns to the page you came from. The window's top
 left keeps the window buttons, the work list button, and **Back** and
@@ -701,7 +701,7 @@ own pull requests' next steps wait in **Decide** instead.
 - A pick in an area where you kept lessons shows the newest one, so you recall
   it before starting.
 - A story tells a larger piece of work as a page in that repository's
-  **Artifacts**. It has a dated timeline of what you told the agents, what you
+  **Learn → Pages & chats**. It has a dated timeline of what you told the agents, what you
   decided when they asked, what you asked and learned, the lessons kept, the
   reviews and fixes, and the merges, with what was done, achieved and learned.
   A story is drafted when a change of effort 9 or more merges, when you
@@ -1572,7 +1572,7 @@ Watch the repository and pick a ready Development model first.
    good**. You can also tell the Assistant what makes a pull request good, and
    save the rules it offers.
 5. The chat icon, **Ask about it**, opens the brief's conversation in
-   Artifacts.
+   **Learn → Pages & chats** at the selected version.
 
 A pull request's brief is written from the pull request as Shifting has it
 stored: its description, changes, commits, comments, reviews and checks, and
@@ -1587,43 +1587,75 @@ stays on this Mac.
 
 ## Learn how a pull request works
 
-Watch the repository and choose a ready Development model. The guide is a short
-book about one pull request, written from its description and a sample of its
-patch. It runs no code: a test it shows tells you what the test checks, not
-whether it passed.
+Watch the repository and choose a ready **Development** model. In **Agent
+review**, choose **Open** beside **Guide me**. Shifting prepares the first
+example and a list of topics. You can leave and come back. Choose **Resume
+guide** to continue, or **New lesson** inside the reader to set a different
+goal. Tell it what you already know and what you need to decide.
 
-1. Choose **Agent review**, then **Open** beside **Guide me**. The cover draws the
-   changed files by size,
-   and the stronger bars are the files the guide quotes. Writing the first
-   chapter can take a few minutes, and you can leave the page.
-2. Open the contents and pick a chapter. Its text is on the left and its figure
-   on the right. Pick an idea, and the text, the figure and the code under it
-   move together. Some ideas ask you a question before you read on. Choose
-   **Write this chapter** on a page that isn't written yet.
-3. Turn pages with their outer edge, the marks under the book, or ← and →. Use
-   ↑ and ↓ for the ideas of a chapter. In a narrow window, or beside the review,
-   one page shows at a time.
-4. To ask, pick a box or arrow in a figure, or a line number, or choose **Ask**.
-   Use **+** to add files or photos to the question. For a smaller example, the
-   guide folds an extra page out beside the figure. Every answer stays under
-   **Questions** at the back.
-5. **Sources** holds what the guide quotes and what else it read. To turn a line
-   into a review comment, choose **Draft comment** there. Review and submit your
-   comments separately.
-6. Write private thoughts in **Your notes**; the guide never reads them. What you
-   save in **What to keep** shows in Agent review and goes with your next questions.
+You can also start in a workspace, development or private review conversation.
+Try “I know the basics. Walk me through this change so I can review it.”
+When the send action says **Learn**, press Return to open the lesson.
+Use `/learn` by itself to enter a goal, or type `/learn PR #42` in the
+workspace that watches the repository. Short questions such as “What is a
+snapshot?” stay in chat. Close the lesson to return to the same conversation.
 
-When new commits arrive, the guide you are reading stays open and shows **New
-commits**. You can finish reading it, but not ask in it. **Write a new guide**
-starts one for the new revision, and offers what you kept and your notes from
-the last one.
+Each new goal gets its own lesson. **Sources** keeps an excerpt of the
+conversation or selection that helped start it. Files added to the opening
+request go to the model for that step only.
 
-**Listen** reads the chapters aloud and turns the pages. Beside it, choose the
-speed, the language and the voice, or have pages change without turning. The
-guide can be read in English, Chinese, Japanese or Korean. On macOS 26 or later
-it is translated on this Mac; choose **Download** if the language pair is
-missing. The original stays below the idea being read, so you can check code
-terms. For more voices, open **System Settings → Accessibility → Read & Speak**.
+Try changing an input in an interactive example. Choose **Ask for a change**
+and describe what you want to see, for example “Add a switch that shows which
+rows reach each step.” On a topic without an example, try **Make this interactive**.
+The teacher can add a new version beside the original. The current inputs
+are saved with your question and shared with the teacher. In **Questions**,
+choose **Restore inputs** to reproduce what you saw or **Open version** to
+try the teacher's revision. **Activity** records the changes.
+
+For a large change, start with **Learn the basics** and follow one example
+through **Trace execution**. When the patch includes code and tests, look for
+**Write the code**. In a **Coding exercise**, try the test in your checkout,
+predict why it fails, then reveal each change and choose **Show how to verify**.
+Use **Ask** beside a test or change to discuss that part. Shifting leaves your
+checkout untouched. In **Review the change**, use the same checks to question
+the implementation. You can jump straight to any topic.
+
+1. In **Read**, switch cases to compare exact inputs and expected results.
+   **Check this case** drafts a question about the closest passing and failing
+   tests. Choose a step or use the arrow keys to follow the diagram. Pick a
+   topic to prepare it. In a narrow pane, open **Topics** to see the list.
+2. Select a box, arrow or step, or press **?**. The question field shows what
+   you're asking about. Add files or photos with **+**. Attachments go with
+   that question only. Keep reading while the answer is prepared.
+3. In **Sources**, see how many files the lesson cites and inspect open review
+   discussions. Use **Only uncited files** to find changes to explore next.
+   Pick a filename to draft a question, or choose a line number to ask about
+   that line. Examples are illustrations. A test excerpt shows what the
+   test checks. Shifting does not run it. **Draft comment** creates a private
+   review draft that you can review and submit separately.
+4. **Saved answer** opens the discussion for a step. **Questions** keeps all
+   answers together with their follow-ups. **Show in lesson** returns to the
+   original example or line. If you stopped a question, use
+   **Retry question** to ask it again without the original attachments.
+5. **Notes** stays private. Use **Recall** to save key points for future
+   questions. Under **Check your understanding**, pick a prediction to revisit
+   it and choose **Try again** to practice. **Activity** shows your progress,
+   attempts, questions and feedback. **Finish lesson** records completion
+   without changing the review.
+
+After a push, **New commits** lets you start at the new revision. Older lessons
+stay readable. Open **Learn → Lessons** in the workspace to find saved lessons
+or start with your own question. A general topic uses what you type, without
+reading repository files or visiting links. From a task's review, **Guide me**
+starts from its recent conversation and available changes. **New lesson** takes
+a fresh snapshot. **Guide me** on a saved page or the graduation cap on a
+brief opens that version inside the lesson. The source page stays unchanged.
+
+**Listen** reads prepared topics aloud. Beside it, choose the speed, language,
+voice or still diagrams. Translation into English, Chinese, Japanese or Korean
+runs on this Mac on macOS 26 or later. Choose **Download** if the language pair
+is missing. The original stays alongside the translation. For more voices, open
+**System Settings → Accessibility → Read & Speak**.
 
 <a id="private-review"></a>
 
@@ -3202,9 +3234,9 @@ or Jira ticket can be one; the grouping stays on your Mac.
 
 <a id="artifacts"></a>
 
-## Learn with Artifacts
+## Explore pages and chats in Learn
 
-1. Open **Artifacts** and ask in **Ask about this repository**. Answers cite
+1. Open **Learn → Pages & chats** and ask in **Ask about this repository**. Answers cite
    files and end with a question card. A card waits five minutes; if it times
    out, an alert opens the conversation so you can reply there.
 2. Choose **Make the page** when offered, or ask for one at any time.
@@ -3212,6 +3244,8 @@ or Jira ticket can be one; the grouping stays on your Mac.
    next page; the reader shows your current page and section as you go.
 4. Ask for changes in the same conversation. Each page's version selector keeps
    earlier saves available without replacing the other pages in the reader.
+5. Choose **Guide me** to explore the selected page in a lesson. Ask the
+   teacher to change the example there to keep the changes with your questions.
 
 The agent reads the repository but never changes it.
 

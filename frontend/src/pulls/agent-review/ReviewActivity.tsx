@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom';
 import { PanelExtraTab } from '../../agents/TaskTopBar';
 import type { UtilityTab } from '../../agents/TaskSidePanel';
 import { DiscussionsPanel, discussionTurnSummaries } from '../../agents/discussions/DiscussionsPanel';
+import { DiscussionLesson } from '../../agents/discussions/DiscussionLesson';
 import { revealPassage } from '../../agents/discussions/DiscussableAnswer';
 import { useTaskDiscussions } from '../../agents/discussions/useTaskDiscussions';
 import type { QuestionFiles } from '../../assistant/questionFiles';
@@ -26,6 +27,9 @@ import SubagentsPanel from '../../agents/SubagentsPanel';
 import type { ReviewRequestTarget } from '../../agents/instruction';
 import { AgentConversation, ConversationComposer, ConversationQueue, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory, type ConversationQueuedInput } from '../../agents/AgentConversation';
 import { PlanButton } from '../../agents/PlanButton';
+import { lessonContext } from '../../agents/lessonContext';
+import { useComposerLesson } from '../guide/useComposerLesson';
+import { reviewLesson, reviewLessonContext } from './reviewLesson';
 import { currentPlan, projectAgents, projectTranscript, withApprovalAuthority } from '../../agents/transcript';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { PendingMessage } from '../../agents/model';
@@ -48,13 +52,14 @@ export type ReviewConversationPanel = {
 
 /** Review owns its scoped actions; Tasks owns the shared conversation presentation. */
 export default function ReviewActivity({
-  review, events, turns, models, providers, onSelectModel, pendingApprovals, now, composer, busy,
+  review, lesson = reviewLesson(review), events, turns, models, providers, onSelectModel, pendingApprovals, now, composer, busy,
   localReview, findingCard, onOpenReview, conversationPanel, pendingMessage = null, failure = null,
   connection = 'open', gap = false, history = EMPTY_HISTORY, lastSequence = events.at(-1)?.sequence ?? 0,
   reviewSequence = lastSequence,
   files, composerRef, onCompose, onSend, onSteer, onQueue, onStop, onDecide, onRemoveQueued, onSteerQueued, onResumeQueue,
 }: {
   review: AgentReviewDto;
+  lesson?: ReturnType<typeof reviewLesson>;
   localReview?: LocalReviewThreads;
   /** The finding's own card, so a question about it opens on the same card as Summary and Changes. */
   findingCard?: (finding: ReviewFindingDto) => ReactNode;
@@ -125,6 +130,12 @@ export default function ReviewActivity({
   const atLatest = history.after === null && (scroll.following || (events.at(-1)?.sequence ?? 0) >= lastSequence);
   const projected = useMemo(() => withApprovalAuthority(projectTranscript(visibleEvents, null, turns, history.before === null, atLatest), approvalReads, live),
     [visibleEvents, turns, history.before, live, atLatest, approvalReads]);
+  const learn = useComposerLesson({ ...lesson, context: () => {
+    // Use the visible cards for generated review turns and their structured responses.
+    const cardTurns = new Set(requests.map(request => request.turnId).filter(Boolean));
+    const chat = projected.filter(turn => !cardTurns.has(turn.turnId));
+    return [lessonContext(chat), reviewLessonContext(review)].filter(Boolean).join('\n\n');
+  } });
   const agents = useMemo(() => review.task.nestedAgents ? projectAgents(events, review.activeTurn?.id ?? null, history.after === null) : [],
     [review.task.nestedAgents, events, review.activeTurn?.id, history.after]);
   const showingAgent = conversationPanel?.bodyTarget != null && conversationPanel.active === 'agents';
@@ -152,7 +163,8 @@ export default function ReviewActivity({
   const steer = (): void => { scroll.followSend(); onSteer(); };
 
   return (
-    <>
+    <DiscussionLesson value={learn}>
+    {learn.reader}
     {conversationPanel !== undefined && <>
       {conversationPanel.tabTarget !== null && createPortal(<>
         {review.task.nestedAgents && agentsOpen && <PanelExtraTab active={conversationPanel.active === 'agents'} onSelect={() => conversationPanel.onSelect('agents')}
@@ -213,6 +225,7 @@ export default function ReviewActivity({
       </div>}
       {review.state !== 'CLOSED' && !recovery && (
         <ConversationComposer
+          learn={learn}
           files={files} composerRef={composerRef} value={composer} onChange={onCompose} onSend={send} onStop={onStop} onSteer={steer} onQueue={onQueue}
           stopping={review.activeTurn?.cancellationRequestedAt != null}
           running={running} sending={busy} starting={busy && pendingMessage !== null} disabled={connection === 'connecting'}
@@ -230,6 +243,6 @@ export default function ReviewActivity({
           onSelectModel={onSelectModel === undefined ? undefined : (model, effort, serviceTier) => onSelectModel({ laneId: selectedLane, model, effort, serviceTier })} />
       )}
     </AgentConversation>
-    </>
+    </DiscussionLesson>
   );
 }

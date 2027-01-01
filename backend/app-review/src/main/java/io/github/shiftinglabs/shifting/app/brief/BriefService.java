@@ -79,7 +79,7 @@ public class BriefService
     private static final Pattern TAG = Pattern.compile("<[^>]*>");
     static final String VERDICT_MISSING = "the page must state its verdict in its head with <meta name=\"verdict\" content=\"good\"> or content=\"not-good\".";
     static final String INSTRUCTIONS = """
-            You write the brief of one piece of work, as one page for Shifting's Artifacts reader, from the facts given. The work is a pull \
+            You write the brief of one piece of work, as one page for Shifting's Learn reader, from the facts given. The work is a pull \
             request, or an agent task's changes that have no pull request yet. The reader has not followed it and wants three things, fast: \
             what it wants to do, what is happening on it, and whether it is good.
             Reply with the whole HTML document and nothing else.

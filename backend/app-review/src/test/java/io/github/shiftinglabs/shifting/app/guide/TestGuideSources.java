@@ -20,11 +20,16 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
+import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequestSnapshot;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -72,6 +77,70 @@ class TestGuideSources
         assertThat(result.base()).contains(BASE);
         assertThat(result.evidence()).extracting(GuideEvidence::excerpt).containsExactly("Raise the default", "20", "10");
         assertThat(result.gaps()).anyMatch(message -> message.contains("reports 2 changed files"));
+    }
+
+    @Test
+    void includesOnlyCurrentShareableDiscussionsAndLabelsThemSeparately()
+    {
+        HostingPullRequestSnapshot fresh = observed(HEAD, BASE);
+        PrTimelineComment comment = new PrTimelineComment(3L, "Reviewer", "", false, Instant.EPOCH, "What if unset?", "", 2L, null, ImmutableList.of());
+        PrTimelinePayload thread = PrTimelinePayload.builder().comments(ImmutableList.of(comment)).path("Limits.java").line(15).build();
+        List<PrTimelineEvent> events = ImmutableList.of(
+                discussion(thread),
+                discussion(thread.toBuilder().state(PrTimelinePayload.INTERNAL).build()),
+                discussion(thread.toBuilder().outdated(true).build()),
+                discussion(thread.toBuilder().resolved(true).build()));
+        StoredPrDetail stored = new StoredPrDetail(fresh.detail(), ImmutableList.of(), events, ImmutableList.of(), ImmutableList.of(), false);
+        when(hosting.refresh(ROUTE.session(), 12, 7, false)).thenReturn(fresh);
+        when(pullRequests.findStoredDetail(ROUTE)).thenReturn(Optional.of(stored));
+        when(pullRequests.getValidatedPullRequestDiffFiles(ROUTE, HEAD)).thenReturn(ImmutableList.of());
+        Snapshot result = sources.read(ROUTE, HEAD);
+        assertThat(result.evidence()).filteredOn(item -> item.kind().equals("discussion")).extracting(GuideEvidence::path)
+                .containsExactly("Open review · Limits.java:15", "Resolved review · Limits.java:15");
+        assertThat(result.evidence().getLast().excerpt()).isEqualTo("Reviewer: What if unset?");
+        assertThat(result.searchable()).isEmpty();
+    }
+
+    private static PrTimelineEvent discussion(PrTimelinePayload payload)
+    {
+        return new PrTimelineEvent(2L, "review_thread", "Reviewer", Instant.EPOCH, null, payload, Optional.empty());
+    }
+
+    @Test
+    void keepsTheReviewPlanAfterALongDescriptionAndPreservesLines()
+    {
+        String body = "Context and motivation\n".repeat(100) + "Check compatibility after a downgrade.";
+        Snapshot result = collect(body, ImmutableList.of());
+        assertThat(result.evidence()).extracting(GuideEvidence::id).containsExactly("pr", "pr-2");
+        assertThat(result.evidence().getLast().endLine()).isEqualTo(101);
+        assertThat(result.evidence()).allSatisfy(item -> {
+            assertThat(item.excerpt()).hasSizeLessThanOrEqualTo(1800);
+            assertThat(item.excerpt().lines().toList()).isEqualTo(body.lines().toList().subList(item.startLine() - 1, item.endLine()));
+        });
+        assertThat(result.gaps()).noneMatch(gap -> gap.contains("description"));
+        Snapshot oversized = collect("risk\n".repeat(10_000), ImmutableList.of());
+        assertThat(oversized.evidence()).hasSize(12);
+        assertThat(oversized.gaps()).anyMatch(gap -> gap.contains("description"));
+    }
+
+    @Test
+    void preservesTheLatestQualificationOfALongDiscussion()
+    {
+        String excerpt = GuideSources.discussion(ImmutableList.of(
+                new PrTimelineComment(1L, "Reviewer", "", false, Instant.EPOCH, "Does this change cause a slowdown?", "", 2L, null, ImmutableList.of()),
+                new PrTimelineComment(2L, "Author", "", false, Instant.EPOCH, "details".repeat(600), "", 2L, null, ImmutableList.of()),
+                new PrTimelineComment(3L, "Reviewer", "", false, Instant.EPOCH, "The baseline is slow too.", "", 2L, null, ImmutableList.of())));
+        assertThat(excerpt).startsWith("Reviewer: Does this change").endsWith("Reviewer: The baseline is slow too.").hasSizeLessThanOrEqualTo(1800);
+    }
+
+    @Test
+    void allowsAConceptLessonFromOnlyATitleWithoutInventingCode()
+    {
+        Snapshot result = collect(null, ImmutableList.of(new DiffFile("image.png", "added", 0, 0, null)));
+        assertThat(result.evidence()).containsExactly(new GuideEvidence("pr", "description", "PR title", 1, 1, "Limits"));
+        assertThat(result.gaps()).anyMatch(message -> message.contains("no usable text"));
+        assertThat(result.files()).containsExactly("image.png");
+        assertThat(result.searchable()).isEmpty();
     }
 
     @Test

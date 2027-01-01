@@ -738,7 +738,7 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
         {failing.map(check => <button key={check.name} type="button" className="assistant-check" title="Open this check"
           onClick={() => check.url === null ? target !== null && host.show(target) : host.openUrl(check.url)}><X size={12} aria-hidden="true" />{check.name}</button>)}
       </div>}
-      {replying && <ReplyBox taskId={notice.taskId} inputRef={box} onCancel={() => setReplying(false)}
+      {replying && <ReplyBox workspaceId={notice.workspaceId} taskId={notice.taskId} title={notice.title} inputRef={box} onCancel={() => setReplying(false)}
         onSend={async (text, key, files) => {
           const { queued } = await send(text, key, files);
           settleCard({ noticeId: notice.id, icon: MessageSquareReply, lead: queued ? 'Queued your words' : 'Sent your words', rest: notice.title,
@@ -976,7 +976,8 @@ export function DurableReportCard({ report, text, onOpen, onReply, onOffer }: {
   const [offered, setOffered] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const toggleReply = () => { setReplying(value => !value); caretAtEnd(box); };
-  const reply = replying && onReply !== undefined && <ReplyBox taskId={report.target.id ?? report.noticeId} inputRef={box} onCancel={() => setReplying(false)}
+  const reply = replying && onReply !== undefined && <ReplyBox workspaceId={report.target.workspaceId} taskId={report.target.id ?? report.noticeId}
+    title={text} inputRef={box} onCancel={() => setReplying(false)}
     onSend={async (words, key, files) => { await onReply(words, key, files); setReplying(false); }} />;
   const outcomes: Record<string, string> = { ANSWERED: 'Answered', ALLOWED: 'Allowed', DENIED: 'Denied', EXPIRED: 'Expired', CANCELLED: 'Cancelled' };
   const Receipt = report.outcome === 'DENIED' || report.outcome === 'EXPIRED' || report.outcome === 'CANCELLED' ? ShieldX : ShieldCheck;

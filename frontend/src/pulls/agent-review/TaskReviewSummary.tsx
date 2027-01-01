@@ -113,8 +113,8 @@ export function TaskSummary({ task, options, repo, pull, pending, localReview }:
   pending?: { count: number; cards: ReactNode }; localReview?: LocalReviewThreads;
 }) {
   const state = useTaskReview(task, options);
-  return <PullBrief workspaceId={options.workspaceId} repo={repo} number={pull?.number} title={pull?.title} author={pull?.author} taskId={task.id} headSha={pull?.headSha ?? state.source?.headSha ?? null}
-    active={options.active ?? true}>
+  return <PullBrief workspaceId={options.workspaceId} repo={repo} number={pull?.number} title={pull?.title ?? task.title} author={pull?.author} taskId={task.id}
+    headSha={pull ? pull.headSha : state.source?.headSha ?? null} active={options.active ?? true}>
     {brief => <TaskReviewColumn task={task} options={options} state={state} viewer={null} brief={brief} pending={pending} localReview={localReview} />}
   </PullBrief>;
 }

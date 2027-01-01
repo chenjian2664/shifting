@@ -57,24 +57,47 @@ const starting = (overrides: Partial<TaskStart> = {}): Partial<typeof props> => 
   busy: true, start: { phase: null, trouble: null, early: NO_EARLY_INPUT, pictures: true, onEarlyChange: () => {}, stopping: false, onStop: () => {}, onRetry: () => {}, onEdit: () => {}, ...overrides },
 });
 
-describe('asking Artifacts from Home', () => {
+describe('asking in Learn from Home', () => {
   const render = (draft: string, onAskArtifacts?: (question: string) => Promise<string>) => renderToStaticMarkup(
     <AgentHomeView {...props} draft={draft} images={[]} onAskArtifacts={onAskArtifacts} repository="shifting/shifting" onOpenReview={() => {}} onShowAll={() => {}} />);
   const ask = () => Promise.resolve('conversation');
 
-  it('reads only a leading @artifacts as the question', () => {
+  it('reads only a leading @ask or a saved @artifacts as the question', () => {
     expect(artifactsQuestion('  @Artifacts What is a checkpoint? ')).toBe('What is a checkpoint?');
-    expect(artifactsQuestion('@artifacts')).toBe('');
-    for (const draft of ['Explain @artifacts', '@artifactsx why', 'user@artifacts.example']) expect(artifactsQuestion(draft)).toBeNull();
+    expect(artifactsQuestion('@ask')).toBe('');
+    expect(artifactsQuestion('@Ask Why?')).toBe('Why?');
+    for (const draft of ['Explain @ask', '@asking', 'person@ask.example', 'Explain @artifacts', '@artifactsx why', 'user@artifacts.example']) expect(artifactsQuestion(draft)).toBeNull();
   });
 
-  it('sends the question to Artifacts instead of creating a task', () => {
-    const markup = render('@artifacts What is a checkpoint?', ask);
-    expect(markup).toContain('aria-label="Ask in Artifacts"');
-    expect(markup).toContain('Asks in a new Artifacts conversation');
+  it('sends the question to Learn instead of creating a task', () => {
+    const markup = render('@ask What is a checkpoint?', ask);
+    expect(markup).toContain('aria-label="Ask in Learn"');
+    expect(markup).toContain('Starts a chat that can read this repository but cannot change it');
     expect(markup).not.toContain('aria-label="Send — creates the task"');
-    expect(render('@artifacts ', ask)).toMatch(/aria-label="Ask in Artifacts"[^>]*disabled/);
-    expect(render('@artifacts What is a checkpoint?')).toContain('aria-label="Send — creates the task"');
+    expect(render('@ask ', ask)).toMatch(/aria-label="Ask in Learn"[^>]*disabled/);
+    expect(render('@ask What is a checkpoint?')).toContain('aria-label="Send — creates the task"');
+  });
+});
+
+describe('learning from a workspace', () => {
+  it.each(['Teach me about query planning', '/learn', '/learn query plans'])('offers a lesson for %s even when task creation is blocked', draft => {
+    const markup = renderToStaticMarkup(<AgentTaskList {...props} workspaceId="workspace-1" blocker="Automation unavailable" draft={draft} />);
+    expect(markup).toMatch(/aria-label="Start lesson"(?![^>]*disabled)/);
+    expect(markup).not.toContain('Send — creates the task');
+  });
+
+  it('treats attached page text as evidence only', () => {
+    const markup = renderToStaticMarkup(<AgentTaskList {...props} workspaceId="workspace-1" draft={`Fix the parser\n\n${noteBlock('Notes', 'Teach me about tokens')}`} />);
+    expect(markup).toContain('Send — creates the task');
+    expect(markup).not.toContain('Start lesson');
+  });
+
+  it('keeps Stop available and replaces Run next during startup', () => {
+    const markup = renderToStaticMarkup(<AgentHomeView {...props} workspaceId="workspace-1" repository="owner/repo"
+      {...starting({ early: { ...NO_EARLY_INPUT, draft: 'Walk me through this code' } })} onOpenReview={() => {}} onShowAll={() => {}} />);
+    expect(markup).toContain('aria-label="Start lesson"');
+    expect(markup).toContain('aria-label="Stop starting this task"');
+    expect(markup).not.toContain('aria-label="Run next"');
   });
 });
 

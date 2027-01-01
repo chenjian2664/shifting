@@ -177,7 +177,7 @@ function Actions({ report, known, subjects, making, onOpenReport, onMakeStory }:
       {ready && <Button size="sm" type="button" title="Read the report, change it, or write it again" onClick={onOpenReport}><FileText aria-hidden="true" />Open report</Button>}
       {ready && <ReportCopyButton text={report.text} quiet />}
       <Button size="sm" variant="ghost" type="button" className="cal-quiet" pending={making} disabled={subjects.length === 0}
-        title={making ? 'Writing the story' : subjects.length > 0 ? 'Draft a story page in Artifacts from this work: its timeline, what you asked and decided, and what you learned'
+        title={making ? 'Writing the story' : subjects.length > 0 ? 'Draft a story page in Learn from this work: its timeline, what you asked and decided, and what you learned'
           : known ? 'Nothing finished here to tell yet' : undefined} onClick={onMakeStory}>
         <BookOpen aria-hidden="true" />Make a story
       </Button>

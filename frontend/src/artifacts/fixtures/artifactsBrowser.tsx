@@ -16,6 +16,8 @@ import ArtifactsPage from '../ArtifactsPage';
 import { FocusBreakProvider, useFocusBreaks } from '../../focus/FocusBreakProvider';
 import { FOCUS_PREFERENCES_KEY } from '../../focus/model';
 import '../../css/base.css';
+import '../../css/agents.css';
+import '../../css/tailwind.css';
 
 let beginBreak = () => {};
 let endBreak = () => {};

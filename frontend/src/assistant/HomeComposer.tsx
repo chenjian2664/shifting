@@ -28,6 +28,7 @@ import { usePickedDraft } from '../agents/usePickedDraft';
 import { useTaskSuggestions } from '../agents/useTaskSuggestions';
 import { IconButton } from '../cards/Card';
 import { dropFiles, useMessageFiles } from './MessageFiles';
+import { useAssistantLesson } from './useAssistantLesson';
 import '../css/assistant.css';
 
 /**
@@ -85,7 +86,16 @@ function AskBox({ target, caret }: {
   const picks = usePickedDraft(draft.text, text => keepDraft(id, { text }), input);
   const agents = target.agents;
   const suggestions = useTaskSuggestions({ draft: picks.text, onDraftChange: picks.change, inputRef: input, disabled: target.busy, backport: false, artifacts: false, onPick: picks.pick,
-    agents: agents.map(agent => ({ name: agent.mention, detail: agent.detail, face: agent.who.face })) });
+    agents: agents.map(agent => ({ name: agent.mention, detail: agent.detail, face: agent.who.face })), learn: true });
+  const learn = useAssistantLesson({
+    text: draft.text, workspaceId: target.workspaceId, ref: target.itemRef, title: about, files: draft.files, disabled: target.busy,
+    context: () => [about, draft.line, ...target.messages.slice(-4).map(message => `${message.mine ? 'User' : 'Assistant'}: ${message.text.slice(0, 650)}`)].filter(Boolean).join('\n'),
+    onAccepted: () => {
+      const now = askDraft(id);
+      keepDraft(id, { ...now.text === draft.text && { text: '', line: '' }, files: now.files.filter(file => !draft.files.includes(file)) });
+      dropFiles(draft.files);
+    },
+  });
 
   // An agent named first answers in place of the one picked.
   const named = namedFirst(draft.text);
@@ -95,7 +105,7 @@ function AskBox({ target, caret }: {
   const people: Person[] = [{ mention: null, who: first, detail: `Ask the ${first.name}` }, ...agents];
   const asked = talkAgentOf(who);
   const offer = target.sharing?.offers.find(each => each.to === asked) ?? null;
-  const startsReview = asked === 'REVIEWER' && target.sharing?.startsReview === true;
+  const startsReview = !learn.learning && asked === 'REVIEWER' && target.sharing?.startsReview === true;
   const files = useMessageFiles({ files: draft.files, change: update => keepDraft(id, { files: update(askDraft(id).files) }), inputRef: input });
   // A new review reads the pull request alone.
   const refusesFiles = startsReview && draft.files.length > 0;
@@ -124,6 +134,7 @@ function AskBox({ target, caret }: {
         event.preventDefault();
         setSharing(false);
       }}>
+      {learn.reader}
       <div className="assistant-home__box">
         <Composer {...suggestions.inputProps} variant="thin" inputRef={input} aria-label={`Ask the ${who === ASSISTANT ? who.name : who.name.toLowerCase()} about ${about}`} placeholder={`Ask about ${about}`}
           value={picks.text} inlineHighlights={picks.highlights} maxLength={16 * 1024} busy={target.busy} onDictating={setDictating}
@@ -133,6 +144,7 @@ function AskBox({ target, caret }: {
             {files.chips}
             {suggestions.list}
             {target.header}
+            {learn.notice}
           </>}
           notice={(startsReview || error !== null) && <>
             {startsReview && <p className="home-ask__fresh" role="status">Starts a new review. The talk is not included.</p>}
@@ -143,11 +155,12 @@ function AskBox({ target, caret }: {
             suggestions.inputProps.onKeyDown?.(event);
           }}
           submitLabel={`Send to the ${who.name}`} submitTitle="Send (Enter) · Shift+Enter for a new line"
+          {...learn.action}
           trailingActions={stop !== undefined && <StopButton variant="fat" label="Stop this reply" onStop={stop} />}
           add={<AddWork draft={picks.text} inputRef={input} onDraftChange={picks.change} onAttach={startsReview ? undefined : files.attach} disabled={target.busy} />}
-          who={<WhoAnswers people={people} who={who}
+          who={learn.learning ? learn.picker : <WhoAnswers people={people} who={who}
             onPick={({ mention }) => { keepDraft(id, { to: mention, text: named === null ? draft.text : withoutName(draft.text) }); focusComposer(); }} />}
-          end={offer !== null && offer.total > 0 && <ShareButton offer={offer} off={draft.alone} open={sharing} onToggle={() => setSharing(now => !now)} />} />
+          end={!learn.learning && offer !== null && offer.total > 0 && <ShareButton offer={offer} off={draft.alone} open={sharing} onToggle={() => setSharing(now => !now)} />} />
         {sharing && offer !== null && offer.messages.length > 0
           && <SharePanel ref={dismissShare} offer={offer} off={draft.alone} onOff={alone => keepDraft(id, { alone })} onClose={() => setSharing(false)} />}
       </div>

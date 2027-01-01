@@ -18,7 +18,7 @@ import taskFixture from '../../agents/fixtures/agent-contracts-v1.json';
 import type { WorktreeChangesDto } from '../code-tests/contracts';
 import type { AgentReviewDto } from './contracts';
 import { reviewFixture, runningReviewFixture } from './fixtures/review';
-import { TaskReviewColumn, type TaskReview } from './TaskReviewSummary';
+import { TaskReviewColumn, TaskSummary, type TaskReview } from './TaskReviewSummary';
 
 const task = parseAgentTask(taskFixture.task);
 const source: WorktreeChangesDto = { branch: 'feature', baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40), baseLabel: 'main', scope: 'COMMITTED',
@@ -34,6 +34,15 @@ const section = (value: TaskReview) => renderToStaticMarkup(<TaskReviewColumn ta
   options={{ workspaceId: 'workspace-1', onNavigateToChanges: () => {} }} />);
 
 describe('the agent review on a development task Summary', () => {
+  it('offers a task lesson immediately and waits for the actual PR head once linked', () => {
+    const summary = (pull: Parameters<typeof TaskSummary>[0]['pull']) => renderToStaticMarkup(
+      <TaskSummary task={task} options={{ workspaceId: 'workspace-1', onNavigateToChanges: () => {} }} repo="owner/project" pull={pull} />);
+    const pull = { number: 7, title: 'Retry changes', author: 'author' };
+    expect(summary(null)).toContain('Guide me');
+    expect(summary({ ...pull, headSha: null })).not.toContain('Guide me');
+    expect(summary({ ...pull, headSha: source.headSha })).toContain('Guide me');
+  });
+
   it('offers Review changes beside the committed range before any review exists', () => {
     const html = section(state(null));
     expect(html).toContain('<span>Review</span>');

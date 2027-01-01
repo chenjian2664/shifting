@@ -16,7 +16,9 @@ import { flushSync } from 'react-dom';
 import { assert, button, changeInput, element, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { AgentEventEnvelope } from '../../agents/events';
-import type { AgentPendingApprovalDto, Bridge } from '../../types';
+import type { GuideRequest, GuideSubject } from '../../pulls/guide/contracts';
+import type { AgentPendingApprovalDto, Bridge, WorkspaceDto } from '../../types';
+import { prDetail } from '../../pulls/fixtures/pullRequest';
 import ArtifactsPage, { openArtifact } from '../ArtifactsPage';
 import type { ArtifactViewDto } from '../contracts';
 import '../../css/base.css';
@@ -33,6 +35,13 @@ function turn(number: number, text = `Request ${number}`): AgentEventEnvelope[] 
     { ...base, eventId: `event-${first + 2}`, sequence: first + 2, type: 'assistant_message', payload: { messageKind: 'ANSWER', phase: 'FINAL', text: `Answer ${number}` } },
     { ...base, eventId: `event-${first + 3}`, sequence: first + 3, type: 'lifecycle', payload: { phase: 'TURN_COMPLETED', message: 'Completed' } },
   ];
+}
+
+const library = { listGuides: async () => [], getModelSettings: () => new Promise<never>(() => {}) };
+
+function openChats(root: ReturnType<typeof createFixtureRoot>['root'], host: HTMLElement) {
+  flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+  flushSync(() => button('Pages & chats', host).click());
 }
 
 function controlPolls() {
@@ -62,6 +71,7 @@ async function boundedHistory(): Promise<void> {
   const view: ArtifactViewDto = { artifact: { id: 'artifact', title: 'Long conversation', updatedAt: occurredAt, working: false, story: null },
     offers: [], pages: [], questions: [], pendingApprovals: [] };
   const bridge = {
+    ...library,
     listArtifacts: async () => [{ artifact: view.artifact, pages: 0 }],
     onArtifactReading: () => () => undefined,
     viewArtifact: async () => view,
@@ -85,7 +95,7 @@ async function boundedHistory(): Promise<void> {
   const turnCount = () => host.querySelectorAll('.agt-turn').length;
   const shown = (number: number) => host.querySelector(`[data-history-anchor="turn-${number}"]`) !== null;
   try {
-    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    openChats(root, host);
     await until(() => host.querySelector('.artifacts-row') !== null, 'The conversation is listed');
     element<HTMLButtonElement>('.artifacts-row', host).click();
     await until(() => requests.length === 1, 'The initial history request stays in flight');
@@ -162,6 +172,7 @@ async function approvalAuthority(): Promise<void> {
   const reads: { first: number; last: number }[] = [];
   const answers: { approvalId: string; allow: boolean; answers: Record<string, string> }[] = [];
   window.bridge = {
+    ...library,
     listArtifacts: async () => [{ artifact: view.artifact, pages: 0 }],
     onArtifactReading: () => () => undefined,
     viewArtifact: async () => view,
@@ -183,7 +194,7 @@ async function approvalAuthority(): Promise<void> {
   const timers = controlPolls();
   host.style.cssText = 'height:650px;width:950px';
   try {
-    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    openChats(root, host);
     await until(() => host.querySelector('.artifacts-row') !== null, 'The approval conversation is listed');
     element<HTMLButtonElement>('.artifacts-row', host).click();
     await until(() => host.querySelector('[aria-label="Question: Current question"]') !== null, 'The latest pending question renders');
@@ -221,6 +232,7 @@ async function openFromNotice(): Promise<void> {
     offers: [], pages: [], questions: [], pendingApprovals: [] });
   const views = [view('first', 'First conversation'), view('missed', 'Missed question')];
   window.bridge = {
+    ...library,
     listArtifacts: async () => views.map(each => ({ artifact: each.artifact, pages: 0 })),
     onArtifactReading: () => () => undefined,
     viewArtifact: async (_workspace, artifact) => views.find(each => each.artifact.id === artifact) ?? views[0],
@@ -229,7 +241,7 @@ async function openFromNotice(): Promise<void> {
   const { root, host, dispose } = createFixtureRoot();
   host.style.cssText = 'height:650px;width:950px';
   try {
-    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    openChats(root, host);
     await until(() => host.querySelector('.artifacts-row') !== null, 'The conversations are listed');
     openArtifact('other', 'missed');
     await settle();
@@ -248,6 +260,7 @@ async function readsHealAndButtonsWait(): Promise<void> {
   let listed = false, read = false, answer = (): void => { throw new Error('Nothing waits'); };
   const failed = new Error('The backend is busy');
   window.bridge = {
+    ...library,
     listArtifacts: async () => { if (!listed) throw failed; return [{ artifact: view.artifact, pages: 0 }]; },
     onArtifactReading: () => () => undefined,
     viewArtifact: async () => { if (!read) throw failed; return view; },
@@ -261,7 +274,7 @@ async function readsHealAndButtonsWait(): Promise<void> {
   const timers = controlPolls(), alert = () => host.querySelector('[role="alert"]')?.textContent ?? null;
   host.style.cssText = 'height:650px;width:950px';
   try {
-    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    openChats(root, host);
     await until(() => alert() === 'Couldn’t load your conversationsThe backend is busyTry again', 'A list that could not be read says so');
     listed = true;
     button('Try again', host).click();
@@ -294,6 +307,7 @@ async function olderPageWaitsForItsReader(): Promise<void> {
   const view: ArtifactViewDto = { artifact: { id: 'one', title: 'One conversation', updatedAt: occurredAt, working: true, story: null }, offers: [], pages: [], questions: [], pendingApprovals: [] };
   let busy = true, reads = 0;
   window.bridge = {
+    ...library,
     listArtifacts: async () => [{ artifact: view.artifact, pages: 0 }],
     onArtifactReading: () => () => undefined,
     viewArtifact: async () => { reads++; return view; },
@@ -307,7 +321,7 @@ async function olderPageWaitsForItsReader(): Promise<void> {
   const timers = controlPolls(), alert = () => host.querySelector('[role="alert"]')?.textContent ?? null;
   host.style.cssText = 'height:650px;width:950px';
   try {
-    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    openChats(root, host);
     await until(() => host.querySelector('.artifacts-row') !== null, 'The conversation is listed');
     element<HTMLButtonElement>('.artifacts-row', host).click();
     await until(() => host.textContent?.includes('Answer 300') === true, 'The newest part shows');
@@ -348,6 +362,7 @@ async function wordsOutliveThePage(): Promise<void> {
   let refuse = (): void => { throw new Error('Nothing waits'); };
   const fails = () => new Promise<never>((_resolve, reject) => { refuse = () => reject(new Error('The backend is busy')); });
   window.bridge = {
+    ...library,
     listArtifacts: async () => [{ artifact: view.artifact, pages: 0 }],
     onArtifactReading: () => () => undefined,
     viewArtifact: async () => view,
@@ -364,11 +379,13 @@ async function wordsOutliveThePage(): Promise<void> {
   host.style.cssText = 'height:650px;width:950px';
   try {
     show(true);
+    flushSync(() => button('Pages & chats', host).click());
     await until(() => host.querySelector('.artifacts-row') !== null, 'The conversation is listed');
     changeInput(box(), 'Where are filters applied?');
     await settle();
     flushSync(() => root.render(null));
     show(true);
+    flushSync(() => button('Pages & chats', host).click());
     assert(box().value === 'Where are filters applied?', `Words not sent yet wait for the page to open again: ${box().value}`);
     button('Send message', host).click();
     await away();
@@ -377,6 +394,7 @@ async function wordsOutliveThePage(): Promise<void> {
     await settle();
     flushSync(() => root.render(null));
     show(true);
+    flushSync(() => button('Pages & chats', host).click());
     await settle();
     assert(box().value === '' && host.querySelector('[role="alert"]') === null, `While it is on its way, a page opened anew offers it to nobody: ${box().value}`);
     changeInput(box(), 'And the joins?');
@@ -403,7 +421,7 @@ async function wordsOutliveThePage(): Promise<void> {
     button('Send message', host).click();
     await settle();
     assert(box().value === '', 'It is on its way');
-    button('Back to Artifacts', host).click();
+    button('Back to Learn', host).click();
     await settle();
     refuse();
     await settle();
@@ -411,7 +429,7 @@ async function wordsOutliveThePage(): Promise<void> {
     await until(() => host.querySelector('.agt-transcript') !== null && box().value === 'The write path', 'Words that did not get through wait for the conversation to open again');
     changeInput(box(), 'Only the write path');
     await settle();
-    button('Back to Artifacts', host).click();
+    button('Back to Learn', host).click();
     await settle();
     element<HTMLButtonElement>('.artifacts-row', host).click();
     await until(() => host.querySelector('.agt-transcript') !== null && box().value === 'Only the write path', 'So do words that were not sent yet');
@@ -427,6 +445,7 @@ async function keepsOrDiscardsAStoryDraft(): Promise<void> {
     offers: [], pages: [], questions: [], pendingApprovals: [] }));
   const decided: [string, boolean][] = [];
   window.bridge = {
+    ...library,
     listArtifacts: async () => views.filter(each => each.artifact.story?.state !== 'DISCARDED').map(each => ({ artifact: each.artifact, pages: 1 })),
     onArtifactReading: () => () => undefined,
     viewArtifact: async (_workspace, artifact) => views.find(each => each.artifact.id === artifact) ?? views[0],
@@ -441,14 +460,14 @@ async function keepsOrDiscardsAStoryDraft(): Promise<void> {
   const { root, host, dispose } = createFixtureRoot();
   host.style.cssText = 'height:650px;width:950px';
   try {
-    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    openChats(root, host);
     await until(() => host.querySelectorAll('.artifacts-row__draft').length === 2, 'A drafted story is listed as a draft');
     assert(host.querySelector('.artifacts-row [aria-label="Story"]') !== null, 'A story wears its own icon in the list');
     host.querySelectorAll<HTMLButtonElement>('.artifacts-row')[0].click();
     await until(() => host.querySelector('.artifacts-story') !== null, 'An opened draft offers Keep and Discard');
     [...host.querySelectorAll<HTMLButtonElement>('.artifacts-story button')].find(button => button.textContent === 'Keep')?.click();
     await until(() => host.querySelector('.artifacts-story') === null, 'A kept story is a draft no longer');
-    host.querySelector<HTMLButtonElement>('[aria-label="Back to Artifacts"]')?.click();
+    host.querySelector<HTMLButtonElement>('[aria-label="Back to Learn"]')?.click();
     await until(() => host.querySelectorAll('.artifacts-row').length === 2 && host.querySelectorAll('.artifacts-row__draft').length === 1,
       'The kept story stays listed, without the draft mark');
     host.querySelectorAll<HTMLButtonElement>('.artifacts-row')[1].click();
@@ -467,6 +486,7 @@ async function resumeFollowing(): Promise<void> {
   let viewReads = 0;
   const reads: { before?: string; after?: string }[] = [];
   window.bridge = {
+    ...library,
     listArtifacts: async () => [{ artifact: view.artifact, pages: 0 }],
     onArtifactReading: () => () => undefined,
     viewArtifact: async () => { viewReads++; return view; },
@@ -480,7 +500,7 @@ async function resumeFollowing(): Promise<void> {
   const timers = controlPolls();
   host.style.cssText = 'height:650px;width:950px';
   try {
-    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    openChats(root, host);
     await until(() => host.querySelector('.artifacts-row') !== null, 'The active conversation is listed');
     element<HTMLButtonElement>('.artifacts-row', host).click();
     await until(() => host.querySelector('[data-history-anchor="turn-51"]') !== null, 'The running latest turn renders');
@@ -523,6 +543,7 @@ async function answerDuringRead(): Promise<void> {
   const reads: (string | undefined)[] = [];
   let pendingRead: PromiseWithResolvers<void> | null = null;
   window.bridge = {
+    ...library,
     listArtifacts: async () => [{ artifact: view.artifact, pages: 0 }],
     onArtifactReading: () => () => undefined,
     viewArtifact: async () => view,
@@ -545,7 +566,7 @@ async function answerDuringRead(): Promise<void> {
   const timers = controlPolls();
   host.style.cssText = 'height:650px;width:950px';
   try {
-    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    openChats(root, host);
     await until(() => host.querySelector('.artifacts-row') !== null, 'The question conversation is listed');
     element<HTMLButtonElement>('.artifacts-row', host).click();
     await until(() => host.querySelector('[aria-label="Question: Which path?"]') !== null, 'The pending question renders');
@@ -575,20 +596,21 @@ async function wordsGoOnInTheConversation(): Promise<void> {
   const view: ArtifactViewDto = { artifact: { id: 'new', title: 'What is a checkpoint?', updatedAt: occurredAt, working: false, story: null }, offers: [], pages: [], questions: [], pendingApprovals: [] };
   const started = Promise.withResolvers<ArtifactViewDto>();
   window.bridge = {
+    ...library,
     listArtifacts: async () => [], onArtifactReading: () => () => undefined, viewArtifact: async () => view, startArtifact: () => started.promise,
     artifactEvents: async () => ({ events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0 }),
   } satisfies Partial<Bridge> as unknown as Bridge;
   const { root, host, dispose } = createFixtureRoot(), box = () => element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host);
   try {
-    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />)); await settle();
+    openChats(root, host); await settle();
     changeInput(box(), 'What is a checkpoint?'); await settle();
     button('Send message', host).click(); await settle();
     changeInput(box(), 'And when is it written?'); await settle();
     started.resolve(view);
-    await until(() => host.querySelector('[aria-label="Back to Artifacts"]') !== null, 'The conversation opens');
+    await until(() => host.querySelector('[aria-label="Back to Learn"]') !== null, 'The conversation opens');
     await settle();
     assert(box().value === 'And when is it written?' && document.activeElement === box(), `What came after the question waits in its box: ${box().value}`);
-    button('Back to Artifacts', host).click(); await settle();
+    button('Back to Learn', host).click(); await settle();
     assert(box().value === '', `and no longer in the one it was written in: ${box().value}`);
   }
   finally { dispose(); }
@@ -599,15 +621,16 @@ async function questionsKeepTheirPlace(): Promise<void> {
   const view = (id: string): ArtifactViewDto => ({ artifact: { id, title: id, updatedAt: occurredAt, working: false, story: null }, offers: [], pages: [], questions: [], pendingApprovals: [] });
   let starts: PromiseWithResolvers<ArtifactViewDto>[] = [];
   window.bridge = {
+    ...library,
     listArtifacts: async () => [{ artifact: view('older').artifact, pages: 0 }], onArtifactReading: () => () => undefined, viewArtifact: async (_workspace, id) => view(id),
     startArtifact: () => { const start = Promise.withResolvers<ArtifactViewDto>(); starts.push(start); return start.promise; },
     artifactEvents: async () => ({ events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0 }),
   } satisfies Partial<Bridge> as unknown as Bridge;
   const { root, host, dispose } = createFixtureRoot(), box = () => element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host);
   const title = () => host.querySelector('.artifacts-bar__title, h1')?.textContent;
-  const open = async () => { flushSync(() => root.render(null)); flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />)); await settle(); };
+  const open = async () => { flushSync(() => root.render(null)); openChats(root, host); await settle(); };
   const ask = async (question: string) => { changeInput(box(), question); await settle(); button('Send message', host).click(); await settle(); };
-  const back = async () => { button('Back to Artifacts', host).click(); await settle(); };
+  const back = async () => { button('Back to Learn', host).click(); await settle(); };
   try {
     await open();
     await ask('What is a checkpoint?');
@@ -617,7 +640,7 @@ async function questionsKeepTheirPlace(): Promise<void> {
     starts[0].resolve(view('begun')); await settle();
     assert(title() === 'begun' && box().value === 'And when is it written?', `Begun after its reader came back, it opens with what was written since: ${title()}, ${box().value}`);
     await back();
-    assert(title() === 'Artifacts' && box().value === '', `and once only: ${title()}, ${box().value}`);
+    assert(title() === 'Learn' && box().value === '', `and once only: ${title()}, ${box().value}`);
 
     await ask('And who reads it?');
     element<HTMLButtonElement>('.artifacts-row', host).click(); await settle();
@@ -625,7 +648,7 @@ async function questionsKeepTheirPlace(): Promise<void> {
     assert(title() === 'older', `Whoever reads another conversation is not taken out of it: ${title()}`);
     openArtifact('workspace', 'newer'); await settle();
     await back();
-    assert(title() === 'Artifacts', `One that was opened meanwhile is not opened again by the way back: ${title()}`);
+    assert(title() === 'Learn', `One that was opened meanwhile is not opened again by the way back: ${title()}`);
 
     starts = [];
     await ask('First question');
@@ -637,6 +660,114 @@ async function questionsKeepTheirPlace(): Promise<void> {
     await back();
     assert(box().value === 'First question', `It waits where it was asked: ${box().value}`);
     changeInput(box(), ''); await settle();
+  }
+  finally { dispose(); }
+}
+
+async function learningFromTheWorkspace(): Promise<void> {
+  const workspaceId = 'lesson-space';
+  const pr = { workspaceId, repo: 'owner/repo', number: 17, head: 'a'.repeat(40), revision: 'b'.repeat(40) };
+  const starts: { subject: GuideSubject; request: GuideRequest }[] = [];
+  const opened: GuideSubject[] = [];
+  const pages = [1, 2].map(version => ({ id: `page-${version}`, key: 'first', version, title: 'How a checkpoint works', commit: pr.head, writtenAt: occurredAt, turnId: null }));
+  const view: ArtifactViewDto = { artifact: { id: 'checkpoint', title: 'A saved page', updatedAt: occurredAt, working: false, story: null }, offers: [], pages, questions: [], pendingApprovals: [] };
+  const visible: (string | null)[] = [];
+  let select: Parameters<Bridge['onArtifactReading']>[0] = () => {};
+  const blank = { version: 0, lesson: null, running: null, failure: null };
+  window.bridge = {
+    listArtifacts: async () => [{ artifact: view.artifact, pages: 1 }],
+    getWorkspace: async id => ({ id, monitoredOwner: 'owner', monitoredRepo: 'repo',
+      hostingServer: { provider: 'GITHUB', webBaseUrl: 'https://github.com' } } as WorkspaceDto),
+    fetchPullRequestDetailByRef: async (repo, number) => prDetail({ repo, number, headSha: pr.head }),
+    viewArtifact: async () => view,
+    showArtifact: async (target, bounds) => { visible.push(bounds ? target?.pageId ?? null : null); },
+    onArtifactReading: listener => { select = listener; return () => {}; },
+    getModelSettings: () => new Promise<never>(() => {}),
+    artifactEvents: async () => ({ events: turn(1, 'What is saved in a checkpoint?'), firstSequence: 1, lastSequence: 4, beforeCursor: null, afterCursor: null, latestSequence: 4 }),
+    listGuides: async id => {
+      assert(id === workspaceId, 'Read only this workspace’s lessons');
+      return [
+        { subject: pr, title: 'A saved lesson', head: pr.head, updatedAt: occurredAt, questions: 2 },
+        { subject: { workspaceId, artifactId: 'checkpoint', pageId: 'page-1' }, title: 'Checkpoint lesson', head: pr.head, updatedAt: occurredAt, questions: 0 },
+      ];
+    },
+    getGuide: async subject => {
+      opened.push(subject);
+      return starts.some(start => 'topicId' in start.subject && 'topicId' in subject && start.subject.topicId === subject.topicId) ? { ...blank, running: 'first' } : blank;
+    },
+    startGuide: async (subject, request) => { starts.push({ subject, request }); return { ...blank, running: request.requestId }; },
+  } satisfies Partial<Bridge> as unknown as Bridge;
+  const { root, host, dispose } = createFixtureRoot();
+  host.style.cssText = 'height:650px;width:950px';
+  const click = async (label: string) => { button(label, host).click(); await settle(); };
+  try {
+    flushSync(() => root.render(<ArtifactsPage workspaceId={workspaceId} />)); await settle();
+    await until(() => host.querySelector('[aria-label="2 saved questions"]') !== null, 'Saved questions appear in the library');
+    element<HTMLButtonElement>('.artifacts-row', host).click(); await settle();
+    assert(opened[0] === pr && !starts.length, 'Opening a missing revision never starts generation');
+    await click('Back to lessons');
+    const sourceLink = button('Source page for Checkpoint lesson', host);
+    const bounds = sourceLink.getBoundingClientRect();
+    assert(sourceLink.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)), 'The source page is a separate target from the lesson');
+    await click('Source page for Checkpoint lesson');
+    await until(() => visible.at(-1) === 'page-1', 'The library opens the exact page that the lesson used, even after a new save');
+    await click('Back to Learn');
+    assert(host.querySelector('[aria-label="Lesson topic"]') !== null, 'Back returns to the lessons that led here');
+    openArtifact(workspaceId, view.artifact.id, null, 'page-1');
+    await until(() => visible.at(-1) === 'page-1', 'Opening a chat from a brief retains the selected version');
+    await click('Back to Learn');
+    assert(host.querySelector('[aria-label="Message the agent"]') !== null, 'Back from a linked brief shows the pages and chats');
+    await click('Lessons');
+    const topic = 'How does the reader recover after a retry?';
+    const goal = () => element<HTMLTextAreaElement>('[aria-label="Lesson topic"]', host);
+    changeInput(goal(), `/learn ${topic}`); await settle();
+    await click('Pages & chats');
+    await click('Lessons');
+    assert(goal().value === `/learn ${topic}`, 'Looking up a saved page keeps the draft lesson separate');
+    await click('Start lesson');
+    const first = starts[0];
+    assert('topicId' in first.subject && first.request.action === 'open' && first.request.question === topic, 'The learner controls the topic');
+    await click('Back to lessons');
+    await click('View progress');
+    assert(starts.length === 1, 'Reopening a running topic does not generate it twice');
+    await click('Back to lessons');
+    await click('Pages & chats');
+    element<HTMLButtonElement>('.artifacts-row', host).click();
+    await until(() => visible.at(-1) === 'page-2', 'Show the latest artifact');
+    select({ workspaceId, artifactId: 'checkpoint', pageId: 'page-1' }); await settle();
+    await click('Guide me');
+    const page = starts[1].subject;
+    assert('pageId' in page && page.pageId === 'page-1' && page.artifactId === 'checkpoint', 'Use the page selected inside the reader');
+    assert(visible.at(-1) === null, 'No native view obscures the lesson');
+    await click('Back to conversation');
+    await until(() => visible.at(-1) === 'page-1', 'Reopen the same version after learning');
+    const composer = () => element<HTMLTextAreaElement>('[aria-label="Message the agent"]', host);
+    changeInput(composer(), '/learn the recovery path'); await settle();
+    await click('Start lesson');
+    await until(() => starts.length === 3 && visible.at(-1) === null, 'The lesson opens above the native artifact reader');
+    const entry = starts[2];
+    assert('pageId' in entry.subject && entry.subject.pageId === 'page-1' && entry.subject.artifactId === 'checkpoint' && !!entry.subject.lessonId,
+      'A composer lesson stays on the chosen page version and has its own history');
+    assert(entry.request.action === 'open' && entry.request.question === 'the recovery path' &&
+      entry.request.context?.includes('What is saved in a checkpoint?') && entry.request.context.includes('Answer 1'), 'The visible conversation goes with the lesson');
+    button('Back to conversation').click();
+    await until(() => visible.at(-1) === 'page-1', 'Closing the lesson returns to the selected page');
+    assert(composer().value === '/learn the recovery path', 'Closing before the lesson is saved keeps the draft');
+    changeInput(composer(), ''); await settle();
+    await click('Back to Learn');
+    changeInput(composer(), 'Teach me how retries work'); await settle();
+    await click('Start lesson');
+    await until(() => starts.length === 4, 'A teaching request in the workspace starts Learn directly');
+    assert('topicId' in starts[3].subject && starts[3].subject.workspaceId === workspaceId && starts[3].request.action === 'open'
+      && starts[3].request.question === 'Teach me how retries work' && !starts[3].request.context, 'The new topic has no previous conversation attached');
+    button('Back to conversation').click(); await settle();
+    await click('Lessons');
+    changeInput(element<HTMLTextAreaElement>('[aria-label="Lesson topic"]', host), 'Teach me PR #17'); await settle();
+    await click('Start lesson');
+    await until(() => starts.length === 5, 'A PR named in the library uses the shared resolver');
+    const change = starts[4].subject;
+    assert('number' in change && change.number === 17 && change.head === pr.head && !!change.lessonId, 'Start on the workspace PR revision');
+    button('Back to lessons').click(); await settle();
   }
   finally { dispose(); }
 }
@@ -653,5 +784,6 @@ export async function run(): Promise<boolean> {
   await wordsOutliveThePage();
   await wordsGoOnInTheConversation();
   await questionsKeepTheirPlace();
+  await learningFromTheWorkspace();
   return true;
 }

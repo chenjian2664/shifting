@@ -15,6 +15,8 @@ import { NO_AGENT_CAPABILITIES } from '../../agents/capabilities';
 import { arrived, assert, button, changeInput, element, press, runScenarios, settle, until } from '../../fixtures/harness';
 import type { Bridge, ComposerItemDto, ComposerItemKind, ModelSettingsDto } from '../../types';
 import type { NextTaskMessage, NextTaskReply, PullSteps, StepAction } from '../steps';
+import { workspaceFixture } from '../../workspaces/fixtures/workspace';
+import { prDetail } from './pullRequest';
 import { NEXT, showSteps, step } from './pullStepsBrowser';
 
 type Shown = ReturnType<typeof showSteps>;
@@ -98,6 +100,38 @@ const task = (calls: unknown[][], at = 0) => calls[at][2] as Extract<StepAction,
 
 export async function run() {
   return runScenarios([
+    ['a lesson about a follow-up leaves the task draft and the planning conversation intact', () => open(async ({ box, form, asked, answer, add, calls }) => {
+      const opened: Parameters<Bridge['startGuide']>[] = [];
+      Object.assign(window.bridge, {
+        getWorkspace: async id => workspaceFixture({ id, monitoredOwner: 'owner', monitoredRepo: 'repo' }),
+        fetchPullRequestDetailByRef: async (repo, number) => prDetail({ repo, number, headSha: 'change-head' }),
+        getGuide: async () => ({ version: 0, lesson: null, failure: null, running: null }),
+        startGuide: async (...args) => { opened.push(args); return { version: 0, lesson: null, failure: null, running: args[1].requestId }; },
+      } satisfies Pick<Bridge, 'getWorkspace' | 'fetchPullRequestDetailByRef' | 'getGuide' | 'startGuide'>);
+      await type(box(), '/learn');
+      assert(add().disabled, 'The command itself can never become a task');
+      button('Start lesson', form()).click();
+      await settle();
+      const dialog = element('dialog[aria-label="Learn"]');
+      button('Cancel', dialog).click();
+      await settle();
+      assert(!asked.length && !calls.length && box().value === '/learn', 'Cancel keeps the draft without sending the request');
+      await type(box(), 'Take the limit from the plan');
+      key(box(), 'Enter');
+      await until(() => asked.length === 1, 'The ordinary request reaches the planning agent');
+      await answer({});
+      await type(box(), 'Teach me how to test these limits');
+      key(box(), 'Enter');
+      await until(() => opened.length === 1, 'The natural request opens Learn');
+      const [subject, request] = opened[0];
+      assert('repo' in subject && subject.repo === 'owner/repo' && subject.number === 40 && subject.head === 'change-head'
+        && request.action === 'open' && request.context?.includes(WRITTEN.text) && request.context.includes('Take the limit from the plan'),
+      'The lesson must use this PR, its draft and the conversation');
+      element<HTMLButtonElement>('dialog [aria-label="Back to next task"]').click();
+      await settle();
+      assert(asked.length === 1 && !calls.length && add().disabled && words(form(), '.pull-step__draft h4').join() === WRITTEN.title,
+        'The lesson neither plans nor changes the task');
+    })],
     ['a ticket is searched and picked with the keyboard, Escape closes only the list, and the user’s own words are planned as they are', () => open(async ({ box, form, host, calls, searched, add, asked }) => {
       assert(add().disabled, 'Nothing is planned without words');
       await type(box(), 'Take the limit from jira:plan');

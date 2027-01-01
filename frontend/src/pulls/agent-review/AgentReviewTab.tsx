@@ -13,7 +13,7 @@
  */
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import {
-  ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleHelp, Clock, Eye, GitCommitHorizontal, MessageSquare, PanelLeft, Pause, Pencil, Play, RefreshCw, Square, X,
+  ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleHelp, Clock, Eye, GitCommitHorizontal, MessageSquare, PanelLeft, Pause, Pencil, Play, RefreshCw, Square, X,
   type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
@@ -63,6 +63,8 @@ import { unsentWords, useReviewDraft } from '../ReviewDrafts';
 import LocalReviewThreadCard from '../local-review/LocalReviewThreadCard';
 import type { LocalReviewThreads } from '../local-review/types';
 import ReviewActivity, { type ReviewConversationPanel } from './ReviewActivity';
+import { useComposerLesson } from '../guide/useComposerLesson';
+import { reviewLesson, reviewLessonContext } from './reviewLesson';
 import MergeVerdict from './MergeVerdict';
 import ReviewDetails from './ReviewDetails';
 import ReviewFindingCard from './ReviewFindingCard';
@@ -218,6 +220,9 @@ export default function AgentReviewTab({
   const [askText, setAskText] = useReviewDraft('ask', '', unsentWords('review', mode === 'cards' ? review?.id ?? '' : ''));
   const askBox = useRef<HTMLTextAreaElement>(null);
   const askFiles = useQuestionFiles(`review-ask:${review?.id}`, askBox);
+  const lesson = reviewLesson(review, detail);
+  const learn = useComposerLesson({ ...lesson, context: () => review === null ? '' : reviewLessonContext(review), files: askFiles.files });
+  const learning = learn.matches(askText);
   useEffect(() => {
     if (mode === 'cards' && focusReviewCard?.target.kind === 'card') setReportRunId(focusReviewCard.target.runId);
     if (focusReviewCard?.target.kind === 'card') setPanel(focusReviewCard.target.cardId.endsWith(':details') ? 'activity' : 'ask');
@@ -586,7 +591,7 @@ export default function AgentReviewTab({
         <div className="sm-center">
           <div className="sm-unwatched">
             <Tile tone="neutral" size="lg"><Eye size={16} aria-hidden="true" /></Tile>
-            <span>Watch {repository ?? 'this repository'} to write briefs and run reviews here.</span>
+            <span>Watch {repository ?? 'this repository'} to learn from this pull request, write briefs and run reviews here.</span>
             {repository && <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" pending={busy} onClick={() => { void run_(async () => {
               const repositories = await window.bridge.searchRepositories(repository, 30);
               const match = repositories.find(candidate => candidate.fullName.toLowerCase() === repository.toLowerCase());
@@ -707,7 +712,7 @@ export default function AgentReviewTab({
   });
 
   const cardBusy = busy || recovery || findingActions.busy;
-  const card = (finding: ReviewFindingDto, quiet = false) => <ReviewFindingCard review={review} finding={finding}
+  const card = (finding: ReviewFindingDto, quiet = false) => <ReviewFindingCard review={review} finding={finding} lesson={lesson}
     viewerLogin={viewer?.login ?? ''} viewerAvatarUrl={viewer?.avatarUrl ?? null}
     actions={quiet ? { ...actions, onNavigate: undefined } : actions} busy={cardBusy} defaultOpen={quiet ? false : undefined} />;
   const recoveryDialog = recovery && recoveryConfirmation?.reviewId === review.id && (
@@ -756,6 +761,7 @@ export default function AgentReviewTab({
         {conversationNotices}{failedReviewNotice}
         <ReviewActivity
           key={review.id}
+          lesson={lesson}
           conversationPanel={conversationPanel}
           review={review}
           onOpenReview={onOpenReview}
@@ -818,6 +824,10 @@ export default function AgentReviewTab({
   const askWhole = () => run_(async () => {
     const body = askText.trim();
     if (body === '') return;
+    if (learn.start(askText, () => {
+      setAskText(now => now === askText ? '' : now);
+      askFiles.clear();
+    })) return;
     // A retry keeps the question's key, so a lost answer cannot ask twice. The whole review has no revisions: 1 fills the field.
     const identity = `${review.id}:${body}:${askFiles.ids.join()}`;
     const idempotencyKey = askKeys.get(identity) ?? `review-ask:${crypto.randomUUID()}`;
@@ -1009,6 +1019,7 @@ export default function AgentReviewTab({
     asked={askMessages.filter(message => message.author === 'USER').length} canAsk={canAsk} />;
   return (
     <>
+      {learn.reader}
       {brief?.folded === true && <aside className="sm-rail is-left" aria-label="Review, folded">
         <button type="button" className="sm-ib" aria-label="Show the review" title="Show the review" onClick={brief.onUnfold}><PanelLeft size={14} aria-hidden="true" /></button>
         <StateTile state={headState} />
@@ -1057,8 +1068,9 @@ export default function AgentReviewTab({
                       <ArrowUpRight size={16} aria-hidden="true" /></button>}
                   </>}>
                   <Button size="sm" type="button" pending={pendingAction === 'ask'} disabled={pendingAction !== 'ask' && (!canAsk || busy || askText.trim() === '')}
-                    title={review.state === 'CLOSED' ? 'This review has ended' : askQueues(review) ? 'The reviewer is busy. Your question queues.' : undefined}
-                    onClick={() => { void askWhole(); }}><MessageSquare aria-hidden="true" />{askQueues(review) ? 'Queue question' : 'Ask'}</Button>
+                    title={learning ? 'Start lesson (⌘Enter)' : review.state === 'CLOSED' ? 'This review has ended' : askQueues(review) ? 'The reviewer is busy. Your question queues.' : undefined}
+                    onClick={() => { void askWhole(); }}>{learning ? <><BookOpen aria-hidden="true" />Start lesson</>
+                      : <><MessageSquare aria-hidden="true" />{askQueues(review) ? 'Queue question' : 'Ask'}</>}</Button>
                 </ThinComposer>
               </div>
             </section>}

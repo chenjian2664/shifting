@@ -13,7 +13,7 @@
  */
 import { Loading } from '@shifting/ui/slate';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type TextareaHTMLAttributes } from 'react';
-import { BookMarked, BookOpen, Bug, CircleDot, Eraser, FileText, FlaskConical, Gauge, GitBranch, GitPullRequest, ListOrdered, MessageSquare, NotebookPen, Plug } from 'lucide-react';
+import { BookMarked, BookOpen, Bug, CircleDot, Eraser, FlaskConical, Gauge, GitBranch, GitPullRequest, GraduationCap, ListOrdered, MessageSquare, NotebookPen, Plug } from 'lucide-react';
 import BotFace, { type BotName } from '../BotFace';
 import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
@@ -23,12 +23,13 @@ import { useSlackView } from '../slack/slackWorkspaces';
 
 const COMMANDS = [
   { name: 'backport', detail: 'Backport a PR through related workspaces', icon: GitBranch },
-  { name: 'artifacts', detail: 'Ask about this repository in Artifacts', icon: FileText },
+  { name: 'ask', detail: 'Ask about this repository in Learn', icon: MessageSquare },
 ];
 /** For a composer in no repository: what follows goes to the chosen repository, as its own composer would send it. */
 const REPOSITORY = { name: 'repo-', detail: 'Send this message to a watched repository', icon: BookMarked };
 const SLACK = { name: 'slack', detail: 'Ask about Slack; messages to send come back for your Send', icon: MessageSquare };
 const CONTRIBUTE = { name: 'contribute', detail: 'Find one small, worthwhile improvement', icon: GitPullRequest };
+export const LEARN_COMMAND = { name: 'learn', detail: 'Start a lesson with this context', icon: GraduationCap };
 /** Completed after / where the draft begins; it opens a control instead of becoming part of the message. */
 const MCP_COMMAND = { name: 'mcp', detail: 'Choose MCP servers for this conversation', icon: Plug };
 /** The backend's TaskCommand.FOCUSES: the word after /contribute that narrows it to one kind of change. */
@@ -106,7 +107,7 @@ function SuggestionRow({ id, active, title, onChoose, children }: { id: string; 
  * workspace id) leads the list.
  */
 export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef, disabled, backport, artifacts, referenceSelected = false, onChooseReference, repository,
-  onOpenMcp, onPick, agents }: {
+  onOpenMcp, onPick, agents, learn = false }: {
   draft: string;
   onDraftChange: (draft: string) => void;
   workspaceId?: string;
@@ -114,6 +115,7 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
   disabled: boolean;
   backport: boolean;
   artifacts: boolean;
+  learn?: boolean;
   referenceSelected?: boolean;
   onChooseReference?: (item: ComposerSuggestionDto) => void;
   repository?: { preferred: string | null };
@@ -121,7 +123,7 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
   onOpenMcp?: () => void;
   /** Offers pr:, issue:, jira: and work: lists; puts the chosen item in place of `[start, end)` and gives the caret after it. */
   onPick?: (start: number, end: number, item: ComposerItemDto) => number;
-  /** A card's own agents, which @ offers in place of every command, / ones included: the words go straight to the one named first. */
+  /** A card's own agents replace @ commands and /contribute. /learn can still be offered. */
   agents?: { name: string; detail: string; face: BotName }[];
 }) {
   const listId = useId();
@@ -139,7 +141,7 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
   const [picked, setPicked] = useState<{ key: string; items: ComposerItemDto[]; error: string | null } | null>(null);
   // @Slack reads through the Settings → Slack sign-ins, so it is offered once there is one.
   const slack = (useSlackView()?.workspaces.length ?? 0) > 0;
-  const offered = agents ?? (scoped ? (slack ? [REPOSITORY, SLACK] : [REPOSITORY]) : COMMANDS.filter(entry => entry.name === 'artifacts' ? artifacts : backport));
+  const offered = agents ?? (scoped ? (slack ? [REPOSITORY, SLACK] : [REPOSITORY]) : COMMANDS.filter(entry => entry.name === 'ask' ? artifacts : backport));
   const current = !disabled && cursor?.value === draft && cursor.caret === cursor.end ? cursor : null;
   const typed = current === null || referenceSelected || !backport ? null : itemSearch(current);
   const search = typed === null || !workspaceId ? null : typed;
@@ -168,10 +170,12 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
   const before = current === null || listing ? null : draft.slice(0, current.caret);
   const mention = before === null ? null : /^\s*@([^\s@]*)$/.exec(before);
   // A slash command leads the draft, or in a composer in no repository follows its @repo-.
-  const slash = before === null || agents !== undefined ? null : (scoped ? /^(\s*(?:@repo-\S+[ \t]+)?)\/(\S*)$/ : /^(\s*)\/(\S*)$/).exec(before);
+  const slash = before === null || (agents !== undefined && !learn) ? null : (scoped ? /^(\s*(?:@repo-\S+[ \t]+)?)\/(\S*)$/ : /^(\s*)\/(\S*)$/).exec(before);
   const slashWord = slash === null || current === null ? null : word(current, '/' + slash[2]);
+  // A complete /learn is already actionable. Enter opens the lesson, even without a topic.
   const commands = slash !== null && slashWord !== null
-    ? [CONTRIBUTE, ...(onOpenMcp !== undefined && slash[1].trim() === '' ? [MCP_COMMAND] : [])].filter(entry => `/${entry.name}`.startsWith(slashWord.query.toLowerCase()))
+    ? [...(agents === undefined ? [CONTRIBUTE] : []), ...(onOpenMcp !== undefined && slash[1].trim() === '' ? [MCP_COMMAND] : []),
+      ...(learn && slashWord.query.toLowerCase() !== '/learn' ? [LEARN_COMMAND] : [])].filter(entry => `/${entry.name}`.startsWith(slashWord.query.toLowerCase()))
     : mention === null || current === null ? []
     : offered.filter(entry => entry.name.startsWith((mention[1] + (draft.slice(current.caret).match(/^\S*/)?.[0] ?? '')).toLowerCase()));
   const open = commands.length > 0 || listing;
@@ -329,6 +333,7 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
   };
   return {
     inputProps,
+    repositories,
     list: open && <div className={`agt-mentions${search === null && found === null && pickWord === null ? '' : ' is-items'}`} id={listId} role="listbox"
       aria-label={search !== null ? BACKPORTS : pickWord !== null ? PICKS[pickWord.kind].label : found !== null ? 'Repositories'
         : focusing !== null ? 'Contribution focus' : 'Task suggestions'}

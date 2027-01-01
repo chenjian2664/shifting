@@ -179,6 +179,11 @@ describe('the queue behind a running turn', () => {
     expect(result).toContain('queued steering preserves drafts');
     expect(result).toContain('queued editing restores full drafts');
   }, deadline(45_000));
+
+  it('opens Learn with the current task or workspace without sending an agent message', async () => {
+    expect(await runBrowserFixture<string>({ prefix: 'shifting-lessons-', entry: 'src/agents/fixtures/lessonComposerBrowser.tsx',
+      global: 'LessonComposerTests', styles: true })).toBe('ok');
+  }, deadline(30_000));
   it('lists queued messages under the composer with their settings', () => {
     const markup = body({
       turn: turn('RUNNING'),
@@ -306,6 +311,16 @@ describe('the queue behind a running turn', () => {
     const idle = body({ turn: turn('COMPLETED'), composer: 'next', capabilities: { ...NO_AGENT_CAPABILITIES, steering: true } });
     expect(idle).not.toContain('agt-steer');
     expect(idle).not.toContain('Run next<');
+  });
+
+  it.each(['Teach me how this works', '/learn', '/learn query plans'])('routes %s independently of an idle or running turn', composer => {
+    const running = body({ turn: turn('RUNNING'), composer });
+    expect(running).toMatch(/aria-label="Start lesson"(?![^>]*disabled)/);
+    expect(running).toContain('aria-label="Stop this turn"');
+    expect(running).not.toMatch(/agt-steer|Run next</);
+    const idle = body({ turn: turn('COMPLETED'), composer });
+    expect(idle).toContain('aria-label="Start lesson"');
+    expect(idle).not.toContain('aria-label="Send message"');
   });
 
   it('marks the composer busy while a submission is pending, and lets the next words be written', () => {

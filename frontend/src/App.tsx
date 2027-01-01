@@ -1487,6 +1487,8 @@ function AppContent() {
       {status === 'ready' && !inSettings && !chatsOnly && (
         <div className="ask-dock">
           <AskBar chatEnabled={assistantAvailable} onScreen={onScreen} notices={notices} onLeaveWebPage={backToApp} onPage={openPage}
+            workspaceId={visibleLayer && 'workspaceId' in visibleLayer ? visibleLayer.workspaceId : inWorkspace ? workspace.id : undefined}
+            reviewId={visibleLayer?.kind === 'review' ? visibleLayer.reviewId : undefined}
             onOpened={() => setPageComposerFocus(true)} onActive={setAskActive} />
           <WaitingTasks notices={notices} onHome={page === 'home' && visibleLayer === undefined && !appCovered} onActive={setWaitingActive} />
         </div>

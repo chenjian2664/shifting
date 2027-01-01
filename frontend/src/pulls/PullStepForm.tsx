@@ -24,6 +24,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import type { CloseRule } from '../workitems/contracts';
 import type { PullMessage, SlackPlace } from './messages';
 import NextTaskFields from './NextTaskFields';
+import { learnIntent } from './guide/learnIntent';
 import { dropTalk, hasTalk, hasTalkAt, holdsAdd, useTalk } from './nextTaskTalk';
 import { displayState } from './PullRequestHeader';
 import { unsentWords } from './ReviewDrafts';
@@ -189,7 +190,9 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   const [refused, setRefused] = useState<string | null>(null);
   const { busy, error, run } = useAsyncAction();
   const form = useFormFocus(back), told = useTold(form);
-  const talk = useTalk(key), holds = holdsAdd(talk);
+  const talk = useTalk(key);
+  const holds = action.kind === 'TASK' && pull.number !== undefined && talk && learnIntent(talk.words) !== null
+    ? 'Start the lesson or clear your learning request first' : holdsAdd(talk);
   useEffect(() => {
     // Whatever is said about it was said about the step as it stood then.
     if (said(action) === said(start.action) && talk === undefined) typed.delete(key);

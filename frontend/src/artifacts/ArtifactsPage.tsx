@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Failure, Spinner } from '@shifting/ui/slate';
-import { ArrowLeft, BookOpen, Clock, FileText, Files, MessagesSquare, TriangleAlert } from 'lucide-react';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button, Failure, SegmentedControl, Spinner } from '@shifting/ui/slate';
+import { ArrowLeft, BookOpen, Clock, FileText, Files, GraduationCap, MessagesSquare, TriangleAlert } from 'lucide-react';
+import { Activity, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFocusBreakSurface } from '../focus/background';
 import { AgentConversation, ConversationComposer, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
 import type { AgentEventEnvelope } from '../agents/events';
@@ -28,6 +28,8 @@ import { stopwatch } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
 import { useNoticeSource } from '../notices/useNoticeSource';
 import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
+import PullGuide from '../pulls/guide/PullGuide';
+import { useComposerLesson } from '../pulls/guide/useComposerLesson';
 import { errorMessage } from '../errorMessage';
 import { placeCovered } from '../placeCovered';
 import { useNow } from '../useNow';
@@ -36,6 +38,7 @@ import { LayerCovered } from '../Zoom';
 import { openRoute } from '../workListOpening';
 import { workspaceRoute } from '../workspaces/model';
 import type { ArtifactOfferDto, ArtifactPageDto, ArtifactReaderPage, ArtifactRowDto, ArtifactViewDto } from './contracts';
+import LearningLibrary, { type OpenLesson } from './LearningLibrary';
 import '../css/artifacts.css';
 
 const LIST_POLL_MS = 2_000;
@@ -45,23 +48,25 @@ const NO_RECORDS = {};
 const MAX_EVENTS = 1000;
 const NO_QUESTIONS: string[] = [];
 
-// A conversation another page asked to show, which Artifacts opens the next time it shows that workspace, or at once if it is showing.
-let started: { workspaceId: string; id: string; view: ArtifactViewDto | null } | null = null;
+type OpenConversation = { id: string; view: ArtifactViewDto | null; pageId?: string };
+// A conversation another page asked Learn to show, now or when its workspace opens.
+let started: (OpenConversation & { workspaceId: string }) | null = null;
 const OPEN_ARTIFACT = 'shifting:open-artifact';
 
-/** Shows a conversation in its workspace's Artifacts; `view` is what a page that just started it already has. */
-export function openArtifact(workspaceId: string, id: string, view: ArtifactViewDto | null = null): void {
+/** Shows a conversation in Learn; `view` is what a page that just started it already has. */
+export function openArtifact(workspaceId: string, id: string, view: ArtifactViewDto | null = null, pageId?: string): void {
   closeCards(() => {
-    started = { workspaceId, id, view };
+    started = { workspaceId, id, view, pageId };
     window.dispatchEvent(new Event(OPEN_ARTIFACT));
     openRoute(workspaceRoute(workspaceId, 'artifacts'));
   });
 }
 
-/** Artifacts: the conversations of a workspace, then one conversation with its pages beside it. Keyed by workspace. */
+/** A workspace's lessons and the pages and conversations they can grow from. Keyed by workspace. */
 export default function ArtifactsPage({ workspaceId }: { workspaceId: string }) {
-  const [open, setOpen] = useState<{ id: string; view: ArtifactViewDto | null } | null>(
-    () => started?.workspaceId === workspaceId ? { id: started.id, view: started.view } : null);
+  const [open, setOpen] = useState<OpenConversation | null>(() => started?.workspaceId === workspaceId ? started : null);
+  const [tab, setTab] = useState<'lessons' | 'conversations'>(open ? 'conversations' : 'lessons');
+  const [lesson, setLesson] = useState<OpenLesson | null>(null);
   // One that was begun after its reader went elsewhere opens when the list shows again.
   const [begun, setBegun] = useState<ArtifactViewDto | null>(null);
   useEffect(() => { if (begun !== null && open?.id === begun.artifact.id) setBegun(null); }, [begun, open]);
@@ -69,15 +74,37 @@ export default function ArtifactsPage({ workspaceId }: { workspaceId: string }) 
     started = null;
     const opened = () => {
       if (started?.workspaceId !== workspaceId) return;
-      setOpen({ id: started.id, view: started.view });
+      setLesson(null);
+      setTab('conversations');
+      setOpen(started);
       started = null;
     };
     window.addEventListener(OPEN_ARTIFACT, opened);
     return () => window.removeEventListener(OPEN_ARTIFACT, opened);
   }, [workspaceId]);
-  return open === null
-    ? <ConversationList workspaceId={workspaceId} started={begun} onStarted={setBegun} onOpen={(id, view) => setOpen({ id, view })} />
-    : <Conversation key={open.id} workspaceId={workspaceId} artifactId={open.id} initial={open.view} onBack={() => setOpen(null)} />;
+  const scope = JSON.stringify(lesson?.subject);
+  return <>
+    <Activity mode={lesson ? 'hidden' : 'visible'}>
+      {open === null ? <section className="artifacts-page" aria-label="Learn">
+        <header className="artifacts-bar">
+          <h1 className="artifacts-bar__title">Learn</h1>
+          <SegmentedControl aria-label="Learn library" size="sm" value={tab} onValueChange={setTab} options={[
+            { value: 'lessons', label: <><GraduationCap size={15} aria-hidden="true" />Lessons</> },
+            { value: 'conversations', label: <><MessagesSquare size={14} aria-hidden="true" />Pages &amp; chats</> },
+          ]} />
+        </header>
+        <div className="artifacts-scroll" key={tab}>
+          {tab === 'lessons' ? <LearningLibrary workspaceId={workspaceId} onOpen={setLesson} onPage={(id, pageId) => setOpen({ id, pageId, view: null })} />
+            : <ConversationList workspaceId={workspaceId} started={begun} onStarted={setBegun} onOpen={(id, view) => setOpen({ id, view })} />}
+        </div>
+      </section> : <Conversation key={JSON.stringify([open.id, open.pageId])} workspaceId={workspaceId} artifactId={open.id} initial={open.view} initialPage={open.pageId} onBack={() => setOpen(null)}
+        onLearn={page => setLesson({ subject: { workspaceId, artifactId: open.id, pageId: page.id }, title: page.title })} />}
+    </Activity>
+    {lesson && <div className="artifacts-page">
+      <PullGuide key={scope} scope={scope} subject={lesson.subject} title={lesson.title} topic={lesson.topic} active beside={false}
+        fromLibrary={lesson.fromLibrary} backLabel={open ? 'Back to conversation' : 'Back to lessons'} onClose={() => setLesson(null)} />
+    </div>}
+  </>;
 }
 
 function ConversationList({ workspaceId, started, onStarted, onOpen }: {
@@ -96,6 +123,7 @@ function ConversationList({ workspaceId, started, onStarted, onOpen }: {
 
   const words = unsentWords('artifacts', workspaceId);
   const [draft, setDraft] = useReviewDraft('message', '', words);
+  const learn = useComposerLesson({ subject: { workspaceId, topicId: '' }, title: null });
   // Why it did not go is told with its words, also where the page was opened anew meanwhile, and goes with the page that told it.
   const [startError, setStartError] = useReviewDraft<string | null>('refused', null, words);
   useEffect(() => () => setStartError(null), [setStartError]);
@@ -123,36 +151,35 @@ function ConversationList({ workspaceId, started, onStarted, onOpen }: {
     }
     onOpen(started.artifact.id, started);
   }, [draft, onOpen, setDraft, startError, started]);
-  return <section className="artifacts-page" aria-label="Artifacts">
-    <h1 className="sr-only">Artifacts</h1>
-    <div className="artifacts-scroll">
-      <div className={`artifacts-list${rows?.length === 0 ? ' is-empty' : ''}`}>
-        <ConversationComposer value={draft} onChange={setDraft} onSend={start} onStop={() => {}} onSteer={() => {}} onQueue={() => {}}
-          running={false} sending={sending} disabled={false} sendEnabled={draft.trim() !== '' && !sending}
-          steerEnabled={false} queueEnabled={false} models={[]} model={null} connection="open" placeholder="Ask about this repository or request a page…" turnControls={false} />
-        {startError !== null && <Notice text={startError} />}
-        {rows === null ? error !== null && <Failure title="Couldn’t load your conversations" why={error} onRetry={refresh} />
-          : rows.length > 0 && <div className="artifacts-rows">
-              {rows.map(({ artifact, pages }) => <button key={artifact.id} type="button" className="artifacts-row" onClick={() => onOpen(artifact.id, null)}>
-                {artifact.story === null ? <MessagesSquare size={16} className="artifacts-row__icon" aria-hidden="true" />
-                  : <BookOpen size={16} className="artifacts-row__icon" aria-label="Story" />}
-                <span className="artifacts-row__title">{artifact.title}</span>
-                {artifact.story?.state === 'DRAFT' && <span className="artifacts-row__draft" title="A story Shifting drafted from your finished work; open it to keep or discard it">
-                  Draft
-                </span>}
-                {artifact.working && <span className="artifacts-row__working" title="Answering"><Spinner label="Answering" /></span>}
-                {pages > 0 && <span className="artifacts-row__pages" title={pages === 1 ? '1 page' : `${pages} pages`}><Files size={14} aria-hidden="true" />{pages}</span>}
-                <span className="artifacts-row__age">{ago(artifact.updatedAt)}</span>
-              </button>)}
-            </div>}
-      </div>
-    </div>
-  </section>;
+  return <div className={`artifacts-list${rows?.length === 0 ? ' is-empty' : ''}`}>
+    {learn.reader}
+    <h2 className="artifacts-lessons__heading">Ask about this repository</h2>
+    <ConversationComposer learn={learn} value={draft} onChange={setDraft} onSend={start} onStop={() => {}} onSteer={() => {}} onQueue={() => {}}
+      running={false} sending={sending} disabled={false} sendEnabled={draft.trim() !== '' && !sending}
+      steerEnabled={false} queueEnabled={false} models={[]} model={null} connection="open" placeholder="Ask a question, request an interactive page or type /learn…" turnControls={false} />
+    {startError !== null && <Notice text={startError} />}
+    <h2 className="artifacts-lessons__heading">Saved pages &amp; chats</h2>
+    {rows === null ? error !== null && <Failure title="Couldn’t load your conversations" why={error} onRetry={refresh} />
+      : rows.length === 0 ? <span className="artifacts-dim">Briefs, stories and chats appear here. Open a page and choose Guide me to turn it into a lesson.</span>
+        : <div className="artifacts-rows">
+          {rows.map(({ artifact, pages }) => <button key={artifact.id} type="button" className="artifacts-row" onClick={() => onOpen(artifact.id, null)}>
+            {artifact.story === null ? <MessagesSquare size={16} className="artifacts-row__icon" aria-hidden="true" />
+              : <BookOpen size={16} className="artifacts-row__icon" aria-label="Story" />}
+            <span className="artifacts-row__title">{artifact.title}</span>
+            {artifact.story?.state === 'DRAFT' && <span className="artifacts-row__draft" title="A story Shifting drafted from your finished work; open it to keep or discard it">
+              Draft
+            </span>}
+            {artifact.working && <span className="artifacts-row__working" title="Answering"><Spinner label="Answering" /></span>}
+            {pages > 0 && <span className="artifacts-row__pages" title={pages === 1 ? '1 page' : `${pages} pages`}><Files size={14} aria-hidden="true" />{pages}</span>}
+            <span className="artifacts-row__age">{ago(artifact.updatedAt)}</span>
+          </button>)}
+        </div>}
+  </div>;
 }
 
 /** One conversation, rendered as a task's transcript is: the same turns, steps, answers and question cards, with the page beside it. */
-function Conversation({ workspaceId, artifactId, initial, onBack }: {
-  workspaceId: string; artifactId: string; initial: ArtifactViewDto | null; onBack: () => void;
+function Conversation({ workspaceId, artifactId, initial, initialPage, onBack, onLearn }: {
+  workspaceId: string; artifactId: string; initial: ArtifactViewDto | null; initialPage?: string; onBack: () => void; onLearn: (page: ArtifactPageDto) => void;
 }) {
   const [view, setView] = useState<ArtifactViewDto | null>(initial);
   const [events, setEvents] = useState<AgentEventEnvelope[]>([]);
@@ -162,7 +189,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   const [draft, setDraft] = useReviewDraft('message', '', unsentWords('artifact', artifactId));
   usePreparedAgentInput(artifactId, text => setDraft(current => addToDraft(current, text)));
   const [pending, setPending] = useState<PendingMessage | null>(null);
-  const [shown, setShown] = useState<string | null>(null);
+  const [shown, setShown] = useState<string | null>(initialPage ?? null);
   useEffect(() => window.bridge.onArtifactReading(target => {
     if (target.workspaceId === workspaceId && target.artifactId === artifactId) setShown(target.pageId);
   }), [workspaceId, artifactId]);
@@ -263,8 +290,21 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   const offers = view?.offers ?? [];
   // A new save shows at once; until the next one the panel stays on what the user picked.
   const newest = pages.length === 0 ? null : pages[pages.length - 1].id;
-  useEffect(() => { setShown(newest); }, [newest]);
+  const [lastPage, setLastPage] = useState(newest);
+  if (newest !== lastPage) {
+    setLastPage(newest);
+    // The first read of a lesson's source must show the version it was taught from.
+    if (lastPage !== null || !initialPage) setShown(newest);
+  }
   const page = pages.find(entry => entry.id === shown) ?? pages[pages.length - 1] ?? null;
+  const learn = useComposerLesson({
+    subject: page ? { workspaceId, artifactId, pageId: page.id } : { workspaceId, topicId: '' },
+    title: page?.title ?? view?.artifact.title ?? null,
+    context: () => turns.slice(-3).flatMap(turn => [
+      ...turn.users.map(user => `User: ${user.text.slice(0, 500)}`),
+      ...turn.answer ? [`Assistant: ${turn.answer.text.slice(0, 900)}`] : [],
+    ]).join('\n'),
+  });
   const offer = offers.at(-1) ?? null;
   const making = working && pages.length === 0 && offer?.state === 'ACCEPTED';
   const since = events.findLast(event => event.type === 'user_message')?.occurredAt ?? view?.artifact.updatedAt ?? new Date().toISOString();
@@ -315,13 +355,17 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
     shown={page?.id ?? null} working={working} onShow={setShown} onAnswer={answer} />;
 
   return <section ref={container} className={`artifacts-page artifacts-conversation${split ? ' has-page' : ''}`} aria-label={view?.artifact.title ?? 'Conversation'}>
+    {learn.reader}
     <div className="artifacts-chat" style={split ? { width: width ?? 420 } : undefined}>
       <header className="artifacts-bar">
-        <button type="button" className="artifacts-icon-button" aria-label="Back to Artifacts" title="Back to Artifacts" onClick={onBack}>
+        <button type="button" className="artifacts-icon-button" aria-label="Back to Learn" title="Back to Learn" onClick={onBack}>
           <ArrowLeft size={16} aria-hidden="true" />
         </button>
         <span className="artifacts-bar__title">{view?.artifact.title}</span>
         <LostMark lost={missed?.direction === 'poll' && held.current !== null} />
+        {page && <Button type="button" variant="ghost" size="sm" title={`Learn from ${page.title} · v${page.version}`} onClick={() => onLearn(page)}>
+          <GraduationCap size={15} aria-hidden="true" />Guide me
+        </Button>}
       </header>
       {view?.artifact.story?.state === 'DRAFT' && (
         <div className="artifacts-story" role="group" aria-label="Story draft">
@@ -343,9 +387,9 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
         transcriptFooter={marks(null)}>
         {missed !== null && missed.direction !== 'poll' && held.current !== null && <Failure line title="Couldn’t load more activity" why={missed.why} onRetry={() => refresh(missed.direction)} />}
         {notice !== null && <div className="artifacts-notice"><Notice text={notice} /></div>}
-        <ConversationComposer composerRef={box} value={draft} onChange={setDraft} onSend={submit} onStop={stop} onSteer={() => {}} onQueue={() => {}}
+        <ConversationComposer learn={learn} composerRef={box} value={draft} onChange={setDraft} onSend={submit} onStop={stop} onSteer={() => {}} onQueue={() => {}}
           running={working} sending={pending !== null} disabled={false} sendEnabled={draft.trim() !== '' && !working && pending === null}
-          steerEnabled={false} queueEnabled={false} models={[]} model={null} connection="open" placeholder="Reply, or ask for a change…"
+          steerEnabled={false} queueEnabled={false} models={[]} model={null} connection="open" placeholder={page ? 'Ask a question, request a change or type /learn…' : 'Reply, or ask for a change…'}
           stopLabel="Stop" stopTitle="Stops the answer; what it said or saved stays" stopping={stopping} turnControls={false} />
       </AgentConversation>
     </div>
@@ -509,7 +553,11 @@ export function ArtifactFrame({ workspaceId, artifactId, pageId, pages, bare = f
     return () => { live = false; resize.disconnect(); dialogs.disconnect(); window.removeEventListener('resize', layout); document.removeEventListener('focusin', focus); };
   }, [artifactId, attempt, bare, book, covered, error, pageId, workspaceId, invalidateBackground]);
 
-  useEffect(() => () => { void window.bridge.showArtifact(null, null).catch(() => {}); }, []);
+  useEffect(() => () => {
+    // Returning from a lesson can restore this same frame at exactly the same bounds.
+    sent.current = null;
+    void window.bridge.showArtifact(null, null).catch(() => {});
+  }, []);
 
   return <div className="artifacts-page__view" data-native-view="" ref={element}>
     {error !== null && <Failure title="Couldn’t open this page" why={error} onRetry={() => { setError(null); setAttempt(value => value + 1); }} />}

@@ -14,14 +14,14 @@
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { pr as pullRequest } from './pullRequest';
-import type { DiffCommitDto, DiffFileDto } from '../../types';
+import type { Bridge, DiffCommitDto, DiffFileDto } from '../../types';
 import { DiffViewer, type DiffAgentComment, type DiffViewerProps } from '../PullChanges';
 import { draftStorage, ReviewDraftStorage } from '../ReviewDrafts';
 import type { LocalReviewThreadDto } from '../local-review/types';
 import { runTaskInlineCommentScenarios } from './taskInlineCommentBrowser';
 import { runArchivedCodeScenarios } from '../code-tests/fixtures/archivedCodeBrowser';
 import { resolveFinding } from '../agent-review/fixtures/resolveFindingBrowser';
-import { button, textButton, element as fixtureElement, assert, changeInput, otherKey, putIn, settle, takeOut } from '../../fixtures/harness';
+import { button, textButton, element as fixtureElement, assert, changeInput, otherKey, putIn, settle, takeOut, until } from '../../fixtures/harness';
 import { errorMessage } from '../../errorMessage';
 import { pointable } from '../../assistant/pointTargets';
 
@@ -528,21 +528,46 @@ async function keyboardShortcuts(): Promise<void> {
   const sent: DiffAgentComment[] = [];
   let posts = 0;
   const originalBridge = window.bridge;
-  Object.defineProperty(window, 'bridge', { configurable: true, value: { ...originalBridge, postPrReviewComment: async () => { posts++; return {}; } } });
-  const render = (canReview: boolean, reason: string | null = null) => flushSync(() => root.render(<DiffViewer files={[file]} commits={commits}
-    commitRange={{ start: 1, end: 1 }} onAskAgent={async comment => { sent.push(comment); }} onAskAgentDisabled={reason}
-    review={canReview ? { repo: pr.repo, number: pr.number, canReview, pendingComments: [], onPendingCommentsChange: () => {}, onDetailChange: () => {} } : undefined} />));
+  const opened: Parameters<Bridge['startGuide']>[] = [];
+  const guides = {
+    getGuide: async () => ({ version: 0, lesson: null, running: null, failure: null }),
+    startGuide: async (...args) => { opened.push(args); return { version: 0, lesson: null, running: args[1].requestId, failure: null }; },
+  } satisfies Pick<Bridge, 'getGuide' | 'startGuide'>;
+  Object.defineProperty(window, 'bridge', { configurable: true, value: { ...originalBridge, ...guides, postPrReviewComment: async () => { posts++; return {}; } } });
+  const render = (canReview: boolean, reason: string | null = null, agent = true) => flushSync(() => root.render(<DiffViewer files={[file]} commits={commits}
+    commitRange={{ start: 1, end: 1 }} onAskAgent={agent ? async comment => { sent.push(comment); } : undefined} onAskAgentDisabled={reason}
+    review={canReview ? { repo: pr.repo, number: pr.number, workspaceId: 'workspace-1', canReview, pendingComments: [], onPendingCommentsChange: () => {}, onDetailChange: () => {} } : undefined} />));
   const input = () => host.querySelector<HTMLTextAreaElement>('.pull-diff-review textarea');
   const press = async (init: KeyboardEventInit) => {
     input()?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
     await settle();
   };
   try {
-    render(true);
+    render(true, null, false);
     await selectLine(host, 'new', 1);
     await press({ key: 'Escape' });
     assert(input() === null, 'Escape must close an empty composer');
     await selectLine(host, 'new', 1);
+    await writeComment(host, '/learn');
+    assert(textButton('Start lesson', host).hasAttribute('aria-keyshortcuts') && !textButton('Comment now', host).hasAttribute('aria-keyshortcuts'),
+      'The lesson shortcut must be visible before submitting');
+    await press({ key: 'Enter', metaKey: true });
+    const dialog = fixtureElement<HTMLDialogElement>('dialog[aria-label="Learn"]', document.body, 'A bare /learn must prompt for a learning goal');
+    assert(!posts && !sent.length && dialog.querySelector('[aria-label="Learning goal"]'), 'The command must not publish a comment or send a private message');
+    textButton('Cancel', dialog).click();
+    await settle();
+    assert(input()?.value === '/learn', 'Cancelling Learn must preserve the selected lines and draft');
+    render(true);
+    await writeComment(host, 'Teach me what this line does');
+    assert(textButton('Start lesson', host).hasAttribute('aria-keyshortcuts') && !textButton('Comment now', host).disabled
+      && !textButton('Add to review', host).disabled, 'The shortcut opens Learn while publication stays available only by click');
+    await press({ key: 'Enter', metaKey: true });
+    await until(() => opened.length === 1, 'The natural language request must open a lesson');
+    const [subject, request] = opened[0];
+    assert(!posts && !sent.length && 'repo' in subject && subject.head === commits[1].sha && request.action === 'open'
+      && request.context?.includes(file.filename) && request.context.includes('context'), 'Learn keeps the selected lines and never publishes the question');
+    fixtureElement<HTMLButtonElement>('dialog [aria-label="Back to conversation"]').click();
+    await settle();
     await writeComment(host, 'Keep this comment');
     await press({ key: 'Escape' });
     assert(input()?.value === 'Keep this comment', 'Escape must not discard a written comment');

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { FileCode2, LockKeyhole, MessageSquarePlus } from 'lucide-react';
+import { FileCode2, LockKeyhole, MessagesSquare, MessageSquarePlus } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { forgetCached, getCached, setCached } from '../../dataCache';
 import { errorMessage } from '../../errorMessage';
@@ -127,15 +127,17 @@ function EvidenceRange({ source, head, selectedLine, draftKey, onAsk, onGuideDra
     }
   };
   const file = source.kind === 'description' ? 'PR description' : source.path;
+  const Icon = source.kind === 'conversation' ? MessagesSquare : FileCode2;
   const range = selection ? selection.start === selection.end ? `Line ${selection.start}` : `Lines ${selection.start}–${selection.end}` : null;
   return <section className="guide-evidence" aria-label={file}>
     <div className="guide-evidence__file">
-      <FileCode2 size={14} aria-hidden="true" />
+      <Icon size={14} aria-hidden="true" />
       <span title={file}>{file}</span>
     </div>
     <div className="guide-evidence__meta">
       <span>{side === 'LEFT' ? 'Removed · ' : ''}{startLine === endLine ? `Line ${startLine}` : `Lines ${startLine}–${endLine}`}</span>
-      <span title={head}>PR head <code>{head.slice(0, 7)}</code></span>
+      {source.kind === 'conversation' ? <span>Check these claims against the sources.</span>
+        : <span title={head}>Snapshot <code>{head.slice(0, 7)}</code></span>}
     </div>
     <div ref={box} className="comment-excerpt guide-evidence__code">
       <CodeExcerpt path={side === null ? null : source.path} lines={lines} renderLineNumber={line =>

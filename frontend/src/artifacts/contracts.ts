@@ -65,8 +65,15 @@ export type ArtifactReaderTarget = ArtifactTarget & { pages: ArtifactReaderPage[
 export type ArtifactReaderState = { section: string; index: boolean };
 
 export type ArtifactBounds = { x: number; y: number; width: number; height: number };
+export type MaterialBounds = ArtifactBounds & { clippedTop: number; clippedBottom: number };
+export type MaterialState = { id: string; values: Record<string, string> };
+export type MaterialUpdate = MaterialState | { id: string; height: number } | { id: string; scrollBy: number };
+export type MaterialTarget = (MaterialState & { html: string }) | { id: string; action: 'place' | 'focus' | 'close' };
 
 export type ArtifactBridge = {
+  /** Each mount owns one independent document. Moving or covering it never resends the document. */
+  showLessonMaterial: (target: MaterialTarget, bounds: MaterialBounds | null) => Promise<void>;
+  onLessonMaterialChange: (listener: (change: MaterialUpdate) => void) => () => void;
   /** Newest first. */
   listArtifacts: (workspaceId: string) => Promise<ArtifactRowDto[]>;
   startArtifact: (workspaceId: string, text: string) => Promise<ArtifactViewDto>;

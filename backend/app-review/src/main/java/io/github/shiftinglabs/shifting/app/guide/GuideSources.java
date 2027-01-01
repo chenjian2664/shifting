@@ -22,6 +22,8 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequestSnapshot;
 import org.springframework.http.HttpStatus;
@@ -41,13 +43,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.cut;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalSha;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkSha;
 import static java.util.Objects.requireNonNull;
 
-/** Host-issued, line-addressable evidence from the validated default diff, never from the working tree. */
+/** Host-issued evidence from the validated default diff and its discussion, never from the working tree. */
 @Component
 class GuideSources
 {
@@ -88,21 +92,64 @@ class GuideSources
             refresh.refreshAllDetail(route);
             files = pullRequests.getValidatedPullRequestDiffFiles(route, expectedHead);
         }
-        requireCoordinates(route, detail);
+        StoredPrDetail stored = requireCoordinates(route, detail);
         Snapshot snapshot = collect(detail.title(), detail.body(), expectedHead, base, files);
+        List<GuideEvidence> evidence = new ArrayList<>(snapshot.evidence());
+        List<String> gaps = new ArrayList<>(snapshot.gaps());
         if (detail.changedFiles() >= 0 && detail.changedFiles() != files.size()) {
-            return new Snapshot(snapshot.title(), expectedHead, base, snapshot.evidence(), ImmutableList.<String>builder()
-                    .addAll(snapshot.gaps()).add("The host reports " + detail.changedFiles() + " changed files. The patch contains " + files.size() + ".").build());
+            gaps.add("The host reports " + detail.changedFiles() + " changed files. The patch contains " + files.size() + ".");
         }
-        return snapshot;
+        discussions(stored, evidence, gaps);
+        return new Snapshot(snapshot.title(), expectedHead, base, evidence, gaps, snapshot.searchable(), snapshot.files());
     }
 
-    private void requireCoordinates(PullRequestRead route, PrRawDetail detail)
+    private StoredPrDetail requireCoordinates(PullRequestRead route, PrRawDetail detail)
     {
-        if (pullRequests.findStoredDetail(route).map(StoredPrDetail::raw)
-                .filter(raw -> detail.headSha().equals(raw.headSha()) && detail.baseSha() != null && detail.baseSha().equals(raw.baseSha())).isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "The stored patch does not match this pull request revision. Refresh the pull request.");
+        return pullRequests.findStoredDetail(route)
+                .filter(stored -> detail.headSha().equals(stored.raw().headSha()) && detail.baseSha() != null && detail.baseSha().equals(stored.raw().baseSha()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "The stored patch does not match this pull request revision. Refresh the pull request."));
+    }
+
+    private static void discussions(StoredPrDetail stored, List<GuideEvidence> evidence, List<String> gaps)
+    {
+        if (stored.unavailableSections().contains(StoredPrDetail.REVIEW_THREADS)) {
+            gaps.add("Review threads are unavailable.");
+            return;
         }
+        List<PrTimelineEvent> threads = stored.timeline().reversed().stream()
+                .filter(event -> "review_thread".equals(event.event()) && !event.payload().internal() && !event.payload().outdated())
+                .sorted(Comparator.comparing(event -> event.payload().resolved()))
+                .collect(toImmutableList());
+        int count = 0;
+        for (PrTimelineEvent thread : threads) {
+            if (count >= 8) {
+                break;
+            }
+            String excerpt = discussion(thread.payload().comments());
+            if (!excerpt.isEmpty()) {
+                String path = (thread.payload().resolved() ? "Resolved" : "Open") + " review · " + cut(Optional.ofNullable(thread.payload().path()).orElse("PR"), 512)
+                        + Optional.ofNullable(thread.payload().line()).map(line -> ":" + line).orElse("");
+                evidence.add(new GuideEvidence("r" + ++count, "discussion", path, 1, 1 + (int) excerpt.chars().filter(value -> value == '\n').count(), excerpt));
+            }
+        }
+        if (count > 0) {
+            gaps.add("Review excerpts reflect the saved discussion when the lesson opened. They may omit replies or later changes.");
+        }
+    }
+
+    // A later reply can narrow or retract the original concern. Keep both ends of a long exchange.
+    static String discussion(List<PrTimelineComment> comments)
+    {
+        List<String> replies = comments.stream()
+                .filter(comment -> comment.body() != null && !comment.body().isBlank())
+                .map(comment -> Optional.ofNullable(comment.actor()).orElse("Reviewer") + ": " + comment.body().strip())
+                .collect(toImmutableList());
+        String complete = String.join("\n", replies);
+        if (complete.length() <= EXCERPT || replies.size() <= 1) {
+            return cut(complete, EXCERPT);
+        }
+        String first = cut(replies.getFirst(), 850);
+        return first + "\n[… latest reply …]\n" + cut(replies.getLast(), EXCERPT - first.length() - 24);
     }
 
     void checkHead(PullRequestRead route, String expectedHead, Optional<String> base)
@@ -129,11 +176,7 @@ class GuideSources
         List<GuideEvidence> evidence = new ArrayList<>();
         List<String> gaps = new ArrayList<>();
         if (description != null && !description.isBlank()) {
-            String text = cut(description, EXCERPT);
-            evidence.add(new GuideEvidence("pr", "description", "PR", 1, 1 + (int) text.chars().filter(value -> value == '\n').count(), text));
-            if (text.length() != description.length()) {
-                gaps.add("Only the opening of the pull request description is included.");
-            }
+            description(description, evidence, gaps);
         }
         List<Passage> passages = new ArrayList<>();
         int missing = 0;
@@ -157,10 +200,43 @@ class GuideSources
         if (partial > 0) {
             gaps.add(partial + " patches are incomplete or contain lines too long to display.");
         }
-        if (sample(passages, evidence, cut(description == null ? "" : description, EXCERPT)) < passages.size()) {
-            gaps.add("This walkthrough samples changed passages. It does not cover the full patch.");
+        List<Passage> ordered = ImmutableList.copyOf(passages);
+        if (sample(passages, evidence, cut(description == null ? "" : description, 20_000)) < passages.size()) {
+            gaps.add("This lesson samples changed passages. It does not cover the full patch.");
         }
-        return new Snapshot(cut(title, 512), head, base, evidence, gaps);
+        if (evidence.isEmpty() && !title.isBlank()) {
+            evidence.add(new GuideEvidence("pr", "description", "PR title", 1, 1, cut(title, 512)));
+        }
+        return new Snapshot(cut(title, 512), head, base, evidence, gaps, index(ordered, evidence), files.stream().map(DiffFile::filename).collect(toImmutableList()));
+    }
+
+    // Review priorities, compatibility notes and the test plan often come after a lengthy introduction.
+    private static void description(String description, List<GuideEvidence> evidence, List<String> gaps)
+    {
+        List<String> lines = description.lines().collect(toImmutableList());
+        boolean partial = false;
+        for (int index = 0; index < lines.size(); ) {
+            if (lines.get(index).isBlank()) {
+                index++;
+                continue;
+            }
+            if (evidence.size() == 12) {
+                partial = true;
+                break;
+            }
+            int start = index;
+            String first = lines.get(index++);
+            partial |= first.length() > EXCERPT;
+            StringBuilder text = new StringBuilder(cut(first, EXCERPT));
+            while (index < lines.size() && text.length() + 1 + lines.get(index).length() <= EXCERPT) {
+                text.append('\n').append(lines.get(index++));
+            }
+            String id = evidence.isEmpty() ? "pr" : "pr-" + (evidence.size() + 1);
+            evidence.add(new GuideEvidence(id, "description", "PR", start + 1, index, text.toString()));
+        }
+        if (partial) {
+            gaps.add("Some of the pull request description was too long to include.");
+        }
     }
 
     private static boolean extract(DiffFile file, List<Passage> passages)
@@ -239,7 +315,7 @@ class GuideSources
         rest.forEach(passage -> groups.computeIfAbsent(passage.kind(), _ -> new ArrayDeque<>()).add(passage));
         // A single large implementation must not crowd out its tests, rationale or previous behavior.
         List<String> order = ImmutableList.of("code", "test-source", "code", "doc", "code", "code", "test-source", "code", "removed");
-        int remaining = BUDGET;
+        int remaining = BUDGET - evidence.stream().mapToInt(source -> source.excerpt().length()).sum();
         int count = 0;
         for (int turn = 0; !groups.isEmpty() && evidence.size() < MAX_SOURCES; turn++) {
             String kind = order.get(turn % order.size());
@@ -261,8 +337,34 @@ class GuideSources
         return count;
     }
 
+    // Only cited search results enter the lesson. Never reuse a saved ID for a different passage when the cache is refreshed.
+    private static List<GuideEvidence> index(List<Passage> passages, List<GuideEvidence> kept)
+    {
+        Set<String> ids = kept.stream().map(GuideEvidence::id).collect(toImmutableSet());
+        Map<Passage, GuideEvidence> saved = new HashMap<>();
+        kept.forEach(item -> saved.put(Passage.of(item), item));
+        ImmutableList.Builder<GuideEvidence> result = ImmutableList.builder();
+        int next = 1;
+        for (Passage passage : passages) {
+            if (saved.containsKey(passage)) {
+                result.add(saved.get(passage));
+                continue;
+            }
+            while (ids.contains("p" + next)) {
+                next++;
+            }
+            result.add(new GuideEvidence("p" + next++, passage.kind(), passage.path(), passage.start(), passage.end(), passage.text()));
+        }
+        return result.build();
+    }
+
     private record Passage(String kind, String path, int start, int end, String text)
     {
+        static Passage of(GuideEvidence source)
+        {
+            return new Passage(source.kind(), source.path(), source.startLine(), source.endLine(), source.excerpt());
+        }
+
         int score(List<String> examples)
         {
             int comments = (int) EXPLANATION.matcher(text).results().limit(3).count();
@@ -270,8 +372,19 @@ class GuideSources
         }
     }
 
-    record Snapshot(String title, String head, Optional<String> base, List<GuideEvidence> evidence, List<String> gaps)
+    record Snapshot(String title, String head, Optional<String> base, List<GuideEvidence> evidence, List<String> gaps,
+            List<GuideEvidence> searchable, List<String> files, Optional<GuideMaterial> page)
     {
+        Snapshot(String title, String head, Optional<String> base, List<GuideEvidence> evidence, List<String> gaps, List<GuideEvidence> searchable, List<String> files)
+        {
+            this(title, head, base, evidence, gaps, searchable, files, Optional.empty());
+        }
+
+        Snapshot(String title, String head, Optional<String> base, List<GuideEvidence> evidence, List<String> gaps)
+        {
+            this(title, head, base, evidence, gaps, ImmutableList.of(), ImmutableList.of());
+        }
+
         Snapshot
         {
             requireNonNull(title, "title is null");
@@ -279,6 +392,16 @@ class GuideSources
             checkOptionalSha(base, "base");
             evidence = ImmutableList.copyOf(evidence);
             gaps = ImmutableList.copyOf(gaps);
+            searchable = ImmutableList.copyOf(searchable);
+            files = ImmutableList.copyOf(files);
+            requireNonNull(page, "page is null");
+        }
+
+        Snapshot continuing(GuideLesson lesson)
+        {
+            checkArgument(head.equals(lesson.head()) && base.equals(lesson.base()), "The pull request revision changed. Refresh the pull request.");
+            List<Passage> passages = searchable.stream().map(Passage::of).collect(toImmutableList());
+            return new Snapshot(title, head, base, lesson.evidence(), lesson.gaps(), index(passages, lesson.evidence()), files);
         }
     }
 }

@@ -32,7 +32,7 @@ and the resulting changes close enough to inspect together.
 | Development tasks | Give Codex or Claude a request, follow its progress, inspect changes, and continue the conversation. Watch the agent test a local site beside the conversation and take over the page at any time. |
 | Pull-request review | Understand the purpose of a change, read patches and checks, discuss findings privately, and choose what to publish. |
 | Cherry-pick | Select commits, inspect their destination and order, then follow one task from local conflicts through build, CI fixes, rebases and the approved squash to the merge. |
-| Artifacts | Ask about a repository in a conversation, then keep what you learned as an interactive page beside it. The brief of a pull request, or of a task's work before it has one, is such a page: what it wants, where it stands, and whether it is good by the user's own rules. |
+| Learn | Explore a change through an interactive example, ask the teacher to revise it and follow the result into the code. Find lessons, repository chats, saved pages and briefs in one place. |
 | Epics | Group related work, break it into useful items, follow attempts, and review progress toward a shared result. |
 | Tears of time | Inspect and edit the task's working copy, run supported development tools, and examine their output. |
 | Work items | Read GitHub issues, Jira tickets, and private local work together; retain their context through development and optional publication. |
@@ -265,12 +265,25 @@ Show intent, code, evidence, and discussion together. Distinguish an agent's
 explanation from a verified result. Keep missing information and unresolved
 questions visible instead of presenting uncertainty as success.
 
-A reviewer can know the goal and still need to learn how to judge the change.
-The PR Guide leads them through one concrete example, the decision in the
-code and the test that would distinguish two outcomes. A question can pause
-any step, replay a path or open a smaller example. The reviewer keeps their
-place and decides what to save in Recall. Their judgment and the agent's
-opinion remain separate. Learning requires neither a brief nor an agent review.
+A developer can know the goal and still need to learn how to judge a change.
+Learn opens on a pull request, a task, a saved page or a question in a workspace.
+Asking to be taught in a private composer changes the send action to Learn.
+A bare `/learn` asks what the person wants to learn. The lesson opens over the
+current work, and closing it returns to the conversation. Each new goal keeps
+its own place and answers in Learn → Lessons. Pages & chats also lets the
+reader choose a specific version of a saved page or brief as the first example.
+It leads with a concrete example. Changing one condition shows why a decision
+matters. The reader can follow a path through the code, predict a result and
+inspect what would distinguish two outcomes. A new contributor can trace
+one example through the system before trying to implement it. The reader
+shows a test and its expected failure first. The learner can try an edit,
+reveal the suggested code, then check which behavior must stay the same.
+A question can pause any step, replay a path or open a smaller example.
+When a learner asks to change the example, the answer can add a version in
+place. Questions keeps both the inputs the learner tried and a link to the
+new version. If the learner moved on, the answer waits without taking them
+back. The learner chooses what to share through Recall and what to
+keep private in notes. A lesson never decides a review or edits a brief.
 
 ### Keep the person in control
 

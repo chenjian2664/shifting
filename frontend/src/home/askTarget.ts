@@ -15,7 +15,7 @@ import { useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import type { TalkOfferDto } from '../agents/discussions/contracts';
 import type { MessageFile } from '../assistant/MessageFiles';
 import { comeBack } from '../assistant/model';
-import type { Answerer, CardAgent } from './askInCard';
+import type { Answerer, CardAgent, ThreadMessage } from './askInCard';
 import { createListeners } from '../listeners';
 
 /** What Home's composer asks about: the card on screen. */
@@ -24,6 +24,9 @@ export type AskTarget = {
   id: string;
   /** What the empty box says it asks about. */
   about: string;
+  itemRef: string;
+  workspaceId?: string | null;
+  messages: readonly ThreadMessage[];
   /** Who answers unless one of the agents is picked or named first. */
   answerer: Answerer;
   agents: CardAgent[];

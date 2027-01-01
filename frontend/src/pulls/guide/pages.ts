@@ -12,38 +12,6 @@
  * limitations under the License.
  */
 import type { GuideCue, GuideExchange, GuideLesson, GuideMoment, GuideScene } from './contracts';
-import { comparedExamples } from './diagramLayout';
-
-/** Cover, contents and the page before the first chapter. */
-const FRONT = 3;
-
-/**
- * Where everything is in a guide's book. Pages count from 1: an odd page is on the right and an even one on the left, so each chapter's
- * two pages face each other and the last page is the back cover.
- */
-export function guidePages(chapters: number) {
-  const back = FRONT + 1 + 2 * chapters;
-  return { cover: 1, contents: 2, before: FRONT, sources: back, source: back + 1, questions: back + 2, notes: back + 3, recall: back + 4, last: back + 4 };
-}
-
-export const chapterPage = (chapter: number) => FRONT + 1 + 2 * chapter;
-
-/** The chapter on a page, or -1 on any other page. */
-export function chapterAt(page: number, chapters: number): number {
-  return page < chapterPage(0) || page >= chapterPage(chapters) ? -1 : Math.floor((page - chapterPage(0)) / 2);
-}
-
-/** A spread is an even page and the odd one after it; the cover and the back cover each have one alone. */
-export const spreadOf = (page: number) => Math.floor(page / 2);
-
-/** The page a turn leads to: one page with a single page in view, else the left page of the next spread. */
-export function turnTo(page: number, direction: -1 | 1, last: number, single: boolean): number {
-  const next = single ? page + direction : Math.max(1, (spreadOf(page) + direction) * 2);
-  return Math.max(1, Math.min(last, next));
-}
-
-/** A comparison of two examples is drawn across its chapter's two pages, one example on each. */
-export const acrossPages = (scene: GuideScene) => comparedExamples(scene) !== null;
 
 /** An idea's name in its chapter's list; an older guide's ideas have none, so theirs start as their text does. */
 export function ideaTitle(cue: GuideCue): string {
@@ -58,38 +26,74 @@ export function usesOf(lesson: GuideLesson, source: string): { chapter: number; 
     .flatMap((cue, idea) => cue.sources.includes(source) ? [{ chapter, idea, title: ideaTitle(cue) }] : []));
 }
 
-/** The files the written chapters quote. */
-export function quotedFiles(lesson: GuideLesson): Set<string> {
-  const used = new Set(lesson.scenes.flatMap(scene => scene.cues.flatMap(cue => cue.sources)));
-  return new Set(lesson.evidence.filter(item => item.kind !== 'description' && used.has(item.id)).map(item => item.path));
-}
-
 /** The question whose closer look a scene is, followed back to the chapter it was asked in. */
 export function detourOf(lesson: GuideLesson, scene: string): GuideExchange | undefined {
   return lesson.exchanges.find(exchange => exchange.scene?.key === scene);
 }
 
-/** Where a question was asked or a note was written, as the book names it, and the page that shows it. */
-export function placeOf(lesson: GuideLesson, moment: GuideMoment): { page: number; name: string } {
-  const pages = guidePages(lesson.chapters.length);
-  const evidence = lesson.evidence.find(item => item.id === moment.source);
-  if (evidence) {
-    const file = evidence.kind === 'description' ? 'the description' : evidence.path.split('/').at(-1);
-    return { page: pages.source, name: moment.line === undefined ? String(file) : `line ${moment.line} of ${file}` };
-  }
-  const detour = detourOf(lesson, moment.scene);
-  const scene = detour?.scene ?? lesson.scenes.find(item => item.key === moment.scene);
-  const cue = scene?.cues.findIndex(item => item.id === moment.cue) ?? -1;
-  const edge = scene?.cues[cue]?.edges.find(item => item.id === moment.selected);
-  const thing = edge ? edge.label ?? `${edge.from} to ${edge.to}` : scene?.nodes.find(item => item.id === moment.selected)?.label;
-  if (detour) return { page: placeOf(lesson, detour.moment).page, name: `the closer look, ${thing ?? `idea ${cue + 1}`}` };
-  const chapter = lesson.chapters.findIndex(item => item.key === moment.scene);
-  return { page: chapterPage(Math.max(0, chapter)) + (thing === undefined ? 0 : 1), name: thing ?? `idea ${cue + 1}` };
+export function materialVersions(scene: GuideScene, exchanges: GuideExchange[]) {
+  const original = scene.material ? [{ id: 'original', ...scene.material }] : [];
+  return [...original, ...exchanges.flatMap(exchange => exchange.moment.scene === scene.key && exchange.material
+    ? [{ id: exchange.id, ...exchange.material }] : [])];
 }
 
-export const placeName = ({ page, name }: ReturnType<typeof placeOf>) => `Page ${page}, ${name}`;
+/** The question restores what the reader saw. Its answer opens the new example at its own starting values. */
+export function answerMoment(exchange: GuideExchange): GuideMoment {
+  if (!exchange.material) return exchange.moment;
+  const { scene, cue, progress, choice } = exchange.moment;
+  return { scene, cue, progress, choice, material: { id: exchange.id, values: {} } };
+}
+
+export function materialNumber(lesson: GuideLesson, moment: GuideMoment) {
+  const scene = detourOf(lesson, moment.scene)?.scene ?? lesson.scenes.find(item => item.key === moment.scene);
+  return scene && moment.material ? materialVersions(scene, lesson.exchanges).findIndex(item => item.id === moment.material?.id) + 1 : 0;
+}
+
+/** Use the learner's labels, never a model's internal node or edge id. */
+export function placeName(lesson: GuideLesson, moment: GuideMoment): string {
+  const version = materialNumber(lesson, moment);
+  if (!version) return locationName(lesson, moment);
+  const label = 'Example v' + version;
+  if (moment.selected || moment.source) return label + ' · ' + locationName(lesson, moment);
+  // The walkthrough can still be on its first case after the learner has changed the live example.
+  const controls = Object.entries(moment.material?.values ?? {});
+  const inputs = controls.slice(0, 3).map(([key, value]) => key + ' = ' + (value.length > 32 ? value.slice(0, 31) + '…' : value || '“”'));
+  if (controls.length > inputs.length) inputs.push('+' + (controls.length - inputs.length) + ' more');
+  return [label, ...inputs].join(' · ');
+}
+
+function locationName(lesson: GuideLesson, moment: GuideMoment): string {
+  const source = lesson.evidence.find(item => item.id === moment.source);
+  const scene = detourOf(lesson, moment.scene)?.scene ?? lesson.scenes.find(item => item.key === moment.scene);
+  if (source && moment.exerciseStep !== undefined && scene?.workshop) {
+    const part = moment.exerciseStep === 0 ? 'Exercise test' : moment.exerciseStep > scene.workshop.steps.length ? 'Verification' : 'Change ' + moment.exerciseStep;
+    return part + ' · ' + sourceLabel(source);
+  }
+  if (source) return moment.line === undefined ? sourceLabel(source) : `line ${moment.line} of ${source.path.split('/').at(-1)}`;
+  const cue = scene?.cues.find(item => item.id === moment.cue);
+  if (!scene || !cue) return lesson.question;
+  const edge = cue.edges.find(item => item.id === moment.selected);
+  const label = (id?: string) => scene.nodes.find(item => item.id === id)?.label;
+  const part = edge ? edge.label ?? `${label(edge.from)} → ${label(edge.to)}` : label(moment.selected);
+  const example = scene.example?.cases.find(item => item.cue === cue.id);
+  return [example?.label, part ?? ideaTitle(cue)].filter(Boolean).join(' · ');
+}
 
 export function sourceLabel(item: GuideLesson['evidence'][number]) {
-  if (item.kind === 'description') return 'PR description';
-  return (item.path.split('/').at(-1) || item.kind) + ' · ' + (item.startLine === item.endLine ? item.startLine : item.startLine + '–' + item.endLine);
+  if (['artifact', 'topic', 'discussion', 'conversation', 'task'].includes(item.kind)) return item.path;
+  const label = item.kind === 'description' ? 'PR description' : item.path.split('/').at(-1) || item.kind;
+  return label + ' · ' + (item.startLine === item.endLine ? item.startLine : item.startLine + '–' + item.endLine);
+}
+
+export function practiceChecks(lesson: GuideLesson) {
+  const attempts = lesson.activity?.filter(event => event.kind === 'practice') ?? [];
+  return lesson.chapters.flatMap(({ key }, index) => {
+    const scene = lesson.scenes.find(item => item.key === key);
+    return scene?.cues.flatMap(cue => {
+      if (!cue.predict) return [];
+      const choice = attempts.findLast(event => event.moment?.scene === key && event.moment.cue === cue.id)?.moment?.choice;
+      const status = !choice ? 'Try it' : choice === cue.predict.expected ? 'Correct' : 'Revisit';
+      return [{ index, title: cue.predict.question, status, moment: { scene: key, cue: cue.id, progress: 1 } }];
+    }) ?? [];
+  });
 }

@@ -164,7 +164,7 @@ export async function run(): Promise<string[]> {
         onRepositoryWatched={() => setWorkspaceId(workspace.id)} />;
     };
     flushSync(() => root.render(<Review />));
-    assert(host.querySelector('.sm-unwatched')?.textContent?.includes(`Watch ${result.fullName} to write briefs and run reviews here.`) === true,
+    assert(host.querySelector('.sm-unwatched')?.textContent?.includes(`Watch ${result.fullName} to learn from this pull request, write briefs and run reviews here.`) === true,
       'An unwatched repository must say what watching it gives');
     await click('.sm-unwatched .sm-btn');
     assert(host.querySelector('[role="alert"]')?.textContent === 'Repository access unavailable', 'Lookup failures must be visible');

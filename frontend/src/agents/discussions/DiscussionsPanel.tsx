@@ -29,6 +29,7 @@ import { ProviderAvatar } from '../ProviderIcon';
 import type { TranscriptTurn } from '../transcript';
 import { ANSWERING_ELSEWHERE, type DiscussionMessageDto, type TaskDiscussionDto } from './contracts';
 import { discussionLabel, replyCount, retryTarget } from './DiscussionFooter';
+import { DiscussionLesson } from './DiscussionLesson';
 import type { TaskDiscussions } from './useTaskDiscussions';
 
 const JUMP = (
@@ -101,6 +102,8 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
   const reply = (open: boolean) => { setError(null); setReplying(open); };
   const box = useRef<HTMLTextAreaElement>(null);
   const files = useQuestionFiles(`discussion:${discussion.id}`, box);
+  const learn = React.useContext(DiscussionLesson);
+  const learning = learn?.matches(draft) === true;
   /** The press takes the keyboard into the box, behind the words that waited in it. A box that is open when its page is back leaves it alone. */
   const write = () => {
     flushSync(() => reply(true));
@@ -110,6 +113,9 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
   const drop = () => { setDraft(''); files.clear(); reply(false); };
   const send = () => {
     const question = draft.trim();
+    if (learning && learn?.start(question, () => { if (box.current?.value === draft) drop(); }, files.files, {
+      context: [discussion.quote, ...discussion.messages.slice(-4).map(message => `${message.author}: ${message.body}`)].join('\n\n'),
+    })) return;
     if (question === '' || busy || discussions.busy) return;
     void run(async () => {
       await files.send(added => added === undefined ? discussions.ask(discussion.id, question) : discussions.ask(discussion.id, question, added));
@@ -180,12 +186,12 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
 
           {readOnly !== null ? <p className="agt-disc-card__closed">{readOnly}</p>
             : replying ? (
-              <Composer variant="thin" className="agt-disc-reply" inputRef={box} aria-label="Reply" placeholder="Reply…"
+              <Composer variant="thin" className="agt-disc-reply" inputRef={box} aria-label="Reply" placeholder={learn ? 'Reply or /learn…' : 'Reply…'}
                 value={draft} readOnly={busy} disabled={discussion.pending} onChange={event => setDraft(event.target.value)}
                 onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!busy) reply(false); } }}
                 onSubmit={send} submitShortcut="mod-enter" busy={busy}
-                submitEnabled={!busy && !discussion.pending && !discussions.busy && draft.trim() !== ''}
-                submitLabel="Ask" submitContent="Ask" submitTitle={blocked}
+                submitEnabled={!busy && !discussion.pending && (learning || !discussions.busy) && draft.trim() !== ''}
+                submitLabel={learning ? 'Start lesson' : 'Ask'} submitContent={learning ? 'Learn' : 'Ask'} submitTitle={learning ? undefined : blocked}
                 onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled={!busy && !discussion.pending} onAttach={files.attach} />}
                 notice={files.error !== null && <p className="assistant-error" role="alert">{files.error}</p>}
                 end={<span className="agt-disc-reply__private">{LOCK}Private · reads code, never writes</span>}>

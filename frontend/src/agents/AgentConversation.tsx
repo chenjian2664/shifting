@@ -56,10 +56,13 @@ import { DECIDE_FOR_ME, unconfirmedRequest } from './contracts';
 import { useAssistantSuggestion } from './assistantSuggestion';
 import { approvalDecisions, approvalQuestions, questionAnswers, type ApprovalQuestion, type PendingMessage } from './model';
 import type { QuestionFiles } from '../assistant/questionFiles';
+import type { ComposerLesson } from '../pulls/guide/useComposerLesson';
 import Composer, { ComposerAttachments, StopButton } from '../Composer';
 import PageChips from './PageChips';
 import { shownPicks } from './composerPicks';
 import { useWorkSearch } from './useWorkSearch';
+import { LEARN_COMMAND } from './useTaskSuggestions';
+import { lessonPages } from './lessonContext';
 import { joinPages, splitPages, type PageBlock } from './pageBlocks';
 import { prepareAgentInput } from './preparedInput';
 import { AttachButton } from './AddWork';
@@ -1696,6 +1699,7 @@ const MENTIONS = [
 ] as const;
 /** Completed after / where the message begins; it opens a control instead of reaching the agent. */
 const MCP_COMMAND = { name: 'mcp', label: 'Choose MCP servers for this conversation', anywhere: false } as const;
+const LEARN = { name: LEARN_COMMAND.name, label: LEARN_COMMAND.detail, anywhere: false };
 type Mention = { value: string; start: number; end: number; prefix: '@' | '/'; options: { name: string; label: string; anywhere: boolean }[] };
 
 /** Task and reviewer actions around the shared message composer. */
@@ -1705,7 +1709,7 @@ export function ConversationComposer({
   onSelectModel, providers, laneId, onSelectProvider, onAttach, attachEnabled = false,
   attachTitle = 'Files can’t be added here', attachments = [], previews = {}, onRemoveAttachment, automation, mcp,
   composerRef, onPaste, files, connection, closing = false, mentions = false, searchIn, onOpenMcp, routedToCi = false, ciMessageHint,
-  placeholder,
+  placeholder, learn,
   steerTitle = 'Sends into the running turn now', queueTitle = 'Runs after this turn finishes',
   stopLabel = 'Stop this turn', stopTitle = 'Interrupts the running turn and waits for its work to stop', stopping = false, turnControls = true,
 }: {
@@ -1746,6 +1750,7 @@ export function ConversationComposer({
   onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
   /** Files that wait with the words until they are sent, for an agent whose messages keep none beforehand. */
   files?: QuestionFiles;
+  learn?: ComposerLesson;
   placeholder?: string;
   connection: AgentStreamConnectionState;
   closing?: boolean;
@@ -1775,6 +1780,18 @@ export function ConversationComposer({
   const [chosen, setChosen] = useState(0);
   // What pages attached waits after the words as chips; the field holds only the words.
   const { words, pages } = splitPages(value);
+  const latest = useRef(value);
+  latest.current = value;
+  const learning = learn?.matches(words) === true;
+  const taskFiles = attachments.length > 0 || pages.some(page => page.kind === 'file' || page.kind === 'upload' || page.kind === 'picture');
+  const submit = () => {
+    if (learning && learn?.start(words, () => {
+      if (latest.current !== value) return;
+      onChange(joinPages('', pages));
+      files?.clear();
+    }, files?.files, { context: lessonPages(pages) })) return;
+    onSend();
+  };
   const work = useWorkSearch({
     draft: words, onDraftChange: text => onChange(joinPages(text, pages)), inputRef, workspaceId: searchIn, disabled: searchIn === undefined || sending || disabled || closing,
     onAttach: (files !== undefined || attachEnabled) ? files?.attach ?? onAttach : undefined,
@@ -1801,12 +1818,13 @@ export function ConversationComposer({
     const dismissed = dismissedMention.current;
     if (dismissed?.value === input.value && dismissed.start === caret && dismissed.end === input.selectionEnd) return;
     dismissedMention.current = null;
-    const command = onOpenMcp === undefined ? null : /^\s*\/(\S*)$/.exec(input.value.slice(0, caret));
+    const command = onOpenMcp === undefined && !learn ? null : /^\s*\/(\S*)$/.exec(input.value.slice(0, caret));
     const match = command ?? /(?:^|\s)@([^\s@]*)$/.exec(input.value.slice(0, caret));
     const suffix = input.value.slice(caret).match(/^\S*/)?.[0] ?? '';
     const start = caret - (match?.[1].length ?? 0) - 1;
     const typed = ((match?.[1] ?? '') + suffix).toLowerCase();
-    const options = match === null ? [] : command !== null ? (MCP_COMMAND.name.startsWith(typed) ? [MCP_COMMAND] : [])
+    const options = match === null ? [] : command !== null
+      ? [...(onOpenMcp ? [MCP_COMMAND] : []), ...(learn && typed !== LEARN.name ? [LEARN] : [])].filter(each => each.name.startsWith(typed))
       : MENTIONS.filter(each => each.name.startsWith(typed) && (each.anywhere || input.value.slice(0, start).trim() === ''));
     setChosen(0);
     setMention((mentions || command !== null) && !composing.current && caret === input.selectionEnd && options.length > 0
@@ -1815,13 +1833,13 @@ export function ConversationComposer({
   };
   const select = (name: string): void => {
     if (activeMention === null) return;
-    if (activeMention.prefix === '/') {
+    if (activeMention.prefix === '/' && name === MCP_COMMAND.name) {
       change((field.slice(0, activeMention.start) + field.slice(activeMention.end)).trimStart());
       setMention(null);
       onOpenMcp?.();
       return;
     }
-    const prefix = `${field.slice(0, activeMention.start)}@${name} `;
+    const prefix = `${field.slice(0, activeMention.start)}${activeMention.prefix}${name} `;
     nextCaret.current = prefix.length;
     change(prefix + field.slice(activeMention.end));
     setMention(null);
@@ -1837,8 +1855,9 @@ export function ConversationComposer({
       <Composer variant="thin" inputRef={setComposerRef} value={field} inlineHighlights={work.box.inlineHighlights} busy={sending} disabled={disabled}
         aria-label="Message the agent" placeholder={connection === 'connecting' ? 'Connecting…' : closing ? 'Closing…'
           : placeholder ?? (running && turnControls && !routedToCi ? 'Add to this turn, or line up the next one' : 'Send a follow-up…')}
-        onSubmit={onSend} submitEnabled={sendEnabled} showSubmit={!running || routedToCi}
-        submitLabel={routedToCi ? 'Send to CI agent' : 'Send message'} submitTitle={routedToCi ? 'Send to CI agent' : 'Send'}
+        onSubmit={submit} submitEnabled={learning ? !disabled && !closing && !sending : sendEnabled} showSubmit={learning || !running || routedToCi}
+        submitContent={learning ? <><LEARN_COMMAND.icon size={14} aria-hidden="true" />Learn</> : undefined}
+        submitLabel={learning ? 'Start lesson' : routedToCi ? 'Send to CI agent' : 'Send message'} submitTitle={learning ? LEARN.label : routedToCi ? 'Send to CI agent' : 'Send'}
         header={<>
           <PageChips pages={pages} disabled={sending} onRemove={removePage} thumbnail={name => {
             const picture = pictured(name);
@@ -1858,10 +1877,11 @@ export function ConversationComposer({
           </div>}
         </>}
         notice={<>
+          {learning && taskFiles && <div className="agt-compose__hint" role="status">Task files stay in this draft. You can attach them again in Learn.</div>}
           {ciMessageHint && <div className="agt-compose__hint" id={`${mentionId}-hint`} role="status">{ciMessageHint}</div>}
           {files?.error && <p className="assistant-error" role="alert">{files.error}</p>}
         </>}
-        aria-autocomplete={mentions || onOpenMcp !== undefined || searchIn !== undefined ? 'list' : undefined} aria-controls={activeMention !== null ? mentionId : work.box['aria-controls']}
+        aria-autocomplete={mentions || learn || onOpenMcp !== undefined || searchIn !== undefined ? 'list' : undefined} aria-controls={activeMention !== null ? mentionId : work.box['aria-controls']}
         aria-activedescendant={active !== null ? `${mentionId}-${active.name}` : work.box['aria-activedescendant']}
         aria-describedby={ciMessageHint ? `${mentionId}-hint` : undefined}
         onChange={event => { work.box.onChange?.(event); updateMention(event.currentTarget); }} onPaste={files?.paste ?? onPaste}
@@ -1896,7 +1916,7 @@ export function ConversationComposer({
           }
         }}
         trailingActions={running && <>
-          {turnControls && !routedToCi && <>
+          {turnControls && !routedToCi && !learning && <>
             <button type="button" className="agt-send is-label agt-steer" disabled={!steerEnabled || value.trim() === ''} title={steerTitle} onClick={onSteer}>
               <CornerDownRight size={16} aria-hidden="true" />Steer</button>
             <button type="button" className="agt-compose__chip" disabled={!queueEnabled || value.trim() === ''} title={queueTitle} onClick={onQueue}>

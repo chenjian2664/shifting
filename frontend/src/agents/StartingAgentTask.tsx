@@ -13,7 +13,7 @@
  */
 import { Button, Spinner } from '@shifting/ui/slate';
 import { Check, CircleDashed, CircleQuestionMark, CircleX, ListEnd } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type JSX, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type JSX, type ReactNode } from 'react';
 import { Chevron } from '../Chevron';
 import Composer, { StopButton } from '../Composer';
 import { laneLabel } from '../settings/model';
@@ -28,6 +28,9 @@ import type { DraftImage, TaskModelSelection } from './AgentTasksView';
 import ComposerModelControls from './ComposerModelControls';
 import { shownPicks } from './composerPicks';
 import { useWorkSearch } from './useWorkSearch';
+import { LEARN_COMMAND } from './useTaskSuggestions';
+import { useComposerLesson } from '../pulls/guide/useComposerLesson';
+import { lessonPages } from './lessonContext';
 import { ImageAttachment } from './ImageAttachment';
 import type { AgentBridgePort } from './model';
 import { addToDraft, splitPages, startWords } from './pageBlocks';
@@ -57,6 +60,8 @@ export type TaskStart = {
   /** Whether the task's model reads pictures. */
   pictures: boolean;
   onEarlyChange: (early: EarlyInput) => void;
+  /** Hold the switch to the task's page until the reader closes. */
+  onReadLesson?: (closed: Promise<void>) => void;
   /** The user stopped it, and it has not ended yet. */
   stopping: boolean;
   onStop: () => void;
@@ -96,7 +101,7 @@ export function startupSteps(phase: AgentTaskStartupPhase | null, provider: stri
  * task's own composer, so nothing typed is lost. After a stop that is all of it: nothing may run behind the turn the user stopped.
  * `typed` is read as it goes, since the user can type until the task opens.
  */
-export async function deliverEarlyInput(bridge: AgentBridgePort, task: AgentTaskDto, typed: { input: EarlyInput }, lineUp = true): Promise<void> {
+export async function deliverEarlyInput(bridge: AgentBridgePort, task: AgentTaskDto, typed: { input: EarlyInput; reading?: Promise<void> }, lineUp = true): Promise<void> {
   const sent: EarlyMessage[] = [];
   // By themselves, not by their place: one can be taken out meanwhile, also the one on its way.
   const waiting = (): EarlyMessage[] => typed.input.messages.filter(message => !sent.includes(message));
@@ -120,6 +125,8 @@ export async function deliverEarlyInput(bridge: AgentBridgePort, task: AgentTask
   catch {
     // The task's composer takes the rest below.
   }
+  // The queued messages can run immediately. The draft belongs to Learn until the reader closes.
+  if (typed.reading) await typed.reading;
   const rest = waiting(), unfinished: EarlyMessage = { words: '', files: typed.input.files };
   for (const message of [...rest, unfinished]) {
     if (message.files.length > 0) await attach(message).catch((failure: unknown) => { say(`Couldn’t add your files. ${errorMessage(failure)}`); });
@@ -195,7 +202,7 @@ function StartLine({ start: { phase, trouble, stopping, onRetry, onEdit }, provi
 }
 
 /** The task's page from the first second: its message, how far the start is, and a composer for what comes next. */
-export function StartingAgentTask({ start, workspaceId, given = null, draft, images = [], laneId, providers, models, selection, workItem, sourceAttachment, onOpenSettings }: {
+export function StartingAgentTask({ start, workspaceId, given = null, draft, images = [], laneId, providers, models, selection, workItem, sourceAttachment, lessonSource, onOpenSettings }: {
   start: TaskStart;
   workspaceId?: string;
   /** What the Start button wrote in front of the draft. */
@@ -208,6 +215,7 @@ export function StartingAgentTask({ start, workspaceId, given = null, draft, ima
   selection: TaskModelSelection | null;
   workItem?: TaskWorkItem | null;
   sourceAttachment?: ReactNode;
+  lessonSource?: string;
   onOpenSettings?: () => void;
 }): JSX.Element {
   const { phase, trouble, early, stopping, onEarlyChange, onStop } = start;
@@ -226,12 +234,37 @@ export function StartingAgentTask({ start, workspaceId, given = null, draft, ima
   const latest = useRef(early);
   latest.current = early;
   const files = useMessageFiles({ files: early.files, pictures: start.pictures, inputRef: box, change: update => onEarlyChange({ ...latest.current, files: update(latest.current.files) }) });
-  const work = useWorkSearch({ draft: early.draft, onDraftChange: draft => onEarlyChange({ ...latest.current, draft }), inputRef: box, workspaceId, onAttach: files.attach });
+  const learn = useComposerLesson({
+    subject: workspaceId ? { workspaceId, topicId: '' } : null,
+    title,
+    backLabel: 'Back to task',
+    context: () => [lessonSource, words, lessonPages(pages), ...early.messages.map(each => each.words)].filter(Boolean).join('\n\n'),
+    files: early.files,
+  });
+  const learning = learn.matches(early.draft);
+  const reading = learn.reader !== null;
+  const { onReadLesson } = start;
+  useLayoutEffect(() => {
+    if (!reading || !onReadLesson) return;
+    const closed = Promise.withResolvers<void>();
+    onReadLesson(closed.promise);
+    return closed.resolve;
+  }, [reading, onReadLesson]);
+  const work = useWorkSearch({ draft: early.draft, onDraftChange: draft => onEarlyChange({ ...latest.current, draft }), inputRef: box, workspaceId, onAttach: files.attach, learn: Boolean(workspaceId) });
   const [removed, setRemoved] = useState<(EarlyMessage & { key: number })[]>([]);
   const withdraw = (key: number): void => setRemoved(current => current.filter(each => each.key !== key));
-  const lineUp = (): void => onEarlyChange({ messages: [...early.messages, { words: early.draft.trim(), files: early.files }], draft: '', files: [] });
+  const submit = (): void => {
+    if (learn.start(early.draft, () => {
+      if (latest.current.draft !== early.draft) return;
+      const remaining = latest.current.files.filter(file => !early.files.includes(file));
+      onEarlyChange({ ...latest.current, draft: '', files: remaining });
+      dropFiles(early.files);
+    })) return;
+    onEarlyChange({ messages: [...early.messages, { words: early.draft.trim(), files: early.files }], draft: '', files: [] });
+  };
   return (
     <div className="agt-screen">
+      {learn.reader}
       <TaskBar status={trouble?.over ? null : phase === 'SIGN_IN' && !stopping ? 'needs-you' : 'running'}
         title={<h1 className="task-bar__title is-provisional" title={title}>{title}</h1>} />
       <div className="agt-transcript" aria-label="Starting task conversation">
@@ -261,10 +294,11 @@ export function StartingAgentTask({ start, workspaceId, given = null, draft, ima
         {removed.map(message => <RemovedFromQueue key={message.key} onDismiss={() => { withdraw(message.key); dropFiles(message.files); }}
           onUndo={() => { withdraw(message.key); onEarlyChange({ ...early, draft: addToDraft(message.words, early.draft), files: [...message.files, ...early.files] }); box.current?.focus(); }} />)}
         <div className="agt-compose-dock is-task" data-main-composer="">
-          <Composer {...work.box} inputRef={box} variant="thin" autoFocus aria-label="Message the agent" placeholder="Line up the next message" onSubmit={lineUp} submitEnabled={early.draft.trim() !== ''}
+          <Composer {...work.box} inputRef={box} variant="thin" autoFocus aria-label="Message the agent" placeholder="Line up the next message" onSubmit={submit} submitEnabled={early.draft.trim() !== ''}
             onPaste={files.paste} header={<>{files.chips}{work.list}</>} add={work.add}
             notice={files.error !== null && <p className="assistant-error" role="alert">{files.error}</p>}
-            submitContent={<><ListEnd size={14} aria-hidden="true" />Run next</>} submitLabel="Run next" submitTitle="Runs after the first turn finishes"
+            submitContent={learning ? <><LEARN_COMMAND.icon size={14} aria-hidden="true" />Learn</> : <><ListEnd size={14} aria-hidden="true" />Run next</>}
+            submitLabel={learning ? 'Start lesson' : 'Run next'} submitTitle={learning ? LEARN_COMMAND.detail : 'Runs after the first turn finishes'}
             trailingActions={!trouble?.over && <StopButton variant="thin" label="Stop starting this task" title="Stops the start and brings your message back"
               stopping={stopping} onStop={onStop} />}
             end={<ComposerModelControls models={models} model={selection?.model ?? null} effort={selection?.effort} serviceTier={selection?.serviceTier}

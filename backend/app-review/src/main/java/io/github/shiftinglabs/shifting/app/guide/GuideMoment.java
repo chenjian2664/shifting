@@ -19,8 +19,28 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static java.util.Objects.requireNonNull;
 
-public record GuideMoment(String scene, String cue, double progress, Optional<String> selected, Optional<String> source, Optional<Integer> line, Optional<String> choice)
+public record GuideMoment(
+        String scene,
+        String cue,
+        double progress,
+        Optional<String> selected,
+        Optional<String> source,
+        Optional<Integer> line,
+        Optional<String> choice,
+        Optional<Integer> exerciseStep,
+        Optional<GuideMaterial.State> material)
 {
+    public GuideMoment(String scene, String cue, double progress, Optional<String> selected, Optional<String> source, Optional<Integer> line,
+            Optional<String> choice, Optional<Integer> exerciseStep)
+    {
+        this(scene, cue, progress, selected, source, line, choice, exerciseStep, Optional.empty());
+    }
+
+    public GuideMoment(String scene, String cue, double progress, Optional<String> selected, Optional<String> source, Optional<Integer> line, Optional<String> choice)
+    {
+        this(scene, cue, progress, selected, source, line, choice, Optional.empty());
+    }
+
     public GuideMoment
     {
         GuideScene.identifier(scene);
@@ -31,5 +51,7 @@ public record GuideMoment(String scene, String cue, double progress, Optional<St
         requireNonNull(line, "line is null");
         checkArgument(line.isEmpty() || source.isPresent(), "Select a source for this line");
         checkOptionalText(choice, "choice", 48);
+        requireNonNull(material, "material is null");
+        exerciseStep.ifPresent(step -> checkArgument(step >= 0 && source.isPresent() && line.isEmpty() && selected.isEmpty(), "Select an exercise step and its reference"));
     }
 }

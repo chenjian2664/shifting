@@ -279,7 +279,7 @@ export function AgentHomeView({
   const wide = useWideWindow();
   const [todayFolded, foldToday] = useTodayFolded();
   const attentionScope = useMemo(() => ({ workspaceId, repository }), [workspaceId, repository]);
-  if (start !== null) return <StartingAgentTask {...composer} start={start} />;
+  if (start !== null) return <StartingAgentTask {...composer} workspaceId={workspaceId} start={start} />;
   // A task that needs the user stands in the list above, so it has no card of its own here.
   const asking = new Set(visibleAttention(attention, handled, now).flatMap(item => item.task ? [item.task.dto.id] : []));
   const onToday = todayKeys(today?.agenda ?? null);

@@ -95,7 +95,7 @@ class AssistantShow
             "issues", "Work items",
             "commits", "Commits",
             "context", "Memory",
-            "artifacts", "Artifacts");
+            "artifacts", "Learn");
     // Twins of the sidebar's AppPage in AppSidebar.tsx and the Settings sections in settings/routes.ts, by the names the app shows; change them together.
     private static final Map<String, String> PAGES = ImmutableMap.<String, String>builder()
             .put("home", "Home")

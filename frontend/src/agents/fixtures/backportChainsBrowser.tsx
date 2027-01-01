@@ -252,7 +252,7 @@ export async function runSelectionOrder() {
 export function mountComposer(surface: 'Home' | 'Tasks' | 'Other' = 'Home', workspaceId?: string, backports = true) {
   const sends: string[] = [];
   const asks: string[] = [];
-  /** What went on in the conversation that a question to Artifacts started. */
+  /** What went on in the conversation that a question in Learn started. */
   const handed: string[] = [];
   let answered = Promise.resolve();
   let currentDraft = '';
@@ -388,22 +388,22 @@ export async function runComposer() {
       assert(view.sends.join() === '@backport #1234,/contribute ', 'Enter with no focus chosen sends the command');
       if (surface !== 'Home') continue;
       await type('@');
-      assert(view.host.querySelectorAll('[role="option"]').length === 2, 'Bare @ lists backport and artifacts on Home');
+      assert(view.host.querySelectorAll('[role="option"]').length === 2, 'Bare @ lists backport and ask on Home');
       await key('ArrowDown');
-      assert(input.getAttribute('aria-activedescendant')?.endsWith('-artifacts') === true, 'ArrowDown moves to artifacts');
+      assert(input.getAttribute('aria-activedescendant')?.endsWith('-ask') === true, 'ArrowDown moves to ask');
       await key('Enter');
-      assert(value() === '@artifacts ' && caret() === 11, 'Enter completes the chosen suggestion');
-      await type('@Arti');
-      assert(option()?.textContent?.includes('@artifacts') === true, 'Prefix suggests artifacts');
+      assert(value() === '@ask ' && caret() === 5, 'Enter completes the chosen suggestion');
+      await type('@As');
+      assert(option()?.textContent?.includes('@ask') === true, 'Prefix suggests ask');
       option()?.click(); await settle();
-      assert(value() === '@artifacts ', 'Click completes artifacts');
+      assert(value() === '@ask ', 'Click completes ask');
       const asked = Promise.withResolvers<void>();
       view.answers(asked.promise);
-      await type('@artifacts What is a checkpoint?'); await key('Enter');
-      await type('@artifacts What is a checkpoint? Then add one.');
+      await type('@ask What is a checkpoint?'); await key('Enter');
+      await type('@ask What is a checkpoint? Then add one.');
       asked.resolve(); await settle();
       assert(view.handed.join() === 'Then add one.' && value() === '', `What was written after the question goes on where it is answered, as that page opens now: ${view.handed.join()} | ${value()}`);
-      assert(view.asks.join() === 'What is a checkpoint?' && view.sends.join() === '@backport #1234,/contribute ' && value() === '', 'Enter asks Artifacts instead of creating a task');
+      assert(view.asks.join() === 'What is a checkpoint?' && view.sends.join() === '@backport #1234,/contribute ' && value() === '', 'Enter asks in Learn instead of creating a task');
     } finally { view.close(); }
   }
   return [{ name: 'Backport discovery, completion and shortcuts on Home and Tasks only' }];

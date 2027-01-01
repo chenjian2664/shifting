@@ -417,9 +417,10 @@ export type CardAsk = {
 };
 
 /** Makes a card on screen what Home's composer asks about. Every card about `itemRef` shows its one conversation. */
-export function useCardAsk({ id, itemRef, about, agents, visible, reviewer }: {
+export function useCardAsk({ id, itemRef, workspaceId, about, agents, visible, reviewer }: {
   id: string;
   itemRef: string;
+  workspaceId?: string | null;
   about: string;
   agents: CardAgent[];
   /** The card as the Assistant knows it. */
@@ -430,7 +431,7 @@ export function useCardAsk({ id, itemRef, about, agents, visible, reviewer }: {
   const ask = useAsk();
   const active = ask.id === id;
   const thread = useCardThread(itemRef, active);
-  useAskTarget({ id, about, answerer: ASSISTANT, agents, busy: thread.running,
+  useAskTarget({ id, about, itemRef, workspaceId, messages: thread.messages, answerer: ASSISTANT, agents, busy: thread.running,
     sharing: agents.length > 1 ? thread.sharing : undefined,
     error: thread.error, onSend: (text, typed, shared, files) => reviewer !== undefined && namedFirst(text) === 'reviewer' ? reviewer(withoutName(text).trim(), files)
       : thread.send(text, typed, [visible], itemRef, shared, files) });

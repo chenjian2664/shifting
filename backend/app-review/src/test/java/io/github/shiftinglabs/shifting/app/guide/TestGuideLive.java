@@ -56,24 +56,49 @@ class TestGuideLive
             assertThat(initial.head()).isEqualTo(patch.head());
             assertThat(initial.chapters().size()).isGreaterThan(1);
             GuideRequest next = new GuideRequest(UUID.randomUUID(), 1, "teach", Optional.of(initial.chapters().get(1).key()), Optional.empty(), Optional.empty(), Optional.empty());
-            GuideLesson expanded = run(agent, scratch, directory, "chapter", new GuideTurn(next, sources, Optional.of(initial), ImmutableList.of()));
+            GuideLesson expanded = run(agent, scratch, directory, "chapter", new GuideTurn(next, sources.continuing(initial), Optional.of(initial), ImmutableList.of()));
             GuideScene scene = expanded.scenes().getLast();
             Cue cue = scene.cues().stream().filter(value -> !value.travel().isEmpty()).findFirst().orElseThrow();
             String arrow = cue.travel().getFirst();
             GuideMoment moment = new GuideMoment(scene.key(), cue.id(), 0.72, Optional.of(arrow), Optional.empty(), Optional.empty(), Optional.empty());
             GuideRequest ask = new GuideRequest(UUID.randomUUID(), 2, "ask", Optional.empty(),
                     Optional.of("Why is this arrow necessary? Replay just this arrow and explain what could go wrong without it."), Optional.empty(), Optional.of(moment));
-            GuideLesson answer = run(agent, scratch, directory, "answer", new GuideTurn(ask, sources, Optional.of(expanded), ImmutableList.of()));
+            GuideLesson answer = run(agent, scratch, directory, "answer", new GuideTurn(ask, sources.continuing(expanded), Optional.of(expanded), ImmutableList.of()));
             assertThat(answer.exchanges().getLast().action()).isEqualTo("replay");
             assertThat(answer.exchanges().getLast().focus()).containsExactly(arrow);
             GuideRequest follow = new GuideRequest(UUID.randomUUID(), 3, "ask", Optional.empty(),
-                    Optional.of("I still don't get it. Show me a smaller example with two name tags in a new diagram. Can equal names keep different spellings?"),
+                    Optional.of("I still don't get it. Take a detour with a simpler analogy and a separate walkthrough."),
                     Optional.of(ask.requestId().toString()), Optional.of(moment));
-            GuideLesson detour = run(agent, scratch, directory, "detour", new GuideTurn(follow, sources, Optional.of(answer), ImmutableList.of()));
+            GuideLesson detour = run(agent, scratch, directory, "detour", new GuideTurn(follow, sources.continuing(answer), Optional.of(answer), ImmutableList.of()));
             assertThat(detour.exchanges().getLast().action()).isEqualTo("detour");
             assertThat(detour.exchanges().getLast().scene()).isPresent();
             assertThat(detour.moment()).contains(moment);
             assertThat(detour.scenes()).isEqualTo(expanded.scenes());
+            GuideRequest experiment = new GuideRequest(UUID.randomUUID(), 4, "ask", Optional.empty(),
+                    Optional.of("Make this interactive. Give me a switch between two inputs and show how that changes the result."),
+                    Optional.of(ask.requestId().toString()), Optional.of(moment));
+            GuideTurn update = new GuideTurn(experiment, sources.continuing(detour), Optional.of(detour), ImmutableList.of());
+            GuideLesson revised = run(agent, scratch, directory, "experiment", update);
+            assertThat(revised.exchanges().getLast().material()).isPresent();
+            assertThat(revised.exchanges().getLast().moment()).isEqualTo(moment);
+            assertThat(revised.scenes()).isEqualTo(detour.scenes());
+            Optional<GuideLesson.Chapter> exercise = initial.chapters().stream().filter(chapter -> chapter.stage().equals(Optional.of("build"))).findFirst();
+            if (exercise.isPresent()) {
+                String key = exercise.orElseThrow().key();
+                GuideLesson built = detour;
+                if (detour.scenes().stream().noneMatch(item -> item.key().equals(key))) {
+                    GuideRequest build = new GuideRequest(UUID.randomUUID(), 4, "teach", Optional.of(key), Optional.empty(), Optional.empty(), Optional.empty());
+                    built = run(agent, scratch, directory, "build", new GuideTurn(build, sources.continuing(detour), Optional.of(detour), ImmutableList.of()));
+                }
+                GuideScene coding = built.scenes().stream().filter(item -> item.key().equals(key)).findFirst().orElseThrow();
+                GuideScene.Workshop workshop = coding.workshop().orElseThrow();
+                GuideMoment edit = new GuideMoment(key, coding.cues().getFirst().id(), 1, Optional.empty(), Optional.of(workshop.reference(1)),
+                        Optional.empty(), Optional.empty(), Optional.of(1));
+                GuideRequest clarify = new GuideRequest(UUID.randomUUID(), 5, "ask", Optional.empty(),
+                        Optional.of("Explain the first edit. What would still be broken without it?"), Optional.empty(), Optional.of(edit));
+                GuideLesson explained = run(agent, scratch, directory, "edit", new GuideTurn(clarify, sources.continuing(built), Optional.of(built), ImmutableList.of()));
+                assertThat(explained.exchanges().getLast().moment()).isEqualTo(edit);
+            }
         }
     }
 

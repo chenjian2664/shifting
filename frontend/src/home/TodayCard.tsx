@@ -220,7 +220,7 @@ function PickHead({ item, group, about, today, hold, acting, failed, cardHead, h
   const subject = { verdict: item.title, itemKey: pickShort(item, key), by: [tag.label, item.size === null ? null : `size ${item.size}`, key].filter(Boolean).join(' · '), refs: pickRefs(item, key) };
   const held = (words: HoldWords, run: () => Promise<void>) => hold(`pick:${item.ref}`, words, subject, run);
   const { viewer } = useAsk();
-  const ask = useCardAsk({ id: `pick:${item.ref}`, itemRef: item.ref, visible: `pick:${item.ref}`,
+  const ask = useCardAsk({ id: `pick:${item.ref}`, itemRef: item.ref, workspaceId: item.target.workspaceId, visible: `pick:${item.ref}`,
     agents: cardAgents(item.ref, item.author != null && item.author.toLowerCase() === viewer?.login.toLowerCase()), about: aboutItem(item, key) });
   const primary = () => {
     if (step.opens) { step.run(); return; }

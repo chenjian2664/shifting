@@ -356,6 +356,23 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const before = asked.length;
       await send();
       assert(asked.length === before, 'A picture alone asks nothing');
+      const lessons: Parameters<Bridge['startGuide']>[] = [];
+      Object.assign(window.bridge, {
+        getGuide: async () => ({ version: 0, lesson: null, running: null, failure: null }),
+        startGuide: async (...args) => { lessons.push(args); throw new Error('Cannot open this lesson'); },
+      } satisfies Pick<Bridge, 'getGuide' | 'startGuide'>);
+      changeInput(field(), 'Help me understand this comment');
+      await settle();
+      button(host, 'Start lesson').click();
+      await until(() => lessons.length === 1, 'Learn must receive the private question');
+      const [subject, request, files] = lessons[0];
+      assert('repo' in subject && subject.head === detail.headSha && subject.number === detail.number && subject.workspaceId === 'workspace-1'
+        && request.action === 'open' && request.context?.includes('Rename `helper`') && request.context.includes('src/Owner.java')
+        && JSON.stringify(files) === JSON.stringify([SHOT]), 'Teach from the selected comment, its file and the attached picture');
+      fixtureElement<HTMLButtonElement>('dialog [aria-label="Back to conversation"]').click();
+      await settle();
+      assert(asked.length === before && field().value === 'Help me understand this comment' && waitingFiles(host) === 1 && !gone.length,
+        'A failed lesson keeps the original draft without sending it to the agent');
       changeInput(field(), 'Is this what they mean?');
       await settle();
       bridge.askTaskDiscussionComment = async () => { throw new Error('Model haiku does not accept images'); };

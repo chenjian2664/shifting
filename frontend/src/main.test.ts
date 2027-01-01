@@ -165,6 +165,39 @@ it('keeps Guide requests on the selected revision and sends only the submitted q
   expect(fetch).toHaveBeenLastCalledWith(url, expect.objectContaining({ method: 'PUT', body: JSON.stringify(saved) }));
 });
 
+it('keeps lesson topics out of URLs, pins saved PRs and only opens library entries from this workspace', async () => {
+  await startMain();
+  const workspaceId = 'space/one';
+  const url = 'http://127.0.0.1:9527/api/workspaces/space%2Fone/guides';
+  const view = { version: 0, lesson: null, running: null, failure: null };
+  const fetch = vi.fn(async () => Response.json(view));
+  vi.stubGlobal('fetch', fetch);
+  const topic = { workspaceId, topicId: 'e267fb99-26d0-4885-9e19-edd95a0c520e' };
+  const task = { workspaceId, taskId: 'task/one' };
+  const page = { workspaceId, artifactId: 'a & b', pageId: 'v/1' };
+  const pr = { workspaceId, repo: 'owner/project', number: 7, head: 'abc', revision: 'def', lessonId: 'a2281476-57f8-4db5-8a16-b490a4ca80ed' };
+  const entries = [topic, task, page, pr].map(subject => ({ subject, title: 'Why does this change work?', head: 'abc', questions: 3, updatedAt: new Date(0).toISOString() }));
+  const list = desktop.handlers.get('guides:list');
+  fetch.mockResolvedValueOnce(Response.json(entries));
+  expect(await list?.({}, workspaceId)).toEqual(entries);
+  expect(fetch).toHaveBeenLastCalledWith(`${url}/library`, expect.anything());
+  const get = desktop.handlers.get('guides:get');
+  await get?.({}, task);
+  expect(fetch).toHaveBeenLastCalledWith(`${url}?taskId=task%2Fone`, expect.anything());
+  await get?.({}, page);
+  expect(fetch).toHaveBeenLastCalledWith(`${url}?artifactId=a+%26+b&pageId=v%2F1`, expect.anything());
+  await get?.({}, pr);
+  expect(fetch).toHaveBeenLastCalledWith(`${url}?repo=owner%2Fproject&number=7&head=abc&revision=def&lessonId=${pr.lessonId}`, expect.anything());
+  const request = { requestId: 'b7402be4-c01e-492c-a38b-2af68a1f929c', version: 0, action: 'open', question: 'When does a retry help?' };
+  await desktop.handlers.get('guides:start')?.({}, { ...topic, draft: 'unsent' }, { ...request, privateDraft: 'private' });
+  expect(fetch).toHaveBeenLastCalledWith(`${url}?topicId=${topic.topicId}`, expect.objectContaining({ method: 'POST', body: JSON.stringify(request) }));
+  const saved = { version: 1, recall: '', moment: { scene: 'map', cue: 'read', progress: 1 }, interaction: 'practice' };
+  await desktop.handlers.get('guides:recall')?.({}, topic, saved);
+  expect(fetch).toHaveBeenLastCalledWith(`${url}?topicId=${topic.topicId}`, expect.objectContaining({ method: 'PUT', body: JSON.stringify(saved) }));
+  fetch.mockResolvedValueOnce(Response.json(entries));
+  await expect(list?.({}, 'other')).rejects.toThrow('Malformed guide subject');
+});
+
 it('scopes composer suggestions and encodes literal searches and pages', async () => {
   await startMain();
   const fetch = vi.fn(async () => new Response('[]'));

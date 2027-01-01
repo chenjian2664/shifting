@@ -6,7 +6,7 @@
  *     http://www.apache.org/licenses/LICENSE-2.0
  */
 
-/* Artifacts: the list, then a conversation with its page beside it. The page is a native view laid over .artifacts-page__view. */
+/* Learn's lists, then a conversation with its page beside it. The page is a native view laid over .artifacts-page__view. */
 .artifacts-page {
   --artifacts-hair: var(--border);
   display: flex;
@@ -35,7 +35,9 @@
   min-width: 0;
   flex: 1;
   overflow: hidden;
+  margin: 0;
   padding-left: var(--space-0-5);
+  font-size: inherit;
   font-size: var(--ui-font-size);
   font-weight: var(--font-weight-medium);
   text-overflow: ellipsis;
@@ -77,6 +79,17 @@
 /* With nothing listed yet, the box waits in the middle of the page, as a new task's does. */
 .artifacts-list.is-empty { margin: auto; }
 
+.artifacts-lessons__heading {
+  margin: 0;
+  font: var(--action-font);
+}
+
+.artifacts-lessons__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .artifacts-rows {
   display: flex;
   flex-direction: column;
@@ -98,6 +111,35 @@
 }
 
 .artifacts-row:hover { background: var(--hover); }
+
+.artifacts-lesson {
+  position: relative;
+  display: flex;
+  height: 40px;
+  align-items: center;
+  box-sizing: border-box;
+  gap: var(--space-3);
+  padding-right: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.artifacts-lesson .artifacts-row {
+  height: 100%;
+  min-width: 0;
+  flex: 1;
+  border: 0;
+}
+
+/* Keep the whole row clickable, with a separate target for its source page. */
+.artifacts-lesson .artifacts-row::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.artifacts-lesson .artifacts-row:hover { background: transparent; }
+.artifacts-lesson:has(.artifacts-row:hover) { background: var(--hover); }
+.artifacts-lesson [data-slot="button"] { position: relative; }
 
 .artifacts-row__icon {
   width: 16px;

@@ -25,6 +25,7 @@ import { useWorkSearch } from '../agents/useWorkSearch';
 import Composer from '../Composer';
 import { laneModels } from '../settings/model';
 import { useNow } from '../useNow';
+import { useComposerLesson } from './guide/useComposerLesson';
 import { ask, changeTalk, letGo, MOST_WORDS, pickName, restTalk, say, stop, talkOf, taskOf, useTalk, whatIsLeft, type Talk } from './nextTaskTalk';
 import type { NextTaskDraft, StepAction, StepPull } from './steps';
 
@@ -48,13 +49,23 @@ export default function NextTaskFields({ id, saved, action, busy, workspaceId, p
   useEffect(() => () => restTalk(id, start), [id, start]);
   const talk = useTalk(id) ?? start;
   const change = (next: Partial<Talk>) => changeTalk(id, start, next);
+  const { number } = pull;
+  const learn = useComposerLesson({
+    subject: number === undefined ? null : { workspaceId, topicId: '' },
+    pull: number === undefined ? undefined : { number },
+    title: pull.title,
+    backLabel: 'Back to next task',
+    context: () => [talk.draft?.title, (talk.draft?.text ?? saved.text).slice(0, 2000),
+      ...talk.said.slice(-4).map(message => `${message.role}: ${message.text.slice(0, 700)}`)].filter(Boolean).join('\n'),
+  });
+  const learning = number !== undefined && learn.matches(talk.words);
   const preferred = useRef(action.agent === null || action.model === null ? undefined : { laneId: action.agent, model: action.model, effort: action.effort });
   const choice = useLaunchChoice(workspaceId, preferred.current);
   const providers = choice.providers === null ? null : itemStartProviders(choice.providers, workspaceId);
   const picked = launchReady(providers, choice.laneId, choice.model);
   const { laneId, model, effort } = choice.launch;
   // An answer can have come while the form was away.
-  const task = useMemo(() => taskOf(talk, action), [talk, action]);
+  const task = useMemo(() => taskOf(learning ? { ...talk, words: start.words } : talk, action), [talk, action, learning, start.words]);
   useEffect(() => {
     const next = { ...action, ...task, ...picked ? { agent: laneId, model, effort } : {} };
     if (JSON.stringify(next) !== JSON.stringify(action)) onChange(next);
@@ -62,14 +73,19 @@ export default function NextTaskFields({ id, saved, action, busy, workspaceId, p
 
   const input = useRef<HTMLTextAreaElement>(null), log = useRef<HTMLDivElement>(null);
   const waiting = talk.answering !== null, talked = talk.said.length > 0 || talk.draft !== null;
-  const search = useWorkSearch({ draft: talk.words, onDraftChange: words => change({ words }), inputRef: input, workspaceId, disabled: busy });
+  const search = useWorkSearch({ draft: talk.words, onDraftChange: words => change({ words }), inputRef: input, workspaceId, disabled: busy, learn: number !== undefined });
   const now = useNow(waiting);
-  const { number } = pull;
   const writer = { agent: laneId, model, effort };
-  const can = number !== undefined && picked && !busy && !waiting && !search.open && talk.words.length <= MOST_WORDS;
+  const can = number !== undefined && !busy && !search.open && (learning || (picked && !waiting && talk.words.length <= MOST_WORDS));
   // The button that was pressed goes, and the keyboard goes on in the box. Else the next Escape would reach the page around the form.
   const inBox = (act: () => void) => () => { input.current?.focus(); act(); };
-  const send = (left: string) => { if (can) say(id, start, { workspaceId, number }, writer, left); };
+  const send = (left: string) => {
+    if (!can) return;
+    if (learn.start(talk.words, () => {
+      if (input.current?.value === search.box.value) change({ words: talked ? '' : start.words });
+    })) return;
+    say(id, start, { workspaceId, number }, writer, left);
+  };
   const again = () => { if (number !== undefined) void ask(id, { workspaceId, number }, writer); };
   // What was just said, and then its answer, is in sight. A form that opens again stays where it is.
   const count = useRef(talk.said.length);
@@ -81,6 +97,7 @@ export default function NextTaskFields({ id, saved, action, busy, workspaceId, p
   const empty = talk.words.trim() === '';
   const last = talk.said.findLast(said => said.role === 'AGENT');
   return <>
+    {learn.reader}
     {talked && <div ref={log} className="pull-step__talk" role="log" aria-label="Talk about the next task">
       {talk.said.map((said, index) => said.role === 'USER' ? <div key={index} className="agt-user"><div className="agt-user__bubble"><PickedText text={said.text} /></div></div>
         : <div key={index} className="pull-step__answer">{said === last && said.read !== undefined && <small>{readWords(said.read)}</small>}<AgentWords text={said.text} /></div>)}
@@ -93,9 +110,10 @@ export default function NextTaskFields({ id, saved, action, busy, workspaceId, p
     {!talked ? <Composer {...box} variant="fat" aria-label="What the next task should do" placeholder="What should the next task do? Add a ticket or an issue with +"
         onSubmit={() => send(whatIsLeft(pull))} submitEnabled={can && !empty} submitShortcut={number === undefined ? 'mod-enter' : 'enter'} showSubmit={false}
         trailingActions={number !== undefined && <Button variant="outline" size="xs" type="button" disabled={!can} onClick={inBox(() => send(whatIsLeft(pull)))}
-          title={empty ? 'Looks for what is left open here' : 'Has the agent write the task down with you (Enter)'}>Talk it over</Button>}>{search.add}</Composer>
+          title={learning ? 'Start lesson (Enter)' : empty ? 'Looks for what is left open here' : 'Has the agent write the task down with you (Enter)'}>{learning ? 'Start lesson' : 'Talk it over'}</Button>}>{search.add}</Composer>
       : number !== undefined && <Composer {...box} variant="thin" aria-label="Ask for a change" placeholder={talk.draft === null ? 'Say what should come next' : 'Ask for a change'} maxLength={MOST_WORDS}
-        onSubmit={() => send('')} submitEnabled={can && !empty} showSubmit={!waiting} submitLabel="Send to the agent" submitTitle="Send (Enter)" add={search.add}
+        onSubmit={() => send('')} submitEnabled={can && !empty} showSubmit={learning || !waiting} submitLabel={learning ? 'Start lesson' : 'Send to the agent'}
+        submitTitle={learning ? 'Start lesson (Enter)' : 'Send (Enter)'} submitContent={learning ? 'Learn' : undefined} add={search.add}
         who={waiting ? <StopButton variant="thin" label="Stop this answer" onStop={() => stop(id)} /> : undefined} />}
     {providers !== null && <div className="pull-step__agent"><ComposerModelControls models={laneModels(providers, choice.laneId)} model={choice.model} effort={choice.effort} providers={providers} laneId={choice.laneId}
       disabled={busy || waiting} modelLabel="Model and effort" onSelectProvider={choice.onSelectLane} onSelectModel={(next, level) => { choice.onSelectModel(next); choice.onSelectEffort(level ?? ''); }} /></div>}

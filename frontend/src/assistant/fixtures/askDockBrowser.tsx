@@ -17,7 +17,8 @@ import { composerReads } from '../../fixtures/composerReads';
 import { assert, button, changeInput, controlTimers, element, otherKey, press as pressOn, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { About } from '../../ContextChip';
-import type { AssistantSummaryDto, Bridge, WorkspaceDto } from '../../types';
+import type { AssistantSummaryDto, Bridge, PullRequestDetailDto, WorkspaceDto } from '../../types';
+import type { GuideRequest, GuideSubject } from '../../pulls/guide/contracts';
 import { refreshRunningTasks } from '../../agents/RunningTasks';
 import { forgetCached, setCached } from '../../dataCache';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
@@ -49,11 +50,11 @@ const MAIL: About = { kind: 'mail', name: 'Nightly build', detail: 'from Ana', w
 let goTo: (onScreen: string | null) => void;
 const NIGHTLY: AssistantSummaryDto = { id: 'c9', title: 'The nightly build', updatedAt: new Date().toISOString(), running: false };
 /** The bar over a page, as the app docks it. */
-async function openBar(talk: ReturnType<typeof answering>, onScreen: string | null = null): Promise<() => void> {
+async function openBar(talk: ReturnType<typeof answering>, onScreen: string | null = null, workspaceId?: string): Promise<() => void> {
   window.bridge = { ...composerReads, ...talk.bridge, listWorkspaces: async () => [] } as unknown as Bridge;
   const { root, dispose } = createFixtureRoot();
   goTo = next => flushSync(() => root.render(<div className="browser-workspace"><div className="ask-dock">
-    <AskBar chatEnabled notices={[]} onScreen={next} onLeaveWebPage={() => {}} onPage={() => {}} onOpened={() => {}} onActive={() => {}} />
+    <AskBar chatEnabled notices={[]} workspaceId={workspaceId} onScreen={next} onLeaveWebPage={() => {}} onPage={() => {}} onOpened={() => {}} onActive={() => {}} />
   </div></div>));
   goTo(onScreen);
   focusAskBar(true);
@@ -824,6 +825,82 @@ async function opensNoListByItself(): Promise<void> {
   finally { view.dispose(); }
 }
 
+async function learnsInPlace(): Promise<void> {
+  const talk = answering();
+  const dispose = await openBar(talk, 'task:t1', 'w1');
+  const starts: { subject: GuideSubject; request: GuideRequest }[] = [];
+  const blank = { version: 0, lesson: null, failure: null, running: null };
+  window.bridge.getGuide = async () => blank;
+  window.bridge.startGuide = async (subject, request) => { starts.push({ subject, request }); return { ...blank, running: request.requestId }; };
+  try {
+    changeInput(field(), 'Teach me how to check this result');
+    enter(field());
+    await until(() => starts.length === 1, 'A teaching request starts Learn in the task');
+    const first = starts[0];
+    assert('taskId' in first.subject && first.subject.taskId === 't1' && first.subject.workspaceId === 'w1' && !talk.sent.length,
+      'The task is the source of the lesson, and is not sent a turn');
+    button('Back to conversation').click(); await settle();
+    goTo('pr:owner/repo#47');
+    const head = 'a'.repeat(40);
+    window.bridge.getWorkspace = async id => ({ id, monitoredOwner: 'owner', monitoredRepo: 'repo',
+      hostingServer: { provider: 'GITHUB', webBaseUrl: 'https://github.com' } } as WorkspaceDto);
+    const preview = Promise.withResolvers<PullRequestDetailDto>();
+    let reading = false;
+    window.bridge.fetchPullRequestDetailByRef = () => { reading = true; return preview.promise; };
+    changeInput(field(), '/learn this review'); enter(field());
+    await until(() => reading, 'Read the current PR before starting a lesson');
+    goTo('task:t2');
+    preview.resolve({ repo: 'owner/repo', number: 47, headSha: head } as PullRequestDetailDto);
+    await settle();
+    assert(starts.length === 1 && field().value === '/learn this review' && !document.querySelector('dialog:modal'),
+      'Moving away while the PR loads cancels that launch and retains the question');
+    goTo('pr:owner/repo#47');
+    window.bridge.fetchPullRequestDetailByRef = async (repo, number, route) => {
+      assert(route === 'w1', 'Read the revision in the active workspace');
+      return { repo, number, headSha: head } as PullRequestDetailDto;
+    };
+    await ask(talk, field(), 'Why does this retry?');
+    talk.take(); await settle();
+    talk.reply('A retry protects the checkpoint.');
+    await until(() => panel()?.textContent?.includes('protects the checkpoint') === true, 'The regular chat reply is visible');
+    const reply = element<HTMLTextAreaElement>('[aria-label="Ask a follow-up"]');
+    changeInput(reply, '/learn the new code path'); enter(reply);
+    await until(() => starts.length === 2, 'A follow-up can start a lesson too');
+    const { subject, request } = starts[1];
+    assert('number' in subject && subject.number === 47 && subject.head === head && subject.workspaceId === 'w1', 'The lesson opens at the visible PR revision');
+    assert(request.action === 'open' && request.question === 'the new code path' && request.context?.includes('Why does this retry?')
+      && request.context.includes('protects the checkpoint') && talk.sent.length === 1, 'The lesson receives recent messages without sending a follow-up');
+    button('Back to conversation').click(); await settle();
+    assert(panel() !== null && reply.value === '/learn the new code path', 'Closing before a save preserves both the answer and the draft');
+    window.bridge.listWorkspaces = async () => [{ id: 'w2', monitoredOwner: 'owner', monitoredRepo: 'other' }] as WorkspaceDto[];
+    changeInput(reply, '@repo-other /learn logs'); enter(reply);
+    await until(() => starts.length === 3, 'The explicitly named repository is used');
+    const elsewhere = starts[2];
+    assert(elsewhere.subject.workspaceId === 'w2' && 'topicId' in elsewhere.subject && elsewhere.request.action === 'open'
+      && !elsewhere.request.context, 'An explicit workspace change leaves the original PR and its chat behind');
+  }
+  finally { keepUnsentWords(NEW, ''); dispose(); }
+}
+
+async function choosesLessonWorkspace(): Promise<void> {
+  const talk = answering();
+  const dispose = await openBar(talk);
+  try {
+    window.bridge.listWorkspaces = async () => [{ id: 'w1', monitoredOwner: 'owner', monitoredRepo: 'repo' }] as WorkspaceDto[];
+    changeInput(field(), '/learn'); enter(field()); await settle();
+    assert(!talk.sent.length && button('Start lesson').disabled && document.body.textContent?.includes('Choose a repository for this lesson.'),
+      'The global command waits for an explicit repository and is never sent as chat');
+    button('Repository: Any repository').click();
+    await until(() => document.querySelector('[role="option"][aria-selected="false"]') !== null, 'A repository can be picked');
+    element('[role="option"][aria-selected="false"]').click(); await settle();
+    enter(field());
+    await until(() => document.querySelector('[aria-label="Learning goal"]') !== null, 'The learner can name a topic');
+    button('Cancel', element('dialog:modal')).click(); await settle();
+    assert(field().value === '/learn' && !talk.sent.length, 'Cancel keeps the command in the bar');
+  }
+  finally { keepUnsentWords(NEW, ''); dispose(); }
+}
+
 export const run = () => runScenarios([
   ['The bar says what an answer takes, and grows to it', growsToTheAnswer],
   ['A question that could not go is back in the field', comesBackToTheField],
@@ -847,4 +924,6 @@ export const run = () => runScenarios([
   ['An answered task does not count, until its answer could not go', followsTheAnswer],
   ['Nor does one that was set aside on Home', leavesOutWhatWasSetAside],
   ['The list never opens by itself', opensNoListByItself],
+  ['Asks for a lesson about the visible task or pull request, with recent conversation', learnsInPlace],
+  ['A global learning command waits for the learner to choose a workspace', choosesLessonWorkspace],
 ]);

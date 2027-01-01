@@ -14,7 +14,7 @@
 import { ArrowRight, Circle, CircleCheck, Columns2, Diamond, Layers, Square } from 'lucide-react';
 import { Fragment, useId, useMemo, type CSSProperties } from 'react';
 import type { GuideCue, GuideScene } from './contracts';
-import { comparedExamples, diagramGroups, diagramPath } from './diagramLayout';
+import { diagramGroups, diagramPath } from './diagramLayout';
 import { guideFrame, type GuidePlayer } from './player';
 import './GuideDiagram.css';
 
@@ -24,10 +24,9 @@ type DiagramProps = {
   counts: ReadonlyMap<string, number>;
   /** Without it the figure can be looked at and not asked about. */
   onSelect?: (id: string) => void;
-  /** One of a comparison's two examples, when each has a place of its own. */
-  part?: number;
 };
 
+const roles = { input: 'Input', step: 'Step', decision: 'Decision', check: 'Check', output: 'Result' };
 const icons = { input: Circle, step: Layers, decision: Diamond, check: CircleCheck, output: Columns2 };
 
 // Prefer word boundaries inside long identifiers to clipping or breaking a symbol mid-word.
@@ -38,10 +37,10 @@ function breakable(text: string) {
 
 const between = (edge: GuideCue['edges'][number]) => edge.from + ':' + edge.to;
 
-export default function GuideDiagram({ player, voice, counts, onSelect, part }: DiagramProps) {
+export default function GuideDiagram({ player, voice, counts, onSelect }: DiagramProps) {
   const { scene, replay } = player;
   const { cue, focus, travel, previous, motion } = guideFrame(player, voice);
-  const groups = useMemo(() => part === undefined ? diagramGroups(scene) : comparedExamples(scene)?.slice(part, part + 1) ?? null, [scene, part]);
+  const groups = useMemo(() => diagramGroups(scene), [scene]);
   const drawn = new Set(groups?.flat(2).map(node => node.id));
   const edges = groups ? cue.edges.filter(edge => drawn.has(edge.from)) : cue.edges;
   // By what it connects: an idea may give an arrow of the one before it another id.
@@ -66,16 +65,17 @@ export default function GuideDiagram({ player, voice, counts, onSelect, part }: 
     const arriving = !replay && motion < 1 && value !== old && cue.edges.some(edge => edge.to === id && travel.includes(edge.id));
     const dimmed = value === undefined && !active(id) && !cue.edges.some(edge => edge.from === id || edge.to === id);
     const text = arriving && old && motion < 0.75 ? old : value;
-    return <button type="button" className="gd-node" key={id} {...controls(id, `${label} (${id})${text ? ' · ' + text : ''}`)}
+    return <button type="button" className="gd-node" key={id} {...controls(id, `${label} (${roles[role]})${text ? ' · ' + text : ''}`)}
       data-pending={dimmed || undefined} title={onSelect && `Ask about ${label}`}>
-      <span className="gd-id"><Icon size={14} aria-hidden="true" />{id}</span>
+      <span className="gd-id"><Icon size={14} aria-hidden="true" />{roles[role]}</span>
       <span className="gd-name">{breakable(label)}</span>
       {text && <span className="gd-value" style={arriving && text === value ? { opacity: 0.5 + 0.5 * motion } : undefined}>{breakable(text)}</span>}
       {badge(id)}
     </button>;
   };
 
-  const arrowName = (edge: GuideCue['edges'][number]) => `Arrow from ${edge.from} to ${edge.to}${edge.label ? ' · ' + edge.label : ''}`;
+  const nodeName = (id: string) => scene.nodes.find(node => node.id === id)?.label;
+  const arrowName = (edge: GuideCue['edges'][number]) => `Arrow from ${nodeName(edge.from)} to ${nodeName(edge.to)}${edge.label ? ' · ' + edge.label : ''}`;
   const graph = (layers: GuideScene['nodes'][]) => layers.map((layer, index) => {
     const next = layers[index + 1];
     return <Fragment key={layer[0].id}>
@@ -109,7 +109,7 @@ export default function GuideDiagram({ player, voice, counts, onSelect, part }: 
       {groups.map(layers => <div key={layers[0][0].id} className="gd-graph" data-depth={layers.length}>{graph(layers)}</div>)}
     </div> : <div className="gd-grid">{scene.nodes.map(nodeButton)}</div>}
     {edges.length > 0 && <div className="gd-key">{edges.map(edge => {
-      const route = <><span>{edge.from}</span><ArrowRight size={12} aria-hidden="true" /><span>{edge.to}</span></>;
+      const route = <><span>{nodeName(edge.from)}</span><ArrowRight size={12} aria-hidden="true" /><span>{nodeName(edge.to)}</span></>;
       return groups
         ? <label key={edge.id} htmlFor={group + edge.id} className="gd-label" data-active={active(edge.id) || undefined}>
           <span className="gd-number">{paths.indexOf(between(edge)) + 1}</span>{edge.label ?? route}

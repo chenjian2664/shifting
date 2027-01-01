@@ -238,6 +238,9 @@ const capture = async name => {
 // A native view in a hidden window may never finish loading; this one is shown, but transparent and click-through.
 window.setOpacity(0); window.setIgnoreMouseEvents(true); window.showInactive();
 await inApp('ArtifactTests.render()');
+await until(async () => (await text('.artifacts-lesson')).length === 2, 'saved lessons');
+await capture('lessons');
+await press('Pages & chats');
 
 const rows = await until(async () => { const titles = await text('.artifacts-row'); return titles.length === 3 && titles; }, 'the list');
 await capture('list');
@@ -359,18 +362,18 @@ const refused = await until(() => inApp("document.querySelector('.artifacts-noti
 const kept = await inApp('document.querySelector(\\'textarea[aria-label="Message the agent"]\\').value');
 busy = false;
 
-await click('[aria-label="Back to Artifacts"]');
+await click('[aria-label="Back to Learn"]');
 const counted = await until(async () => { const titles = await text('.artifacts-row'); return titles.length === 3 && titles; }, 'the list again');
 const hiddenOnList = await until(() => !artifactView.view.getVisible(), 'the page to hide');
 
 await open('Snapshots and manifests');
 const missing = await until(() => inApp("document.querySelector('.artifacts-page__view [role=alert]')?.textContent ?? ''"), 'the missing page');
-await click('[aria-label="Back to Artifacts"]');
+await click('[aria-label="Back to Learn"]');
 await open('Explain manifests');
 const failure = await until(() => inApp("document.querySelector('.agt-receipt__why')?.textContent ?? ''"), 'the failure');
 await capture('failure');
 
-await click('[aria-label="Back to Artifacts"]');
+await click('[aria-label="Back to Learn"]');
 await type('Message the agent', 'Where are dynamic filters applied?');
 await send('Send message');
 const started = await until(async () => { const bubbles = await text('.agt-user__bubble'); return bubbles.length === 1 && bubbles; }, 'the new conversation');
@@ -393,6 +396,11 @@ ${errorMessage}
 ${ipcFailure}
 const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args).catch(failure => { throw ipcFailure(failure); });
 contextBridge.exposeInMainWorld('bridge', {
+  listGuides: async workspaceId => [
+    { subject: { workspaceId, artifactId: 'a1', pageId: 'v1' }, title: 'How a reader skips deleted rows', updatedAt: new Date(Date.now() - 720000).toISOString(), questions: 2 },
+    { subject: { workspaceId, topicId: 'snapshots' }, title: 'From a snapshot to its data files', updatedAt: new Date(Date.now() - 39600000).toISOString(), questions: 1 },
+  ],
+  getModelSettings: async () => null,
   listArtifacts: id => invoke('fixture:list', id),
   startArtifact: (id, text) => invoke('fixture:start', id, text),
   viewArtifact: (id, artifactId) => invoke('fixture:view', id, artifactId),

@@ -17,14 +17,17 @@ import ArtifactsPage, { openArtifact } from './ArtifactsPage';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-it('keeps the box at the top until it knows that nothing is listed', () => {
+it('opens Learn with lessons first and pages and chats one click away', () => {
   vi.stubGlobal('window', { innerWidth: 1280 });
-  expect(renderToStaticMarkup(<ArtifactsPage workspaceId="w1" />)).toContain('class="artifacts-list"');
+  const markup = renderToStaticMarkup(<ArtifactsPage workspaceId="w1" />);
+  expect(markup).toContain('aria-label="Lesson topic"');
+  expect(markup).toContain('Pages &amp; chats');
+  expect(markup).not.toContain('Artifacts');
 });
 
 describe('a conversation started from Home', () => {
 
-  it('opens in its own workspace’s Artifacts', () => {
+  it('opens in Learn in its own workspace', () => {
     const location = { hash: '' };
     vi.stubGlobal('window', { location, innerWidth: 1280, dispatchEvent: () => true });
     openArtifact('w1', 'a1', {
@@ -32,7 +35,7 @@ describe('a conversation started from Home', () => {
       offers: [], pages: [], questions: [], pendingApprovals: [],
     });
     expect(location.hash).toBe('#/workspaces/w1/artifacts');
-    expect(renderToStaticMarkup(<ArtifactsPage workspaceId="w2" />)).toContain('aria-label="Artifacts"');
+    expect(renderToStaticMarkup(<ArtifactsPage workspaceId="w2" />)).toContain('aria-label="Learn"');
     expect(renderToStaticMarkup(<ArtifactsPage workspaceId="w1" />)).toContain('aria-label="What is a checkpoint?"');
   });
 });

@@ -221,7 +221,8 @@
               </li>
               <li>
                 The chat icon, <strong>Ask about it</strong>, opens the brief's
-                conversation in Artifacts.
+                conversation in <strong>Learn → Pages &amp; chats</strong>
+                at the selected version.
               </li>
             </ol>
             <p>
@@ -239,57 +240,118 @@
           <section id="pr-guide">
             <h2>Learn how a pull request works</h2>
             <p>
-              Watch the repository and choose a ready Development model. The
-              guide is a short book about one pull request, written from its
-              description and a sample of its patch. It runs no code: a test it
-              shows tells you what the test checks, not whether it passed.
+              Watch the repository and choose a ready
+              <strong>Development</strong> model. In <strong>Agent
+              review</strong>, choose <strong>Open</strong> beside <strong>Guide
+              me</strong>. Shifting prepares the first example and a list of
+              topics. You can leave and come back. Choose <strong>Resume
+              guide</strong> to continue, or <strong>New lesson</strong> inside
+              the reader to set a different goal. Tell it what you already know
+              and what you need to decide.
+            </p>
+            <p>
+              You can also start in a workspace, development or private review
+              conversation. Try “I know the basics. Walk me through this change
+              so I can review it.” When the send action says <strong>Learn</strong>,
+              press Return to open the lesson. Use <code>/learn</code> by itself
+              to enter a goal, or type <code>/learn PR #42</code> in the workspace
+              that watches the repository. Short questions such as “What is a
+              snapshot?” stay in chat. Close the lesson to return to the same
+              conversation.
+            </p>
+            <p>
+              Each new goal gets its own lesson. <strong>Sources</strong> keeps
+              an excerpt of the conversation or selection that helped start it.
+              Files added to the opening request go to the model for that step
+              only.
+            </p>
+            <p>
+              Try changing an input in an interactive example. Choose
+              <strong>Ask for a change</strong> and describe what you want to
+              see, for example “Add a switch that shows which rows reach each
+              step.” On a topic without an example, try <strong>Make this
+              interactive</strong>. The teacher can add a new version beside
+              the original. The current inputs are saved with your question
+              and shared with the teacher. In <strong>Questions</strong>,
+              choose <strong>Restore inputs</strong> to reproduce what you saw
+              or <strong>Open version</strong> to try the teacher’s revision.
+              <strong>Activity</strong> records the changes.
+            </p>
+            <p>
+              For a large change, start with <strong>Learn the basics</strong> and
+              follow one example through <strong>Trace execution</strong>. When
+              the patch includes code and tests, look for <strong>Write the
+              code</strong>. In a <strong>Coding exercise</strong>, try the test
+              in your checkout, predict why it fails, then reveal each change and
+              choose <strong>Show how to verify</strong>. Use <strong>Ask</strong>
+              beside a test or change to discuss that part. Shifting leaves your
+              checkout untouched. In <strong>Review the change</strong>, use the
+              same checks to question the implementation. You can jump straight
+              to any topic.
             </p>
             <ol>
               <li>
-                Choose <strong>Agent review</strong>, then <strong>Open</strong>
-                beside <strong>Guide me</strong>. The cover draws the changed
-                files by size. Writing the first chapter can take a few minutes,
-                and you can leave the page.
+                In <strong>Read</strong>, switch cases to compare exact inputs
+                and expected results. <strong>Check this case</strong> drafts a
+                question about the closest passing and failing tests. Choose a
+                step or use the arrow keys to follow the diagram. Pick a topic
+                to prepare it. In a narrow pane, open <strong>Topics</strong> to
+                see the list.
               </li>
               <li>
-                Open the contents and pick a chapter. Its text is on the left
-                and its figure on the right. Pick an idea, and the text, the
-                figure and the code move together. Turn pages with their outer
-                edge, the marks under the book, or ← and →. Choose
-                <strong>Write this chapter</strong> on a page that isn't
-                written yet.
+                Select a box, arrow or step, or press <strong>?</strong>. The
+                question field shows what you're asking about. Add files or
+                photos with <strong>+</strong>. Attachments go with that
+                question only. Keep reading while the answer is prepared.
               </li>
               <li>
-                To ask, pick a box, an arrow or a line number, or choose
-                <strong>Ask</strong>. Use <strong>+</strong> to add files or
-                photos to the question. For a smaller example, the guide folds
-                an extra page out beside the figure. Every answer stays under
-                <strong>Questions</strong> at the back.
+                In <strong>Sources</strong>, see how many files the lesson cites
+                and inspect open review discussions. Use <strong>Only uncited
+                files</strong> to find changes to explore next. Pick a filename
+                to draft a question, or choose a line number to ask about that
+                line. Examples are illustrations. A test excerpt shows what the
+                test checks. Shifting does not run it. <strong>Draft
+                comment</strong> creates a private review draft that you can
+                review and submit separately.
               </li>
               <li>
-                Write private thoughts in <strong>Your notes</strong>; the guide
-                never reads them. What you save in <strong>What to keep</strong>
-                shows in Agent review and goes with your next questions. To turn
-                a line into a review comment, choose
-                <strong>Draft comment</strong> in <strong>Sources</strong>.
-                Review and submit comments separately.
+                <strong>Saved answer</strong> opens the discussion for a step.
+                <strong>Questions</strong> keeps all answers together with their
+                follow-ups. <strong>Show in lesson</strong> returns to the
+                original example or line. If you stopped a question, use
+                <strong>Retry question</strong> to ask it again without the
+                original attachments.
+              </li>
+              <li>
+                <strong>Notes</strong> stays private. Use
+                <strong>Recall</strong> to save key points for future questions.
+                Under <strong>Check your understanding</strong>, pick a
+                prediction to revisit it and choose <strong>Try again</strong>
+                to practice. <strong>Activity</strong> shows your progress,
+                attempts, questions and feedback. <strong>Finish lesson</strong>
+                records completion without changing the review.
               </li>
             </ol>
             <p>
-              When new commits arrive, the guide you are reading stays open and
-              shows <strong>New commits</strong>. You can finish reading it, but
-              not ask in it. <strong>Write a new guide</strong> starts one for
-              the new revision, and offers what you kept and your notes from the
-              last one.
+              After a push, <strong>New commits</strong> lets you start at the
+              new revision. Older lessons stay readable. Open <strong>Learn
+              → Lessons</strong> in the workspace to find saved lessons or start
+              with your own question. A general topic uses what you type,
+              without reading repository files or visiting links. From a task's
+              review, <strong>Guide me</strong> starts from its recent
+              conversation and available changes. <strong>New lesson</strong>
+              takes a fresh snapshot. <strong>Guide me</strong> on a saved page or
+              the graduation cap on a brief opens that version inside the lesson.
+              The source page stays unchanged.
             </p>
             <p>
-              <strong>Listen</strong> reads the chapters aloud and turns the
-              pages. Beside it, choose the speed, the language and the voice.
-              The guide can be read in English, Chinese, Japanese or Korean. On
-              macOS 26 or later it is translated on this Mac; choose
-              <strong>Download</strong> if the language pair is missing. The
-              original stays below the idea being read. For more voices, open
-              <strong>System Settings → Accessibility → Read &amp; Speak</strong>.
+              <strong>Listen</strong> reads prepared topics aloud. Beside it,
+              choose the speed, language, voice or still diagrams. Translation
+              into English, Chinese, Japanese or Korean runs on this Mac on
+              macOS 26 or later. Choose <strong>Download</strong> if the
+              language pair is missing. The original stays alongside the
+              translation. For more voices, open <strong>System Settings →
+              Accessibility → Read &amp; Speak</strong>.
             </p>
           </section>
           <section id="private-review">

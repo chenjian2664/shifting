@@ -22,12 +22,15 @@ export function registerFocusBreakBackground(window: () => BrowserWindow | null)
     }
     const zoom = current.webContents.getZoomFactor();
     // Native views must detach so DOM companions can cover them; keep their last visible pixels in memory.
-    const pictures = await Promise.all(current.contentView.children.map(async view => {
-      if (!(view instanceof WebContentsView) || !view.getVisible() || view.webContents === current.webContents || view.webContents.isDestroyed()) return null;
-      const { x, y, width, height } = view.getBounds();
+    const pictures = await Promise.all(current.contentView.children.map(async pane => {
+      // A lesson scrolls its page inside a clipping view. Only freeze the visible slice.
+      const view = pane instanceof WebContentsView ? pane : pane.children?.[0];
+      if (!(view instanceof WebContentsView) || !pane.getVisible() || !view.getVisible() || view.webContents === current.webContents || view.webContents.isDestroyed()) return null;
+      const { x, y, width, height } = pane.getBounds();
       if (width <= 0 || height <= 0) return null;
       try {
-        const picture = await view.webContents.capturePage(undefined, { stayHidden: true });
+        const slice = pane === view ? undefined : { x: 0, y: -view.getBounds().y, width, height };
+        const picture = await view.webContents.capturePage(slice, { stayHidden: true });
         if (picture.isEmpty()) return null;
         return { image: picture.toDataURL(), x: x / zoom, y: y / zoom, width: width / zoom, height: height / zoom };
       }

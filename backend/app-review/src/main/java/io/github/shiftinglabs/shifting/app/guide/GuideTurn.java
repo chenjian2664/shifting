@@ -25,7 +25,9 @@ import io.github.shiftinglabs.shifting.app.guide.GuideScene.Cue;
 import io.github.shiftinglabs.shifting.app.guide.GuideSources.Snapshot;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -34,11 +36,11 @@ import java.util.function.Function;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
-import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.app.guide.GuideJson.decode;
 import static io.github.shiftinglabs.shifting.app.guide.GuideJson.encode;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.addedFile;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.cut;
+import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.stream.Collectors.joining;
 
@@ -54,7 +56,7 @@ final class GuideTurn
     private final Snapshot snapshot;
     private final Optional<GuideLesson> prior;
     private final List<QuestionFile> files;
-    private final Map<String, GuideEvidence> evidence;
+    private final Map<String, GuideEvidence> evidence = new LinkedHashMap<>();
     private final Set<String> disclosed = new HashSet<>();
     private int reads;
     private int submissions;
@@ -62,14 +64,16 @@ final class GuideTurn
 
     GuideTurn(GuideRequest request, Snapshot snapshot, Optional<GuideLesson> prior, List<QuestionFile> files)
     {
-        checkArgument(files.isEmpty() || request.action().equals("ask"), "Only a question takes files");
+        checkArgument(files.isEmpty() || request.question().isPresent(), "Only a question or learning goal takes files");
         checkArgument(files.size() <= QuestionFile.MAXIMUM, "Add up to %s files", QuestionFile.MAXIMUM);
         this.request = request;
         this.snapshot = snapshot;
         this.prior = prior;
         this.files = ImmutableList.copyOf(files);
-        evidence = snapshot.evidence().stream().collect(toImmutableMap(GuideEvidence::id, Function.identity()));
-        checkArgument(!evidence.isEmpty(), "No readable sources. Refresh the pull request.");
+        snapshot.evidence().forEach(item -> checkArgument(evidence.putIfAbsent(item.id(), item) == null, "Duplicate source ID"));
+        checkArgument(!evidence.isEmpty(), "No readable sources. Refresh the material.");
+        request.context().ifPresent(context -> evidence.put("conversation", new GuideEvidence("conversation", "conversation",
+                "Conversation at lesson start", 1, (int) context.lines().count(), context)));
         if (!request.action().equals("open")) {
             GuideLesson lesson = prior.orElseThrow(() -> new IllegalArgumentException("Open the guide first"));
             checkArgument(snapshot.head().equals(lesson.head()) && snapshot.base().equals(lesson.base()), "Refresh the guide for this revision");
@@ -85,8 +89,11 @@ final class GuideTurn
 
     List<Tool> tools()
     {
+        boolean searchable = !snapshot.searchable().isEmpty();
+        String description = "Read up to five source IDs from the evidence index."
+                + (searchable ? " Or search by path (file fragment), query (literal), or both. Use line with path for a specific line and offset to paginate." : "");
         return ImmutableList.of(
-                ReviewTool.of("guide_context", "Read up to five source IDs from this PR's evidence index.", GuideSchemas.read(), this::read),
+                ReviewTool.of("guide_context", description, GuideSchemas.read(searchable), this::read),
                 ReviewTool.of("guide_emit", "Submit this lesson step. If rejected, fix the problem and resubmit once.", GuideSchemas.submit(request.action()), this::emit));
     }
 
@@ -100,22 +107,56 @@ final class GuideTurn
     {
         ImmutableMap.Builder<String, Object> input = ImmutableMap.<String, Object>builder()
                 .put("job", request.action()).put("title", snapshot.title()).put("revision", snapshot.head()).put("limitations", snapshot.gaps());
+        if (!snapshot.files().isEmpty()) {
+            input.put("changedFileCount", snapshot.files().size()).put("changedPaths", paths());
+        }
         if (request.action().equals("open")) {
+            input.put("canBuild", canBuild());
+            snapshot.page().ifPresent(page -> input.put("savedPage", materialContext(page)));
+            request.question().ifPresent(question -> input.put("learningGoal", question));
             disclosed.addAll(evidence.keySet());
         }
         else {
             GuideLesson lesson = prior.orElseThrow();
-            input.put("learningGoal", lesson.question()).put("chapters", lesson.chapters()).put("recall", lesson.recall());
+            input.put("chapters", lesson.chapters()).put("recall", lesson.recall());
+            evidence.values().stream().filter(item -> item.kind().equals("conversation")).map(GuideEvidence::id).forEach(disclosed::add);
+            lesson.activity().stream().filter(event -> event.kind().equals("opened") && !event.text().equals(lesson.scenes().getFirst().title()))
+                    .findFirst().ifPresent(event -> input.put("learningGoal", event.text()));
             if (request.chapter().isPresent()) {
-                input.put("chapter", request.chapter().orElseThrow());
-                input.put("prepared", lesson.scenes().stream().map(GuideScene::title).collect(toImmutableList()));
-                disclosed.addAll(evidence.keySet());
+                String chapter = request.chapter().orElseThrow();
+                Chapter current = lesson.chapters().stream().filter(item -> item.key().equals(chapter)).findFirst().orElseThrow();
+                input.put("chapter", chapter).put("currentQuestion", current.title());
+                current.stage().ifPresent(stage -> input.put("stage", stage));
+                current.goal().ifPresent(goal -> input.put("currentGoal", goal));
+                lesson.scenes().getFirst().example().ifPresent(example -> {
+                    input.put("openingExample", example.input());
+                    input.put("openingCases", example.cases());
+                });
+                input.put("prepared", lesson.scenes().stream().map(scene -> scene.title() + scene.takeaway().map(text -> " — " + text).orElse("")).collect(toImmutableList()));
+                // Keep the review brief and open questions, but let the new topic drive retrieval instead of repeating the opening sample.
+                evidence.values().stream().filter(item -> item.kind().equals("description") || item.kind().equals("discussion") && item.path().startsWith("Open review"))
+                        .map(GuideEvidence::id).forEach(disclosed::add);
+                evidence.keySet().stream().limit(snapshot.searchable().isEmpty() ? 80 : 10).forEach(disclosed::add);
             }
             else {
                 GuideMoment anchor = request.moment().orElseThrow();
                 GuideScene scene = lesson.locate(anchor);
-                input.put("scene", scene).put("paused", anchor).put("question", request.question().orElseThrow());
-                scene.cues().forEach(cue -> disclosed.addAll(cue.sources()));
+                input.put("scene", scene.toBuilder().material(Optional.empty()).build()).put("paused", anchor).put("question", request.question().orElseThrow());
+                // Only the version the learner saw belongs in this turn, even after other revisions have been saved.
+                anchor.material().map(state -> lesson.material(scene, state.id())).or(scene::material)
+                        .ifPresent(page -> input.put("currentMaterial", materialContext(page)));
+                if (anchor.exerciseStep().isPresent()) {
+                    int step = anchor.exerciseStep().orElseThrow();
+                    GuideScene.Workshop exercise = scene.workshop().orElseThrow();
+                    input.put("selectedExercise", step == 0 ? "test" : step > exercise.steps().size() ? "verification" : "change " + step);
+                }
+                else {
+                    scene.example().ifPresent(example -> example.cases().stream().filter(item -> item.cue().equals(anchor.cue()))
+                            .findFirst().ifPresent(item -> input.put("selectedCase", item).put("selectedInput", item.input().orElse(example.input()))));
+                }
+                scene.forEachSource(disclosed::add);
+                anchor.material().ifPresent(state -> lesson.exchanges().stream().filter(item -> item.id().equals(state.id())).findFirst()
+                        .ifPresent(item -> disclosed.addAll(item.sources())));
                 anchor.source().ifPresent(disclosed::add);
                 // Send just the last clarification of the requested thread. Other questions and private drafts never enter this turn.
                 request.thread().flatMap(id -> lesson.exchanges().reversed().stream().filter(exchange -> exchange.thread().equals(id)).findFirst())
@@ -123,9 +164,9 @@ final class GuideTurn
                             input.put("previousQuestion", exchange.question()).put("previousExplanation", exchange.answer()).put("lastTakeaway", exchange.takeaway());
                             disclosed.addAll(exchange.sources());
                         });
-                input.put("index", evidence.values().stream().filter(item -> !disclosed.contains(item.id()))
-                        .map(item -> item.id() + " " + item.kind() + " " + item.path() + " " + item.startLine()).collect(toImmutableList()));
             }
+            input.put("index", evidence.values().stream().filter(item -> !disclosed.contains(item.id())).limit(100)
+                    .map(item -> item.id() + " " + item.kind() + " " + cut(item.path(), 200) + " " + item.startLine()).collect(toImmutableList()));
         }
         input.put("evidence", evidence.values().stream().filter(item -> disclosed.contains(item.id())).collect(toImmutableList()));
         if (!files.isEmpty()) {
@@ -135,20 +176,75 @@ final class GuideTurn
         return encode(input.buildOrThrow());
     }
 
+    private static ImmutableMap<String, Object> materialContext(GuideMaterial page)
+    {
+        // A saved page may compute its examples in a script after all of the visible text.
+        String html = page.html();
+        boolean shortened = html.length() > GuideMaterial.MAX_GENERATED;
+        if (shortened) {
+            int half = GuideMaterial.MAX_GENERATED / 2;
+            html = html.substring(0, half) + "\n…\n" + html.substring(html.length() - half);
+        }
+        return ImmutableMap.of("title", page.title(), "html", html, "shortened", shortened);
+    }
+
+    private List<String> paths()
+    {
+        ImmutableList.Builder<String> paths = ImmutableList.builder();
+        int remaining = 24_000;
+        for (String path : snapshot.files()) {
+            String label = path.length() > 72 ? "…" + path.substring(path.length() - 71) : path;
+            remaining -= label.length() + 4;
+            if (remaining < 0) {
+                paths.add("… further paths omitted");
+                break;
+            }
+            paths.add(label);
+        }
+        return paths.build();
+    }
+
+    private String search(Read read)
+    {
+        String path = checkOptionalText(read.path(), "path", 512).orElse("").toLowerCase(Locale.ROOT);
+        String query = checkOptionalText(read.query(), "query", 160).orElse("").toLowerCase(Locale.ROOT);
+        int offset = read.offset().orElse(0);
+        checkArgument(offset >= 0, "Offset must be nonnegative");
+        read.line().ifPresent(line -> checkArgument(line > 0 && !path.isEmpty(), "A line needs a file path"));
+        List<GuideEvidence> matches = snapshot.searchable().stream()
+                .filter(item -> item.path().toLowerCase(Locale.ROOT).contains(path))
+                .filter(item -> read.line().isEmpty() || (item.startLine() <= read.line().orElseThrow() && item.endLine() >= read.line().orElseThrow()))
+                .filter(item -> query.isEmpty()
+                        || item.excerpt().toLowerCase(Locale.ROOT).contains(query)
+                        || (path.isEmpty() && item.path().toLowerCase(Locale.ROOT).contains(query)))
+                .skip(offset).limit(6).collect(toImmutableList());
+        List<GuideEvidence> page = matches.subList(0, Math.min(5, matches.size()));
+        for (GuideEvidence item : page) {
+            evidence.put(item.id(), item);
+            disclosed.add(item.id());
+        }
+        return encode(ImmutableMap.of("excerpts", page, "more", matches.size() > 5));
+    }
+
     private synchronized String read(String arguments)
     {
-        if (++reads > 6 || arguments.length() > 1024) {
+        if (++reads > 10 || arguments.length() > 1024) {
             return "Source read budget exhausted. Explain the remaining uncertainty.";
         }
         try {
-            List<String> ids = decode(arguments, Read.class).sources();
+            Read read = decode(arguments, Read.class);
+            if ((read.path().isPresent() || read.query().isPresent()) && !snapshot.searchable().isEmpty() && read.sources().isEmpty()) {
+                return search(read);
+            }
+            checkArgument(read.sources().isPresent() && read.path().isEmpty() && read.query().isEmpty() && read.line().isEmpty() && read.offset().isEmpty(), "Use one mode");
+            List<String> ids = read.sources().orElseThrow();
             GuideScene.ids(ids, Function.identity(), 1, 5, "sources");
             checkArgument(evidence.keySet().containsAll(ids), "Unknown source");
             disclosed.addAll(ids);
             return encode(ids.stream().map(evidence::get).collect(toImmutableList()));
         }
         catch (IllegalArgumentException | NullPointerException malformed) {
-            return "Supply one to five known sources.";
+            return "Supply one to five known sources." + (snapshot.searchable().isEmpty() ? "" : " Or use path and/or query with an optional nonnegative offset.");
         }
     }
 
@@ -161,13 +257,14 @@ final class GuideTurn
             return "No further submissions. Finish.";
         }
         try {
-            checkArgument(arguments.length() <= 48_000, "Lesson step too large");
+            checkArgument(arguments.length() <= 48_000 + GuideMaterial.MAX_GENERATED, "Lesson step too large");
             result = Optional.of(switch (request.action()) {
                 case "open" -> open(decode(arguments, Opening.class));
                 case "teach" -> {
                     GuideScene scene = decode(arguments, GuideScene.class);
                     checkArgument(scene.key().equals(request.chapter().orElseThrow()), "Use the requested chapter key");
-                    validate(scene);
+                    Chapter chapter = prior.orElseThrow().chapters().stream().filter(item -> item.key().equals(scene.key())).findFirst().orElseThrow();
+                    validate(chapter, scene);
                     yield prior.orElseThrow().withScene(scene);
                 }
                 case "ask" -> reply(decode(arguments, Reply.class));
@@ -183,16 +280,40 @@ final class GuideTurn
     synchronized GuideLesson accepted()
     {
         checkState(result.isPresent(), "The model did not submit a valid lesson step. Retry this step.");
-        return result.orElseThrow();
+        GuideLesson lesson = result.orElseThrow();
+        Set<String> keep = new HashSet<>();
+        request.context().ifPresent(_ -> keep.add("conversation"));
+        lesson.evidence().forEach(item -> keep.add(item.id()));
+        lesson.scenes().forEach(scene -> scene.forEachSource(keep::add));
+        lesson.exchanges().forEach(exchange -> {
+            keep.addAll(exchange.sources());
+            exchange.scene().ifPresent(scene -> scene.forEachSource(keep::add));
+        });
+        return lesson.withEvidence(evidence.values().stream().filter(item -> keep.contains(item.id())).collect(toImmutableList()));
+    }
+
+    private boolean canBuild()
+    {
+        List<GuideEvidence> sources = snapshot.searchable().isEmpty() ? snapshot.evidence() : snapshot.searchable();
+        return sources.stream().anyMatch(item -> item.kind().equals("code")) && sources.stream().anyMatch(item -> item.kind().equals("test-source"));
     }
 
     private GuideLesson open(Opening opening)
     {
-        GuideScene.ids(opening.chapters(), Chapter::key, 1, 8, "chapters");
+        GuideScene.ids(opening.chapters(), Chapter::key, 1, Chapter.MAX_CHAPTERS, "chapters");
+        int previous = -1;
+        boolean canBuild = canBuild();
+        for (Chapter chapter : opening.chapters()) {
+            checkArgument(canBuild || !chapter.stage().equals(Optional.of("build")), "Build requires both code and test-source excerpts. Use a practice example instead.");
+            int stage = chapter.stage().map(Chapter.STAGES::indexOf).orElse(-1);
+            checkArgument(stage >= previous, "Order the plan by learn, trace, build, review");
+            previous = stage;
+        }
         checkArgument(opening.chapters().getFirst().key().equals(opening.scene().key()), "First scene must use the first chapter key");
-        validate(opening.scene());
-        return new GuideLesson(snapshot.head(), snapshot.base(), opening.question(), opening.chapters(), ImmutableList.of(opening.scene()),
-                snapshot.evidence(), snapshot.gaps(), ImmutableList.of(), "", Optional.empty(), ImmutableList.of(), Optional.empty());
+        validate(opening.chapters().getFirst(), opening.scene());
+        GuideScene first = snapshot.page().map(page -> opening.scene().toBuilder().material(Optional.of(page)).build()).orElse(opening.scene());
+        return new GuideLesson(snapshot.head(), snapshot.base(), opening.question(), opening.chapters(), ImmutableList.of(first),
+                snapshot.evidence(), snapshot.gaps(), ImmutableList.of(), "", Optional.empty(), ImmutableList.of(), Optional.empty(), ImmutableList.of(), snapshot.files());
     }
 
     private GuideLesson reply(Reply reply)
@@ -200,12 +321,18 @@ final class GuideTurn
         GuideLesson lesson = prior.orElseThrow();
         GuideMoment anchor = request.moment().orElseThrow();
         String id = request.requestId().toString();
-        checkText(reply.answer(), "answer", 1400);
+        checkText(reply.answer(), "answer", 3000);
         checkText(reply.takeaway(), "takeaway", 240);
         GuideScene.ids(reply.sources(), Function.identity(), 1, 5, "sources");
         checkArgument(disclosed.containsAll(reply.sources()), "Cite only sources you read");
         GuideScene.ids(reply.focus(), Function.identity(), 0, 5, "focus");
         GuideScene current = lesson.locate(anchor);
+        reply.material().ifPresent(page -> {
+            checkArgument(reply.action().equals("answer"), "Use answer for a new version of this example");
+            page.checkGenerated();
+            Optional<GuideMaterial> selected = anchor.material().map(state -> lesson.material(current, state.id())).or(current::material);
+            checkArgument(selected.map(GuideMaterial::html).filter(page.html()::equals).isEmpty(), "Change the example or omit material");
+        });
         reply.focus().forEach(item -> current.checkElement(current.cue(anchor.cue()), item));
         switch (reply.action()) {
             case "detour" -> checkArgument(reply.scene().isPresent(), "A detour needs a scene");
@@ -215,19 +342,36 @@ final class GuideTurn
         }
         Optional<GuideScene> detour = reply.scene().map(scene -> {
             validate(scene);
-            return new GuideScene("detour-" + id, scene.title(), scene.layout(), scene.nodes(), scene.cues());
+            return scene.toBuilder().key("detour-" + id).build();
         });
         return lesson.withExchange(new Exchange(id, request.thread().orElse(id), anchor, request.question().orElseThrow(), reply.answer(),
-                reply.action(), reply.sources(), reply.focus(), detour, reply.takeaway()));
+                reply.action(), reply.sources(), reply.focus(), detour, reply.takeaway(), reply.material()));
+    }
+
+    private void validate(Chapter chapter, GuideScene scene)
+    {
+        checkArgument(!chapter.stage().equals(Optional.of("build")) || scene.workshop().isPresent(), "Build topics require a workshop with test and implementation steps");
+        validate(scene);
     }
 
     private void validate(GuideScene scene)
     {
+        scene.material().ifPresent(GuideMaterial::checkGenerated);
+        scene.workshop().ifPresent(workshop -> {
+            checkArgument(disclosed.contains(workshop.testSource()) && evidence.get(workshop.testSource()).kind().equals("test-source"),
+                    "Use a test-source ID you read for testSource");
+            for (GuideScene.Workshop.Step step : workshop.steps()) {
+                checkArgument(disclosed.contains(step.source()) && evidence.get(step.source()).kind().equals("code"), "Use a current code ID you read for each step");
+            }
+        });
         for (Cue cue : scene.cues()) {
             checkArgument(disclosed.containsAll(cue.sources()), "Unknown or unread evidence for %s", cue.id());
             List<String> kinds = cue.sources().stream().map(evidence::get).map(GuideEvidence::kind).collect(toImmutableList());
             boolean supported = switch (cue.basis()) {
-                case "author" -> kinds.contains("description") || kinds.contains("doc");
+                case "author" -> kinds.stream().anyMatch(kind -> switch (kind) {
+                    case "description", "doc", "topic", "artifact", "task" -> true;
+                    default -> false;
+                });
                 case "code" -> kinds.contains("code") || kinds.contains("removed");
                 case "test-source" -> kinds.contains("test-source");
                 case "example", "counterfactual", "opinion" -> true;
@@ -238,9 +382,9 @@ final class GuideTurn
         }
     }
 
-    private record Read(List<String> sources) {}
+    private record Read(Optional<List<String>> sources, Optional<String> path, Optional<String> query, Optional<Integer> offset, Optional<Integer> line) {}
 
     private record Opening(String question, List<Chapter> chapters, GuideScene scene) {}
 
-    private record Reply(String answer, String action, List<String> sources, List<String> focus, Optional<GuideScene> scene, String takeaway) {}
+    private record Reply(String answer, String action, List<String> sources, List<String> focus, Optional<GuideScene> scene, String takeaway, Optional<GuideMaterial> material) {}
 }

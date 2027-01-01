@@ -152,7 +152,8 @@ storage and leaves the running app untouched.
 The IDE's Java language server uses a suitable installed JDK when available
 and otherwise shares the backend's Java runtime, avoiding a second bundled JRE.
 
-Artifacts are conversations about a workspace's repository. Each turn is a
+Learn combines lessons with the workspace's saved pages and repository chats.
+The latter use the artifact store and the existing workspace route. Each chat turn is a
 read-only agent session on the workspace's Development model in a scratch
 checkout of the default branch, recorded as the same agent events a task
 records. The pages the agent saves are stored in SQLite with their versions and
@@ -1856,11 +1857,11 @@ an Epic once the user concludes it, or finished items the user picks. Its facts
 come from stored rows only: the changes, the tasks behind them with the user's
 messages and the agents' final answers from the task logs' index, the answers the user gave
 to agents' questions, which are kept with the approval for this, questions in
-the Assistant and Artifacts with their answers, memories, reviews, fixes and
+the Assistant and Learn chats with their answers, memories, reviews, fixes and
 merges, each read within a bound and clipped. One text-only model call on the
 workspace's Development model writes the page, with no repository access and no
 tools. The page must pass the same rules as an agent's page, or a plain page
-built from the facts is kept instead. It is saved as a new Artifacts
+built from the facts is kept instead. It is saved as a new Learn
 conversation with no turn behind it, in the workspace of the repository with
 most of the items, and shown in the same sandbox as any page; the story record
 on that conversation keeps its items and whether the user kept the draft.
@@ -1885,7 +1886,7 @@ user asked that task. An agent's answer is told as its own account, to be
 checked against the changes. One text-only model call on the workspace's
 Development model writes the page, with no repository access and no tools, and
 a page that breaks the page rules is asked for once more with the reason. The
-page is saved as the next version of one Artifacts conversation for that work,
+page is saved as the next version of one Learn conversation for that work,
 with the head it was written from, and shows beside the review in the same
 sandbox as any page. The conversation names the task, the pull request, or
 both: a save keeps what it already names, so the brief a task wrote stays the
@@ -1897,29 +1898,66 @@ each. With rules, the page states its
 verdict where the app can read it, and a rule the facts cannot settle does not
 fail. What is being written and why a write failed are held in memory only.
 
-The PR Guide generates one lesson step at a time from a bounded sample of
-the selected request's description and validated patch. The host assigns IDs
-to excerpts and records omissions. The workspace's Development model works
-in disposable scratch with tools only for reading those excerpts and submitting
-structured scenes or replies. The service checks source identity, evidence
-kind, diagram references and playback anchors. These checks establish where
-claims point. The reviewer still judges the reasoning. Test source supplies
-assertions, never a recorded run. The desktop draws the lesson as a book:
-each chapter's ideas are printed as text beside one figure, which the player
-moves. The player owns time, selection, predictions and return from a detour.
-It executes no generated code. Narration uses a local speech voice when
-available. Leaving Agent review or losing window focus pauses playback.
+Learn uses the same Guide service and reader for a pull request, development
+task, version of a brief or artifact, and a question started in a workspace.
+A pull request supplies bounded, line-numbered sections of its description,
+changed paths, a sample of validated patch passages and available review
+discussion. The model can search the indexed patch by path, line and text.
+Shifting assigns source IDs and keeps additional
+excerpts it cites. A turn checks the account and revision before and after
+generation. Old revisions stay readable. A task supplies recent requests and
+agent reports with a sample of its working copy when available. A saved page
+supplies visible text as evidence and bounded HTML as untrusted context so
+the teacher can identify examples populated by scripts. The first topic
+keeps the chosen version intact. An independent question supplies no project files.
+Local lessons keep their starting material for subsequent turns.
 
-Accepted scenes, anchored questions, private notes, the saved moment and user-edited Recall
-stay in SQLite under the workspace, hosting scope, request, base and head.
-On a revision change the previous lesson can still be read, and nothing can be
-asked or saved in it. The next revision's lesson carries the Recall and note
-texts of the one before it, which the desktop offers and the prompt leaves out.
-A new turn checks the live revision before and after generation. A follow-up uses the
-selected scene, its sources, Recall and the last exchange in that thread.
-Files added to a question go with that one turn as content, not evidence, and
-are not kept. Unsent drafts and private notes stay outside the prompt. Learning has no
-publication capability. Stopping a turn discards any uncommitted answer.
+Private composers recognize a leading `/learn` or a direct request for teaching
+locally, before sending or queueing work. A new goal opens the same reader
+with a fresh lesson identity. A free topic can name a pull request in the
+current workspace. Shifting resolves its head through the existing read path.
+The opening request carries the goal and up to 8,000 characters of conversation
+or selection in its body. This excerpt stays available as unverified context in
+Sources and on later turns. Files sent with the goal last for one turn only.
+The original composer keeps its draft until preparation succeeds.
+
+The workspace's Development model works in scratch with only tools for reading
+evidence and submitting structured scenes and answers. The host checks citations,
+source kinds, diagram references and example anchors. A test excerpt describes
+an assertion. It cannot establish that the test passed. The desktop draws
+diagrams and example cases from data. Only the isolated page reader runs
+scripts from an interactive example. Narration uses a local voice when
+available. Leaving the reader pauses playback.
+Each example case can override the shared input. A question about that case
+includes the input the reader saw. Later topics use the requested topic's
+question, teaching objective, opening cases and original learning goal. The
+plan orders foundations, execution, implementation and review. A topic may
+be opened directly. Implementation topics require both code and test evidence.
+Each exercise links the proposed test and each edit to an excerpt the model
+read. The reader can reveal the edits one at a time. Questions carry the
+exercise and selected source so a learner can revisit the exact change.
+
+An interactive example belongs to its topic or the answer that added it.
+The teacher may return a new, self-contained page with an answer. The host
+applies the saved page rules and a 16,000 character limit to generated examples.
+Revisions never overwrite a page, brief or earlier answer. A bookmark, note or
+question can reference the original or an answer on that topic and up to 16
+named controls with values of up to 200 characters each. The host resolves the
+version and includes its bounded HTML and current inputs as untrusted context
+for the teacher. The lesson records changes to inputs and new versions in
+Activity. Restoring a question restores the version and inputs that prompted it.
+
+SQLite holds the lesson and library under the workspace and hosting identity.
+A PR lesson also names the request, base and head. A separate goal can start a
+distinct lesson on the same source. Accepted topics, the saved position,
+Recall, private notes, anchored question threads and activity stay with the
+lesson. A submitted question is saved before generation. Stopping discards
+the unfinished reply and leaves the question available for retry. A completed
+reply preserves navigation made while it was running. Follow-ups include the
+original learning goal, selected example, scene, sources, saved Recall and the
+last exchange in the thread. Attachments go with one turn. Drafts, private
+notes and the previous revision's suggested Recall stay out of the prompt.
+Learning has no publication capability.
 
 The Assistant reads this context through its context tool: areas, gains,
 growth, and the ledger's activity a page at a time.

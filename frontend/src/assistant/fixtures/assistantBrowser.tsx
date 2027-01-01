@@ -30,6 +30,7 @@ import { AGENDA_CHANGED, useTodayAgenda, type TodayAgenda } from '../../home/use
 import '../../index.css';
 import { changeInput, closeMenu, controlTimers, element, otherKey, press as pressOn, runScenarios, takeBack, until, showPage, SHOT, pastePicture, pictureDrafts, waitingFiles } from '../../fixtures/harness';
 import type { WorkItemDto } from '../../workitems/contracts';
+import type { WorkspaceDto , AgendaDto, AgendaItemDto, AgendaTargetDto, AgentHistoryPageDto, EventReadDto, AgentPendingApprovalDto, AssistantItemDto, AssistantListStyle, AssistantReceiptDto, AssistantReportDto, AssistantQuietDto, AssistantRowDto, AssistantSummaryDto, AssistantViewDto, AssistantWeekDto, Bridge, CardTalkDto, CommentWordChoice, GrowthDto, LatelyDto, MedalsDto, PullDecisionDto, PullRequestDto, PullTimelineCommentDto, RecapDto, StarredPage, WaitingDto, PullTimelinePayloadDto } from '../../types';
 import { LayerCovered } from '../../Zoom';
 import { previewTask } from '../../agents/fixtures/previewBridge';
 import { TaskOverviewView } from '../../agents/TaskOverview';
@@ -44,7 +45,6 @@ import { usePointTarget, type PointTarget } from '../pointTargets';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import type { AppNotice } from '../../notices/contracts';
-import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AgentHistoryPageDto, EventReadDto, AgentPendingApprovalDto, AssistantItemDto, AssistantListStyle, AssistantReceiptDto, AssistantReportDto, AssistantQuietDto, AssistantRowDto, AssistantSummaryDto, AssistantViewDto, AssistantWeekDto, Bridge, CardTalkDto, CommentWordChoice, GrowthDto, LatelyDto, MedalsDto, PullDecisionDto, PullRequestDto, PullTimelineCommentDto, RecapDto, StarredPage, WaitingDto, PullTimelinePayloadDto } from '../../types';
 import { useMedalMoment } from '../Medals';
 import { useMedals } from '../useMedals';
 import { forgetCached } from '../../dataCache';
@@ -3157,6 +3157,23 @@ async function asksAboutOneLine(): Promise<void> {
     ask().click();
     await settle();
     assert(line() === 'Failed check: catalog-tests' && document.activeElement === askInput(view.host), `The composer takes the line and the caret: ${line()}`);
+    const blank = { version: 0, lesson: null, failure: null, running: null };
+    let learned = false;
+    window.bridge.getWorkspace = async id => ({ id, monitoredOwner: 'owner', monitoredRepo: 'repository',
+      hostingServer: { provider: 'GITHUB', webBaseUrl: 'https://github.com' } } as WorkspaceDto);
+    window.bridge.fetchPullRequestDetailByRef = async (repo, number) => prDetail({ repo, number, headSha: 'a'.repeat(40) });
+    window.bridge.getGuide = async () => blank;
+    window.bridge.startGuide = async (subject, request) => {
+      learned = subject.workspaceId === 'ws1' && 'number' in subject && subject.number === 5401
+        && request.action === 'open' && request.context?.includes('Failed check: catalog-tests') === true;
+      return { ...blank, running: request.requestId };
+    };
+    changeInput(askInput(view.host), 'Teach me how to read this check');
+    enter(askInput(view.host));
+    await until(() => learned, 'A lesson launched from Home keeps the card’s PR and selected check');
+    element<HTMLButtonElement>('dialog [aria-label="Back to conversation"]').click(); await settle();
+    assert(!sent.length && line() === 'Failed check: catalog-tests', 'Return to the same check without sending a message');
+    changeInput(askInput(view.host), ''); await settle();
     element<HTMLButtonElement>('[aria-label="Ask about the whole card"]', view.host, 'The line can be taken out').click();
     await settle();
     const taken: string | null = line();

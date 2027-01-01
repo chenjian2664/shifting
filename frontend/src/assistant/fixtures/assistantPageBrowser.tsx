@@ -15,9 +15,9 @@ import { composerReads } from '../../fixtures/composerReads';
 import { flushSync } from 'react-dom';
 import AssistantPage from '../AssistantPage';
 import type { RunningTask } from '../../agents/runningTaskModel';
-import type { AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantSummaryDto, AssistantViewDto, Bridge } from '../../types';
+import type { AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantSummaryDto, AssistantViewDto, Bridge, WorkspaceDto } from '../../types';
 import { uploadLine } from '../../agents/pageBlocks';
-import { assert, changeInput, element, otherKey, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, element, otherKey, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { About } from '../../ContextChip';
 import { keepUnsentAbout, keepUnsentWords } from '../unsent';
@@ -483,6 +483,38 @@ async function saysWhenItCannotBeRead() {
   finally { view.dispose(); }
 }
 
+async function learnsFromConversation() {
+  const blank = { version: 0, lesson: null, failure: null, running: null };
+  const starts: string[] = [];
+  const view = mount('#/assistant/c1', { scripted: {
+    getGuide: async () => blank,
+    listWorkspaces: async () => [{ id: 'w2', monitoredOwner: 'owner', monitoredRepo: 'repo' }] as WorkspaceDto[],
+    startGuide: async (subject, request) => {
+      if ('topicId' in subject && request.action === 'open' && request.context?.includes('Home waits for three card lists')) {
+        starts.push(`${subject.workspaceId}:${request.question}`);
+      }
+      return { ...blank, running: request.requestId };
+    },
+  } });
+  try {
+    await until(() => pageText().includes('Home waits for three card lists'), 'The conversation is loaded');
+    const input = element<HTMLTextAreaElement>('[aria-label="Reply to the Assistant"]');
+    changeInput(input, 'Teach me about this wait'); await settle();
+    assert(button('Start lesson').disabled, 'A global conversation needs a workspace even when it has task receipts');
+    button('Repository: Choose repository').click();
+    await until(() => document.querySelector('[role="option"][aria-selected="false"]') !== null, 'A repository can be picked');
+    element('[role="option"][aria-selected="false"]').click(); await settle();
+    button('Start lesson').click();
+    await until(() => starts[0] === 'w2:Teach me about this wait', 'The selected workspace gets the visible answer and natural teaching request');
+    button('Back to conversation').click(); await settle();
+    changeInput(input, '@repo-repo /learn parallel loading'); await settle();
+    button('Start lesson').click();
+    await until(() => starts[1] === 'w2:parallel loading', 'The repository prefix and command stay out of the question');
+    assert(!view.sent.length, 'Neither request was sent as chat');
+  }
+  finally { keepUnsentWords('c1', ''); view.dispose(); }
+}
+
 export const run = () => runScenarios([
   ['A conversation reads whole as a page, with the tasks it started beside it', readsAConversationWhole],
   ['A reply on the page goes to that conversation', repliesInThatConversation],
@@ -497,6 +529,7 @@ export const run = () => runScenarios([
   ['A question on its way stands there when you come back', standsWhileYouAreAway],
   ['A failed answer is tried again once', triesAFailedAnswerAgain],
   ['A conversation that could not be read says so', saysWhenItCannotBeRead],
+  ['Learning from an unscoped conversation requires a chosen repository', learnsFromConversation],
 ]);
 
 let preview: (() => void) | null = null;

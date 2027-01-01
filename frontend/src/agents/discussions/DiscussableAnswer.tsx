@@ -19,6 +19,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useQuestionFiles } from '../../assistant/questionFiles';
 import { AttachButton } from '../AddWork';
 import { DiscussionFooter } from './DiscussionFooter';
+import { DiscussionLesson } from './DiscussionLesson';
 import { errorMessage } from '../../errorMessage';
 import { renderMarkdownBlocks } from '../markdown';
 import type { AddedFile } from '../../types';
@@ -85,6 +86,8 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
   const [draft, setDraft] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
   const files = useQuestionFiles(`passage:${turnId}`, box);
+  const learn = React.useContext(DiscussionLesson);
+  const learning = learn?.matches(draft) === true;
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   // A composer the reader moved or resized keeps where they put it until it closes.
@@ -249,6 +252,12 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
 
   const ask = async (passage: SelectedPassage): Promise<void> => {
     const question = draft.trim();
+    if (learn?.start(question, () => {
+      if (box.current?.value !== draft) return;
+      setDraft('');
+      files.clear();
+      place(null);
+    }, files.files, { context: `Selected passage: ${passage.quote}` })) return;
     if (question === '' || busy || sending || onSelect === undefined) return;
     setSending(true);
     setRefusal(null);
@@ -328,10 +337,10 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
                 <span className="agt-disc-pop__rail" />
                 <span className="agt-disc-pop__text">{offer.passage.quote}</span>
               </div>
-              <Composer variant="thin" className="agt-disc-pop__body" inputRef={box} autoFocus aria-label="Ask about this passage" placeholder="Ask about this passage…"
+              <Composer variant="thin" className="agt-disc-pop__body" inputRef={box} autoFocus aria-label="Ask about this passage" placeholder={learn ? 'Ask about this passage or /learn…' : 'Ask about this passage…'}
                 value={draft} readOnly={sending} onChange={event => setDraft(event.target.value)} onSubmit={() => { void ask(offer.passage); }}
-                submitShortcut="mod-enter" submitEnabled={draft.trim() !== '' && !busy && !sending} busy={sending}
-                submitLabel="Ask" submitContent="Ask" submitTitle={busy ? ANSWERING_ELSEWHERE : undefined}
+                submitShortcut="mod-enter" submitEnabled={draft.trim() !== '' && (learning || !busy) && !sending} busy={sending}
+                submitLabel={learning ? 'Start lesson' : 'Ask'} submitContent={learning ? 'Learn' : 'Ask'} submitTitle={busy && !learning ? ANSWERING_ELSEWHERE : undefined}
                 onPaste={files.paste} header={files.chips} add={<AttachButton title="Add files or photos (⌘U)" enabled={!sending} onAttach={files.attach} />}
                 notice={<span className="agt-disc-pop__refusal" role="alert">{files.error ?? refusal}</span>}>
                 <button className="agt-compose__chip" type="button" disabled={sending} onClick={() => { setDraft(''); files.clear(); place(null); }}>Cancel</button>

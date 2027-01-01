@@ -14,7 +14,7 @@
 import { Button, Spinner } from '@shifting/ui/slate';
 import { clock, shortDate, shortSha, stopwatch } from '@shifting/ui/displayText';
 import {
-  Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleX, FileText, GitCommitHorizontal, List, ListChecks, Maximize2, MessageSquare, Minimize2, PanelBottom, PanelRight, Plus,
+  Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleX, FileText, GitCommitHorizontal, GraduationCap, List, ListChecks, Maximize2, MessageSquare, Minimize2, PanelBottom, PanelRight, Plus,
   RefreshCw, X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -29,6 +29,7 @@ import type { SummaryBrief } from './agent-review/AgentReviewTab';
 import { PullSummary } from './PullSummary';
 import { SummaryLine, Tile } from './agent-review/parts';
 import PullGuide, { GuideRow } from './guide/PullGuide';
+import type { GuideSubject } from './guide/contracts';
 import type { PendingReviewCommentChange } from './ReviewDrafts';
 import '../css/artifacts.css';
 
@@ -50,7 +51,7 @@ export function ruleCount(rules: BriefRulesDto | null): number {
  * brief sits beside it.
  */
 export default function PullBrief({ workspaceId, repo, number, title = null, author = null, taskId, headSha, active, accountId, onGuideDraft, children }: {
-  /** The pull request's title and author, for the guide's cover. */
+  /** The pull request shown in the learning window. */
   title?: string | null;
   author?: string | null;
   accountId?: number;
@@ -79,10 +80,14 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
   const [picked, setPicked] = useState<string | null>(null);
   const [reader, setReader] = useState<ArtifactReaderState>({ section: '', index: false });
   const [stacked, setStacked] = useState(false);
-  const [guide, setGuide] = useState<{ key: string; beside: boolean } | null>(null);
-  const guideSubject = useMemo(() => workspaceId && number && headSha ? { workspaceId, repo, number, head: headSha } : null, [workspaceId, repo, number, headSha]);
+  const [guide, setGuide] = useState<{ key: string; beside: boolean; brief?: { subject: GuideSubject; title: string } } | null>(null);
+  const guideSubject = useMemo<GuideSubject | null>(() => {
+    if (!workspaceId) return null;
+    if (number !== undefined) return headSha ? { workspaceId, repo, number, head: headSha } : null;
+    return taskId ? { workspaceId, taskId } : null;
+  }, [workspaceId, repo, number, headSha, taskId]);
   // Not its head: an open guide stays open when commits arrive, and says so.
-  const guideKey = JSON.stringify([accountId, workspaceId, repo, number]);
+  const guideKey = JSON.stringify([accountId, workspaceId, repo, number ?? taskId]);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -148,6 +153,7 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
       .finally(() => { if (live.current) setStarting(false); });
   };
   const pages = brief?.pages ?? [];
+  const artifactId = brief?.artifactId;
   const newest = pages.at(-1) ?? null;
   const page = pages.find(item => item.id === picked) ?? newest;
   const failure = error ?? brief?.failure ?? null;
@@ -185,12 +191,15 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
     <Button variant="outline" size="sm" type="button" className="sm-btn" onClick={write}>Write brief</Button>
   </SummaryLine>;
 
-  if (guideSubject && guide?.key === guideKey) {
+  const lesson = guide?.brief?.subject ?? guideSubject;
+  if (lesson && guide?.key === guideKey) {
     const beside = guide.beside && !stacked;
+    const scope = guide.brief ? JSON.stringify(lesson) : guideKey;
     return <div ref={area} className={beside ? 'sm-area' : 'sm-area is-guide-only'}>
       {children({ row: () => null, beside, folded: false, onUnfold: () => {} })}
-      <PullGuide key={guideKey} subject={guideSubject} scope={guideKey} title={title} author={author} active={active} beside={beside} onGuideDraft={onGuideDraft}
-        onToggleReview={stacked ? undefined : () => setGuide({ key: guideKey, beside: !beside })} onClose={() => setGuide(null)} />
+      <PullGuide key={scope} subject={lesson} scope={scope} title={guide.brief?.title ?? title ?? repo} author={author} active={active} beside={beside}
+        backLabel={guide.brief ? 'Back to brief' : undefined} onGuideDraft={'number' in lesson ? onGuideDraft : undefined}
+        onToggleReview={stacked ? undefined : () => setGuide({ ...guide, beside: !beside })} onClose={() => setGuide(null)} />
     </div>;
   }
   const guideRow = guideSubject === null ? undefined
@@ -233,8 +242,11 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
                 <RefreshCw size={14} aria-hidden="true" /></button>}
             {rulesButton}
           </>}
-          <button type="button" className="sm-ib" aria-label="Ask about it" title="Ask about it · opens the brief’s conversation in Artifacts"
-            onClick={() => openArtifact(workspaceId, brief?.artifactId ?? '')}><MessageSquare size={14} aria-hidden="true" /></button>
+          {shown && artifactId && <button type="button" className="sm-ib" aria-label="Learn from this brief" title={`Learn from version ${page.version} of this brief`} disabled={!active}
+            onClick={() => setGuide({ key: guideKey, beside: false, brief: { title: page.title, subject: { workspaceId, artifactId, pageId: page.id } } })}>
+            <GraduationCap size={15} aria-hidden="true" /></button>}
+          {artifactId && <button type="button" className="sm-ib" aria-label="Ask about it" title={`Open version ${page.version} and its chat in Learn`}
+            onClick={() => openArtifact(workspaceId, artifactId, null, page.id)}><MessageSquare size={14} aria-hidden="true" /></button>}
           {shown && <button type="button" className="sm-ib" aria-label={reading ? 'Back to side by side' : 'Read the brief in the whole area'}
             title={reading ? 'Back to side by side' : 'Read the brief in the whole area'} onClick={() => setLayout(reading ? 'split' : 'reading')}>
             {reading ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}</button>}
@@ -288,8 +300,8 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
           : verdict === null ? <Tile tone="neutral" title={`Brief v${newest.version}`}><FileText size={12} aria-hidden="true" /></Tile>
             : <Tile tone={verdict === 'GOOD' ? 'ok' : 'bad'} title={`Brief v${newest.version} · ${verdict === 'GOOD' ? 'Good' : 'Not good'}`}>
               {verdict === 'GOOD' ? <CircleCheck size={12} aria-hidden="true" /> : <CircleX size={12} aria-hidden="true" />}</Tile>}
-      {brief?.artifactId != null && <button type="button" className="sm-ib" aria-label="Ask about the brief" title="Ask about it · opens in Artifacts"
-        onClick={() => openArtifact(workspaceId, brief.artifactId ?? '')}><MessageSquare size={14} aria-hidden="true" /></button>}
+      {artifactId && <button type="button" className="sm-ib" aria-label="Ask about the brief" title="Open the brief and its chat in Learn"
+        onClick={() => openArtifact(workspaceId, artifactId, null, page?.id)}><MessageSquare size={14} aria-hidden="true" /></button>}
     </aside>}
     {adding && <AddRuleDialog kind="good" workspaces={[{ id: workspaceId, repo }]} workspaceId={workspaceId} onClose={() => setAdding(false)}
       onOpenRules={() => { window.location.hash = settingsRoute('rules'); }} onSaved={saved => { if (saved === 'good') void readRules(); }} />}

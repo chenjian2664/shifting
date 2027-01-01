@@ -13,7 +13,7 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
-import { ArrowRight, ChevronLeft, ChevronRight, Languages, List, MessageCircleQuestion, Pause, Play } from 'lucide-react';
+import { ArrowRight, Languages, Pause, Play } from 'lucide-react';
 import { useState } from 'react';
 import { guideLanguages, voiceId } from './narration';
 import { isGuideLanguage } from './useGuideNarration';
@@ -73,48 +73,18 @@ function NarrationMenu({ narration, speed, setSpeed, still, toggleStill, open, o
       </label>
       <NarrationStatus narration={narration} />
       <p>Add Enhanced or Premium voices in System Settings → Accessibility → Read &amp; Speak.</p>
-      <label className="pg-still"><input type="checkbox" checked={still} onChange={toggleStill} />Change pages without turning them</label>
+      <label className="pg-still"><input type="checkbox" checked={still} onChange={toggleStill} />Still diagrams</label>
     </div>}
   </>;
 }
 
-export type PageMark = { page: number; label: string; current: boolean; seen: boolean };
-
-/** Under the book: reading aloud, the pages, and the way to the contents and to a question. Shut, it only holds its place. */
-export default function GuideFooter({ reading, marks, page, single, onPage, onTurn, onContents, onAsk }: {
-  reading: (Playback & { playing: boolean; canListen: boolean; status: string | null; news: string | null; onNews: () => void; onListen: () => void }) | null;
-  marks: PageMark[];
-  page: string;
-  single: boolean;
-  onPage?: (page: number) => void;
-  onTurn?: (direction: -1 | 1) => void;
-  onContents?: () => void;
-  onAsk?: () => void;
-}) {
+export default function GuideFooter(props: Playback & { playing: boolean; onListen: () => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const first = marks[0]?.current ?? true;
-  const last = marks.at(-1)?.current ?? true;
-  const still = reading?.still && !reading.playing;
-  return <footer className="pg-foot">
-    {reading && !menuOpen && <NarrationStatus narration={reading.narration} />}
-    <div className="pg-foot__row">
-      <div className="pg-foot__listen">
-        <Button type="button" size="sm" variant="outline" disabled={!reading?.canListen} title={still ? 'Next idea (Space)' : 'Listen (Space)'} onClick={reading?.onListen}>
-          {reading?.playing ? <><Pause />Pause</> : still ? <><ArrowRight />Next idea</> : <><Play />Listen</>}</Button>
-        {reading && <NarrationMenu {...reading} open={menuOpen} onOpen={setMenuOpen} />}
-        {reading?.status && !single && <span className="pg-quiet pg-clip" role="status">{reading.status}</span>}
-        {reading?.news && <button type="button" className="pg-link pg-clip" onClick={reading.onNews}>{reading.news}</button>}
-      </div>
-      <nav className="pg-marks" aria-label="Pages">
-        <button type="button" className="pg-icon" aria-label="Turn back" title="Previous page (←)" disabled={!onTurn || first} onClick={() => onTurn?.(-1)}><ChevronLeft /></button>
-        {single ? <span className="pg-marks__page">{page}</span> : marks.map(mark => <button type="button" key={mark.page} className="pg-mark" aria-label={`Page ${mark.page}, ${mark.label}`}
-          title={`Page ${mark.page}, ${mark.label}`} aria-current={mark.current ? 'page' : undefined} data-seen={mark.seen || undefined} onClick={() => onPage?.(mark.page)}><i /></button>)}
-        <button type="button" className="pg-icon" aria-label="Turn on" title="Next page (→)" disabled={!onTurn || last} onClick={() => onTurn?.(1)}><ChevronRight /></button>
-      </nav>
-      <div className="pg-foot__go">
-        <Button type="button" size="sm" variant="ghost" disabled={!onContents} onClick={onContents}><List />Contents</Button>
-        <Button type="button" size="sm" variant="outline" disabled={!onAsk} title={onAsk ? 'Ask a question (?)' : undefined} onClick={onAsk}><MessageCircleQuestion />Ask</Button>
-      </div>
-    </div>
-  </footer>;
+  const { narration, playing, still, onListen } = props;
+  return <div className="pg-controls">
+    <Button type="button" size="sm" variant="ghost" title={still ? 'Next idea (Space)' : 'Listen (Space)'} onClick={onListen}>
+      {playing ? <><Pause />Pause</> : still ? <><ArrowRight />Next idea</> : <><Play />Listen</>}</Button>
+    <NarrationMenu {...props} open={menuOpen} onOpen={setMenuOpen} />
+    {!menuOpen && <NarrationStatus narration={narration} />}
+  </div>;
 }

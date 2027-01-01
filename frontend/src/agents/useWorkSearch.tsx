@@ -16,7 +16,7 @@ import AddWork from './AddWork';
 import { usePickedDraft } from './usePickedDraft';
 import { useTaskSuggestions } from './useTaskSuggestions';
 
-/** No command and nobody to name with @: only the lists of stored work. */
+/** Nobody to name with @, and no task creation commands. */
 const NOBODY: [] = [];
 
 type WorkSearch = {
@@ -35,17 +35,18 @@ type WorkSearch = {
  * replaces a part of it, `list` into its header, and `add` is its +. The draft keeps each pick as a link that the backend reads, and `change` takes what the
  * field would show.
  */
-export function useWorkSearch({ draft, onDraftChange, inputRef, workspaceId, disabled = false, onAttach }: {
+export function useWorkSearch({ draft, onDraftChange, inputRef, workspaceId, disabled = false, onAttach, learn }: {
   draft: string;
   onDraftChange: (draft: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   /** The repository whose work is listed; without one, everything stored. */
   workspaceId?: string;
   disabled?: boolean;
+  learn?: boolean;
   onAttach?: () => void;
 }): WorkSearch {
   const picks = usePickedDraft(draft, onDraftChange, inputRef);
-  const { inputProps, list } = useTaskSuggestions({ draft: picks.text, onDraftChange: picks.change, onPick: picks.pick, inputRef, workspaceId, disabled, backport: false, artifacts: false, agents: NOBODY });
+  const { inputProps, list } = useTaskSuggestions({ draft: picks.text, onDraftChange: picks.change, onPick: picks.pick, inputRef, workspaceId, disabled, backport: false, artifacts: false, agents: NOBODY, learn });
   return {
     box: {
       ...inputProps, value: picks.text, inlineHighlights: picks.highlights,

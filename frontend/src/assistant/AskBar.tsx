@@ -20,7 +20,7 @@ import { AboutChip, ContextChip, withAbout, type About } from '../ContextChip';
 import AddWork from '../agents/AddWork';
 import { shownPicks } from '../agents/composerPicks';
 import { useWorkSearch } from '../agents/useWorkSearch';
-import RepositoryPicker from '../agents/RepositoryPicker';
+import RepositoryPicker, { type RepositoryChoice } from '../agents/RepositoryPicker';
 import RoleModel from '../agents/RoleModel';
 import { usePickedDraft } from '../agents/usePickedDraft';
 import { useTaskSuggestions } from '../agents/useTaskSuggestions';
@@ -30,6 +30,7 @@ import { openTarget } from '../home/TodayList';
 import type { AppNotice } from '../notices/contracts';
 import { settingsRoute } from '../settings/routes';
 import type { AgendaTargetDto, AssistantIntent, AssistantItemDto, AssistantReceiptDto, AssistantSummaryDto, AssistantTargetDto } from '../types';
+import { recentChat, useAssistantLesson } from './useAssistantLesson';
 import { CONVERSATIONS_ROUTE, SUGGESTION, arrivedOpen, conversationFromRoute, conversationRoute, conversationWhen, intentChoices, matchingConversations, onOpenAssistant, refLabel,
   takesSuggestion } from './model';
 import { dropFiles, useMessageFiles, type MessageFile } from './MessageFiles';
@@ -39,7 +40,7 @@ import { MAXIMUM_EXCERPT, VERBS, pointable, pointableAt, verbText, type PointTar
 import type { CardHost } from './ResultCards';
 import { Opening } from './Replying';
 import Transcript, { Digests } from './Transcript';
-import { NEW, giveBack, keepUnsentAbout, keepUnsentFiles, keepUnsentWords, useUnsentAbout, useUnsentFiles, useUnsentWords } from './unsent';
+import { NEW, giveBack, keepUnsentAbout, keepUnsentFiles, keepUnsentWords, letGo, useUnsentAbout, useUnsentFiles, useUnsentWords } from './unsent';
 import { useDigests } from './useDigests';
 import { useAssistant } from './useAssistant';
 import { useReading } from './useReading';
@@ -87,8 +88,10 @@ const INTENTS: Record<AssistantIntent, { name: string; icon: typeof Play; title:
  * with what the page shows as a chip, and Enter asks in a new conversation. Its answer opens under the field, with a box for a follow-up
  * and the way to the conversation's own page.
  */
-export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage, onPage, onOpened, onActive }: {
+export default function AskBar({ chatEnabled, onScreen, workspaceId, reviewId, notices, onLeaveWebPage, onPage, onOpened, onActive }: {
   chatEnabled: boolean;
+  workspaceId?: string;
+  reviewId?: string;
   /** The ref of what the user is looking at, sent with a message unless they leave it out. */
   onScreen: string | null;
   /** The notices still waiting: a report shows its task's notice as that notice's own card while it lasts. */
@@ -112,7 +115,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const askedNow = useRef(asked);
   askedNow.current = asked;
   // The repository a task starts in, when it isn't the one on screen.
-  const [runsIn, setRunsIn] = useKept<string | null>('ask-bar', 'runs in', null);
+  const [runsIn, setRunsIn] = useKept<RepositoryChoice | null>('ask-bar', 'runs in', null);
   // Each ask for the caret, which the field takes once it is drawn.
   const [caret, setCaret] = useState(0);
   const [open, setOpen] = useState(false);
@@ -162,13 +165,31 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const picks = usePickedDraft(draft, setDraft, input);
   const added = useMessageFiles({ files, change: update => keepUnsentFiles(NEW, update), inputRef: input });
   const replyAdded = useMessageFiles({ files: replyFiles, change: update => keepUnsentFiles(conversation, update), inputRef: replyInput });
-  const replyWork = useWorkSearch({ draft: reply, onDraftChange: words => keepUnsentWords(conversation, words), inputRef: replyInput, disabled: sending, onAttach: replyAdded.attach });
+  const replyWork = useWorkSearch({ draft: reply, onDraftChange: words => keepUnsentWords(conversation, words), inputRef: replyInput, disabled: sending, onAttach: replyAdded.attach, learn: true });
   const repository = screen === null ? null : /^(?:pr|issue):([^#]+)#/.exec(screen)?.[1] ?? (screen.startsWith('ws:') ? screen.slice(3) : null);
   const onScreenRepo = repository?.includes('/') === true ? repository : null;
   // A task command's repository list leads with the repository on screen.
   const suggestions = useTaskSuggestions({ draft: picks.text, onDraftChange: picks.change, onPick: picks.pick, inputRef: input, disabled: !chatEnabled, backport: false,
-    artifacts: false, repository: { preferred: repository } });
+    artifacts: false, repository: { preferred: repository }, learn: true });
   const typed = picks.text.trim();
+  const text = (open ? reply : draft).trim();
+  const ref = !open && target ? target.ref : reviewId && hiddenScreen === null ? `review:${reviewId}` : screen;
+  const matching = suggestions.repositories?.filter(repo => repo.name.toLowerCase() === onScreenRepo?.toLowerCase());
+  const submitted = open ? replyFiles : files;
+  const { reader, learning, action: lessonAction, notice: lessonNotice } = useAssistantLesson({
+    text, workspaceId: workspaceId ?? (matching?.length === 1 ? matching[0].id : null), selected: runsIn,
+    ref, title: !open && target ? target.label : ref && refLabel(ref), files: submitted,
+    context: () => [ref, ...(open ? [replyAbout?.words, recentChat(items)] : [target?.label, target?.excerpt, about?.words])].filter(Boolean).join('\n'),
+    enabled: picked === null || open, disabled: sending || closing || !(focused || open),
+    onAccepted: () => {
+      const into = open ? conversation : NEW;
+      letGo(into, text);
+      keepUnsentAbout(into, null);
+      keepUnsentFiles(into, now => now.filter(file => !submitted.includes(file)));
+      dropFiles(submitted);
+      if (!open) { setTarget(null); setPicked(null); }
+    },
+  });
   // Commands and words for an agent go where they say, so there is nothing to guess or offer.
   const commanded = (suggestions.list !== null && suggestions.list !== false) || /^[@/]/.test(typed);
   const intents: AssistantIntent[] = [...screen?.startsWith('task:') === true ? ['THIS_TASK' as const] : [], 'TASK', 'BRIEF', 'ANSWER'];
@@ -177,11 +198,11 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const before = asked && (asked.way ?? intentChoices(typed, asked.screen)[0]);
   const elsewhere = before === 'THIS_TASK' && asked?.screen !== screen;
   const way = picked ?? (elsewhere ? null : before);
-  const guess = commanded ? null : way !== null && intents.includes(way) ? way : typed === '' ? null : intentChoices(typed, elsewhere ? null : screen)[0];
+  const guess = commanded || learning ? null : way !== null && intents.includes(way) ? way : typed === '' ? null : intentChoices(typed, elsewhere ? null : screen)[0];
   useLayoutEffect(() => { if (typed === '') setAsked(null); }, [typed, setAsked]);
   // What to do with the thing pointed at, the newest conversations, or the ones typed words match. While letters show, the list gives way, so
   // nothing on the page is under it. Unfolded with no answer, it stays while the caret is elsewhere in the island, and while it folds.
-  const choices: Choice[] = pointing || commanded || open || !(focused || closing) ? []
+  const choices: Choice[] = pointing || commanded || learning || open || !(focused || closing) ? []
     : target !== null ? VERBS[target.kind].map(verb => ({ kind: 'verb' as const, verb }))
       : (typed === '' ? conversations : matchingConversations(typed, conversations)).slice(0, 3).map(summary => ({ kind: 'conversation' as const, summary }));
   useEffect(() => setChosen(-1), [typed, open, target, focused]);
@@ -288,7 +309,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     // The stored words, which keep each pick's link; the field shows only their titles. A verb sends its own words, then the typed ones.
     const text = (words ?? draft).trim();
     // The Assistant starts a task in the repository the words or the page name, so one picked here is said in front of them.
-    const place = runsIn !== null && runsIn !== onScreenRepo && (intent === 'TASK' || intent === 'BRIEF') ? `In ${runsIn}: ` : '';
+    const place = runsIn !== null && runsIn.name !== onScreenRepo && (intent === 'TASK' || intent === 'BRIEF') ? `In ${runsIn.name}: ` : '';
     if (!chatEnabled || text === '' || sending) return;
     const lead = withAbout(about, place);
     // Any way but the bar's own guess goes with the words, a draft first for example. What only takes them along, such as a conversation
@@ -388,6 +409,8 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     let away = false;
     const press = (event: MouseEvent) => {
       if (!(event.target instanceof Node)) return;
+      // The bar's lesson (including one opened from a result card) is a native modal on top of the island.
+      if (event.target instanceof Element && event.target.closest('dialog:modal')) return;
       const outside = root.current?.contains(event.target) !== true;
       // Send, Stop and a row change the bar under the pointer, so the second press of a double one is not for what came there.
       if (event.detail > 1 && !away && (outside || hit.current?.isConnected === false)) { event.preventDefault(); event.stopPropagation(); return; }
@@ -431,6 +454,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   return (
     // Its spot on the top bar, which the island leaves for the top middle while it is used.
     <div className={`ask-bar${active ? ' is-focused' : ''}${closing ? ' is-closing' : ''}${pointing ? ' is-pointing' : ''}`}>
+      {reader}
       <div ref={root} className="ask-bar__island" onKeyDown={event => {
         if (event.defaultPrevented || event.key !== 'Escape') return;
         // A list open from one of its buttons closes first; that list hears the key after this.
@@ -477,6 +501,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
                 suggestions.inputProps.onFocus?.(event);
               }}
               onSubmit={() => ask(guess ?? undefined)} submitEnabled={typed !== '' && !sending} submitLabel="Ask the Assistant" submitTitle="Send (Enter)"
+              {...lessonAction}
               header={<>
                 {(target !== null || (screen !== null && about === null)) && <div className="ctx-chips">
                   {target !== null
@@ -486,6 +511,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
                 </div>}
                 <AboutChip about={about} onRemove={() => setAbout(null)} />
                 {added.chips}
+                {lessonNotice}
               </>}
               onPaste={added.paste}
               notice={(added.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{added.error ?? error ?? failure}</p>}
@@ -494,7 +520,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
                   input.current?.focus();
                   setPointing(true);
                 }}><Crosshair size={16} aria-hidden="true" />Point at the page<span className="agt-compose__key">⌘J</span></button>
-                <RepositoryPicker selected={runsIn ?? onScreenRepo} none="Any repository" onSelect={choice => setRunsIn(choice?.name ?? null)} />
+                <RepositoryPicker selected={runsIn?.name ?? onScreenRepo} none="Any repository" onSelect={setRunsIn} />
               </>}
               end={<RoleModel type="DEVELOPMENT" />}
               onKeyDown={event => {
@@ -518,12 +544,12 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
                   else if (target !== null) setTarget(null);
                   else setHiddenScreen(screen);
                 }
-                else if (event.key === 'Enter' && event.metaKey && typed !== '') {
+                else if (event.key === 'Enter' && event.metaKey && typed !== '' && !(learning && commanded)) {
                   event.preventDefault();
                   ask('ANSWER');
                 }
                 // With words in the bar, Tab asks for the task as a draft first: the Assistant's notes, which the user looks over and starts.
-                else if (event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && typed !== '') {
+                else if (event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && typed !== '' && !learning) {
                   event.preventDefault();
                   ask('BRIEF');
                 }
@@ -596,13 +622,16 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
                 <AboutChip about={replyAbout} onRemove={() => { keepUnsentAbout(conversation, null); replyInput.current?.focus(); }} />
                 {replyAdded.chips}
                 {replyWork.list}
+                {lessonNotice}
               </>}
               add={replyWork.add}
               aria-label="Ask a follow-up" placeholder="Ask a follow-up" maxLength={16 * 1024} busy={sending} onSubmit={followUp} submitEnabled={reply.trim() !== '' && !sending} showSubmit={!stops}
               submitLabel={busy ? 'Send after the current reply' : 'Send the follow-up'} submitTitle={busy ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
+              {...lessonAction}
               trailingActions={stops && <StopButton variant="thin" label="Stop this reply" stopping={stopping} onStop={stop} />}
               end={<>
                 {screenChip}
+                {learning && <RepositoryPicker selected={runsIn?.name ?? onScreenRepo} none="Any repository" onSelect={setRunsIn} />}
                 {items.length > 0 && <button type="button" className="agt-compose__chip" onClick={() => leave(() => onPage(conversationRoute(conversation)))}>
                   Open conversation<ArrowUpRight size={16} aria-hidden="true" /></button>}
               </>}>

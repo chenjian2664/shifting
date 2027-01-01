@@ -35,6 +35,7 @@ export function useQuestionFiles(id: string, inputRef: RefObject<HTMLTextAreaEle
   };
   return {
     ...useMessageFiles({ files, kept, change: update => keepUnsentFiles(id, update), inputRef }),
+    files,
     any: files.length > 0,
     ids: files.map(file => file.id),
     /** Takes them out of the box with words that leave it at once; `back` returns them when those were refused. */

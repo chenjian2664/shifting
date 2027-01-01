@@ -199,7 +199,7 @@
 .gd-route[aria-pressed='true'] { border-color: var(--gd-ink); }
 .gd-trace { position: absolute; left: 0; bottom: 0; height: 2px; background: currentColor; }
 
-@container guide-diagram (max-width: 820px) {
+@container guide-diagram (max-width: 735px) {
   .gd-graph[data-depth='4'] { --gd-axis: column; }
 }
 @container guide-diagram (max-width: 604px) {

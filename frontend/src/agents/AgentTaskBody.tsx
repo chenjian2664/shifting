@@ -55,6 +55,8 @@ import type { ReviewCardFocus, ReviewRequestTarget } from './instruction';
 import { TaskPill } from './TaskPill';
 import { TaskSourceAttachment } from './TaskSourceAttachment';
 import { useTaskWorkItem } from './WorkItemPrompt';
+import { useComposerLesson } from '../pulls/guide/useComposerLesson';
+import { lessonContext, lessonSource } from './lessonContext';
 import { LinkedWorkCard, LinkedWorkRequest, SplitChips, SplitWaitPills, useLinkedWorkspaceWork } from './LinkedWorkspaceWork';
 import { taskInputs } from './lineage';
 import RunNumbers, { runUsage } from './RunNumbers';
@@ -77,6 +79,7 @@ import { cacheJiraLinks, zoomReference } from '../githubReference';
 import { automationSteps, developmentQuestion, mergeLabel } from './developmentAutomation';
 import type { SelectedPassage } from './discussions/DiscussableAnswer';
 import { discussionTurnSummaries } from './discussions/DiscussionsPanel';
+import { DiscussionLesson } from './discussions/DiscussionLesson';
 import type { TaskDiscussions } from './discussions/useTaskDiscussions';
 import { renderMarkdown } from './markdown';
 import { notHeld } from './pageBlocks';
@@ -535,6 +538,14 @@ export function AgentTaskBody({
   const runModel = state.turn?.settings?.model;
   const asPage = useContext(ZoomAsPage);
   const task = state.task;
+  const learn = useComposerLesson({
+    // Only interactive tasks have a working copy available to Learn.
+    subject: !task?.workspaceId ? null : task.interactive === false
+      ? { workspaceId: task.workspaceId, topicId: '' } : { workspaceId: task.workspaceId, taskId: task.id },
+    title: task?.title ?? null,
+    backLabel: 'Back to task',
+    context: () => [question, task?.title, lessonSource(task?.issueSource ?? task?.jiraSource, workItem).slice(0, 3000), lessonContext(turns)].filter(Boolean).join('\n\n'),
+  });
   // The conversation folds away beside the pull request; without the panel it is all there is.
   const [talkOpen, setTalkOpen] = useState(true);
   const browserSelected = browser.shown !== null;
@@ -619,7 +630,9 @@ export function AgentTaskBody({
     </>} />;
   return (
     <PendingReviewComments value={{ target: taskPr, comments: pullRequestPendingComments, onChange: onPullRequestPendingCommentsChange }}>
+    <DiscussionLesson value={task ? learn : null}>
     <div className="agt-screen">
+      {learn.reader}
       <div className="agt-body" onClickCapture={selectPullRequestTab}>
       <section className="agt-task-column" aria-label="Agent conversation" hidden={!talkShown}>
       {bar}
@@ -712,6 +725,7 @@ export function AgentTaskBody({
           {context}
           {!terminal && status !== 'recovery' && (!providerRecoveryRequired || routedToCi) && (
             <ConversationComposer
+              learn={task ? learn : undefined}
               automation={automationControl}
               mcp={routedToCi ? null : mcpPicker}
               onOpenMcp={routedToCi || mcpPicker === null || mcpDisabled ? undefined : () => setMcpOpen(true)}
@@ -820,6 +834,7 @@ export function AgentTaskBody({
       )}
       </div>
     </div>
+    </DiscussionLesson>
     </PendingReviewComments>
   );
 }

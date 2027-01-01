@@ -38,10 +38,10 @@ import { avatarCacheHeaders } from './githubAvatars';
 import { AppUpdater } from './updates/AppUpdater';
 import { appPage, registerAppPage } from './appPage';
 import { markDownloaded } from './browserDownloads';
-import { ArtifactView } from './artifactView';
+import { ArtifactView, LessonMaterials } from './artifactView';
 import { Diagrams } from './diagrams';
 import { parseArtifactPage, parseArtifactRows, parseArtifactView, parseBrief, parseBriefRules, type BriefRulesDto, type BriefSubject } from './artifacts/contracts';
-import { guideRecall, guideRequest, parseGuideView, type GuideRecall, type GuideRequest, type GuideSubject } from './pulls/guide/contracts';
+import { guideQuery, guideRecall, guideRequest, parseGuideLibrary, parseGuideView, type GuideRecall, type GuideRequest, type GuideSubject } from './pulls/guide/contracts';
 import { repositoryAvatar, siteLogo } from './repositoryAvatars';
 import { ARTIFACT_NOTICE, REMINDER_NOTICE, reminderNotice } from './notices/contracts';
 import { NoticeHost } from './notices/host';
@@ -490,6 +490,7 @@ const appUpdater = new AppUpdater(() => mainWindow, async () => {
   await stopBackend();
   ideViews.dispose();
 });
+const lessonMaterials = new LessonMaterials(() => mainWindow, () => appNotices.raise());
 const artifactView = new ArtifactView(() => mainWindow,
   target => backendJson(workspaceUrl(target.workspaceId, `/artifacts/${encodeURIComponent(target.artifactId)}/pages/${encodeURIComponent(target.pageId)}`))
     .then(parseArtifactPage), () => appNotices.raise());
@@ -791,12 +792,14 @@ async function createWindow(): Promise<void> {
     draftFiles.clear();
   };
   mainWindow.webContents.on('dom-ready', forgetDrafts);
+  mainWindow.webContents.on('dom-ready', () => lessonMaterials.releaseWindow());
   mainWindow.on('closed', () => {
     appNotices.releaseWindow();
     forgetDrafts();
     browserTabs.releaseWindow();
     ideViews.releaseWindow();
     artifactView.releaseWindow();
+    lessonMaterials.releaseWindow();
     taskBrowser.releaseWindow();
     mainWindow = null;
   });
@@ -3084,11 +3087,9 @@ function registerIpc(): void {
   ipcMain.handle('briefs:save-rules', (_event, workspaceId: string, rules: BriefRulesDto) =>
     backendJson(artifactsUrl(workspaceId, '/briefs/rules'), jsonInit('PUT', { everywhere: String(rules.everywhere), repository: String(rules.repository),
       builtIn: rules.builtIn.map(rule => ({ id: String(rule.id), text: String(rule.text), on: rule.on === true })) })).then(parseBriefRules));
-  const guideUrl = ({ workspaceId, repo, number, head }: GuideSubject, requestId?: string) => {
-    const query = new URLSearchParams({ repo, number: String(number), head });
-    if (requestId !== undefined) query.set('requestId', requestId);
-    return workspaceUrl(workspaceId, `/guides?${query}`);
-  };
+  const guideUrl = (subject: GuideSubject, requestId?: string) => workspaceUrl(subject.workspaceId, `/guides?${guideQuery(subject, requestId)}`);
+  ipcMain.handle('guides:list', sharedRead((workspaceId: string) =>
+    backendJson(workspaceUrl(workspaceId, '/guides/library')).then(value => parseGuideLibrary(value, workspaceId))));
   ipcMain.handle('guides:get', sharedRead((subject: GuideSubject) => backendJson(guideUrl(subject)).then(parseGuideView)));
   ipcMain.handle('guides:translate', (_event, from: string, to: string, captions: string[]) => dictation.translateCaptions(from, to, captions));
   ipcMain.handle('guides:download-translation', (_event, from: string, to: string) => dictation.downloadPair(from, to));
@@ -3283,6 +3284,7 @@ function registerIpc(): void {
   if (!isClient && !globalShortcut.register('Alt+Space', () => { void openAssistantAnywhere(); })) console.warn('Another app holds Alt+Space; it opens no Assistant');
   ideViews.register();
   artifactView.register();
+  lessonMaterials.register();
   diagrams.register();
   ipcMain.handle('inapp:popout', (_event, id: string) => {
     const page = browserTabs.page(id);

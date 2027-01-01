@@ -24,7 +24,7 @@ const TABS: Array<{ tab: WorkspaceTab; label: string }> = [
   { tab: 'issues', label: 'Work items' },
   { tab: 'commits', label: 'Commits' },
   { tab: 'context', label: 'Memory' },
-  { tab: 'artifacts', label: 'Artifacts' },
+  { tab: 'artifacts', label: 'Learn' },
 ];
 
 /** The workspace's name and its tabs, over every workspace page. */
