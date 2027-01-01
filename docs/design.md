@@ -29,7 +29,7 @@ and the resulting changes close enough to inspect together.
 | Today | Start each working day with a few things worth doing first, each with its reason, picked by fixed rules from your own work; see what finished work gave and where to grow next. |
 | Assistant | Ask about your day, start or steer tasks, and point at what you mean, from one bar on every page; see beside it how many tasks wait on you. |
 | Dictation | Speak into any composer, in your language or translated into another, and have it sent when you stop talking, after a countdown you can stop. |
-| Development tasks | Give Codex or Claude a request, follow its progress, inspect changes, and continue the conversation. |
+| Development tasks | Give Codex or Claude a request, follow its progress, inspect changes, and continue the conversation. Watch the agent test a local site beside the conversation and take over the page at any time. |
 | Pull-request review | Understand the purpose of a change, read patches and checks, discuss findings privately, and choose what to publish. |
 | Cherry-pick | Select commits, inspect their destination and order, then follow one task from local conflicts through build, CI fixes, rebases and the approved squash to the merge. |
 | Artifacts | Ask about a repository in a conversation, then keep what you learned as an interactive page beside it. The brief of a pull request, or of a task's work before it has one, is such a page: what it wants, where it stands, and whether it is good by the user's own rules. |

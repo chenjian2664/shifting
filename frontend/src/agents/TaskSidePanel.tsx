@@ -13,8 +13,9 @@
  */
 
 import { Button, Failure, Loading } from '@shifting/ui/slate';
-import { CircleDot, Eye, FileDiff, FileText, GitPullRequest, Maximize2 } from 'lucide-react';
+import { CircleDot, Eye, FileDiff, FileText, GitPullRequest, Globe, Maximize2 } from 'lucide-react';
 import React, { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { TaskBrowserPanel, type useTaskBrowser } from '../taskBrowser/TaskBrowserPanel';
 import { parseGitHubReference, resolveGitHubReference, zoomReference } from '../githubReference';
 import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
 import { KeptPage, LayerCovered, PageInTab, PageView, ZoomAsPage } from '../Zoom';
@@ -126,6 +127,7 @@ const EMPTY_VIEWS = [
  * from the task's kept summary, and opening it says its activity expired rather than inventing it.
  */
 export default function TaskSidePanel({
+  browser, turnId,
   discussions, onJumpToPassage, onHoverDiscussion, discussionTurns, discussionFocus,
   agents, openAgent, expiredChildren, deleteAfter, transcript, now, tab: requestedTab, task = null, pullRequest,
   pullRequestError, pullRequestLoading, pullRequestChecked, onRefreshPullRequests,
@@ -136,6 +138,8 @@ export default function TaskSidePanel({
   width, showAgents, utilityTabs, onCloseUtility, related, pages, onPickRelated: pickRelated, renderHeader, taskStatus, ciStopping = false, onStopCi, onShowTask, onFillWindow, onClose, actions, onOpenReviewTask, onPrivateThreads, logChoice = null, onToggleLog = () => {}, historyUnloaded = false, onLoadEarlier = () => {}, historyLoading = false,
 }: {
   agents: AgentNode[];
+  browser: ReturnType<typeof useTaskBrowser>;
+  turnId: string | null;
   historyUnloaded?: boolean;
   historyLoading?: boolean;
   onLoadEarlier?: () => void;
@@ -215,7 +219,8 @@ export default function TaskSidePanel({
   onToggleLog?: (choice: string) => void;
 }): React.JSX.Element {
   const codeAvailable = workspaceId !== undefined && task !== null && task.checkoutRemovedAt === null;
-  const tab = requestedTab === 'changes' && pullRequest !== null ? 'files' : requestedTab;
+  const selected = requestedTab === 'changes' && pullRequest !== null ? 'files' : requestedTab;
+  const tab = browser.shown ? 'browser' : selected;
   // Mounted on first visit and then kept, like the PR page's Tears of time tab.
   const [codeVisited, setCodeVisited] = useState(false);
   if (tab === 'code' && !codeVisited) setCodeVisited(true);
@@ -328,12 +333,12 @@ export default function TaskSidePanel({
   const shownUtilities = utilityTabs.filter(utility => (utility === 'agents' ? showAgents : discussions !== undefined));
   const ownRepo = pullRequest?.repo ?? repository ?? '';
   const beside = width !== null;
-  const utility = tab === 'agents' || tab === 'discussions' ? tab : null;
+  const utility = tab === 'agents' || tab === 'discussions' || tab === 'browser' ? tab : null;
   // Another page stays in its tab while one of the conversation's own is in front.
   const page = utility === null && beside ? pages.shown : null;
   const ownView = useRef<PanelTab>('pr');
-  if (utility === null) ownView.current = tab;
-  const view: HeaderTab | null = tab === 'agents' || tab === 'discussions' ? null : tab === 'pr' ? 'overview' : tab;
+  if (selected !== 'agents' && selected !== 'discussions') ownView.current = selected;
+  const view: HeaderTab | null = tab === 'agents' || tab === 'discussions' || tab === 'browser' ? null : tab === 'pr' ? 'overview' : tab;
   const details = usePullDetails(view, pullRequest === null ? 'task' : `${pullRequest.repo}#${pullRequest.number}`);
   const { scrolled, onScrollCapture } = useScrolled(tab, String(prNumber ?? ''));
   const [heading, setHeading] = useHeading();
@@ -383,6 +388,11 @@ export default function TaskSidePanel({
     start: taskActions.choices, notes: taskActions.notes, task, related, onPick: pickRelated, onOpenInput: openInput,
   };
   const openReference = async (text: string): Promise<boolean> => {
+    if (browser.enabled && task && /^(?:http:\/\/)?(?:localhost|127\.0\.0\.1):\d+(?:[/?#]|$)/i.test(text)) {
+      await window.bridge.openTaskBrowser(task.id, text, browser.tab?.page?.id);
+      browser.show();
+      return true;
+    }
     const pull = parsePullRequestRef(text);
     if (pull !== null) { openPage(pullPage(pull.repo, pull.number)); return true; }
     const reference = parseGitHubReference(text);
@@ -397,25 +407,40 @@ export default function TaskSidePanel({
     return true;
   };
   const closeOwn = (): void => {
-    if (pages.pages.length === 0 && shownUtilities.length === 0) { onClose(); return; }
+    if (pages.pages.length === 0 && shownUtilities.length === 0 && !browser.tab) { onClose(); return; }
     pages.closeOwn();
-    if (pages.pages.length === 0) onSelectTab(shownUtilities[0]);
+    if (pages.pages.length === 0 && !browser.shown) {
+      if (browser.tab) browser.show();
+      else onSelectTab(shownUtilities[0]);
+    }
   };
   const closePage = (key: string): void => {
-    if (!pages.own && pages.pages.length === 1 && shownUtilities.length === 0) onClose();
+    if (!pages.own && pages.pages.length === 1 && shownUtilities.length === 0) {
+      if (browser.tab) browser.show();
+      else onClose();
+    }
     pages.close(key);
+  };
+  const closeBrowser = (): void => {
+    browser.close();
+    if (!pages.own && pages.pages.length === 0 && shownUtilities.length === 0) { pages.showOwn(); onClose(); }
   };
   const pageTab = (open: OpenPage): PageTab => ({ key: open.key, label: open.label, title: open.title, onClose: () => closePage(open.key),
     icon: open.target.kind === 'pull' ? <GitPullRequest aria-hidden="true" /> : <CircleDot aria-hidden="true" /> });
+  const localPage = browser.tab?.page;
   const tabs: PageTab[] = [
     ...pages.pages.filter(open => open.key === pages.source?.key).map(pageTab),
     ...!pages.own ? [] : [{ key: 'own', label: pullRequest === null ? 'Changes' : `#${pullRequest.number}`, title: pullRequest?.title ?? 'This task’s changes',
       icon: pullRequest === null ? <FileDiff aria-hidden="true" /> : <GitPullRequest aria-hidden="true" />, onClose: closeOwn }],
+    ...browser.tab ? [{ key: 'browser', label: 'Browser', caption: localPage?.title,
+      title: localPage?.title ? `${localPage.title} · ${localPage.origin}` : localPage?.origin ?? 'Local browser',
+      icon: <Globe aria-hidden="true" />, onClose: closeBrowser }] : [],
     ...pages.pages.filter(open => open.key !== pages.source?.key).map(pageTab),
     ...shownUtilities.map(open => ({ key: open, label: open === 'agents' ? 'Subagents' : 'Discussions',
       count: open === 'agents' ? agentCount : discussions?.discussions.length ?? 0, onClose: () => onCloseUtility(open) })),
   ];
   const selectTab = (key: string): void => {
+    if (key === 'browser') { browser.show(); return; }
     if (key === 'agents' || key === 'discussions') { onSelectTab(key); return; }
     if (utility !== null) onSelectTab(ownView.current);
     const target = pages.pages.find(open => open.key === key);
@@ -427,6 +452,7 @@ export default function TaskSidePanel({
   const empty = pullRequest !== null ? [] : EMPTY_VIEWS.filter(each => each.view !== view
     && (each.view === 'overview' ? related.items.length === 0 : review === null && !briefed && !summaryVisited));
   const add = <AddPage onOpen={openReference} choices={[
+    ...browser.enabled ? [{ id: 'browser', label: 'Browser', icon: <Globe aria-hidden="true" />, run: browser.show }] : [],
     // Without a pull request there are no details to list it in.
     ...pullRequest !== null || review === null || findings === null ? [] : [{ id: 'review', label: findings.title, icon: <Eye aria-hidden="true" />,
       run: () => onOpenReviewTask({ kind: 'review', workspaceId: review.workspaceId, reviewId: review.id }) }],
@@ -571,11 +597,15 @@ export default function TaskSidePanel({
       />
     </KeptPage>
   </Fragment>;
-  const keptPanels = { kept: <>{codeBody}{summaryBody}{changesBody}{pullViews}</>,
-    keptShown: tab === 'code' || tab === 'review' || tab === 'changes' || (pullRequest !== null && (tab === 'pr' || tab === 'files')) };
+  const browserBody = browser.tab && <KeptPage shown={tab === 'browser'}>
+    <TaskBrowserPanel key={browser.tab.page?.id ?? 'empty'} tab={browser.tab} turnId={turnId} />
+  </KeptPage>;
+  const keptPanels = { kept: <>{codeBody}{summaryBody}{changesBody}{pullViews}{browserBody}</>,
+    keptShown: tab === 'browser' || tab === 'code' || tab === 'review' || tab === 'changes' || (pullRequest !== null && (tab === 'pr' || tab === 'files')) };
   // One shape on every page, so moving between them keeps the tabs mounted.
   const pageHead = <>{strip}{null}{null}</>;
   const ownHead = (toolbar: ReactNode = null) => <>{strip}{pullRequest === null ? <div className="agt-panel__one">{header}{toolbar}</div> : <>{header}{toolbar}</>}{taskActions.dialog}</>;
+  if (tab === 'browser') return <PanelFrame key="panel" label="Browser" head={pageHead} {...frame} {...keptPanels} />;
   if (page !== null) {
     const { target } = page;
     // Mentions and manual links have no task. Only reuse this workspace for its own repository.

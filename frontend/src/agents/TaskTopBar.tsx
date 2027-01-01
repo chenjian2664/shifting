@@ -13,7 +13,7 @@
  */
 import { CircleQuestionMark, CloudOff, ListChecks, MessagesSquare, Network, Plus, X } from 'lucide-react';
 import { Button, Spinner, useWaiting, WorkStatus } from '@shifting/ui/slate';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useMenu } from '@shifting/ui/useMenu';
 import { errorMessage } from '../errorMessage';
 import { MoreMenu, type MoreChoice } from '../home/MoreMenu';
@@ -57,6 +57,8 @@ export function LostMark({ lost }: { lost: boolean }): React.JSX.Element | null 
 export type PageTab = {
   key: string;
   label: string;
+  /** A changing document title leaves the tab and close button names stable. */
+  caption?: string;
   icon?: ReactNode;
   /** The page's whole name, where the label is short. */
   title?: string;
@@ -68,7 +70,7 @@ export type PageTab = {
 /** A page open beside a conversation, as a tab: pressed it shows, and its × or Backspace closes it. */
 export function PanelExtraTab({ extra, active, onSelect }: { extra: PageTab; active: boolean; onSelect: () => void }): React.JSX.Element {
   const { count = 0 } = extra;
-  return <span className={`tb-extra${active ? ' is-active' : ''}`}>
+  return <span className={`tb-extra${active ? ' is-active' : ''}${extra.key === 'browser' ? ' is-browser' : ''}`}>
     <button type="button" role="tab" className="tb-view" aria-selected={active} aria-label={extra.label} tabIndex={active ? 0 : -1}
       title={extra.title ?? (count > 0 ? `${extra.label} · ${count}` : extra.label)} onClick={onSelect}
       onKeyDown={event => {
@@ -76,7 +78,7 @@ export function PanelExtraTab({ extra, active, onSelect }: { extra: PageTab; act
         else moveTab(event);
       }}>
       {extra.icon ?? (extra.key === 'agents' ? <Network aria-hidden="true" /> : <MessagesSquare aria-hidden="true" />)}
-      <span className="tb-view__name">{extra.label}</span>
+      <span className="tb-view__name" dir={extra.caption ? 'auto' : undefined}>{extra.caption ?? extra.label}</span>
       {count > 0 && <span className="work-count">{count}</span>}
       {extra.running === true && <WorkStatus className="tb-status" status="running" />}
     </button>
@@ -94,8 +96,15 @@ export function PageTabs({ tabs, active, onSelect, children, add, tools }: {
   add?: ReactNode;
   tools?: ReactNode;
 }): React.JSX.Element {
-  return <div className="page-tabs">
-    <div className="page-tabs__list" role="tablist" aria-label="Open pages">
+  const hasBrowser = tabs.some(tab => tab.key === 'browser');
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const strip = list.current;
+    if (!hasBrowser || !strip || strip.scrollWidth <= strip.clientWidth) return;
+    strip.querySelector('.is-active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [active, hasBrowser, tabs.length]);
+  return <div className={`page-tabs${active === 'browser' ? ' is-browsing' : ''}`}>
+    <div ref={list} className="page-tabs__list" role="tablist" aria-label="Open pages">
       {tabs.map(tab => <PanelExtraTab key={tab.key} extra={tab} active={tab.key === active} onSelect={() => onSelect(tab.key)} />)}
       {children}
     </div>

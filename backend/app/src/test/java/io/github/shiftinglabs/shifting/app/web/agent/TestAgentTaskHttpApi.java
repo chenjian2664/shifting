@@ -96,6 +96,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 
@@ -141,6 +142,35 @@ class TestAgentTaskHttpApi
 
     @Autowired
     private RelatedWorkspaceWork relatedWork;
+
+    @Test
+    void aBrowserToolCallReachesTheDesktopWithTheActiveTurnAndReturnsThePageState()
+            throws Exception
+    {
+        String path = "/api/task-browser/requests";
+        driver.holdNextTurn();
+        Map<String, Object> body = createTaskBody("codex", "test-model", "Check the form in the task browser");
+        String task = post("/agent/tasks", body, null).getBody().required("id").asText();
+        try {
+            AgentTurn turn = turns.findTurnByIdempotencyKey(TaskId.valueOf(task), body.get("idempotencyKey").toString()).orElseThrow();
+            long version = get(path).getBody().required("version").asLong();
+            FutureTask<String> call = new FutureTask<>(() -> driver.heldProviderTurn().call("browser", "{\"action\":\"open\",\"url\":\"http://localhost:5173/form\"}"));
+            Thread.startVirtualThread(call);
+            JsonNode batch = get(path + "?after=" + version).getBody();
+            JsonNode request = batch.required("requests").required(0);
+            assertThat(request.required("taskId").asText()).isEqualTo(task);
+            assertThat(request.required("turnId").asText()).isEqualTo(turn.id().toString());
+            assertThat(request.at("/command/url").asText()).isEqualTo("http://localhost:5173/form");
+            String id = request.required("id").asText();
+            assertThat(batch.required("pending").required(0).asText()).isEqualTo(id);
+            assertThat(post(path + "/" + id, ImmutableMap.of("result", "Form ready"), null).getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(call.get(5, TimeUnit.SECONDS)).isEqualTo("Form ready");
+        }
+        finally {
+            driver.completeHeldTurn();
+        }
+        awaitContinuationSettled(task);
+    }
 
     @Test
     void aSelectedMcpServerReachesTheAgentAndLeavesTheNextTurnWhenDeselected()

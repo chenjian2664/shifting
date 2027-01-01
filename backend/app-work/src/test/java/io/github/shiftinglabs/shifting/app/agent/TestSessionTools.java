@@ -99,7 +99,7 @@ class TestSessionTools
     private static final String HELPERS = " +helpers";
     private static final AgentPermissionScope OWN_TASK = new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, false);
     private static final AgentPermissionScope REVIEW = new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, true).withReadOnlySubagents(true);
-    private static final List<String> WRITES_AS_THE_USER = ImmutableList.of("read_task_jira", "transition_task_jira", "comment_task_jira", "send_email",
+    private static final List<String> WRITES_AS_THE_USER = ImmutableList.of("browser", "read_task_jira", "transition_task_jira", "comment_task_jira", "send_email",
             "pull_request_steps", "replace_task_pull_request", "push_task_branch", "close_task_pull_request", "reply_task_pull_request_threads", "create_issue",
             "create_task_pull_request", "update_task_pull_request_description", "update_task_pull_request_title", "set_task_pull_request_labels", "mark_task_pull_request_ready",
             "mark_task_pull_request_draft", "request_task_pull_request_reviewers", "comment_task_pull_request");
@@ -238,6 +238,7 @@ class TestSessionTools
                                 Clock.systemUTC()),
                         new DevelopmentTools(tasks, turns, reviews, provider(naming), mock(), provider(mock(HeldAnswers.class))),
                         new RelatedWorkTools(provider(related), tasks, turns, mapper, mock(), nothingClosed(), mock()),
+                        new TaskBrowser(tasks, turns, mock(TaskTurnWords.class), Clock.systemUTC()),
                         jira,
                         new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class), mock()),
                         new StepTools(provider(publications), turns, mock(TaskTurnWords.class), jira, mock(JiraConnections.class), google, mock(), mock(), mock(), nothingClosed(),

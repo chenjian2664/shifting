@@ -91,6 +91,27 @@ pages this way too, while the browser is still in front, and fall back to the ba
 address. A page goes to the task on screen, or to the last repository used that may
 have it, and main asks before any of it is stored in a task's folder.
 
+For a live frontend test, the root agent in a user-started development turn
+can ask for a browser page of the task's own. The backend binds each call
+to the active task and turn. Electron main collects the requests over
+authenticated localhost long polling and returns each answer by request ID.
+A command is handed out once. If its outcome is unknown, it is never
+automatically repeated. The page and pending calls live in memory.
+
+The task panel has one Browser tab alongside its other pages. Opening a
+local address from the tab starts in manual control. An agent's first
+open selects the tab and asks for access to one HTTP loopback origin.
+Changing servers from the address field discards the old session and
+any grant. Switching tabs detaches the view and pauses agent input.
+Electron creates a sandboxed `WebContentsView` in a fresh memory partition,
+separate from ordinary tabs, saved passwords and sign-in spaces. It limits
+requests to that origin and its development WebSocket, excluding the
+sidecar. An isolated script reads visible text and controls as untrusted
+data. The agent gets bounded snapshots and short-lived control references.
+Only main can dispatch input, with the requesting turn and page visible.
+Taking over or hiding the view revokes pending input and invalidates its
+references. Giving control back requires a fresh observation before input.
+
 For an included front page, the Jira integration can offer a ticket by its
 HTTPS `/browse/` link. The backend checks the single matching connected
 account and site and resolves the key through that connection. The question

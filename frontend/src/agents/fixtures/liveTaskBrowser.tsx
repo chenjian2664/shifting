@@ -18,8 +18,9 @@ import '../../css/motion.css';
 import { Activity, useState } from 'react';
 import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
 import { flushSync } from 'react-dom';
-import { assert, button, changeInput, controlTimers, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, headerChoice, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
+import type { TaskBrowserBridge, TaskBrowserState } from '../../taskBrowser/contracts';
 import type { AgentPendingApprovalDto, AgentStreamMessage, AgentTurnDto, Bridge } from '../../types';
 import AgentTaskScreen from '../AgentTaskScreen';
 import AgentTasksView from '../AgentTasksView';
@@ -138,6 +139,174 @@ async function liveTask(turns: AgentTurnDto[] = [running()]) {
         refuse: async why => { next().reject(new Error(why)); await settle(); } };
     },
   };
+}
+
+async function testBrowserBesideTask(): Promise<void> {
+  const task = await liveTask();
+  const restore = showPage();
+  const page: TaskBrowserState = { id: 'page', taskId: TASK, origin: 'http://localhost:4200', url: 'http://localhost:4200/app',
+    loading: false, canGoBack: false, canGoForward: false, mode: 'asking', message: '' };
+  const initial = Promise.withResolvers<TaskBrowserState[]>();
+  const places: Parameters<TaskBrowserBridge['placeTaskBrowser']>[] = [];
+  const calls: Parameters<TaskBrowserBridge['controlTaskBrowser']>[] = [];
+  const opened: Parameters<TaskBrowserBridge['openTaskBrowser']>[] = [];
+  let show = (_pages: TaskBrowserState[]) => {};
+  Object.assign(window.bridge, {
+    readWorktreeChanges: async (_host, request) => ({ scope: request.scope, selectedCommit: null, sourceFingerprint: 'working-copy',
+      baseSha: 'base', headSha: 'head', baseLabel: 'main', branch: 'feature', truncated: false,
+      commits: [], staged: [], unstaged: [], untracked: [], files: [] }),
+    taskBrowsers: () => initial.promise,
+    onTaskBrowsers: listener => { show = listener; return () => { show = () => {}; }; },
+    openTaskBrowser: async (...args) => {
+      opened.push(args);
+      const url = args[1].startsWith('http://') ? args[1] : `http://${args[1]}`;
+      const manual: TaskBrowserState = { ...page, id: 'manual', mode: 'manual', canGoBack: true, url };
+      show([manual]);
+      return manual;
+    },
+    placeTaskBrowser: async (...args) => { places.push(args); },
+    controlTaskBrowser: async (...args) => { calls.push(args); },
+  } satisfies TaskBrowserBridge & Pick<Bridge, 'readWorktreeChanges'>);
+  const dialog = document.createElement('dialog');
+  try {
+    task.begin(running(), 'Check that saving works');
+    await task.open();
+    show([{ ...page, taskId: 'other-task' }]);
+    await settle();
+    assert(!task.host.querySelector('.task-browser'), 'This task must never grant control of another task’s page');
+    show([page]);
+    initial.resolve([]);
+    await until(() => places.length > 0, 'A new request should open beside the conversation');
+    const panel = element('.task-browser', task.host);
+    const tab = (name: string) => element<HTMLButtonElement>(`[role="tab"][aria-label="${name}"]`, task.host);
+    const address = () => element<HTMLInputElement>('[aria-label="Local address"]', task.host);
+    assert(tab('Browser').ariaSelected === 'true' && tab('Changes').ariaSelected === 'false', 'The first request selects a Browser tab next to Changes');
+    const [owner, turn, bounds, id] = places[0];
+    assert(owner === TASK && turn === 'now' && id === page.id && bounds && bounds.x >= task.box().getBoundingClientRect().right, 'Placement identifies this task, turn and page');
+    assert(panel.textContent?.includes(page.origin) && !panel.querySelector('[data-native-view]') && !calls.length, 'The address is visible before any page is granted');
+    await press(button('Allow', panel));
+    task.host.style.width = '1180px';
+    show([{ ...page, mode: 'agent' }]);
+    await settle();
+    assert(panel.textContent?.includes('Agent in control') && panel.querySelector('[data-native-view]') && address().value === page.url && address().readOnly, 'The page and its owner are shown');
+    const strip = element('.agt-panel .page-tabs', task.host);
+    const compactHeader = (width: number, label: 'Take over' | 'Give back') => {
+      const bar = element('.task-browser__bar', panel), control = button(label, bar);
+      const tabs = strip.getBoundingClientRect(), toolbar = bar.getBoundingClientRect(), box = places.at(-1)?.[2];
+      const input = address().getBoundingClientRect(), action = control.getBoundingClientRect();
+      assert(Math.abs(toolbar.width - width) <= 20 && tabs.height > 0 && toolbar.top === tabs.bottom && box && box.y - tabs.bottom <= 30,
+        `A ${width}px panel keeps the toolbar within 30px below the native tab strip`);
+      assert(bar.scrollWidth <= bar.clientWidth && address().checkVisibility() && input.width >= 160 && input.left >= box.x
+        && control.checkVisibility() && action.width > 0 && input.right <= action.left && action.right <= box.x + box.width
+        && Math.abs(input.top + input.height / 2 - action.top - action.height / 2) <= 1 && Math.max(input.bottom, action.bottom) <= box.y,
+        `A ${width}px panel keeps a readable address and ${label} on one row above the page`);
+    };
+    const browserTab = tab('Browser');
+    const placement = places.at(-1);
+    const title = 'Settings';
+    show([{ ...page, mode: 'agent', title, message: 'Pressing a key' }]);
+    await settle();
+    assert(tab('Browser') === browserTab && browserTab.ariaSelected === 'true' && browserTab.innerText.includes(title),
+      'The loaded page title appears on the same accessible Browser tab');
+    assert(placement === places.at(-1), 'Title and action changes must not move the native page');
+    compactHeader(700, 'Take over');
+    task.host.style.width = '440px';
+    await settle();
+    compactHeader(440, 'Take over');
+    task.host.style.width = '840px';
+    await settle();
+    await press(button('Take over', panel));
+    show([{ ...page, mode: 'manual' }]);
+    await settle();
+    await press(button('Give back', panel));
+    assert(places.every(([, , box]) => box !== null), 'Taking control and giving it back keeps the page mounted');
+    document.body.append(dialog);
+    dialog.showModal();
+    await settle();
+    assert(places.at(-1)?.[2] === null, 'A native page must leave the way clear for a dialog');
+    dialog.close();
+    task.host.style.width = '440px';
+    await settle();
+    const narrow = places.at(-1);
+    const longTitle = 'Account settings and notification preferences for this workspace';
+    show([{ ...page, mode: 'manual', title: longTitle, message: 'Paused when hidden' }]);
+    await settle();
+    const browserWidth = element('.tb-extra.is-browser', strip).getBoundingClientRect().width;
+    assert(browserWidth > 0 && browserWidth <= 156 && browserTab.title.includes(longTitle),
+      'The browser tab caps long titles and offers the full title on hover');
+    assert(narrow === places.at(-1) && strip.scrollWidth <= strip.clientWidth,
+      'A long title and status fit the narrow header without shifting the page');
+    compactHeader(440, 'Give back');
+    await press(tab('Changes'));
+    assert(places.at(-1)?.[2] === null && !panel.checkVisibility(), 'Switching to Changes should detach the native view');
+    await press(tab('Browser'));
+    assert(places.at(-1)?.[2], 'A hidden tab opens again');
+    const stop = task.hold('cancelAgentTurn');
+    button('Stop this turn', task.host).click();
+    await settle();
+    assert(places.at(-1)?.[1] === null && places.at(-1)?.[2], 'Stop revokes the turn before its reply and leaves the page in view');
+    await stop.answer(task.record({ cancellationRequestedAt: ENDED }));
+    await press(button('Close Browser', task.host));
+    assert(calls.map(([, action]) => action).join() === 'allow,takeOver,resume,close' && calls.every(([taskId, , key]) => taskId === TASK && key === page.id),
+      'Every decision targets the page that asked');
+    show([]);
+    await settle();
+    assert(!task.host.querySelector('.task-browser') && places.at(-1)?.[2] === null, 'Closing removes the page from the task');
+    task.host.style.width = '840px';
+    await press(button('Open a page', task.host));
+    await press(button('Browser', element('.page-add', task.host)));
+    assert(address().value === '' && !address().readOnly && !opened.length, 'An empty tab waits for a local address');
+    changeInput(address(), 'localhost:4200/app');
+    await press(tab('Changes'));
+    show([]);
+    await settle();
+    await press(tab('Browser'));
+    assert(address().value === 'localhost:4200/app', 'Another task’s update does not remove a draft address');
+    await press(button('Open', element('.task-browser', task.host)));
+    assert(opened[0].join() === [TASK, 'localhost:4200/app', undefined].join() && address().value === page.url && !address().readOnly, 'Opening a local page starts in manual control');
+    assert(!button('Give agent control', task.host).disabled && button('Forward', task.host).disabled && !task.host.querySelector('.task-browser__hint'),
+      'The agent has no control and history is reflected');
+    await press(button('Back', task.host));
+    await press(button('Reload', task.host));
+    assert(calls.slice(-2).map(([, action]) => action).join() === 'back,reload', 'Navigation controls target the current page');
+    changeInput(address(), 'localhost:4200/next');
+    await settle();
+    assert(button('Give agent control', task.host).disabled, 'An unsent address cannot grant access to the previous page');
+    address().form?.requestSubmit();
+    await settle();
+    assert(opened[1].join() === [TASK, 'localhost:4200/next', 'manual'].join() && !button('Give agent control', task.host).disabled,
+      'An edited address navigates the existing tab and restores the control button');
+    await press(button('Close Browser', task.host));
+    show([]);
+    await settle();
+    await press(button('Open a page', task.host));
+    const link = element<HTMLInputElement>('[aria-label="Link or number"]', task.host);
+    changeInput(link, page.url);
+    await settle();
+    link.form?.requestSubmit();
+    await settle();
+    assert(opened[2].join() === [TASK, page.url, undefined].join() && tab('Browser').ariaSelected === 'true', 'Pasting a localhost link opens the isolated Browser tab');
+    await press(button('Close Browser', task.host));
+    show([]);
+    await settle();
+    show([{ ...page, id: 'replacement' }]);
+    await settle();
+    assert(button('Allow', task.host).disabled, 'A stopping turn cannot be granted the page');
+    await press(button('Decline', task.host));
+    assert(calls.at(-1)?.join() === [TASK, 'close', 'replacement'].join(), 'A refusal belongs to the new request');
+    show([]);
+    await settle();
+    await press(button('Close Changes', task.host));
+    assert(!task.host.querySelector('.agt-panel'), 'The conversation can stand alone');
+    (await headerChoice('Open browser', task.host)).click();
+    await until(() => task.host.querySelector('.task-browser') !== null, 'The menu should open a browser without an existing side panel');
+    assert(tab('Browser').ariaSelected === 'true' && address().value === '', 'A task without a side panel can open its first browser from the menu');
+    await press(button('Close Changes', task.host));
+    assert(tab('Browser').ariaSelected === 'true', 'The browser remains when the last other tab is closed');
+    await press(button('Close Browser', task.host));
+    assert(!task.host.querySelector('.agt-panel'), 'Closing the last browser tab returns to the conversation');
+  }
+  finally { dialog.remove(); restore(); task.dispose(); }
 }
 
 async function stopShowsAtThePress(): Promise<void> {
@@ -1375,6 +1544,7 @@ async function denialIsNoFailure(): Promise<void> {
 
 export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
+    ['lets the user watch and take over a local browser beside a task', testBrowserBesideTask],
     ['keeps the keyboard in the box after Send and gives refused words back', sendKeepsTheKeyboard],
     ['leads from the start of a task into its box, writing on', startLeadsIntoTheBox],
     ['shows a steer in its turn at the click and gives a refused one back', steerGoesAtTheClick],

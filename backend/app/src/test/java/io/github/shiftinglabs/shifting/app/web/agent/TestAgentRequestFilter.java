@@ -281,6 +281,8 @@ class TestAgentRequestFilter
             "PUT, /api/settings/development-automation",
             "POST, /api/settings/api-keys",
             "POST, /api/settings/sync/trigger",
+            "GET, /api/task-browser/requests",
+            "POST, /api/task-browser/requests/test-request",
             "POST, /api/workspaces/workspace-a/issues/7/comments",
             "POST, /api/workspaces/workspace-a/issues/7/close",
             "POST, /api/workspaces/workspace-a/work-items/item/publish",

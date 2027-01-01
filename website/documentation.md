@@ -7,6 +7,7 @@ Set up a workspace, review a change, and build with an agent.
 - [Use the Assistant](#assistant)
 - [Review pull requests](#pull-requests)
 - [Browse web pages](#web-pages)
+- [Watch an agent test a local site](#task-browser)
 - [Models, accounts, and agent tasks](#models)
 - [Start a task from anywhere](#start-anywhere)
 - [Plan and organize](#issues-and-jira)
@@ -2462,6 +2463,44 @@ it runs again. The **Working** heading's menu archives every finished task at
 once. To keep an older task in the work list, pin it from its menu, its title
 menu or **Recent**: a pinned task keeps its row, with the tasks split from it,
 under **Pinned**, and so does a pinned review.
+
+<a id="task-browser"></a>
+
+## Watch an agent test a local site
+
+In a development task running on this Mac, try asking “Start the dev server,
+open the task browser, add a note, click Save and check that the note appears.”
+Leave the task in view. The agent has 90 seconds to get your permission
+and open the page.
+
+1. Check the address beside the conversation. Choose **Allow** only for the
+   development server you meant to test, or **Decline** to stop the request.
+   Use test data. The agent can read the page and submit forms.
+2. Watch the live page as the agent clicks, types and scrolls. The agent
+   reads visible text and controls in the main page. Check the visual layout
+   yourself.
+3. Choose **Take over** to use the same page yourself. **Give back** lets
+   the agent read it again and continue. If the turn has ended, send a
+   message asking it to continue.
+
+To open a page yourself, choose **+** next to the task's tabs, then
+**Browser**. If the panel is closed, choose **Open browser** from the task's
+**…** menu. Enter a local address and press Return. You can go back, go
+forward and reload. The agent cannot read or use the page until you choose
+**Give agent control**.
+
+Switching tabs or ending the turn returns control to you. To return to
+the page, select the tab with the globe icon. It shows the page title
+when available. Each task gets one tab with temporary storage
+and no saved logins. The **×** on the tab discards it. It also closes
+after five minutes out of view.
+
+Use HTTP on `localhost` or `127.0.0.1` with a port from 1024 to 65535,
+such as `http://localhost:5173`. The page can reach only that host and port.
+If the frontend uses an API on another port, use a development server
+proxy. Entering a different host or port starts a fresh session.
+Choose a flow that works without signing in, opening pop-ups or selecting
+files. Reviews and automatic follow-ups cannot drive the page.
 
 <a id="delivery-and-ci"></a>
 

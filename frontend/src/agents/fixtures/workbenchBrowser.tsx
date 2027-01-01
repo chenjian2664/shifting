@@ -60,6 +60,8 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
   const briefs: BriefSubject[] = [];
   let linkPullRequest = () => {};
   const bridge = {
+    taskBrowsers: async () => [],
+    onTaskBrowsers: () => () => {},
     findTaskAgentReview: async () => null,
     getBrief: async (_workspaceId, subject) => { briefs.push(subject); return { artifactId: null, writingSince: null, failure: null, pages: [] }; },
     getBriefRules: async () => ({ everywhere: '', repository: '', builtIn: [] }),
@@ -86,7 +88,7 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     fetchPullRequestDetailByRef: async () => { throw new Error('Details unavailable'); },
     refreshPullRequestDetailByRef: async () => { throw new Error('Details unavailable'); },
     refreshAllPullRequestDetailByRef: async () => { throw new Error('Refresh unavailable'); },
-  } satisfies Pick<Bridge, 'findTaskAgentReview' | 'getBrief' | 'getBriefRules' | 'listLocalReviewComments' | 'getAgentTask' | 'readWorktreeChanges'
+  } satisfies Pick<Bridge, 'taskBrowsers' | 'onTaskBrowsers' | 'findTaskAgentReview' | 'getBrief' | 'getBriefRules' | 'listLocalReviewComments' | 'getAgentTask' | 'readWorktreeChanges'
     | 'listCodeFiles' | 'readCodeFile' | 'listCodeRuns' | 'getRelatedPullRequests' | 'fetchPullRequestDetailByRef' | 'refreshPullRequestDetailByRef' | 'refreshAllPullRequestDetailByRef'>;
   const originalBridge = window.bridge;
   Object.assign(window, { bridge });
@@ -198,6 +200,27 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
       click('Editor'); await settle();
       assert(host.querySelector('.ct-ide-surface') === editor && desktop.opens === 1,
         'Linking a PR and navigating its changes must preserve the task working-copy draft');
+      const strip = element('.agt-panel .page-tabs', host);
+      const stripHeight = strip.getBoundingClientRect().height;
+      const tabWidth = button('#7', pages).getBoundingClientRect().width;
+      button('Open a page', host).click(); await settle();
+      button('Browser', element('.page-add', host)).click(); await settle();
+      assert(button('#7', pages).ariaSelected === 'false' && button('Browser', pages).ariaSelected === 'true'
+        && editor.closest('[hidden]') !== null, 'A browser opens next to the PR and hides the editor');
+      assert(button('#7', pages).innerText.trim() === '#7', 'The PR tab shows only its number while the browser is selected');
+      assert(strip.getBoundingClientRect().height === stripHeight, 'The browser keeps the original PR header height');
+      const controls = ['#7', 'Close #7', 'Browser', 'Close Browser', 'Open a page'];
+      const tops = controls.map(label => button(label, strip).getBoundingClientRect().top);
+      button('#7', pages).click(); await settle();
+      assert(strip.getBoundingClientRect().height === stripHeight && button('#7', pages).getBoundingClientRect().width === tabWidth,
+        'Returning to the PR with Browser still open keeps its original header height and tab width');
+      assert(controls.every((label, index) => button(label, strip).getBoundingClientRect().top === tops[index]),
+        'Switching tabs keeps the tab labels, close buttons and add button in place');
+      assert(host.querySelector('.ct-ide-surface') === editor && editor.closest('[hidden]') === null && desktop.opens === 1,
+        'Selecting the PR restores the same editor and its draft');
+      button('Close Browser', pages).click(); await settle();
+      assert(pages.querySelectorAll('[role="tab"]').length === 1 && button('#7', pages).ariaSelected === 'true',
+        'Closing an inactive browser leaves the PR selected');
     }
     if (keepMounted && !showChanges) { click('Editor'); await settle(); }
     if (keepMounted && zoomChanges) {

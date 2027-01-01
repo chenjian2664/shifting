@@ -63,6 +63,8 @@ import { HostStatus } from './hostStatus';
 import { pageTeam } from './browserGroups';
 import { conversationAddress, fillSlackBox, SlackGroupReader, type ReadingPlan, type SlackRequest } from './slackGroup';
 import { BrowserTabs, browserPreferences, limitBrowserPermissions, pictureLine, refusePageCalls, registerBrowserTabIpc, textLine, titleBySite, turnOnPasskeys, userActivation } from './browserTabs';
+import { TaskBrowserHost } from './taskBrowser/host';
+import type { BrowserRequests } from './taskBrowser/contracts';
 import { openInOtherBrowser, openOutside, otherBrowsers } from './otherBrowsers';
 import { registerFocusBreakBackground } from './focusBreakBackground';
 import { registerResourceIpc, shortOnMemory } from './resources/ipc';
@@ -202,7 +204,7 @@ import {
 } from './backendProcess';
 import { keepLastStart, lastStart } from './lastStart';
 import { ClientLink, linkKey } from './clientLink';
-import { sessionToken } from './backendSession';
+import { backendUrl, sessionToken } from './backendSession';
 import { refuseLaunchOptions } from './launchOptions';
 import { clockArguments, readMacClock } from './macClock';
 
@@ -492,6 +494,14 @@ const artifactView = new ArtifactView(() => mainWindow,
     .then(parseArtifactPage), () => appNotices.raise());
 const diagrams = new Diagrams(() => appPage('diagram.html'));
 const browserTabs = new BrowserTabs(() => mainWindow, () => path.join(app.getPath('userData'), 'browser-tabs.json'), () => appNotices.raise(), shortOnMemory);
+const taskBrowser = new TaskBrowserHost({
+  window: () => mainWindow,
+  raiseNotices: () => appNotices.raise(),
+  backendPort: () => backendUrl ? new URL(backendUrl).port : '',
+  requests: (after, signal) => backendJson<BrowserRequests>(`${backendBase()}/api/task-browser/requests?after=${after}`,
+    { signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]) }),
+  answer: (id, result) => backendJson(`${backendBase()}/api/task-browser/requests/${encodeURIComponent(id)}`, jsonPost({ result })),
+});
 // Slack pages are read here; what they hold goes to the backend, which decides what reaches Home.
 const slackGroup = new SlackGroupReader({
   plan: () => backendJson<ReadingPlan>(`${backendBase()}/api/slack/group/reading`),
@@ -772,6 +782,9 @@ async function createWindow(): Promise<void> {
   mainWindow.on('hide', refreshIdeVisibility);
   mainWindow.on('minimize', refreshIdeVisibility);
   mainWindow.on('restore', refreshIdeVisibility);
+  mainWindow.on('hide', () => taskBrowser.pause());
+  mainWindow.on('minimize', () => taskBrowser.pause());
+  mainWindow.webContents.on('render-process-gone', () => taskBrowser.releaseWindow());
   const forgetDrafts = () => {
     draftAttachments.clear();
     draftFiles.clear();
@@ -783,6 +796,7 @@ async function createWindow(): Promise<void> {
     browserTabs.releaseWindow();
     ideViews.releaseWindow();
     artifactView.releaseWindow();
+    taskBrowser.releaseWindow();
     mainWindow = null;
   });
   const sendWindowState = () => mainWindow?.webContents.send('window:state', windowState());
@@ -802,7 +816,10 @@ async function createWindow(): Promise<void> {
   });
   const address = MAIN_WINDOW_VITE_DEV_SERVER_URL ? normalizeDevServerUrl(MAIN_WINDOW_VITE_DEV_SERVER_URL) : appPage('index.html');
   registerAppPage(mainWindow.webContents, address, 'main', requestBrowser);
-  mainWindow.webContents.on('did-start-navigation', navigation => browserTabs.rendererNavigated(navigation));
+  mainWindow.webContents.on('did-start-navigation', navigation => {
+    if (navigation.isMainFrame && !navigation.isSameDocument) taskBrowser.releaseWindow();
+    browserTabs.rendererNavigated(navigation);
+  });
   // With a page in front, its keys work from the toolbar too; ⌘W and ⌘R close and reload the page, not Shifting.
   mainWindow.webContents.on('before-input-event', (event, input) => { if (browserTabs.appKey(input)) event.preventDefault(); });
   mainWindow.on('swipe', (_event, direction) => browserTabs.swipe(direction));
@@ -1292,6 +1309,7 @@ function registerIpc(): void {
       .then((task) => parseAgentTask(task)));
   // Deleting removes the shells' working directory, so they go first.
   ipcMain.handle('agent:task:delete', (_event, taskId: string, workspaceId: string) => {
+    taskBrowser.close(taskId);
     codeTerminals.close(`task:${taskId}`);
     return backendJson(taskUrl(taskId, '', { workspaceId }), { method: 'DELETE' });
   });
@@ -1508,10 +1526,10 @@ function registerIpc(): void {
   ipcMain.handle('agent:turns:get', (_event, turnId: string) =>
     backendJson(`${backendBase()}/agent/turns/${encodeURIComponent(turnId)}`)
       .then((turn) => parseAgentTurn(turn)));
-  ipcMain.handle('agent:turns:cancel', (_event, turnId: string) =>
-    backendJson(`${backendBase()}/agent/turns/${encodeURIComponent(turnId)}/cancel`, {
-      method: 'POST',
-          }).then((turn) => parseAgentTurn(turn)));
+  ipcMain.handle('agent:turns:cancel', (_event, turnId: string) => {
+    taskBrowser.pause(turnId);
+    return backendJson(`${backendBase()}/agent/turns/${encodeURIComponent(turnId)}/cancel`, { method: 'POST' }).then(parseAgentTurn);
+  });
   const resolvedApproval = (value: unknown) => {
     const approval = parseAgentApproval(value);
     appNotices.resolvedApproval(approval.approvalId);
@@ -1529,6 +1547,7 @@ function registerIpc(): void {
       answers: answers ?? null,
     })).then(resolvedApproval));
   ipcMain.handle('agent:tasks:complete', (_event, taskId: string, workspaceId: string, notes?: string) => {
+    taskBrowser.close(taskId);
     // Completing removes the worktree a Tears of time shell runs in, as review:end does for a review.
     codeTerminals.close(`task:${taskId}`);
     return backendJson(taskUrl(taskId, '/complete', { workspaceId }),
@@ -1536,12 +1555,14 @@ function registerIpc(): void {
       .then((completion) => parseAgentCompletion(completion));
   });
   ipcMain.handle('agent:task:cleanup', (_event, taskId: string, workspaceId: string) => {
+    taskBrowser.close(taskId);
     codeTerminals.close(`task:${taskId}`);
     return backendJson(taskUrl(taskId, '/cleanup', { workspaceId }), {
       method: 'POST',
           }).then((task) => parseAgentTask(task));
   });
   ipcMain.handle('agent:task:mark-failed', (_event, taskId: string, workspaceId: string, reason: string) => {
+    taskBrowser.close(taskId);
     codeTerminals.close(`task:${taskId}`);
     return backendJson(taskUrl(taskId, '/mark-failed', { workspaceId }),
     jsonInit('POST', { reason }))
@@ -1577,12 +1598,14 @@ function registerIpc(): void {
   ipcMain.handle('agent:task:stop-impact', (_event, taskId: string, workspaceId: string) =>
     backendJson(taskUrl(taskId, '/runtime/stop-impact', { workspaceId }))
       .then((impact) => parseAgentRuntimeStopImpact(impact)));
-  ipcMain.handle('agent:task:stop', (_event, taskId: string, workspaceId: string, generation: string) =>
-    backendJson(taskUrl(taskId, '/runtime/stop', { workspaceId }), {
+  ipcMain.handle('agent:task:stop', (_event, taskId: string, workspaceId: string, generation: string) => {
+    taskBrowser.close(taskId);
+    return backendJson(taskUrl(taskId, '/runtime/stop', { workspaceId }), {
       ...jsonInit('POST', { generation }),
       // Stopping waits for the process tree to be verified gone, which can take a while.
       signal: AbortSignal.timeout(90_000),
-    }).then((task) => parseAgentTask(task)));
+    }).then((task) => parseAgentTask(task));
+  });
   ipcMain.handle('agent:stream:subscribe', (event, taskId: string, after: number, statusOnly?: boolean) =>
     agentSubscriptions.start(event.sender, taskId, after, statusOnly === true));
   ipcMain.handle('agent:stream:unsubscribe', (_event, subscriptionId: string) => {
@@ -3236,6 +3259,7 @@ function registerIpc(): void {
   });
   ipcMain.handle('external:open-with', (_event, url: unknown, browserPath: unknown) => openInOtherBrowser(url, browserPath));
   registerBrowserTabIpc(browserTabs, () => mainWindow);
+  if (!isClient) taskBrowser.register();
   registerFocusBreakBackground(() => mainWindow);
   resourceIpc = registerResourceIpc({ backend: backendBase, json: backendJson, window: () => mainWindow, editors: ideViews, terminals: codeTerminals, pages: browserTabs });
   appNotices.register();
@@ -3260,6 +3284,7 @@ function startBackendServices(): void {
   appNotices.start();
   // A client of a Cloud host reads no Slack of its own: the host does.
   if (!isClient) slackGroup.start();
+  if (!isClient) void taskBrowser.start();
   // A Cloud host's window leaves chat to the Mac app that opened it.
   if (clientHost === null) void chatFeed.hint();
   refreshDashboardInBackground();
@@ -3408,6 +3433,7 @@ function stopDesktopServices(): void {
   clearInterval(prNotificationTimer);
   // Streams read from the backend, so they stop before it does.
   agentSubscriptions.stopAll();
+  taskBrowser.dispose();
   codeTerminals.stopAll();
   dictation.clearRecordings();
 }

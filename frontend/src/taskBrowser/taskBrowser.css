@@ -1,0 +1,163 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+.page-tabs.is-browsing {
+  background: light-dark(var(--muted), var(--background));
+}
+
+.page-tabs.is-browsing .page-tabs__list {
+  height: 100%;
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.page-tabs .tb-extra.is-browser { max-width: 156px; }
+.page-tabs .is-browser .tb-view {
+  padding-right: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+.page-tabs .is-browser .tb-view > svg { width: 14px; height: 14px; }
+.page-tabs .is-browser .tb-extra__close {
+  visibility: visible;
+  flex: none;
+  margin: 0 var(--space-1-5) 0 0;
+  border-radius: var(--radius-full);
+  color: var(--action-foreground);
+}
+
+.page-tabs .tb-extra.is-browser.is-active {
+  position: relative;
+  /* Extend the background to the toolbar while keeping the controls centered on the native row. */
+  align-self: stretch;
+  height: auto;
+  margin-top: var(--space-1-5);
+  padding-bottom: var(--space-1-5);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: light-dark(var(--card), var(--muted));
+}
+
+/* Round the two outside corners where the tab meets the address bar. */
+.page-tabs .is-browser.is-active::before,
+.page-tabs .is-browser.is-active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  right: 100%;
+  width: var(--space-2);
+  height: var(--space-2);
+  background: inherit;
+  mask: radial-gradient(circle at top left, transparent 68%, black 72%);
+  pointer-events: none;
+}
+
+.page-tabs .is-browser.is-active::after { right: auto; left: 100%; transform: scaleX(-1); }
+
+.task-browser {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.task-browser__bar, .task-browser__bar form, .task-browser__nav, .task-browser__owner, .task-browser__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.task-browser__bar {
+  --control-height-sm: var(--space-6);
+  flex: none;
+  padding: var(--space-0-5) var(--space-1-5);
+  background: light-dark(var(--card), var(--muted));
+  border-bottom: 1px solid var(--border);
+}
+
+.task-browser__nav { gap: 0; }
+.task-browser__bar [data-size="icon-sm"] { border-radius: var(--radius-full); }
+.task-browser__bar form {
+  min-width: 0;
+  flex: 1;
+  gap: 0;
+  border-radius: var(--radius-full);
+  background: light-dark(var(--muted), var(--sidebar));
+}
+.task-browser__bar form:has(input:focus-visible) { outline: var(--field-focus-halo) solid var(--ring); }
+.task-browser__bar form input:focus-visible { outline: none; }
+.task-browser__bar input {
+  min-width: 0;
+  flex: 1;
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+}
+
+.task-browser__owner { min-width: 0; }
+/* A changing action label must never move the target under the pointer. */
+.task-browser__owner [role="status"] {
+  max-width: 32cqi;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+}
+
+@container (max-width: 559px) {
+  .task-browser__bar, .task-browser__owner { gap: var(--space-1); }
+  .task-browser__owner [role="status"] { max-width: 100px; }
+}
+
+@container (max-width: 399px) {
+  .task-browser__bar { flex-wrap: wrap; row-gap: var(--space-1); }
+  .task-browser__owner { flex-basis: 100%; justify-content: space-between; padding-left: var(--space-1); }
+  .task-browser__owner [role="status"] { max-width: none; }
+}
+
+.task-browser__actions { flex-wrap: wrap; gap: var(--space-1); }
+.task-browser__hint { margin: 0; padding: var(--space-1-5) var(--space-3); color: var(--muted-foreground); }
+.task-browser__hint[role="alert"] { color: var(--destructive-text); }
+
+.task-browser__slot {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.task-browser__ask {
+  max-width: 380px;
+  margin: auto;
+  padding: var(--space-5);
+  font-size: var(--ui-font-size);
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.task-browser__ask h2 { color: var(--foreground); font-size: var(--font-size-title); font-weight: var(--font-weight-medium); }
+.task-browser__ask p { margin: var(--space-2) 0; }
+.task-browser__ask strong { color: var(--foreground); font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
+.task-browser__ask .task-browser__actions { gap: var(--space-2); margin-top: var(--space-4); }
+
+/* In a narrow task card, keep both the page controls and the task composer within reach. */
+.agt-screen:has(> .agt-body > .agt-panel[aria-label="Browser"]) { container: task-with-browser / inline-size; }
+@container task-with-browser (max-width: 620px) {
+  .agt-body:has(> .agt-panel[aria-label="Browser"]) { flex-direction: column; }
+  .agt-panel[aria-label="Browser"] { width: auto !important; max-width: none; flex: 1; border-left: 0; border-top: 1px solid var(--border); }
+  .agt-panel-resize:has(+ .agt-panel[aria-label="Browser"]) { display: none; }
+}

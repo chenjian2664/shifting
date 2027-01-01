@@ -15,7 +15,7 @@
 import { Failure, Loading, RefreshMark } from '@shifting/ui/slate';
 import McpServerPicker from './McpServerPicker';
 import { plural } from '@shifting/ui/displayText';
-import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, GitPullRequest, Pin, PinOff, SquarePen } from 'lucide-react';
+import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, GitPullRequest, Globe, Pin, PinOff, SquarePen } from 'lucide-react';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '../css/agents.css';
 import { inShort } from '../ErrorDetails';
@@ -26,6 +26,7 @@ import type { CommitRange, DiffAgentComment } from '../pulls/PullChanges';
 import { usePointTarget } from '../assistant/pointTargets';
 import { say } from '../said';
 import StarButton from '../starred/StarButton';
+import { useTaskBrowser } from '../taskBrowser/TaskBrowserPanel';
 import { pullOn, ShareProgress } from '../chat/ShareProgress';
 import { PendingReviewComments, type PendingReviewCommentChange } from '../pulls/ReviewDrafts';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
@@ -128,7 +129,7 @@ function completeTitle(status: AgentRuntimeStatus, state: AgentTaskState): strin
 }
 
 /** The task's part of the header's menu. A choice without a handler is left out, as in a static render. */
-export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onOpenCode, onFindPull, finding = false, onComplete, onArchive }: {
+export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onOpenCode, onOpenBrowser, onFindPull, finding = false, onComplete, onArchive }: {
   /** Given while the task has no pull request. */
   onFindPull?: () => void;
   /** It is being looked for. */
@@ -138,6 +139,7 @@ export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onOpe
   onRename?: () => void;
   /** Given while no pill opens the task's side: nothing has changed and there is no pull request. */
   onOpenCode?: () => void;
+  onOpenBrowser?: () => void;
   onComplete: () => void;
   onArchive?: (archived: boolean) => void;
 }): NonNullable<PullHeaderHost['taskChoices']> {
@@ -148,6 +150,7 @@ export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onOpe
     ...onRename === undefined ? [] : [{ id: 'rename', label: 'Rename', icon: <SquarePen aria-hidden="true" />, hint: '', run: onRename }],
     ...onPin === undefined ? [] : [{ id: 'pin-task', label: pinned ? 'Unpin the task' : 'Pin the task', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '', run: onPin }],
     ...onOpenCode === undefined ? [] : [{ id: 'open-code', label: 'Open the code', icon: <CodeXml aria-hidden="true" />, hint: '', run: onOpenCode }],
+    ...onOpenBrowser === undefined ? [] : [{ id: 'open-browser', label: 'Open browser', icon: <Globe aria-hidden="true" />, hint: '', run: onOpenBrowser }],
     ...onFindPull === undefined ? [] : [{ id: 'find-pull', label: 'Look for its pull request', icon: <GitPullRequest aria-hidden="true" />, hint: finding ? 'Looking…' : '', disabled: finding, run: onFindPull }],
     ...task.state !== 'OPEN' ? [] : [{ id: 'complete', label: 'Mark complete', icon: <CircleCheck aria-hidden="true" />, hint: '', title: completeTitle(runtimeStatus(state), state),
       disabled: state.sending || !canComplete(state), run: onComplete }],
@@ -365,6 +368,7 @@ export function AgentTaskBody({
   const offers = useBackportOffers(state.task?.workspaceId, state.task?.id);
   const backport = backports.chains.find(view => view.chain.hops.some(hop => hop.taskId !== null && hop.taskId === state.task?.id));
   const sidePanel = useTaskPane();
+  const browser = useTaskBrowser(state.task?.interactive ? state.task.id : undefined);
   const before = historyBefore(state);
   const after = historyAfter(state);
   const scroll = useConversationHistory(state.events, state.turn?.endedAt, {
@@ -407,6 +411,7 @@ export function AgentTaskBody({
   const resultBranch = state.task?.summary?.resultBranch ?? null;
   /** The chip and a transcript link both open the panel on the pull request, never another tab. */
   const showPullRequest = (view: PanelTab = 'pr'): void => {
+    browser.hide();
     pages.showOwn();
     onSelectPanelTab(view);
     if (!panelOpen) onTogglePanel();
@@ -532,14 +537,18 @@ export function AgentTaskBody({
   const task = state.task;
   // The conversation folds away beside the pull request; without the panel it is all there is.
   const [talkOpen, setTalkOpen] = useState(true);
-  const talkShown = talkOpen || !panelOpen;
+  const browserSelected = browser.shown !== null;
+  const talkShown = talkOpen || !panelOpen || browserSelected;
+  const revealBrowser = useRef(onTogglePanel);
+  revealBrowser.current = () => { if (!panelOpen) onTogglePanel(); };
+  useEffect(() => { if (browserSelected) revealBrowser.current(); }, [browserSelected]);
   const related = useRelatedPullRequests(task?.interactive === true ? task.workspaceId : undefined, task?.interactive === true ? task.id : undefined);
   const source = task === null ? null : taskInputs(task).find(input => input.target?.kind === 'issue') ?? null;
   const pages = useOpenPages(task?.id, visiblePanelTab, source?.target?.kind === 'issue' ? issuePage(source.target, source.title) : null,
     () => { if (!panelOpen) onTogglePanel(); });
   // Each opens its view beside the conversation, and closes the panel while that view is the one in front.
   const panelPill = (view: PanelTab, pressed: boolean) => ({ pressed, onClick: () => { if (pressed) onTogglePanel(); else showPullRequest(view); } });
-  const ownView = panelOpen && pages.shown === null ? visiblePanelTab : null;
+  const ownView = panelOpen && pages.shown === null && !browser.shown ? visiblePanelTab : null;
   const size = pullRequestDetail.detail;
   const edited = useMemo(() => state.events.some(event => event.type === 'file_change'), [state.events]);
   const showsChanges = hasChanges || edited || taskPr !== null;
@@ -569,6 +578,7 @@ export function AgentTaskBody({
     }
     if (taskPr !== null && sameRelated(item, taskPr)) { showPullRequest(); return; }
     if (!talkShown) { zoomReference({ kind: 'pull', repo: item.repo, number: item.pullRequest.number }); return; }
+    browser.hide();
     pages.show(pullPage(item.repo, item.pullRequest.number, item.pullRequest.title ?? undefined));
     if (!panelOpen) onTogglePanel();
   };
@@ -578,7 +588,7 @@ export function AgentTaskBody({
   useUsedName(pin?.key ?? null, { type: 'TASK', title: pin?.title ?? '', repo: repository, reasonLabel: 'Task' });
   /** Nothing of the task could be read, so its page has nothing else to show. */
   const unread = state.connection === 'failed' && state.historyPages.length === 0;
-  const needsYou = question !== null || waiting;
+  const needsYou = question !== null || waiting || browser.tab?.page?.mode === 'asking';
   const taskStatus = needsYou ? 'needs-you' as const : status === 'running' ? 'running' as const : null;
   // Asked for in the menu, it is looked for with nothing else in sight, so the menu's button shows that and one line says what came of it.
   const [look, setLook] = useState<{ taskId: string; read: boolean } | null>(null);
@@ -592,6 +602,7 @@ export function AgentTaskBody({
     say(pullRequestError === null ? 'No pull request on its branch yet' : `Couldn’t look for its pull request. ${inShort(pullRequestError)}`);
   }, [look, task?.id, pullRequestLoading, taskPr, pullRequestError]);
   const taskChoices = taskMenu(state, { pinned, onPin: pin === null ? undefined : () => setPinned(pin, !pinned), onRename: onRename === undefined ? undefined : rename.start,
+    onOpenBrowser: !panelOpen && browser.enabled ? browser.show : undefined,
     onOpenCode: showsChanges || panelOpen ? undefined : () => showPullRequest('code'), onFindPull: task !== null && taskPr === null && onRefreshPullRequests !== undefined ? () => { void findPull(task.id); } : undefined, finding: looking, onComplete, onArchive });
   // Closing the conversation leaves the pull request, whose details lead back to it.
   const closeTalk = (): void => { showPullRequest(); setTalkOpen(false); };
@@ -624,13 +635,15 @@ export function AgentTaskBody({
           {offers.filter(offer => offer.turnId === turnId && state.task !== null).map(offer => <OfferedBackport key={offer.number} workspaceId={state.task?.workspaceId ?? ''} number={offer.number} first={offer.destination} />)}
           {state.task !== null && <PlannedSteps task={state.task} planned={planned} turnId={turnId} onChanged={stepsChanged} />}</>}
         turns={turns} repository={repository} durableTurns={state.turns} durableTurnsLoading={durableTurnsLoading} models={models} now={now} scroll={scroll} workspaceId={state.task?.workspaceId} asking={asking} helping={helping} onUseAgain={useAgain}
-        localReview={localReview} onOpenReview={onOpenReview} issueSource={state.task?.issueSource} jiraSource={state.task?.jiraSource} workItem={workItem}
-        planTurnId={plan.length > 0 ? planTurnId : null} discussions={discussions?.discussions} discussionBusy={discussions?.busy} onSelectPassage={onSelectPassage} onOpenDiscussion={onOpenDiscussion}
+        localReview={localReview} onOpenReview={onOpenReview && (target => { browser.hide(); onOpenReview(target); })} issueSource={state.task?.issueSource} jiraSource={state.task?.jiraSource} workItem={workItem}
+        planTurnId={plan.length > 0 ? planTurnId : null} discussions={discussions?.discussions} discussionBusy={discussions?.busy}
+        onSelectPassage={onSelectPassage && ((...args) => { browser.hide(); return onSelectPassage(...args); })}
+        onOpenDiscussion={onOpenDiscussion && (id => { browser.hide(); onOpenDiscussion(id); })}
         generatedBranch={state.task?.generatedBranch}
         connection={state.connection} running={status === 'running' || state.starting} activeTurn={state.turn} activeTurnId={state.turn?.id ?? state.latestTurnId}
         waiting={waiting} gap={state.gap} pendingMessage={state.pendingMessage} activityChoice={activityChoice} turnChoice={turnChoice}
         previews={previews} agentLabels={agentLabels} pendingApprovals={pendingApprovals ?? []}
-        onToggleTurn={onToggleTurn} onToggleActivity={onToggleActivity} onDecide={onDecide} onOpenAgent={onOpenAgent}
+        onToggleTurn={onToggleTurn} onToggleActivity={onToggleActivity} onDecide={onDecide} onOpenAgent={thread => { browser.hide(); onOpenAgent(thread); }}
         transcriptFooter={helping !== null && status !== 'running' && <div className="agt-barrier is-calm">{helping}</div>}
         empty={unread && failure !== null ? <Failure {...failure} /> : undefined}>
       {/* Bounded: the status and turn state change a handful of times, streamed text never lands here. */}
@@ -739,6 +752,8 @@ export function AgentTaskBody({
         <>
           {talkShown && <TaskPaneDivider pane={sidePanel} />}
           <TaskSidePanel
+            browser={browser}
+            turnId={status === 'running' && state.turn?.cancellationRequestedAt == null ? state.turn?.id ?? state.latestTurnId : null}
             discussions={discussions}
             discussionTurns={discussionTurns}
             discussionFocus={discussionFocus}
@@ -779,7 +794,7 @@ export function AgentTaskBody({
             onCloseAgent={onCloseAgent}
             onToggleActivity={onToggleActivity}
             onDecide={onDecide}
-            onSelectTab={onSelectPanelTab}
+            onSelectTab={tab => { browser.hide(); onSelectPanelTab(tab); }}
             onCodeUnsavedChange={onCodeUnsavedChange}
             width={talkShown ? sidePanel.width : null}
             showAgents={supportsNestedAgents}

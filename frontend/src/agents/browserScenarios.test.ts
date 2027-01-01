@@ -59,7 +59,7 @@ testBrowserScenarios([
   },
   {
     name: 'keeps a task at work calm under the user in Chromium',
-    expected: 31, timeout: 60_000,
+    expected: 32, timeout: 60_000,
     fixture: { prefix: 'shifting-live-task-', entry: 'src/agents/fixtures/liveTaskBrowser.tsx', global: 'LiveTaskTests', styles: true, charset: true, width: 900, height: 700, timeoutMs: 50_000,
       preload: `const { contextBridge, ipcRenderer } = require('electron'); contextBridge.exposeInMainWorld('devtools', (method, params) => ipcRenderer.invoke('devtools', method, params));`,
       setup: `

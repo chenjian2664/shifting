@@ -54,6 +54,7 @@
             ><a href="#antigravity-accounts">Antigravity accounts</a
             ><a href="#start-anywhere">Start from anywhere</a
             ><a href="#agent-tasks">Start an agent task</a
+            ><a href="#task-browser">Test a local site</a
             ><a href="#delivery-and-ci">Delivery and CI</a
             ><a href="#commits-and-backports">Cherry-pick and backport</a
             ><a href="#rules">Rules</a>
@@ -385,6 +386,54 @@
               Each takes over its PR, with the same branch and the same PR, and
               shows under <strong>Started from here</strong> with its checks.
               Only your own PRs can be taken over this way.
+            </p>
+          </section>
+          <section id="task-browser">
+            <h2>Watch an agent test a local site</h2>
+            <p>
+              In a development task on this Mac, ask “Start the dev server,
+              open the task browser, add a note, click Save and check that
+              the note appears.” Keep the task in view.
+            </p>
+            <ol>
+              <li>
+                Check that the address belongs to your development server.
+                Choose <strong>Allow</strong> or <strong>Decline</strong>.
+                The request to open the page expires after 90 seconds.
+              </li>
+              <li>
+                Watch the agent click, type and scroll beside the conversation.
+                It reads visible text and controls on the main page and can
+                submit forms. Use test data only.
+              </li>
+              <li>
+                Choose <strong>Take over</strong> to try the page yourself.
+                Choose <strong>Give back</strong> to let the agent continue.
+                If the turn ended, send a message asking it to continue.
+              </li>
+            </ol>
+            <p>
+              To open a page yourself, choose <strong>+</strong> next to the
+              task’s tabs, then <strong>Browser</strong>. If the panel is
+              closed, choose <strong>Open browser</strong> from the task’s
+              <strong>…</strong> menu. Enter a local address and press Return.
+              You can go back, go forward and reload. The agent cannot read
+              or use the page until you choose <strong>Give agent control</strong>.
+            </p>
+            <p>
+              Switching tabs or ending the turn returns control to you.
+              To return to the page, select the tab with the globe icon.
+              It shows the page title when available.
+              Each task gets one tab with temporary storage and no saved
+              logins. The <strong>×</strong> on the tab discards it.
+              It also closes after five minutes out of view.
+            </p>
+            <p>
+              Use HTTP on <code>localhost</code> or <code>127.0.0.1</code> with
+              a port from 1024 to 65535. The page can reach only that host
+              and port. Entering a different one starts a fresh session.
+              For an API on another port, use a development server proxy.
+              Choose a flow without sign-in, pop-ups or file selection.
             </p>
           </section>
           <section id="delivery-and-ci">

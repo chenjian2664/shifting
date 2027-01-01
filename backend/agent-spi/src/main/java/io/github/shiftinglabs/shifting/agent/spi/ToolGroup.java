@@ -31,6 +31,7 @@ public enum ToolGroup
     DEVELOPMENT(ToolGroup::ownWork),
     RELATED_WORK(ToolGroup::ownWork),
     EARLY_BACKPORT(ToolGroup::ownWork),
+    BROWSER(ToolGroup::writesAsTheUser),
     JIRA(ToolGroup::writesAsTheUser),
     MAIL(ToolGroup::writesAsTheUser),
     STEPS(ToolGroup::writesAsTheUser),
