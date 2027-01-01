@@ -26,11 +26,12 @@ function task(id: string, state: ResourceTaskDto['state'], extra: Partial<Resour
   };
 }
 
+const today = new Date();
 const TASKS: ResourceTasksDto = {
   tasks: [
     task('a', 'OPEN', { workedMillis: 3_600_000, inputTokens: 900, outputTokens: 100, cost: 2 }),
     task('b', 'RUNNING', { workedMillis: 60_000, pageSeconds: 30, editorSeconds: 30 }),
-    task('c', 'FINISHED', { finishedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() }),
+    task('c', 'FINISHED', { finishedAt: new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3).toISOString() }),
     task('d', 'WAITING'),
   ],
   days: [],
@@ -85,6 +86,14 @@ describe('the resources model', () => {
     expect(segments[3].bytes).toBeCloseTo(6.55 * GB);
   });
 
+  it('counts finished days at local midnight', () => {
+    const now = new Date(2026, 2, 9, 0, 5).getTime();
+    expect(relativeDays(new Date(2026, 2, 9, 0, 1).toISOString(), now)).toBe('today');
+    expect(relativeDays(new Date(2026, 2, 8, 23, 55).toISOString(), now)).toBe('yesterday');
+    expect(relativeDays(new Date(2026, 2, 8, 0, 5).toISOString(), now)).toBe('yesterday');
+    expect(relativeDays(new Date(2026, 2, 7, 23, 55).toISOString(), now)).toBe('2 days ago');
+  });
+
   it('formats numbers briefly and hides zeros', () => {
     expect(bytes(0)).toBe('');
     expect(bytes(500 * 1024)).toBe('500 KB');
@@ -103,6 +112,5 @@ describe('the resources model', () => {
     expect(cost(null, false, false)).toBe('');
     expect(share(5, 10)).toBe('50%');
     expect(share(0.01, 10)).toBe('4%');
-    expect(relativeDays(new Date(Date.now() - 86_400_000).toISOString())).toBe('yesterday');
   });
 });
