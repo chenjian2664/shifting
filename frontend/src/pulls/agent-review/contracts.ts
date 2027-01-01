@@ -44,7 +44,7 @@ export type ReviewStepDto = {
 };
 
 export type ReviewRunDto = ReturnType<typeof parseRun>;
-export type ReviewFindingDto = WithOptional<ReturnType<typeof parseFinding>, 'walkthrough' | 'addedLines' | 'rows' | 'resolvedByTaskId'>;
+export type ReviewFindingDto = WithOptional<ReturnType<typeof parseFinding>, 'walkthrough' | 'consequence' | 'addedLines' | 'rows' | 'resolvedByTaskId'>;
 
 /** Where a finding sits in the diff, or null for a finding about the whole pull request. */
 export type FindingLines = { path: string; side: ReviewSide; startLine: number; endLine: number; range: string };
@@ -296,6 +296,8 @@ function parseFinding(value: unknown) {
     body: text(finding.body, 'finding body'),
     /** Private example tracing the code to the wrong result and the fix. It stays with the reviewer. */
     walkthrough: optionalText(finding.walkthrough),
+    /** What happens when nobody follows the comment, in plain words. Never posted. */
+    consequence: optionalText(finding.consequence),
     severity: optionalText(finding.severity),
     /** Whole-PR findings, such as a commit-message issue, have no diff location. */
     ...(optionalText(finding.path) === null

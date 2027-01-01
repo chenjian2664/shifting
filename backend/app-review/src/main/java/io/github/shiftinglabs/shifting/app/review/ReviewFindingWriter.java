@@ -46,6 +46,7 @@ import static io.github.shiftinglabs.shifting.app.review.ReviewToolArguments.int
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolArguments.optionalText;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolArguments.text;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolDefinitions.MAX_CITED_MEMORIES;
+import static io.github.shiftinglabs.shifting.app.review.ReviewToolDefinitions.MAX_CONSEQUENCE;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolDefinitions.MAX_EVIDENCE;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolDefinitions.MAX_EVIDENCE_REF;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolDefinitions.MAX_TEXT;
@@ -87,8 +88,8 @@ final class ReviewFindingWriter
      * @param wholePullRequest whether it is about the pull request instead of some lines; empty when the call does not say
      * @param findingId the finding it revises; empty for a new one
      */
-    private record Draft(String title, String body, Optional<String> walkthrough, Optional<String> severity, Optional<Boolean> wholePullRequest,
-            List<ReviewEvidence> evidence, Optional<String> findingId) {}
+    private record Draft(String title, String body, Optional<String> walkthrough, Optional<String> consequence, Optional<String> severity,
+            Optional<Boolean> wholePullRequest, List<ReviewEvidence> evidence, Optional<String> findingId) {}
 
     /** Saves a new finding, or a revision of one at the revision the caller read. */
     JsonNode save(ReviewToolCall call, Operation operation)
@@ -105,7 +106,7 @@ final class ReviewFindingWriter
                         && !draft.findingId().equals(Optional.of(finding.id())))
                 .map(ReviewFinding::body).collect(toImmutableList()));
         boolean insert = draft.findingId().isEmpty();
-        ReviewFinding saved = insert ? created(call, draft, findings) : revised(call, draft, findings);
+        ReviewFinding saved = (insert ? created(call, draft, findings) : revised(call, draft, findings)).withConsequence(draft.consequence());
         checkForm(draft, saved);
         Set<String> citedBefore = saved.memories().stream().map(ReviewFinding.MemoryCitation::id).collect(toImmutableSet());
         if (arguments.hasNonNull("memoryIds")) {
@@ -135,6 +136,7 @@ final class ReviewFindingWriter
         String body = text(arguments, "body", MAX_TEXT);
         ReviewCommentForm.check(title, body);
         Optional<String> walkthrough = optionalText(arguments, "walkthrough", MAX_WALKTHROUGH).flatMap(ReviewSuggestedCode::withoutCases);
+        Optional<String> consequence = optionalText(arguments, "consequence", MAX_CONSEQUENCE);
         Optional<String> severity = plain(arguments, "severity")
                 .map(value -> SEVERITIES.stream().filter(candidate -> candidate.equalsIgnoreCase(value)).findFirst()
                         .orElseThrow(() -> new ReviewInvalidRequestException("severity: use critical, high, medium or low")));
@@ -143,7 +145,7 @@ final class ReviewFindingWriter
             case "pull_request" -> true;
             default -> throw new ReviewInvalidRequestException("scope: use lines or pull_request");
         });
-        return new Draft(title, body, walkthrough, severity, wholePullRequest, evidence(call, validation), plain(arguments, "findingId"));
+        return new Draft(title, body, walkthrough, consequence, severity, wholePullRequest, evidence(call, validation), plain(arguments, "findingId"));
     }
 
     /** A field's text as it was given; empty when the field is missing or not text. */
@@ -287,6 +289,8 @@ final class ReviewFindingWriter
     /** What the comment may hold where it sits: only a finding on lines is a defect or offers replacement code. */
     private static void checkForm(Draft draft, ReviewFinding saved)
     {
+        ReviewCommentForm.checkDefect(draft.severity(), draft.body());
+        ReviewCommentForm.checkConsequence(saved.anchor().isPresent(), draft.consequence());
         ReviewCommentForm.checkWalkthrough(draft.title(), saved.anchor().isPresent(), draft.walkthrough());
         if (saved.anchor().isEmpty() && draft.severity().isPresent()) {
             throw new ReviewInvalidRequestException("severity: a defect needs the lines it is in; a pull_request finding is a suggestion or a nit");

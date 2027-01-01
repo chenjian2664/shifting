@@ -34,6 +34,7 @@ final class ReviewToolDefinitions
 {
     static final int MAX_TEXT = 6000;
     static final int MAX_WALKTHROUGH = 8000;
+    static final int MAX_CONSEQUENCE = 600;
     static final int MAX_TITLE = 200;
     static final int MAX_KEY = 100;
     static final int MAX_EVIDENCE = 8;
@@ -178,18 +179,26 @@ final class ReviewToolDefinitions
                         + "Write the body as the short ask a person types on a line of code, such as \"why not throw here?\", \"this lookup can go\" or \"static import\": "
                         + "the change or the answer you want, in plain words. Aim for 15 prose words or fewer. "
                         + "When review_get_context kind assignment lists voice samples, they are comments this user typed by hand: write as they do. "
-                        + "Give a reason only when the ask is not obvious from the line, as one short clause; the trigger, the consequence and what you could "
-                        + "not confirm about a defect belong in walkthrough. Name at most two things in backticks, and do not chain clauses with colons or semicolons. "
+                        + "Name the method or file when the change does not belong on the commented lines. Give the reason as one short clause, "
+                        + "unless anyone sees it from the line; a defect always says in words what goes wrong. The trigger and what you could not confirm "
+                        + "about a defect belong in walkthrough. Name at most two things in backticks, and do not chain clauses with colons or semicolons. "
                         + "Vary how comments open: a third comment of one review that starts with the same two words as two others is refused; "
                         + "open it another way, or with \"same here\" when it repeats an earlier ask. "
                         + "List several steps, cases or changes as short * bullets or 1. 2. 3. steps; each list item counts as a sentence. "
                         + "Hard limits: 40 prose words and four sentences, or 20 words and two sentences for a Nit:, excluding fenced code. "
+                        + "consequence, for every finding about lines and also a Nit:, says what happens when nobody follows the comment. It stands under the comment "
+                        + "on the user's card and is never posted; they decide by it and have not read the code. Two or three short sentences in everyday words, "
+                        + "at most 50: what a person would notice, then the smallest example with what comes out today and what should. "
+                        + "When nothing goes wrong today, say that first, then what the change saves. Explain in a few words a term, a type or another class "
+                        + "that the comment leans on, and say what the change costs when it costs something. No code block, no path:line. "
                         + "Put the example in walkthrough, which the user reads in Shifting and is never posted: one concrete input followed through the code "
                         + "step by step, each step as path:line with the code in a fenced block and the value it holds, then where the actual result differs "
                         + "from the expected one, whether that was executed or traced from source, and the fixed code. Every finding about lines needs one, apart from a Nit:. "
                         + "Retain full reproduction code, commands and output in captured evidence. When the request changes code, show the expected code: "
                         + "one ```suggestion block replacing the complete RIGHT-side startAnchor/endAnchor range, or, when the fix lands elsewhere, "
-                        + "a fenced block of the code as it should look. A suggestion block alone is a whole body. Leave code out when no short snippet can show the change, "
+                        + "a fenced block of the code as it should look. A suggestion block alone is a whole body only for a typo, wording, a name or an import. "
+                        + "A defect whose fix does not fit on the commented lines shows a test you ran that fails because of it instead, with what came out and what "
+                        + "you expected, and still says what you want. Leave code out when no short snippet can show the change, "
                         + "or when it could be worse than the current code in any case; then say the change in words. "
                         + "Code that would change what a file does, other than a test or a document, needs codeCases: the cases most likely to make it worse, "
                         + "what the current code does there, what the suggested code does there, and whether that is SAME, BETTER, WORSE or UNKNOWN. "
@@ -206,6 +215,7 @@ final class ReviewToolDefinitions
                         .put("title", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", MAX_TITLE))
                         .put("body", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", MAX_TEXT))
                         .put("walkthrough", ImmutableMap.of("type", "string", "maxLength", MAX_WALKTHROUGH))
+                        .put("consequence", ImmutableMap.of("type", "string", "maxLength", MAX_CONSEQUENCE))
                         .put("validation", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 2000))
                         .put("severity", ImmutableMap.of("type", "string", "enum", ImmutableList.of("critical", "high", "medium", "low")))
                         .put("startAnchor", ImmutableMap.of("type", "string"))

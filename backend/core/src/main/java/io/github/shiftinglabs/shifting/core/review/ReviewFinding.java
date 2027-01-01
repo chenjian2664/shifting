@@ -40,6 +40,8 @@ import static java.util.Objects.requireNonNull;
  *        empty when the user resolved it and while it is not resolved
  * @param threadVerdict what the latest review that judged it said of the thread this finding was posted as: whether the
  *        author acted on it; empty until a later review judges that thread
+ * @param consequence what happens when nobody follows the comment, in plain words with a small example, for the user who decides
+ *        whether to post it; it is never posted. Empty when the finding is about no line, or is a point set aside that the user made a comment
  */
 @Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record ReviewFinding(
@@ -64,7 +66,8 @@ public record ReviewFinding(
         List<MemoryCitation> memories,
         Origin origin,
         Optional<String> resolvedByTaskId,
-        Optional<ReviewThreadVerdict.Verdict> threadVerdict)
+        Optional<ReviewThreadVerdict.Verdict> threadVerdict,
+        Optional<String> consequence)
 {
     /** Why a finding is resolved once its text was posted as the user's own review comment. */
     public static final String POSTED = "Accepted and posted to the remote";
@@ -97,15 +100,16 @@ public record ReviewFinding(
         requireNonNull(resolvedByTaskId, "resolvedByTaskId is null");
         checkArgument(resolvedByTaskId.isEmpty() || state == State.RESOLVED, "Only a resolved finding names the development task that resolved it");
         requireNonNull(threadVerdict, "threadVerdict is null");
+        requireNonNull(consequence, "consequence is null");
     }
 
-    /** A finding no later review has judged a thread of. */
+    /** A finding no later review has judged a thread of, and that names no consequence. */
     public ReviewFinding(String id, String reviewId, String runId, int ordinal, String title, String body, Optional<String> walkthrough, Optional<String> severity,
             Optional<ReviewAnchor> anchor, List<ReviewEvidence> evidence, int revision, State state, Optional<String> stateReason, String validatedHeadSha, boolean outdated,
             long version, Instant createdAt, Instant updatedAt, List<MemoryCitation> memories, Origin origin, Optional<String> resolvedByTaskId)
     {
         this(id, reviewId, runId, ordinal, title, body, walkthrough, severity, anchor, evidence, revision, state, stateReason, validatedHeadSha, outdated, version, createdAt,
-                updatedAt, memories, origin, resolvedByTaskId, Optional.empty());
+                updatedAt, memories, origin, resolvedByTaskId, Optional.empty(), Optional.empty());
     }
 
     /** The label shown on cards, derived from the review-local ordinal. */
@@ -124,6 +128,12 @@ public record ReviewFinding(
     public ReviewFinding withMemories(List<MemoryCitation> cited)
     {
         return toBuilder().memories(cited).build();
+    }
+
+    /** What the reviewer said of leaving the code as it is when it saved this revision. */
+    public ReviewFinding withConsequence(Optional<String> updatedConsequence)
+    {
+        return toBuilder().consequence(updatedConsequence).build();
     }
 
     public ReviewFinding withVersion(long updatedVersion)

@@ -365,6 +365,10 @@ export default function ReviewFindingCard({
           <div className="fc__comment">
             <MarkdownBody body={comment} repository={review.repo} suggestion={suggestion} />
           </div>
+          {finding.consequence != null && <div className="fc__left" title="Only you see this. It is never posted.">
+            <span className="sm-label"><Lock size={12} aria-hidden="true" />If left as is</span>
+            <MarkdownBody body={finding.consequence} repository={review.repo} />
+          </div>}
         </div>
         {walkthroughOpen && finding.walkthrough != null && <div className="fc__sub">
           <div className="fc__sub-head"><span className="sm-label">Walkthrough</span><span className="sm-dim sm-small">never posted</span></div>

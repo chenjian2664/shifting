@@ -24,8 +24,9 @@ import java.util.regex.Pattern;
 
 /**
  * The form a finding must have before it is saved as a review comment: the short, plain ask a person types on a line of
- * code. The comment is posted under the user's name, and the reasons have their own field, the walkthrough, which is
- * never posted. Fenced code is never measured, so a suggestion block alone is a whole comment.
+ * code. The comment is posted under the user's name. What happens when nobody follows it and the example that shows it have
+ * their own fields, which only the user reads. Fenced code is never measured, so a suggestion block alone is a whole comment,
+ * unless it is a defect, which says in words what goes wrong.
  *
  * <p>Only what can be counted is refused: length, a kind label in front of the words, a crowd of code names, and a
  * third comment that opens like two others. How the ask is worded is the rules' business, because a person asks in more
@@ -39,6 +40,7 @@ final class ReviewCommentForm
     private static final int MAX_NIT_SENTENCES = 2;
     private static final int MAX_CODE_NAMES = 2;
     private static final int MAX_SAME_OPENING = 2;
+    private static final int MAX_CONSEQUENCE_WORDS = 60;
     // How a person repeats an earlier ask, as often as it applies.
     private static final String REPEATED_ASK = "same here";
     private static final Pattern INLINE_CODE = Pattern.compile("`[^`\\n]*`");
@@ -49,6 +51,7 @@ final class ReviewCommentForm
     private static final Pattern LIST_MARKER = Pattern.compile("^[ \\t]*(?:[*+-]|\\d{1,2}[.)])[ \\t]+", Pattern.MULTILINE);
     // The kind belongs to the title. In front of the posted words it marks the comment as generated.
     private static final Pattern LABEL = Pattern.compile("^[\\s*_]*(nit|suggestion|question)[*_]*\\s*:", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PLACE = Pattern.compile("\\w\\.[a-z]{1,6}:\\d+");
 
     private ReviewCommentForm() {}
 
@@ -114,6 +117,36 @@ final class ReviewCommentForm
     {
         String closed = body.lines().map(String::stripLeading).filter(line -> line.startsWith("```") || line.startsWith("~~~")).count() % 2 == 0 ? body : body + "\n```";
         return CommentProse.words(withoutFencedCode(closed)).size();
+    }
+
+    /** The author of a defect must learn what goes wrong; code alone only shows another way. */
+    static void checkDefect(Optional<String> severity, String body)
+    {
+        if (severity.isPresent() && proseWords(body) == 0) {
+            throw new ReviewInvalidRequestException("body: a defect says in words what goes wrong, and code alone does not");
+        }
+    }
+
+    /**
+     * The user decides by this whether to post a comment, and has not read the code. So every finding about lines has it, a nit too, and it stays short
+     * prose: a tour of the code belongs in the walkthrough.
+     */
+    static void checkConsequence(boolean lines, Optional<String> consequence)
+    {
+        if (!lines) {
+            return;
+        }
+        String text = consequence.orElseThrow(() -> new ReviewInvalidRequestException("consequence: required for a finding about lines, also for a Nit:. "
+                + "Say in everyday words what happens when nobody follows the comment: what a person would notice and the smallest example, "
+                + "with what comes out today and what should. When nothing goes wrong today, say so first, then what the change saves"));
+        if (text.contains("```") || text.contains("~~~") || PLACE.matcher(text).find()) {
+            throw new ReviewInvalidRequestException("consequence: no code block and no path:line, because the user reads it without the code; they belong in the walkthrough");
+        }
+        int words = CommentProse.words(text).size();
+        if (words > MAX_CONSEQUENCE_WORDS) {
+            throw new ReviewInvalidRequestException("consequence: " + words + " words exceeds " + MAX_CONSEQUENCE_WORDS
+                    + "; keep what a person would notice and the smallest example");
+        }
     }
 
     /**

@@ -52,8 +52,11 @@ body never repeats it or opens with a `Nit:`, `Suggestion:` or `Question:`
 label. Write the ask and little else, in plain words, such as "why not throw
 here?" or "this lookup can go", and do not open comment after comment the same
 way: a third that starts like two others is refused. Aim for 15 prose words or fewer,
-give a reason only when the ask is not obvious from the line, and name at most
-two things in backticks. The trigger and the consequence go in the walkthrough.
+and name at most two things in backticks. Name the method or file when the change
+does not belong on the commented lines. Give the reason as one short clause, unless
+anyone sees it from the line: code alone is a whole comment only for a typo,
+wording, a name or an import, and a defect always says in words what goes wrong.
+The trigger goes in the walkthrough.
 When `assignment.voice` lists samples of the user's own comments, write as they
 do and take no content from them.
 When the request changes code, show the expected code: a `suggestion` block
@@ -70,6 +73,18 @@ step as path:line with the code in a fenced block and the value it holds, to
 the line where the actual result departs from the expected one. Say that you
 traced it from source, and end with the code as it should look. A finding about
 a commit message or the description uses scope `pull_request`.
+
+Every finding, also a `Nit:`, says in `consequence` what happens when nobody
+follows the comment. The user decides by it and has not read the code. Two or
+three short sentences in everyday words, at most 50: first what a person would
+notice, then the smallest example with what comes out today and what should.
+When nothing goes wrong today, say that first, then what the change saves.
+Explain in a few words a term, a type or another class that the comment leans
+on, and say what the change costs when it costs something. No code block, no
+path:line. Good: "A paid order can be charged twice. Two workers that take
+order 7 at the same moment both see it unpaid: 2 charges instead of 1." Good:
+"Nothing breaks today. The list is built again for each of the 500 rows and is
+the same every time."
 
 Check every candidate of your assignment, then end your turn. A candidate you
 leave without a verdict goes to validation unchecked.

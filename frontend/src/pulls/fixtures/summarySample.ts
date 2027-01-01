@@ -78,7 +78,8 @@ const SAMPLES: Sample[] = [
     memories: [{ id: 'M-12', line: 'Retries must rebuild the request body on every attempt.' }, { id: 'M-31', line: 'Tests for network code use FakeTransport, not mocks.' }] },
   { n: 2, severity: 'High', at: ['src/upload/retry/RetryPolicy.java', 41, 47], code: ['  public Duration backoff(int attempt) {', '    return Duration.ofMillis(base * (1L << (attempt - 1)));', '  }'], added: [42],
     body: '`backoff()` doubles the delay with no ceiling, so attempt 6 waits 64 s and attempt 9 waits over eight minutes. Cap it (the old code used 30 s) and add jitter so '
-      + 'parallel chunks don’t retry in lockstep.' },
+      + 'parallel chunks don’t retry in lockstep.',
+    consequence: 'An upload can look dead for minutes. With nine attempts the last wait is 8 minutes and 32 seconds; it should never be more than 30 seconds.' },
   { n: 3, severity: 'High', at: [`${UPLOAD}internal/multipart/MultipartSessionRegistry.java`, 212, 219],
     code: ['  Optional<Session> resume(Path source) {', '    return Optional.ofNullable(sessions.get(source.getFileName().toString()));', '  }'], added: [213],
     body: 'Resumed sessions are looked up by file name only. Two uploads of `report.csv` from different folders will resume each other’s parts. Key the registry by the source '
@@ -90,7 +91,8 @@ const SAMPLES: Sample[] = [
       + 'to a minute with no message.' },
   { n: 6, severity: 'Medium', at: ['src/upload/ChunkWriter.java', 57, 60],
     code: ['    while ((read = in.read(buffer)) != -1) {', '      out.write(buffer, 0, read);', '      out.flush();', '    }'], added: [59],
-    body: '`flush()` is called inside the loop for every 8 KB buffer. On large chunks this triples the number of writes; flush once after the loop.' },
+    body: '`flush()` is called inside the loop for every 8 KB buffer. On large chunks this triples the number of writes; flush once after the loop.',
+    consequence: 'Nothing breaks. An 8 MB chunk is written in 1,024 small pieces instead of a few large ones.' },
   { n: 7, severity: 'Medium', at: ['config/upload-defaults.yaml', 12, 14], code: ['upload:', '  max-attempts: 3', '  chunk-size: 8MiB'], added: [13],
     body: '`max-attempts: 3` here and `MAX_ATTEMPTS = 5` in `RetryPolicy` disagree. Read one from the other so the brief’s “three times” stays true.' },
   { n: 8, severity: 'Medium', at: ['src/test/java/com/example/storage/upload/UploaderTest.java', 140, 152],
@@ -107,7 +109,7 @@ const SAMPLES: Sample[] = [
 
 function finding({ n, at, code, added, ...sample }: Sample, runId: string, headSha: string): ReviewFindingDto {
   return {
-    id: `finding-${n}`, label: `F-${n}`, runId, origin: 'DISCUSSION', title: sample.body.replace(/`/g, '').split('. ')[0], walkthrough: null,
+    id: `finding-${n}`, label: `F-${n}`, runId, origin: 'DISCUSSION', title: sample.body.replace(/`/g, '').split('. ')[0], walkthrough: null, consequence: null,
     path: at?.[0] ?? null, side: at === undefined ? null : 'RIGHT', startLine: at?.[1] ?? null, endLine: at?.[2] ?? null, range: at === undefined ? null : `R${at[1]}–R${at[2]}`,
     excerpt: code ?? [], addedLines: added, evidence: [], revision: 1, state: 'OPEN', stateReason: null, outdated: false, validatedHeadSha: headSha, version: 0,
     updatedAt: TODAY, memories: [], ...sample,

@@ -56,14 +56,17 @@ class TestReviewPrompts
     }
 
     @Test
-    void aQuestionAboutSuggestedCodeStartsWithWhereItCouldBeWorse()
+    void aQuestionIsAnsweredFirstUnlessTheSuggestedCodeIsWorseSomewhere()
     {
         ReviewRun accepted = run(VALIDATE).ended(ReviewRun.State.ACCEPTED, Optional.empty(), Instant.EPOCH);
-        String look = "first look again for a case where that code is worse than the current code";
+        String answer = "Answer what was asked in your first sentence, in everyday words, for someone who has not read the code";
+        String look = "look again for a case where that code is worse than the current code";
         assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Which line?", true).text())
-                .contains(look, "say in your first sentence what you found", "withdraw the finding, or take the code out of a defect", "Do not defend the code");
-        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Which line?", false).text()).doesNotContain(look);
-        assertThat(ReviewPrompts.INSTRUCTION).contains("look again for a case that breaks it before you answer", "Never defend code\n  because you suggested it");
+                .contains(answer, "a test that fails today", look, "When there is one, it comes first: withdraw the finding, or take the code out of a defect",
+                        "Do not defend the code", "When its card left unclear what was asked, revise it");
+        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Which line?", false).text()).contains(answer).doesNotContain(look);
+        assertThat(ReviewPrompts.INSTRUCTION).contains("Answer that in your first sentence, in\n  everyday words", "no tour of files, no list of links",
+                "look again for a case that breaks it before you\n  answer", "Never defend code because you\n  suggested it", "never by its id or its revision");
     }
 
     @Test
@@ -282,7 +285,7 @@ class TestReviewPrompts
     {
         assertThat(ReviewPrompts.INSTRUCTION).contains("**Correct comes before clean.** Code you suggest takes the place of code that\n   works today",
                 "Only a case that cannot happen", "Passing tests\n   do not replace the search", "Reject a cleanup as `MAY_BREAK`, whoever said yes to it",
-                "Never leave one to the walkthrough alone", "A doubt about code you suggest goes nowhere", "an easy input\n   proves nothing");
+                "Never leave one to the walkthrough alone", "A doubt about code you suggest goes\n   nowhere", "an easy input\n   proves nothing");
         assertThat(ReviewPrompts.stepGuidance(run(VALIDATE))).contains("Correct comes before clean", "also with code a checker wrote", "a cleanup that has one is MAY_BREAK");
         assertThat(ReviewPrompts.CHECK).contains("code that is right wherever the\n   current code is, tested or not", "Pass the hardest cases in `codeCases`");
         assertThat(ReviewPrompts.CHECK_ALONE).contains("`MAY_BREAK` is for a cleanup", "reading cannot settle is `MAY_BREAK` instead");
@@ -310,10 +313,20 @@ class TestReviewPrompts
     }
 
     @Test
+    void everyWriterOfAFindingSaysWhatHappensWhenItIsLeft()
+    {
+        assertThat(ReviewPrompts.INSTRUCTION).contains("says in `consequence` what happens\n   when nobody follows the comment", "they must never have to ask what you mean",
+                "When nothing goes wrong today, say that first", "Explain in a few words what the comment leans on", "It still says what you want");
+        assertThat(ReviewPrompts.CHECK).contains("says in `consequence` what happens when nobody", "has not read the code", "a type or another class that the comment");
+    }
+
+    @Test
     void theRulesAskForTheShortPlainAskAPersonTypes()
     {
         assertThat(ReviewPrompts.INSTRUCTION).contains("Write the comment the user would type", "`Nit:`, `Suggestion:` or `Question:` label",
-                "Aim for 15 prose words or fewer", "at most 40 prose words and four sentences", "nit's body at most 20 words and two", "which is never\n   posted");
+                "Aim for 15 prose words or fewer", "at most 40 prose words and four sentences", "nit's body at most 20 words and two", "which is never posted");
+        assertThat(ReviewPrompts.INSTRUCTION).contains("name the method or the file when the change does not belong on the\n     commented lines",
+                "A defect\n     always says in words what goes wrong", "a test you ran, cut to what it needs");
         assertThat(ReviewPrompts.INSTRUCTION).doesNotContain("A hedged request", "120 prose words");
         assertThat(ReviewPrompts.INSTRUCTION).contains("changes code, configuration, a test or documentation text, show the result",
                 "```suggestion block holding the complete replacement", "keeps any `Nit:`, `Suggestion:` or `Question:` prefix");

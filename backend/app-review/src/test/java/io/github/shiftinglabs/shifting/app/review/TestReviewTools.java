@@ -167,6 +167,7 @@ class TestReviewTools
 {
     private static final Logger log = LoggerFactory.getLogger(TestReviewTools.class);
 
+    private static final String CONSEQUENCE = "An empty upload stops the job. Without input the reader fails at the first byte, and the other 9 files are not read.";
     private static final String WALKTHROUGH = """
             Input: `parse(null)`.
 
@@ -1507,6 +1508,46 @@ class TestReviewTools
     }
 
     @Test
+    void everyFindingAboutLinesSaysWhatHappensWhenItIsLeft()
+    {
+        readSource();
+        Map<String, Object> nit = with(with(finding("nit", "Nit: rename the reader", "A2", ImmutableList.of(evidence("E1"))), "nit", "body", "Rename `reader` to `parser`."),
+                "nit", "walkthrough", "");
+
+        JsonNode missing = call("review_save_finding", with(nit, "missing", "consequence", ""));
+        assertThat(missing.at("/error/field").asText()).isEqualTo("consequence");
+        assertThat(missing.at("/error/message").asText()).contains("also for a Nit:", "everyday words", "nothing goes wrong today, say so first");
+        assertThat(call("review_save_finding", with(nit, "place", "consequence", "Line Reader.java:48 ignores the null.")).at("/error/message").asText()).contains("no path:line");
+        assertThat(call("review_save_finding", with(nit, "code", "consequence", "It stops:\n```java\nread(null);\n```")).at("/error/message").asText()).contains("no code block");
+        assertThat(call("review_save_finding", with(nit, "long", "consequence", "word ".repeat(61))).at("/error/message").asText()).contains("61 words exceeds 60");
+        assertThat(store.listFindings(REVIEW_ID)).isEmpty();
+
+        String findingId = call("review_save_finding", nit).path("findingId").asText();
+        assertThat(store.findFinding(findingId).orElseThrow().consequence()).contains(CONSEQUENCE);
+        assertThat(call("review_get_context", ImmutableMap.of("kind", "findings", "target", findingId)).path("consequence").asText()).isEqualTo(CONSEQUENCE);
+
+        // A revision says it again: what was true of the earlier words need not be true of these.
+        Map<String, Object> revision = with(with(nit, "revision", "findingId", findingId), "revision", "expectedRevision", 1);
+        assertThat(call("review_save_finding", with(revision, "silent", "consequence", "")).at("/error/field").asText()).isEqualTo("consequence");
+        assertThat(call("review_save_finding", with(revision, "told", "consequence", "Nothing breaks today. The name only misleads.")).path("revision").asInt()).isEqualTo(2);
+        assertThat(store.findFinding(findingId).orElseThrow().consequence()).contains("Nothing breaks today. The name only misleads.");
+    }
+
+    @Test
+    void aDefectSaysInWordsWhatGoesWrong()
+    {
+        readSource();
+        Map<String, Object> bare = new LinkedHashMap<>(finding("bare", "Unchecked input", "A2", ImmutableList.of(evidence("E1"))));
+        bare.put("body", "```suggestion\nchecked(beta);\n```");
+        bare.put("severity", "medium");
+        bare.put("codeCases", ImmutableList.of(codeCase("The input is null", "SAME")));
+
+        assertThat(call("review_save_finding", bare).at("/error/message").asText()).contains("a defect says in words what goes wrong");
+        bare.remove("severity");
+        assertThat(call("review_save_finding", bare).path("status").asText()).isEqualTo("accepted");
+    }
+
+    @Test
     void findingsKeepTheMemoriesTheyCiteAndCountEachCitationOnce()
     {
         readSource();
@@ -1893,6 +1934,7 @@ class TestReviewTools
                 "validation", "The source establishes a reachable unchecked input and no caller guard prevents it.",
                 "body", "save-1 case: validate the added line before it is used. A null input reaches the parser unchecked.",
                 "walkthrough", WALKTHROUGH,
+                "consequence", CONSEQUENCE,
                 "title", "Missing null check",
                 "operationKey", "save-1");
         assertThat(call("review_save_finding", reordered).toString()).isEqualTo(first.toString());
@@ -3396,7 +3438,7 @@ class TestReviewTools
     private static Map<String, Object> validated(Map<String, Object> finding)
     {
         return ImmutableMap.<String, Object>builder().putAll(finding).put("validation", "Source comparison confirms equivalent behavior and the proposed benefit")
-                .put("walkthrough", WALKTHROUGH).buildOrThrow();
+                .put("walkthrough", WALKTHROUGH).put("consequence", CONSEQUENCE).buildOrThrow();
     }
 
     private static Map<String, Object> finish(String key, List<Map<String, Object>> validations)
@@ -3574,6 +3616,7 @@ class TestReviewTools
                 "body", operationKey + " case: validate the added line before it is used. A null input reaches the parser unchecked.",
                 "validation", "The source establishes a reachable unchecked input and no caller guard prevents it.",
                 "walkthrough", WALKTHROUGH,
+                "consequence", CONSEQUENCE,
                 "startAnchor", startAnchor,
                 "evidence", evidence);
     }

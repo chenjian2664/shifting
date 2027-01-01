@@ -300,7 +300,8 @@ class TestSqliteReviewStores
                 Optional.empty(),
                 Optional.empty(), ImmutableList.of(CONTEXT_EVIDENCE), 1, ReviewFinding.State.OPEN, Optional.empty(), finding.validatedHeadSha(), false, 0, NOW, NOW,
                 ImmutableList.of(), ReviewFinding.Origin.DISCUSSION, Optional.empty())
-                .withMemories(ImmutableList.of(new ReviewFinding.MemoryCitation("m12", "Name the behavior in commit subjects. (PR #31201 @alice)")));
+                .withMemories(ImmutableList.of(new ReviewFinding.MemoryCitation("m12", "Name the behavior in commit subjects. (PR #31201 @alice)")))
+                .withConsequence(Optional.of("Nothing breaks. A reader of the history has to open the commit to learn what it does."));
         store.insertFinding(whole);
         entityManager.clear();
         assertThat(store.findFinding("finding-whole")).contains(whole);

@@ -275,11 +275,14 @@ final class ReviewPrompts
         return new SentWords("Question about " + targetLabel + " (revision " + targetRevision + ", reviewed head " + abbreviate(run.headSha()) + "):\n\n"
                 + talkSoFar(targetLabel, talk),
                 message,
-                (aboutCode ? "\n\nThe comment suggests code. Whatever was asked, first look again for a case where that code is worse than the current code, "
-                        + "as if it had already given a wrong result, and say in your first sentence what you found. When there is one, withdraw the finding, "
-                        + "or take the code out of a defect. Do not defend the code." : "")
+                "\n\nAnswer what was asked in your first sentence, in everyday words, for someone who has not read the code. Then show it: "
+                        + "the smallest example with what goes in, what happens today and what should happen, or a test that fails today."
+                        + (aboutCode ? "\n\nThe comment suggests code. Before you answer, look again for a case where that code is worse than the current code, "
+                                + "as if it had already given a wrong result. When there is one, it comes first: withdraw the finding, "
+                                + "or take the code out of a defect. Do not defend the code." : "")
                 + "\n\nReply privately with review_reply targeting " + targetLabel
-                + ". You may revise or withdraw its finding. " + CommentWordsService.SUGGEST
+                + ". You may revise or withdraw its finding. When its card left unclear what was asked, revise it, so that nobody has to ask again. "
+                + CommentWordsService.SUGGEST
                 + " After an accepted review, save newly validated bugs or concrete improvements separately "
                 + "with review_save_finding and the relevant diff anchors, not as recommendations in this reply. "
                 + "This is a discussion, not a new full review; review_finish is not needed.");

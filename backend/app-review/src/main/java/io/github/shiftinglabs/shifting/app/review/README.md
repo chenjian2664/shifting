@@ -915,12 +915,27 @@ what was asked, and an answer to a question leads. A reply has at most 25 prose
 words when the change was made and 60 otherwise, and a longer one goes back to
 its writer; a reply the user dictated is never checked.
 
-The comment stays short because the explanation has its own field. Every finding
-about lines, apart from a `Nit:`, carries a `walkthrough`: the reviewer follows
+The comment stays short because the explanation has fields of its own. Whoever
+wrote the code must still see what to change, where and why: it names the method or file
+when the change does not belong on the commented lines, and a defect says in
+words what goes wrong, which `review_save_finding` refuses to save as code alone.
+
+The user decides whether to post it, and has not read the code. So every finding
+about lines, a `Nit:` too, says in `consequence` what happens when nobody follows
+the comment: what a person would notice and the smallest example, or that nothing
+goes wrong today and what the change saves. The card shows it under the comment
+without a click, as **If left as is**, and it is never posted.
+`ReviewCommentForm.checkConsequence` refuses a missing one, one of more than 60
+words, and one with a code block or a `path:line`. A question about a finding is
+answered the same way: first the answer in everyday words, then the example or a
+failing test. When the card was unclear, the reviewer revises it.
+
+Every finding about lines, apart from a `Nit:`, also carries a `walkthrough`: the
+reviewer follows
 one concrete input through the code step by step, each step as a location, its
 code and the value it holds, to the line where the actual result departs from
 the expected one, says whether that ran or was traced, and ends with the fixed
-code. The card shows it folded under the comment; publication never sends it.
+code. The card shows it folded; publication never sends it.
 `review_save_finding` refuses a missing walkthrough and one without fenced code,
 and does not judge its wording. A revision replaces it with the revision's own.
 

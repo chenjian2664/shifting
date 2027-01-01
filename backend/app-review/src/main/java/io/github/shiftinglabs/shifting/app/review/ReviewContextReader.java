@@ -1047,6 +1047,7 @@ final class ReviewContextReader
                     .orElseThrow(() -> new ReviewInvalidRequestException("target: unknown finding in this review"));
             return objectMapper.createObjectNode().put("findingId", finding.id()).put("sourceRunId", finding.runId())
                     .put("revision", finding.revision()).put("title", finding.title()).put("body", finding.body()).put("walkthrough", finding.walkthrough().orElse(""))
+                    .put("consequence", finding.consequence().orElse(""))
                     .put("state", finding.state().name()).put("outdated", finding.outdated()).put("validatedHeadSha", finding.validatedHeadSha())
                     .put("severity", finding.severity().orElse("")).putPOJO("anchor", finding.anchor().orElse(null))
                     .putPOJO("historicalEvidence", finding.evidence().stream().map(item -> ImmutableMap.of(

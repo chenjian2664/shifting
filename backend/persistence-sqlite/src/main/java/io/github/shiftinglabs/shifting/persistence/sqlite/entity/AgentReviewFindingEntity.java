@@ -96,6 +96,9 @@ public class AgentReviewFindingEntity
     @Column(name = "thread_verdict")
     private String threadVerdict;
 
+    @Column(columnDefinition = "TEXT")
+    private String consequence;
+
     @Column(name = "validated_head_sha", nullable = false)
     private String validatedHeadSha;
 
@@ -141,6 +144,7 @@ public class AgentReviewFindingEntity
         stateReason = finding.stateReason().orElse(null);
         resolvedByTaskId = finding.resolvedByTaskId().orElse(null);
         threadVerdict = finding.threadVerdict().map(Enum::name).orElse(null);
+        consequence = finding.consequence().orElse(null);
         validatedHeadSha = finding.validatedHeadSha();
         outdated = finding.outdated();
         createdAt = finding.createdAt();
@@ -171,6 +175,7 @@ public class AgentReviewFindingEntity
                 Optional.ofNullable(memoriesJson).map(json -> REVIEW.read(json, MEMORIES, "finding memories")).orElse(ImmutableList.of()),
                 origin,
                 Optional.ofNullable(resolvedByTaskId),
-                Optional.ofNullable(threadVerdict).map(ReviewThreadVerdict.Verdict::valueOf));
+                Optional.ofNullable(threadVerdict).map(ReviewThreadVerdict.Verdict::valueOf),
+                Optional.ofNullable(consequence));
     }
 }

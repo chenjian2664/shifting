@@ -176,6 +176,17 @@ describe('the finding card', () => {
     expect(html).toContain('aria-label="More actions"');
   });
 
+  it.each(['summary', 'inline'] as const)('says under the comment, without a click, what happens when it is left in %s', place => {
+    const html = render({ ...finding, consequence: 'A paid order can be charged twice. Two workers that take `order 7` at once both see it unpaid.' }, undefined, place);
+    expect(html).toContain('If left as is');
+    expect(html).toContain('both see it unpaid.');
+    expect(html).toContain('It is never posted.');
+    // What would be posted stays apart from it.
+    expect(comment(html)).not.toContain('charged twice');
+    expect(html.indexOf('If left as is')).toBeGreaterThan(html.indexOf('class="fc__comment"'));
+    expect(render(finding, undefined, place)).not.toContain('If left as is');
+  });
+
   it('keeps the walkthrough, the evidence and the memory rules folded behind counts', () => {
     const plain = render({ ...finding, evidence: [] });
     for (const label of ['Walkthrough', 'Evidence ·', 'from repository memory']) expect(plain).not.toContain(label);
