@@ -331,6 +331,8 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
     assert(sent[0].text === 'move my 14:00 to 16:00' && sent[0].typed === sent[0].text && sent[0].onScreen === `calendar:day:${today}`, `It begins a conversation about the day shown: ${JSON.stringify(sent)}`);
     await until(() => host.querySelector('section[aria-label="Assistant"] .cal-talk__place')?.textContent?.includes('move my 14:00 to 16:00') === true,
       'The conversation shows in the column');
+    // A focused window can return the caret to the composer after sending. Check the resting prompt.
+    flushSync(() => composer()?.blur());
     assert(composer()?.value === '' && composer()?.placeholder === 'Reply, or ask something else' && host.querySelector('.cal-summarize') === null,
       'The composer goes on with the conversation');
     const talk = element('section[aria-label="Assistant"] .home-chat', host);

@@ -161,6 +161,8 @@ async function play(scene: Scene, [, press, leadsTo, stays]: Way): Promise<void>
   else windowButton('Forward').click();
   if (stays !== undefined) await until(() => over().length === 1, 'Forward brings back what Back had closed');
   await press(scene); await settle(); await asks();
+  // The cover and the task's shade fade independently. Watch for a return only once the cover has disappeared.
+  await until(() => !inSight(lying[0]), 'What lies over it steps aside before Discard');
   const seen = watch(lying[0]);
   await answer('Discard'); await shows(leadsTo, 'A yes goes on');
   assert(!surface.isConnected || surface.closest('[data-kept]') !== null, 'without the card');

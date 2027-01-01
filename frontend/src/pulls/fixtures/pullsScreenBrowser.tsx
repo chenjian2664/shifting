@@ -538,8 +538,10 @@ export async function runOpenReviewWorkspaceStream(): Promise<string> {
     findPullRequestTask: async () => null,
     readAgentReviewHistory: async (_id, taskId, before, after) => {
       const page = await agent.readAgentHistory(taskId, before, after);
-      return delivered && before === undefined && after === undefined
-        ? { ...page, events: [...page.events, sent], latestSequence: sent.sequence } : page;
+      if (!delivered || before !== undefined) return page;
+      const tail = { latestSequence: sent.sequence, tailCursor: String(sent.sequence) };
+      if (after === tail.tailCursor) return { ...page, ...tail };
+      return { ...page, ...tail, events: [...page.events, sent], firstSequence: page.firstSequence ?? sent.sequence, lastSequence: sent.sequence };
     },
     subscribeAgentReview: async (_id, _after, listener) => {
       for (const stream of streams) stream.live = false;
