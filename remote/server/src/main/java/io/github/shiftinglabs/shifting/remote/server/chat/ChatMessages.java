@@ -88,6 +88,8 @@ class ChatMessages
     private static final long DAY = 24 * HOUR;
     /** So many different emoji on a message at most, far more than an app offers: a page of messages has to fit in a frame. */
     static final int MOST_EMOJI = 20;
+    /** No message has a number this high. An app asks for a thread's newest page with one even higher, and the iPhone app 1.3.0 reads no answer that has more digits. */
+    private static final long AFTER_ALL = 999_999_999_999_999L;
 
     private final AccountRepository accounts;
     private final ChatBlockRepository blocks;
@@ -243,7 +245,8 @@ class ChatMessages
         List<ChatMessageEntity> page = asked.thread()
                 .map(thread -> messages.inThread(conversationId, thread.toString(), asked.before(), limit))
                 .orElseGet(() -> messages.before(conversationId, accountId, asked.before(), limit));
-        return new ChatFrame.Messages(UUID.fromString(conversationId), asked.thread(), heardBy(accountId, page.reversed()), false, Optional.of(asked.before()));
+        long before = Math.min(asked.before(), AFTER_ALL);
+        return new ChatFrame.Messages(UUID.fromString(conversationId), asked.thread(), heardBy(accountId, page.reversed()), false, Optional.of(before));
     }
 
     /** A conversation's pinned messages, each with its start alone, as they all come at once and again and again; but the ones left out for whoever hears it. */

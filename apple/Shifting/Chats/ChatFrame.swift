@@ -548,6 +548,7 @@ enum ChatLimits {
   static let side = 100_000
   /// Of what a file says, in its message.
   static let start = 1000
-  /// Messages in no thread come after every one asked for from here: the highest whole number JSON holds everywhere.
-  static let newest = 9_007_199_254_740_991
+  /// Messages in no thread come after every one asked for from here. The server repeats it in its answer, so it's the highest number that
+  /// `ChatFrame.read` takes.
+  static let newest = 999_999_999_999_999
 }

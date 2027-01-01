@@ -2481,6 +2481,10 @@ class TestServerSocket
         ChatFrame.Messages thread = only(chats.handle(lee, new ChatFrame.Older(topic, Optional.of(first.id()), 100)), ChatFrame.Messages.class);
         assertThat(thread.thread()).contains(first.id());
         assertThat(thread.messages()).extracting(ChatFrame.Message::text).containsExactly("Looks right.", "Thanks");
+        // From the highest number there is, as an app opens it; the answer names one that every app reads.
+        ChatFrame.Messages opened = only(chats.handle(lee, new ChatFrame.Older(topic, Optional.of(first.id()), 9_007_199_254_740_991L)), ChatFrame.Messages.class);
+        assertThat(opened.messages()).isEqualTo(thread.messages());
+        assertThat(opened.before()).contains(999_999_999_999_999L);
 
         // Sam's app says it posted his reply on GitHub too; nobody else can say so.
         String url = "https://github.com/example/harbor/pull/482#discussion_r2100000001";

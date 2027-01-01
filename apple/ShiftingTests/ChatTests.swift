@@ -133,6 +133,18 @@ struct ChatFrameTests {
     let says = { (words: String) in Data(example.replacingCharacters(in: text.output.1.startIndex ..< text.output.1.endIndex, with: words).utf8) }
     #expect(ChatFrame.read(says(#"-1 \" 12345678901234567890 \\"#)) != nil)
   }
+
+  /// A thread's first page is asked for with a number the server repeats in its answer.
+  @Test func readsTheAnswerToWhatItAsksOfAThread() throws {
+    let asked = try JSONSerialization.jsonObject(with: Data(ChatAction.older(talk, thread: id(11), before: ChatLimits.newest).line.utf8)) as? [String: Any]
+    let before = try #require((asked?["frame"] as? [String: Any])?["before"] as? Int)
+    let answer = #"{"type":"chat","frame":{"kind":"messages","conversation":"\#(talk)","thread":"\#(id(11))","messages":[],"gap":false,"before":\#(before)}}"#
+    guard case let .messages(page) = ChatFrame.read(Data(answer.utf8)) else {
+      Issue.record("The thread's page isn't read")
+      return
+    }
+    #expect(page.thread == id(11) && page.before == before)
+  }
 }
 
 struct ChatStateTests {
