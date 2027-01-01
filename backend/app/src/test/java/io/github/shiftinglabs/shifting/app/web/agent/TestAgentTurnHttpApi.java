@@ -231,6 +231,8 @@ class TestAgentTurnHttpApi
         String taskId = created.required("id").asText();
         String taskPath = "/agent/tasks/" + taskId + "?workspaceId=" + workspaceId;
         String queuePath = "/agent/tasks/" + taskId + "/queue?workspaceId=" + workspaceId;
+        // Its title comes a moment after it starts and is a new version of it.
+        awaitCondition(() -> get(taskPath).getBody().path("titleSource").asText().equals("AGENT"));
         assertThat(post(queuePath, ImmutableMap.of("message", "Previously queued work", "expectedVersion", taskVersion(taskId)), "queued-before-question")
                 .getStatusCode()).isEqualTo(HttpStatus.CREATED);
         driver.completeHeldTurn();
