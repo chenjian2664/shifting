@@ -82,7 +82,7 @@ const config: ForgeConfig = {
       // skipTests still builds the test jars that other modules depend on.
       // eslint-disable-next-line no-console
       console.log('[forge] building backend JAR…');
-      execSync('mvn -B -q -DskipTests -Dcheckstyle.skip=true -Dlicense.skip=true clean package', {
+      execSync('mvn -B -q -T 2 -pl :app -am -DskipTests -Dcheckstyle.skip=true -Dlicense.skip=true clean package', {
         cwd: join(root, 'backend'),
         stdio: 'inherit',
       });

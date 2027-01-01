@@ -24,7 +24,7 @@ it('names the app under the project, beside its iPhone app and helper', () => {
   expect(config.packagerConfig?.appBundleId).toBe('io.github.shifting-labs.shifting');
 });
 
-it('builds the current backend for packaging and skips it during desktop startup', async () => {
+it('builds only the desktop backend and its dependencies for packaging and skips Maven during startup', async () => {
   const generate = config.hooks?.generateAssets;
   const prePackage = config.hooks?.prePackage;
   if (typeof generate !== 'function' || typeof prePackage !== 'function') throw new Error('Missing packaging hooks');
@@ -32,7 +32,7 @@ it('builds the current backend for packaging and skips it during desktop startup
   await generate(config as Parameters<typeof generate>[0], 'darwin', 'arm64');
   expect(execSync).not.toHaveBeenCalled();
   await prePackage(config as Parameters<typeof prePackage>[0], 'darwin', 'arm64');
-  expect(execSync).toHaveBeenCalledWith(expect.stringMatching(/^mvn .* clean package$/), {
+  expect(execSync).toHaveBeenCalledWith(expect.stringMatching(/^mvn .* -T 2 -pl :app -am .* clean package$/), {
     cwd: join(__dirname, '..', 'backend'), stdio: 'inherit',
   });
 });

@@ -46,31 +46,26 @@ jobs:
         run: python3 scripts/ci_jobs.py
 
   backend:
-    name: Backend · ${{ matrix.name }}
+    name: >-
+      Backend · ${{ matrix.group == 'base' && 'core, agent, persistence, plugins, app-base to app-git'
+      || matrix.group == 'services' && 'app-review, app-delivery, app-work'
+      || 'app' }}
     needs: plan
-    if: ${{ !cancelled() && (needs.plan.result == 'skipped' || needs.plan.outputs.backend == 'true') }}
-    # Linux runners start at once and have more cores. The first group stays on macOS: its process-tree recovery tests read macOS
-    # process groups, and Google Workspace's tests its Keychain.
-    runs-on: ${{ matrix.os }}
+    if: ${{ !cancelled() && (needs.plan.result == 'skipped' || needs.plan.outputs.backend != '') }}
+    # Process-tree recovery and Keychain tests in the base group need a Mac.
+    runs-on: ${{ matrix.group == 'base' && 'macos-latest' || 'ubuntu-latest' }}
     # The app group, the longest, has about 4.5 minutes of tests; a slow runner has taken twice that.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        # Each group verifies its own modules and installs only dependencies outside the group.
-        include:
-          # Every module not in the groups below, so a new module needs no CI change.
-          - name: core, agent, persistence, plugins, app-base to app-git
-            os: macos-latest
-            modules: '!:app-review,!:app-delivery,!:app-work,!:app'
-          - name: app-review, app-delivery, app-work
-            os: ubuntu-latest
-            modules: ':app-review,:app-delivery,:app-work'
-            upstream: ':app-review,:app-delivery,:app-work,!:app-review,!:app-delivery,!:app-work'
-          - name: app
-            os: ubuntu-latest
-            modules: ':app'
-            upstream: ':app,!:app'
+        group: ${{ fromJSON(needs.plan.outputs.backend || '["base","services","app"]') }}
+    env:
+      # Base verifies all other modules, including newly added ones.
+      MODULES: >-
+        ${{ matrix.group == 'base' && '!:app-review,!:app-delivery,!:app-work,!:app'
+        || matrix.group == 'services' && ':app-review,:app-delivery,:app-work'
+        || ':app' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -82,15 +77,13 @@ jobs:
           distribution: temurin
           cache: maven
       - name: Install upstream modules without tests
-        if: matrix.upstream != ''
+        if: matrix.group != 'base'
         working-directory: backend
-        env:
-          UPSTREAM: ${{ matrix.upstream }}
-        run: mvn -B -q -T 2 install -DskipTests -Dcheckstyle.skip -Dlicense.skip -pl "$UPSTREAM" -am
+        run: |
+          # Ask Maven for dependencies and exclude the modules verified in the next step.
+          mvn -B -q -T 2 install -DskipTests -Dcheckstyle.skip -Dlicense.skip -pl "$MODULES,!${MODULES//,/,!}" -am
       - name: Verify modules
         working-directory: backend
-        env:
-          MODULES: ${{ matrix.modules }}
         run: mvn -B -T 2 -fae verify -pl "$MODULES"
       - name: Upload backend test reports
         if: ${{ !cancelled() }}
@@ -215,16 +208,15 @@ jobs:
             # Wrap Vitest once. This image's xvfb-run mixes stderr into stdout, where each fixture returns JSON.
             # Concurrent windows on one display can interrupt each other's hover tests.
             files: --maxWorkers=1 src/pulls/ src/commits/ src/hosting/ src/workspaces/ src/browserScenarios.test.ts
-          # Keep the Assistant's entry points with it to balance the two Mac runners.
-          - name: Agents, Assistant, IDE
-            os: macos-latest
-            files: src/agents/ src/assistant/ src/memory/ src/artifacts/ src/ide/ src/chat/ src/dictation/ src/home/ src/workitems/ src/focus/
+          - name: Agents, Assistant
+            os: ubuntu-22.04
+            files: --maxWorkers=1 src/agents/ src/assistant/ src/memory/ src/chat/ src/dictation/ src/home/ src/workitems/ src/focus/
           # Everything not in the groups above, so a new folder needs no CI change.
-          # Pass the glob intact to Vitest. This macOS group also covers forge.dmg.test.ts.
-          - name: App, settings, integrations
+          # The IDE and artifact viewer rely on native window focus. Keep them with the Mac packaging tests.
+          - name: App, IDE, settings, integrations
             os: macos-latest
             files: >-
-              --exclude src/{pulls,commits,hosting,workspaces,agents,assistant,memory,artifacts,ide,chat,dictation,home,workitems,focus}/**
+              --exclude src/{pulls,commits,hosting,workspaces,agents,assistant,memory,chat,dictation,home,workitems,focus}/**
               --exclude src/browserScenarios.test.ts
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

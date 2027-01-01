@@ -442,6 +442,11 @@ On pull requests, [CI](.github/workflows/ci.yml) selects checks from the
 static checks and all three frontend test groups, since browser fixtures
 use code across features. Changes to packaging, dependencies, app entry
 points or the bundled runtime also build and smoke-test the Mac package.
+Backend source changes run the affected module groups and their consumers.
+For example, a change under `app-work/src` runs the services and app groups.
+Changes to lower layers or backend build files keep all three groups.
+Desktop packaging builds `:app` and its Maven dependencies. The separate
+Remote modules run in the base group.
 Pushes to `main`, merge groups and manual runs keep the full suite.
 When adding an input shared across projects, update the selection rules
 and run `python3 scripts/test_ci_jobs.py` from the repository root.
@@ -449,9 +454,11 @@ and run `python3 scripts/test_ci_jobs.py` from the repository root.
 The host Vitest run compiles the Tailwind utilities once and shares the CSS
 with its workers. Each browser suite still builds its own bundle, and each
 fixture run gets a fresh Electron profile. Vitest runs one worker for every
-two cores, at most four, to leave room for Electron startup and shutdown. CI splits the
-tests by area across three runners, and the backend modules into three groups
-on their own runners. Those runners take two to four times as long as a
+two cores, at most four, to leave room for Electron startup and shutdown. CI uses
+two Linux runners with one Vitest worker per Xvfb display to keep browser windows
+from competing for focus. The Mac runs the remaining tests, including native
+windows and packaging. The backend modules run in three groups on their own
+runners. Those runners take two to four times as long as a
 developer Mac, so a browser suite sets its test and hook limits for a Mac and
 wraps them in `deadline()` from `src/fixtures/browserFixture.ts`, which triples
 them on CI.
