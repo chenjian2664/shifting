@@ -337,6 +337,9 @@ export const MOST_NAME = 100;
 /** In a group. */
 export const MOST_PEOPLE = 200;
 export const CHAT_PAGE = 50;
+const MOST_LISTED = 2000;
+const MOST_HITS = 30;
+const MOST_FILES_LISTED = 100;
 export const MOST_SEARCH = 100;
 /** In one conversation. */
 export const MOST_PINS = 50;
@@ -439,10 +442,8 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
       if (stands.status === 'hidden') {
         const conversations = owned(state.conversations, own);
         delete conversations[stands.id];
-        // No edits or deletions arrive while hidden, including for hits in unloaded threads.
-        const searched = updateSearch(state.searched, { conversation: stands.id, gap: true, messages: [] });
         // Without members it's over: who left the server isn't to be found there any more either.
-        return { ...state, conversations, searched, found: stands.members.length === 0 ? null : state.found };
+        return visibleResults({ ...state, conversations, found: stands.members.length === 0 ? null : state.found });
       }
       return put(state, { ...(state.conversations[stands.id] ?? EMPTY), ...stands, listed: true }, own);
     }
@@ -451,7 +452,7 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
       if (held === undefined) return state;
       const outbox = acknowledged(state.outbox, held, event.messages);
       const searched = updateSearch(state.searched, event);
-      const next = received(held, event, state.catching);
+      const next = received(held, event, state.catching, own);
       return updateFiles(put({ ...state, outbox, searched }, next, own), held, event, own);
     }
     case 'pins': {
@@ -463,10 +464,11 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
       // A search started before an edit can still arrive after it.
       page.hits = page.hits.flatMap(hit => {
         const held = state.conversations[hit.conversation];
+        if (held === undefined || held.memo) return [];
         const { id, thread } = hit.message;
         const current = thread === undefined
-          ? held?.messages.find(message => message.id === id) ?? held?.past?.messages.find(message => message.id === id)
-          : held?.threads[thread]?.messages.find(message => message.id === id);
+          ? held.messages.find(message => message.id === id) ?? held.past?.messages.find(message => message.id === id)
+          : held.threads[thread]?.messages.find(message => message.id === id);
         return updatedHit(hit, current, page.query);
       });
       const where = page.in === undefined ? 'everywhere' : 'within';
@@ -479,6 +481,7 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
     }
     case 'listedFiles': {
       const { kind: _kind, ...page } = event;
+      if (page.in !== undefined && !state.conversations[page.in] && !state.groups[page.in]) return state;
       const key = filesKey(page);
       const held = state.files[key];
       if (page.page > 0 && held?.page !== page.page - 1) return state;
@@ -492,9 +495,9 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
     }
     case 'caughtUp':
       if (!state.catching) return state;
-      return { ...state, catching: false, groups: each(state.groups, group => group.listed ? group : null), conversations: each(state.conversations, held =>
+      return visibleResults({ ...state, catching: false, groups: each(state.groups, group => group.listed ? group : null), conversations: each(state.conversations, held =>
         // One that nothing came of has nothing: the server doesn't say so.
-        held.listed ? { ...held, whole: held.whole || held.messages.length === 0, change: held.heard, latest: Math.max(held.latest, held.topic?.last ?? 0) } : null) };
+        held.listed ? { ...held, whole: held.whole || held.messages.length === 0, change: held.heard, latest: Math.max(held.latest, held.topic?.last ?? 0) } : null) });
     case 'group': {
       const { kind: _kind, ...group } = event;
       const groups = owned(state.groups, own);
@@ -507,7 +510,7 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
       const [groups, conversations] = [owned(state.groups, own), owned(state.conversations, own)];
       delete groups[event.group];
       for (const { id, topic } of Object.values(conversations)) if (topic?.group === event.group) delete conversations[id];
-      return { ...state, groups, conversations };
+      return visibleResults({ ...state, groups, conversations });
     }
     case 'linked':
       return { ...state, linked: { group: event.group, code: event.code } };
@@ -588,9 +591,23 @@ function updateFiles(state: ChatState, before: ChatConversation, event: Extract<
 
 export const fileRemoved = (held: ChatConversation | undefined, { message, file }: ChatSharedFile): boolean => held?.fileUpdates?.[message]?.files.includes(file.id) === false;
 
+/** A group list may include a topic hidden since the list was requested. Sent Files belongs to the sender even after leaving. */
 function visibleFiles(state: ChatState, list: ChatFileList): ChatFileList {
-  const files = list.files.filter(each => !fileRemoved(state.conversations[each.conversation], each));
+  const files = list.files.filter(each => {
+    const held = state.conversations[each.conversation];
+    return !fileRemoved(held, each) && (list.which === 'mine' || held && !held.memo && (held.id === list.in || held.topic?.group === list.in));
+  });
   return files.length === list.files.length ? list : { ...list, files, count: files.length + Math.max(0, list.count - list.files.length) };
+}
+
+/** No edits or deletions arrive after a conversation disappears. Drop independent copies too, including replies in unloaded threads. */
+function visibleResults(state: ChatState): ChatState {
+  const search = (page: ChatSearched | null) => page && { ...page, hits: page.hits.filter(hit => state.conversations[hit.conversation]) };
+  const files = Object.fromEntries(Object.entries(state.files)
+    .filter(([, list]) => list.in === undefined || state.conversations[list.in] || state.groups[list.in])
+    .map(([key, list]) => [key, visibleFiles(state, list)]));
+  return { ...state, files, searched: { everywhere: search(state.searched.everywhere), within: search(state.searched.within) },
+    linked: state.linked && state.groups[state.linked.group] ? state.linked : null };
 }
 
 function updatedHit(hit: ChatHit, message: ChatMessage | undefined, query: string): ChatHit[] {
@@ -654,7 +671,7 @@ function put(state: ChatState, conversation: ChatConversation, own: WeakSet<obje
  * changes whose news never came or is still on its way. News of a message older than the first held is left out, since the ones between
  * aren't held; its page comes as it stands then.
  */
-function received(held: ChatConversation, { thread, messages: all, gap, before, skipped = 0 }: Extract<ChatFrame, { kind: 'messages' }>, catching: boolean): ChatConversation {
+function received(held: ChatConversation, { thread, messages: all, gap, before, skipped = 0 }: Extract<ChatFrame, { kind: 'messages' }>, catching: boolean, own: WeakSet<object>): ChatConversation {
   // A restored topic's history precedes the updated parent. Only the new reply can notify.
   const latest = Math.max(held.latest, ...all.map(message => message.number));
   // A page that isn't full is the first one there is.
@@ -668,12 +685,12 @@ function received(held: ChatConversation, { thread, messages: all, gap, before, 
   const heard = { ...held, heard: change, change: catching ? held.change : change, latest, pins: held.pins.flatMap(pin => {
     const now = all.find(message => message.id === pin.message.id && message.change >= pin.message.change);
     return now === undefined ? [pin] : now.deleted ? [] : [{ ...pin, message: now }];
-  }), threads: gap ? {} : threaded(held.threads, all) };
+  }), threads: gap ? {} : threaded(held.threads, all, own) };
   const messages = all.filter(message => message.thread === undefined);
   if (gap) return { ...heard, messages: merged(held.messages.filter(message => message.number >= (messages[0]?.number ?? 0)), messages), whole: starts(messages), past: null };
   const { past } = held;
-  return { ...heard, messages: merged(held.messages, messages.filter(message => message.number >= startOf(held))),
-    past: past && { ...past, messages: merged(past.messages, messages.filter(message => message.number >= startOf(past) && message.number < past.end)) } };
+  return { ...heard, messages: merged(held.messages, messages.filter(message => message.number >= startOf(held)), own),
+    past: past && { ...past, messages: merged(past.messages, messages.filter(message => message.number >= startOf(past) && message.number < past.end), own) } };
 }
 
 /** The first number a run of messages covers. */
@@ -690,16 +707,28 @@ function paged(held: ChatConversation, page: ChatPast): ChatConversation {
 }
 
 /** News for the threads opened here; the rest of a thread is asked for as it opens. */
-function threaded(held: ChatConversation['threads'], messages: ChatMessage[]): ChatConversation['threads'] {
-  return Object.fromEntries(Object.entries(held).map(([id, thread]) => {
+function threaded(held: ChatConversation['threads'], messages: ChatMessage[], own: WeakSet<object>): ChatConversation['threads'] {
+  let next = held;
+  for (const message of messages) {
+    const id = message.thread;
+    if (id === undefined || !next[id]) continue;
+    const thread = next[id];
     const first = thread.messages[0]?.number ?? 0;
-    return [id, { ...thread, messages: merged(thread.messages, messages.filter(message => message.thread === id && (thread.loading || message.number >= first))) }];
-  }));
+    if (!thread.loading && message.number < first) continue;
+    next = owned(next, own);
+    next[id] = { ...thread, messages: merged(thread.messages, [message], own) };
+  }
+  return next;
 }
 
 /** Each message once, as its latest change left it, by its number, which it keeps; numbers may skip. */
-function merged(held: ChatMessage[], messages: ChatMessage[]): ChatMessage[] {
-  const all = [...held];
+function merged(held: ChatMessage[], messages: ChatMessage[], own?: WeakSet<object>): ChatMessage[] {
+  if (messages.length === 0) return held;
+  if (held.length > 0 && messages[messages.length - 1].number < held[0].number &&
+    messages.every((message, at) => at === 0 || messages[at - 1].number < message.number)) return [...messages, ...held];
+  // Copy a long transcript only once per batch. Neither a previous snapshot nor a frame's own array may be mutated.
+  const all = own?.has(held) ? held : [...held];
+  own?.add(all);
   for (const message of messages) {
     let [at, end] = [0, all.length];
     while (at < end) {
@@ -726,17 +755,19 @@ const pattern = (expression: RegExp): Check => value => kept(value, typeof value
 const oneOf = (...values: string[]): Check => value => kept(value, typeof value === 'string' && values.includes(value));
 /** The last moment a Date holds, and more than anything counted here: one that's later would break the page that shows it. */
 const LAST = 8.64e15;
-const whole = (least: number): Check => value => kept(value, Number.isInteger(value) && (value as number) >= least && (value as number) <= LAST);
+const whole = (least: number, most = LAST): Check => value => kept(value, Number.isInteger(value) && (value as number) >= least && (value as number) <= most);
+const pageNumber = whole(0, MOST_LISTED);
 // A thread starts at NEWEST, a sequence number beyond the range of a Date.
 const cursor: Check = value => kept(value, Number.isSafeInteger(value) && (value as number) > 0);
-const atMost = (most: number): Check => value => kept(whole(1)(value), (value as number) <= most);
+const atMost = (most: number): Check => whole(1, most);
 const flag: Check = value => kept(value, typeof value === 'boolean');
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const uuid: Check = value => (pattern(UUID)(value) as string).toLowerCase();
 /** No control characters but line breaks and tabs. */
 const text = (most: number): Check => value => kept(value, typeof value === 'string' && value.length <= most && !/[^\P{Cc}\n\t]|\p{Cs}/u.test(value));
 /** Words a person wrote: text that isn't blank. */
-const words = (most: number): Check => value => kept(text(most)(value), (value as string).trim() !== '');
+const hasWords = (value: string): boolean => /[^\s\u200b\u2060]/.test(value);
+const words = (most: number): Check => value => kept(text(most)(value), hasWords(value as string));
 const list = (check: Check, most = Infinity): Check => value => (kept(value, Array.isArray(value) && value.length <= most) as unknown[]).map(check);
 /** What a check gives, or null where it refuses. */
 const passed = (check: Check, value: unknown): unknown => {
@@ -762,7 +793,7 @@ const person = { githubID: whole(1) };
 const group = { group: uuid };
 const people = list(whole(1), MOST_PEOPLE);
 /** One line, without space at its ends. */
-const name: Check = value => kept(words(MOST_NAME)(value), value === (value as string).trim() && !/[\n\t]/.test(value as string));
+const name: Check = value => kept(words(MOST_NAME)(value), !/^[\s\u200b\u2060]|[\s\u200b\u2060]$|[\n\t]/.test(value as string));
 const code = { code: pattern(CHAT_CODE) };
 const comment = pattern(/^https:\/\/github\.com\/[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}\/pull\/[1-9]\d{0,9}#discussion_r[1-9]\d{0,18}$/);
 const conversation = { conversation: uuid };
@@ -791,14 +822,14 @@ const ACTIONS: Record<ChatAction['kind'], Record<string, Check>> = {
   send: { id: uuid, conversation: maybe(uuid), githubID: maybe(whole(1)), text: text(MOST_TEXT), files: maybe(list(file(true), MOST_FILES)), replyTo: maybe(uuid), thread: maybe(uuid) },
   edit: { id: uuid, text: words(MOST_TEXT) },
   delete: { id: uuid },
-  listFiles: { which, in: maybe(uuid), page: whole(0) },
+  listFiles: { which, in: maybe(uuid), page: pageNumber },
   dropFile: { id: uuid },
   react: { id: uuid, emoji, on: flag },
   read: { ...conversation, number: whole(1) },
   mute: { ...conversation, muted: flag },
   pinChat: { ...conversation, pinned: flag },
   pin: { id: uuid, pinned: flag },
-  search: { query: words(MOST_SEARCH), in: maybe(uuid), page: whole(0) },
+  search: { query: words(MOST_SEARCH), in: maybe(uuid), page: pageNumber },
   accept: conversation,
   hide: conversation,
   older: { ...conversation, thread: maybe(uuid), before: cursor },
@@ -834,8 +865,8 @@ const message = fields({ id: uuid, number: whole(1), change: whole(1), from: use
   replies: maybe(fields({ count: whole(1), lastNumber: whole(1), lastAt: whole(0), people: list(user) })), reaches: list(whole(1)), posted: maybe(comment),
   event: maybe(oneOf('joined', 'added', 'left', 'removed', 'renamed', 'pinned')), sentAt: whole(0), editedAt: maybe(whole(0)), deleted: flag,
   reactions: list(fields({ emoji, people: list(user) })), work: maybe(work(false)), sealed: maybe(sealed => kept(pattern(/^[A-Za-z0-9+/]+={0,2}$/)(sealed), (sealed as string).length <= MOST_SEALED)) });
-const listed = readable(fields(someone));
-const requests = readable(fields({ id: uuid, person: fields(someone), note: maybe(words(MOST_NOTE)), askedAt: whole(0), offensive: maybe(flag) }));
+const listed = readable(fields(someone), MOST_LISTED);
+const requests = readable(fields({ id: uuid, person: fields(someone), note: maybe(words(MOST_NOTE)), askedAt: whole(0), offensive: maybe(flag) }), MOST_LISTED);
 // A report always has someone behind it.
 const reporters: Check = value => {
   const read = readable(fields({ github: user, reason, note: maybe(text(MOST_NOTE)), at: whole(0) }))(value) as unknown[];
@@ -855,12 +886,12 @@ const FRAMES: Record<ChatFrame['kind'], Record<string, Check>> = {
     room: maybe(fields({ used: whole(0), most: whole(1) })), memo: maybe(fields({ ...conversation, github: user })), chatDays: maybe(whole(1)), work: maybe(flag) },
   conversation: { id: uuid, status: oneOf('open', 'request', 'waiting', 'hidden'), members: list(fields({ github: user, read: maybe(whole(0)) })),
     topic: maybe(fields({ ...group, name, last: whole(0) })), unread: whole(0), mentions: whole(0), muted: flag, pinned: flag },
-  messages: { ...conversation, thread: maybe(uuid), gap: flag, before: maybe(cursor), messages: readable(message) },
-  pins: { ...conversation, pins: readable(fields({ message, by: user, at: whole(0) })) },
-  searched: { query: words(MOST_SEARCH), in: maybe(uuid), page: whole(0), hits: readable(fields({ ...conversation, message, under: maybe(whole(1)) })), more: flag },
+  messages: { ...conversation, thread: maybe(uuid), gap: flag, before: maybe(cursor), messages: readable(message, CHAT_PAGE) },
+  pins: { ...conversation, pins: readable(fields({ message, by: user, at: whole(0) }), MOST_PINS) },
+  searched: { query: words(MOST_SEARCH), in: maybe(uuid), page: pageNumber, hits: readable(fields({ ...conversation, message, under: maybe(whole(1)) }), MOST_HITS), more: flag },
   suspensions: { after: uuid, done: readable(judged, 100), remaining: whole(0) },
-  listedFiles: { which, in: maybe(uuid), page: whole(0), count: whole(0),
-    files: readable(fields({ file: file(false), ...conversation, message: uuid, number: whole(1), thread: maybe(uuid), under: maybe(whole(1)), from: user, sentAt: whole(0), to: maybe(words(MOST_NAME)) })) },
+  listedFiles: { which, in: maybe(uuid), page: pageNumber, count: whole(0),
+    files: readable(fields({ file: file(false), ...conversation, message: uuid, number: whole(1), thread: maybe(uuid), under: maybe(whole(1)), from: user, sentAt: whole(0), to: maybe(words(MOST_NAME)) }), MOST_FILES_LISTED) },
   passed: { token: pattern(/^[A-Za-z0-9_-]{43}$/) },
   caughtUp: {},
   group: { id: uuid, name, general: uuid, people: list(fields({ github: user, admin: flag })), muted: flag, pinned: flag, link: maybe(fields({ from: user, expiresAt: whole(0), uses: maybe(whole(1)) })) },
@@ -893,7 +924,7 @@ export function checkedChatAction(value: unknown): ChatAction | null {
     case 'send': {
       const { text: said, files: carried = [] } = action;
       // A message with files needs no words.
-      const says = said === '' ? carried.length > 0 : said.trim() !== '';
+      const says = said === '' ? carried.length > 0 : hasWords(said);
       return says && (action.conversation === undefined) !== (action.githubID === undefined) && new Set(carried.map(each => each.id)).size === carried.length ? action : null;
     }
     case 'report':

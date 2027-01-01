@@ -18,20 +18,21 @@ import { Textarea } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import Toast from '../Toast';
 import { ChatDialog } from './ChatDialogs';
-import { useChat, useChatAct } from './chatStore';
+import { chatSession, useChat, useChatAct } from './chatStore';
 import { chatList, chatRoute, cleaned, friendsWithout, routeOf } from './model';
 import '../css/chat.css';
 
 /** Sends a link to someone you chat with, or a group. `share` is null when chat is off here; `asking` is the dialog and what it did, for the caller to draw. */
 export function useShareToChat(): { share: ((href: string, what: string) => void) | null; asking: ReactNode } {
   const on = useChat(state => state.link === 'connected' && state.people !== null);
-  const [link, setLink] = useState<{ href: string; what: string } | null>(null);
-  const [sent, setSent] = useState<Target | null>(null);
+  const session = useChat(chatSession);
+  const [link, setLink] = useState<{ session: number; href: string; what: string } | null>(null);
+  const [sent, setSent] = useState<(Target & { session: number }) | null>(null);
   return {
-    share: on ? (href, what) => { setSent(null); setLink({ href, what }); } : null,
+    share: on ? (href, what) => { setSent(null); setLink({ session, href, what }); } : null,
     asking: <>
-      {link !== null && <ShareToChat {...link} onSent={to => { setLink(null); setSent(to); }} onClose={() => setLink(null)} />}
-      {sent !== null && <Toast text={`Sent to ${sent.name}`} actionLabel="Open chat" onUndo={() => { setSent(null); window.location.hash = sent.route; }} onDismiss={() => setSent(null)} />}
+      {link?.session === session && <ShareToChat {...link} onSent={to => { if (session === chatSession()) { setLink(null); setSent({ session, ...to }); } }} onClose={() => setLink(null)} />}
+      {sent?.session === session && <Toast text={`Sent to ${sent.name}`} actionLabel="Open chat" onUndo={() => { setSent(null); window.location.hash = sent.route; }} onDismiss={() => setSent(null)} />}
     </>,
   };
 }

@@ -153,6 +153,27 @@ struct ChatStateTests {
     #expect(request.messages == [question])
   }
 
+  @Test func onlyYourEchoInTheRightChatAndThreadConfirmsAMessage() {
+    let other = UUID()
+    var state = started.after(.conversation(standing(other, with: lee)))
+    let reply = ChatOutgoing(id: id(61), conversation: talk, text: "Reply", thread: id(30))
+    let direct = ChatOutgoing(id: id(62), person: sam.id, text: "Hi")
+    state.outbox = [reply, direct]
+    let mine = [message(61, from: jane, thread: id(30)), message(62, from: jane)]
+    state.apply(page(mine, in: other))
+    state.apply(page([message(61, from: jane, thread: id(31)), message(62, from: sam)]))
+    #expect(state.outbox == [reply, direct])
+    #expect(state.apply(page(mine)) == [reply.id: reply, direct.id: direct])
+    #expect(state.outbox.isEmpty)
+  }
+
+  @Test func anOverlappingPageKeepsEachMessageOnceAtItsNewestRevision() {
+    let repeated = [message(10, change: 64), message(10), message(11), message(12, change: 63), message(12, change: 65)]
+    let state = started.after(page(repeated, before: 13))
+    #expect(state.numbers == Array(10 ... 60))
+    #expect(state.conversations[talk]?.messages.prefix(3).map(\.change) == [64, 11, 65])
+  }
+
   @Test func keepsMessagesInOrderEachAsItsLatestChangeLeftIt() {
     let later = started.after(page([message(62)]), page([message(61)]), page([message(20, change: 64, text: "Edited")]), page([message(20, change: 63, text: "Older words")]))
     #expect(Array(later.numbers.suffix(3)) == [60, 61, 62])
@@ -590,7 +611,7 @@ struct ChatSharedFilesTests {
     #expect(held(both) == [9, 8, 7] && both.files[key]?.page == 1 && both.files[.init(which: .others, place: talk)] == nil)
     #expect(held(both.after(page(3, [1]))) == [9, 8, 7] && held(both.after(page(0, [10, 9]))) == [10, 9])
     // Nothing came after them, though the server counts more: a page asked for again and again wouldn't bring it.
-    #expect(ChatState().after(page(0, [5, 4]), page(1, [])).files[key]?.count == 2)
+    #expect(started.after(page(0, [5, 4]), page(1, [])).files[key]?.count == 2)
   }
 
   @Test func saysWhatFilesAreWhereAMessageHasNoRoomToShowThem() throws {
@@ -1479,7 +1500,8 @@ struct ChatsTests {
     let before = asked(servers.all[0])
     chats.list(.init(which: .mine))
     #expect(chats.room(in: chats.state.conversations[talk], with: nil) == nil)
-    #expect(await (try? chats.open(ChatFile(id: id(1), name: "chart.png", size: 1))) == nil && asked(servers.all[0]) == before)
+    await #expect(throws: ChatFiles.Refused(status: 0)) { try await chats.open(ChatFile(id: id(1), name: "chart.png", size: 1)) }
+    #expect(asked(servers.all[0]) == before)
   }
 
   @Test func coversPicturesOfPeopleWhoAreNotFriendsUntilAsked() async throws {
@@ -1580,6 +1602,26 @@ struct ChatsTests {
     let (later, _, others) = try await connect(folder: folder)
     let next = try await ready(later, others)
     try await eventually { asked(next).count { $0 == ChatAction.send(mine).line } == 1 }
+  }
+
+  @Test(arguments: [true, false]) func recoveryOnlyDropsMessagesConfirmedByTheirSender(mine: Bool) async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let (chats, companion, servers) = try await connect(folder: folder)
+    _ = try await ready(chats, servers)
+    let message = ChatOutgoing(id: id(2), conversation: talk, text: "Message 2 👋")
+    chats.send(message)
+    companion.stop()
+
+    let (later, _, others) = try await connect(folder: folder)
+    try await eventually { others.all.count == 1 }
+    let next = others.all[0]
+    try welcome(next)
+    try next.deliver(.account(account(of: phone, from: macID, github: jane, id: macID.id)))
+    [Self.withRoom, Self.opened, words(message.id, 2, from: mine ? jane : sam), Self.caughtUp].forEach(next.deliver)
+    try await eventually { later.state.caughtUp }
+    #expect(later.state.outbox.isEmpty == mine)
+    #expect(asked(next).contains(ChatAction.send(message).line) == !mine)
+    #expect(FileManager.default.fileExists(atPath: folder.appending(path: "unsent.json").path) == !mine)
   }
 
   @Test func nothingWaitsForAnotherAccountOrAnotherServerAtTheSameAddress() async throws {

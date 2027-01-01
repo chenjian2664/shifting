@@ -39,6 +39,15 @@ struct ChatOutgoing: Codable, Equatable, Identifiable {
   var sentAt = Date.now
   var unsent = false
   var why: ChatRefusal?
+
+  /// A first message names its recipient, as it has no conversation ID yet.
+  func confirmed(by echo: ChatMessage, in chat: ChatConversation) -> Bool {
+    guard echo.id == id, echo.from.id == chat.me?.id, echo.thread == thread else { return false }
+    if let conversation {
+      return chat.id == conversation
+    }
+    return person != nil && chat.topic == nil && chat.other?.id == person
+  }
 }
 
 struct ChatThread: Equatable {
@@ -168,7 +177,9 @@ struct ChatState: Equatable {
     }
   }
 
-  mutating func apply(_ frame: ChatFrame) {
+  /// Returns only outgoing messages confirmed by this frame, so their files and timeouts can be released together.
+  @discardableResult
+  mutating func apply(_ frame: ChatFrame) -> [UUID: ChatOutgoing] {
     switch frame {
     case let .state(people):
       self.people = people
@@ -190,23 +201,29 @@ struct ChatState: Equatable {
     case let .conversation(standing):
       guard standing.status != .hidden else {
         conversations[standing.id] = nil
-        // Changes while hidden are not delivered, even for replies still in the last search.
-        searched?.hits.removeAll { $0.conversation == standing.id }
-        searchedWithin?.hits.removeAll { $0.conversation == standing.id }
+        discardUnlisted()
         // Without members it's over: who left the server isn't to be found there any more either.
         if standing.members.isEmpty {
           found = nil
         }
-        return
+        break
       }
       conversations[standing.id, default: ChatConversation(standing: standing)].standing = standing
       conversations[standing.id]?.listed = true
     case let .messages(page):
-      outbox.removeAll { waiting in page.messages.contains { $0.id == waiting.id } }
       updateFiles(page)
       conversations[page.conversation]?.receive(page, catching: catching)
       searched?.update(page)
       searchedWithin?.update(page)
+      guard !outbox.isEmpty, let chat = conversations[page.conversation] else { break }
+      let echoes = Dictionary(page.messages.map { ($0.id, $0) }) { $1 }
+      var sent: [UUID: ChatOutgoing] = [:]
+      outbox.removeAll { waiting in
+        guard let echo = echoes[waiting.id], waiting.confirmed(by: echo, in: chat) else { return false }
+        sent[waiting.id] = waiting
+        return true
+      }
+      return sent
     case let .pins(pins): conversations[pins.conversation]?.pins = pins.pins
     case let .searched(page): take(page)
     case let .listedFiles(page): take(page)
@@ -217,6 +234,7 @@ struct ChatState: Equatable {
     case let .gone(group):
       groups[group] = nil
       conversations = conversations.filter { $0.value.topic?.group != group }
+      discardUnlisted()
     case .caughtUp:
       catching = false
       caughtUp = true
@@ -229,6 +247,24 @@ struct ChatState: Equatable {
         held.log.whole = held.log.whole || held.messages.isEmpty
         return held
       }
+      discardUnlisted()
+    }
+    return [:]
+  }
+
+  /// Hiding a chat or leaving a group stops its updates, including deletions. A reconnect can be the first we hear of either.
+  private mutating func discardUnlisted() {
+    searched?.hits.removeAll { conversations[$0.conversation] == nil }
+    searchedWithin?.hits.removeAll { conversations[$0.conversation] == nil }
+    if let linked, groups[linked.group] == nil {
+      self.linked = nil
+    }
+    for key in files.keys where key.which != .mine {
+      if let place = key.place, groups[place] == nil, conversations[place] == nil {
+        files[key] = nil
+      } else {
+        files[key]?.removeUnlisted(in: conversations)
+      }
     }
   }
 
@@ -238,7 +274,8 @@ struct ChatState: Equatable {
     // A reply to a search may arrive after news of an edit or deletion.
     var page = page
     page.hits = page.hits.compactMap { hit in
-      hit.updated(with: message(hit.message.id, in: hit.conversation), query: page.query)
+      guard conversations[hit.conversation]?.isMemo == false else { return nil }
+      return hit.updated(with: message(hit.message.id, in: hit.conversation), query: page.query)
     }
     let place = page.within == nil ? \ChatState.searched : \.searchedWithin
     guard page.page > 0 else {
@@ -284,7 +321,12 @@ struct ChatState: Equatable {
   private mutating func take(_ page: ChatFileList) {
     let held = page.page == 0 ? [] : files[page.key]?.files ?? []
     guard page.page == 0 || files[page.key]?.page == page.page - 1 else { return }
+    // A request sent while still a member can finish after removal. What you sent remains yours to manage.
     var visible = page
+    if page.which != .mine {
+      guard let place = page.place, groups[place] != nil || conversations[place] != nil else { return }
+      visible.removeUnlisted(in: conversations)
+    }
     visible.removeDropped(remainingFiles)
     let known = Set(held.map(\.id))
     files[page.key] = visible
@@ -318,6 +360,15 @@ private extension ChatFileList {
   mutating func removeDropped(_ remaining: [UUID: Set<UUID>]) {
     let before = files.count
     files.removeAll { remaining[$0.message]?.contains($0.id) == false }
+    count = max(files.count, count - (before - files.count))
+  }
+
+  mutating func removeUnlisted(in conversations: [UUID: ChatConversation]) {
+    let before = files.count
+    files.removeAll { shared in
+      guard let chat = conversations[shared.conversation], !chat.isMemo else { return true }
+      return chat.id != place && chat.topic?.group != place
+    }
     count = max(files.count, count - (before - files.count))
   }
 }
@@ -381,9 +432,15 @@ private extension ChatConversation {
       past?.messages = held.messages.merged(news.filter { $0.number >= held.start && $0.number < held.end })
     }
     // The rest of a thread is asked for as it opens.
-    for (id, thread) in threads {
-      let first = thread.messages.first?.number ?? 0
-      threads[id]?.messages = thread.messages.merged(page.messages.filter { $0.thread == id && (thread.loading || $0.number >= first) })
+    var replies: [UUID: [ChatMessage]] = [:]
+    for message in page.messages {
+      guard let id = message.thread, let thread = threads[id], thread.loading || message.number >= thread.messages.first?.number ?? 0 else { continue }
+      replies[id, default: []].append(message)
+    }
+    for (id, incoming) in replies {
+      if let thread = threads[id] {
+        threads[id]?.messages = thread.messages.merged(incoming)
+      }
     }
   }
 
@@ -413,10 +470,31 @@ private extension [ChatMessage] {
   /// Each message once, as its latest change left it, by its number; numbers may skip.
   func merged(_ news: [ChatMessage]) -> [ChatMessage] {
     guard !news.isEmpty else { return self }
-    var held = Dictionary(map { ($0.id, $0) }) { $1 }
-    for message in news where held[message.id]?.change ?? 0 <= message.change {
-      held[message.id] = message
+    // Only index the incoming page. The history is already in order and may contain the entire memo.
+    var incoming = Dictionary(news.map { ($0.id, $0) }) { $0.change > $1.change ? $0 : $1 }
+    var result = self
+    var ordered = true
+    for (index, held) in enumerated() {
+      if let next = incoming.removeValue(forKey: held.id), held.change <= next.change {
+        ordered = ordered && held.number == next.number
+        result[index] = next
+      }
+      if incoming.isEmpty {
+        break
+      }
     }
-    return held.values.sorted { $0.number < $1.number }
+    let additions = incoming.values.sorted { $0.number < $1.number }
+    if ordered {
+      guard let start = additions.first, let end = additions.last else { return result }
+      if start.number > result.last?.number ?? 0 {
+        return result + additions
+      }
+      if end.number < result.first?.number ?? 0 {
+        return additions + result
+      }
+    }
+    result.append(contentsOf: additions)
+    result.sort { $0.number < $1.number }
+    return result
   }
 }

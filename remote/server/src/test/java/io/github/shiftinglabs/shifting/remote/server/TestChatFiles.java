@@ -35,6 +35,9 @@ import io.github.shiftinglabs.shifting.remote.server.entity.AccountEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.MacEntity;
 import io.github.shiftinglabs.shifting.remote.server.repository.AccountRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.MacRepository;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +51,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -109,6 +113,8 @@ class TestChatFiles
     private ChatFiles files;
     @Autowired
     private ChatFileController uploads;
+    @Autowired
+    private EntityManagerFactory entities;
     @Autowired
     private FilePasses passes;
     @Autowired
@@ -264,6 +270,12 @@ class TestChatFiles
         assertThat(sam.get(id, "?at=" + 512 * 1024).body()).isEqualTo(Arrays.copyOfRange(bytes, 512 * 1024, bytes.length));
         assertThat(sam.get(id, "?at=" + bytes.length).body()).isEmpty();
         assertThat(sam.get(id, "/small").statusCode()).isEqualTo(404);
+        // One read for the device, one for its account, one for the file and membership.
+        assertThat(statements(() -> {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            uploads.give("Bearer " + sam.pass, id, bytes.length - 1, response);
+            assertThat(response.getContentAsByteArray()).containsExactly(bytes[bytes.length - 1]);
+        })).isEqualTo(3);
         for (HttpResponse<byte[]> refused : List.of(kim.get(id, ""), kim.put(id, bytes.length, 0, new byte[0]), sam.put(id, bytes.length, 0, new byte[0]))) {
             assertThat(refused.statusCode()).isEqualTo(404);
         }
@@ -498,6 +510,8 @@ class TestChatFiles
         List<File> files = heard(jane.says(talk, "", picture, page), sam).getFirst().files();
         assertThat(files).extracting(File::picture).containsExactly(picture.picture(), Optional.empty());
         assertThat(sam.get(picture.id(), "/small").body()).isEqualTo(PNG);
+        assertThat(sam.get(page.id(), "/small").statusCode()).isEqualTo(404);
+        assertThat(sam.get(page.id(), "").statusCode()).isEqualTo(200);
         assertThat(jane.room().used()).isEqualTo(4L * PNG.length - PNG.length + "<svg onload=alert(1)>".length());
         // Once it's in a message its small picture stays as they saw it.
         assertThat(ask(jane.pass, "PUT", picture.id() + "/small", new byte[] {1}).statusCode()).isEqualTo(200);
@@ -827,6 +841,27 @@ class TestChatFiles
         ListedFiles last = (ListedFiles) chats.handle(sam.id, new ListFiles(Which.PICTURES, Optional.of(general), 2)).answers().getFirst();
         assertThat(last.count()).isEqualTo(253);
         assertThat(last.files()).hasSize(53).last().satisfies(oldest -> assertThat(oldest.file().name()).isEqualTo("a.png"));
+
+        // Sent files read the destinations for the page together.
+        assertThat(statements(() -> assertThat(jane.lists(Which.MINE, Optional.empty())).hasSize(100).extracting(Sent::to)
+                .containsOnly(Optional.of("sam-example"), Optional.of("example/secret")))).isLessThan(15);
+    }
+
+    /** A background tick can also ask the database, so take the least of a few calls. */
+    private long statements(Runnable read)
+    {
+        Statistics statistics = entities.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        try {
+            return IntStream.range(0, 3).mapToLong(_ -> {
+                statistics.clear();
+                read.run();
+                return statistics.getPrepareStatementCount();
+            }).min().orElseThrow();
+        }
+        finally {
+            statistics.setStatisticsEnabled(false);
+        }
     }
 
     @Test
@@ -940,11 +975,15 @@ class TestChatFiles
         UUID memo = chats.state(jane.id).orElseThrow().memo().orElseThrow().conversation();
         File log = new File(jane.sends("ci-retry.log", random(9)).id(), "sealed", 9, Optional.empty(), Optional.empty());
         File heap = new File(jane.sends("heap.zip", random(9)).id(), "sealed", 9, Optional.empty(), Optional.empty());
+        byte[] preview = random(40);
+        assertThat(ask(jane.pass, "PUT", heap.id() + "/small", preview).statusCode()).isEqualTo(200);
         ChatFrame.Send note = new ChatFrame.Send(UUID.randomUUID(), Optional.of(memo), Optional.empty(), "", Optional.empty(), Optional.empty(), ImmutableList.of(log, heap),
                 Optional.of("bm90ZQ=="));
         assertThat(heard(chats.handle(jane.id, note), jane).getFirst().files()).containsExactly(log, heap);
         assertThat(jane.get(log.id(), "").statusCode()).isEqualTo(200);
         assertThat(sam.get(log.id(), "").statusCode()).isEqualTo(404);
+        assertThat(jane.get(heap.id(), "/small").body()).isEqualTo(preview);
+        assertThat(sam.get(heap.id(), "/small").statusCode()).isEqualTo(404);
         assertThat(sam.lists(Which.OTHERS, Optional.of(memo))).isEmpty();
         // It takes their room as any file they sent does, and says only that it's sealed.
         assertThat(jane.lists(Which.MINE, Optional.empty())).extracting(Sent::file, Sent::to)

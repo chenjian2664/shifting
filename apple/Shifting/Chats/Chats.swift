@@ -312,8 +312,13 @@ final class Chats {
   }
 
   private func apply(_ frame: ChatFrame) {
-    let before = state
-    state.apply(frame)
+    // Retaining every snapshot would copy the entire conversation dictionary on each frame of the initial load.
+    let before: ChatState? = if case let .messages(page) = frame, state.caughtUp, page.before == nil {
+      state
+    } else {
+      nil
+    }
+    let sent = state.apply(frame)
     switch frame {
     case let .state(people):
       takesFiles = people.room != nil
@@ -322,22 +327,26 @@ final class Chats {
       }
     case let .passed(token): Task { await files.passed(token) }
     case let .messages(page):
-      announce(before, page)
-      let there = before.outbox.filter { waiting in !waiting.files.isEmpty && !state.outbox.contains { $0.id == waiting.id } }.flatMap(\.files)
+      if let before {
+        announce(before, page)
+      }
+      for id in sent.keys {
+        went.removeValue(forKey: id)?.cancel()
+      }
+      let there = sent.values.flatMap(\.files)
       if !there.isEmpty {
         there.forEach { across[$0.id] = nil }
         Task { await files.release(there) }
       }
-      var changed = state.outbox.count < before.outbox.count
-      for message in page.messages {
-        went.removeValue(forKey: message.id)?.cancel()
-        guard pendingReplies[message.id] != nil || posted[message.id] != nil else { continue }
+      var changed = !sent.isEmpty
+      for message in page.messages where pendingReplies[message.id] != nil || posted[message.id] != nil {
+        guard message.from.id == me?.id, sent[message.id] != nil || outgoing(message.id) == nil else { continue }
         if message.deleted || message.posted != nil {
           pendingReplies[message.id] = nil
           posted[message.id] = nil
           replies[message.id] = nil
           changed = true
-        } else if let review = pendingReplies[message.id], replies[message.id] == nil, let outgoing = before.outbox.first(where: { $0.id == message.id }) {
+        } else if let review = pendingReplies[message.id], replies[message.id] == nil, let outgoing = sent[message.id] {
           guard outgoing.conversation == page.conversation, message.from.id == me?.id, message.thread == outgoing.thread, message.text == outgoing.text else {
             replies[message.id] = .interrupted(review)
             continue
@@ -468,11 +477,16 @@ final class Chats {
         posted[id] = url
         replies[id] = .posted(url)
       }
-      let known = Set(state.outbox.map(\.id) + state.conversations.values.flatMap(\.messages).map(\.id))
-      state.outbox.insert(contentsOf: kept.messages.filter { !known.contains($0.id) }, at: 0)
-    } else {
-      keepUnsent()
+      let known = Set(state.outbox.map(\.id))
+      let waiting = kept.messages.filter { outgoing in
+        guard !known.contains(outgoing.id) else { return false }
+        let chat = outgoing.conversation.flatMap { state.conversations[$0] } ?? outgoing.person.flatMap { state.conversation(with: $0) }
+        guard let chat, let echo = state.message(outgoing.id, in: chat.id) else { return true }
+        return !outgoing.confirmed(by: echo, in: chat)
+      }
+      state.outbox.insert(contentsOf: waiting, at: 0)
     }
+    keepUnsent()
     let wanted = Set(state.outbox.flatMap(\.files).map(\.id) + waiting.values.joined().map(\.id))
     Task { await files.drop(but: wanted) }
   }
@@ -820,6 +834,8 @@ final class Chats {
       try Data((file.words?.start ?? "").utf8).write(to: place)
       return place
     }
+    // A server without file support cannot issue a pass, however often we retry.
+    guard state.people?.room != nil, (1 ... ChatLimits.file).contains(file.size) else { throw ChatFiles.Refused(status: 0) }
     let task = loading[file.id] ?? Task {
       defer {
         loading[file.id] = nil

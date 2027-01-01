@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.remote.server.chat;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.util.concurrent.Striped;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.File;
@@ -21,21 +22,14 @@ import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.ListFiles;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.ListFiles.Which;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.ListedFiles;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Room;
-import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.server.RemoteServerProperties;
-import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatConversationEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatFileEntity;
-import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatGroupEntity;
-import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatMemberEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatMessageEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatReportEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatReportFileEntity;
-import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatConversationRepository;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatFileRepository;
+import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatFileRepository.Destination;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatFileRepository.InMessage;
-import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatGroupRepository;
-import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatMemberRepository;
-import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatMessageRepository;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatReportFileRepository;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatReportRepository;
 import io.github.shiftinglabs.shifting.remote.server.entity.AccountEntity;
@@ -121,10 +115,6 @@ public class ChatFiles
     private final ChatFileRepository files;
     private final ChatReportFileRepository copies;
     private final ChatReportRepository reports;
-    private final ChatMessageRepository messages;
-    private final ChatMemberRepository members;
-    private final ChatConversationRepository conversations;
-    private final ChatGroupRepository groups;
     private final AccountRepository accounts;
     private final Path folder;
     /** Where what the database knows nothing of waits. */
@@ -134,16 +124,12 @@ public class ChatFiles
     /** One for a file while a piece of it is written, so two sent at once don't both go at the same place. */
     private final Striped<Lock> writing = Striped.lock(64);
 
-    public ChatFiles(ChatFileRepository files, ChatReportFileRepository copies, ChatReportRepository reports, ChatMessageRepository messages, ChatMemberRepository members,
-            ChatConversationRepository conversations, ChatGroupRepository groups, AccountRepository accounts, RemoteServerProperties properties, Clock clock)
+    public ChatFiles(ChatFileRepository files, ChatReportFileRepository copies, ChatReportRepository reports, AccountRepository accounts,
+            RemoteServerProperties properties, Clock clock)
     {
         this.files = requireNonNull(files, "files is null");
         this.copies = requireNonNull(copies, "copies is null");
         this.reports = requireNonNull(reports, "reports is null");
-        this.messages = requireNonNull(messages, "messages is null");
-        this.members = requireNonNull(members, "members is null");
-        this.conversations = requireNonNull(conversations, "conversations is null");
-        this.groups = requireNonNull(groups, "groups is null");
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.folder = Path.of(properties.files());
         this.aside = folder.resolveSibling(folder.getFileName() + "-unknown");
@@ -261,23 +247,16 @@ public class ChatFiles
     @Transactional(readOnly = true)
     public Optional<Path> find(String accountId, UUID id)
     {
-        return files.findById(id.toString()).filter(file -> sees(accountId, file)).map(file -> path(file.getId())).filter(Files::exists);
+        return files.readable(id.toString(), accountId, false).map(this::path).filter(Files::exists);
     }
 
     /** Where the small picture beside such a file is, or the one a report keeps, for an admin who reads that report. */
     @Transactional(readOnly = true)
     public Optional<Path> findSmall(String accountId, UUID id)
     {
-        return files.findById(id.toString()).filter(file -> file.getSmallSize() > 0 && sees(accountId, file)).map(ChatFileEntity::getId)
+        return files.readable(id.toString(), accountId, true)
                 .or(() -> copies.findById(id.toString()).filter(copy -> judges(accountId, copy)).map(ChatReportFileEntity::getId))
                 .map(name -> path(name + SMALL)).filter(Files::exists);
-    }
-
-    private boolean sees(String accountId, ChatFileEntity file)
-    {
-        return file.getAccountId().equals(accountId) || file.getMessageId().flatMap(messages::findById)
-                .filter(message -> !message.isWithheld() && members.existsById(ChatMemberEntity.id(message.getConversationId(), accountId)))
-                .isPresent();
     }
 
     private boolean judges(String accountId, ChatReportFileEntity copy)
@@ -326,15 +305,15 @@ public class ChatFiles
         boolean mine = asked.which() == Which.MINE;
         boolean pictures = asked.which() == Which.PICTURES;
         List<InMessage> found = mine ? files.sentBy(accountId, page) : files.seen(conversationIds, accountId, pictures, page);
-        Map<String, Long> firsts = messages.findAllById(found.stream().flatMap(each -> each.message().getThread().stream()).collect(toImmutableSet())).stream()
-                .collect(toImmutableMap(ChatMessageEntity::getId, ChatMessageEntity::getNumber));
+        Map<String, String> names = mine && !found.isEmpty() ? files.destinations(accountId, found.stream().map(each -> each.file().getConversationId()).collect(toImmutableSet()))
+                .stream().collect(toImmutableMap(Destination::conversationId, Destination::name)) : ImmutableMap.of();
         return new ListedFiles(asked.which(), asked.in(), asked.page(), found.stream()
                 .map(each -> {
-                    ChatMessageEntity message = each.message();
-                    return new ListedFiles.Sent(listed(each.file().file()), UUID.fromString(message.getConversationId()), UUID.fromString(message.getId()), message.getNumber(),
-                            message.getThread().map(UUID::fromString), message.getThread().map(firsts::get),
-                            accounts.findById(message.getFromId()).flatMap(AccountEntity::getGitHub).orElse(ChatMessages.GHOST), message.getSentAt(),
-                            mine ? name(message.getConversationId(), accountId) : Optional.empty());
+                    ChatFileEntity file = each.file();
+                    return new ListedFiles.Sent(listed(file.file()), UUID.fromString(file.getConversationId()), UUID.fromString(file.getMessageId().orElseThrow()), each.number(),
+                            Optional.ofNullable(each.thread()).map(UUID::fromString), Optional.ofNullable(each.firstNumber()),
+                            Optional.ofNullable(each.sender()).flatMap(AccountEntity::getGitHub).orElse(ChatMessages.GHOST), each.sentAt(),
+                            Optional.ofNullable(names.get(file.getConversationId())));
                 })
                 .collect(toImmutableList()), mine ? files.countByAccountIdAndMessageIdNotNull(accountId) : files.countSeen(conversationIds, accountId, pictures));
     }
@@ -343,17 +322,6 @@ public class ChatFiles
     private static File listed(File file)
     {
         return new File(file.id(), file.name(), file.size(), file.picture(), file.words().map(words -> new File.Words("…", words.lines())));
-    }
-
-    /** What a person calls a conversation they're in: its group's name, or the other's username. */
-    private Optional<String> name(String conversationId, String accountId)
-    {
-        if (!members.existsById(ChatMemberEntity.id(conversationId, accountId))) {
-            return Optional.empty();
-        }
-        return conversations.findById(conversationId).flatMap(ChatConversationEntity::getGroupId).flatMap(groups::findById).map(ChatGroupEntity::getName)
-                .or(() -> members.findByConversationId(conversationId).stream().map(ChatMemberEntity::getAccountId).filter(id -> !id.equals(accountId)).findFirst()
-                        .flatMap(accounts::findById).flatMap(AccountEntity::getGitHub).map(GitHubUser::login));
     }
 
     /** A file someone sent, in a message or in none yet. */

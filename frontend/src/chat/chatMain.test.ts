@@ -20,6 +20,7 @@ import { fileRequests, publicRepositories, startChat } from './chatMain';
 
 const NO_WORK = { kept: '/nowhere/chat-work.json', progress: async () => null, activity: async () => [] };
 const { shown } = vi.hoisted(() => ({ shown: [] as { title: string; body: string }[] }));
+const { notices } = vi.hoisted(() => ({ notices: [] as { click?: () => void; close: () => void }[] }));
 const fromPartition = vi.hoisted(() => vi.fn((_id: string, _options: unknown) => ({
   fetch: vi.fn(async (_url: string, _options: RequestInit) => new Response()),
   setCertificateVerifyProc: vi.fn<(verify: NonNullable<Parameters<Electron.Session['setCertificateVerifyProc']>[0]>) => void>(),
@@ -27,9 +28,10 @@ const fromPartition = vi.hoisted(() => vi.fn((_id: string, _options: unknown) =>
 vi.mock('electron', () => ({ session: { fromPartition }, Notification: class {
   static isSupported = () => true;
   constructor(private readonly options: { title: string; body: string }) {}
-  on = () => undefined;
-  close = () => undefined;
-  show() { shown.push(this.options); }
+  click?: () => void;
+  on(event: string, listener: () => void) { if (event === 'click') this.click = listener; }
+  close = vi.fn();
+  show() { shown.push(this.options); notices.push(this); }
 } }));
 afterEach(() => { vi.useRealTimers(); });
 
@@ -156,9 +158,11 @@ it('says who came with your code even where notifications hide what messages say
     friends: [], incoming: [], outgoing: [], blocked: [] }, { kind: 'caughtUp' },
   { kind: 'conversation', id: TALK, status: 'open', members: [{ github: jane, read: 0 }, { github: sam, read: 0 }], unread: 1, mentions: 0, muted: false, pinned: false }];
   let waiting: object[] = [];
+  let state = 'connected';
+  const reveal = vi.fn(async () => undefined);
   const helper = async (operation: string) => operation === 'serverStatus' ? status : operation !== 'chatInbox' ? {}
-    : { chat: { state: 'connected', run: 'one', frames: Buffer.from(waiting.splice(0).map(frame => `${JSON.stringify({ type: 'chat', frame })}\n`).join('')).toString('base64') } };
-  const { feed } = startChat({ helper, workspaces: async () => [], find: async () => [], window: () => null, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json', work: NO_WORK });
+    : { chat: { state, run: 'one', frames: Buffer.from(waiting.splice(0).map(frame => `${JSON.stringify({ type: 'chat', frame })}\n`).join('')).toString('base64') } };
+  const { feed } = startChat({ helper, workspaces: async () => [], find: async () => [], window: () => null, reveal, unsent: '/nowhere/chat-unsent.json', work: NO_WORK });
   try {
     await feed.hint();
     waiting = [...frames, message(1, { event: 'joined' })];
@@ -184,6 +188,17 @@ it('says who came with your code even where notifications hide what messages say
     await feed.hint();
     expect(shown.at(-1)).toEqual({ title: 'sam-example in example/harbor', body: 'New message' });
     expect(feed.files.has({ id: GROUP, name: 'notes.zip', size: 3 })).toBe(true);
+    const [direct, group] = notices.slice(-2);
+    waiting = [{ kind: 'gone', group: GROUP }];
+    await feed.hint();
+    expect(group.close).toHaveBeenCalledOnce();
+    expect(direct.close).not.toHaveBeenCalled();
+    group.click?.();
+    state = 'off';
+    await feed.hint();
+    expect(direct.close).toHaveBeenCalledOnce();
+    direct.click?.();
+    expect(reveal).not.toHaveBeenCalled();
   }
   finally { feed.close(); }
 });

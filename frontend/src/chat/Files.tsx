@@ -242,6 +242,18 @@ export function useFileList(conversation: ChatConversation | undefined, which: '
 /** At most this often, however much comes and goes: each time costs everyone in the chat, and only one of them is behind it. */
 const LISTED_MS = 10_000;
 
+// A file list spans every topic and its open threads. Most updates leave all but one message array untouched.
+const fileIDs = new WeakMap<ChatMessage[], string>();
+function filesIn(messages: ChatMessage[]): string {
+  const known = fileIDs.get(messages);
+  if (known !== undefined) return known;
+  const ids: string[] = [];
+  for (const message of messages) if (message.files !== undefined) for (const file of message.files) ids.push(file.id);
+  const key = ids.join();
+  fileIDs.set(messages, key);
+  return key;
+}
+
 /** The pictures and the other files of a chat, asked for as it opens and again as some come or go. */
 export function useSharedFiles(conversation: ChatConversation): { pictures?: ChatFileList; others?: ChatFileList } {
   const place = placeOfFiles(conversation);
@@ -250,8 +262,18 @@ export function useSharedFiles(conversation: ChatConversation): { pictures?: Cha
   const others = useFileList(conversation, 'others');
   const ready = useChat(state => state.people?.room !== undefined && state.link === 'connected' && !state.catching);
   // The files of the messages here; another reaction to one changes nothing in the lists.
-  const here = useChat(state => Object.values(state.conversations).filter(held => placeOfFiles(held) === place)
-    .flatMap(({ messages, fileRevision }) => [fileRevision ?? 0, ...messages.flatMap(({ files = [] }) => files.map(file => file.id))]).join());
+  const conversations = useChat(state => state.conversations);
+  const here = useMemo(() => {
+    if (own || !ready) return '';
+    const ids: string[] = [];
+    for (const held of Object.values(conversations)) {
+      if (placeOfFiles(held) !== place) continue;
+      ids.push(filesIn(held.messages));
+      if (held.fileRevision) ids.push(String(held.fileRevision));
+      for (const thread of Object.values(held.threads)) ids.push(filesIn(thread.messages));
+    }
+    return ids.filter(Boolean).join();
+  }, [ready, own, place, conversations]);
   const hidden = useChat(({ people }) => `${people?.blocked.map(each => each.github.id).join()}:${people?.reported?.map(each => each.message).join()}`);
   const asked = useRef({ place: '', hidden: '', at: 0 });
   useEffect(() => {

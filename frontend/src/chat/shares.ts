@@ -12,11 +12,11 @@
  * limitations under the License.
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ChatConversation, ChatState, ChatWork } from '@shifting/remote/contracts';
+import { hiddenBy, type ChatConversation, type ChatMessage, type ChatState, type ChatWork } from '@shifting/remote/contracts';
 import { keptMap } from '../home/keptMap';
 import { createListeners } from '../listeners';
-import { useChat } from './chatStore';
-import { itemKey, mentions } from './links';
+import { onChatReset, useChat } from './chatStore';
+import { itemKey, linksOf, topicAbout } from './links';
 import { other, topicShort } from './model';
 import type { SharedWork, WorkSource } from './sharedWork';
 
@@ -25,12 +25,18 @@ let shares: SharedWork[] = [];
 let started = false;
 const { subscribe: listen, notify } = createListeners();
 const take = (next: SharedWork[]): void => { shares = next; notify(); };
+onChatReset(() => take([]));
 
 function subscribe(listener: () => void): () => void {
   if (!started) {
     started = true;
     // A window whose bridge has none of it (a test's, say) shows none.
-    Promise.resolve().then(() => { window.bridge.onSharedWork(take); return window.bridge.getSharedWork(); }).then(take).catch(() => undefined);
+    Promise.resolve().then(async () => {
+      window.bridge.onSharedWork(take);
+      const before = shares;
+      const snapshot = await window.bridge.getSharedWork();
+      if (shares === before) take(snapshot);
+    }).catch(() => undefined);
   }
   return listen(listener);
 }
@@ -41,10 +47,10 @@ export const useShares = (): SharedWork[] => useSyncExternalStore(subscribe, () 
 export const sameWork = (one: WorkSource, next: WorkSource): boolean => one.kind === 'task' && next.kind === 'task' ? one.taskId === next.taskId
   : one.kind === 'review' && next.kind === 'review' ? one.reviewId === next.reviewId : one.kind === next.kind && one.kind === 'person';
 
-/** Whether progress goes there, as it was last left: off the first time. */
+/** Two members of a group can use the same Mac. Each decides separately who sees their progress. */
 const chosen = keptMap('shifting.chat-share', 100, (value): value is boolean => typeof value === 'boolean');
-export const sharesWith = (conversation: string): boolean => chosen.get(conversation) === true;
-export const keepSharing = (conversation: string, on: boolean): void => chosen.set(conversation, on);
+export const sharesWith = (membership: string, conversation: string): boolean => chosen.get(`${membership} ${conversation}`) === true;
+export const keepSharing = (membership: string, conversation: string, on: boolean): void => chosen.set(`${membership} ${conversation}`, on);
 
 /** A chat as it's named where it's one of several, and how many see what goes there when that's more than one. */
 export const chatName = ({ groups }: ChatState, conversation: ChatConversation): { name: string; people?: number } => {
@@ -55,19 +61,29 @@ export const chatName = ({ groups }: ChatState, conversation: ChatConversation):
 };
 
 /** The chats a pull request was mentioned in, the last one first: only they can see how far work on it is. */
-export function chatsAbout(state: ChatState, pull: string): ChatConversation[] {
-  if (state.people?.work !== true) return [];
+export function chatsAbout({ conversations, people }: Pick<ChatState, 'conversations' | 'people'>, pull: string): ChatConversation[] {
+  if (people?.work !== true) return [];
   const key = pull.toLowerCase();
-  return Object.values(state.conversations).filter(({ status, memo }) => status === 'open' && memo === undefined).flatMap(conversation => {
-    const messages = [...conversation.messages, ...Object.values(conversation.threads).flatMap(thread => thread.messages)];
-    const last = messages.findLast(message => mentions([message]).has(key));
-    return last !== undefined ? [{ conversation, at: last.sentAt }] : mentions(messages, conversation.topic?.name).has(key) ? [{ conversation, at: messages[0]?.sentAt ?? 0 }] : [];
+  return Object.values(conversations).filter(({ status, memo }) => status === 'open' && memo === undefined).flatMap(conversation => {
+    const mentions = (message: ChatMessage) => hiddenBy(people, conversation, message) === null
+      && linksOf(message).some(link => link.kind !== 'page' && itemKey(link.reference) === key);
+    let at = conversation.messages.findLast(mentions)?.sentAt;
+    for (const thread of Object.values(conversation.threads)) {
+      const reply = thread.messages.findLast(mentions);
+      if (reply !== undefined && (at === undefined || reply.sentAt > at)) at = reply.sentAt;
+    }
+    if (at === undefined && conversation.topic !== undefined && conversation.messages.length > 0) {
+      const about = topicAbout(conversation.topic.name);
+      if (about !== null && itemKey(about.reference) === key) at = conversation.messages[0].sentAt;
+    }
+    return at === undefined ? [] : [{ conversation, at }];
   }).sort((one, next) => next.at - one.at).map(({ conversation }) => conversation);
 }
 
 export function useChatsAbout(pull: string | null): ChatConversation[] {
-  const state = useChat(all => all);
-  return useMemo(() => pull === null ? [] : chatsAbout(state, pull), [state, pull]);
+  const conversations = useChat(state => state.conversations);
+  const people = useChat(state => state.people);
+  return useMemo(() => pull === null ? [] : chatsAbout({ conversations, people }, pull), [conversations, people, pull]);
 }
 
 /** The people here by their names on GitHub, for whom some work is; who isn't in the chat hears nothing of it. */

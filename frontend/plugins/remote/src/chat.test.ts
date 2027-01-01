@@ -60,10 +60,33 @@ it('drops hidden replies from both searches even if the topic returns without th
   const hit = { conversation: TALK, message: message(61, 61, { thread: id(11) }) };
   const other = { conversation: id(99), message: message(62) };
   const search = { kind: 'searched' as const, query: 'message', page: 0, more: false, hits: [hit, other] };
-  const visible = apply(started, search, { ...search, in: TALK, hits: [hit] });
+  const visible = apply(started, talk({ id: other.conversation }), search, { ...search, in: TALK, hits: [hit] });
   const restored = apply(visible, talk({ status: 'hidden' }), talk());
   expect(restored.searched.within?.hits).toEqual([]);
   expect(restored.searched.everywhere?.hits).toEqual([other]);
+});
+
+it('forgets inaccessible hits and shared files on removal or reconnect and ignores late pages', () => {
+  const group = { kind: 'group' as const, id: id(901), name: 'Harbor', general: TALK, people: [{ github: JANE, admin: true }], muted: false, pinned: false };
+  const topic = talk({ topic: { group: group.id, name: 'General', last: 60 } });
+  const other = { conversation: id(99), message: message(62) };
+  const search = { kind: 'searched' as const, query: 'message', page: 0, more: false, hits: [{ conversation: TALK, message: message(1) }, other] };
+  const listed = { kind: 'listedFiles' as const, which: 'others' as const, in: group.id, page: 0, count: 1,
+    files: [{ file: { id: id(4), name: 'notes.txt', size: 4 }, conversation: TALK, message: id(1), number: 1, from: SAM, sentAt: 1 }] };
+  const visible = apply(started, group, topic, talk({ id: other.conversation }), search, { ...search, in: group.id, hits: search.hits.slice(0, 1) }, listed,
+    { kind: 'linked', group: group.id, code: 'link' });
+  expect(visible.searched.everywhere?.hits).toHaveLength(2);
+  expect(visible.files[filesKey(listed)].files).toHaveLength(1);
+  for (const removed of [apply(visible, { kind: 'gone', group: group.id }), apply(visible, { kind: 'run' }, talk({ id: other.conversation }), { kind: 'caughtUp' })]) {
+    for (const state of [removed, apply(removed, search, listed)]) {
+      expect(state.searched.everywhere?.hits).toEqual([other]);
+      expect(state.searched.within?.hits ?? []).toEqual([]);
+      expect(state.files).toEqual({});
+      expect(state.linked).toBeNull();
+    }
+  }
+  const hidden = apply(visible, talk({ status: 'hidden' }), listed);
+  expect(hidden.files[filesKey(listed)]).toMatchObject({ files: [], count: 0 });
 });
 
 it('reads every example of the protocol, and sends only what the server takes', () => {
@@ -158,6 +181,18 @@ it('leaves out what it can’t read, and nothing that came with it', () => {
   const { frame } = JSON.parse(readFileSync(path.join(folder, 'state.json'), 'utf8')) as { frame: object };
   expect(receivedChat({ ...frame, incoming: [request('\u00a0'), request('Hello')] })).toMatchObject({ incoming: [request('Hello')] });
   expect(receivedChat({ kind: 'messages', conversation: TALK, gap: false, messages: [message(1, 1, { text: '\u00a0' })] })).toMatchObject({ messages: [{ number: 1 }] });
+});
+
+it('keeps searches, file lists and incoming pages within the wire limits', () => {
+  for (const action of [{ kind: 'search', query: 'patch' }, { kind: 'listFiles', which: 'mine' }]) {
+    expect(checkedChatAction({ ...action, page: 2000 })).not.toBeNull();
+    expect(checkedChatAction({ ...action, page: 2001 })).toBeNull();
+  }
+  expect(checkedChatAction({ kind: 'send', conversation: TALK, id: id(1), text: '\u200b \u2060' })).toBeNull();
+  expect(checkedChatAction({ kind: 'rename', id: TALK, name: 'Topic\u200b' })).toBeNull();
+  expect(receivedChat({ kind: 'messages', conversation: TALK, gap: false, messages: run(1, 51) })).toBeNull();
+  expect(receivedChat({ kind: 'searched', query: 'patch', page: 0, more: true, hits: Array(31).fill(null) })).toBeNull();
+  expect(receivedChat({ kind: 'listedFiles', which: 'mine', page: 0, count: 101, files: Array(101).fill(null) })).toBeNull();
 });
 
 it('still asks for older messages where it can’t read one of a full page', () => {

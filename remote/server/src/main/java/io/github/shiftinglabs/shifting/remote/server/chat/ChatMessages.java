@@ -290,8 +290,14 @@ class ChatMessages
         long characters = MOST_CHARACTERS_SEARCHED;
         int others = conversations.size();
         for (ChatConversationEntity conversation : conversations.stream().sorted(Comparator.comparingLong(ChatConversationEntity::getMessages)).toList()) {
+            if (left <= 0 || characters <= 0) {
+                break;
+            }
             long share = characters / others;
             int most = (int) (left / others--);
+            if (conversation.getMessages() == 0 || share == 0) {
+                continue;
+            }
             try (Stream<ChatMessageRepository.Words> newest = messages.words(conversation.getId(), accountId, Limit.of(Math.max(most, 1)))) {
                 for (Iterator<ChatMessageRepository.Words> each = newest.iterator(); share > 0 && each.hasNext(); left--) {
                     ChatMessageRepository.Words message = each.next();
@@ -305,15 +311,17 @@ class ChatMessages
             }
         }
         List<String> ids = found.stream()
-                .sorted(Comparator.comparingLong(Found::sentAt).thenComparingLong(Found::number).reversed())
+                .sorted(Comparator.comparingLong(Found::sentAt).thenComparingLong(Found::number).thenComparing(Found::id).reversed())
                 .skip((long) search.page() * ChatFrame.MAX_HITS)
                 .limit(ChatFrame.MAX_HITS)
                 .map(Found::id)
                 .collect(toImmutableList());
         Map<String, ChatMessageEntity> known = messages.findAllById(ids).stream().collect(toImmutableMap(ChatMessageEntity::getId, identity()));
         List<ChatMessageEntity> page = ids.stream().map(known::get).collect(toImmutableList());
+        Set<String> threads = page.stream().flatMap(message -> message.getThread().stream()).collect(toImmutableSet());
+        Map<String, Long> roots = messages.findAllById(threads).stream().collect(toImmutableMap(ChatMessageEntity::getId, ChatMessageEntity::getNumber));
         return new ChatFrame.Searched(search.query(), search.in(), search.page(), Streams.zip(page.stream(), heardBy(accountId, page).stream(), (message, heard) ->
-                new ChatFrame.Searched.Hit(UUID.fromString(message.getConversationId()), heard, message.getThread().flatMap(messages::findById).map(ChatMessageEntity::getNumber)))
+                new ChatFrame.Searched.Hit(UUID.fromString(message.getConversationId()), heard, message.getThread().map(roots::get)))
                 .collect(toImmutableList()), found.size() > (search.page() + 1L) * ChatFrame.MAX_HITS);
     }
 
@@ -350,11 +358,15 @@ class ChatMessages
         if (page.isEmpty()) {
             return ImmutableList.of();
         }
-        Map<String, Optional<GitHubUser>> known = new HashMap<>();
-        Function<String, Optional<GitHubUser>> github = id -> known.computeIfAbsent(id, this::github);
         List<String> ids = page.stream().map(ChatMessageEntity::getId).collect(toImmutableList());
         Map<String, List<ChatReactionEntity>> reacted = reactions.findByMessageIdInOrderByAt(ids).stream().collect(Collectors.groupingBy(ChatReactionEntity::getMessageId));
         Map<String, List<ChatMessageRepository.Replies>> replied = messages.replies(ids).stream().collect(Collectors.groupingBy(ChatMessageRepository.Replies::thread));
+        replied.values().forEach(people -> people.sort(Comparator.comparingLong(ChatMessageRepository.Replies::lastNumber).reversed()));
+        Function<String, Optional<GitHubUser>> github = people(Streams.concat(
+                        page.stream().map(ChatMessageEntity::getFromId),
+                        reacted.values().stream().flatMap(Collection::stream).map(ChatReactionEntity::getAccountId),
+                        replied.values().stream().flatMap(each -> each.stream().limit(SHOWN_IN_THREAD)).map(ChatMessageRepository.Replies::fromId))
+                .collect(toImmutableSet()));
         Map<String, ImmutableList<File>> attached = files.of(ids);
         return page.stream()
                 .map(message -> {
@@ -368,6 +380,17 @@ class ChatMessages
                             reactions(reacted.getOrDefault(message.getId(), ImmutableList.of()), github), with, message.getSealed(), message.getWork());
                 })
                 .collect(toImmutableList());
+    }
+
+    private Function<String, Optional<GitHubUser>> people(Set<String> ids)
+    {
+        // A direct conversation usually already has both people in the transaction.
+        if (ids.size() <= 2) {
+            Map<String, Optional<GitHubUser>> known = new HashMap<>();
+            return id -> known.computeIfAbsent(id, this::github);
+        }
+        Map<String, Optional<GitHubUser>> known = accounts.findAllById(ids).stream().collect(toImmutableMap(AccountEntity::getId, AccountEntity::getGitHub));
+        return id -> known.getOrDefault(id, Optional.empty());
     }
 
     /** A person's one reaction to a message: set, replaced, or taken back. False when it stood so already, or the message has {@link #MOST_EMOJI too many}. */
@@ -447,12 +470,11 @@ class ChatMessages
         messages.deleteAllByIdInBatch(old);
     }
 
-    private static Optional<ChatFrame.Message.Replies> replies(List<ChatMessageRepository.Replies> byPerson, Function<String, Optional<GitHubUser>> github)
+    private static Optional<ChatFrame.Message.Replies> replies(List<ChatMessageRepository.Replies> latest, Function<String, Optional<GitHubUser>> github)
     {
-        if (byPerson.isEmpty()) {
+        if (latest.isEmpty()) {
             return Optional.empty();
         }
-        List<ChatMessageRepository.Replies> latest = byPerson.stream().sorted(Comparator.comparingLong(ChatMessageRepository.Replies::lastNumber).reversed()).toList();
         return Optional.of(new ChatFrame.Message.Replies(
                 (int) latest.stream().mapToLong(ChatMessageRepository.Replies::messages).sum(), latest.getFirst().lastNumber(), latest.getFirst().lastAt(),
                 latest.stream().limit(SHOWN_IN_THREAD).flatMap(person -> github.apply(person.fromId()).stream()).collect(toImmutableList())));

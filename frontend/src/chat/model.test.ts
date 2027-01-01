@@ -17,6 +17,7 @@ import { cpuTime } from '../fixtures/cpuTime';
 import { topicAbout } from './links';
 import { canReport, CHAT_ROUTE, chatList, cleaned, conversationWith, dayLabel, eventText, firstLinks, friendsWithout, groupLink, joinCode, keptFor, keptWords, listTime, logRows, nothingIn, peopleHere, person, placeOf, preview, topicsOf, typedLogin, waitingCount, wordsOf, type ListFilter } from './model';
 import type { ReviewLine } from './reviewLines';
+import { chatsAbout } from './shares';
 
 const JANE = { id: 1002, login: 'jane-example' };
 const SAM = { id: 1003, login: 'sam-example' };
@@ -69,8 +70,9 @@ it('lists a group once, for all its topics, and what calls for you in it', () =>
   // Where chat isn't kept for good, one whose messages are gone says so and waits at the end; a new topic says it's new.
   const later = state(talk(LEE, []), topic('general', 'General', []), topic('new', 'Release 1.8', []), talk(SAM, [message(1, NOON)]));
   later.groups = held.groups;
-  later.people!.chatDays = 90;
-  later.conversations.general.topic!.last = 7;
+  if (!later.people || !later.conversations.general.topic) throw new Error('Missing group');
+  later.people.chatDays = 90;
+  later.conversations.general.topic.last = 7;
   expect(chatList(later, 'people', '').map(each => [each.name, preview(later.people, each.latest)])).toEqual([['sam-example', 'Message 1'], ['lee-example', 'No messages in the last 3 months']]);
   expect(['general', 'new'].map(each => preview(later.people, later.conversations[each]))).toEqual(['No messages in the last 3 months', 'No messages yet']);
   expect(nothingIn(held.people, talk(SAM, []), 'No messages with sam-example yet')).toBe('No messages with sam-example yet');
@@ -109,6 +111,25 @@ it('reads a group’s link wherever it stands, and a topic’s pull request from
   for (const text of ['', code, `shifting://group/${code}x`, 'shifting://join?server=example.com']) expect(joinCode(text), text).toBeNull();
   expect(topicAbout('harbor/mirror#482 Cap the wait')).toMatchObject({ short: '#482 Cap the wait', reference: { owner: 'harbor', repo: 'mirror', number: 482 } });
   expect(['Release 1.8', 'After harbor/mirror#482', '#482'].map(topicAbout)).toEqual([null, null, null]);
+});
+
+it('suggests progress only where a visible mention or topic names the pull, in order across threads', () => {
+  const pull = 'owner/repo#41';
+  const named = (number: number, from = SAM) => message(number, NOON + number, from, { text: pull });
+  const thread = (number: number) => ({ messages: [named(number, LEE)], whole: true, loading: false });
+  const group = talk(JANE, [named(1), named(9)], { topic: { group: 'group', name: 'General', last: 9 }, threads: { first: thread(7), second: thread(3) } });
+  const direct = talk(LEE, [named(5, LEE)]);
+  const held = state(group, direct);
+  if (held.people === null || group.topic === undefined) throw new Error('Missing group');
+  const people: ChatPeople = { ...held.people, work: true, blocked: [{ github: SAM, shared: 0 }] };
+  const order = () => chatsAbout({ ...held, people }, pull).map(each => each.id);
+  expect(order()).toEqual([group.id, direct.id]);
+  people.reported = [{ message: 'message-7', standing: 'waiting' }];
+  expect(order()).toEqual([direct.id, group.id]);
+  group.threads = {};
+  expect(order()).toEqual([direct.id]);
+  group.topic.name = `${pull} Its title`;
+  expect(order()).toEqual([direct.id, group.id]);
 });
 
 it('finds people you know here who can’t be searched for, so none of them looks like they aren’t here', () => {

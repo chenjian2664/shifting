@@ -69,8 +69,9 @@ export function reviewLines(mentioned: ReturnType<typeof mentions>, previewOf: (
     return [...happened, ...checkLines(key).map(({ did, at, checks }) => line(did, '', at, { checks }))].filter(({ at }) => at > since && at <= until).sort((one, next) => one.at - next.at)
       .reduce<ReviewLine[]>((lines, next) => {
         const last = lines.at(-1);
-        if (next.did !== 'PUSHED' || last?.did !== 'PUSHED') return [...lines, next];
-        return [...lines.slice(0, -1), { ...next, count: (last.count ?? 0) + 1, who: last.who === next.who ? next.who : '' }];
+        if (next.did !== 'PUSHED' || last?.did !== 'PUSHED') lines.push(next);
+        else lines[lines.length - 1] = { ...next, count: (last.count ?? 0) + 1, who: last.who === next.who ? next.who : '' };
+        return lines;
       }, []);
   }).sort((one, next) => one.at - next.at);
 }

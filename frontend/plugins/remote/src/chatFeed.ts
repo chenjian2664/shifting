@@ -21,7 +21,12 @@ import { Memo, sealedFile } from './memo';
 function workOf({ conversations }: ChatState, id: string, messages: ChatMessage[]): Map<string, ChatWork | undefined> | null {
   if (messages.every(({ work }) => work === undefined)) return null;
   const { messages: held = [], past } = conversations[id] ?? {};
-  return new Map(messages.map(message => [message.id, [...held, ...past?.messages ?? []].find(each => each.id === message.id)?.work]));
+  const known = new Map<string, ChatWork | undefined>();
+  for (const message of messages) if (message.work !== undefined) known.set(message.id, undefined);
+  for (const page of [held, past?.messages ?? []]) {
+    for (const message of page) if (message.work !== undefined && known.has(message.id)) known.set(message.id, message.work);
+  }
+  return known;
 }
 
 export type ChatUnsent = Membership & { memo: string[]; messages: ChatOutgoing[] };
@@ -69,18 +74,18 @@ export class ChatFeed {
   /** The messages whose files are on their way, each with what stops the one going now. */
   private readonly sending = new Map<string, { file: string; stop: AbortController }>();
   /** What went, or is going, with the connection there is now. */
-  private readonly went = new Set<string>();
+  private readonly went = new Map<string, ReturnType<typeof setTimeout> | undefined>();
   private wanted = false;
   private delivering: Promise<void> | null = null;
   /** New words for a message, until the server sends them back. */
-  private readonly edits = new Set<{ id: string; text: string; saved: () => void }>();
+  private readonly edits = new Set<{ id: string; text: string; saved: () => void; cancel: () => void }>();
   private state: ChatState = NO_CHAT;
   private number = 0;
   private run: string | null = null;
   /** The server said so since this connection began: an older one drops a device that asks about files. */
   private takesFiles = false;
   /** The start of a frame whose end the next answer brings. */
-  private partial = Buffer.alloc(0);
+  private readonly partial: Buffer[] = [];
   /** It caught up once since chat came on, so what comes now is new to this Mac's person. */
   private caughtUp = false;
   /** Whose messages are kept on disk, once what waited there from the last time is here. */
@@ -104,6 +109,18 @@ export class ChatFeed {
 
   close(): void {
     clearInterval(this.look);
+    this.clearSends();
+    for (const edit of this.edits) edit.cancel();
+  }
+
+  private clearSends(): void {
+    for (const timer of this.went.values()) clearTimeout(timer);
+    this.went.clear();
+  }
+
+  private forgetSend(id: string): void {
+    clearTimeout(this.went.get(id));
+    this.went.delete(id);
   }
 
   /** Where chat stands, as main itself looks at it. */
@@ -156,8 +173,8 @@ export class ChatFeed {
     const starts = run !== null && run !== this.run && link === 'connected';
     if (run !== this.run) {
       this.files.startOver();
-      this.partial = Buffer.alloc(0);
-      if (run !== null) events.push({ kind: 'run' });
+      this.partial.length = 0;
+      if (starts) events.push({ kind: 'run' });
       // Keep queued sends out of the new connection while the helper checks whose it is.
       this.run = null;
       this.takesFiles = false;
@@ -174,15 +191,28 @@ export class ChatFeed {
       if (this.whose === null) this.restore(current, await chatMembershipId(current));
     }
     if (starts) this.run = run;
+    // The helper can still have bytes queued after sign-out or before it confirms a new connection.
+    if (this.run === null) {
+      this.apply(events);
+      return;
+    }
     const { keys, devices = [] } = chat.memo ?? {};
     if (JSON.stringify(devices) !== JSON.stringify(this.state.memoDevices)) events.push({ kind: 'memoDevices', devices });
     events.push(...this.memo.take(keys, this.state.conversations[this.state.people?.memo?.conversation ?? '']));
-    if (typeof chat.frames === 'string') this.partial = Buffer.concat([this.partial, Buffer.from(chat.frames, 'base64')]);
-    for (let end = this.partial.indexOf(10); end >= 0; end = this.partial.indexOf(10)) {
-      const frame = readFrame(this.partial.subarray(0, end).toString('utf8'));
-      this.partial = this.partial.subarray(end + 1);
-      if (frame?.kind === 'passed') this.files.passed(frame.token);
-      else if (frame !== null) events.push(this.memo.opened(frame));
+    if (typeof chat.frames === 'string') {
+      const bytes = Buffer.from(chat.frames, 'base64');
+      let start = 0;
+      for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
+        // A large frame can span many answers. Join its bytes once, including a character split across answers.
+        const last = bytes.subarray(start, end);
+        const line = this.partial.length === 0 ? last : Buffer.concat([...this.partial, last]);
+        this.partial.length = 0;
+        start = end + 1;
+        const frame = readFrame(line.toString('utf8'));
+        if (frame?.kind === 'passed') this.files.passed(frame.token);
+        else if (frame !== null) events.push(this.memo.opened(frame));
+      }
+      if (start < bytes.length) this.partial.push(bytes.subarray(start));
     }
     const unnamed = this.state.people === null;
     for (let rest = events; rest.length > 0;) {
@@ -211,12 +241,15 @@ export class ChatFeed {
           this.announce(latest, event.conversation, event.messages);
           if (known !== null) this.announceWork(known, event.conversation, event.messages);
         }
-        for (const edit of this.edits) if (event.messages.some(({ id, text }) => id === edit.id && text === edit.text)) edit.saved();
+        for (const edit of this.edits) {
+          if (event.messages.some(({ id, text, from, deleted }) => !deleted && from.id === this.whose?.from && id === edit.id && text === edit.text)) edit.saved();
+        }
       }
       if (event.kind === 'state') this.takesFiles = event.room !== undefined;
-      if (event.kind === 'run' || event.kind === 'link' && event.link !== 'connected') this.went.clear();
+      if (event.kind === 'run' || event.kind === 'link' && event.link !== 'connected') this.clearSends();
       if (event.kind === 'link' && event.link === 'off') {
         this.caughtUp = false;
+        for (const edit of this.edits) edit.cancel();
         // Someone turned it off; as Shifting starts, its helper may only not have answered yet.
         if (before.link !== 'unknown') this.keep({});
         this.whose = null;
@@ -225,6 +258,11 @@ export class ChatFeed {
         this.memo.forget();
       }
       if (before.outbox !== this.state.outbox) {
+        if (event.kind === 'unsent') this.forgetSend(event.id);
+        if (this.went.size > 0 && before.outbox.length > this.state.outbox.length) {
+          const pending = new Set(this.state.outbox.map(message => message.id));
+          for (const id of this.went.keys()) if (!pending.has(id)) this.forgetSend(id);
+        }
         const waiting = new Set(filesOf(this.state));
         this.files.release(filesOf(before).filter(file => !waiting.has(file)));
         if (event.kind !== 'uploaded') this.keepOutbox();
@@ -340,7 +378,7 @@ export class ChatFeed {
         this.memo.add(files);
       }
       this.apply([{ kind: 'sending', message: { ...message, sentAt: Date.now() } }]);
-      this.went.delete(message.id);
+      this.forgetSend(message.id);
       void this.deliverWaiting();
       return;
     }
@@ -358,10 +396,11 @@ export class ChatFeed {
     if (action.kind !== 'edit') return this.send(action);
     const { id, text } = action;
     const sealed = this.memo.edited(id, text);
-    const edit = { id, text, saved: () => {} };
+    const edit = { id, text, saved: () => {}, cancel: () => {} };
     let late: ReturnType<typeof setTimeout> | undefined;
     const back = new Promise<void>((resolve, reject) => {
       edit.saved = resolve;
+      edit.cancel = () => reject(new Error('The chat account changed.'));
       late = setTimeout(() => reject(new Error('The server didn’t save your change.')), ECHO_MS);
     });
     this.edits.add(edit);
@@ -437,11 +476,11 @@ export class ChatFeed {
       this.wanted = false;
       for (let waiting = next(); waiting !== undefined; waiting = next()) {
         const { id, files } = waiting;
-        this.went.add(id);
+        this.went.set(id, undefined);
         const waits = this.deliver(id).then(gone => {
           // Not connected: it goes once this Mac caught up, or before the next one written.
           if (gone || this.state.link === 'connected') return false;
-          this.went.delete(id);
+          this.forgetSend(id);
           return true;
         });
         // Files take their time, and what's written after them goes on.
@@ -468,7 +507,11 @@ export class ChatFeed {
       fail();
       return false;
     }
-    setTimeout(fail, ECHO_MS).unref?.();
+    if (this.run === run && this.state.link === 'connected' && this.waiting(id) === message) {
+      const timer = setTimeout(fail, ECHO_MS);
+      timer.unref?.();
+      this.went.set(id, timer);
+    }
     return true;
   }
 

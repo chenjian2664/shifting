@@ -22,11 +22,7 @@ import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatFileEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatMessageEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatReportEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatReportEntity.Line;
-import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatConversationRepository;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatFileRepository;
-import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatGroupRepository;
-import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatMemberRepository;
-import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatMessageRepository;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatReportFileRepository;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatReportRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.AccountRepository;
@@ -58,8 +54,7 @@ class TestFullDisk
     private ChatFiles files(Path folder)
     {
         Duration second = Duration.ofSeconds(1);
-        return new ChatFiles(kept, copies, mock(ChatReportRepository.class), mock(ChatMessageRepository.class),
-                mock(ChatMemberRepository.class), mock(ChatConversationRepository.class), mock(ChatGroupRepository.class), mock(AccountRepository.class),
+        return new ChatFiles(kept, copies, mock(ChatReportRepository.class), mock(AccountRepository.class),
                 new RemoteServerProperties("test.example", "", "admin@example.com", false, second, second, second, "", "", "", RemoteServerProperties.Signup.INVITE,
                         "https://example.com/", "", "", 500, 3000, 120, folder.toString(), 300, 0, "", "", "", ""), Clock.systemUTC())
         {

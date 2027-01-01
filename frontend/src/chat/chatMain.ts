@@ -93,7 +93,12 @@ export function startChat({ helper, workspaces, find, window, reveal, unsent, wo
   work: Pick<SharedWorkHost, 'progress' | 'activity'> & { kept: string };
 }): { feed: ChatFeed; work: SharedWorkFeed; open: (what: string) => void } {
   // One for each conversation: a newer message takes its place. Kept here, since one that's collected no longer hears its click.
-  const shown = new Map<string, Notification>();
+  const shown = new Map<string, { notification: Notification; message: string; change: number; sender: number; preview: boolean }>();
+  const dismiss = (id: string) => {
+    const current = shown.get(id);
+    shown.delete(id);
+    current?.notification.close();
+  };
   let failed = false;
   const send = (channel: string, payload: unknown) => {
     const page = window();
@@ -123,16 +128,38 @@ export function startChat({ helper, workspaces, find, window, reveal, unsent, wo
     fetchFile: fileRequests(),
     listening,
     unsent: new PrivateJsonFile<Partial<ChatUnsent>>(() => unsent, 'unsent chat messages', value => Array.isArray(value.messages) ? value : {}),
-    changed: update => { send('chat:update', update); work.heard(update.events); },
+    changed: update => {
+      let check = false;
+      for (const event of update.events) {
+        if (event.kind === 'link' && event.link === 'off' && !opening?.startsWith('join/')) opening = null;
+        if (shown.size === 0) continue;
+        if (event.kind === 'messages') {
+          const current = shown.get(event.conversation);
+          if (current && event.messages.some(message => message.id === current.message && message.change > current.change)) dismiss(event.conversation);
+        }
+        if (event.kind === 'state' || event.kind === 'link' || event.kind === 'gone' || event.kind === 'caughtUp' || event.kind === 'conversation' && event.status === 'hidden') check = true;
+      }
+      if (check) {
+        const { conversations, people } = feed.now;
+        for (const [id, notice] of shown) {
+          if (!conversations[id] || !people || notice.preview && !people.notifications.showText || people.blocked.some(person => person.github.id === notice.sender)
+            || people.reported?.some(report => report.message === notice.message)) dismiss(id);
+        }
+      }
+      send('chat:update', update);
+      work.heard(update.events);
+    },
     repositories: async () => named(await workspaces()),
     notify: (message, conversation, showText, group, news) => {
       if (failed || window()?.isFocused() === true || !Notification.isSupported()) return;
-      shown.get(conversation.id)?.close();
+      const { id } = conversation;
+      dismiss(id);
       const said = message.text === '' ? inShort(message.files ?? []) : message.text.slice(0, 300);
       const who = news?.from ?? message.from.login;
       const notification = new Notification({ title: group === undefined ? who : `${who} in ${group}`, body: news?.text ?? (message.event === 'joined' ? CAME : showText ? said : 'New message') });
-      shown.set(conversation.id, notification);
-      notification.on('click', () => open(conversation.id));
+      shown.set(id, { notification, message: message.id, change: message.change, sender: message.from.id, preview: showText && news === undefined && message.event !== 'joined' });
+      notification.on('click', () => { if (shown.get(id)?.notification === notification) open(id); });
+      notification.on('close', () => { if (shown.get(id)?.notification === notification) shown.delete(id); });
       notification.on('failed', (_event, error) => {
         // An unsigned build or a person's no: asking again for each message changes nothing.
         failed = true;

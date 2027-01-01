@@ -93,6 +93,7 @@ it('says what this Mac works in and holds on each connection, and sends again wh
   await says(messages(2, JANE, { id: WORDS }));
   expect(feed.snapshot().state.outbox).toEqual([]);
   expect(feed.sendingStill).toBe(false);
+  expect(vi.getTimerCount()).toBe(1);
   // The window, which hears each event once, ends where main is.
   expect(updates.map(update => update.number)).toEqual(updates.map((_, index) => index + 1));
   const window = updates.flatMap(update => update.events).reduce<ChatState>(applyChat, { ...feed.snapshot().state, link: 'unknown', people: null, conversations: {}, outbox: [] });
@@ -428,6 +429,7 @@ it('settles an edit once the server sends it back, and says when it doesn’t', 
   expect(sent.at(-1)).toEqual({ kind: 'edit', id, text: 'Now' });
   // Someone reacts meanwhile, which brings the message as it was.
   await says(messages(1, JANE, { change: 2 }));
+  await says(messages(1, SAM, { change: 2, text: 'Now' }));
   expect(saved).not.toHaveBeenCalled();
   await says(messages(1, JANE, { change: 3, text: 'Now', editedAt: 2 }));
   expect(saved).toHaveBeenCalledOnce();
@@ -438,6 +440,23 @@ it('settles an edit once the server sends it back, and says when it doesn’t', 
   await told;
   drop();
   await expect(feed.act({ kind: 'edit', id, text: 'Later' })).rejects.toThrow('Chat isn’t connected now.');
+  expect(vi.getTimerCount()).toBe(1);
+  feed.close();
+});
+
+it('drops pending edits on sign-out and ignores old frames still draining from the helper', async () => {
+  const { feed, updates, says, connected, turnOff } = connect();
+  await connected('one');
+  await says(people, talk(), messages(1, JANE, { id: WORDS }), { kind: 'caughtUp' });
+  const edit = feed.act({ kind: 'edit', id: WORDS, text: 'Later' });
+  const result = expect(edit).rejects.toThrow('The chat account changed.');
+  await vi.advanceTimersByTimeAsync(0);
+  await turnOff();
+  const count = updates.length;
+  await says(people, talk(), messages(1, JANE, { id: WORDS, change: 2, text: 'Later' }));
+  expect(feed.now).toMatchObject({ link: 'off', people: null, conversations: {} });
+  expect(updates).toHaveLength(count);
+  await result;
   expect(vi.getTimerCount()).toBe(1);
   feed.close();
 });

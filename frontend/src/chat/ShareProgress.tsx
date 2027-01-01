@@ -21,7 +21,7 @@ import Avatar from '../Avatar';
 import { errorMessage } from '../errorMessage';
 import { say } from '../said';
 import { SaveState, Toggle } from '../settings/primitives';
-import { useChat } from './chatStore';
+import { currentChat, useChat } from './chatStore';
 import { chatName, keepSharing, peopleIn, sameWork, shareWork, sharesWith, useChatsAbout, useShares } from './shares';
 import type { WorkSource } from './sharedWork';
 
@@ -40,21 +40,26 @@ export function useShareStart({ kind, pull, whom = [], comments = [], again = fa
 { control: ReactNode; share: (source: WorkSource, since: number) => Promise<void> } {
   const state = useChat(all => all);
   const chats = useChatsAbout(pull);
-  const [picked, setPicked] = useState<boolean | null>(null);
-  const chat = here === undefined ? chats[0] : chats.find(({ id }) => id === here);
-  if (chat === undefined || pull === null) return { control: null, share: async () => undefined };
+  const { membership } = state;
+  const [picked, setPicked] = useState<{ membership: string; conversation: string; on: boolean } | null>(null);
+  // A newer mention can change the first suggestion while the dialog is open. Keep the choice with its intended audience.
+  const choice = picked?.membership === membership ? picked : null;
+  const destination = here ?? choice?.conversation;
+  const chat = destination === undefined ? chats[0] : chats.find(({ id }) => id === destination);
+  if (membership === undefined || chat === undefined || pull === null) return { control: null, share: async () => undefined };
   const { name, people } = chatName(state, chat);
-  const on = picked ?? sharesWith(chat.id);
+  const on = choice?.conversation === chat.id ? choice.on : sharesWith(membership, chat.id);
   const label = kind === 'review' ? `Show ${name} how far the review is` : `Share progress with ${name}`;
   const where = people === undefined ? here === undefined ? 'In your chat' : 'In this chat' : `In ${here === undefined ? 'that' : 'this'} group of ${people}`;
   return {
     control: <div className="chat-show">
       <span className="chat-two"><span>{label}</span><span className="chat-muted chat-small">{where}: {kind !== 'review' ? 'when it starts, what it’s at, when it waits for you, and what it pushed. Never its words or yours, commands, or code that isn’t pushed.'
         : `when it starts, ${alone ? '' : 'when the agent is done, when you go through its points, '}and how it ends. Never what ${alone ? 'you write' : 'it found'}, until you post it.`}</span></span>
-      <Toggle on={on} label={label} onChange={setPicked} />
+      <Toggle on={on} label={label} onChange={on => setPicked({ membership, conversation: chat.id, on })} />
     </div>,
     share: async (source, since) => {
-      keepSharing(chat.id, on);
+      if (membership !== currentChat().membership) return;
+      keepSharing(membership, chat.id, on);
       if (!on) return;
       try { await shareWork(chat.id, source, { kind, pull, comments, again, whom: peopleIn(state, chat, whom) }, since); }
       // It goes on all the same, and its own page can still show it.
@@ -70,16 +75,18 @@ export function ShareProgress({ source, ...about }: About & { source: WorkSource
   const chats = useChatsAbout(source === null ? null : pull);
   const shares = useShares();
   const state = useChat(all => all);
-  if (pull === null || source === null || chats.length === 0) return null;
+  const { membership } = state;
+  if (membership === undefined || pull === null || source === null || chats.length === 0) return null;
   const live = shares.filter(share => !share.over && share.about.pull.toLowerCase() === pull.toLowerCase() && sameWork(share.source, source));
   const shared = live.length > 0;
   return <span className="chat-shared">
     <Button type="button" variant="ghost" size={shared ? 'sm' : 'icon-sm'} className={shared ? 'font-normal' : undefined} aria-expanded={open} aria-haspopup="dialog" aria-label={shared ? 'Shared' : 'Share progress'}
       title={shared ? 'Who sees how far it is' : 'Show others how far it is'} onClick={() => setOpen(!open)}><Share2 size={16} aria-hidden="true" />{shared && 'Shared'}</Button>
     {open && <Chats chats={chats} onClose={() => setOpen(false)} on={chat => live.find(share => share.conversation === chat.id)?.id} change={async (chat, id) => {
-      keepSharing(chat.id, id === undefined);
+      if (membership !== currentChat().membership) return;
       if (id !== undefined) await window.bridge.stopSharingWork(id);
       else await shareWork(chat.id, live[0]?.source ?? source, live[0]?.about ?? { ...about, pull, whom: peopleIn(state, chat, about.whom ?? []) });
+      keepSharing(membership, chat.id, id === undefined);
     }} />}
   </span>;
 }

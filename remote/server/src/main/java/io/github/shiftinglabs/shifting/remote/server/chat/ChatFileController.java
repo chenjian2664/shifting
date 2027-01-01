@@ -73,7 +73,7 @@ public class ChatFileController
     @FunctionalInterface
     private interface Step<T>
     {
-        ResponseEntity<T> take(String accountId)
+        ResponseEntity<T> take(Pass pass)
                 throws IOException;
     }
 
@@ -85,15 +85,19 @@ public class ChatFileController
     public ResponseEntity<Long> take(@RequestHeader(name = HttpHeaders.AUTHORIZATION, defaultValue = "") String pass, @PathVariable UUID id, @RequestParam long size,
             @RequestParam(defaultValue = "0") long at, InputStream body)
     {
-        return step(pass, accountId -> {
+        return receive(pass, current -> {
+            if (size < 1 || size > ChatFrame.MAX_FILE || at < 0) {
+                return ResponseEntity.badRequest().build();
+            }
+            String accountId = current.device().accountId();
             byte[] piece = body.readNBytes(ChatFiles.PIECE + 1);
-            if (size < 1 || size > ChatFrame.MAX_FILE || at < 0 || piece.length > ChatFiles.PIECE) {
+            if (piece.length > ChatFiles.PIECE) {
                 return ResponseEntity.badRequest().build();
             }
             if (!limits.maySendPiece(accountId, piece.length)) {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
             }
-            return upload(pass, () -> {
+            return withFile(pass, () -> {
                 files.start(accountId, id, size);
                 return ResponseEntity.ok(files.append(id, size, at, piece));
             });
@@ -104,7 +108,8 @@ public class ChatFileController
     @PutMapping("/small")
     public ResponseEntity<Void> takeSmall(@RequestHeader(name = HttpHeaders.AUTHORIZATION, defaultValue = "") String pass, @PathVariable UUID id, InputStream body)
     {
-        return step(pass, accountId -> {
+        return receive(pass, current -> {
+            String accountId = current.device().accountId();
             byte[] picture = body.readNBytes(ChatFiles.MOST_SMALL + 1);
             if (picture.length == 0 || picture.length > ChatFiles.MOST_SMALL) {
                 return ResponseEntity.badRequest().build();
@@ -112,17 +117,23 @@ public class ChatFileController
             if (!limits.maySendPiece(accountId, picture.length)) {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
             }
-            return upload(pass, () -> {
+            return withFile(pass, () -> {
                 files.small(accountId, id, picture);
                 return ResponseEntity.ok().build();
             });
         });
     }
 
-    /** The device may have been removed while the body arrived. Check again in the same transaction that owns the file and writes its bytes. */
-    private <T> ResponseEntity<T> upload(String pass, Supplier<ResponseEntity<T>> write)
+    /** Uploads alone need an extra device check before waiting for the body, outside the transaction. */
+    private <T> ResponseEntity<T> receive(String pass, Step<T> read)
     {
-        return transactions.execute(ignored -> passes.shown(pass).filter(passes::holds).isPresent() ? write.get() : ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
+        return step(pass, current -> passes.holds(current) ? read.take(current) : ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
+    }
+
+    /** Check the device in the same transaction that owns the file and reads or writes its bytes. */
+    private <T> ResponseEntity<T> withFile(String pass, Supplier<ResponseEntity<T>> transfer)
+    {
+        return transactions.execute(ignored -> passes.shown(pass).filter(passes::holds).isPresent() ? transfer.get() : ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
     }
 
     /** What's in a file from there on, as far as one piece goes. */
@@ -141,17 +152,15 @@ public class ChatFileController
 
     private ResponseEntity<Void> give(String pass, Function<String, Optional<Path>> find, long at, int most, HttpServletResponse response)
     {
-        return step(pass, accountId -> {
+        return step(pass, current -> {
+            String accountId = current.device().accountId();
             // Read before releasing the database connection. Deletion and reuse of an ID can otherwise change what its path points to.
-            Optional<byte[]> found = transactions.execute(ignored -> passes.shown(pass)
-                    .filter(passes::holds)
-                    .filter(valid -> at >= 0)
-                    .flatMap(valid -> find.apply(accountId))
-                    .map(path -> ChatFiles.piece(path, at, most)));
-            if (found.isEmpty()) {
-                return ResponseEntity.notFound().build();
+            ResponseEntity<byte[]> found = withFile(pass, () -> at < 0 ? ResponseEntity.notFound().build() :
+                    ResponseEntity.of(find.apply(accountId).map(path -> ChatFiles.piece(path, at, most))));
+            if (!found.hasBody()) {
+                return ResponseEntity.status(found.getStatusCode()).build();
             }
-            byte[] piece = found.get();
+            byte[] piece = requireNonNull(found.getBody(), "piece is null");
             if (!limits.mayGetPiece(accountId, piece.length)) {
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
             }
@@ -182,7 +191,7 @@ public class ChatFileController
         }
         long before = THREADS.getCurrentThreadCpuTime();
         try {
-            return passes.holds(pass.get()) ? step.take(accountId) : ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            return step.take(pass.get());
         }
         catch (Refused refused) {
             return ResponseEntity.status(switch (refused.why()) {

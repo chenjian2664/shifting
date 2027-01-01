@@ -73,6 +73,7 @@ export async function run(): Promise<{ passed: true }> {
     fetchPullRequestDetailByRef: async (repo: string, number: number) => {
       read.push(number);
       if (repo !== 'harbor/mirror' || !(number in PULLS)) throw new Error('Not Found');
+      if (number === 491) await new Promise(resolve => setTimeout(resolve, 50));
       return PULLS[number];
     },
     refreshPullRequestDetailByRef: async (_repo: string, number: number, _checks: boolean, comments?: boolean, _route?: undefined, preview?: boolean) => { refreshed.push([number, comments, preview]); return { full: true, detail: PULLS[number], status: null }; },
@@ -104,6 +105,7 @@ export async function run(): Promise<{ passed: true }> {
   assert(host.querySelector('.slate-msg-body a[href$="/pull/491"]')?.textContent === 'harbor/mirror #491', 'The words keep the short name; the card has the title');
   assert(refreshed.some(([number, comments]) => number === 482 && comments === true), 'A review comment’s card brings the comments up to date');
   assert(!read.includes(711), 'A reported message cannot cause a background read of the pull request it links');
+  assert(refreshed.filter(([number]) => number === 491).length === 1, 'The card, the panel and the log share a refresh');
   assert(refreshed.every(([, , preview]) => preview === true), `No card asks for a diff: ${JSON.stringify(refreshed)}`);
   element<HTMLButtonElement>('.chat-embed .slate-prs-title', host).click();
   assert(JSON.stringify(zoomed.at(-1)) === JSON.stringify({ kind: 'pull', repo: 'harbor/mirror', number: 482 }), 'A card opens its pull request');

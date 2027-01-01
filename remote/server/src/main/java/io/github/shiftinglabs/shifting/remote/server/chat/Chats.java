@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableListMultimap;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.ListMultimap;
+import com.google.common.collect.Lists;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Accept;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Answer;
@@ -435,7 +436,7 @@ public class Chats
                     seat.mine().read(upTo);
                     tellView(seat, out);
                     // With receipts off, the other doesn't even hear that something was read.
-                    if (person(accountId).privacy().receipts()) {
+                    if (sharesRead(accountId, seat.theirs().getAccountId())) {
                         tellView(seat.flipped(), out);
                     }
                 }
@@ -620,23 +621,34 @@ public class Chats
     private Found find(String accountId, String query)
     {
         Set<String> mine = person(accountId).repositories();
-        return new Found(query, accounts.findTop50ByGithubLoginStartingWithIgnoreCaseOrderByGithubLogin(query).stream()
-                .filter(other -> !other.getId().equals(accountId) && other.getGitHub().isPresent() && person(other.getId()).privacy().findable() &&
-                        !talk.blocked(other.getId(), accountId))
+        long me = github(accountId);
+        List<AccountEntity> candidates = accounts.findTop50ByGithubLoginStartingWithIgnoreCaseOrderByGithubLogin(query).stream()
+                .filter(other -> !other.getId().equals(accountId) && other.getGitHub().isPresent() && !other.isSuspended())
+                .collect(toImmutableList());
+        Map<String, ChatPersonEntity> settings = people.findAllById(candidates.stream().map(AccountEntity::getId).toList()).stream()
+                .collect(toImmutableMap(ChatPersonEntity::getAccountId, identity()));
+        Set<String> blocked = blocks.findAllById(candidates.stream()
+                        .flatMap(other -> Stream.of(ChatBlockEntity.id(other.getId(), me), ChatBlockEntity.id(accountId, other.getGitHub().orElseThrow().id())))
+                        .toList()).stream()
+                .map(ChatBlockEntity::getId)
+                .collect(toImmutableSet());
+        Set<String> friendly = friends.findAllById(candidates.stream().map(other -> ChatFriendEntity.id(accountId, other.getId())).toList()).stream()
+                .map(ChatFriendEntity::getFriendId)
+                .collect(toImmutableSet());
+        return new Found(query, candidates.stream()
+                .filter(other -> !blocked.contains(ChatBlockEntity.id(other.getId(), me)))
+                .filter(other -> !settings.containsKey(other.getId()) || settings.get(other.getId()).isFindable())
                 .map(other -> {
-                    int shared = shared(mine, other.getId());
-                    return new Found.Match(other.getGitHub().orElseThrow(), shared, askable(accountId, other.getId(), shared));
+                    GitHubUser github = other.getGitHub().orElseThrow();
+                    Optional<ChatPersonEntity> person = Optional.ofNullable(settings.get(other.getId()));
+                    int shared = shared(mine, person);
+                    boolean askable = !friendly.contains(other.getId()) && !blocked.contains(ChatBlockEntity.id(accountId, github.id())) &&
+                            (shared > 0 || person.map(ChatPersonEntity::privacy).orElse(Privacy.DEFAULT).requests() == Privacy.Who.ANYONE);
+                    return new Found.Match(github, shared, askable);
                 })
                 .sorted(Comparator.comparingInt(Found.Match::shared).reversed().thenComparing(match -> match.github().login().toLowerCase(Locale.ROOT)))
                 .limit(ChatFrame.MAX_FOUND)
                 .collect(toImmutableList()));
-    }
-
-    /** Whether a friend request from this person would reach the other: not friends yet, no block either way, and the other takes it. */
-    private boolean askable(String accountId, String otherId, int shared)
-    {
-        return !friends.existsById(ChatFriendEntity.id(accountId, otherId)) && !talk.blocked(accountId, otherId) && !talk.blocked(otherId, accountId) &&
-                (person(otherId).privacy().requests() == Privacy.Who.ANYONE || shared > 0);
     }
 
     /**
@@ -678,7 +690,9 @@ public class Chats
         befriend(request.getFromId(), request.getToId(), now);
         List<ChatMessageEntity> waited = release(request.getFromId(), request.getToId());
         retell(request.getFromId(), request.getToId(), out);
-        waited.forEach(message -> tellMessage(seat(message.getConversationId(), message.getFromId()).orElseThrow(), message, out));
+        for (List<ChatMessageEntity> page : Lists.partition(waited, ChatFrame.MAX_PAGE)) {
+            out.tells.addAll(talk.news(page.getFirst().getConversationId(), page, ImmutableList.of(request.getFromId(), request.getToId())));
+        }
     }
 
     /** The friend request a message went as, which says what the message says and goes with it. */
@@ -894,17 +908,16 @@ public class Chats
     /** The conversations on a person's list, group topics too, to look through: all of them, one, or a whole group's. */
     private Set<String> searchable(String accountId, Optional<UUID> in)
     {
-        Set<String> listed = members.findByAccountId(accountId).stream()
+        List<ChatMemberEntity> candidates = in.map(UUID::toString)
+                .map(id -> members.findAllById(Stream.concat(Stream.of(id), conversations.findByGroupIdOrderByStartedAtAscIdAsc(id).stream().map(ChatConversationEntity::getId))
+                        .map(conversation -> ChatMemberEntity.id(conversation, accountId)).toList()))
+                .orElseGet(() -> members.findByAccountId(accountId));
+        return candidates.stream()
                 .filter(ChatMemberEntity::isListed)
                 // A request from someone they blocked is on their list still, but hidden.
                 .filter(member -> member.isAccepted() || seat(member.getConversationId(), accountId).filter(seat -> status(seat) != Status.HIDDEN).isPresent())
                 .map(ChatMemberEntity::getConversationId)
                 .collect(toImmutableSet());
-        return in.map(UUID::toString)
-                .<Set<String>>map(id -> Stream.concat(Stream.of(id), conversations.findByGroupIdOrderByStartedAtAscIdAsc(id).stream().map(ChatConversationEntity::getId))
-                        .filter(listed::contains)
-                        .collect(toImmutableSet()))
-                .orElse(listed);
     }
 
     /** A message its sender may still change. */
@@ -934,11 +947,11 @@ public class Chats
         out.changed.add(file.getAccountId());
     }
 
-    /** Whether someone may change or react to a message: in a conversation open to them, unless the other blocked them; and what only they see, always. */
+    /** A person can change or react to their private message, or to one in an open conversation without a block on either side. */
     private boolean mayTouch(String accountId, ChatMessageEntity message)
     {
         return message.isWithheld() || seat(message.getConversationId(), accountId)
-                .filter(seat -> status(seat) == Status.OPEN && !talk.blocked(seat.theirs().getAccountId(), accountId))
+                .filter(seat -> status(seat) == Status.OPEN && !talk.blocked(seat.theirs().getAccountId(), accountId) && !talk.blocked(accountId, seat.theirs().getAccountId()))
                 .isPresent();
     }
 
@@ -1065,7 +1078,7 @@ public class Chats
                 Stream.of(seat.mine(), seat.theirs())
                         .flatMap(member -> accounts.findById(member.getAccountId()).flatMap(AccountEntity::getGitHub).stream()
                                 .map(github -> new ChatFrame.Conversation.Member(github,
-                                        member == seat.mine() || person(member.getAccountId()).privacy().receipts() ? Optional.of(member.getRead()) : Optional.empty())))
+                                        member == seat.mine() || sharesRead(member.getAccountId(), seat.mine().getAccountId()) ? Optional.of(member.getRead()) : Optional.empty())))
                         .collect(toImmutableList()),
                 Optional.empty(),
                 seat.mine().getRead() >= seat.conversation().getMessages() ? 0
@@ -1073,6 +1086,11 @@ public class Chats
                 0,
                 seat.mine().isMuted(),
                 seat.mine().isPinned());
+    }
+
+    private boolean sharesRead(String reader, String other)
+    {
+        return person(reader).privacy().receipts() && !talk.blocked(reader, other);
     }
 
     /** One person's side of a direct conversation they're in. */

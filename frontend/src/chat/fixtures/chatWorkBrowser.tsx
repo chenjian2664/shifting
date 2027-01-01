@@ -133,9 +133,9 @@ const dialog = () => element<HTMLDialogElement>('dialog.sh-confirm-dialog');
 async function show(you: typeof SAM, time: string, messages: ChatMessage[], { conversation = `${(you === SAM ? JANE : SAM).id}`, mine = [] as SharedWork[], group = GROUP() } = {}) {
   Date.now = () => at(time);
   shares = mine;
-  tell(shares);
   state = chatOf(you, at(time), messages, group);
   await readChat();
+  tell(shares);
   window.location.hash = `#/chats/${conversation}`;
   flushSync(() => root.render(<AgentAvailabilityProvider key={`${you.login} ${time} ${conversation}`}><ChatsPage /></AgentAvailabilityProvider>));
   await until(() => host.querySelector('.chat-embed .slate-prs') !== null, 'The pull request is read');
@@ -253,7 +253,8 @@ export async function ask(): Promise<void> {
   assert(text('h2', dialog()) === 'Review what changed in #41?' && text('p', dialog()) === '1 commit since your last review. The agent reads it first, then you decide what to post.', `What starts: ${dialog().textContent}`);
   assert(element<HTMLSelectElement>('select', dialog()).value === 'claude-code', 'The agent that reviews is picked');
   assert(/^Show sam-example how far the review isIn this chat: .*Never what it found, until you post it\.$/.test(text('.chat-show', dialog())), `Whom it shows what: ${text('.chat-show', dialog())}`);
-  assert(element('[role=switch]', dialog()).getAttribute('aria-checked') === 'true', 'As it was last left in this chat');
+  assert(element('[role=switch]', dialog()).getAttribute('aria-checked') === 'false', 'The other account’s choice to share stays with that account');
+  await press(element('[role=switch]', dialog()));
 }
 export async function asked(): Promise<void> {
   const before = calledWith('share').length;

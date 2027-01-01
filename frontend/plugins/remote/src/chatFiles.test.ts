@@ -154,6 +154,59 @@ it('asks for a new pass when the server wants one, and never shows one server an
   files.startOver();
   await files.read(id(1), 12);
   expect(asked).toHaveLength(4);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('releases a waiting file request immediately when its account goes away', async () => {
+  const askPass = vi.fn(async () => {});
+  const fetch = vi.fn(async () => new Response(new Uint8Array(PNG)));
+  const files = new ChatFiles({ server: async () => ({ host: 'chat.example.com' }), memo: () => null, askPass, fetch });
+  const pending = files.read(id(1), 12);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(askPass).toHaveBeenCalledOnce();
+  files.forget();
+  await expect(pending).rejects.toThrow();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('resumes an interrupted file request with a new pass after reconnecting', async () => {
+  const fetch = vi.fn(async (_server: unknown, _path: string, _init: RequestInit) => new Response(new Uint8Array(PNG)));
+  const askPass = vi.fn(async () => {});
+  const files = new ChatFiles({ server: async () => ({ host: 'chat.example.com' }), memo: () => null, askPass, fetch });
+  const pending = files.read(id(1), 12);
+  await vi.advanceTimersByTimeAsync(0);
+  files.startOver();
+  askPass.mockImplementation(async () => files.passed('fresh'));
+  await vi.advanceTimersByTimeAsync(500);
+  await expect(pending).resolves.toEqual(new Uint8Array(PNG));
+  expect(askPass).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0][2].headers).toEqual({ Authorization: 'Bearer fresh' });
+});
+
+it('rejects a malformed upload offset instead of reporting completion', async () => {
+  const { files, setTrouble } = server();
+  const sent = file(1, 100);
+  files.give(sent.id, bytesOf(sent.size));
+  for (const receipt of ['', 'invalid', '-1', '1.5', '101', '000000100']) {
+    setTrouble(() => new Response(receipt));
+    await expect(files.start(sent, still)).rejects.toThrow();
+    const progress: number[] = [];
+    await expect(files.send(sent, 0, still, at => progress.push(at))).rejects.toThrow();
+    expect(progress).toEqual([0]);
+  }
+});
+
+it('shares simultaneous thumbnail reads and never caches a rejected preview', async () => {
+  const { files, held, asked } = server();
+  const address = chatFileAddress('small', file(1, PNG.length));
+  held.set(id(1), { size: PNG.length, bytes: PNG, small: [1, 2, 3] });
+  expect((await files.answer(address)).status).toBe(415);
+  held.set(id(1), { size: PNG.length, bytes: PNG, small: PNG });
+  const answers = await Promise.all(Array.from({ length: 10 }, () => files.answer(address)));
+  expect(answers.every(reply => reply.ok)).toBe(true);
+  expect(asked).toHaveLength(2);
 });
 
 it('refuses malformed file addresses before making any authenticated request', async () => {
@@ -233,14 +286,20 @@ it('says what files are in a few words, as the server does', () => {
     .toEqual(['Picture', 'ci-retry.log', '2 pictures', '2 files', 'Picture and a file', '2 pictures and a file', '2 pictures and 2 files']);
 });
 
-it('reads no more than any file, however long the server goes on', async () => {
+it('stops an oversized body after one download piece, preview or receipt', async () => {
   const chunk = bytesOf(1024 * 1024);
   let sent = 0;
   const endless = () => new Response(new ReadableStream({ pull: to => { sent++; to.enqueue(chunk); } }));
   const { files, setTrouble } = server();
   setTrouble(() => endless());
   expect((await files.read(id(1), 1024)).length).toBeLessThanOrEqual(1024);
-  expect(sent).toBeLessThan(25);
+  expect(sent).toBeLessThanOrEqual(2);
+  sent = 0;
+  expect((await files.answer(chatFileAddress('small', file(1, 4)))).status).toBe(415);
+  expect(sent).toBeLessThanOrEqual(2);
+  sent = 0;
+  await expect(files.start(file(1, 4), still)).rejects.toThrow();
+  expect(sent).toBeLessThanOrEqual(2);
 });
 
 it('goes on from what came of a piece when a slow line took longer than one request may', async () => {

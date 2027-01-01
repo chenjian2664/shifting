@@ -16,7 +16,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { checkedChatFile, MOST_FILE, MOST_SMALL, pictureType, SEAL_BYTES, UUID, type ChatFile, type ChatRefusal } from './chat';
+import { checkedChatFile, MOST_SMALL, pictureType, SEAL_BYTES, UUID, type ChatFile, type ChatRefusal } from './chat';
 import type { MemoFile } from './memo';
 
 /** The server this Mac is on; a private one also with the key it must have, as the start of its hash in hex. */
@@ -36,6 +36,8 @@ type Bytes = Uint8Array<ArrayBuffer>;
 type Given = { bytes: Bytes; small?: Bytes; sealed?: { bytes: Bytes; small?: Bytes } };
 
 const PIECE = 256 * 1024;
+/** The server serves at most this much per download request. */
+const DOWNLOAD = 512 * 1024;
 /** What a slow line still gets across in the time a server gives one request. */
 const LEAST = 16_000;
 const TRIES = 6;
@@ -60,22 +62,24 @@ export const refusal = (error: unknown): ChatRefusal | undefined =>
 const mayPass = (error: unknown): boolean => !(error instanceof Refused) || error.soon || error.status >= 500 && error.status !== 507;
 
 /**
- * What a reply holds, but no more than any file: a server could go on forever. Of a piece of a file also what came before its time was up,
- * as the next one goes on from there.
+ * Stop at the limit for this request. A partial download can resume at the next byte, but a thumbnail or an upload receipt must be complete.
  */
-async function bytesIn(reply: Response, piece: boolean): Promise<Bytes> {
+async function bytesIn(reply: Response, room: number, piece: boolean): Promise<Bytes> {
   const parts: Uint8Array[] = [];
   const reader = reply.body?.getReader();
-  let room = MOST_FILE + SEAL_BYTES;
   try {
-    for (let part = await reader?.read(); part?.done === false && room > 0; part = await reader?.read()) {
-      parts.push(part.value.subarray(0, room));
-      room -= part.value.length;
+    while (reader && room > 0) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (part.value.length > 0) {
+        parts.push(part.value.subarray(0, room));
+        room -= part.value.length;
+      }
     }
   }
   catch (error) { if (!piece || parts.length === 0) throw error; }
-  void reader?.cancel().catch(() => undefined);
-  return new Uint8Array(Buffer.concat(parts));
+  finally { void reader?.cancel().catch(() => undefined); }
+  return Buffer.concat(parts);
 }
 
 /** Tries again after a wait that doubles, while `again` says it's worth it. */
@@ -101,9 +105,11 @@ export class ChatFiles {
   /** What the window gave to send, until the server has its message. */
   private readonly given = new Map<string, Given>();
   private readonly small = new Map<string, Bytes>();
+  private readonly loading = new Map<string, Promise<Bytes>>();
+  private smallBytes = 0;
   private account = new AbortController();
   private way: Promise<{ server: ChatServer; token: string }> | null = null;
-  private pass: ((token: string) => void) | null = null;
+  private pass: ((token: string | null) => void) | null = null;
   private running = 0;
   private readonly waiting: (() => void)[] = [];
 
@@ -115,6 +121,7 @@ export class ChatFiles {
 
   /** A new connection may be to another server, which mustn't see this one's pass. */
   startOver(): void {
+    this.pass?.(null);
     this.pass = null;
     this.way = null;
   }
@@ -148,6 +155,8 @@ export class ChatFiles {
     this.account = new AbortController();
     this.given.clear();
     this.small.clear();
+    this.loading.clear();
+    this.smallBytes = 0;
   }
 
   /** Makes room for a file on the server, and says how much of it is there from an earlier try. */
@@ -163,6 +172,7 @@ export class ChatFiles {
     const held = memo === null ? given : given.sealed ??= { bytes: memo.seal(given.bytes, 'file'), small: given.small && memo.seal(given.small, 'small') };
     const size = held.bytes.length;
     let piece = PIECE;
+    let furthest = from;
     let still = 0;
     for (let at = from; at < size;) {
       there(Math.min(at, whole));
@@ -172,7 +182,8 @@ export class ChatFiles {
         piece = Math.max(LEAST, piece / 4);
         return mayPass(error) || smaller && refusal(error) === 'room';
       });
-      still = next > at ? 0 : still + 1;
+      still = next > furthest ? 0 : still + 1;
+      furthest = Math.max(furthest, next);
       if (still === TRIES) throw new Error('The server takes no more of this file.');
       at = next;
     }
@@ -239,25 +250,38 @@ export class ChatFiles {
     });
   }
 
-  private async smallOf(id: string): Promise<Bytes> {
-    let bytes = this.given.get(id)?.small ?? this.small.get(id);
-    if (bytes === undefined) {
+  private smallOf(id: string): Promise<Bytes> {
+    const kept = this.given.get(id)?.small ?? this.small.get(id);
+    if (kept !== undefined) {
+      this.keep(id, kept);
+      return Promise.resolve(kept);
+    }
+    const loading = this.loading.get(id);
+    if (loading) return loading;
+    const next = (async () => {
       const memo = this.host.memo(id);
       const { signal } = this.account;
-      bytes = await tries(() => this.request(`${id}/small`, { signal }), signal);
+      const bytes = await tries(() => this.request(`${id}/small`, { signal }), signal);
       signal.throwIfAborted();
-      if (memo !== null) bytes = opened(memo, bytes, 'small');
-    }
-    this.keep(id, bytes);
-    return bytes;
+      const picture = memo === null ? bytes : opened(memo, bytes, 'small');
+      this.keep(id, picture);
+      return picture;
+    })().finally(() => { if (this.loading.get(id) === next) this.loading.delete(id); });
+    this.loading.set(id, next);
+    return next;
   }
 
   /** The ones shown last stay. */
   private keep(id: string, bytes: Bytes): void {
+    if (bytes.length > MOST_SMALL || pictureType(bytes) === null) return;
+    this.smallBytes += bytes.length - (this.small.get(id)?.length ?? 0);
     this.small.delete(id);
     this.small.set(id, bytes);
-    let room = KEPT;
-    for (const [each, { length }] of [...this.small].reverse()) if ((room -= length) < 0) this.small.delete(each);
+    for (const [each, { length }] of this.small) {
+      if (this.smallBytes <= KEPT) break;
+      this.small.delete(each);
+      this.smallBytes -= length;
+    }
   }
 
   private async piece(id: string, at: number, signal: AbortSignal): Promise<Bytes> {
@@ -269,7 +293,9 @@ export class ChatFiles {
 
   /** How much of the file is there now. */
   private async put(id: string, size: number, at: number, body: Bytes, signal: AbortSignal): Promise<number> {
-    return Number(new TextDecoder().decode(await this.request(`${id}?size=${size}&at=${at}`, { method: 'PUT', body, signal })));
+    const receipt = new TextDecoder().decode(await this.request(`${id}?size=${size}&at=${at}`, { method: 'PUT', body, signal }));
+    if (!/^\d{1,8}$/.test(receipt) || Number(receipt) > size) throw new Refused(400);
+    return Number(receipt);
   }
 
   private async request(path: string, init: RequestInit = {}, piece = false): Promise<Bytes> {
@@ -280,11 +306,12 @@ export class ChatFiles {
         init.signal?.throwIfAborted();
         const way = this.way ??= this.open();
         const { server, token } = await way;
-        if (this.way !== way) throw new Refused(401);
+        if (this.way !== way) throw new Error('The server connection changed.');
         const signal = AbortSignal.any([AbortSignal.timeout(REQUEST_MS), ...init.signal == null ? [] : [init.signal]]);
         const reply = await this.host.fetch(server, path, { ...init, signal, headers: { Authorization: `Bearer ${token}` } });
-        const bytes = await bytesIn(reply, piece);
-        if (reply.ok) return bytes;
+        // One extra byte distinguishes oversized previews and receipts from valid ones.
+        if (reply.ok) return await bytesIn(reply, piece ? DOWNLOAD : init.method === 'PUT' ? 9 : MOST_SMALL + 1, piece);
+        void reply.body?.cancel().catch(() => undefined);
         if (reply.status !== 401 || again) throw new Refused(reply.status, reply.status === 429 && reply.headers.has('Retry-After'));
         // A pass lasts an hour, or until the server starts again.
         if (this.way === way) this.way = null;
@@ -298,16 +325,25 @@ export class ChatFiles {
   }
 
   private open(): NonNullable<ChatFiles['way']> {
-    const way = (async () => {
-      const server = await this.host.server();
+    const way = this.host.server().then(async server => {
+      if (this.way !== way) throw new Error('The server connection changed.');
       if (server === null) throw new Error('This Mac has no server.');
-      const token = await new Promise<string>((resolve, reject) => {
-        this.pass = resolve;
-        setTimeout(() => reject(new Error('The server gave no pass.')), PASS_MS).unref?.();
-        this.host.askPass().catch(reject);
-      });
-      return { server, token };
-    })();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const token = await new Promise<string>((resolve, reject) => {
+          // Retry on reconnection. Signing out also aborts the transfer, which prevents a retry with another account.
+          this.pass = value => value === null ? reject(new Error('The server connection changed.')) : resolve(value);
+          timer = setTimeout(() => reject(new Error('The server gave no pass.')), PASS_MS);
+          timer.unref?.();
+          this.host.askPass().catch(reject);
+        });
+        return { server, token };
+      }
+      finally {
+        clearTimeout(timer);
+        if (this.way === way) this.pass = null;
+      }
+    });
     way.catch(() => { if (this.way === way) this.way = null; });
     return way;
   }

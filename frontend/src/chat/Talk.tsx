@@ -284,9 +284,9 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   const you: RemoteGitHubUser = (me ?? Object.values(state.conversations)[0]?.members[0])?.github ?? { id: 0, login: 'You' };
   const picker = useItemPicker(typed, type, input, people?.filter(each => each.id !== you.id));
   const named = useMemo(() => people === undefined ? null : { names: new Set(people.map(each => each.login.toLowerCase())), you: you.login.toLowerCase() }, [people, you.login]);
-  const outbox = state.outbox.filter(waiting => (waiting.githubID !== undefined && waiting.githubID === githubID || waiting.conversation === conversation?.id && waiting.conversation !== undefined)
-    && waiting.thread === under?.id);
-  const messages = undrawn > 0 ? all.slice(undrawn) : all;
+  const outbox = useMemo(() => state.outbox.filter(waiting => (waiting.githubID !== undefined && waiting.githubID === githubID || waiting.conversation === conversation?.id && waiting.conversation !== undefined)
+    && waiting.thread === underID), [state.outbox, githubID, conversation?.id, underID]);
+  const messages = useMemo(() => undrawn > 0 ? all.slice(undrawn) : all, [all, undrawn]);
   const topic = conversation?.topic?.name;
   const whyKept = useCallback((message: LogRow['message'] | undefined) => conversation === undefined || message === undefined ? null : keptWords(state.people, conversation, message), [conversation, state.people]);
   const mentioned = useMemo(() => mentions(underID === undefined && !own ? all.filter(message => whyKept(message) === null) : NO_MESSAGES, topic), [all, topic, underID, own, whyKept]);
@@ -316,7 +316,13 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   // What was deleted leaves nothing behind where nobody else was told of it.
   const told = own ? messages.filter(note => !note.deleted && note.sealed === undefined) : messages;
   const rows = logRows(under === undefined ? told : [under, ...told], past === null ? outbox : [], you, readTo, now, lines);
-  const byID = new Map<string, LogRow['message']>([...(conversation?.pins ?? []).map(pin => pin.message), ...all, ...rows.map(row => row.message)].map(message => [message.id, message]));
+  const byID = useMemo(() => {
+    const held = new Map<string, LogRow['message']>();
+    for (const pin of conversation?.pins ?? []) held.set(pin.message.id, pin.message);
+    for (const message of all) held.set(message.id, message);
+    if (under !== undefined) held.set(under.id, under);
+    return held;
+  }, [conversation?.pins, all, under]);
   const direct = conversation?.topic === undefined ? conversation : undefined;
   const theirRead = direct?.members[1]?.read ?? 0;
   const lastMine = direct?.messages.findLast(message => message.from.id === you.id && message.event === undefined && message.work === undefined);
@@ -407,7 +413,8 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   const acts = useRef(actions);
   acts.current = actions;
   // By all that's held, so a card stays where it is as more of it is drawn.
-  const cards = firstLinks<ChatMessage | ChatOutgoing>([...under === undefined ? [] : [under], ...all, ...outbox], topic, message => 'from' in message && whyKept(message) !== null);
+  const cards = useMemo(() => firstLinks<ChatMessage | ChatOutgoing>([...under === undefined ? [] : [under], ...all, ...outbox], topic, message => 'from' in message && whyKept(message) !== null),
+    [under, all, outbox, topic, whyKept]);
   const row = (each: LogRow) => own ? <NoteRow key={each.message.id} row={each} atTop={conversation.pins.some(pin => pin.message.id === each.message.id)} acts={acts} /> : each.line !== undefined ? <Fragment key={each.message.id}><Dividers row={each} /><ReviewRow line={each.line} you={you.login} />{next(each.line)}</Fragment> : <Fragment key={each.message.id}><MessageRow row={each} you={you} readers={readers} share={shares.find(({ id }) => id === each.message.id)} conversation={conversation?.id ?? ''} between={conversation?.topic === undefined} now={now}
     quoted={each.message.replyTo === undefined ? undefined : byID.get(each.message.replyTo) ?? null}
     kept={whyKept(each.message)} quotedKept={whyKept(byID.get(each.message.replyTo ?? ''))}

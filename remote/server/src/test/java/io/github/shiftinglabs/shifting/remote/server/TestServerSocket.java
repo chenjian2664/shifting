@@ -1712,6 +1712,28 @@ class TestServerSocket
     }
 
     @Test
+    void aBlockStopsDirectEditsReactionsAndReadReceiptsButStillAllowsDeletion()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        befriend(jane, sam);
+        ChatFrame.Send first = send(SAM_GITHUB, "Hello");
+        UUID conversation = told(chats.handle(jane, first), jane, ChatFrame.Conversation.class).getFirst().id();
+        ChatFrame.Send second = send(conversation, "Good morning");
+        chats.handle(sam, second);
+        chats.handle(jane, new ChatFrame.Block(SAM_GITHUB.id()));
+
+        assertThat(chats.handle(jane, new ChatFrame.Edit(first.id(), "More", Optional.empty())).tells()).isEmpty();
+        assertThat(chats.handle(jane, new ChatFrame.React(second.id(), "👍", true)).tells()).isEmpty();
+        assertThat(chats.handle(sam, new ChatFrame.React(first.id(), "👍", true)).tells()).isEmpty();
+        Chats.Handled read = chats.handle(jane, new ChatFrame.Read(conversation, 2));
+        assertThat(told(read, sam, ChatFrame.Conversation.class)).isEmpty();
+        assertThat(told(read, jane, ChatFrame.Conversation.class).getFirst().unread()).isZero();
+        assertThat(only(caughtUp(sam), ChatFrame.Conversation.class).members()).contains(new Member(JANE_GITHUB, Optional.empty()));
+        assertThat(told(chats.handle(jane, new ChatFrame.Delete(first.id())), sam, ChatFrame.Messages.class).getFirst().messages().getFirst().deleted()).isTrue();
+    }
+
+    @Test
     void aPendingRequestCannotReleaseMessagesAfterEitherPersonBlocksTheOther()
     {
         String jane = chatAccount(JANE, JANE_GITHUB);
@@ -2209,7 +2231,26 @@ class TestServerSocket
         });
         assertThat(texts(caughtUp(jane))).containsExactly(text, "And the logout page");
         assertThat(texts(caughtUp(sam))).containsExactly(text, "And the logout page");
-        assertThat(heard.stream().filter(ChatFrame.Messages.class::isInstance)).hasSize(2);
+        assertThat(heard.stream().filter(ChatFrame.Messages.class::isInstance).map(ChatFrame.Messages.class::cast).flatMap(page -> page.messages().stream()))
+                .extracting(ChatFrame.Message::text).containsExactly(text, "And the logout page");
+    }
+
+    @Test
+    void acceptingARequestReleasesMessagesInOrderedPagesForBothPeople()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        for (int number = 1; number <= ChatFrame.MAX_PAGE + 1; number++) {
+            chats.handle(sam, send(JANE_GITHUB, "Message " + number));
+        }
+        ChatFrame.Request request = Iterables.getOnlyElement(chatState(jane).incoming());
+        Chats.Handled accepted = chats.handle(jane, new ChatFrame.Answer(request.id(), ChatFrame.Answer.Choice.ACCEPT));
+        for (String person : ImmutableList.of(jane, sam)) {
+            List<ChatFrame.Messages> pages = told(accepted, person, ChatFrame.Messages.class);
+            assertThat(pages).extracting(page -> page.messages().size()).containsExactly(ChatFrame.MAX_PAGE, 1);
+            assertThat(pages.stream().flatMap(page -> page.messages().stream())).extracting(ChatFrame.Message::number)
+                    .containsExactlyElementsOf(IntStream.rangeClosed(1, ChatFrame.MAX_PAGE + 1).asLongStream().boxed().toList());
+        }
     }
 
     @Test
@@ -3040,6 +3081,58 @@ class TestServerSocket
         assertThat(blocked.alerts()).extracting(Chats.Alert::accountId).containsExactly(jane);
         assertThat(told(blocked, sam, ChatFrame.Conversation.class).getLast().unread()).isZero();
         assertThat(told(blocked, jane, ChatFrame.Conversation.class).getLast().unread()).isPositive();
+    }
+
+    @Test
+    void findingPeopleChecksSettingsFriendshipsAndBothKindsOfBlockInBatches()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        for (int index = 0; index < 20; index++) {
+            GitHubUser github = new GitHubUser(2000 + index, "person-" + index);
+            String other = chatAccount("person" + index + "@example.com", github);
+            switch (index) {
+                case 0 -> befriend(jane, other);
+                case 1 -> chats.handle(jane, new ChatFrame.Block(github.id()));
+                case 2 -> chats.handle(other, new ChatFrame.Block(JANE_GITHUB.id()));
+                case 3 -> chats.handle(other, new ChatFrame.Settings(new Privacy(Privacy.Who.FRIENDS, Privacy.Who.ANYONE, false, true, true), Notifications.DEFAULT));
+            }
+        }
+        Statistics statistics = entities.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        assertThat(IntStream.range(0, 3).mapToLong(_ -> {
+            statistics.clear();
+            ChatFrame.Found found = only(chats.handle(jane, new ChatFrame.Find("person")), ChatFrame.Found.class);
+            assertThat(found.people()).hasSize(18);
+            assertThat(found.people()).filteredOn(person -> !person.askable()).extracting(person -> person.github().id()).containsExactly(2000L, 2001L);
+            return statistics.getPrepareStatementCount();
+        }).min().orElseThrow()).isLessThan(10);
+    }
+
+    @Test
+    void loadingAGroupPageLooksUpThePeopleWhoReactedTogether()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        List<GitHubUser> people = IntStream.range(0, 20).mapToObj(index -> new GitHubUser(2000 + index, "friend-" + index)).collect(toImmutableList());
+        for (GitHubUser person : people) {
+            befriend(jane, chatAccount(person.login() + "@example.com", person));
+        }
+        UUID group = UUID.randomUUID();
+        chats.handle(jane, new ChatFrame.NewGroup(group, "Release", people.stream().map(GitHubUser::id).toList()));
+        UUID general = chatId(group);
+        ChatFrame.Send note = send(general, "Ready?");
+        chats.handle(jane, note);
+        for (GitHubUser person : people) {
+            chats.handle(chatId(person), new ChatFrame.React(note.id(), "👍", true));
+        }
+
+        Statistics statistics = entities.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        assertThat(IntStream.range(0, 3).mapToLong(_ -> {
+            statistics.clear();
+            ChatFrame.Messages page = only(chats.handle(jane, new ChatFrame.Older(general, Optional.empty(), 100)), ChatFrame.Messages.class);
+            assertThat(page.messages().getLast().reactions().getFirst().people()).containsExactlyInAnyOrderElementsOf(people);
+            return statistics.getPrepareStatementCount();
+        }).min().orElseThrow()).isLessThan(15);
     }
 
     @Test
