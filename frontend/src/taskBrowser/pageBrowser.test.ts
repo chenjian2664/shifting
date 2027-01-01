@@ -95,7 +95,7 @@ it('tests a local form in a visible task view and refuses stale references or ac
         assert.equal(await contents.executeJavaScript('window.clicked'), false);
         await read();
         const lower = await run({ action: 'scroll', direction: 'down' });
-        assert.ok(lower.scrollY > 0);
+        assert.equal(lower.scrollY, 210);
         assert.match(lower.text, /More results/);
         const second = new Task.TaskPage(origin);
         assert.notEqual(second.view.webContents.session, contents.session);

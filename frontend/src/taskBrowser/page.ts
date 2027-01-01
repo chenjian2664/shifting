@@ -114,7 +114,8 @@ export class TaskPage {
       check();
       if (command.action === 'scroll') {
         const direction = command.direction === 'down' ? -1 : 1;
-        contents.sendInputEvent({ type: 'mouseWheel', ...at, deltaY: direction * at.y, canScroll: true });
+        // At once: a smooth scroll is still on its way when a busy Mac reads the page below.
+        contents.sendInputEvent({ type: 'mouseWheel', ...at, deltaY: direction * at.y, canScroll: true, hasPreciseScrollingDeltas: true });
       }
       else if (command.action === 'press') press(contents, command.key);
       else {
