@@ -89,6 +89,7 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
   const marks = useRef<HTMLButtonElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [visible, setVisible] = useState<ReadonlySet<Element>>(() => new Set());
   const [here, setHere] = useState<HTMLElement | null>(null);
   /** Where in the window the list opened; by keyboard, with the pointed row focused. */
   const [open, setOpen] = useState<{ y: number; focus: boolean } | null>(null);
@@ -124,6 +125,21 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
     observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-review-closed', 'data-review-comment'] });
     return () => observer.disconnect();
   }, [active]);
+
+  // The marks follow every visible comment, even while keyboard navigation holds a single destination.
+  useEffect(() => {
+    if (entries.length === 0) return;
+    const seen = new Set<Element>();
+    const observer = new IntersectionObserver(changes => {
+      for (const { target, isIntersecting } of changes) {
+        if (isIntersecting) seen.add(target);
+        else seen.delete(target);
+      }
+      setVisible(new Set(seen));
+    }, { root: scroller.current, rootMargin: '-1px 0px' });
+    for (const { key } of entries) observer.observe(key);
+    return () => observer.disconnect();
+  }, [entries]);
 
   useEffect(() => {
     const page = content.current?.parentElement;
@@ -224,14 +240,14 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
         onMouseLeave={() => setOpen(null)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(null); }}>
         <div className="review-comment-index__rail">
           <button ref={marks} type="button" className="review-comment-index__marks" aria-label={`Comment index, ${entries.length} open`} aria-expanded={open !== null}
-            onMouseEnter={event => { if (open === null) openAt(event.clientY); }}
+            onMouseMove={event => { if (open === null) openAt(event.clientY); }}
             onClick={event => {
               // The strip left of the open rows belongs to the pointed one. A key press has no pointer to open at.
               if (open !== null && pointed !== null && event.detail > 0) pick(pointed);
               else openAt(event.detail === 0 ? null : event.clientY);
             }}>
             {entries.map((entry, index) => <span key={index}
-              className={`${index === current ? 'is-here' : ''}${index > 0 && entries[index - 1].comment.group !== entry.comment.group ? ' is-first' : ''}`} />)}
+              className={`${visible.has(entry.key) ? 'is-here' : ''}${index > 0 && entries[index - 1].comment.group !== entry.comment.group ? ' is-first' : ''}`} />)}
           </button>
         </div>
         {open !== null && <section ref={dismiss} className="review-comment-index__list slate-menu" data-soft="popover" aria-label="Comments">

@@ -93,7 +93,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   /** Points at the mark at `index`. */
   const point = async (index = 0) => {
     await leave();
-    marks().dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientY: middle(marks().children[index]) })); await settle();
+    const mark = marks().children[index];
+    mark.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientY: middle(mark) })); await settle();
   };
   const leave = async () => {
     host.querySelector('.review-comment-index')?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: host })); await settle();
@@ -215,6 +216,18 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await mount(render(65));
         assert(count() === 65 && inPane() && marks().scrollHeight <= marks().clientHeight, 'Every mark must fit in the pane without scrolling');
         checkRailPosition();
+        const dash = (index: number) => getComputedStyle(marks().children[index], '::after');
+        const visible = dash(0).backgroundColor, away = dash(64).backgroundColor;
+        assert(visible !== away && dash(1).backgroundColor === visible, 'Several visible comments must be marked together');
+        assert(dash(0).width === '6px' && dash(64).width === '6px', 'Visible and offscreen comments must have equally short marks');
+        marks().children[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientY: middle(marks().children[0]) }));
+        const page = fixtureElement<HTMLElement>('.review-comment-scroll', host, 'The review must scroll');
+        page.scrollTop = page.scrollHeight;
+        await until(() => dash(0).backgroundColor === away && dash(63).backgroundColor === visible && dash(64).backgroundColor === visible,
+          'Scrolling must move the darker marks to the comments now in view');
+        assert(list() === null && dash(64).width === '6px', 'Scrolling or appearing under a still pointer must not expand the index');
+        page.scrollTop = 0;
+        await until(() => dash(0).backgroundColor === visible, 'Returning to the top must restore its marks');
         await point(64);
         const listBounds = list()?.getBoundingClientRect();
         const last = rows()[64].getBoundingClientRect();
