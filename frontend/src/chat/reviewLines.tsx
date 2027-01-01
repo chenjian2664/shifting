@@ -20,7 +20,7 @@ import { ReferenceLink } from '../pulls/MarkdownBody';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
 import { pullState } from './LinkCards';
 import { itemKey, type mentions } from './links';
-import { checksSeen } from './previews';
+import { seenChecks } from './previews';
 import { showsWork, stepOf, workPull, type WorkMessage } from './work';
 
 /**
@@ -46,7 +46,7 @@ const HAPPENED: Record<string, keyof typeof DID> = { merged: 'MERGED', closed: '
 
 /** That a pull request's checks failed since this Mac saw it, and that they pass again. */
 function checkLines(key: string): Pick<ReviewLine, 'did' | 'at' | 'checks'>[] {
-  const seen = checksSeen.get(key);
+  const seen = seenChecks(key);
   return seen === undefined ? [] : [{ did: 'FAILED', at: seen.at, checks: seen.checks }, ...seen.passedAt === undefined ? [] : [{ did: 'PASSED' as const, at: seen.passedAt }]];
 }
 
@@ -85,7 +85,7 @@ export function saidBy(line: ReviewLine, cards: readonly WorkMessage[]): WorkMes
   });
 }
 
-export const cardsIn = (messages: readonly ChatMessage[]): WorkMessage[] => messages.filter(showsWork);
+export const cardsIn = (messages: readonly ChatMessage[]): (ChatMessage & WorkMessage)[] => messages.filter(showsWork);
 
 /** The approvals under which the next step of a pull request stands: its last one that counts, unless somebody asked for changes since, or it was merged or closed. */
 export function nextSteps(lines: readonly ReviewLine[]): Set<string> {

@@ -43,12 +43,14 @@ import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatRequest
 import io.github.shiftinglabs.shifting.remote.server.entity.AccountEntity;
 import io.github.shiftinglabs.shifting.remote.server.repository.AccountRepository;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -57,6 +59,7 @@ import java.util.stream.Stream;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static java.lang.Math.toIntExact;
 import static java.util.Objects.requireNonNull;
 import static java.util.function.Function.identity;
 
@@ -71,7 +74,7 @@ class ChatReports
     private static final long DAY = 24 * 3_600_000L;
     /** A report an admin decided on goes after this long. */
     static final long KEPT = 90 * DAY;
-    /** Characters of what waits that an admin's devices hear at once: six times as many may go out, and a Mac takes no more than 6 MB. */
+    /** Waiting reports and request notes share a frame with the decisions. Each character can take six bytes of the 6 MB a Mac accepts. */
     private static final int MOST_HEARD = 500_000;
 
     private final AccountRepository accounts;
@@ -187,24 +190,20 @@ class ChatReports
                 .collect(toImmutableList());
     }
 
-    /** What an admin's devices hear of the reports. ponytail: reads through all of the last 90 days' done ones, which a server with thousands would page. */
-    Reports reports(String adminId)
+    /** An admin sees the latest decisions plus one page of older suspensions, so unrelated decisions can't crowd them out. */
+    Reports reports(String adminId, List<ChatFrame.Request> received, List<ChatFrame.Request> sent)
     {
         List<ChatReportEntity> all = reports.findByAboutIdNotAndVerdictNullOrderByReportedAtDesc(adminId, Limit.of(Reports.MOST));
         Map<String, Map<String, ImmutableList<File>>> copies = files.copies(all.stream().map(ChatReportEntity::getId).toList());
-        List<ChatReportEntity> waiting = fitting(all, copies);
-        List<ChatReportEntity> done = reports.findByAboutIdNotAndVerdictNotNullOrderByJudgedAtDesc(adminId);
-        Map<String, AccountEntity> people = accounts.findAllById(Stream.of(
-                Stream.concat(waiting.stream(), done.stream()).map(ChatReportEntity::getAboutId),
-                waiting.stream().flatMap(report -> report.getLines().stream()).map(Line::fromId),
-                waiting.stream().flatMap(report -> report.getBy().stream()).map(By::accountId),
-                done.stream().map(ChatReportEntity::getJudgedBy)).flatMap(identity()).collect(toImmutableSet())).stream()
-                .collect(toImmutableMap(AccountEntity::getId, identity()));
+        List<ChatReportEntity> waiting = fitting(all, copies, received, sent);
+        List<ChatReportEntity> recent = reports.recent(adminId, Limit.of(Reports.MOST));
+        Page<ChatReportEntity> older = recent.size() == Reports.MOST ? after(adminId, recent.getLast()) : Page.empty();
+        List<ChatReportEntity> done = Stream.concat(recent.stream(), older.stream()).collect(toImmutableList());
+        Map<String, AccountEntity> people = people(waiting, done);
         Set<String> there = messages.findAllById(waiting.stream().flatMap(report -> report.getMessageId().stream()).toList()).stream()
                 .filter(message -> !message.isDeleted())
                 .map(ChatMessageEntity::getId)
                 .collect(toImmutableSet());
-        Set<String> suspended = new HashSet<>();
         return new Reports(
                 waiting.stream()
                         .map(report -> {
@@ -221,28 +220,62 @@ class ChatReports
                                             .collect(toImmutableList()));
                         })
                         .collect(toImmutableList()),
-                done.stream()
-                        // Someone suspended is there once however many reports that ended, and as long as they can be let back in.
-                        .filter(report -> report.getVerdict().orElseThrow() != Verdict.SUSPEND || suspended.add(report.getAboutId()))
-                        .limit(Reports.MOST)
-                        .map(report -> {
-                            AccountEntity about = people.get(report.getAboutId());
-                            GitHubUser by = Optional.ofNullable(people.get(report.getJudgedBy())).flatMap(AccountEntity::getGitHub).orElse(ChatMessages.GHOST);
-                            return new Reports.Done(UUID.fromString(report.getId()), github(about), report.getVerdict().orElseThrow(), by, report.getJudgedAt(),
-                                    about.isSuspended());
-                        })
-                        .collect(toImmutableList()));
+                decisions(done, people),
+                older.hasNext() ? OptionalInt.of(remaining(older)) : OptionalInt.empty());
+    }
+
+    Optional<ChatFrame.Suspensions> suspensions(String adminId, UUID after)
+    {
+        return reports.findById(after.toString())
+                .filter(report -> report.getVerdict().isPresent() && !report.getAboutId().equals(adminId))
+                .map(report -> {
+                    Page<ChatReportEntity> page = after(adminId, report);
+                    List<ChatReportEntity> done = page.getContent();
+                    return new ChatFrame.Suspensions(after, decisions(done, people(ImmutableList.of(), done)), remaining(page));
+                });
+    }
+
+    private Page<ChatReportEntity> after(String adminId, ChatReportEntity report)
+    {
+        return reports.suspended(adminId, report.getJudgedAt(), report.getId(), PageRequest.of(0, Reports.MOST));
+    }
+
+    private static int remaining(Page<ChatReportEntity> page)
+    {
+        return toIntExact(page.getTotalElements() - page.getNumberOfElements());
+    }
+
+    private Map<String, AccountEntity> people(List<ChatReportEntity> waiting, List<ChatReportEntity> done)
+    {
+        return accounts.findAllById(Stream.of(
+                Stream.concat(waiting.stream(), done.stream()).map(ChatReportEntity::getAboutId),
+                waiting.stream().flatMap(report -> report.getLines().stream()).map(Line::fromId),
+                waiting.stream().flatMap(report -> report.getBy().stream()).map(By::accountId),
+                done.stream().map(ChatReportEntity::getJudgedBy)).flatMap(identity()).collect(toImmutableSet())).stream()
+                .collect(toImmutableMap(AccountEntity::getId, identity()));
+    }
+
+    private static List<Reports.Done> decisions(List<ChatReportEntity> done, Map<String, AccountEntity> people)
+    {
+        return done.stream().map(report -> {
+            AccountEntity about = people.get(report.getAboutId());
+            GitHubUser by = Optional.ofNullable(people.get(report.getJudgedBy())).flatMap(AccountEntity::getGitHub).orElse(ChatMessages.GHOST);
+            return new Reports.Done(UUID.fromString(report.getId()), github(about), report.getVerdict().orElseThrow(), by, report.getJudgedAt(), about.isSuspended());
+        }).collect(toImmutableList());
     }
 
     /** The first of these, up to {@link #MOST_HEARD}; the rest follow once those are decided. */
-    private static List<ChatReportEntity> fitting(List<ChatReportEntity> waiting, Map<String, Map<String, ImmutableList<File>>> copies)
+    static List<ChatReportEntity> fitting(List<ChatReportEntity> waiting, Map<String, Map<String, ImmutableList<File>>> copies,
+            List<ChatFrame.Request> received, List<ChatFrame.Request> sent)
     {
+        int notes = Stream.concat(received.stream(), sent.stream()).flatMap(request -> request.note().stream()).mapToInt(String::length).sum();
         int count = 0;
         for (int heard = 0; count < waiting.size(); count++) {
             ChatReportEntity report = waiting.get(count);
             heard += report.getLines().stream().mapToInt(line -> line.text().length()).sum() + report.getBy().size() * ChatFrame.MAX_NOTE +
                     copies.getOrDefault(report.getId(), ImmutableMap.of()).values().stream().mapToInt(ImmutableList::size).sum() * ChatFrame.MAX_FILE_NAME;
-            if (heard > MOST_HEARD) {
+            // A long list of friend requests alone mustn't prevent an admin from deciding the first report.
+            if (heard > MOST_HEARD || count > 0 && heard + notes > MOST_HEARD) {
                 break;
             }
         }

@@ -14,7 +14,7 @@
 import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { MessageSquare, MessagesSquare, UserPlus } from 'lucide-react';
 import { RemoteHostProvider, RemoteServerContents, ServerUnread, useRemoteServer, waitsForBrowser, type RemoteHost } from '@shifting/remote/renderer';
-import { pageName, SERVICE_NAME, type ChatWho } from '@shifting/remote/contracts';
+import { chatMembership, pageName, SERVICE_NAME, type ChatWho } from '@shifting/remote/contracts';
 import { Button, WaitButton } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { CloudAdds, turnOnGuide, Waiting } from '../CloudCard';
@@ -84,7 +84,9 @@ function WithCloud({ server: { status = null, now, name, busy, retrying, connect
 export function TurnOn({ server, first = false, heading }: { server: ReturnType<typeof useRemoteServer>; first?: boolean; heading?: Ref<HTMLHeadingElement> }) {
   const { status, now, name, busy, retrying, act, error, signInServer } = server;
   const signedIn = useUserProfile(!first);
-  const [who, setWho] = useState<ChatWho | null>(null);
+  const [choice, setChoice] = useState<{ owner: string; who: ChatWho } | null>(null);
+  const owner = JSON.stringify([status?.email, chatMembership(status, status?.account?.github?.id ?? 0)]);
+  const who = choice?.owner === owner ? choice.who : null;
   const [turning, setTurning] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   /** The browser asks GitHub who this person is, or GitHub named someone who has an account here already, by username. */
@@ -95,10 +97,10 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
   const from = joined ? status.account?.invitedBy : undefined;
   const nameless = joined && status.account?.connectsGitHub === true;
   const days = status?.account?.chatDays;
-  const turnOn = () => {
+  const turnOn = (githubID?: number) => {
     setTurning(true);
     setFailure(null);
-    void turnOnChat(who).then(() => { if (from !== undefined && !first) openChats(from.id); })
+    void turnOnChat(who, chatMembership(status, githubID)).then(() => { if (from !== undefined && !first) openChats(from.id); })
       .catch(reason => setFailure(errorMessage(reason))).finally(() => setTurning(false));
   };
   // Who may write to you can change while the browser is open.
@@ -112,7 +114,7 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
       if (answer === null) return;
       setAsked(answer.taken && answer.github !== undefined ? { taken: answer.github.login } : null);
       if (answer.github === undefined) setFailure('GitHub’s answer took too long. Try again.');
-      else if (!answer.taken) go.current();
+      else if (!answer.taken) go.current(answer.github.id);
     }, reason => { setAsked(null); setFailure(errorMessage(reason)); });
   };
   const trouble = failure ?? (first ? error : null);
@@ -136,7 +138,7 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
         <fieldset className="chat-group">
           <legend>{from === undefined ? 'Who can message you' : 'Who else can message you'}</legend>
           {WHO.map(({ value, label, sub }) => <label key={value} className="chat-choice">
-            <input type="radio" name="chat-who" value={value} checked={(who ?? 'shared') === value} onChange={() => setWho(value)} />
+            <input type="radio" name="chat-who" value={value} checked={(who ?? 'shared') === value} onChange={() => setChoice({ owner, who: value })} />
             <span className="chat-two"><span>{label}</span><span className="chat-muted">{sub}</span></span>
           </label>)}
         </fieldset>
@@ -152,7 +154,7 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
             <div className="chat-request__actions"><WaitButton variant="outline" size="sm" busy={busy} onClick={() => act.leave().then(left => { if (left) setAsked(null); })}>Sign out</WaitButton>
               <Button type="button" variant="ghost" size="sm" onClick={connect}>Try another GitHub account</Button></div></>
           : <div className="chat-request__actions">
-            <Button type="button" pending={turning} onClick={nameless ? connect : turnOn}>
+            <Button type="button" pending={turning} onClick={nameless ? connect : () => turnOn()}>
               {nameless && <span className="chat-on__mark" aria-hidden="true"><HostMark gitlab={false} size={16} muted /></span>}{nameless ? 'Connect GitHub and turn on chat' : 'Turn on chat'}</Button>
             {!first && <Button type="button" variant="ghost" onClick={() => window.history.back()}>Not now</Button>}
           </div>}

@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.remote.server.chat.repository;
 
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatReportEntity;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -33,7 +35,18 @@ public interface ChatReportRepository
 
     List<ChatReportEntity> findByAboutIdNotAndVerdictNullOrderByReportedAtDesc(String adminId, Limit most);
 
-    List<ChatReportEntity> findByAboutIdNotAndVerdictNotNullOrderByJudgedAtDesc(String adminId);
+    /** Suspending someone may close many reports at the same instant. Keep just the newest suspension for them. */
+    @Query("SELECT r FROM ChatReportEntity r WHERE r.aboutId <> :adminId AND r.verdict IS NOT NULL AND (r.verdict <> SUSPEND OR NOT EXISTS " +
+            "(SELECT 1 FROM ChatReportEntity n WHERE n.aboutId = r.aboutId AND n.verdict = SUSPEND " +
+            "AND (n.judgedAt > r.judgedAt OR n.judgedAt = r.judgedAt AND n.id > r.id))) ORDER BY r.judgedAt DESC, r.id DESC")
+    List<ChatReportEntity> recent(String adminId, Limit most);
+
+    /** The newest decision per suspended person, only if it follows the cursor. A newer one on an earlier page counts too. */
+    @Query("SELECT r FROM ChatReportEntity r JOIN AccountEntity a ON a.id = r.aboutId WHERE a.suspendedAt IS NOT NULL AND r.aboutId <> :adminId " +
+            "AND (r.judgedAt < :at OR r.judgedAt = :at AND r.id < :after) AND NOT EXISTS " +
+            "(SELECT 1 FROM ChatReportEntity n WHERE n.aboutId = r.aboutId AND (n.judgedAt > r.judgedAt OR n.judgedAt = r.judgedAt AND n.id > r.id)) " +
+            "ORDER BY r.judgedAt DESC, r.id DESC")
+    Page<ChatReportEntity> suspended(String adminId, long at, String after, Pageable page);
 
     List<ChatReportEntity> findByJudgedAtLessThan(long before);
 

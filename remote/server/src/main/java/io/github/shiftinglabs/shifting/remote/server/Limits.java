@@ -263,6 +263,7 @@ public class Limits
             case ChatFrame.Find ignored -> mayLookUp(accountId);
             case ChatFrame.Look ignored -> mayLookUp(accountId);
             case ChatFrame.ListFiles ignored -> mayLookUp(share(accountId, frame));
+            case ChatFrame.ListSuspensions ignored -> mayLookUp(accountId);
             case ChatFrame.Pass ignored -> mayLookUp(accountId);
             case ChatFrame.Share ignored -> {
                 String share = share(accountId, frame);

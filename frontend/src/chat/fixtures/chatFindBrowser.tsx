@@ -108,6 +108,7 @@ export async function run(): Promise<{ passed: true }> {
   document.hasFocus = () => true;
   const bridge: Record<string, unknown> = {
     getChat: async () => ({ number: 1, state: STATE }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction) => { if (action.kind === 'search' && down !== null) throw new Error(down); void serve(action); },
+    getDesktopGitHubViewer: async () => ({ accountId: 10, login: 'dana-example' }),
     fetchPullRequestDetailByRef: async (_repo: string, asked: number) => { if (asked !== 482) throw new Error('Not Found'); return PULL; },
     refreshPullRequestDetailByRef: async () => ({ full: true, detail: PULL, status: null }),
     fetchGitHubIssuePreview: async (_owner: string, _repo: string, asked: number) => { if (asked !== 482) throw new Error('Not Found'); return { title: PULL.title, body: '', author: 'dana-lee', labels: [], updatedAt: '2026-12-22T09:20:00', state: 'closed', pullRequest: true, htmlUrl: '', authorAvatarUrl: '' }; },

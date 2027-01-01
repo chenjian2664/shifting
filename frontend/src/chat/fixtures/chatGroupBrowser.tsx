@@ -16,8 +16,10 @@ import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, element, settle, textButton, until } from '../../fixtures/harness';
 import { NO_CHAT, type ChatAction, type ChatConversation, type ChatEvent, type ChatInvite, type ChatMessage, type ChatState, type ChatUpdate } from '@shifting/remote/contracts';
 import { prDetail, timelineActivity, timelineComment } from '../../pulls/fixtures/pullRequest';
-import type { ComposerItemDto } from '../../types';
+import type { ComposerItemDto, PullRequestRoute } from '../../types';
 import ChatsPage from '../ChatsPage';
+import { useReviewReceipts } from '../githubReplies';
+import { seenChecks } from '../previews';
 import '../../index.css';
 
 const DANA = { id: 1002, login: 'dana-example' };
@@ -61,6 +63,11 @@ const did: ChatAction[] = [];
 let handed: Promise<void> = Promise.resolve();
 const posted: unknown[][] = [];
 let signedIn = DANA.login;
+let accountId = 10;
+let denied = 0;
+let delayRead: Promise<void> | undefined;
+let restoreLink = true;
+const confirmations: { id: string; membership?: string }[] = [];
 let checking = Promise.resolve();
 let profileReads = 0;
 let hear: (update: ChatUpdate) => void = () => undefined;
@@ -85,14 +92,40 @@ async function reply(words: string, sentBack = true): Promise<ChatMessage> {
   return mine;
 }
 
+function Page() {
+  useReviewReceipts();
+  return <ChatsPage />;
+}
+
 async function mount() {
   Date.now = () => NOON;
   document.hasFocus = () => true;
   const bridge: Record<string, unknown> = {
-    getChat: async () => ({ number: 1, state: STATE }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction) => { did.push(action); await handed; },
-    getUserProfile: async () => { profileReads++; await checking; return { login: signedIn }; },
-    fetchPullRequestDetailByRef: async (_repo: string, asked: number) => { if (asked !== 482) throw new Error('Not Found'); return pull(); },
-    refreshPullRequestDetailByRef: async () => ({ full: true, detail: pull(), status: null }),
+    getChat: async () => ({ number: 1, state: STATE }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction, guard?: { membership: string }) => {
+      if (action.kind === 'posted') {
+        confirmations.push({ id: action.id, membership: guard?.membership });
+        if (!restoreLink) throw new Error('Chat disconnected');
+      }
+      did.push(action);
+      await handed;
+    },
+    getDesktopGitHubViewer: async () => { profileReads++; await checking; return { accountId, login: signedIn }; },
+    fetchPullRequestDetailByRef: async (_repo: string, asked: number, route?: PullRequestRoute) => {
+      if (asked !== 482) throw new Error('Not Found');
+      if (typeof route !== 'object' || route.accountId !== 10) {
+        denied++;
+        throw new Error('Not Found');
+      }
+      const detail = pull();
+      if (delayRead !== undefined) detail.checkRuns = [{ remoteId: 1, name: 'Private check', status: null, conclusion: null, detailsUrl: null, source: null,
+        startedAt: null, completedAt: new Date(NOON - 90_000).toISOString(), category: 'failing' }];
+      return detail;
+    },
+    refreshPullRequestDetailByRef: async (_repo: string, _number: number, _checks: boolean, _comments: boolean, route?: PullRequestRoute) => {
+      if (typeof route !== 'object' || route.accountId !== 10) throw new Error('Not Found');
+      await delayRead;
+      return { full: true, detail: pull(), status: null };
+    },
     replyToReviewComment: async (...args: unknown[]) => {
       posted.push(args);
       if (posted.length === 2) throw new Error(REFUSED);
@@ -113,7 +146,7 @@ async function mount() {
   window.location.hash = `#/chats/topic/${GENERAL}`;
   const { host, root: page } = createFixtureRoot('main');
   host.style.cssText = 'position:fixed;inset:0;display:block';
-  flushSync(() => page.render(<ChatsPage />));
+  flushSync(() => page.render(<Page />));
   await until(() => host.querySelector('.chat-embed .lrc') !== null, 'The review comment’s card');
 
   return host;
@@ -173,13 +206,13 @@ export async function thread(): Promise<void> {
   assert(text('.chat-thread .chat-log').includes('Per mirror, with 30 s as the default.'), 'Its replies');
   assert(!text('.chat-pane .chat-log').includes('Per mirror'), 'Which stay out of the topic');
   await until(() => document.querySelector('.chat-also') !== null, 'A review comment can be answered on GitHub too');
-  assert(text('.chat-also') === 'Also reply on GitHub, on harbor/mirror #482', `It names where: ${text('.chat-also')}`);
+  assert(text('.chat-also') === 'Also reply on GitHub as dana-example, on harbor/mirror #482', `It names where: ${text('.chat-also')}`);
 
   // GitHub takes no files from an app.
   const picked = new DataTransfer();
   picked.items.add(new File(['one'], 'waits.log'));
   box('.chat-thread').dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: picked }));
-  await until(() => text('.chat-also') === 'Also reply on GitHub, without the file', 'It says what stays here');
+  await until(() => text('.chat-also') === 'Also reply on GitHub as dana-example, without the file', 'It says what stays here');
   button('Leave out waits.log').click();
   await settle();
 
@@ -193,10 +226,12 @@ export async function thread(): Promise<void> {
   assert(posted.length === 0, 'Nothing goes to GitHub before the chat has it');
   await tell({ kind: 'messages', conversation: GENERAL, messages: [mine], gap: false });
   await until(() => last('posted') !== undefined, 'The chat hears where it went');
-  assert(JSON.stringify(posted[0]) === JSON.stringify(['harbor/mirror', 482, 77, mine.text]), `The same words, to that thread: ${JSON.stringify(posted[0])}`);
+  assert(JSON.stringify(posted[0]) === JSON.stringify(['harbor/mirror', 482, 77, mine.text, { desktopAccountId: 10 }]), `The same words, to that thread: ${JSON.stringify(posted[0])}`);
   assert(last('posted')?.id === mine.id && last('posted')?.url === 'https://github.com/harbor/mirror/pull/482#discussion_r91', `The new comment: ${JSON.stringify(last('posted'))}`);
   assert(text('.chat-thread .chat-log').includes('You also posted this to the review thread on #482'), 'A line says so');
 
+  await tell({ kind: 'messages', conversation: GENERAL, messages: [{ ...mine, change: ++number, posted: last('posted')?.url }], gap: false });
+  assert(window.localStorage.getItem(`shifting.chat-reply dana ${mine.id}`) === null, 'The chat acknowledgement clears the receipt');
   await reply('One more: the default stays 30 s.');
   await until(() => text('.chat-thread .chat-log').includes(`Not posted on GitHub: ${REFUSED}`), 'GitHub’s refusal, with why');
   assert(text('.chat-thread .chat-log').includes('One more: the default stays 30 s.') && did.filter(action => action.kind === 'posted').length === 1, 'The chat message stays, and nobody is told it’s on GitHub');
@@ -352,4 +387,109 @@ export async function joined(): Promise<void> {
   const { messages: _messages, whole: _whole, loading: _loading, threads: _threads, latest: _latest, change: _change, heard: _heard, listed: _listed, ...frame } = topic(ASKED, 'General', []);
   await tell({ kind: 'group', id: INVITE.group, name: INVITE.name, general: ASKED, people: [{ github: MIRA, admin: true }, { github: DANA, admin: false }], muted: false, pinned: false }, { kind: 'conversation', ...frame, topic: { group: INVITE.group, name: 'General', last: 0 } });
   await until(() => window.location.hash === `#/chats/topic/${ASKED}` && text('.chat-head h2') === 'retry-budgets', 'The group opens');
+}
+
+async function openReview() {
+  await mount();
+  element<HTMLButtonElement>('.slate-thread').click();
+  await until(() => last('older') !== undefined, 'The thread opens');
+  await tell({ kind: 'loading', conversation: GENERAL, thread: REVIEW.id },
+    { kind: 'messages', conversation: GENERAL, thread: REVIEW.id, messages: [EARLIER], gap: false, before: Number.MAX_SAFE_INTEGER });
+  await until(() => document.querySelector('.chat-also') !== null, 'The review comment can be answered');
+  element<HTMLInputElement>('.chat-also input').click();
+  await settle();
+}
+
+export async function changedAccount(): Promise<boolean> {
+  const previous = Promise.withResolvers<void>();
+  delayRead = previous.promise;
+  await openReview();
+  const card = () => text('.chat-thread').includes('MAX_WAIT should come from');
+  const checks = () => seenChecks('harbor/mirror#482');
+  assert(card() && checks()?.checks[0] === 'Private check', 'The first viewer sees the comment and failing check');
+  const mine = await reply('For the original sign-in.', false);
+  // Even a second profile with the same displayed login must not inherit confirmation.
+  accountId = 20;
+  await tell({ kind: 'messages', conversation: GENERAL, messages: [mine], gap: false });
+  await until(() => text('.chat-thread').includes('GitHub reply interrupted'), 'A new account ID requires review');
+  assert(posted.length === 0, 'No GitHub write under the other account');
+
+  window.dispatchEvent(new Event('shifting:github-account-changed'));
+  await until(() => denied > 0 && !card(), 'The new account cannot read the old comment');
+  previous.resolve();
+  await settle();
+  assert(!card() && checks() === undefined && !text('.chat-thread').includes('retry.ts') && document.querySelector('.chat-also') === null, 'A late refresh cannot restore the preview or reply option');
+  return true;
+}
+
+export async function discardAndCover(): Promise<boolean> {
+  await openReview();
+  const mine = await reply('Keep this in chat.', false);
+  await tell({ kind: 'unsent', id: mine.id });
+  textButton('Discard').click();
+  await settle();
+  assert(text('.chat-thread').includes('Discarded'), 'The discard can still be undone');
+  await tell({ kind: 'messages', conversation: GENERAL, messages: [mine], gap: false });
+  assert(posted.length === 0 && text('.chat-thread').includes('GitHub reply interrupted'), 'The late echo needs manual review');
+  assert(!text('.chat-thread').includes('Discarded'), 'A chat message already delivered no longer offers Undo');
+  textButton('Dismiss').click();
+  await settle();
+
+  const again = await reply('Undo before the echo.', false);
+  await tell({ kind: 'unsent', id: again.id });
+  textButton('Discard').click();
+  await settle();
+  textButton('Undo', element(`.chat-thread [id="${again.id}"]`)).click();
+  await settle();
+  await tell({ kind: 'messages', conversation: GENERAL, messages: [again], gap: false });
+  await until(() => last('posted')?.id === again.id, 'Undo restored the original choice');
+  assert(posted.at(0)?.[3] === again.text && posted.at(1) === undefined, 'Only the restored reply reached GitHub');
+
+  const url = LINK.replace('r77', 'r82');
+  await tell({ kind: 'messages', conversation: GENERAL, gap: false, messages: [{ ...EARLIER, change: ++number, posted: url }] });
+  const link = () => document.querySelector(`.chat-thread a[href="${url}"]`) !== null;
+  assert(link(), 'The GitHub link is visible with the reply');
+  const hide = async (block: boolean) => {
+    const people = STATE.people;
+    if (people === null) throw new Error('Missing people');
+    await tell({ kind: 'state', ...people, ...(block ? { blocked: [LEE, KIM].map(github => ({ github, shared: 1 })) }
+      : { reported: [EARLIER, REVIEW].map(message => ({ message: message.id, standing: 'waiting' as const })) }) });
+    assert(!link() && document.querySelector('.chat-also') === null, 'The cover hides the external link and reply option');
+  };
+  await hide(false);
+  textButton('Show', element(`.chat-thread [id="${EARLIER.id}"]`)).click();
+  await until(link, 'Showing the reply also shows its link');
+  await hide(true);
+  return true;
+}
+
+export async function loseConfirmation(): Promise<boolean> {
+  await openReview();
+  restoreLink = false;
+  const mine = await reply('Save only the confirmed link.');
+  await until(() => confirmations.length === 1, 'First confirmation was attempted');
+  assert(posted.length === 1 && last('posted') === undefined, 'GitHub succeeded but chat missed the link');
+  window.sessionStorage.setItem('confirm-message', JSON.stringify(mine));
+  return true;
+}
+
+export async function retryConfirmation(): Promise<void> {
+  const mine = JSON.parse(window.sessionStorage.getItem('confirm-message') ?? 'null') as ChatMessage;
+  const key = `shifting.chat-reply dana ${mine.id}`;
+  const url = LINK.replace('r77', 'r91');
+  const elsewhere = `shifting.chat-reply second ${ID(990)}`;
+  window.localStorage.setItem(elsewhere, JSON.stringify({ url }));
+  await mount();
+  await until(() => last('posted')?.id === mine.id, 'The link is retried without opening its thread');
+  assert(last('posted')?.url === url && confirmations[0].membership === 'dana' && confirmations.length === 1, 'Only the original enrollment can confirm its link');
+  assert(window.localStorage.getItem(key) !== null, 'Sending the link is not acknowledgement');
+  const { id, status, members, topic, unread, mentions, muted, pinned } = STATE.conversations[GENERAL];
+  const reconnect = () => tell({ kind: 'link', link: 'connecting' }, { kind: 'run' }, { kind: 'link', link: 'connected' },
+    { kind: 'group', ...STATE.groups[GROUP] }, { kind: 'conversation', id, status, members, topic, unread, mentions, muted, pinned }, { kind: 'caughtUp' });
+  await reconnect();
+  const attempts = () => confirmations.length;
+  assert(attempts() === 2, 'Reconnect retries a missing acknowledgement');
+  await tell({ kind: 'messages', conversation: GENERAL, gap: false, messages: [{ ...mine, posted: url, change: ++number }] });
+  await reconnect();
+  assert(window.localStorage.getItem(key) === null && attempts() === 2 && posted.length === 0, 'Acknowledgement ends retries, with no GitHub write on restart');
 }

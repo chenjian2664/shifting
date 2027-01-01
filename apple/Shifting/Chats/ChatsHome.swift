@@ -316,6 +316,7 @@ private struct TurnOnChat: View {
         chats.turnOn(who: who)
       }
       .buttonStyle(SlateButtonStyle(wide: true))
+      .onChange(of: chats.enrollment) { who = nil }
       Text("With chat on in Shifting on your Mac, people also see how many public GitHub repositories you share. The server keeps your messages\(chats.days.map { " for \(ChatText.span($0))" } ?? ""), and whoever runs it can read them. Nothing is posted to GitHub.")
         .slateCaption()
     }

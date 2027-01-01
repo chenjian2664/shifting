@@ -17,6 +17,7 @@ import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { errorMessage } from '../errorMessage';
 import type { GitHubReference } from '../githubReference';
 import { threadRootId } from '../pulls/diffComments';
+import { usePullRequestBridge } from '../pulls/PullRequestWorkspace';
 import { ResolveButton } from '../pulls/ReviewThreadCard';
 import { say } from '../said';
 import type { PullRequestDetailDto, PullTimelinePayloadDto } from '../types';
@@ -25,14 +26,18 @@ import { readNow } from './previews';
 import { isOpen, same, useYou } from './StartInChat';
 
 /** Resolves a review thread for everyone, or takes that back. The repository goes by the name it has now, whatever a link calls it. */
-export async function resolveThread({ repo, number }: PullRequestDetailDto, payload: PullTimelinePayloadDto, resolved: boolean): Promise<void> {
-  const root = threadRootId({ payload });
-  if (root === null) throw new Error('GitHub doesn’t have this comment any more.');
-  await window.bridge.setReviewThreadResolved(repo, number, root, resolved);
+export function useResolveThread() {
+  const bridge = usePullRequestBridge();
+  return async ({ repo, number }: PullRequestDetailDto, payload: PullTimelinePayloadDto, resolved: boolean): Promise<void> => {
+    const root = threadRootId({ payload });
+    if (root === null) throw new Error('GitHub doesn’t have this comment any more.');
+    await bridge.setReviewThreadResolved(repo, number, root, resolved);
+  };
 }
 
 /** How a comment's thread stands, and changing it. It says so once GitHub took it, and stays so until the pull request is read again. */
 export function useResolve(reference: GitHubReference, detail: PullRequestDetailDto, payload: PullTimelinePayloadDto) {
+  const resolveThread = useResolveThread();
   const { busy, error, run } = useAsyncAction();
   const [wanted, setWanted] = useState(false);
   const [took, setTook] = useState<{ payload: PullTimelinePayloadDto; resolved: boolean } | null>(null);

@@ -183,6 +183,24 @@ export async function around(): Promise<void> {
   assert(document.querySelector('dialog[open]') === null, 'It closed');
 }
 
+export async function removedReply(): Promise<void> {
+  const image = picture('reply.png', 900, 580);
+  const reply = say(6, SAM, '10:09', 'A reply', [image], { thread: TOLD[1].id });
+  const files = [{ ...shared(reply, image), thread: TOLD[1].id, under: TOLD[1].number }, ...PICTURES];
+  const page = { kind: 'listedFiles' as const, which: 'pictures' as const, in: GROUP, page: 0, count: files.length, files };
+  await tell(page);
+  const gallery = () => element('.chat-links__pictures');
+  await click(button('Open reply.png', gallery()));
+  assert(dialog().getAttribute('aria-label') === 'Image preview reply.png', 'A picture from an unopened thread');
+  const rests = controlTimers(10_000);
+  await tell({ kind: 'messages', conversation: GENERAL, gap: false, messages: [{ ...reply, text: '', deleted: true, files: undefined, change: 11 }, { ...TOLD[1], change: 12 }] });
+  assert(document.querySelector('dialog[open]') === null && !gallery().querySelector('[title="reply.png"]'), 'Deleting the reply closes the viewer and removes the tile');
+  assert(rests.tick() === 1, 'The list refreshes for an unopened thread');
+  rests.restore();
+  await tell(page);
+  assert(!gallery().querySelector('[title="reply.png"]'), 'A late page cannot restore the deleted picture');
+}
+
 export async function huge(): Promise<void> {
   await click(button('Open dialog.png', row(TOLD[3])));
   await until(() => texts('.agt-image-viewer__toolbar [role=status]').includes('Original unavailable'), 'One that takes gigabytes isn’t drawn');
@@ -246,6 +264,35 @@ export async function stop(): Promise<void> {
   await click(textButton('Try again'));
   same(last('send'), { ...sent, files: sent?.files?.filter((_, index) => index !== 1) }, 'The rest again, and no more than the message');
   await tell({ kind: 'discard', id: sent?.id ?? '' });
+}
+
+export async function restore(): Promise<void> {
+  changeInput(field(), 'Keep this draft');
+  for (const attach of [true, false]) {
+    const id = ID(++messages);
+    const message = { id, conversation: TALK, replyTo: state.conversations[TALK].messages[0].id, text: 'The log from yesterday', files: [LOG], sentAt: NOON };
+    await tell({ kind: 'sending', message }, { kind: 'unsent', id, missingFiles: true });
+    await click(textButton('Edit and resend'));
+    const box = dialog();
+    const send = textButton('Send', box);
+    same([element<HTMLTextAreaElement>('textarea', box).value, send.disabled], [message.text, true], 'The original words wait for a choice about the missing file');
+    if (attach) {
+      const picker = element<HTMLInputElement>('input[type=file]', box);
+      picker.click = () => undefined;
+      await click(textButton('Attach again', box));
+      picker.files = carrying(new File(['updated'], 'updated.txt')).files;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    else await click(textButton('Leave out', box));
+    await until(() => !send.disabled && box.getAttribute('aria-busy') === 'false', 'Ready after choosing what to do with the file');
+    await click(send);
+    await until(() => !document.querySelector('dialog[open]'), `Closed on resend, attached ${attach}. ${box.textContent}`);
+    const sent = last('send');
+    same([sent?.id, sent?.conversation, sent?.replyTo, sent?.text, sent?.files?.map(file => file.name) ?? []], [id, TALK, message.replyTo, message.text, attach ? ['updated.txt'] : []], 'The same message and recipient');
+    same([did.filter(action => action.kind === 'send' && action.id === id).length, field().value], [1, 'Keep this draft'], 'Sent once without replacing the other draft');
+    await tell({ kind: 'discard', id });
+  }
+  changeInput(field(), '');
 }
 
 export async function refuse(): Promise<void> {

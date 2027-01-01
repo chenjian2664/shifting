@@ -95,7 +95,7 @@ function chatOf(you: typeof SAM, now: number, messages: ChatMessage[], group = G
   const other = you === SAM ? JANE : SAM;
   const read = (all: ChatMessage[]) => all.filter(({ sentAt }) => sentAt <= now);
   const [here, there] = [read(messages), read(group)];
-  return { ...NO_CHAT, link: 'connected', people: { privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: false },
+  return { ...NO_CHAT, membership: you.login, link: 'connected', people: { privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: false },
     friends: [{ github: other, shared: 3 }], incoming: [], outgoing: [], blocked: [], work: true },
   groups: { [TEAM_ID]: { id: TEAM_ID, name: 'owner/repo', general: GENERAL, muted: false, pinned: true, listed: true, people: TEAM.map(github => ({ github, admin: github === SAM })) } },
   conversations: Object.fromEntries([talk(TALK_ID, [{ github: you, read: here.at(-1)?.number ?? 0 }, { github: other, read: here.at(-1)?.number ?? 0 }], here, { pinned: true }),
@@ -151,6 +151,7 @@ export async function start(): Promise<void> {
   host.style.cssText = 'position:fixed;inset:0;display:block';
   const bridge: Record<string, unknown> = {
     getChat: async () => ({ number: 1, state }), chat: async () => undefined, getGitHubUserProfile: async () => null, listWorkspaces: async () => [{ id: 'repo', monitoredOwner: 'owner', monitoredRepo: 'repo' }],
+    getDesktopGitHubViewer: async () => ({ accountId: 10, login: 'dana-example' }),
     fetchPullRequestDetailByRef: async (_repo: string, number: number) => { if (number === 99) throw new Error('Not Found'); return pull(number, Date.now(), more); }, fetchGitHubIssuePreview: async () => { throw new Error('Not Found'); },
     refreshPullRequestDetailByRef: async (_repo: string, number: number) => ({ full: true, detail: pull(number, Date.now(), more), status: null }),
     getModelSettings: async () => SETTINGS, refreshModelSettings: async () => SETTINGS, fetchMergeMode: async () => ({ mergeQueue: false }), fetchLocalMerge: async () => null,
@@ -291,7 +292,7 @@ export async function resolvedIt(): Promise<void> {
   }
   assert(calledWith('resolve').length === before + 1, `Asked once: ${JSON.stringify(calledWith('resolve'))}`);
   await until(() => stands() === 'resolved' && offers().endsWith('Unresolve'), `It says so: ${offers()}`);
-  assert(JSON.stringify(calledWith('resolve').at(-1)) === JSON.stringify(['owner/repo', 41, 42, true]) && thread42().querySelector('[role=alert]') === null, `What GitHub was asked: ${JSON.stringify(calledWith('resolve'))}`);
+  assert(JSON.stringify(calledWith('resolve').at(-1)) === JSON.stringify(['owner/repo', 41, 42, true, { accountId: 10 }]) && thread42().querySelector('[role=alert]') === null, `What GitHub was asked: ${JSON.stringify(calledWith('resolve'))}`);
   await until(() => text('.chat-links').includes('jane-example on #41 · Resolved'), 'And so does the row beside the chat');
   const back = textButton('Unresolve', thread42());
   back.blur();

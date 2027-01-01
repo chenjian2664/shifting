@@ -78,7 +78,8 @@ struct ChatFixButton: View {
       .foregroundStyle(Slate.mutedForeground).frame(minHeight: 32)
     } else if !resolved, let facts = chats.github.item(item, store: store), facts.state == .open, facts.author.caseInsensitiveCompare(chats.me?.login ?? "") == .orderedSame, !places.isEmpty {
       button(String(localized: "Fix")) {
-        overlays.sheet { ChatFixSheet(item: item, id: id, author: author, branch: facts.branch, conversation: conversation, places: places) }
+        let destination = chats.sharing(in: conversation)
+        overlays.sheet { ChatFixSheet(item: item, id: id, author: author, branch: facts.branch, destination: destination, places: places) }
       }
     }
   }
@@ -115,17 +116,23 @@ struct ChatCardLink: ButtonStyle {
   }
 }
 
-/// Whether your progress goes to a chat, as it was last left there: off the first time.
-enum ChatSharing {
+/// The destination shown for a review or a fix. A topic's ID is the same for everyone in it.
+struct ChatSharing: Equatable {
+  let owner: CompanionServer.ChatEnrollment
+  let conversation: UUID
   private static let key = "chatShares"
 
-  static func isOn(_ conversation: UUID, _ defaults: UserDefaults = .standard) -> Bool {
-    (defaults.stringArray(forKey: key) ?? []).contains(conversation.uuidString)
+  private var preference: String {
+    "\(owner.server) \(owner.account) \(owner.github) \(owner.device) \(owner.joinedAt) \(conversation)"
   }
 
-  static func keep(_ conversation: UUID, _ on: Bool, _ defaults: UserDefaults = .standard) {
-    let others = (defaults.stringArray(forKey: key) ?? []).filter { $0 != conversation.uuidString }
-    defaults.set(Array((others + (on ? [conversation.uuidString] : [])).suffix(100)), forKey: key)
+  func isOn(_ defaults: UserDefaults) -> Bool {
+    (defaults.stringArray(forKey: Self.key) ?? []).contains(preference)
+  }
+
+  func keep(_ on: Bool, _ defaults: UserDefaults) {
+    let others = (defaults.stringArray(forKey: Self.key) ?? []).filter { $0 != preference }
+    defaults.set(Array((others + (on ? [preference] : [])).suffix(100)), forKey: Self.key)
   }
 }
 
@@ -157,7 +164,7 @@ struct ChatFixSheet: View {
   let id: Int64
   let author: String
   var branch: String?
-  let conversation: UUID
+  let destination: ChatSharing?
   let places: [WatchedRepository]
   @State private var mac: UUID?
   @State private var agent: String?
@@ -171,7 +178,7 @@ struct ChatFixSheet: View {
     let feed = Feed(store: store, sync: sync)
     let mac = feed.mac(place.macID)
     // A task host runs no chat, so nothing there could show it.
-    let canShare = chats.state.people?.work == true && !mac.isHost
+    let chat = mac.isHost ? nil : chats.audience(destination, from: place.macID)
     VStack(alignment: .leading, spacing: 12) {
       SheetTitle(text: String(localized: "Fix this comment"))
       Text(branch.map { String(localized: "It starts with \(author)’s comment and works on \($0), the branch of #\(String(item.number)).") } ?? String(localized: "It starts with \(author)’s comment and works on the branch of #\(String(item.number))."))
@@ -190,12 +197,13 @@ struct ChatFixSheet: View {
         }
       }
       .background(Slate.muted, in: RoundedRectangle(cornerRadius: Slate.insetRadius))
-      if canShare {
-        ChatShareToggle(name: chats.state.conversations[conversation].map(chats.state.place) ?? author, on: Binding { shares ?? ChatSharing.isOn(conversation) } set: { shares = $0 })
+      if let chat {
+        ChatShareToggle(name: chats.state.place(of: chat), on: Binding { shares ?? chats.sharesProgress(destination) } set: { shares = $0 })
       }
-      Button(task == nil ? "Start task" : "Send to the agent") { start(place, task == nil ? chosen?.id : nil, share: canShare && shares ?? ChatSharing.isOn(conversation), mac.name) }
+      Button(task == nil ? "Start task" : "Send to the agent") { start(place, task == nil ? chosen?.id : nil, chat == nil ? nil : destination, mac.name) }
         .buttonStyle(SlateButtonStyle(wide: true)).disabled(task == nil && chosen == nil)
     }
+    .onChange(of: chat?.id) { shares = nil }
   }
 
   private func fact(_ title: String, _ value: String, agent: String? = nil, picks: Bool = false) -> some View {
@@ -228,13 +236,12 @@ struct ChatFixSheet: View {
     }
   }
 
-  private func start(_ place: WatchedRepository, _ agent: String?, share: Bool, _ mac: String) {
-    ChatSharing.keep(conversation, share)
-    let whom = chats.state.person(named: author, in: conversation).map { [$0.id] } ?? []
-    let operation = RemoteOperation.fixComments(workspaceID: place.id, number: Int64(item.number), comments: [id], agent: agent,
-                                                share: share ? WorkShare(conversation: conversation, pull: "\(item.repository)#\(item.number)", comments: [id], whom: whom) : nil)
+  private func start(_ place: WatchedRepository, _ agent: String?, _ destination: ChatSharing?, _ mac: String) {
+    let on = shares ?? chats.sharesProgress(destination)
     overlays.dismiss()
     Task {
+      let share = chats.progress(destination, on: on, from: place.macID, item: item, for: author, comments: [id])
+      let operation = RemoteOperation.fixComments(workspaceID: place.id, number: Int64(item.number), comments: [id], agent: agent, share: share)
       if await CardSender(store: store, sync: sync, overlays: overlays).send(operation, to: place.macID) {
         overlays.show(toast: String(localized: "Sent to \(mac)"))
       }

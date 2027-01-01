@@ -73,6 +73,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Taken;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Welcome;
 import io.github.shiftinglabs.shifting.remote.protocol.SignedPayload;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats;
+import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatReportEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatBlockRepository;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatConversationRepository;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatFriendRepository;
@@ -2159,6 +2160,28 @@ class TestServerSocket
     }
 
     @Test
+    void unblockingRestoresTheRequestWithOnlyWhatTheRecipientCouldSee()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        chats.handle(sam, new ChatFrame.Settings(new Privacy(Privacy.Who.ANYONE, Privacy.Who.ANYONE, true, true, true), Notifications.DEFAULT));
+        UUID conversation = told(chats.handle(jane, send(SAM_GITHUB, "Hi Sam")), sam, ChatFrame.Conversation.class).getFirst().id();
+        Chats.Handled blocked = chats.handle(sam, new ChatFrame.Block(JANE_GITHUB.id()));
+        assertThat(told(blocked, sam, ChatFrame.Conversation.class)).extracting(ChatFrame.Conversation::status).containsExactly(Status.HIDDEN);
+        assertThat(told(blocked, sam, ChatFrame.Messages.class)).isEmpty();
+        chats.handle(jane, send(conversation, "Are you there?"));
+
+        Chats.Handled unblocked = chats.handle(sam, new ChatFrame.Unblock(JANE_GITHUB.id()));
+        assertThat(told(unblocked, jane, ChatFrame.class)).isEmpty();
+        assertThat(unblocked.alerts()).isEmpty();
+        assertThat(told(unblocked, sam, ChatFrame.Conversation.class)).extracting(ChatFrame.Conversation::status).containsExactly(Status.REQUEST);
+        List<ChatFrame> heard = told(unblocked, sam, ChatFrame.class);
+        assertThat(heard).containsExactlyElementsOf(chats.catchUp(sam, conversation, Optional.empty()));
+        assertThat(notes(heard)).extracting(ChatFrame.Message::text).containsExactly("Hi Sam");
+        assertThat(told(chats.handle(sam, new ChatFrame.Unblock(JANE_GITHUB.id())), sam, ChatFrame.class)).isEmpty();
+    }
+
+    @Test
     void aFirstMessageToSomeoneWhoTakesOnlyFriendsAsksToBeOneAndComesOnceTheyAccept()
     {
         String jane = chatAccount(JANE, JANE_GITHUB);
@@ -2558,6 +2581,37 @@ class TestServerSocket
     }
 
     @Test
+    void changingABlockUpdatesMutedTopicsAndDirectPinsOnlyForThePersonWhoChangedIt()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        befriend(jane, sam);
+        ChatFrame.Send direct = send(SAM_GITHUB, "Release notes");
+        UUID conversation = told(chats.handle(jane, direct), sam, ChatFrame.Messages.class).getFirst().conversation();
+        assertThat(told(chats.handle(jane, new ChatFrame.Pin(direct.id(), true)), sam, ChatFrame.Pins.class).getFirst().pins()).hasSize(1);
+        UUID group = UUID.randomUUID();
+        chats.handle(jane, new ChatFrame.NewGroup(group, "Release", ImmutableList.of(SAM_GITHUB.id())));
+        UUID topic = chatId(group);
+        chats.handle(jane, new ChatFrame.NewTopic(UUID.randomUUID(), group, "Planning"));
+        chats.handle(sam, new ChatFrame.Mute(group, true));
+        Chats.Handled named = chats.handle(jane, send(topic, "@sam-example ready?"));
+        assertThat(told(named, sam, ChatFrame.Conversation.class).getFirst().mentions()).isOne();
+
+        for (ChatFrame action : ImmutableList.of(new ChatFrame.Block(JANE_GITHUB.id()), new ChatFrame.Unblock(JANE_GITHUB.id()))) {
+            Chats.Handled changed = chats.handle(sam, action);
+            assertThat(told(changed, jane, ChatFrame.class)).isEmpty();
+            assertThat(told(changed, sam, ChatFrame.Conversation.class)).extracting(ChatFrame.Conversation::id).containsExactlyInAnyOrder(conversation, topic);
+            ChatFrame.Conversation count = (ChatFrame.Conversation) chats.catchUp(sam, topic, Optional.empty()).getFirst();
+            ChatFrame.Pins pins = (ChatFrame.Pins) chats.catchUp(sam, conversation, Optional.empty()).getLast();
+            assertThat(told(changed, sam, ChatFrame.class)).contains(count, pins);
+            assertThat(count.muted()).isTrue();
+            assertThat(count.mentions()).isZero();
+            assertThat(count.unread()).isEqualTo(action instanceof ChatFrame.Block ? 0 : 1);
+            assertThat(pins.pins()).hasSize(action instanceof ChatFrame.Block ? 0 : 1);
+        }
+    }
+
+    @Test
     void aPinnedMessageShowsForEveryoneThereAndAPinnedChatOnlyForWhoPinnedIt()
     {
         String jane = chatAccount(JANE, JANE_GITHUB);
@@ -2877,6 +2931,79 @@ class TestServerSocket
     }
 
     @Test
+    void anAdminCanLetSomeoneBackInAfterMoreThanAPageOfOtherDecisions()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        String admin = chatAccount(ADMIN, ADMIN_GITHUB);
+        AccountEntity account = accounts.findById(admin).orElseThrow();
+        account.admin(true);
+        accounts.save(account);
+        chats.handle(jane, reportPerson(SAM_GITHUB, "Spam"));
+        UUID report = reports(admin).waiting().getFirst().id();
+        chats.handle(admin, new Judge(report, Verdict.SUSPEND));
+
+        clock.advance(Duration.ofDays(1));
+        long now = clock.millis();
+        chatReports.saveAll(IntStream.rangeClosed(0, Reports.MOST).mapToObj(index -> {
+            ChatReportEntity other = new ChatReportEntity(jane, Optional.empty(), Optional.empty(), ImmutableList.of(), now);
+            other.judge(Verdict.DISMISS, admin, now + index);
+            return other;
+        }).toList());
+        List<Reports.Done> done = reports(admin).done();
+        assertThat(done).hasSize(Reports.MOST + 1);
+        assertThat(done).filteredOn(Reports.Done::suspended).extracting(Reports.Done::id).containsExactly(report);
+        assertThat(done.getLast().about()).isEqualTo(SAM_GITHUB);
+        chats.handle(admin, new Judge(done.getLast().id(), Verdict.LET_IN));
+        assertThat(accounts.findById(sam).orElseThrow().isSuspended()).isFalse();
+        assertThat(reports(admin).done()).hasSize(Reports.MOST).noneMatch(Reports.Done::suspended);
+    }
+
+    @Test
+    void onlyAdminsCanPageThroughEveryActiveSuspensionEvenWhenTheyShareATimestamp()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String admin = chatAccount(ADMIN, ADMIN_GITHUB);
+        AccountEntity account = accounts.findById(admin).orElseThrow();
+        account.admin(true);
+        accounts.save(account);
+        long now = clock.millis();
+        List<AccountEntity> suspended = accounts.saveAll(IntStream.rangeClosed(0, ChatFrame.MAX_LISTED).mapToObj(index -> {
+            AccountEntity person = new AccountEntity(UUID.randomUUID(), "person" + index + "@example.com", false, UUID.randomUUID(), now);
+            person.github(new GitHubUser(2000 + index, "person-" + index));
+            person.suspend(now);
+            return person;
+        }).toList());
+        // Two reports ended with the first person's suspension.
+        chatReports.saveAll(Stream.concat(suspended.stream(), Stream.of(suspended.getFirst())).map(person -> {
+            ChatReportEntity report = new ChatReportEntity(person.getId(), Optional.empty(), Optional.empty(), ImmutableList.of(), now);
+            report.judge(Verdict.SUSPEND, admin, now);
+            return report;
+        }).toList());
+
+        Reports first = reports(admin);
+        assertThat(first.done()).hasSize(2 * Reports.MOST);
+        int left = first.remaining().orElseThrow();
+        assertThat(left).isEqualTo(suspended.size() - first.done().size());
+        UUID after = first.done().getLast().id();
+        assertThat(chats.handle(jane, new ChatFrame.ListSuspensions(after)).answers()).isEmpty();
+        assertThat(chats.handle(admin, new ChatFrame.ListSuspensions(UUID.randomUUID())).answers()).isEmpty();
+        ImmutableList.Builder<Reports.Done> all = ImmutableList.<Reports.Done>builder().addAll(first.done());
+        while (left > 0) {
+            ChatFrame.Suspensions page = only(chats.handle(admin, new ChatFrame.ListSuspensions(after)), ChatFrame.Suspensions.class);
+            assertThat(page.after()).isEqualTo(after);
+            assertThat(page.done()).hasSize(Math.min(left, Reports.MOST));
+            all.addAll(page.done());
+            after = page.done().getLast().id();
+            left -= page.done().size();
+            assertThat(page.remaining()).isEqualTo(left);
+        }
+        assertThat(all.build()).extracting(Reports.Done::about).hasSize(suspended.size()).doesNotHaveDuplicates();
+        chats.handle(admin, new Judge(after, Verdict.LET_IN));
+        assertThat(reports(admin).remaining().orElseThrow()).isEqualTo(first.remaining().orElseThrow() - 1);
+    }
+
+    @Test
     void offensiveWordsAreMarkedAndAPushShowsThemOnlyFromAFriend()
     {
         String jane = chatAccount(JANE, JANE_GITHUB);
@@ -3017,6 +3144,30 @@ class TestServerSocket
         // Muted, a direct chat stays quiet.
         chats.handle(jane, new ChatFrame.Mute(conversation, true));
         assertThat(chats.share(sam, device, new ChatFrame.Share(UUID.randomUUID(), conversation, pushed)).alerts()).isEmpty();
+    }
+
+    @Test
+    void finishingWorkDoesNotRingSomeoneWhoHidTheConversationOrTopic()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        befriend(jane, sam);
+        UUID conversation = told(chats.handle(jane, send(SAM_GITHUB, "Please check this")), sam, ChatFrame.Messages.class).getFirst().conversation();
+        UUID group = UUID.randomUUID();
+        UUID topic = UUID.randomUUID();
+        chats.handle(jane, new ChatFrame.NewGroup(group, "Release", ImmutableList.of(SAM_GITHUB.id())));
+        chats.handle(jane, new ChatFrame.NewTopic(topic, group, "Tests"));
+        UUID device = UUID.randomUUID();
+        for (UUID id : ImmutableList.of(conversation, topic)) {
+            UUID card = UUID.randomUUID();
+            Chats.Handled started = chats.share(sam, device, new ChatFrame.Share(card, id, fix(goesOn(What.READ), step(What.START))));
+            assertThat(told(started, jane, ChatFrame.Messages.class)).hasSize(1);
+            chats.handle(jane, new ChatFrame.Hide(id));
+            Chats.Handled finished = chats.share(sam, device, new ChatFrame.Share(card, id, fix(ended(How.DONE), step(What.START), pushed(1))));
+            assertThat(told(finished, sam, ChatFrame.Messages.class)).hasSize(1);
+            assertThat(told(finished, jane, ChatFrame.class)).isEmpty();
+            assertThat(finished.alerts()).isEmpty();
+        }
     }
 
     @Test

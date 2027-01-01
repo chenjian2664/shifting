@@ -235,6 +235,40 @@ it('goes on with what hadn’t gone when Shifting last ran, for the same person 
   for (const { feed } of [first, second, other, third]) feed.close();
 });
 
+it.each([false, true])('replaces a restored file message once in the same thread, with a new file: %s', async attach => {
+  const disk: { kept: Partial<ChatUnsent> } = { kept: {} };
+  const thread = messages(1).messages[0].id;
+  const original = { kind: 'send', id: WORDS, conversation: TALK, thread, replyTo: thread, text: 'The log' };
+  const first = connect(4096, disk);
+  await first.connected('one');
+  await first.says(people, talk(), messages(1), { kind: 'caughtUp' });
+  first.drop();
+  await first.feed.hint();
+  first.feed.files.give(LOG.id, new Uint8Array(LOG.size));
+  await first.feed.act({ ...original, files: [LOG] });
+  first.feed.close();
+
+  const { feed, connected, says, sent } = connect(4096, disk);
+  await connected('two');
+  await says(people, talk(), messages(1), { kind: 'caughtUp' });
+  expect(feed.now.outbox).toMatchObject([{ id: WORDS, text: original.text, unsent: true, missingFiles: true }]);
+  const guard = { membership: feed.membershipId, retry: true };
+  const action = attach ? { ...original, files: [PICTURE] } : original;
+  if (attach) feed.files.give(PICTURE.id, new Uint8Array(PICTURE.size));
+  await expect(feed.act(action, { ...guard, membership: 'other' })).rejects.toThrow('account changed');
+  await expect(feed.act({ ...action, thread: TALK }, guard)).rejects.toThrow('no longer waiting');
+  await feed.act(action, guard);
+  await expect(feed.act(action, guard)).rejects.toThrow('no longer waiting');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.filter(({ kind }) => kind === 'send')).toEqual([action]);
+  expect(disk.kept.messages).toHaveLength(1);
+  await says(messages(2, JANE, { id: WORDS, thread, text: original.text }));
+  expect(feed.now.outbox).toEqual([]);
+  expect(disk.kept).toEqual({});
+  await expect(feed.act(action, guard)).rejects.toThrow('no longer waiting');
+  feed.close();
+});
+
 it('keeps unsent messages and files with the same server key and device membership', async () => {
   const disk: { kept: Partial<ChatUnsent> } = { kept: {} };
   const membership = { key: 'a'.repeat(64), joinedAt: 10 };
@@ -654,7 +688,7 @@ it('keeps the memo sealed on the server and open here, and opens what waited onc
   expect([memo().messages[1], memo().pins[0].message]).toEqual([1, 2].map(() => expect.objectContaining({ text: 'Tuesday’s log', files: [LOG] }) as unknown));
   // Among the files they sent it goes by its name, and one of a note further back by none.
   const row = { conversation: MEMO, message: WORDS, number: 2, from: JANE, sentAt: 2 };
-  await says({ kind: 'listedFiles', which: 'mine', page: 0, count: 2, files: [{ ...row, file: { id: LOG.id, name: 'sealed', size: 42 } }, { ...row, file: { id: PICTURE.id, name: 'sealed', size: 49 } }] });
+  await says({ kind: 'listedFiles', which: 'mine', page: 0, count: 2, files: [{ ...row, file: { id: LOG.id, name: 'sealed', size: 42 } }, { ...row, message: messages(3).messages[0].id, number: 3, file: { id: PICTURE.id, name: 'sealed', size: 49 } }] });
   expect(feed.snapshot().state.files['mine '].files.map(({ file, to }) => [file.name, to])).toEqual([['ci-retry.log', 'Memo'], ['A file in your memo', 'Memo']]);
   expect(notify).not.toHaveBeenCalled();
 

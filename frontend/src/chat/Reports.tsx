@@ -51,6 +51,9 @@ export default function Reports() {
   const [picked, setPicked] = useState<string | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const { waiting, done } = people?.reports ?? { waiting: [], done: [] };
+  const after = people?.reports?.remaining ? done.at(-1)?.id : undefined;
+  const newest = new Map<number, string>();
+  for (const report of done) if (!newest.has(report.about.id)) newest.set(report.about.id, report.id);
   const chosen = waiting.find(report => report.id === picked) ?? waiting[0];
   const now = Date.now();
   const canSuspend = ({ about, suspended }: ChatReport | ChatJudged) => !suspended && people?.admins?.includes(about.id) !== true;
@@ -85,14 +88,15 @@ export default function Reports() {
       </div>}
       {done.length > 0 && <div className="chat-group chat-reports__done">
         <h2>Done</h2>
-        {done.map((report, index) => <div key={report.id} className="chat-server">
+        {done.map(report => <div key={report.id} className="chat-server">
           <Avatar login={report.about.login} size={24} />
           <span className="chat-two"><span>{report.about.login} <span className="chat-muted">· {report.by.id === you ? 'you' : report.by.login} {DID[report.verdict]} {day(report.at, now)}</span></span></span>
           {/* The newest about someone says what can still be done about them. */}
-          {done.findIndex(each => each.about.id === report.about.id) !== index ? null
+          {newest.get(report.about.id) !== report.id ? null
             : report.suspended ? <WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'judge', report: report.id, verdict: 'letIn' })}>Let back in</WaitButton>
               : report.verdict === 'delete' && canSuspend(report) && suspend(report)}
         </div>)}
+        {after !== undefined && <WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'listSuspensions', after })}>Show older suspensions</WaitButton>}
       </div>}
     </section>
     {chosen !== undefined && <aside className="chat-side" aria-label={chosen.about.login}>

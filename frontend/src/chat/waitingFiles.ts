@@ -47,6 +47,11 @@ function put(key: string, files: readonly WaitingFile[]): void {
 
 export const useWaitingFiles = (key: string): readonly WaitingFile[] => useSyncExternalStore(subscribe, () => held(key), () => NONE);
 
+export function clearFiles(key: string): void {
+  for (const { url } of held(key)) if (url !== undefined) URL.revokeObjectURL(url);
+  put(key, NONE);
+}
+
 export function leaveOut(key: string, id: string): void {
   for (const file of held(key)) if (file.id === id && file.url !== undefined) URL.revokeObjectURL(file.url);
   put(key, held(key).filter(file => file.id !== id));
@@ -99,8 +104,7 @@ export function takeFiles(key: string): { files: ChatFile[]; given: () => Promis
   const session = chatSession();
   const all = held(key);
   const taken = all.flatMap(file => file.ready ?? []);
-  for (const { url } of all) if (url !== undefined) URL.revokeObjectURL(url);
-  put(key, NONE);
+  clearFiles(key);
   return { files: taken.map(each => each.file), given: async () => {
     for (const { file, bytes, small } of taken) {
       const contents = await bytesOf(bytes), preview = small && await bytesOf(small);

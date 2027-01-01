@@ -242,20 +242,20 @@ class ChatGroups
             known.filter(message -> ChatMessages.changes(message, accountId, share)).ifPresent(message -> {
                 Optional<WorkNews> news = WorkNews.of(talk.github(accountId).orElseThrow().login(), message.getWork().orElseThrow(), share.work());
                 message.show(share.work(), deviceId, now);
-                changed(topic, message, out);
-                news.ifPresent(end -> alert(accountId, message, topic, end, out));
+                List<ChatMemberEntity> seats = changed(topic, message, out);
+                news.ifPresent(end -> alert(accountId, message, topic, seats, end, out));
             });
         });
         return found.isPresent();
     }
 
-    /** The phones of those this work is for hear its end, unless they blocked whose it is or hear of no mentions. */
-    private void alert(String accountId, ChatMessageEntity message, ChatConversationEntity topic, WorkNews end, Out out)
+    /** The phones of those this work is for hear its end if they still list the topic, hear mentions and haven't blocked its author. */
+    private void alert(String accountId, ChatMessageEntity message, ChatConversationEntity topic, List<ChatMemberEntity> seats, WorkNews end, Out out)
     {
         Set<String> blockers = talk.blockers(ImmutableSet.of(accountId)).get(accountId);
         Set<Long> whom = ImmutableSet.copyOf(message.getWork().orElseThrow().whom());
         String group = group(topic).getName();
-        githubs(members.findByConversationId(topic.getId()).stream().map(ChatMemberEntity::getAccountId).toList()).forEach((id, person) -> {
+        githubs(seats.stream().filter(ChatMemberEntity::isListed).map(ChatMemberEntity::getAccountId).toList()).forEach((id, person) -> {
             if (!id.equals(accountId) && whom.contains(person.id()) && !blockers.contains(id) &&
                     people.findById(id).orElseGet(() -> new ChatPersonEntity(id)).notifications().mentions()) {
                 out.alerts.add(new Alert(id, UUID.fromString(topic.getId()), UUID.fromString(message.getId()), end.from(), Optional.of(group), Optional.of(end.text())));
@@ -276,6 +276,12 @@ class ChatGroups
             }
         });
         return topic.isPresent();
+    }
+
+    /** Refresh only the topics where what the other person wrote could change an unread or mention count. */
+    void blockChanged(String accountId, String otherId, Out out)
+    {
+        members.unreadFrom(accountId, otherId).forEach(unread -> out.tells.addAll(views(unread.topic(), ImmutableList.of(unread.seat()))));
     }
 
     /** What a person set of a group for themselves; false when it's no group of theirs. */

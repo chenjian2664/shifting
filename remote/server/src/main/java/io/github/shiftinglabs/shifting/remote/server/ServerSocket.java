@@ -1078,7 +1078,9 @@ public class ServerSocket
         long answered = 0;
         for (ChatFrame answer : handled.answers()) {
             String text = text(new Chat(answer));
-            sendPrivate(connection, text, sender);
+            // An admin can lose the role while the page waits behind other writes.
+            boolean adminOnly = answer instanceof ChatFrame.Suspensions;
+            sendPrivate(connection, text, sender, now -> sender.isSame(now) && (!adminOnly || now.admin()));
             answered += text.length();
         }
         told(sender, frame, answered, handled);

@@ -58,6 +58,7 @@ import io.github.shiftinglabs.shifting.core.domain.RepositoryMetadataSnapshot;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.DiscussionProbe;
+import io.github.shiftinglabs.shifting.core.hosting.HostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.HostingCacheTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingCapabilities;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
@@ -921,6 +922,21 @@ public class PullRequestService
             return prepareRead(stored.orElseThrow(), repo, number);
         }
         return requestRead(desktop.orElseGet(credentialService::captureHostingRead), repo, number);
+    }
+
+    public HostingAccount desktopViewer()
+    {
+        return connections.account(credentialService.captureHostingRead());
+    }
+
+    /** A deferred chat reply belongs to the sign-in the user saw, even when another account reads this stored request. */
+    public PullRequestRead prepareDesktopRead(long expectedAccountId, String repo, int number)
+    {
+        HostingReadSession session = credentialService.captureHostingRead();
+        if (session.accountId() != expectedAccountId) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The GitHub account changed. Check the review thread before replying.");
+        }
+        return requestRead(session, repo, number);
     }
 
     public PullRequestRead prepareRead(PullRequestRoute routing, String repo, int number)

@@ -31,14 +31,27 @@ private struct ShowsChatFile: ViewModifier {
   let chat: UUID?
   let thread: UUID?
   @State private var reading: URL?
+  @State private var opened: ChatSharedFile?
 
   func body(content: Content) -> some View {
     content
       .fullScreenCover(item: Binding { shared?.file.picture == nil ? nil : shared } set: { shared = $0 }) { ChatPictureViewer(start: $0, chat: chat, thread: thread) }
       .onChange(of: shared) { _, now in
-        guard let file = now?.file, file.picture == nil else { return }
+        guard let now, now.file.picture == nil else { return }
         shared = nil
-        chats.load(file, overlays) { reading = try await file.readable(at: $0) }
+        guard chats.state.canOpen(now) else { return }
+        opened = now
+        chats.load(now.file, overlays) {
+          let url = try await now.file.readable(at: $0)
+          guard opened == now, chats.state.canOpen(now) else { return }
+          reading = url
+        }
+      }
+      .onChange(of: opened.map(chats.state.canOpen)) { _, available in
+        if available == false {
+          opened = nil
+          reading = nil
+        }
       }
       .quickLookPreview($reading)
   }

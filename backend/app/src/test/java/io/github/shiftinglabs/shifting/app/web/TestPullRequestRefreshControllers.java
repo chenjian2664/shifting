@@ -51,6 +51,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestDetailRefresh;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
 import io.github.shiftinglabs.shifting.core.domain.Workspace.Topology;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
+import io.github.shiftinglabs.shifting.core.hosting.HostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.HostingCapabilities;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
@@ -722,6 +723,34 @@ class TestPullRequestRefreshControllers
 
         verify(pullRequests).editComment(read("owner/repo", 7), "review_comment", 41L, "Edited");
         verifyNoMoreInteractions(ignoreStubs(pullRequests));
+    }
+
+    @Test
+    void aDeferredReplyRequiresTheSignInShownAtConfirmation()
+            throws Exception
+    {
+        PullRequestService pullRequests = mock(PullRequestService.class);
+        MockMvc mvc = routed(new PullRequestController(pullRequests, mock(PullRequestRefreshService.class))).build();
+        PullRequestRead desktop = read("owner/repo", 7);
+        when(pullRequests.desktopViewer()).thenReturn(new HostingAccount(10, 1, "100", "me"));
+        when(pullRequests.prepareDesktopRead(10, "owner/repo", 7)).thenReturn(desktop);
+        when(pullRequests.replyToReviewComment(desktop, 41L, "Reply")).thenReturn(detail());
+
+        mvc.perform(get("/prs/desktop-viewer"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountId").value(10))
+                .andExpect(jsonPath("$.login").value("me"));
+        mvc.perform(post("/prs/review-comments/41/replies")
+                        .queryParam("repo", "owner/repo")
+                        .queryParam("number", "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"body":"Reply","desktopAccountId":10}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.number").value(7));
+        verify(pullRequests).replyToReviewComment(desktop, 41L, "Reply");
+        verify(pullRequests, never()).prepareRead(any(PullRequestRoute.class), anyString(), anyInt());
     }
 
     @Test

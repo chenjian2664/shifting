@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetailRefresh;
 import io.github.shiftinglabs.shifting.core.domain.RepoUser;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryLabel;
+import io.github.shiftinglabs.shifting.core.hosting.HostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.PostedPicture;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -412,15 +413,30 @@ public class PullRequestController
         pullRequests.rerunFailedChecks(pullRequests.prepareRead(route, repo, number));
     }
 
+    public record DesktopViewer(long accountId, String login) {}
+
+    @GetMapping("/prs/desktop-viewer")
+    public DesktopViewer desktopViewer()
+    {
+        HostingAccount account = pullRequests.desktopViewer();
+        return new DesktopViewer(account.id(), account.login());
+    }
+
+    public record ReviewReplyRequest(String body, Optional<Long> desktopAccountId) {}
+
     @PostMapping("/prs/review-comments/{commentId}/replies")
     public PullRequestDetail replyToReviewComment(
             @RequestParam("repo") String repo,
             @RequestParam("number") int number,
             @PathVariable("commentId") long commentId,
-            @RequestBody CommentRequest request,
+            @RequestBody ReviewReplyRequest request,
             PullRequestRoute route)
     {
-        return pullRequests.replyToReviewComment(pullRequests.prepareRead(route, repo, number), commentId, request.body());
+        checkArgument(request.desktopAccountId().isEmpty() || (route.accountId().isEmpty() && route.workspaceId().isEmpty()), "Conflicting reply accounts");
+        PullRequestRead read = request.desktopAccountId()
+                .map(id -> pullRequests.prepareDesktopRead(id, repo, number))
+                .orElseGet(() -> pullRequests.prepareRead(route, repo, number));
+        return pullRequests.replyToReviewComment(read, commentId, request.body());
     }
 
     @PostMapping("/prs/review-comments/{commentId}/resolution")

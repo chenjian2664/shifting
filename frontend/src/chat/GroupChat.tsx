@@ -13,7 +13,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, EyeOff, Hash, LogOut, MessageSquare, PanelRight, Pencil, Plus, UsersRound, X } from 'lucide-react';
-import type { ChatConversation, ChatGroup, ChatMessage } from '@shifting/remote/contracts';
+import { hiddenBy, type ChatConversation, type ChatGroup, type ChatMessage } from '@shifting/remote/contracts';
 import { badgeCount, plural, refText } from '@shifting/ui/displayText';
 import { Button, ChannelAvatar } from '@shifting/ui/slate';
 import { openGitHubReference, type GitHubReference } from '../githubReference';
@@ -24,14 +24,13 @@ import { PinsPanel, SearchPanel } from './Beside';
 import { NewTopic } from './ChatDialogs';
 import { useChat, useChatAct } from './chatStore';
 import { BackToChats, BesideButtons, ChatPane, earlyChat, foldedItems, keepItems } from './DirectChat';
-import { useUserProfile } from '../settings/ProfilePage';
 import { threadStart } from './githubReplies';
 import GroupDetails from './GroupDetails';
 import InThisChat from './InThisChat';
 import { ItemIcon, linkedComment, stateWord } from './LinkCards';
 import { linksOf, topicAbout } from './links';
 import { calls, cleaned, nothingIn, routeOf, topicsOf } from './model';
-import { usePreview, usePreviews } from './previews';
+import { usePreview, usePreviews, usePreviewViewer } from './previews';
 import { useFindHere } from './search';
 import { Talk } from './Talk';
 import { useComing } from './useComing';
@@ -153,14 +152,15 @@ function TopicIcon({ reference }: { reference: GitHubReference }) {
 function Thread({ under, topic, group, people, admin, onClose }: { under: ChatMessage; topic: ChatConversation; group: ChatGroup; people: ChatMessage['from'][] | undefined; admin: boolean; onClose: () => void }) {
   const [also, setAlso] = useState<string | null>(null);
   const previewOf = usePreviews();
-  const comments = linksOf(under).filter(link => link.kind === 'comment');
+  const hidden = useChat(state => hiddenBy(state.people, topic, under));
+  const comments = hidden === null ? linksOf(under).filter(link => link.kind === 'comment') : [];
   const link = comments.length === 1 ? comments[0] : undefined;
   const preview = link && previewOf(link.reference);
-  const login = useUserProfile(link !== undefined)?.login;
+  const viewer = usePreviewViewer();
   // Only a comment you can read is one you can answer; its card in the thread reads it.
   const start = link !== undefined && preview?.kind === 'pull' ? threadStart(linkedComment(preview.detail, link.comment)?.payload) : null;
   const pull = link && `${link.reference.owner}/${link.reference.repo} #${link.reference.number}`;
-  const target = `${login} ${pull} ${start} ${link?.comment}`;
+  const target = `${viewer?.accountId} ${pull} ${start} ${link?.comment}`;
   // You ticked it for that one alone, and whoever wrote the message can still change what it links.
   if (also !== null && also !== target) setAlso(null);
   const name = topic.topic?.name ?? '';
@@ -174,8 +174,8 @@ function Thread({ under, topic, group, people, admin, onClose }: { under: ChatMe
       <Button type="button" variant="ghost" size="icon-sm" aria-label="Close thread" title="Close thread" onClick={onClose}><X size={16} aria-hidden="true" /></Button>
     </header>
     <Talk name={name} conversation={topic} under={under} people={people} admin={admin} deleting="It goes for everyone in the group." empty="No replies yet." placeholder="Reply in thread"
-      end={link === undefined || start === null || login === undefined ? undefined : <label className="chat-also" title="Posts the same words to this review thread on GitHub, as you">
-        <input type="checkbox" checked={also !== null} onChange={event => setAlso(event.target.checked ? target : null)} />Also reply on GitHub, {alone}</label>}
-      review={also === target && link !== undefined && start !== null && login !== undefined ? { login, reference: link.reference, comment: link.comment, start } : undefined} />
+      end={link === undefined || start === null || viewer === undefined ? undefined : <label className="chat-also" title={`Posts the same words to this review thread on GitHub as ${viewer.login}`}>
+        <input type="checkbox" checked={also !== null} onChange={event => setAlso(event.target.checked ? target : null)} />Also reply on GitHub as {viewer.login}, {alone}</label>}
+      review={also === target && link !== undefined && start !== null && viewer !== undefined ? { ...viewer, reference: link.reference, comment: link.comment, start } : undefined} />
   </aside>;
 }

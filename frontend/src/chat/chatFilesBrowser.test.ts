@@ -31,11 +31,13 @@ it('shows pictures and files in a chat, adds and sends them, covers a strangerâ€
       await capture('files-viewer');
       await step('around');
       await step('huge');
+      await step('removedReply');
       await step('add');
       await capture('files-add');
       await step('send');
       await capture('files-sending');
       await step('stop');
+      await step('restore');
       await step('refuse');
       await capture('files-refused');
       await step('full');

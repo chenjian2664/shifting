@@ -4086,6 +4086,31 @@ class TestPullRequestService
     }
 
     @Test
+    void deferredReplyUsesTheConfirmedDesktopAccountEvenWhenAnotherAccountReadsTheStoredRequest()
+    {
+        lenient().when(store.findIdByRepoAndNumber("owner/repo", 7)).thenReturn(Optional.of(12L));
+        lenient().when(requests.readingAccounts(ImmutableSet.of(12L))).thenReturn(ImmutableMap.of(12L, ImmutableSet.of(11L)));
+        when(store.findByHostingRepository(20, 7)).thenReturn(Optional.of(storedPullRequest()));
+        when(detailStore.find(12L)).thenReturn(Optional.of(stored()));
+        when(writes.replyToReviewComment("pat", PullRequestRef.of("owner", "repo", 7), 99L, "fixed")).thenReturn(reviewComment(100L, 99L));
+
+        HostingAccount viewer = service.desktopViewer();
+        assertThat(viewer.id()).isEqualTo(10L);
+        service.replyToReviewComment(service.prepareDesktopRead(viewer.id(), "owner/repo", 7), 99L, "fixed");
+
+        verify(writes).replyToReviewComment("pat", PullRequestRef.of("owner", "repo", 7), 99L, "fixed");
+        verify(requests, never()).readingAccounts(anySet());
+    }
+
+    @Test
+    void refusesADeferredReplyAfterTheDesktopAccountChanges()
+    {
+        assertThatThrownBy(() -> service.prepareDesktopRead(11, "owner/repo", 7))
+                .isInstanceOfSatisfying(ResponseStatusException.class, failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verifyNoInteractions(writes, gitHub);
+    }
+
+    @Test
     void aReplyWithoutItsStoredThreadReadsThePullRequestAgain()
     {
         when(store.findByHostingRepository(20, 7)).thenReturn(Optional.of(storedPullRequest()));

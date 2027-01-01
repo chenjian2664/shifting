@@ -36,20 +36,21 @@ const PICTURES = 6;
 /** Everything the messages held here link, but the ones kept from you, the last mentioned first, and the chat's pictures and files; nothing when there are none. */
 export default function InThisChat({ conversation }: { conversation: ChatConversation }) {
   const people = useChat(state => state.people);
+  const visible = useMemo(() => conversation.messages.filter(message => hiddenBy(people, conversation, message) === null), [conversation, people]);
   const links = useMemo(() => {
     const newest = new Map<string, ChatLink>();
-    for (const message of [...conversation.messages].reverse()) {
-      if (hiddenBy(people, conversation, message) === null) for (const link of linksOf(message)) if (!newest.has(link.key)) newest.set(link.key, link);
+    for (let i = visible.length - 1; i >= 0; i--) {
+      for (const link of linksOf(visible[i])) if (!newest.has(link.key)) newest.set(link.key, link);
     }
     return [...newest.values()];
-  }, [conversation, people]);
+  }, [visible]);
   // An address can say issue for a pull request, so an item moves to its own group once it's read.
   const previewOf = usePreviews();
   const { pictures, others } = useSharedFiles(conversation);
   if (links.length === 0 && (pictures?.count ?? 0) + (others?.count ?? 0) === 0) return null;
   const items = (kind: 'pull' | 'issue') => links.filter(link => link.kind === 'item' && (previewOf(link.reference)?.kind ?? link.reference.kind) === kind);
   return <aside className="chat-side chat-links" aria-label={conversation.memo ? 'In your memo' : 'In this chat'}>
-    <Group title="Pull requests" links={items('pull')} conversation={conversation.memo ? undefined : conversation} />
+    <Group title="Pull requests" links={items('pull')} messages={conversation.memo ? undefined : visible} />
     <Group title="Issues" links={items('issue')} />
     <Group title="Review comments" links={links.filter(link => link.kind === 'comment')} />
     <Group title="Links" links={links.filter(link => link.kind === 'page')} />
@@ -104,19 +105,19 @@ function More({ list: { which, in: place, page, files, count }, shown, all, onAl
   </>;
 }
 
-function Group({ title, links, conversation }: { title: string; links: ChatLink[]; /** With it, each pull request unfolds what happened with it here. */ conversation?: ChatConversation }) {
+function Group({ title, links, messages }: { title: string; links: ChatLink[]; /** With them, each pull request unfolds what happened with it here. */ messages?: ChatConversation['messages'] }) {
   const [all, setAll] = useState(false);
   return links.length > 0 && <section className="chat-links__group">
     <h2>{title}</h2>
     {(all ? links : links.slice(0, SHOWN)).map(link => link.kind === 'page'
       ? <button key={link.key} type="button" className="chat-pick" title={link.href} onClick={() => void openWebLink(link.href)}>
         <Link size={16} aria-hidden="true" /><Words title={link.title} under={link.where} /></button>
-      : <ItemRow key={link.key} link={link} conversation={conversation} />)}
+      : <ItemRow key={link.key} link={link} messages={messages} />)}
     {links.length > SHOWN && <Button type="button" variant="ghost" size="sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${links.length}`}</Button>}
   </section>;
 }
 
-function ItemRow({ link, conversation }: { link: Exclude<ChatLink, { kind: 'page' }>; conversation: ChatConversation | undefined }) {
+function ItemRow({ link, messages }: { link: Exclude<ChatLink, { kind: 'page' }>; messages: ChatConversation['messages'] | undefined }) {
   const row = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const { reference } = link;
@@ -136,11 +137,11 @@ function ItemRow({ link, conversation }: { link: Exclude<ChatLink, { kind: 'page
           : <Words title={(preview.kind === 'pull' ? preview.detail.title : preview.issue.title) ?? name} under={`${name} · ${stateWord(preview)}`} />}
     {link.kind === 'item' && detail !== null && <CheckCounts checks={checkTotals(detail.checkRuns)} failedFirst />}
   </button>;
-  if (conversation === undefined || detail === null) return item;
+  if (messages === undefined || detail === null) return item;
   const label = open ? 'Hide what happened' : 'Show what happened';
   return <><div className="chat-links__pull">{item}<Button type="button" variant="ghost" size="icon-sm" aria-expanded={open} aria-label={`${label} with #${reference.number}`} title={label} onClick={() => setOpen(!open)}>
     {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}</Button></div>
-    {open && <PullStory messages={conversation.messages} reference={reference} detail={detail} />}</>;
+    {open && <PullStory messages={messages} reference={reference} detail={detail} />}</>;
 }
 
 function Words({ title, under }: { title: string; under?: string }) {

@@ -61,7 +61,7 @@ export type ChatPeople = {
   contact?: string;
   reported?: ChatReported[];
   /** For an admin alone, the newest first. */
-  reports?: { waiting: ChatReport[]; done: ChatJudged[] };
+  reports?: { waiting: ChatReport[]; done: ChatJudged[]; remaining?: number };
   /** The bytes your files take on the server, and the most they may. A server without it takes no files. */
   room?: { used: number; most: number };
   /** The conversation you're alone in, for what you keep for yourself. Your devices seal what's in it, so the server can't read it. */
@@ -196,6 +196,7 @@ export type ChatAction =
   | { kind: 'report'; message?: string; githubID?: number; reason: ChatReason; note?: string; block: boolean }
   /** An admin's word on a report; `letIn` ends a suspension. */
   | { kind: 'judge'; report: string; verdict: ChatVerdict | 'letIn' }
+  | { kind: 'listSuspensions'; after: string }
   /** To a conversation, or to a person you have none with yet, who gets no files. */
   | { kind: 'send'; id: string; conversation?: string; githubID?: number; text: string; files?: ChatFile[]; replyTo?: string; thread?: string }
   | { kind: 'edit'; id: string; text: string }
@@ -239,6 +240,7 @@ export type ChatFrame =
   /** All of them, the last pinned first. */
   | { kind: 'pins'; conversation: string; pins: ChatPin[] }
   | ({ kind: 'searched' } & ChatSearched)
+  | { kind: 'suspensions'; after: string; done: ChatJudged[]; remaining: number }
   | ({ kind: 'listedFiles' } & ChatFileList)
   /** What this Mac shows the server with each file it sends or gets, which main keeps to itself. */
   | { kind: 'passed'; token: string }
@@ -255,7 +257,7 @@ export type ChatSearched = { query: string; in?: string; page: number; hits: Cha
 export type ChatRefusal = 'room' | 'disk' | 'day';
 /** A message of yours the server hasn't sent back yet; `unsent` once it should have. `there` says how much of each of its files has got there. */
 export type ChatOutgoing = { id: string; conversation?: string; githubID?: number; text: string; files?: ChatFile[]; replyTo?: string; thread?: string; sentAt: number; unsent: boolean;
-  there?: Record<string, number>; why?: ChatRefusal };
+  there?: Record<string, number>; why?: ChatRefusal; missingFiles?: boolean };
 export type ChatLink = 'unknown' | 'off' | 'connecting' | 'connected' | 'unsupported' | 'suspended';
 
 /** What happens to a chat: a frame, or this Mac's own part. A `run` starts with each connection, after which the server says what was missed. */
@@ -269,7 +271,7 @@ export type ChatEvent = Exclude<ChatFrame, { kind: 'passed' }>
   | { kind: 'uploaded'; id: string; file: string; there: number }
   /** A message left with nothing goes with its last file. */
   | { kind: 'leftOut'; id: string; file: string }
-  | { kind: 'unsent'; id: string; why?: ChatRefusal }
+  | { kind: 'unsent'; id: string; why?: ChatRefusal; missingFiles?: boolean }
   | { kind: 'discard'; id: string }
   | { kind: 'memoDevices'; devices: ChatMemoDevice[] };
 
@@ -285,6 +287,9 @@ export type ChatConversation = ConversationFrame & {
   pins: ChatPin[];
   /** The threads opened here, by the message each is under; `messages` leaves out what's in a thread. */
   threads: Record<string, ChatThread>;
+  /** Lists have no revision. Remember the file IDs a message still carries even if its thread isn't open. */
+  fileUpdates?: Record<string, { change: number; files: string[] }>;
+  fileRevision?: number;
   /** The highest message number heard, in a thread or not. */
   latest: number;
   /** Every change up to here is held, so a catch-up asks for what's after it. */
@@ -418,6 +423,15 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
       return put({ ...state, people }, { ...(held?.memo === true ? held : EMPTY), id: memo.conversation, memo: true, status: 'open',
         members: [{ github: memo.github }], unread: 0, mentions: 0, muted: false, pinned: false, listed: true }, own);
     }
+    case 'suspensions': {
+      const { people } = state;
+      const reports = people?.reports;
+      // A fresh state replaces all pages, including when this person is no longer an admin.
+      if (!people || !reports?.remaining || reports.done.at(-1)?.id !== event.after) return state;
+      const known = new Set(reports.done.map(each => each.about.id));
+      const older = event.done.filter(each => each.suspended && !known.has(each.about.id));
+      return { ...state, people: { ...people, reports: { ...reports, done: [...reports.done, ...older], remaining: older.length ? event.remaining : 0 } } };
+    }
     case 'found':
       return { ...state, found: { query: event.query, people: event.people } };
     case 'conversation': {
@@ -434,10 +448,11 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
     }
     case 'messages': {
       const held = state.conversations[event.conversation];
-      const outbox = state.outbox.filter(waiting => !event.messages.some(message => message.id === waiting.id));
+      if (held === undefined) return state;
+      const outbox = acknowledged(state.outbox, held, event.messages);
       const searched = updateSearch(state.searched, event);
-      const next = outbox.length === state.outbox.length && searched === state.searched ? state : { ...state, outbox, searched };
-      return held === undefined ? next : put(next, received(held, event, state.catching), own);
+      const next = received(held, event, state.catching);
+      return updateFiles(put({ ...state, outbox, searched }, next, own), held, event, own);
     }
     case 'pins': {
       const held = state.conversations[event.conversation];
@@ -472,7 +487,7 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
       const files = [...page.page === 0 ? [] : held.files, ...page.files.filter(each => !known.has(each.file.id))];
       // Past the last page there's no more to ask for, whatever came or went meanwhile.
       const lists = owned(state.files, own);
-      lists[key] = { ...page, count: page.files.length === 0 ? files.length : page.count, files };
+      lists[key] = visibleFiles(state, { ...page, count: page.files.length === 0 ? files.length : page.count, files });
       return { ...state, files: lists };
     }
     case 'caughtUp':
@@ -518,12 +533,64 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
         return files.length > 0 ? [{ ...waiting, files }] : waiting.text === '' ? [] : [{ ...waiting, files: undefined }];
       }) };
     case 'unsent':
-      return { ...state, outbox: state.outbox.map(waiting => waiting.id === event.id ? { ...waiting, unsent: true, why: event.why } : waiting) };
+      return { ...state, outbox: state.outbox.map(waiting => waiting.id === event.id ? { ...waiting, unsent: true, why: event.why, missingFiles: event.missingFiles } : waiting) };
     case 'discard':
       return { ...state, outbox: state.outbox.filter(waiting => waiting.id !== event.id) };
     case 'memoDevices':
       return { ...state, memoDevices: event.devices };
   }
+}
+
+function acknowledged(outbox: ChatOutgoing[], held: ChatConversation, messages: ChatMessage[]): ChatOutgoing[] {
+  if (outbox.length === 0) return outbox;
+  const [me, other] = held.members;
+  const sent = new Map(messages.filter(message => message.from.id === me?.github.id).map(message => [message.id, message]));
+  if (sent.size === 0) return outbox;
+  const rest = outbox.filter(waiting => {
+    const echo = sent.get(waiting.id);
+    if (echo === undefined || echo.thread !== waiting.thread) return true;
+    return waiting.conversation !== undefined ? waiting.conversation !== held.id : held.topic !== undefined || waiting.githubID !== other?.github.id;
+  });
+  return rest.length === outbox.length ? outbox : rest;
+}
+
+/** A live message can remove files even from a thread whose replies aren't held. Apply that news to all three lists. */
+function updateFiles(state: ChatState, before: ChatConversation, event: Extract<ChatFrame, { kind: 'messages' }>, own: WeakSet<object>): ChatState {
+  let updates = before.fileUpdates;
+  let updated = false;
+  let changed = false;
+  for (const message of event.messages) {
+    const { id, change, deleted, thread, files } = message;
+    const prior = updates?.[id];
+    if (prior !== undefined && prior.change >= change || message.sealed !== undefined) continue;
+    if (!deleted && files === undefined && prior === undefined && (event.before !== undefined || thread === undefined && message.number > before.latest)) continue;
+    const remaining = deleted ? [] : files?.map(file => file.id) ?? [];
+    updates = owned(updates ?? {}, own);
+    updates[id] = { change, files: remaining };
+    updated = true;
+    if (thread !== undefined && (prior === undefined || prior.files.join() !== remaining.join())) changed = true;
+  }
+  if (!updated) return state;
+  const held = state.conversations[before.id];
+  const next = put(state, { ...held, fileUpdates: updates, fileRevision: (held.fileRevision ?? 0) + Number(changed) }, own);
+  let files = next.files;
+  for (const which of ['pictures', 'others', 'mine'] as const) {
+    const key = filesKey({ which, in: which === 'mine' ? undefined : held.topic?.group ?? held.id });
+    const list = files[key];
+    if (list === undefined) continue;
+    const visible = visibleFiles(next, list);
+    if (visible === list) continue;
+    files = owned(files, own);
+    files[key] = visible;
+  }
+  return { ...next, files };
+}
+
+export const fileRemoved = (held: ChatConversation | undefined, { message, file }: ChatSharedFile): boolean => held?.fileUpdates?.[message]?.files.includes(file.id) === false;
+
+function visibleFiles(state: ChatState, list: ChatFileList): ChatFileList {
+  const files = list.files.filter(each => !fileRemoved(state.conversations[each.conversation], each));
+  return files.length === list.files.length ? list : { ...list, files, count: files.length + Math.max(0, list.count - list.files.length) };
 }
 
 function updatedHit(hit: ChatHit, message: ChatMessage | undefined, query: string): ChatHit[] {
@@ -680,7 +747,7 @@ const passed = (check: Check, value: unknown): unknown => {
   }
 };
 /** A list of things that stand alone: one this version can't read is left out, and never costs the others that came with it. */
-const readable = (check: Check): Check => value => (list(each => passed(check, each))(value) as unknown[]).filter(each => each !== null);
+const readable = (check: Check, most?: number): Check => value => (list(each => passed(check, each), most)(value) as unknown[]).filter(each => each !== null);
 const maybe = (check: Check): Check => value => value === undefined ? undefined : check(value);
 const fields = (shape: Record<string, Check>, strict = false): Check => value => {
   const given = kept(value, typeof value === 'object' && value !== null && !Array.isArray(value)) as Record<string, unknown>;
@@ -720,6 +787,7 @@ const ACTIONS: Record<ChatAction['kind'], Record<string, Check>> = {
   unblock: person,
   report: { message: maybe(uuid), githubID: maybe(whole(1)), reason, note: maybe(words(MOST_NOTE)), block: flag },
   judge: { report: uuid, verdict: oneOf('delete', 'suspend', 'dismiss', 'letIn') },
+  listSuspensions: { after: uuid },
   send: { id: uuid, conversation: maybe(uuid), githubID: maybe(whole(1)), text: text(MOST_TEXT), files: maybe(list(file(true), MOST_FILES)), replyTo: maybe(uuid), thread: maybe(uuid) },
   edit: { id: uuid, text: words(MOST_TEXT) },
   delete: { id: uuid },
@@ -773,11 +841,12 @@ const reporters: Check = value => {
   const read = readable(fields({ github: user, reason, note: maybe(text(MOST_NOTE)), at: whole(0) }))(value) as unknown[];
   return kept(read, read.length > 0);
 };
+const judged = fields({ id: uuid, about: user, verdict: oneOf('delete', 'suspend', 'dismiss'), by: user, at: whole(0), suspended: flag });
 const reports = fields({
   waiting: readable(fields({ id: uuid, about: user, joinedAt: whole(0), groups: whole(0), suspended: flag,
     subject: oneOf('message', 'deleted', 'request', 'person'), where: maybe(fields({ group: name, topic: name })),
     said: list(fields({ from: user, text: text(MOST_TEXT), files, sentAt: whole(0) })), by: reporters })),
-  done: readable(fields({ id: uuid, about: user, verdict: oneOf('delete', 'suspend', 'dismiss'), by: user, at: whole(0), suspended: flag })),
+  done: readable(judged), remaining: maybe(whole(0)),
 });
 const FRAMES: Record<ChatFrame['kind'], Record<string, Check>> = {
   found: { query: pattern(CHAT_QUERY), people: list(fields({ ...someone, askable: flag })) },
@@ -789,6 +858,7 @@ const FRAMES: Record<ChatFrame['kind'], Record<string, Check>> = {
   messages: { ...conversation, thread: maybe(uuid), gap: flag, before: maybe(cursor), messages: readable(message) },
   pins: { ...conversation, pins: readable(fields({ message, by: user, at: whole(0) })) },
   searched: { query: words(MOST_SEARCH), in: maybe(uuid), page: whole(0), hits: readable(fields({ ...conversation, message, under: maybe(whole(1)) })), more: flag },
+  suspensions: { after: uuid, done: readable(judged, 100), remaining: whole(0) },
   listedFiles: { which, in: maybe(uuid), page: whole(0), count: whole(0),
     files: readable(fields({ file: file(false), ...conversation, message: uuid, number: whole(1), thread: maybe(uuid), under: maybe(whole(1)), from: user, sentAt: whole(0), to: maybe(words(MOST_NAME)) })) },
   passed: { token: pattern(/^[A-Za-z0-9_-]{43}$/) },

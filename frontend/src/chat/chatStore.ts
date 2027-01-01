@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { applied, NO_CHAT, type ChatAction, type ChatMessage, type ChatNotifications, type ChatPrivacy, type ChatState, type ChatUpdate, type ChatWho } from '@shifting/remote/contracts';
+import { applied, chatMembershipId, NO_CHAT, type ChatAction, type ChatEvent, type ChatMembership, type ChatMessage, type ChatNotifications, type ChatPrivacy, type ChatState, type ChatUpdate, type ChatWho } from '@shifting/remote/contracts';
 import { errorMessage } from '../errorMessage';
 import { keptMap } from '../home/keptMap';
 import { createListeners } from '../listeners';
@@ -28,13 +28,30 @@ let started = false;
 const { subscribe: listen, notify } = createListeners();
 const reset = createListeners();
 export const onChatReset = reset.subscribe;
+const listeners = new Set<(event: ChatEvent) => void>();
+export function onChatEvent(listener: (event: ChatEvent) => void): () => void {
+  start();
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 let session = 0;
 export const chatSession = (): number => session;
 export const currentChat = (): ChatState => state;
 type Delivery = { conversation: string; message: ChatMessage };
 const deliveries = new Map<string, (delivery: Delivery | null) => void>();
 /** Who may message you, as chosen when chat was turned on, until the server says so, too: a connection, or Shifting, can end before it heard. */
-const chosen = keptMap('shifting.chat-who', 1, (value): value is ChatWho => value === 'friends' || value === 'shared' || value === 'anyone');
+type Choice = { membership: string; messages: ChatWho };
+const chosen = keptMap('shifting.chat-who', 1, (value): value is Choice => typeof value === 'object' && value !== null
+  && 'membership' in value && typeof value.membership === 'string' && 'messages' in value && (value.messages === 'friends' || value.messages === 'shared' || value.messages === 'anyone'));
+
+function resetSession(before: ChatState): void {
+  // Before the first connection, off can just mean the helper hasn't answered yet.
+  if (before.people !== null || before.membership !== undefined) chosen.delete('who');
+  pending = null;
+  session++;
+  for (const finish of deliveries.values()) finish(null);
+  reset.notify();
+}
 
 function take(update: ChatUpdate): void {
   if (held === null) early.push(update);
@@ -45,17 +62,14 @@ function take(update: ChatUpdate): void {
       const before = state;
       state = applied(state, event, own);
       if (event.kind === 'link' && event.link === 'off' || before.membership !== undefined && before.membership !== state.membership) {
-        // Before the first connection, off can just mean the helper hasn't answered yet.
-        if (before.people !== null || before.membership !== undefined) chosen.delete('who');
-        pending = null;
-        session++;
-        reset.notify();
+        resetSession(before);
       }
       if (event.kind === 'messages' && deliveries.size > 0) {
         for (const message of event.messages) deliveries.get(message.id)?.({ conversation: event.conversation, message });
       }
       if (event.kind === 'discard') deliveries.get(event.id)?.(null);
-      if (event.kind === 'state' && pending !== null && confirmed(pending)) pending = null;
+      if (event.kind === 'state') reconcileSettings();
+      for (const listener of listeners) listener(event);
     }
     notify();
   }
@@ -65,8 +79,12 @@ function take(update: ChatUpdate): void {
 export async function readChat(): Promise<void> {
   try {
     const snapshot = await window.bridge.getChat();
+    if (held !== null && snapshot.number < held) return;
+    const before = state;
     held = snapshot.number;
     state = snapshot.state;
+    if (before.membership !== undefined && before.membership !== state.membership) resetSession(before);
+    reconcileSettings();
     unread = null;
     for (const update of early) take(update);
     early = [];
@@ -75,14 +93,17 @@ export async function readChat(): Promise<void> {
   notify();
 }
 
-function subscribe(listener: () => void): () => void {
-  const stop = listen(listener);
+function start(): void {
   if (!started) {
     started = true;
     // A window whose bridge has no chat (a test's, say) shows none.
     Promise.resolve().then(() => { window.bridge.onChat(take); return readChat(); }).then(() => { if (chosen.get('who') !== undefined) told = sayWho(); }).catch(() => undefined);
   }
-  return stop;
+}
+
+function subscribe(listener: () => void): () => void {
+  start();
+  return listen(listener);
 }
 
 /** One part of the chat, drawn again when it changes; `select` returns what the state holds or a plain value, never a new object. */
@@ -93,19 +114,20 @@ export function useChat<T>(select: (state: ChatState) => T): T {
 export const useChatUnread = (): string | null => useSyncExternalStore(subscribe, () => unread, () => null);
 
 /** Watch before sending. An echo can arrive after its thread was unloaded, or before the send call returns. */
-export function whenSent(id: string, signal?: AbortSignal): Promise<Delivery | null> {
+export function whenSent({ id, conversation, thread }: { id: string; conversation?: string; thread?: string }, signal?: AbortSignal): Promise<Delivery | null> {
   return new Promise(resolve => {
-    const owner = session;
-    const stop = subscribe(() => { if (owner !== session) cancel(); });
+    const sender = state.conversations[conversation ?? '']?.members[0]?.github.id;
+    start();
     const cancel = () => finish(null);
     const finish = (delivery: Delivery | null) => {
+      if (delivery !== null && (delivery.conversation !== conversation || delivery.message.thread !== thread || delivery.message.from.id !== sender)) return;
       deliveries.delete(id);
       signal?.removeEventListener('abort', cancel);
-      stop();
       resolve(delivery);
     };
     deliveries.set(id, finish);
-    signal?.addEventListener('abort', cancel, { once: true });
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true });
   });
 }
 
@@ -121,42 +143,73 @@ export function useChatAct() {
 
 /** How long a change waits for the server's news of it, which mostly comes just after the answer. */
 const NEWS_MS = 2_000;
+export class UnconfirmedSettings extends Error {}
 const holds = <T extends object>(kept: T, part: Partial<T>) => (Object.keys(part) as (keyof T)[]).every(key => kept[key] === part[key]);
 
 type Changes = { privacy: Partial<ChatPrivacy>; notifications: Partial<ChatNotifications> };
 let pending: Changes | null = null;
+export const pendingSettings = (): Changes | null => pending;
 const confirmed = ({ privacy, notifications }: Changes) => state.people !== null && holds(state.people.privacy, privacy) && holds(state.people.notifications, notifications);
 
-/** Settings replace the entire record. Carry unconfirmed edits forward even if the last save timed out. */
-export async function saveChatSettings(part: Partial<Changes>, owner = session): Promise<void> {
-  const { people } = state;
-  if (people === null || owner !== session) throw new Error('The chat account changed.');
-  const previous = pending;
-  const messages = chosen.get('who');
-  const next = {
-    privacy: { ...(messages === undefined ? {} : { messages }), ...pending?.privacy, ...part.privacy },
-    notifications: { ...pending?.notifications, ...part.notifications },
+function reconcileSettings(): void {
+  if (state.people === null || pending === null) return;
+  const { privacy, notifications } = pending;
+  const rest = <T extends object>(saved: T, edits: Partial<T>): Partial<T> => {
+    const remaining = { ...edits };
+    for (const key of Object.keys(edits) as (keyof T)[]) if (saved[key] === edits[key]) delete remaining[key];
+    return remaining;
   };
-  pending = next;
-  try { await window.bridge.chat({ kind: 'settings', privacy: { ...people.privacy, ...next.privacy }, notifications: { ...people.notifications, ...next.notifications } }); }
-  catch (failure) {
-    if (pending === next) pending = previous;
-    throw failure;
-  }
+  pending = confirmed(pending) ? null : { privacy: rest(state.people.privacy, privacy), notifications: rest(state.people.notifications, notifications) };
+}
+
+export function discardChatSettings(changes: Changes): void {
+  if (pending !== changes) return;
+  pending = null;
+  notify();
+}
+
+/** A settings write replaces the whole record. Only a fresh choice can widen a confirmed audience or turn sharing on. */
+function restrictions(privacy: ChatPrivacy): Changes {
+  const choice = chosen.get('who');
+  const messages = pending?.privacy.messages ?? (choice?.membership === state.membership ? choice?.messages : undefined);
+  const audience = { friends: 0, shared: 1, anyone: 2 };
+  return {
+    privacy: {
+      ...(messages !== undefined && audience[messages] < audience[privacy.messages] ? { messages } : {}),
+      ...(pending?.privacy.requests === 'shared' ? { requests: 'shared' } : {}),
+      ...(pending?.privacy.findable === false ? { findable: false } : {}),
+      ...(pending?.privacy.receipts === false ? { receipts: false } : {}),
+      ...(pending?.privacy.cover === true && privacy.cover !== undefined ? { cover: true } : {}),
+    },
+    notifications: Object.fromEntries(Object.entries(pending?.notifications ?? {}).filter(([, enabled]) => !enabled)),
+  };
+}
+
+export async function saveChatSettings(part: Partial<Changes>, owner = session): Promise<void> {
+  const { people, membership } = state;
+  if (people === null || membership === undefined || owner !== session) throw new Error('The chat account changed.');
+  const limits = restrictions(people.privacy);
+  const next = { privacy: { ...limits.privacy, ...part.privacy }, notifications: { ...limits.notifications, ...part.notifications } };
+  await window.bridge.chat({ kind: 'settings', privacy: { ...people.privacy, ...next.privacy }, notifications: { ...people.notifications, ...next.notifications } }, { membership });
   if (owner === session && part.privacy?.messages !== undefined) chosen.delete('who');
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const look = () => {
     if (owner !== session) reject(new Error('The chat account changed.'));
-    else if (confirmed(next)) {
-      if (pending === next) pending = null;
-      resolve();
-    }
+    else if (confirmed(next)) resolve();
   };
   const stop = subscribe(look);
-  const timer = setTimeout(() => reject(new Error('The server hasn’t confirmed your chat settings.')), NEWS_MS);
+  const timer = setTimeout(() => reject(new UnconfirmedSettings('The server hasn’t confirmed your chat settings.')), NEWS_MS);
   look();
   try { await promise; }
-  finally { stop(); clearTimeout(timer); }
+  finally {
+    stop();
+    clearTimeout(timer);
+    if (owner === session) {
+      pending = { privacy: { ...pending?.privacy, ...part.privacy }, notifications: { ...pending?.notifications, ...part.notifications } };
+      reconcileSettings();
+      notify();
+    }
+  }
 }
 
 /** Settles once the server keeps who may message you, where that was left to say. */
@@ -168,17 +221,19 @@ function sayWho(): Promise<void> {
   return saying ??= new Promise<void>(resolve => {
     let said = false;
     const look = () => {
-      const { people, link } = state;
-      const messages = chosen.get('who');
-      if (messages === undefined || people?.privacy.messages === messages) {
+      const { people, link, membership } = state;
+      const choice = chosen.get('who');
+      if (choice === undefined || membership !== undefined && (membership !== choice.membership || people?.privacy.messages === choice.messages)) {
         chosen.delete('who');
         stop();
         resolve();
       }
       else if (link !== 'connected') said = false;
-      else if (people !== null && !said) {
+      else if (membership !== undefined && people !== null && !said) {
         said = true;
-        void window.bridge.chat({ kind: 'settings', privacy: { ...people.privacy, messages, ...pending?.privacy }, notifications: { ...people.notifications, ...pending?.notifications } }).catch(() => undefined);
+        const limits = restrictions(people.privacy);
+        void window.bridge.chat({ kind: 'settings', privacy: { ...people.privacy, ...limits.privacy, messages: choice.messages },
+          notifications: { ...people.notifications, ...limits.notifications } }, { membership }).catch(() => undefined);
       }
     };
     const stop = subscribe(look);
@@ -187,11 +242,13 @@ function sayWho(): Promise<void> {
 }
 
 /** Turns chat on; who may message you, once chosen, is said as soon as the server answers, wherever the window is by then. */
-export async function turnOnChat(messages: ChatWho | null): Promise<void> {
+export async function turnOnChat(messages: ChatWho | null, enrollment: ChatMembership | null): Promise<void> {
   if (messages !== null) {
-    chosen.set('who', messages);
+    if (enrollment === null) throw new Error('Wait for the server to confirm this device, then try again.');
+    chosen.set('who', { membership: await chatMembershipId(enrollment), messages });
     told = sayWho();
   }
+  else chosen.delete('who');
   try { await window.bridge.turnChat(true); }
   catch (failure) {
     chosen.delete('who');

@@ -136,6 +136,23 @@ struct ChatFrameTests {
 }
 
 struct ChatStateTests {
+  @Test func restoredRequestsPinsAndMutedCountsTakeEffectWithoutReconnecting() throws {
+    let topic = id(500)
+    let about = ChatStanding.Topic(group: id(501), name: "Tests", last: 1)
+    let question = message(1, text: "Can you review this?")
+    let pins = ChatPins(conversation: talk, pins: [.init(message: question, by: sam, at: 1)])
+    var state = started.after(.pins(pins), .conversation(standing(topic, unread: 1, mentions: 1, muted: true, topic: about)))
+    #expect(state.conversations[topic]?.calls == 1 && state.conversations[talk]?.pins.count == 1)
+    state.apply(.pins(ChatPins(conversation: talk, pins: [])))
+    state.apply(.conversation(standing(topic, muted: true, topic: about)))
+    #expect(state.conversations[topic]?.calls == 0 && state.conversations[talk]?.pins.isEmpty == true)
+    state.apply(.conversation(standing(status: .hidden)))
+    state.apply(.conversation(standing(status: .request)))
+    state.apply(page([question]))
+    let request = try #require(state.messageRequests.first)
+    #expect(request.messages == [question])
+  }
+
   @Test func keepsMessagesInOrderEachAsItsLatestChangeLeftIt() {
     let later = started.after(page([message(62)]), page([message(61)]), page([message(20, change: 64, text: "Edited")]), page([message(20, change: 63, text: "Older words")]))
     #expect(Array(later.numbers.suffix(3)) == [60, 61, 62])
@@ -611,6 +628,34 @@ struct ChatSharedFilesTests {
     #expect(one.after(page([message(61, change: 63, text: "", deleted: true)])).filesHeld(in: talk) == [])
   }
 
+  @Test func anUnopenedThreadsRemovedAttachmentsStayOutOfLateListsAndViewers() {
+    let picture = shared(2, thread: id(1), under: 1)
+    var log = picture
+    log.file = file(3, "output.txt")
+    let pictures = ChatFrame.listedFiles(ChatFileList(which: .pictures, place: talk, page: 0, files: [picture], count: 1))
+    let logs = ChatFrame.listedFiles(ChatFileList(which: .others, place: talk, page: 0, files: [log], count: 1))
+    var state = started.after(.state(people()), pictures, logs)
+    var reply = message(102, change: 103, thread: id(1))
+    reply.files = [picture.file, log.file]
+    state.apply(page([reply]))
+    #expect(state.message(reply.id, in: talk) == nil && state.canOpen(picture) && state.canOpen(log))
+    var fewer = message(102, change: 104, thread: id(1))
+    fewer.files = [picture.file]
+    state.apply(page([fewer]))
+    #expect(state.files(.others, in: talk)?.count == 0 && !state.canOpen(log) && state.canOpen(picture))
+    state.people?.reported = [.init(message: picture.message, standing: .waiting)]
+    #expect(state.kept(picture) == .reported(.waiting))
+    state.apply(page([message(1, change: 106), message(102, change: 105, thread: id(1), deleted: true)]))
+    #expect(state.files(.pictures, in: talk)?.count == 0 && !state.canOpen(picture))
+    state.apply(page([reply], thread: id(1), before: 200))
+    state.apply(pictures)
+    state.apply(logs)
+    #expect(state.files(.pictures, in: talk)?.files.isEmpty == true && state.files(.others, in: talk)?.files.isEmpty == true)
+    // The only message frame seen before a list returns may be the removal of its last attachment.
+    let caption = started.after(page([message(102, change: 107, text: "Caption", thread: id(1))]), pictures)
+    #expect(caption.files(.pictures, in: talk)?.count == 0 && !caption.canOpen(picture))
+  }
+
   @Test func goesToTheMessageAFileIsIn() {
     #expect(ChatJump(shared(4)).target(in: talk, under: nil) == .init(id: id(104), number: 4))
     let inThread = ChatJump(shared(9, thread: id(5), under: 5))
@@ -668,6 +713,10 @@ struct ChatSharedFilesTests {
       try await Task.sleep(for: .milliseconds(300))
       let view = try #require(pages(in: host.presentedViewController?.view))
       #expect(view.contentOffset.x / view.bounds.width == CGFloat(tapped - 1), "\(tapped) of \(count)")
+      let removed = listed.after(page([message(tapped + 100, change: 202, deleted: true)]))
+      chats.show(sample: nil)
+      chats.show(sample: removed)
+      #expect(await waitUntil { host.presentedViewController == nil })
     }
   }
 
@@ -843,14 +892,16 @@ struct ChatsTests {
 
   /// Chat over a server the test scripts, turned on as the settings kept it.
   private func connect(echo: @escaping @MainActor () async throws -> Void = { try await Task.sleep(for: .seconds(30)) }, files: FileServer? = nil, folder: URL = .temporaryDirectory.appending(path: UUID().uuidString), background: BackgroundTime = BackgroundTime(begin: { _ in .invalid }, end: { _ in }),
-                       memo: Data? = nil, pin: String? = nil, hosting: HostingAccounts? = nil)
+                       memo: Data? = nil, pin: String? = nil, hosting: HostingAccounts? = nil, saved: UserDefaults? = nil, turnOn: Bool = true)
     async throws -> (chats: Chats, companion: CompanionServer, servers: Servers)
   {
-    let defaults = try #require(UserDefaults(suiteName: "chats-\(UUID())"))
+    let defaults = try #require(saved ?? UserDefaults(suiteName: "chats-\(UUID())"))
     let servers = Servers()
     let companion = CompanionServer(socket: { _, _ in servers.make() })
     let chats = Chats(server: companion, hosting: hosting, defaults: defaults, echo: echo, folder: folder, background: background) { files?.way }
-    chats.turnOn(who: .anyone)
+    if turnOn {
+      chats.turnOn()
+    }
     let now = Int64(Date.now.timeIntervalSince1970 * 1000)
     let grant = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: macID.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac",
                                  macPublicKey: macID.publicIdentity.publicKey, phoneID: phone.id, phoneName: "Test iPhone",
@@ -927,6 +978,25 @@ struct ChatsTests {
     server.lines.filter { $0.contains(#""type":"chat""#) }
   }
 
+  private func enrolled(id: UUID? = nil, joinedAt: Int64 = 1) throws -> ServerAccount {
+    let base = try account(of: phone, from: macID, github: jane, id: id ?? macID.id)
+    return ServerAccount(email: base.email, github: jane, admin: false, rootID: macID.id, waiting: [], devices: [
+      .init(deviceID: macID.id, name: "Mac", kind: .mac, joinedAt: 1),
+      .init(deviceID: phone.id, name: "Phone", kind: .phone, joinedAt: joinedAt),
+    ], entries: base.entries, removed: [], id: base.id)
+  }
+
+  /// Start with a known account, as when chat is first switched on.
+  private func chooseAnyone(_ chats: Chats, _ servers: Servers) async throws {
+    try await eventually { servers.all.count == 1 }
+    let server = servers.all[0]
+    try welcome(server)
+    try server.deliver(.account(enrolled()))
+    try await eventually { chats.enrollment != nil }
+    chats.turnOn(who: .anyone)
+    try await eventually { servers.all.count == 2 }
+  }
+
   private static let state = #"{"type":"chat","frame":{"kind":"state","privacy":{"messages":"shared","requests":"anyone","findable":true,"receipts":true},"notifications":{"direct":true,"mentions":true,"groups":false,"showText":true},"friends":[],"incoming":[],"outgoing":[],"blocked":[]}}"#
   private static let caughtUp = #"{"type":"chat","frame":{"kind":"caughtUp"}}"#
   private static let opened = #"{"type":"chat","frame":{"kind":"conversation","id":"\#(talk)","status":"open","members":[{"github":{"id":1002,"login":"jane-example"},"read":0},{"github":{"id":1003,"login":"sam-example"}}],"unread":1,"mentions":0,"muted":false,"pinned":false}}"#
@@ -936,11 +1006,12 @@ struct ChatsTests {
   }
 
   @Test func saysWhatItChoseOnceThenCatchesUpAndSendsWhatWaited() async throws {
-    let (chats, companion, servers) = try await connect()
-    #expect(chats.state.link == .connecting && chats.host == "shifting.example.com")
-    try await eventually { servers.all.count == 1 }
-    let first = servers.all[0]
+    let (chats, companion, servers) = try await connect(turnOn: false)
+    try await chooseAnyone(chats, servers)
+    #expect(chats.host == "shifting.example.com")
+    let first = servers.all[1]
     try welcome(first)
+    try first.deliver(.account(enrolled()))
     try await eventually { asked(first).count == 1 }
     // Nobody's words were read yet, so what turning it on chose waits for the server to know this person.
     #expect(asked(first) == [ChatAction.catchUp([]).line])
@@ -1023,14 +1094,16 @@ struct ChatsTests {
   }
 
   @Test func saysWhoMayWriteWithEachConnectionUntilTheServerKeepsIt() async throws {
-    let (chats, companion, servers) = try await connect()
+    let (chats, companion, servers) = try await connect(turnOn: false)
+    try await chooseAnyone(chats, servers)
     func said(_ server: ScriptedServer) -> Int {
       asked(server).count { $0.contains(#""kind":"settings""#) }
     }
     for connection in 0 ..< 3 {
-      try await eventually { servers.all.count == connection + 1 }
-      let server = servers.all[connection]
+      try await eventually { servers.all.count == connection + 2 }
+      let server = servers.all[connection + 1]
       try welcome(server)
+      try server.deliver(.account(enrolled()))
       server.deliver(Self.state)
       try await eventually { asked(server).contains { $0.contains(#""kind":"catchUp""#) } && said(server) == (connection < 2 ? 1 : 0) }
       // The first connection ends before the server's word on it; after the second it's kept, so what comes later is the person's own.
@@ -1046,6 +1119,83 @@ struct ChatsTests {
     chats.drafts["\(talk)"] = "Not sent"
     companion.start([:], grants: [], phone: phone, sealing: [])
     try await eventually { chats.drafts.isEmpty }
+  }
+
+  @Test func anUnconfirmedChoiceOnlyFollowsTheSameEnrollment() async throws {
+    for change in ["same", "account", "server", "rejoined"] {
+      let defaults = try #require(UserDefaults(suiteName: "chats-\(UUID())"))
+      let (first, companion, servers) = try await connect(saved: defaults, turnOn: false)
+      first.turnOn(who: .anyone)
+      #expect(!first.isOn, "The phone cannot yet tell who would receive this change")
+      try await chooseAnyone(first, servers)
+      companion.stop()
+      let (later, _, next) = try await connect(pin: change == "server" ? String(repeating: "A", count: 64) : nil, saved: defaults)
+      try await eventually { next.all.count == 1 }
+      let socket = try #require(next.all.first)
+      try welcome(socket)
+      try socket.deliver(.account(enrolled(id: change == "account" ? UUID() : nil, joinedAt: change == "rejoined" ? 2 : 1)))
+      socket.deliver(Self.state.replacing(#""messages":"shared""#, with: #""messages":"friends""#))
+      socket.deliver(Self.caughtUp)
+      try await eventually { later.state.caughtUp }
+      let writes = asked(socket).filter { $0.contains(#""kind":"settings""#) }
+      #expect(writes.count == (change == "same" ? 1 : 0), "\(change)")
+      #expect(later.state.settings?.privacy.messages == (change == "same" ? .anyone : .friends))
+    }
+  }
+
+  @Test func aRenewedMembershipKeepsDraftsButDropsAnUnconfirmedChoice() async throws {
+    let (chats, _, servers) = try await connect(turnOn: false)
+    try await chooseAnyone(chats, servers)
+    let socket = try #require(servers.all.last)
+    try welcome(socket)
+    try socket.deliver(.account(enrolled()))
+    socket.deliver(Self.state)
+    try await eventually { chats.state.pendingSettings?.privacy.messages == .anyone }
+    chats.drafts["\(talk)"] = "My draft"
+    try socket.deliver(.account(enrolled(joinedAt: 2)))
+    try await eventually { chats.enrollment?.joinedAt == 2 && chats.state.pendingSettings == nil }
+    #expect(chats.drafts["\(talk)"] == "My draft")
+    chats.changeSettings { $0.notifications.direct = false }
+    #expect(chats.state.pendingSettings?.privacy.messages == .shared)
+    #expect(asked(socket).last?.contains(#""messages":"shared""#) == true)
+  }
+
+  @Test func sharingStaysWithTheConfirmedChatAndAccount() async throws {
+    let (chats, _, servers) = try await connect()
+    try await eventually { servers.all.count == 1 }
+    let socket = try #require(servers.all.first)
+    try welcome(socket)
+    try socket.deliver(.account(enrolled()))
+    let work = Self.state.replacing(#""blocked":[]"#, with: #""blocked":[],"work":true"#)
+    let item = ChatItem(repository: "owner/repo", number: 41)
+    let mentioned = words(id(1), 1).replacing("Message 1 👋", with: "See owner/repo#41")
+    [work, Self.opened, mentioned, Self.caughtUp].forEach(socket.deliver)
+    try await eventually { chats.state.caughtUp }
+    let first = try #require(chats.state.chat(about: item))
+    let confirmed = try #require(chats.sharing(in: first.id))
+    let other = UUID()
+    socket.deliver(Self.opened.replacing(talk.uuidString, with: other.uuidString))
+    socket.deliver(mentioned.replacing(talk.uuidString, with: other.uuidString).replacing(id(1).uuidString, with: id(2).uuidString).replacing(#""sentAt":1"#, with: #""sentAt":2"#))
+    try await eventually { chats.state.chat(about: item)?.id == other }
+    let sent = chats.progress(confirmed, on: true, from: macID.id, item: item, for: sam.login, again: true)
+    #expect(sent == WorkShare(conversation: talk, pull: "owner/repo#41", whom: [sam.id], again: true))
+    #expect(chats.sharesProgress(confirmed) && !chats.sharesProgress(chats.sharing(in: other)))
+    #expect(chats.progress(confirmed, on: true, from: UUID(), item: item, for: sam.login) == nil)
+    socket.deliver(Self.state)
+    try await eventually { chats.state.people?.work == nil }
+    #expect(chats.progress(confirmed, on: true, from: macID.id, item: item, for: sam.login) == nil)
+    try socket.deliver(.account(enrolled(id: UUID())))
+    try await eventually { chats.state.people == nil }
+    [work, Self.opened, Self.caughtUp].forEach(socket.deliver)
+    try await eventually { chats.state.caughtUp }
+    let replacement = try #require(chats.sharing(in: talk))
+    #expect(!chats.sharesProgress(replacement))
+    #expect(chats.audience(confirmed, from: macID.id) == nil)
+    #expect(chats.progress(confirmed, on: true, from: macID.id, item: item, for: sam.login, comments: [1]) == nil)
+    #expect(!chats.sharesProgress(replacement))
+    socket.deliver(Self.opened.replacing(#""open""#, with: #""hidden""#))
+    try await eventually { chats.state.conversations[talk] == nil }
+    #expect(chats.progress(replacement, on: true, from: macID.id, item: item, for: sam.login) == nil)
   }
 
   @Test func tellsItsPagesOnceTheServerSaysWhoThisPersonIsOnGitHub() async throws {
@@ -1166,12 +1316,25 @@ struct ChatsTests {
       #expect(chats.replies[outgoing.id] == .interrupted(review))
     case .none: break
     }
-    current.deliver(words(outgoing.id, 2, from: jane).replacing(#""reaches":[]"#, with: #""thread":"\#(id(1))","reaches":[]"#))
+    let echo = words(outgoing.id, 2, from: jane).replacing(#""reaches":[]"#, with: #""thread":"\#(id(1))","reaches":[]"#)
+    current.deliver(echo)
     try await eventually { chats.state.outbox.isEmpty }
     if change == .none {
       try await eventually { chats.replies[outgoing.id] == .posted(posted) }
       #expect(HostingStub.requests(token).map(\.method) == ["GET", "POST"])
       #expect(HostingStub.requests(token).last?.json?["variables"] as? [String: String] == ["thread": review.thread, "body": outgoing.text])
+      // GitHub answered but the connection dropped before chat could acknowledge the new link.
+      let receipt = ChatAction.posted(outgoing.id, posted).line
+      #expect(asked(current).contains(receipt))
+      companion.stop()
+      let resumed = try await connect(folder: folder, hosting: hosting)
+      let next = try await ready(resumed.chats, resumed.servers)
+      #expect(resumed.chats.replies[outgoing.id] == .posted(posted))
+      #expect(asked(next).filter { $0 == receipt }.count == 1)
+      #expect(!asked(next).contains(ChatAction.send(outgoing).line))
+      next.deliver(echo.replacing(#""reaches":[]"#, with: #""reaches":[],"posted":"\#(posted)""#))
+      try await eventually { resumed.chats.replies[outgoing.id] == nil }
+      #expect(HostingStub.requests(token).map(\.method) == ["GET", "POST"])
     } else {
       try await eventually { chats.replies[outgoing.id] == .interrupted(review) }
       #expect(HostingStub.requests(token).map(\.method) == ["GET"] && !HostingStub.requests(other).contains { $0.method == "POST" })
@@ -1372,6 +1535,38 @@ struct ChatsTests {
     next.deliver(words(id(2), 2, from: jane))
     try await eventually { later.state.outbox.isEmpty }
     #expect(!FileManager.default.fileExists(atPath: kept))
+  }
+
+  @Test(arguments: [false, true]) func aFailedSendWaitsForRetryEvenAfterACrash(withFile: Bool) async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let files = FileServer()
+    let (chats, _, servers) = try await connect(echo: {}, files: files, folder: folder)
+    let socket = try await ready(chats, servers)
+    if withFile {
+      files.change(most: 1)
+      _ = await chats.add([coming("retry.txt", "Retry this file")], to: "talk")
+    }
+    let mine = ChatOutgoing(id: id(2), conversation: talk, text: "Hi", files: chats.takeWaiting("talk"))
+    chats.send(mine)
+    if withFile {
+      try await eventually { asked(socket).last == ChatAction.pass.line }
+      socket.deliver(Self.passed)
+    }
+    try await eventually { chats.state.outbox.first?.unsent == true }
+    files.change(most: .max)
+    let (later, _, others) = try await connect(files: files, folder: folder)
+    let next = try await ready(later, others)
+    let failed = try #require(later.state.outbox.first)
+    #expect(failed.unsent && failed.why == (withFile ? .room : nil))
+    #expect(!asked(next).contains(ChatAction.pass.line) && !asked(next).contains(ChatAction.send(mine).line))
+    later.sendAgain(failed)
+    if withFile {
+      try await eventually { asked(next).last == ChatAction.pass.line }
+      next.deliver(Self.passed)
+    }
+    try await eventually { asked(next).contains(ChatAction.send(mine).line) }
+    next.deliver(words(mine.id, 2, from: jane))
+    try await eventually { later.state.outbox.isEmpty }
   }
 
   @Test func whatWaitsIsThereAfterACrash() async throws {

@@ -61,6 +61,20 @@ export function taskHost(status: RemoteServerStatus | null | undefined, deviceID
 /** Who a person is on GitHub, as an admin or GitHub named them: the ID GitHub gave their account, which a rename keeps, and their username. */
 export type RemoteGitHubUser = { id: number; login: string };
 
+/** Leaving and joining again gives a device a new joinedAt, even under the same GitHub identity. */
+export type ChatMembership = { server: string; key?: string; from: number; deviceID: string; joinedAt: number };
+
+export function chatMembership(now: RemoteServerStatus | null | undefined, from = now?.account?.github?.id): ChatMembership | null {
+  const device = now?.account?.devices?.find(each => each.thisDevice);
+  if (!now || from === undefined || device === undefined || device.joinedAt <= 0 || now.key !== undefined && !/^[0-9a-f]{64}$/i.test(now.key)) return null;
+  return { server: now.host, key: now.key?.toUpperCase(), from, deviceID: device.deviceID.toLowerCase(), joinedAt: device.joinedAt };
+}
+
+export async function chatMembershipId(membership: ChatMembership): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(membership));
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Who the server took this Mac's person to be on GitHub; `taken` when someone here has that account, and nobody when it took too long. */
 export type RemoteGitHubAnswer = { github?: RemoteGitHubUser; taken: boolean };
 
@@ -190,7 +204,7 @@ export type RemoteBridge = {
   /** Chat on or off with the current server. */
   turnChat: (on: boolean) => Promise<RemoteServerStatus | null>;
   /** One thing to ask the server for, which comes back through `onChat`; fails while chat isn't connected, but for a message, which waits. */
-  chat: (action: ChatAction) => Promise<void>;
+  chat: (action: ChatAction, guard?: { membership: string; retry?: boolean }) => Promise<void>;
   /** Drops a message that didn't go. */
   discardChatMessage: (id: string) => Promise<void>;
   /** A file to send, and a picture's small one, which wait in main for the message that has them. */

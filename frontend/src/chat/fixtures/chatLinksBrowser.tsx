@@ -47,11 +47,12 @@ const MESSAGES = [
   say(3, KIM, 40, 'Next is the mirror list cache. I opened the issue and put you on it: harbor/mirror#455'),
   say(4, DANA, 26, 'On it. This write-up on retry budgets is a good read first: https://example.com/posts/retry-budgets'),
   say(5, KIM, 3, `Can you look at ${REPO}/pull/491 when you get a chance? It’s the docs for private/secret#7.`),
+  say(6, KIM, 2, `See ${REPO}/pull/711`),
 ];
-const STATE: ChatState = { ...NO_CHAT, link: 'connected', conversations: { talk: { id: 'talk', status: 'open', members: [{ github: DANA, read: 5 }, { github: KIM, read: 5 }], unread: 0, mentions: 0, muted: false, pinned: false, pins: [],
-  messages: MESSAGES, whole: true, loading: false, past: null, threads: {}, latest: 5, change: 0, heard: 0, listed: true } },
+const STATE: ChatState = { ...NO_CHAT, link: 'connected', conversations: { talk: { id: 'talk', status: 'open', members: [{ github: DANA, read: 6 }, { github: KIM, read: 6 }], unread: 0, mentions: 0, muted: false, pinned: false, pins: [],
+  messages: MESSAGES, whole: true, loading: false, past: null, threads: {}, latest: 6, change: 0, heard: 0, listed: true } },
 people: { privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: false }, friends: [{ github: KIM, shared: 3 }, { github: LEE, shared: 1 }],
-  incoming: [], outgoing: [], blocked: [] } };
+  incoming: [], outgoing: [], blocked: [], reported: [{ message: 'message-6', standing: 'waiting' }] } };
 const ITEMS: Record<string, ComposerItemDto[]> = {
   PR: [{ ref: 'pr:harbor/mirror#491', title: 'Document mirror timeouts and retries', number: '#491', where: 'harbor/mirror', at: '2026-12-22T08:00:00Z' },
     { ref: 'pr:tools/inner#4', title: 'On another host', number: '#4', where: 'tools/inner', at: '2026-12-22T09:00:00Z' }],
@@ -59,6 +60,7 @@ const ITEMS: Record<string, ComposerItemDto[]> = {
 };
 
 const did: ChatAction[] = [];
+const read: number[] = [];
 const refreshed: [number, boolean | undefined, boolean | undefined][] = [];
 const zoomed: unknown[] = [];
 
@@ -67,7 +69,12 @@ export async function run(): Promise<{ passed: true }> {
   Date.now = () => NOON;
   const bridge: Record<string, unknown> = {
     getChat: async () => ({ number: 1, state: STATE }), chat: async (action: ChatAction) => { did.push(action); },
-    fetchPullRequestDetailByRef: async (repo: string, number: number) => { if (repo !== 'harbor/mirror' || !(number in PULLS)) throw new Error('Not Found'); return PULLS[number]; },
+    getDesktopGitHubViewer: async () => ({ accountId: 10, login: 'dana-example' }),
+    fetchPullRequestDetailByRef: async (repo: string, number: number) => {
+      read.push(number);
+      if (repo !== 'harbor/mirror' || !(number in PULLS)) throw new Error('Not Found');
+      return PULLS[number];
+    },
     refreshPullRequestDetailByRef: async (_repo: string, number: number, _checks: boolean, comments?: boolean, _route?: undefined, preview?: boolean) => { refreshed.push([number, comments, preview]); return { full: true, detail: PULLS[number], status: null }; },
     fetchGitHubIssuePreview: async (_owner: string, repo: string, number: number) => {
       if (repo !== 'mirror') throw new Error('Not Found');
@@ -96,6 +103,7 @@ export async function run(): Promise<{ passed: true }> {
   assert(/^Draft.*3 files.*1 running/s.test(cards[3]), `The draft with a check running: ${cards[3]}`);
   assert(host.querySelector('.slate-msg-body a[href$="/pull/491"]')?.textContent === 'harbor/mirror #491', 'The words keep the short name; the card has the title');
   assert(refreshed.some(([number, comments]) => number === 482 && comments === true), 'A review comment’s card brings the comments up to date');
+  assert(!read.includes(711), 'A reported message cannot cause a background read of the pull request it links');
   assert(refreshed.every(([, , preview]) => preview === true), `No card asks for a diff: ${JSON.stringify(refreshed)}`);
   element<HTMLButtonElement>('.chat-embed .slate-prs-title', host).click();
   assert(JSON.stringify(zoomed.at(-1)) === JSON.stringify({ kind: 'pull', repo: 'harbor/mirror', number: 482 }), 'A card opens its pull request');

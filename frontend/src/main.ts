@@ -175,6 +175,7 @@ import type {
   PrAttentionRead,
   PullRequestDto,
   PullRequestRoute,
+  ReviewReplyRoute,
   RecentDraftRequest,
   IssueFilter,
   RecentFilterQuery,
@@ -2791,16 +2792,22 @@ function registerIpc(): void {
     backendJson(`${backendBase()}/prs/local-merge?${new URLSearchParams({ id: String(prId) })}`));
   ipcMain.handle('prs:local-merge:cancel', (_event, prId: number, headSha: string) =>
     backendJson(`${backendBase()}/prs/local-merge?${new URLSearchParams({ id: String(prId), headSha })}`, { method: 'DELETE' }));
+  ipcMain.handle('prs:desktop-viewer', () => backendJson(`${backendBase()}/prs/desktop-viewer`));
   ipcMain.handle('prs:review-comment:reply', (
     _event,
     repo: string,
     number: number,
     commentId: number,
     body: string,
-    route?: PullRequestRoute,
+    route?: ReviewReplyRoute,
   ) => {
-    const url = prUrl(`/prs/review-comments/${commentId}/replies`, repo, number, {}, route);
-    return backendJson(url, jsonInit('POST', { body }));
+    const path = `/prs/review-comments/${commentId}/replies`;
+    if (typeof route === 'object' && 'desktopAccountId' in route) {
+      const { desktopAccountId } = route;
+      if (!Number.isSafeInteger(desktopAccountId) || desktopAccountId <= 0) throw new Error('Check the GitHub sign-in before replying.');
+      return backendJson(prUrl(path, repo, number), jsonInit('POST', { body, desktopAccountId }));
+    }
+    return backendJson(prUrl(path, repo, number, {}, route), jsonInit('POST', { body }));
   });
   ipcMain.handle('prs:review-thread:resolution', (
     _event,
@@ -2830,17 +2837,25 @@ function registerIpc(): void {
   ipcMain.handle('hosting:accounts', () => backendJson(`${backendBase()}/api/hosting/accounts`));
   ipcMain.handle('hosting:contributions', (_event, accountId: number) =>
     backendJson(`${backendBase()}/api/hosting/accounts/${accountId}/contributions`));
-  ipcMain.handle('hosting:connect', (_event, request: HostingServerDto & { token: string }) =>
-    backendJson(`${backendBase()}/api/hosting/accounts`, jsonInit('POST', request)));
-  ipcMain.handle('hosting:cli-login', (_event, request: HostingServerDto) =>
-    backendJson(`${backendBase()}/api/hosting/cli/login`, { ...jsonInit('POST', request), signal: AbortSignal.timeout(360_000) }));
+  ipcMain.handle('hosting:connect', async (_event, request: HostingServerDto & { token: string }) => {
+    const result = await backendJson(`${backendBase()}/api/hosting/accounts`, jsonInit('POST', request));
+    if (request.provider === 'GITHUB') githubAccountChanged();
+    return result;
+  });
+  ipcMain.handle('hosting:cli-login', async (_event, request: HostingServerDto) => {
+    const result = await backendJson(`${backendBase()}/api/hosting/cli/login`, { ...jsonInit('POST', request), signal: AbortSignal.timeout(360_000) });
+    if (request.provider === 'GITHUB') githubAccountChanged();
+    return result;
+  });
   ipcMain.handle('hosting:permissions', (_event, accountId: number) =>
     backendJson(`${backendBase()}/api/hosting/accounts/${accountId}/permissions`, { method: 'POST' }));
   ipcMain.handle('hosting:gitlab-cli', () => backendJson(`${backendBase()}/api/hosting/gitlab/cli`));
   ipcMain.handle('hosting:gitlab-cli-install', () =>
     backendJson(`${backendBase()}/api/hosting/gitlab/cli/install`, { method: 'POST', signal: AbortSignal.timeout(720_000) }));
-  ipcMain.handle('hosting:disconnect', (_event, accountId: number) =>
-    backendJson(`${backendBase()}/api/hosting/accounts/${accountId}/credential`, { method: 'DELETE' }));
+  ipcMain.handle('hosting:disconnect', async (_event, accountId: number) => {
+    await backendJson(`${backendBase()}/api/hosting/accounts/${accountId}/credential`, { method: 'DELETE' });
+    githubAccountChanged();
+  });
   ipcMain.handle('hosting:repositories:search', (_event, accountId: number, query: string, limit: number) =>
     backendJson(`${backendBase()}/api/hosting/accounts/${accountId}/repositories?${new URLSearchParams({ query, limit: String(limit) })}`));
   ipcMain.handle('hosting:workspace', (_event, accountId: number, repositoryId: number) =>

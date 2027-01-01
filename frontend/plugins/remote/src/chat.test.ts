@@ -113,6 +113,25 @@ it('says how far work is only as the server takes it, and reads what a later one
     .toMatchObject({ messages: [{ work: { ...work, awaySince: 5 } }] });
 });
 
+it('accepts a page of older suspensions only after the current report and while still an admin', () => {
+  const { frame } = JSON.parse(readFileSync(path.join(folder, 'state.json'), 'utf8')) as { frame: ChatPeople };
+  const first = { id: id(6), about: SAM, by: JANE, at: 6000, verdict: 'suspend' as const, suspended: true };
+  const older = { ...first, id: id(4), about: { id: 1004, login: 'lee-example' }, at: 4000 };
+  const reports = { waiting: [], done: [first], remaining: 1 };
+  const admin = apply(started, { ...frame, kind: 'state', reports });
+  const ask = { kind: 'listSuspensions', after: first.id };
+  expect(checkedChatAction(ask)).toEqual(ask);
+  expect(checkedChatAction({ ...ask, after: 'no' })).toBeNull();
+  const next = { kind: 'suspensions' as const, after: first.id, done: [older], remaining: 0 };
+  expect(receivedChat(next)).toEqual(next);
+  expect(receivedChat({ ...next, done: Array(101).fill(older) })).toBeNull();
+  expect(apply(admin, { ...next, after: id(7) })).toBe(admin);
+  const all = apply(admin, next);
+  expect(all.people?.reports).toEqual({ waiting: [], done: [first, older], remaining: 0 });
+  expect(apply(all, next)).toBe(all);
+  expect(apply(admin, { ...frame, kind: 'state', reports: undefined }, next).people?.reports).toBeUndefined();
+});
+
 it('leaves out what it can’t read, and nothing that came with it', () => {
   const lists = { state: ['friends', 'incoming', 'outgoing', 'blocked'], messages: ['messages'], pins: ['pins'], searched: ['hits'] };
   for (const [name, keys] of Object.entries(lists)) {
@@ -201,6 +220,27 @@ it('holds the messages around one far back until they meet the newest', () => {
   expect(held(apply(grown, { kind: 'run' }, talk(), page(run(701, 750), true), { kind: 'caughtUp' }))).toEqual([null, 701, false, false]);
 });
 
+it('shows the original request as soon as the server restores its page after unblock', () => {
+  const request = talk({ status: 'request' });
+  const original = page([message(1)]);
+  const blocked = apply(NO_CHAT, request, original, talk({ status: 'hidden' }));
+  expect(blocked.conversations[TALK]).toBeUndefined();
+  const restored = apply(blocked, request, original);
+  expect(restored.conversations[TALK]).toMatchObject({ status: 'request', messages: [message(1)] });
+});
+
+it('updates muted mentions and replaces direct pins when a block changes without reconnecting', () => {
+  const topic = id(90);
+  const counts = (mentions: number) => talk({ id: topic, topic: { group: id(91), name: 'General', last: 1 }, muted: true, mentions, unread: mentions });
+  const pin = { message: message(40), by: SAM, at: 40 };
+  const before = apply(started, counts(1), { kind: 'pins', conversation: TALK, pins: [pin] });
+  const blocked = apply(before, counts(0), talk(), { kind: 'pins', conversation: TALK, pins: [] });
+  expect(blocked.conversations[topic]).toMatchObject({ muted: true, unread: 0, mentions: 0 });
+  expect(blocked.conversations[TALK].pins).toEqual([]);
+  const restored = apply(blocked, counts(1), talk(), { kind: 'pins', conversation: TALK, pins: [pin] });
+  expect(restored).toEqual(before);
+});
+
 it('keeps what’s pinned as it stands now, and what a search found a page at a time', () => {
   const pin = (number: number) => ({ message: message(number), by: SAM, at: number });
   const pinned = apply(started, { kind: 'pins', conversation: TALK, pins: [pin(40), pin(5)] });
@@ -257,6 +297,18 @@ it('holds a message until the server sends it back', () => {
   expect(apply(echoed, { kind: 'link', link: 'off' })).toEqual({ ...NO_CHAT, link: 'off' });
 });
 
+it('only acknowledges a send from this person in the intended chat and thread', () => {
+  const own = message(61, 61, { from: JANE });
+  const other = id(702);
+  const send = (to: object) => apply(started, talk({ id: other, members: [{ github: JANE }, { github: { id: 1004, login: 'lee-example' } }] }),
+    { kind: 'sending', message: { id: own.id, text: own.text, sentAt: 1, ...to } });
+  for (const waiting of [send({ conversation: TALK }), send({ githubID: SAM.id })]) {
+    const wrong = apply(waiting, page([message(61)]), { kind: 'messages', conversation: other, gap: false, messages: [own] }, page([{ ...own, thread: id(5) }]));
+    expect(wrong.outbox).toHaveLength(1);
+    expect(apply(wrong, page([own])).outbox).toHaveLength(0);
+  }
+});
+
 it('keeps a topic apart from its threads, and a group until it’s gone', () => {
   const HARBOR = id(900);
   const topic = (last: number, more: object = {}): ChatEvent => talk({ members: [{ github: JANE, read: 0 }], topic: { group: HARBOR, name: 'example/harbor#482', last }, ...more });
@@ -303,6 +355,25 @@ it('says how far each file is, and lists files a page at a time', () => {
   expect(shown(apply(listed, list(0, 6, 5)))).toEqual([6, 5]);
   // Nothing came after them, though the server counts more: a page asked for again and again wouldn't bring it.
   expect(apply(listed, list(2)).files[filesKey({ which: 'pictures', in: TALK })]).toMatchObject({ page: 2, count: 3 });
+});
+
+it('removes files from unopened replies and ignores stale lists and messages after deletion', () => {
+  const thread = id(12);
+  const pictures = [91, 92].map(number => ({ id: id(number), name: `${number}.png`, size: 20, picture: { width: 2, height: 1 } }));
+  const reply = message(61, 61, { thread, files: pictures });
+  const files = pictures.map(file => ({ file, conversation: TALK, message: reply.id, thread, number: 61, from: SAM, sentAt: 1 }));
+  const listed = { kind: 'listedFiles' as const, which: 'pictures' as const, in: TALK, page: 0, count: files.length, files };
+  const mine = { ...listed, which: 'mine' as const, in: undefined };
+  const open = apply(started, listed, mine);
+  const changed = apply(open, page([{ ...reply, files: [pictures[1]], change: 62 }]));
+  expect(changed.conversations[TALK].threads).toEqual({});
+  for (const list of [listed, mine]) expect(changed.files[filesKey(list)]).toMatchObject({ count: 1, files: [files[1]] });
+  const removed = apply(changed, page([{ ...reply, change: 63, deleted: true, files: undefined }]));
+  for (const now of [removed, apply(removed, page([reply]), listed, mine)]) {
+    for (const list of [listed, mine]) expect(now.files[filesKey(list)]).toMatchObject({ count: 0, files: [] });
+  }
+  const first = apply(started, page([{ ...reply, change: 62, files: undefined }]), listed);
+  expect(first.files[filesKey(listed)]).toMatchObject({ count: 0, files: [] });
 });
 
 it('takes what a server sends without end, one copy for all that comes at once', () => {

@@ -50,6 +50,8 @@ import static java.util.Objects.requireNonNull;
         @JsonSubTypes.Type(value = ChatFrame.Unblock.class, name = "unblock"),
         @JsonSubTypes.Type(value = ChatFrame.Report.class, name = "report"),
         @JsonSubTypes.Type(value = ChatFrame.Judge.class, name = "judge"),
+        @JsonSubTypes.Type(value = ChatFrame.ListSuspensions.class, name = "listSuspensions"),
+        @JsonSubTypes.Type(value = ChatFrame.Suspensions.class, name = "suspensions"),
         @JsonSubTypes.Type(value = ChatFrame.State.class, name = "state"),
         @JsonSubTypes.Type(value = ChatFrame.Send.class, name = "send"),
         @JsonSubTypes.Type(value = ChatFrame.Edit.class, name = "edit"),
@@ -431,16 +433,40 @@ public sealed interface ChatFrame
         }
     }
 
-    /** To an admin: the reports waiting for one and those that are done, the newest first, but none about themself. */
-    record Reports(List<Waiting> waiting, List<Done> done)
+    /** An admin's device asks for the next suspensions after the last decision it heard, when the server says some remain. */
+    record ListSuspensions(UUID after)
+            implements ChatFrame
     {
-        /** Of the waiting ones, and of the done ones. */
+        public ListSuspensions
+        {
+            requireNonNull(after, "after is null");
+        }
+    }
+
+    /** Only to the admin's device that asked, one decision for each person still suspended and how many more there are. */
+    record Suspensions(UUID after, List<Reports.Done> done, int remaining)
+            implements FromServer
+    {
+        public Suspensions
+        {
+            requireNonNull(after, "after is null");
+            done = ImmutableList.copyOf(done);
+            checkArgument(done.size() <= Reports.MOST && done.stream().allMatch(Reports.Done::suspended), "Invalid suspensions");
+            checkArgument(remaining >= 0, "Invalid remaining count");
+        }
+    }
+
+    /** To an admin: waiting reports and recent decisions, then older active suspensions, newest first. None concern the admin themself. */
+    record Reports(List<Waiting> waiting, List<Done> done, @JsonInclude(JsonInclude.Include.NON_ABSENT) OptionalInt remaining)
+    {
+        /** Each of the waiting reports, recent decisions and a page of older suspensions. */
         public static final int MOST = 100;
 
         public Reports
         {
             waiting = ImmutableList.copyOf(waiting);
             done = ImmutableList.copyOf(done);
+            checkArgument(requireNonNull(remaining, "remaining is null").orElse(0) >= 0, "Invalid remaining count");
         }
 
         /**

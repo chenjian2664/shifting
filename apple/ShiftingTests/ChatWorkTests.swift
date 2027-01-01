@@ -183,11 +183,17 @@ struct ChatWorkTests {
   @Test func sharesWithAChatAsItWasLastLeft() throws {
     let name = "chat-sharing-\(UUID())", defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
-    #expect(!ChatSharing.isOn(talk, defaults))
-    ChatSharing.keep(talk, true, defaults)
-    #expect(ChatSharing.isOn(talk, defaults))
-    ChatSharing.keep(talk, false, defaults)
-    #expect(!ChatSharing.isOn(talk, defaults))
+    let owner = CompanionServer.ChatEnrollment(server: "chat.example.com", account: UUID(), github: 1, device: UUID(), joinedAt: 1)
+    let choice = ChatSharing(owner: owner, conversation: talk)
+    #expect(!choice.isOn(defaults))
+    choice.keep(true, defaults)
+    #expect(choice.isOn(defaults))
+    #expect(!ChatSharing(owner: owner, conversation: UUID()).isOn(defaults))
+    #expect(!ChatSharing(owner: .init(server: "other.example.com", account: owner.account, github: owner.github, device: owner.device, joinedAt: owner.joinedAt), conversation: talk).isOn(defaults))
+    #expect(!ChatSharing(owner: .init(server: owner.server, account: UUID(), github: owner.github, device: owner.device, joinedAt: owner.joinedAt), conversation: talk).isOn(defaults))
+    #expect(!ChatSharing(owner: .init(server: owner.server, account: owner.account, github: owner.github, device: owner.device, joinedAt: 2), conversation: talk).isOn(defaults))
+    choice.keep(false, defaults)
+    #expect(!choice.isOn(defaults))
     // Only where the pull request was mentioned, and the server shows it.
     let item = ChatItem(repository: "Owner/Repo", number: 41)
     var held = state([message(1, text: "See owner/repo#41", at: 0)])

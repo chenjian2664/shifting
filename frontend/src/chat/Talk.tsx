@@ -288,7 +288,8 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
     && waiting.thread === under?.id);
   const messages = undrawn > 0 ? all.slice(undrawn) : all;
   const topic = conversation?.topic?.name;
-  const mentioned = useMemo(() => mentions(underID === undefined && !own ? all : NO_MESSAGES, topic), [all, topic, underID, own]);
+  const whyKept = useCallback((message: LogRow['message'] | undefined) => conversation === undefined || message === undefined ? null : keptWords(state.people, conversation, message), [conversation, state.people]);
+  const mentioned = useMemo(() => mentions(underID === undefined && !own ? all.filter(message => whyKept(message) === null) : NO_MESSAGES, topic), [all, topic, underID, own, whyKept]);
   useReads([...mentioned.values()].slice(-FOLLOWED).map(each => each.reference), log);
   useReadBack();
   const previewOf = usePreviews();
@@ -299,7 +300,7 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
     return preview?.kind === 'pull' && <MergeNext approval={line} detail={preview.detail} />;
   };
   // What a card says of someone's work isn't said again; what comes after it stands under the card then.
-  const works = cardsIn(messages);
+  const works = useMemo(() => cardsIn(messages).filter(message => whyKept(message) === null), [messages, whyKept]);
   const approvals = new Map<string, ReviewLine>();
   const lines = happened.filter(line => {
     const card = saidBy(line, works);
@@ -405,7 +406,6 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
     react: (message, anchor) => setReacting(reacting === null ? { message, anchor } : null), menu: (message, anchor) => menu === null ? messageMenu(message, anchor) : setMenu(null) };
   const acts = useRef(actions);
   acts.current = actions;
-  const whyKept = (message: LogRow['message'] | undefined) => conversation === undefined || message === undefined ? null : keptWords(state.people, conversation, message);
   // By all that's held, so a card stays where it is as more of it is drawn.
   const cards = firstLinks<ChatMessage | ChatOutgoing>([...under === undefined ? [] : [under], ...all, ...outbox], topic, message => 'from' in message && whyKept(message) !== null);
   const row = (each: LogRow) => own ? <NoteRow key={each.message.id} row={each} atTop={conversation.pins.some(pin => pin.message.id === each.message.id)} acts={acts} /> : each.line !== undefined ? <Fragment key={each.message.id}><Dividers row={each} /><ReviewRow line={each.line} you={you.login} />{next(each.line)}</Fragment> : <Fragment key={each.message.id}><MessageRow row={each} you={you} readers={readers} share={shares.find(({ id }) => id === each.message.id)} conversation={conversation?.id ?? ''} between={conversation?.topic === undefined} now={now}
@@ -450,7 +450,7 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
         onSubmit={submit} submitEnabled={!early && !goes && over <= 0 && (editing !== null ? text !== '' : (text !== '' || files.length > 0) && files.every(file => file.ready !== null))} submitLabel={editing === null ? say.send : 'Save'} submitTitle={`${editing === null ? say.send : 'Save'} (Enter)`}
         header={<>{(editing !== null || replyTo !== null) && <div className="chat-quote chat-quote--composer">
           <span className="chat-two"><span>{editing === null ? `Reply to ${replyTo?.from.id === you.id ? 'yourself' : replyTo?.from.login}` : waits ? 'Saving…' : say.edit}</span>
-            <span className="chat-cut">{quoteOf(replyTo ?? byID.get(editing?.id ?? '') ?? { text: '' }, readers)}</span></span>
+            <span className="chat-cut">{whyKept(replyTo ?? undefined) ?? quoteOf(replyTo ?? byID.get(editing?.id ?? '') ?? { text: '' }, readers)}</span></span>
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Cancel" title="Cancel (Esc)" onClick={() => { leaveEdit(); setReplyTo(null); }}><X size={16} aria-hidden="true" /></Button>
         </div>}{editing === null && files.length > 0 && <Waiting files={files} label={say.goes} onLeaveOut={id => { leaveOut(kept, id); setTroubles([]); input.current?.focus(); }} />}</>} />}
       <input ref={picks} type="file" multiple hidden aria-label="Pictures and files" onChange={event => { add([...event.target.files ?? []]); event.target.value = ''; }} />
@@ -594,9 +594,9 @@ function MessageRowView({ row, you, readers, share, conversation, between, now, 
           going={outgoing === undefined || outgoing.unsent ? undefined : { there: outgoing.there ?? {}, stop: file => void window.bridge.leaveOutChatFile(outgoing.id, file.id) }} />}
         <LinkCards text={message.text} keys={cards ?? ''} conversation={conversation} /></>}
       {read && <span className="chat-read"><Check size={12} aria-hidden="true" />Read</span>}
-      {discarded && <Discarded id={message.id} />}
+      {outgoing !== undefined && discarded && <Discarded id={message.id} />}
     </Message>
-    {(message.thread !== undefined || outgoing?.thread !== undefined || message.posted !== undefined) && <GitHubReplyLine message={message} you={you.id} />}
+    {why === null && (message.thread !== undefined || outgoing?.thread !== undefined || message.posted !== undefined) && <GitHubReplyLine message={message} you={you.id} />}
   </>;
 }
 

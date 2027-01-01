@@ -14,7 +14,7 @@
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, element, settle, textButton, until } from '../../fixtures/harness';
-import { NO_CHAT, type ChatAction, type ChatEvent, type ChatMessage, type ChatPeople, type ChatUpdate, type RemoteAccount, type RemoteGitHubAnswer, type RemoteServerStatus } from '@shifting/remote/contracts';
+import { chatMembership, chatMembershipId, NO_CHAT, type ChatAction, type ChatEvent, type ChatMessage, type ChatPeople, type ChatUpdate, type RemoteAccount, type RemoteGitHubAnswer, type RemoteServerStatus } from '@shifting/remote/contracts';
 import ChatsPage from '../ChatsPage';
 import '../../index.css';
 import '../../css/settings-window.css';
@@ -35,7 +35,7 @@ const asked: ((answer: RemoteGitHubAnswer | null) => void)[] = [];
 let fails: string | null = null;
 let status: RemoteServerStatus | null = null;
 const account = (more: Partial<RemoteAccount>): RemoteServerStatus => ({ host: 'cloud.example.com', email: 'sam@example.com', name: 'Studio Mac', state: 'connected', hasChat: true, joining: null, admin: false,
-  account: { email: 'sam@example.com', admin: false, mostDevices: 10, waiting: [], devices: [], ...more } });
+  account: { email: 'sam@example.com', admin: false, mostDevices: 10, waiting: [], devices: [{ deviceID: 'mac', name: 'Studio Mac', kind: 'mac', joinedAt: 1, thisDevice: true, online: true }], ...more } });
 
 const tell = async (...events: ChatEvent[]) => { hear({ number: ++updates, events }); await settle(); };
 const text = () => document.body.innerText.replace(/\s+/g, ' ');
@@ -79,9 +79,13 @@ export async function run(): Promise<{ passed: true }> {
 export async function turned(): Promise<void> {
   flushSync(() => element<HTMLInputElement>('input[value="friends"]').click());
   await click('Turn on chat');
+  await until(() => did.includes('chat on'), 'Turned on for this device');
   same([did.splice(0), window.location.hash], [['chat on'], `#/chats/${JANE.id}`], 'It turns on and goes to the chat with whoever invited them');
   // As it comes in: the connection, who may write to them, then their chats. Nobody’s missing meanwhile.
   const [link, asks, people, ...rest] = meets(SAM, JANE);
+  const membership = chatMembership(status);
+  assert(membership !== null, 'This device belongs to Sam');
+  await tell({ kind: 'membership', id: await chatMembershipId(membership) });
   for (const each of [link, asks, { ...people, friends: [] } as ChatEvent]) { await tell(each); assert(!text().includes('isn’t on this server'), `Nobody’s missing after ${each.kind}`); }
   await tell(people, ...rest);
   assert(text().includes('You joined with jane-example’s code') && element('.chat-list .slate-convo-preview').textContent === 'You joined with jane-example’s code', `Their first line: ${text()}`);

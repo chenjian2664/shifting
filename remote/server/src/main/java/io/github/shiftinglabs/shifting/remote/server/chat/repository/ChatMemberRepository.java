@@ -34,6 +34,15 @@ public interface ChatMemberRepository
             "ORDER BY c.startedAt, c.id")
     List<ChatConversationEntity> listed(String accountId);
 
+    /** Include replies in threads and messages from someone who has since left the group. */
+    @Query("SELECT s AS seat, t AS topic FROM ChatMemberEntity s JOIN ChatConversationEntity t ON t.id = s.conversationId " +
+            "WHERE s.accountId = :accountId AND s.listed = true AND t.groupId IS NOT NULL AND s.read < t.messages " +
+            "AND EXISTS (SELECT 1 FROM ChatMessageEntity m WHERE m.conversationId = t.id AND m.fromId = :fromId AND m.number > s.read " +
+            "AND m.deleted = false AND m.work IS NULL AND m.event IS NULL)")
+    List<UnreadTopic> unreadFrom(String accountId, String fromId);
+
+    record UnreadTopic(ChatMemberEntity seat, ChatConversationEntity topic) {}
+
     /** Someone new in a group, in each of its topics, with what was said before as read. */
     @Modifying(flushAutomatically = true)
     @Query("INSERT INTO ChatMemberEntity (id, conversationId, accountId, accepted, listed, muted, pinned, read) " +

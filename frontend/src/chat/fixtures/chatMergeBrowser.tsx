@@ -55,6 +55,7 @@ async function chat(first: Partial<PullRequestDetailDto>, answers: { merge?: (st
     incoming: [], outgoing: [], blocked: [] } };
   const bridge: Record<string, unknown> = {
     getChat: async () => ({ number: 1, state }), chat: async () => undefined, listWorkspaces: async () => [], getGitHubUserProfile: async () => null,
+    getDesktopGitHubViewer: async () => ({ accountId: 10, login: 'dana-example' }),
     fetchPullRequestDetailByRef: async () => pull,
     refreshPullRequestDetailByRef: async (_repo: string, _number: number, checksOnly: boolean, comments: boolean) => {
       reads.push(checksOnly ? 'checks' : comments ? 'comments' : 'all');
@@ -66,7 +67,8 @@ async function chat(first: Partial<PullRequestDetailDto>, answers: { merge?: (st
       calls.push(`${resolved ? 'resolve' : 'unresolve'} ${id}`);
       pull = { ...pull, ...await answers.resolve?.(), recentActivity: pull.recentActivity.map(item => item.remoteId === id ? { ...item, payload: { ...item.payload, resolved } } : item) };
     },
-    mergePr: async (_id: number, _repo: string, _number: number, strategy: string, headSha: string) => {
+    mergePr: async (_id: number, _repo: string, _number: number, strategy: string, headSha: string, route?: { accountId: number }) => {
+      assert(route?.accountId === 10, 'Merge uses the account that read the preview');
       calls.push(`merge ${strategy} ${headSha}`);
       return { merged: false, sha: null, queued: false, autoMergeEnabled: false, localQueued: false, message: '', ...await answers.merge?.(strategy) };
     },

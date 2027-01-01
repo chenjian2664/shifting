@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Download, Folder, MessageSquare } from 'lucide-react';
-import { chatFileAddress, type ChatSharedFile } from '@shifting/remote/contracts';
+import { chatFileAddress, fileRemoved, type ChatSharedFile } from '@shifting/remote/contracts';
 import { ImageViewer } from '../agents/ImageAttachment';
 import { errorMessage } from '../errorMessage';
 import { useChat } from './chatStore';
@@ -35,7 +35,7 @@ export default function PictureViewer({ start, onClose }: { start: ChatSharedFil
   const hidden = useChat(state => fileHiddenBy(state.people, where, current));
   // A picture opened from a message after Show stays open only for that choice.
   const [shown] = useState(hidden);
-  const hide = hidden !== null && (current !== start || hidden !== shown);
+  const hide = where === undefined || fileRemoved(where, current) || hidden !== null && (current !== start || hidden !== shown);
   useEffect(() => { if (hide) onClose(); }, [hide, onClose]);
   const covered = useCovered(from);
   const { saved, save, trouble } = useSaving(file);

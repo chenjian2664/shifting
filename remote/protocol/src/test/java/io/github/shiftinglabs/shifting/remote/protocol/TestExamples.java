@@ -42,6 +42,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.interfaces.ECPublicKey;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -94,6 +95,22 @@ class TestExamples
                     .isEqualTo(written);
         }
         assertThat(((Welcome) frame(EXAMPLES.resolve("welcome.json"))).features()).containsExactly(ChatFrame.FEATURE, Change.FEATURE);
+    }
+
+    @Test
+    void anAdminCanAskForMoreSuspensionsOnlyAfterADecision()
+            throws IOException
+    {
+        UUID after = UUID.randomUUID();
+        ChatFrame.Reports.Done decision = new ChatFrame.Reports.Done(UUID.randomUUID(), new GitHubUser(1002, "jane-example"), ChatFrame.Judge.Verdict.SUSPEND,
+                new GitHubUser(1003, "sam-example"), 2_000_000_000_000L, true);
+        for (ChatFrame frame : List.of(new ChatFrame.ListSuspensions(after), new ChatFrame.Suspensions(after, List.of(decision), 2))) {
+            byte[] json = MAPPER.writerFor(ServerFrame.class).writeValueAsBytes(new Chat(frame));
+            assertThat(MAPPER.readValue(json, ServerFrame.class)).isEqualTo(new Chat(frame));
+        }
+        assertThatThrownBy(() -> new ChatFrame.Suspensions(after, List.of(decision), -1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ChatFrame.Suspensions(after, Collections.nCopies(ChatFrame.Reports.MOST + 1, decision), 0))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

@@ -223,6 +223,7 @@ const bridge: Bridge = {
   markPrReadyForReview: invoke('prs:ready-for-review'),
   convertPrToDraft: invoke('prs:draft'),
   reopenPr: invoke('prs:reopen'),
+  getDesktopGitHubViewer: invoke('prs:desktop-viewer'),
   replyToReviewComment: invoke('prs:review-comment:reply'),
   setReviewThreadResolved: invoke('prs:review-thread:resolution'),
   getPrCheckLog: invoke('prs:checks:log'),

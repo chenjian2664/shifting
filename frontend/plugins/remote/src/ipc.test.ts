@@ -270,7 +270,9 @@ it('turns chat on with this server, and hands the window’s part to the feed', 
   await expect(bridge.turnChat('yes' as never)).rejects.toThrow('Invalid Remote server request.');
   expect(await bridge.getChat()).toEqual({ number: 0, state: NO_CHAT });
   await bridge.chat({ kind: 'find', query: 'jane' });
-  expect(chat.act).toHaveBeenCalledWith({ kind: 'find', query: 'jane' });
+  expect(chat.act).toHaveBeenCalledWith({ kind: 'find', query: 'jane' }, undefined);
+  await bridge.chat({ kind: 'find', query: 'sam' }, { membership: 'first' });
+  expect(chat.act).toHaveBeenCalledWith({ kind: 'find', query: 'sam' }, { membership: 'first' });
   await bridge.discardChatMessage(DEVICE);
   expect(chat.discard).toHaveBeenCalledWith(DEVICE);
 });

@@ -150,6 +150,8 @@ struct ChatState: Equatable {
   var searched: ChatSearched?
   var searchedWithin: ChatSearched?
   var files: [ChatFileList.Key: ChatFileList] = [:]
+  /// File lists have no revision. Keep removals even for replies whose thread was never opened.
+  var remainingFiles: [UUID: Set<UUID>] = [:]
   /// The devices that can open your memo, or will.
   var memoDevices: [HelperChat.Memo.Device] = []
 
@@ -201,6 +203,7 @@ struct ChatState: Equatable {
       conversations[standing.id]?.listed = true
     case let .messages(page):
       outbox.removeAll { waiting in page.messages.contains { $0.id == waiting.id } }
+      updateFiles(page)
       conversations[page.conversation]?.receive(page, catching: catching)
       searched?.update(page)
       searchedWithin?.update(page)
@@ -248,13 +251,44 @@ struct ChatState: Equatable {
     self[keyPath: place]?.hits = held.hits + page.hits.filter { !known.contains($0.message.id) }
   }
 
+  func canOpen(_ shared: ChatSharedFile) -> Bool {
+    guard let chat = conversations[shared.conversation] else { return false }
+    if chat.isMemo {
+      return chat.message(shared.message)?.files?.contains { $0.id == shared.id } == true
+    }
+    return remainingFiles[shared.message]?.contains(shared.id) != false
+  }
+
+  private mutating func updateFiles(_ page: ChatPage) {
+    guard let chat = conversations[page.conversation], !chat.isMemo else { return }
+    var changed = false
+    for message in page.messages {
+      // A file removed before its list arrives may leave just a caption. Every such change comes after the message's number.
+      guard message.deleted || message.files?.isEmpty == false || remainingFiles[message.id] != nil || (page.before == nil && message.change > message.number) else { continue }
+      // A sent message can lose attachments but can never acquire new ones. Even a late history page must respect that.
+      let ids = message.deleted ? [] : Set((message.files ?? []).map(\.id))
+      let left = remainingFiles[message.id]?.intersection(ids) ?? ids
+      if remainingFiles[message.id] != left {
+        remainingFiles[message.id] = left
+        changed = true
+      }
+    }
+    guard changed else { return }
+    let place = chat.topic?.group ?? chat.id
+    for key in files.keys where key.place == place || key.which == .mine {
+      files[key]?.removeDropped(remainingFiles)
+    }
+  }
+
   /// As with a search.
   private mutating func take(_ page: ChatFileList) {
     let held = page.page == 0 ? [] : files[page.key]?.files ?? []
     guard page.page == 0 || files[page.key]?.page == page.page - 1 else { return }
+    var visible = page
+    visible.removeDropped(remainingFiles)
     let known = Set(held.map(\.id))
-    files[page.key] = page
-    files[page.key]?.files = held + page.files.filter { !known.contains($0.id) }
+    files[page.key] = visible
+    files[page.key]?.files = held + visible.files.filter { !known.contains($0.id) }
     // Past the last page there's no more to ask for, whatever came or went meanwhile.
     if page.files.isEmpty {
       files[page.key]?.count = held.count
@@ -277,6 +311,14 @@ struct ChatState: Equatable {
     } else {
       conversations[conversation]?.log.loading = true
     }
+  }
+}
+
+private extension ChatFileList {
+  mutating func removeDropped(_ remaining: [UUID: Set<UUID>]) {
+    let before = files.count
+    files.removeAll { remaining[$0.message]?.contains($0.id) == false }
+    count = max(files.count, count - (before - files.count))
   }
 }
 

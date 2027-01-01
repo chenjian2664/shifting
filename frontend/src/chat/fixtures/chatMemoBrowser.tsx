@@ -71,6 +71,7 @@ export async function run(): Promise<{ passed: true }> {
     getChat: async () => ({ number: 1, state }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction) => { did.push(action); },
     giveChatFile: async (id: string) => { given.push(id); }, getWebDownloads: async () => [],
     getRemoteServer: async () => ({ state: 'connected', host: 'chat.example.com', email: 'dana@example.com', hasChat: true, admin: false, account: { admin: false, github: DANA } }),
+    getDesktopGitHubViewer: async () => ({ accountId: 10, login: 'dana-example' }),
     fetchPullRequestDetailByRef: async () => detail, refreshPullRequestDetailByRef: async () => ({ full: true, detail, status: null }),
     fetchGitHubIssuePreview: async () => ({ title: detail.title, body: '', author: 'kenji-mori', labels: [], updatedAt: '2026-12-22T09:20:00', state: 'open', pullRequest: true, htmlUrl: '', authorAvatarUrl: '' }),
     listWorkspaces: async () => [], searchComposerItems: async () => [], openInAppBrowser: async () => undefined, getGitHubUserProfile: async () => null,

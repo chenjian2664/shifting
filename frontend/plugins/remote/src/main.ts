@@ -176,7 +176,7 @@ export function registerRemoteIpc({ ipc, invites, gitHub, helper, openHost, open
     if (typeof on !== 'boolean') throw invalid();
     return then(status('serverChat', { on }));
   });
-  ipc.handle('chat:act', (_event, action: unknown) => chat.act(action));
+  ipc.handle('chat:act', (_event, action: unknown, guard: unknown) => chat.act(action, guard));
   ipc.handle('chat:discard', (_event, id: unknown) => chat.discard(id));
   ipc.handle('chat:give', (_event, id: unknown, file: unknown, small: unknown) => {
     if (!text(id, UUID, 36) || !bytes(file, MOST_FILE) || small !== undefined && !bytes(small, MOST_SMALL)) throw invalid();

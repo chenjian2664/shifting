@@ -11,11 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { createHash } from 'node:crypto';
 import { applied, CHAT_REPOSITORY, checkedChatAction, hiddenBy, MOST_FILE, NO_CHAT, receivedChat, SEAL_BYTES, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatFrame, type ChatLink,
   type ChatMemoDevice, type ChatMessage, type ChatOutgoing, type ChatSnapshot, type ChatState, type ChatUpdate, type ChatWork, workNews } from './chat';
 import { ChatFiles, refusal, type ChatFilesHost } from './chatFiles';
-import type { RemoteServerStatus } from './contracts';
+import { chatMembership, chatMembershipId, type ChatMembership as Membership, type RemoteServerStatus } from './contracts';
 import { Memo, sealedFile } from './memo';
 
 /** How far the work these messages show was known to be, by message; null where none of them shows any. */
@@ -25,8 +24,6 @@ function workOf({ conversations }: ChatState, id: string, messages: ChatMessage[
   return new Map(messages.map(message => [message.id, [...held, ...past?.messages ?? []].find(each => each.id === message.id)?.work]));
 }
 
-/** A device's membership survives restarts. Leaving and joining again gives it a new joinedAt, even with the same GitHub identity. */
-type Membership = { server: string; key?: string; from: number; deviceID: string; joinedAt: number };
 export type ChatUnsent = Membership & { memo: string[]; messages: ChatOutgoing[] };
 
 function belongsTo(saved: Partial<Membership>, current: Membership): boolean {
@@ -174,7 +171,7 @@ export class ChatFeed {
         return;
       }
       if (this.whose !== null && !belongsTo(this.whose, current)) this.apply([{ kind: 'link', link: 'off' }]);
-      if (this.whose === null) this.restore(current);
+      if (this.whose === null) this.restore(current, await chatMembershipId(current));
     }
     if (starts) this.run = run;
     const { keys, devices = [] } = chat.memo ?? {};
@@ -289,27 +286,24 @@ export class ChatFeed {
 
   private async membership(): Promise<Membership | null> {
     const now = (await this.host.helper('serverStatus').catch(() => null))?.server as RemoteServerStatus | undefined;
-    const from = now?.account?.github?.id;
-    const device = now?.account?.devices.find(each => each.thisDevice);
-    if (now === undefined || from === undefined || device === undefined || device.joinedAt <= 0 || now.key !== undefined && !/^[0-9a-f]{64}$/i.test(now.key)) return null;
-    return { server: now.host, key: now.key?.toUpperCase(), from, deviceID: device.deviceID.toLowerCase(), joinedAt: device.joinedAt };
+    return chatMembership(now);
   }
 
   /**
    * What hadn't gone when Shifting last ran is back in the outbox before this Mac hears what it missed, which takes out what did arrive. Files
    * were only in memory, so a message with some waits for its person.
    */
-  private restore(current: Membership): void {
+  private restore(current: Membership, membership: string): void {
     const saved = this.host.unsent.read();
     const { memo, messages = [] } = saved;
     if (belongsTo(saved, current) && Array.isArray(memo)) {
       // A server needn't name the memo again. Restoring its notes as ordinary chat would send their words in the clear.
       this.memo.remember(memo);
       this.apply(messages.flatMap(({ unsent, why, there: _there, ...message }): ChatEvent[] =>
-        [{ kind: 'sending', message }, ...unsent || message.files !== undefined ? [{ kind: 'unsent', id: message.id, why } as const] : []]));
+        [{ kind: 'sending', message }, ...unsent || message.files !== undefined ? [{ kind: 'unsent', id: message.id, why, missingFiles: message.files !== undefined } as const] : []]));
     }
     this.whose = current;
-    this.apply([{ kind: 'membership', id: createHash('sha256').update(JSON.stringify(current)).digest('hex') }]);
+    this.apply([{ kind: 'membership', id: membership }]);
     this.keepOutbox();
   }
 
@@ -327,12 +321,18 @@ export class ChatFeed {
   }
 
   /** One thing the window asks for. A message goes to the outbox first, and stays there until the server sends it back; an edit settles once it does. */
-  async act(value: unknown): Promise<void> {
+  async act(value: unknown, guard?: unknown): Promise<void> {
+    if (guard !== undefined && (typeof guard !== 'object' || guard === null || !('membership' in guard) || this.whose === null || guard.membership !== this.membershipId)) {
+      throw new Error('The chat account changed.');
+    }
     const action = checkedChatAction(value);
     if (action === null || this.state.link === 'off' || this.state.link === 'unknown') throw new Error('Chat can’t send that.');
     if (action.kind === 'send') {
       if (this.whose === null) throw new Error('Wait for chat to confirm your account.');
       const { kind: _kind, ...message } = action;
+      const previous = this.waiting(message.id);
+      if (guard !== undefined && 'retry' in guard && guard.retry === true && (!previous?.unsent || previous.conversation !== message.conversation
+        || previous.githubID !== message.githubID || previous.thread !== message.thread || previous.replyTo !== message.replyTo)) throw new Error('This message is no longer waiting.');
       const { files = [] } = message;
       if (!files.every(file => this.files.has(file))) throw new Error('Those files aren’t here any more. Add them again.');
       if (this.memo.is(message.conversation)) {

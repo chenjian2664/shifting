@@ -46,3 +46,21 @@ it('draws a group’s topics and threads, answers a review comment on GitHub onl
   });
   expect(result).toEqual({ passed: true });
 }, deadline(60_000));
+
+for (const [scenario, description] of [
+  ['changedAccount', 'drops private previews and cancels pending replies on account changes'],
+  ['discardAndCover', 'honors discard before a late echo and covers reported and blocked GitHub links'],
+  ['loseConfirmation', 'retries only the GitHub link until chat confirms receipt across restart and reconnect'],
+]) {
+  it(description, async () => {
+    const result = await runBrowserFixture<boolean>({
+      prefix: 'shifting-chat-review-', entry: 'src/chat/fixtures/chatGroupBrowser.tsx', global: 'ChatGroup', styles: true, width: 1440, height: 900,
+      body: `const results = await window.webContents.executeJavaScript('ChatGroup.${scenario}()');
+        if ('${scenario}' === 'loseConfirmation') {
+          await new Promise(resolve => { window.webContents.once('did-finish-load', resolve); window.reload(); });
+          await window.webContents.executeJavaScript('ChatGroup.retryConfirmation()');
+        }`,
+    });
+    expect(result).toBe(true);
+  }, deadline(30_000));
+}

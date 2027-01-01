@@ -16,6 +16,7 @@ import { MessageSquare } from 'lucide-react';
 import { pageName, type RemoteServerStatus } from '@shifting/remote/contracts';
 import { Button, WaitButton } from '@shifting/ui/slate';
 import { cloudServer, nameOf } from '../cloudServer';
+import { PullRequestWorkspaceProvider } from '../pulls/PullRequestWorkspace';
 import { usePoll } from '../resources/live';
 import { settingsRoute } from '../settings/routes';
 import { useHash } from '../useHash';
@@ -25,10 +26,12 @@ import ChatList from './ChatList';
 import { chatSession, useChat } from './chatStore';
 import DirectChat, { ChatPane } from './DirectChat';
 import { FromChat } from './FromChat';
+import { useReviewReceipts } from './githubReplies';
 import GroupChat from './GroupChat';
 import JoinGroup from './JoinGroup';
 import MemoChat from './MemoChat';
 import { CHAT_ROUTE, chatRoute, routeOf } from './model';
+import { usePreviewViewer } from './previews';
 import Reports from './Reports';
 import Requests from './Requests';
 import TurnOnChat from './TurnOnChat';
@@ -43,6 +46,7 @@ export default function ChatsPage({ onSetUp }: { onSetUp?: () => void }) {
   const link = useChat(state => state.link);
   const friends = useChat(state => state.people?.friends);
   const account = useNameless();
+  const viewer = usePreviewViewer();
   const target = CHAT_ROUTE.exec(useHash())?.[1];
   const [asking, setAsking] = useState<'friend' | 'group' | 'link' | null>(null);
   const close = useCallback(() => setAsking(null), []);
@@ -66,7 +70,7 @@ export default function ChatsPage({ onSetUp }: { onSetUp?: () => void }) {
       {account.admin && <Button type="button" onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>Open {page}</Button>}
     </div>;
   }
-  return <FromChat.Provider key={session} value><div className="chat-page">
+  return <FromChat.Provider key={session} value><PullRequestWorkspaceProvider accountId={viewer?.accountId}><div className="chat-page">
     <ChatList target={target} onAdd={() => setAsking('friend')} onNewGroup={() => setAsking('group')} onJoin={() => setAsking('link')} onSetUp={onSetUp} />
     {target === undefined ? <ChatPane label="Chat">{friends !== undefined && <p className="chat-none"><MessageSquare size={20} aria-hidden="true" />Pick a chat</p>}</ChatPane>
       : target === 'memo' ? <MemoChat /> : target === 'requests' ? <Requests /> : target === 'reports' ? <Reports /> : target.startsWith('topic/') ? <GroupChat topicID={target.slice('topic/'.length)} />
@@ -74,7 +78,7 @@ export default function ChatsPage({ onSetUp }: { onSetUp?: () => void }) {
     {asking === 'friend' && <AddFriend onClose={close} />}
     {asking === 'group' && <NewGroup onClose={close} />}
     {asking === 'link' && <JoinWithLink onClose={close} />}
-  </div></FromChat.Provider>;
+  </div></PullRequestWorkspaceProvider></FromChat.Provider>;
 }
 
 /** An admin keeps this account off the server: whom to write to, and another try once they let it back in. */
@@ -96,6 +100,7 @@ function useNameless(): (NonNullable<RemoteServerStatus['account']> & { host: st
 
 /** A clicked notification opens its chat, and a group's link, sent as `join/` and its code, that group's page, from wherever the window is. */
 export function useOpenChat(openRoute: (hash: string) => void): void {
+  useReviewReceipts();
   const conversations = useChat(state => state.conversations);
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => window.bridge.onOpenChat?.(setAsked), []);

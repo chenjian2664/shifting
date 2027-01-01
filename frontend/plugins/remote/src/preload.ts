@@ -40,7 +40,7 @@ export function createRemoteBridge(ipcRenderer: Pick<IpcRenderer, 'invoke'> & { 
     getChat: () => ipcRenderer.invoke('chat:get'),
     onChat: callback => ipcRenderer.subscribe('chat:update', callback),
     turnChat: on => ipcRenderer.invoke('chat:turn', on),
-    chat: action => ipcRenderer.invoke('chat:act', action),
+    chat: (action, guard) => ipcRenderer.invoke('chat:act', action, guard),
     discardChatMessage: id => ipcRenderer.invoke('chat:discard', id),
     giveChatFile: (id, bytes, small) => ipcRenderer.invoke('chat:give', id, bytes, small),
     leaveOutChatFile: (message, file) => ipcRenderer.invoke('chat:leave-out', message, file),

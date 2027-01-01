@@ -251,7 +251,7 @@ export function useSharedFiles(conversation: ChatConversation): { pictures?: Cha
   const ready = useChat(state => state.people?.room !== undefined && state.link === 'connected' && !state.catching);
   // The files of the messages here; another reaction to one changes nothing in the lists.
   const here = useChat(state => Object.values(state.conversations).filter(held => placeOfFiles(held) === place)
-    .flatMap(({ messages }) => messages.flatMap(({ files = [] }) => files.map(file => file.id))).join());
+    .flatMap(({ messages, fileRevision }) => [fileRevision ?? 0, ...messages.flatMap(({ files = [] }) => files.map(file => file.id))]).join());
   const hidden = useChat(({ people }) => `${people?.blocked.map(each => each.github.id).join()}:${people?.reported?.map(each => each.message).join()}`);
   const asked = useRef({ place: '', hidden: '', at: 0 });
   useEffect(() => {

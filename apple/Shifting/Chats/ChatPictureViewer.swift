@@ -79,6 +79,17 @@ struct ChatPictureViewer: View {
     }
     .environment(overlays)
     .preferredColorScheme(.dark)
+    .onChange(of: current) { previous, _ in
+      // Removing the visible picture can move another one under the same scroll position.
+      if !chats.state.canOpen(previous) {
+        dismiss()
+      }
+    }
+    .onChange(of: chats.state.canOpen(current) && chats.state.canOpen(start), initial: true) { _, available in
+      if !available {
+        dismiss()
+      }
+    }
     .task { chats.list(key) }
     // Page by page, until the picture that's open is on one with the ones around it.
     .onChange(of: list.flatMap { held in

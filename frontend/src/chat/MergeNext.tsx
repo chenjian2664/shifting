@@ -29,7 +29,7 @@ import type { PullRequestDetailDto, PullTimelinePayloadDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { LayerCovered } from '../Zoom';
 import { readNow, useReads } from './previews';
-import { resolveThread } from './ResolveInChat';
+import { useResolveThread } from './ResolveInChat';
 import type { ReviewLine } from './reviewLines';
 
 type Step = { mark: ReactNode; title: string; under?: ReactNode; /** Another way on, before `end`. */ side?: ReactNode; end?: ReactNode };
@@ -68,6 +68,7 @@ export function MergeNext({ approval, detail: read }: { approval: ReviewLine; de
   const commented = action?.kind === 'comments';
   /** The one comment it waits for, where that's all that holds it up. */
   const left = commented && action.count === 1 && hold?.failed === false ? detail.recentActivity.find(({ eventType, payload }) => eventType === 'review_thread' && !payload.resolved)?.payload : undefined;
+  const resolveThread = useResolveThread();
   const { busy: resolving, error: unresolved, setError: setUnresolved, run } = useAsyncAction();
   // The next step stands on what GitHub says about the merge after it, so this one waits for that, too.
   const resolve = (thread: PullTimelinePayloadDto) => run(async () => {

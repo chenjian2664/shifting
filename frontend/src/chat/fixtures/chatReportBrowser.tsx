@@ -13,7 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, changeInput, element, settle, textButton, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, settle, textButton, until } from '../../fixtures/harness';
 import { applyChat, NO_CHAT, type ChatAction, type ChatConversation, type ChatEvent, type ChatMessage, type ChatPeople, type ChatReport, type ChatState, type ChatUpdate } from '@shifting/remote/contracts';
 import { prDetail } from '../../pulls/fixtures/pullRequest';
 import ChatsPage from '../ChatsPage';
@@ -44,7 +44,7 @@ const ANSWER = say(5, KENJI, '2026-12-22T09:22', 'That’s not how we talk here.
 const PEOPLE: ChatPeople = { privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true, cover: true }, notifications: { direct: true, mentions: true, groups: false, showText: false },
   friends: [KENJI, SAM, MIRA, ANA].map(github => ({ github, shared: 3 })), incoming: [{ id: ID(50), person: { github: LEO, shared: 2 }, note: 'Hi! I maintain the S3 backend for harbor/mirror. Would love to sync on #470 before 1.8.', askedAt: NOON - 120 * MINUTE }],
   outgoing: [], blocked: [], admins: [MIRA.id], contact: 'admins@example.com', reported: [] };
-const STATE: ChatState = { ...NO_CHAT, link: 'connected', people: PEOPLE,
+const STATE: ChatState = { ...NO_CHAT, link: 'connected', membership: 'dana', people: PEOPLE,
   groups: { [GROUP]: { id: GROUP, name: 'harbor/mirror', general: GENERAL, muted: false, pinned: true, listed: true, people: [DANA, KENJI, SAM, MIRA, ANA, GRUMPY].map(github => ({ github, admin: github === SAM })) } },
   conversations: Object.fromEntries([
     chat(GENERAL, [...MESSAGES, ANSWER], { topic: { group: GROUP, name: 'General', last: 5 }, pinned: true, pins: [{ message: REPORTED, by: GRUMPY, at: NOON }] }),
@@ -77,6 +77,7 @@ export async function run(): Promise<{ passed: true }> {
   document.hasFocus = () => true;
   const bridge: Record<string, unknown> = {
     getChat: async () => ({ number: 1, state: STATE }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction) => { did.push(action); },
+    getDesktopGitHubViewer: async () => ({ accountId: 10, login: 'dana-example' }),
     fetchPullRequestDetailByRef: async (_repo: string, number: number) => prDetail({ repo: 'harbor/mirror', number, title: 'Retry with a capped backoff', author: 'dana-lee', state: number === 482 ? 'merged' : 'open', draft: number === 491, recentActivity: [] }),
     refreshPullRequestDetailByRef: async () => { throw new Error('Offline'); },
     fetchGitHubIssuePreview: async () => { throw new Error('Not Found'); }, getRemoteServer: async () => ({ state: 'connected', host: 'chat.harbor.dev', email: 'dana@harbor.dev', hasChat: true, admin: false, account: { admin: false, github: DANA } }),
@@ -234,8 +235,15 @@ export async function decide(): Promise<void> {
   // Another admin is only to be reported, and a message gone already only to be read.
   await people({ admins: [DANA.id, MIRA.id, GRUMPY.id], reports: { waiting: [{ ...WAITING[0], subject: 'deleted' }], done: [] } });
   same(texts('.chat-request__actions button'), ['Dismiss'], 'All that’s left to do');
-  await people({ reports: { waiting: [], done: [MINE] } });
+  await people({ reports: { waiting: [], done: [MINE], remaining: 1 } });
   assert(waits().at(-1)?.join() === 'Reports,Nothing waiting,' && texts('.chat-requests').join().includes('No report is waiting.'), 'With none waiting the ones suspended are still there');
+  await click(textButton('Show older suspensions'));
+  same(last('listSuspensions'), { kind: 'listSuspensions', after: MINE.id }, 'After the last decision');
+  const older = { ...MINE, id: ID(73), about: LEO, at: NOON - 20 * DAY };
+  await tell({ kind: 'suspensions', after: MINE.id, done: [older], remaining: 0 });
+  same(texts('.chat-reports__done button'), ['Let back in', 'Let back in'], 'All suspensions loaded');
+  await click(textButton('Let back in', element('.chat-reports__done .chat-server:last-child')));
+  same(last('judge'), { kind: 'judge', report: older.id, verdict: 'letIn' }, 'An older suspension');
 }
 
 export async function settings(): Promise<void> {
@@ -243,8 +251,15 @@ export async function settings(): Promise<void> {
   await until(() => element('.settings-fixture').textContent?.includes('Connected') === true, 'The server');
   await click(textButton('Email the admins'));
   same(opened, ['mailto:admins@example.com'], 'Whom it goes to');
+  const timeout = controlTimers(2_000);
   await click(element('[aria-label="Cover offensive messages from people who aren’t friends"]'));
   assert(last('settings')?.privacy.cover === false, 'Not covered any more');
+  timeout.tick();
+  timeout.restore();
+  await until(() => texts('.setw-row').some(text => text.includes('Message covers off')), 'A timed out privacy change remains visible');
+  await click(textButton('Discard'));
+  assert(!texts('.setw-row').some(text => text.includes('Message covers off')), 'Discard removes the pending change');
+  await people({ privacy: { ...PEOPLE.privacy, cover: false } });
 
   await people({ blocked: [{ github: GRUMPY, shared: 2 }] });
   const { chat: asks } = window.bridge;

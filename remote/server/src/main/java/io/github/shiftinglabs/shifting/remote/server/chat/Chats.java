@@ -278,17 +278,19 @@ public class Chats
                         .flatMap(identity())
                         .collect(toImmutableSet()),
                 me.repositories());
+        List<Request> received = incoming.stream().flatMap(request -> request(request, known.get(request.getFromId()))).limit(ChatFrame.MAX_LISTED).collect(toImmutableList());
+        List<Request> sent = outgoing.stream().flatMap(request -> request(request, known.get(request.getToId()))).limit(ChatFrame.MAX_LISTED).collect(toImmutableList());
         return Optional.of(new ChatFrame.State(
                 me.privacy(),
                 me.notifications(),
                 friendIds.stream().map(known::get).filter(Objects::nonNull).limit(ChatFrame.MAX_LISTED).collect(toImmutableList()),
-                incoming.stream().flatMap(request -> request(request, known.get(request.getFromId()))).limit(ChatFrame.MAX_LISTED).collect(toImmutableList()),
-                outgoing.stream().flatMap(request -> request(request, known.get(request.getToId()))).limit(ChatFrame.MAX_LISTED).collect(toImmutableList()),
+                received,
+                sent,
                 blockedIds.stream().map(known::get).filter(Objects::nonNull).limit(ChatFrame.MAX_LISTED).collect(toImmutableList()),
                 reports.admins().stream().map(admin -> admin.getGitHub().orElseThrow().id()).collect(toImmutableList()),
                 Optional.of(properties.contact()).filter(contact -> !contact.isEmpty()),
                 reports.reported(accountId),
-                account.filter(AccountEntity::isAdmin).map(admin -> reports.reports(accountId)),
+                account.filter(AccountEntity::isAdmin).map(admin -> reports.reports(accountId, received, sent)),
                 files.room(accountId),
                 memos.of(accountId),
                 properties.keptDays(),
@@ -405,12 +407,16 @@ public class Chats
                 retell(accountId, friend.getId(), out);
             });
             case Block block -> known(accountId, block.githubId(), now).ifPresent(blocked -> block(accountId, blocked, now, out));
-            case Unblock unblock -> {
-                blocks.deleteById(ChatBlockEntity.id(accountId, unblock.githubId()));
-                other(accountId, unblock.githubId()).ifPresent(blocked -> tellOne(accountId, blocked.getId(), out));
-            }
+            case Unblock unblock -> blocks.findById(ChatBlockEntity.id(accountId, unblock.githubId())).ifPresent(block -> {
+                blocks.delete(block);
+                out.changed.add(accountId);
+                other(accountId, unblock.githubId()).ifPresent(blocked -> blockChanged(accountId, blocked.getId(), out));
+            });
             case Report report -> report(accountId, report, now, out);
             case Judge judge -> reports.judge(account.get(), judge, now, message -> takeBack(message, out), out);
+            case ChatFrame.ListSuspensions asked -> account.filter(AccountEntity::isAdmin)
+                    .flatMap(admin -> reports.suspensions(accountId, asked.after()))
+                    .ifPresent(out.answers::add);
             case Send send -> send(accountId, send, now, out);
             case Edit edit -> own(accountId, edit.id())
                     .filter(message -> message.getWork().isEmpty() && mayTouch(accountId, message))
@@ -570,8 +576,26 @@ public class Chats
             // Nor does what they named them in before count as unread any more.
             talk.unreach(accountId, other.getId());
             blocks.save(new ChatBlockEntity(accountId, other.getGitHub().orElseThrow().id(), now));
-            tellOne(accountId, other.getId(), out);
+            out.changed.add(accountId);
+            blockChanged(accountId, other.getId(), out);
         }
+    }
+
+    /** Only the person who changed the block hears the new counts and pins. Their devices dropped a hidden request, including its words. */
+    private void blockChanged(String accountId, String otherId, Out out)
+    {
+        groups.blockChanged(accountId, otherId, out);
+        between(accountId, otherId).filter(seat -> seat.mine().isListed()).ifPresent(seat -> {
+            ChatFrame.Conversation conversation = view(seat);
+            if (conversation.status() == Status.REQUEST) {
+                out.brings.put(accountId, conversation.id());
+                return;
+            }
+            out.tells.add(new Tell(accountId, conversation));
+            if (conversation.status() != Status.HIDDEN) {
+                out.tells.add(new Tell(accountId, pins(seat)));
+            }
+        });
     }
 
     /** A report of someone else, or of a message of theirs that this person sees, and with it a block. */
@@ -769,7 +793,7 @@ public class Chats
     private void ring(Seat seat, ChatMessageEntity message, String from, Optional<String> text, Out out)
     {
         String accountId = seat.theirs().getAccountId();
-        if (!seat.theirs().isMuted() && person(accountId).notifications().direct()) {
+        if (seat.theirs().isListed() && !seat.theirs().isMuted() && person(accountId).notifications().direct()) {
             out.alerts.add(new Alert(accountId, UUID.fromString(message.getConversationId()), UUID.fromString(message.getId()), from, Optional.empty(), text));
         }
     }
@@ -970,7 +994,7 @@ public class Chats
         tellOne(otherId, accountId, out);
     }
 
-    /** One of two people hears that what they are to the other changed. After a block that's all, as the other is told nothing. */
+    /** One of two people hears that what they are to the other changed. */
     private void tellOne(String accountId, String otherId, Out out)
     {
         out.changed.add(accountId);

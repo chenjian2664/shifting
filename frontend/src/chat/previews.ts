@@ -12,11 +12,12 @@
  * limitations under the License.
  */
 import { useContext, useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
-import { ZOOM_REFERENCE, type GitHubReference, type GitHubReferencePreview, type ZoomedReference } from '../githubReference';
+import { resolveGitHubReference, ZOOM_REFERENCE, type GitHubReference, type GitHubReferencePreview, type ZoomedReference } from '../githubReference';
 import { pollVisible } from '../ide/pollVisible';
-import { loadPreview } from '../pulls/MarkdownBody';
 import { mergePullRequestDetailStatus } from '../pulls/usePullRequestDetail';
-import type { PullRequestDetailDto } from '../types';
+import type { DesktopGitHubViewer, PullRequestDetailDto } from '../types';
+import { GITHUB_ACCOUNT_CHANGED } from '../teams/useTeams';
+import { currentChat, onChatReset } from './chatStore';
 import { itemKey } from './links';
 import { keptMap } from '../home/keptMap';
 import { createListeners } from '../listeners';
@@ -34,12 +35,55 @@ const held = new Map<string, GitHubReferencePreview | null>();
 const asked = new Map<string, number>();
 const { subscribe, notify } = createListeners();
 let changes = 0;
+let generation = 0;
+let viewer: DesktopGitHubViewer | undefined;
+let looking: Promise<DesktopGitHubViewer> | undefined;
+
+function resetPreviews(): void {
+  generation++;
+  viewer = undefined;
+  looking = undefined;
+  held.clear();
+  asked.clear();
+  changes++;
+  notify();
+}
+
+onChatReset(resetPreviews);
+globalThis.window?.addEventListener?.(GITHUB_ACCOUNT_CHANGED, resetPreviews);
+
+const currentViewer = () => viewer;
+export const usePreviewViewer = () => useSyncExternalStore(subscribe, currentViewer, currentViewer);
+
+async function identify(): Promise<DesktopGitHubViewer | undefined> {
+  if (viewer !== undefined) return viewer;
+  const session = generation;
+  try {
+    const account = await (looking ??= window.bridge.getDesktopGitHubViewer());
+    if (session === generation) {
+      viewer = account;
+      return viewer;
+    }
+  }
+  catch { /* Signed out or unavailable. A chat preview never falls back to another account. */ }
+  finally { if (session === generation) looking = undefined; }
+}
 
 /** Which checks failed as this Mac last saw a pull request's fail, since when, and when all passed after it: GitHub itself only says how they stand now. */
-export const checksSeen = keptMap('shifting.chat-checks', 60, (value): value is { at: number; checks: string[]; passedAt?: number } =>
+const checksSeen = keptMap('shifting.chat-checks', 60, (value): value is { at: number; checks: string[]; passedAt?: number } =>
   typeof (value as { at?: unknown } | null)?.at === 'number' && Array.isArray((value as { checks?: unknown }).checks));
 
-export function seeChecks(key: string, { checkRuns }: Pick<PullRequestDetailDto, 'checkRuns'>): void {
+function checkKey(key: string): string | undefined {
+  const { membership } = currentChat();
+  if (membership !== undefined && viewer !== undefined) return `${membership} ${viewer.accountId} ${key}`;
+}
+
+export function seenChecks(key: string) {
+  const scoped = checkKey(key);
+  return scoped === undefined ? undefined : checksSeen.get(scoped);
+}
+
+function seeChecks(key: string, { checkRuns }: Pick<PullRequestDetailDto, 'checkRuns'>): void {
   const known = checksSeen.get(key);
   const failed = checkRuns.filter(({ category }) => category === 'failing');
   const at = Math.max(0, ...(failed.length > 0 ? failed : checkRuns).map(({ completedAt }) => Date.parse(completedAt ?? '') || 0));
@@ -52,14 +96,20 @@ export function seeChecks(key: string, { checkRuns }: Pick<PullRequestDetailDto,
   else if (known !== undefined && known.passedAt === undefined && at > known.at && checkRuns.every(({ category }) => category !== 'pending' && category !== 'cancelled')) checksSeen.set(key, { ...known, passedAt: at });
 }
 
-function hold(key: string, preview: GitHubReferencePreview | null): void {
-  // A read that fails later, such as offline, keeps what's shown.
-  const next = preview ?? held.get(key) ?? null;
+function hold(key: string, next: GitHubReferencePreview | null): void {
   held.delete(key);
   held.set(key, next);
   const [oldest] = held.keys();
-  if (held.size > MOST_HELD) held.delete(oldest);
-  if (next?.kind === 'pull') seeChecks(key, next.detail);
+  if (held.size > MOST_HELD) {
+    held.delete(oldest);
+    asked.delete(oldest);
+    asked.delete(`${oldest} comments`);
+  }
+  const scoped = checkKey(key);
+  if (scoped !== undefined) {
+    if (next?.kind === 'pull') seeChecks(scoped, next.detail);
+    else checksSeen.delete(scoped);
+  }
   changes++;
   notify();
 }
@@ -68,21 +118,38 @@ function hold(key: string, preview: GitHubReferencePreview | null): void {
 async function read(reference: GitHubReference, comments: boolean): Promise<void> {
   const key = itemKey(reference);
   const ask = comments ? `${key} comments` : key;
-  const last = held.has(key) ? asked.get(ask) : undefined;
+  const last = asked.get(ask);
   if (last !== undefined && Date.now() - last < (held.get(key) === null ? RETRY_MS : REFRESH_MS)) return;
+  // The card, the panel and the log can all ask before the first read returns.
+  const session = generation;
   asked.set(ask, Date.now());
-  const stored = await loadPreview(reference);
+  if (comments) asked.set(key, Date.now());
+  const account = await identify();
+  if (session !== generation) return;
+  if (account === undefined) return hold(key, null);
+  const route = { accountId: account.accountId };
+  const stored = await resolveGitHubReference(reference, route);
+  if (session !== generation) return;
   hold(key, stored);
-  if (stored?.kind !== 'pull') return;
-  await window.bridge.refreshPullRequestDetailByRef(`${reference.owner}/${reference.repo}`, reference.number, false, comments, undefined, true);
-  hold(key, await loadPreview(reference));
+  if (stored?.kind === 'pull') await refresh(reference, false, comments, account, session);
 }
 
 /** Reads a pull request from GitHub now, as after a merge; with `checksOnly`, just how far its checks are. */
 export async function readNow(reference: GitHubReference, checksOnly = false): Promise<void> {
+  const session = generation;
+  const account = await identify();
+  if (session === generation && account !== undefined) await refresh(reference, checksOnly, false, account, session);
+}
+
+async function refresh(reference: GitHubReference, checksOnly: boolean, comments: boolean, { accountId }: DesktopGitHubViewer, session: number): Promise<void> {
   const key = itemKey(reference);
+  const { full, detail, status } = await window.bridge.refreshPullRequestDetailByRef(`${reference.owner}/${reference.repo}`, reference.number, checksOnly, comments, { accountId }, true)
+    .catch((error: unknown) => {
+      if (session === generation) hold(key, null);
+      throw error;
+    });
+  if (session !== generation) return;
   if (!checksOnly) asked.set(key, Date.now());
-  const { full, detail, status } = await window.bridge.refreshPullRequestDetailByRef(`${reference.owner}/${reference.repo}`, reference.number, checksOnly, false, undefined, true);
   const known = held.get(key);
   if (full) hold(key, { kind: 'pull', detail });
   else if (known?.kind === 'pull') hold(key, { kind: 'pull', detail: mergePullRequestDetailStatus(known.detail, status) });
@@ -90,12 +157,13 @@ export async function readNow(reference: GitHubReference, checksOnly = false): P
 
 /** Keeps what's linked up to date while `element` is on screen. */
 export function useReads(references: GitHubReference[], element: RefObject<HTMLElement | null>, comments = false): void {
+  const session = useSyncExternalStore(subscribe, () => generation, () => generation);
   const latest = useRef(references);
   latest.current = references;
   const keys = references.map(itemKey).join(' ');
   useEffect(() => element.current === null || keys === '' ? undefined
     : pollVisible(async () => { await Promise.all(latest.current.map(reference => read(reference, comments).catch(() => undefined))); }, REFRESH_MS / 4, element.current),
-  [keys, comments, element]);
+  [keys, comments, element, session]);
 }
 
 /** A pull request opened over this page can be approved, resolved or merged there, so it's read again as that closes: first what Shifting has of it by then. */

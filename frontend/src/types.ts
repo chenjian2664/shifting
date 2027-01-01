@@ -63,6 +63,8 @@ import type { WorktreeChangesDto, WorktreeChangesRequest, CodeHostRef, LocalRunD
 type CiStatus = 'PASSING' | 'FAILING' | 'PENDING' | 'NONE';
 /** A workspace id, or the connected account a request no workspace lists opens through. */
 export type PullRequestRoute = string | { accountId: number };
+export type DesktopGitHubViewer = { accountId: number; login: string };
+export type ReviewReplyRoute = PullRequestRoute | { desktopAccountId: number };
 
 export type ComposerItemKind = 'PR' | 'ISSUE' | 'JIRA' | 'WORK' | 'TASK';
 
@@ -3214,7 +3216,8 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   convertPrToDraft: (repo: string, number: number, route?: PullRequestRoute) => Promise<void>;
   /** Opens a closed pull request again, as the draft or the ready one it was. */
   reopenPr: (repo: string, number: number, route?: PullRequestRoute) => Promise<void>;
-  replyToReviewComment: (repo: string, number: number, commentId: number, body: string, route?: PullRequestRoute) => Promise<PullRequestDetailDto>;
+  getDesktopGitHubViewer: () => Promise<DesktopGitHubViewer>;
+  replyToReviewComment: (repo: string, number: number, commentId: number, body: string, route?: ReviewReplyRoute) => Promise<PullRequestDetailDto>;
   setReviewThreadResolved: (repo: string, number: number, commentId: number, resolved: boolean, route?: PullRequestRoute) => Promise<void>;
   getPrCheckLog: (repo: string, number: number, jobId: number, route?: PullRequestRoute) => Promise<{ text: string; unavailableReason: string | null }>;
   rerunFailedPrChecks: (repo: string, number: number, route?: PullRequestRoute) => Promise<void>;

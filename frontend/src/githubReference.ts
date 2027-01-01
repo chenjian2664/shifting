@@ -79,10 +79,11 @@ function findIssueWorkspace(reference: GitHubReference): Promise<string | null> 
   return findRepositoryWorkspace(`${reference.owner}/${reference.repo}`);
 }
 
-export async function resolveGitHubReference(reference: GitHubReference): Promise<GitHubReferencePreview | null> {
+export async function resolveGitHubReference(reference: GitHubReference, account?: { accountId: number }): Promise<GitHubReferencePreview | null> {
   if (reference.kind === 'issue') {
     const workspaceId = await findIssueWorkspace(reference).catch((): null => null);
-    const localIssue = workspaceId === null ? null : await window.bridge.fetchWorkspaceIssue(workspaceId, reference.number).catch((): null => null);
+    // A workspace can belong to another sign-in. A card bound to an account must use that account's live issue read.
+    const localIssue = workspaceId === null || account !== undefined ? null : await window.bridge.fetchWorkspaceIssue(workspaceId, reference.number).catch((): null => null);
     if (localIssue) return { kind: 'issue', workspaceId, issue: { ...localIssue, state: 'open' } };
     try {
       const issue = await window.bridge.fetchGitHubIssuePreview(reference.owner, reference.repo, reference.number);
@@ -95,7 +96,7 @@ export async function resolveGitHubReference(reference: GitHubReference): Promis
   try {
     return {
       kind: 'pull',
-      detail: await window.bridge.fetchPullRequestDetailByRef(`${reference.owner}/${reference.repo}`, reference.number, undefined, true),
+      detail: await window.bridge.fetchPullRequestDetailByRef(`${reference.owner}/${reference.repo}`, reference.number, account, true),
     };
   }
   catch {

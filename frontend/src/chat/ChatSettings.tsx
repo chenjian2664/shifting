@@ -22,7 +22,7 @@ import { AccountRow, MoreMenu, SaveButton, SelectPill, SettingsCard, SettingsRow
 import { settingsRoute } from '../settings/routes';
 import { useInOrder } from '../settings/saves';
 import { fileSize } from '../WebDownloads';
-import { chatSession, saveChatSettings, useChat } from './chatStore';
+import { chatSession, discardChatSettings, pendingSettings, saveChatSettings, UnconfirmedSettings, useChat } from './chatStore';
 import { inCommon, keptFor } from './model';
 import SentFiles from './SentFiles';
 import { hasNoChat } from './ServerRow';
@@ -31,6 +31,16 @@ import '../css/chat.css';
 
 const WHO = [{ value: 'friends', label: 'Friends only' }, { value: 'shared', label: 'Friends and shared repositories' }, { value: 'anyone', label: 'Anyone on this server' }] as const;
 const ASKERS = [{ value: 'shared', label: 'People who share a repository' }, { value: 'anyone', label: 'Anyone on this server' }] as const;
+
+function unresolved({ privacy, notifications }: NonNullable<ReturnType<typeof pendingSettings>>): string {
+  const flag = (name: string, on?: boolean) => on === undefined ? null : `${name} ${on ? 'on' : 'off'}`;
+  return [
+    privacy.messages && `Messages from ${WHO.find(option => option.value === privacy.messages)?.label.toLowerCase()}`,
+    privacy.requests && `Friend requests from ${ASKERS.find(option => option.value === privacy.requests)?.label.toLowerCase()}`,
+    flag('Username lookup', privacy.findable), flag('Read receipts', privacy.receipts), flag('Message covers', privacy.cover),
+    flag('Direct message alerts', notifications.direct), flag('Mention alerts', notifications.mentions), flag('Group alerts', notifications.groups), flag('Notification previews', notifications.showText),
+  ].filter(Boolean).join(' · ');
+}
 
 /** Settings → Chat: your server, who can reach you there, and what notifies you. */
 export default function ChatSettings() {
@@ -44,7 +54,15 @@ export default function ChatSettings() {
   const days = people?.chatDays;
   const inOrder = useInOrder();
   const session = useChat(chatSession);
-  const change = (part: Parameters<typeof saveChatSettings>[0]) => inOrder(() => saveChatSettings(part, session));
+  const pending = useChat(pendingSettings);
+  const change = (part: Parameters<typeof saveChatSettings>[0]) => inOrder(async () => {
+    // A timed-out change gets one retry in the shared row until it is discarded or confirmed.
+    try { await saveChatSettings(part, session); }
+    catch (failure) {
+      if (failure instanceof UnconfirmedSettings) return null;
+      throw failure;
+    }
+  });
   const open = (route: string) => { window.location.hash = route; };
   const off = link !== 'connected';
   const cover = `Cover ${people?.room === undefined ? '' : 'pictures and '}offensive messages from people who aren’t friends`;
@@ -75,6 +93,12 @@ export default function ChatSettings() {
     {people === null && (link === 'unknown' || link === 'connecting' || link === 'connected') && coming}
     {people !== null && <>
       <h2 className="setw-section">Privacy</h2>
+      {pending !== null && <SettingsCard>
+        <SettingsRow title="The server hasn’t confirmed these changes" subtitle={unresolved(pending)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => discardChatSettings(pending)}>Discard</Button>
+          <SaveButton variant="outline" className="setw-btn" busy={off} unsaved="Not saved." onClick={() => change(pending)}>Try again</SaveButton>
+        </SettingsRow>
+      </SettingsCard>}
       <SettingsCard>
         <SettingsRow title="Who can message you"><SelectPill ariaLabel="Who can message you" value={people.privacy.messages} options={[...WHO]} disabled={off}
           label={WHO.find(option => option.value === people.privacy.messages)?.label ?? ''} onSelect={messages => change({ privacy: { messages: messages as ChatPrivacy['messages'] } })} /></SettingsRow>

@@ -122,6 +122,25 @@ final class CompanionServer {
     onChat?(HelperChat(state: .off))
   }
 
+  /// The phone's join date can also move on a renewed membership note. Recheck local choices then, without dropping the account's drafts.
+  struct ChatEnrollment: Codable, Equatable {
+    let server: String
+    let account: UUID
+    let github: Int64
+    let device: UUID
+    let joinedAt: Int64
+  }
+
+  var chatEnrollment: ChatEnrollment? {
+    guard let server = chatServer, let account = chatAccount, let id = account.id, let github = account.github,
+          let device = account.devices.first(where: { $0.deviceID == started?.phone.id && $0.kind == .phone }), device.joinedAt > 0 else { return nil }
+    return ChatEnrollment(server: server, account: id, github: github.id, device: device.deviceID, joinedAt: device.joinedAt)
+  }
+
+  func sharesChat(with mac: UUID) -> Bool {
+    chatServer != nil && macServers[mac] == chatServer && chatAccount?.devices.contains { $0.deviceID == mac && $0.kind == .mac } == true
+  }
+
   private var chatLink: ServerLink? {
     guard let link = chatServer.flatMap({ links[$0] }) else { return nil }
     let current = link.currentAccount
