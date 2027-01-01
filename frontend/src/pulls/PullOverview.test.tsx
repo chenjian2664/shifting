@@ -731,8 +731,9 @@ describe('PullOverview', () => {
     expect(html).not.toContain('head ref deleted');
   });
 
-  it('groups review requests and names only the first three requested reviewers', () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-03T03:03:15Z'));
+  it('groups review requests and names only the first three requested reviewers', ({ onTestFinished }) => {
+    onTestFinished(() => { vi.useRealTimers(); });
+    vi.setSystemTime(new Date('2026-09-03T03:03:15Z'));
     const value = detail();
     value.recentActivity = [
       timelineActivity({ actor: 'ravi-moreau', eventType: 'review_requested', timestamp: '2026-09-02T12:03:15Z', remoteId: 1 }, { requestedReviewer: 'wren-d' }),
@@ -743,7 +744,6 @@ describe('PullOverview', () => {
 
     const groups = groupTimelineActivities(value.recentActivity);
     const html = renderToStaticMarkup(<PullOverview pr={pullRequest()} detail={value} onRefresh={async () => {}} />);
-    now.mockRestore();
 
     expect(groups).toHaveLength(1);
     expect(groups[0]).toHaveLength(4);
