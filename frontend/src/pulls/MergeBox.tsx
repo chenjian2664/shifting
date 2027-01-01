@@ -150,11 +150,12 @@ const stateOf = (detail: PullRequestDetailDto) => detail.state?.toLowerCase();
  * Merging a pull request, wherever it's offered: what its state allows now, the wait for its checks at the host or in Shifting, and each change
  * sent once. The merge box on its page and a chat that mentions it share this.
  */
-export function useMerge(current: PullRequestDetailDto, { detail = current, over = false, onRefresh, inSight }: {
+export function useMerge(current: PullRequestDetailDto, { detail = current, over = false, onRefresh, onQueued, inSight }: {
   /** What still shows once it merged, and that it did, while the box says so. */
   detail?: PullRequestDetailDto;
   over?: boolean;
   onRefresh: () => Promise<unknown>;
+  onQueued?: () => void;
   /** Whether the user can see this place: it was not left, and nothing covers it. */
   inSight: RefObject<boolean>;
 }) {
@@ -268,6 +269,7 @@ export function useMerge(current: PullRequestDetailDto, { detail = current, over
     }
     if (!result.localQueued && !result.queued && !result.autoMergeEnabled) throw new Error(result.message);
     setConfirming(false);
+    if (result.queued) onQueued?.();
     // A local wait makes no remote change. Leave Cancel available without waiting for a GitHub refresh.
     if (!result.localQueued) await readAgain();
   }, 'merge');
@@ -315,7 +317,7 @@ export default function MergeButton({ pr, detail: current, quiet = false, onRefr
     return () => { inSight.current = false; };
   }, [covered]);
   const { action, hold, mergeQueue, live, conflicts, queued, autoMerge, checkLocal, busy, running, elsewhere, sent, local, localUnavailable, confirming, setConfirming, error, setError, scheduling, readAgain, act,
-    merge, cancelLocal, remove, retryMode } = useMerge(current, { detail, over: merged !== null, onRefresh, inSight });
+    merge, cancelLocal, remove, retryMode } = useMerge(current, { detail, over: merged !== null, onRefresh, onQueued: () => setOpen(false), inSight });
   if (seen !== current) {
     setSeen(current);
     if (seen.id !== current.id) setMerged(null);
@@ -359,7 +361,8 @@ export default function MergeButton({ pr, detail: current, quiet = false, onRefr
   // Put away while it is on its way, the box leaves it to its button to say how that goes. What went wrong there comes before comments that wait.
   const news = error !== null && !open && !hold?.failed ? { why: error, failed: true } : hold;
   const toggle = { type: 'button' as const, 'aria-haspopup': 'dialog' as const, 'aria-expanded': open, onClick: () => setOpen(value => !value) };
-  const [word, Icon] = action.kind === 'queued' || action.kind === 'local' ? ['Queued', ListOrdered] as const : action.kind === 'auto' ? ['Auto-merge on', Clock3] as const : ['Merge', GitMerge] as const;
+  const [word, Icon] = action.kind === 'queued' || action.kind === 'local' || scheduling === 'queued' ? ['Queued', ListOrdered] as const
+    : action.kind === 'auto' ? ['Auto-merge on', Clock3] as const : ['Merge', GitMerge] as const;
   const sign = slow ? <Spinner size={16} /> : <Icon aria-hidden="true" />;
   const stands = news !== null ? `Merge: ${news.why}` : action.kind === 'draft' ? 'Merge: still a draft' : word;
   const makeReady = <Button variant="outline" size="sm" type="button" pending={busy} title="Mark this draft ready for review on GitHub" onClick={() => { void markReady(); }}>Ready for review</Button>;

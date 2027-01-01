@@ -725,17 +725,25 @@ export async function runMergeWhenReady(): Promise<string> {
   try {
     render(running, 'queue');
     await until(() => button('Merge when ready') !== undefined, 'A queue repository must offer Merge when ready while checks run');
+    const opener = fixtureElement<HTMLButtonElement>('.merge-button > button', host);
+    const box = fixtureElement('.merge-box', host);
+    press(opener); await settle();
     assert(!button('Merge when ready')?.disabled && button('Merge when ready')?.dataset.variant === 'default', 'Behind the header\'s button, Merge when ready is the one primary action');
     button('Merge when ready')?.click();
     button('Merge when ready')?.click();
     await settle();
     assert(merges.length === 1 && JSON.stringify(merges[0]) === JSON.stringify([pr.id, running.repo, running.number, 'when-ready', running.headSha]),
       'Merge when ready must send the displayed head once even on a double click');
-    assert(button('Enqueuing…')?.ariaBusy === 'true' && refreshes === 0, 'The box shows Enqueuing while the write runs');
+    assert(!box.hidden && button('Enqueuing…')?.ariaBusy === 'true' && refreshes === 0, 'The box shows Enqueuing while the write runs');
     merging.resolve();
-    await until(() => refreshes === 1, 'A successful write refreshes the pull request');
+    await until(() => refreshes === 1 && box.hidden, 'Joining the queue closes the box and refreshes the pull request');
+    assert(opener.ariaExpanded === 'false' && opener.textContent === 'Queued', 'The header shows Queued before the timeline catches up');
+    press(opener); await settle();
     assert(button('Queued')?.disabled === true && button('Merge when ready') === undefined,
       'Until GitHub reports the queue, the button stays disabled as Queued rather than offering the merge again');
+    render({ ...running, recentActivity: [timelineActivity({ eventType: 'added_to_merge_queue' })] }, 'queue');
+    await settle();
+    assert(!box.hidden && button('Remove')?.checkVisibility(), 'The reopened box stays open and offers Remove when the timeline catches up');
 
     queue = false;
     render(running, 'auto');
