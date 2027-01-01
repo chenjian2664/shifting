@@ -153,7 +153,8 @@ export function diskSegments(tasks: ResourceTasksDto | null, disk: ResourceDiskD
 }
 
 export function relativeDays(iso: string, now = Date.now()): string {
-  const days = Math.floor((now - Date.parse(iso)) / 86_400_000);
+  const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = (day(new Date(now)) - day(new Date(iso))) / 86_400_000;
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 }
 
